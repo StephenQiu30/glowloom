@@ -31,7 +31,11 @@ import { ProjectPicker } from "@/components/projects/project-picker";
 import { type Project } from "@/components/projects/project";
 import { useConversationScope } from "@/components/conversations/use-conversation-scope";
 import type { GenerationSeed } from "@/components/generation/generation-input";
-import { ComposerToolbar } from "@/components/generation/composer-toolbar";
+import {
+  ComposerToolbar,
+  ComposerToolbarActions,
+  ComposerToolbarButton,
+} from "@/components/generation/composer-toolbar";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { ReferenceStack } from "@/components/generation/reference-stack";
 import { ProjectRequiredPopover } from "@/components/generation/project-required-popover";
@@ -498,40 +502,27 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                                 onChooseProject={prepare}
                               />
                             ) : (
-                              <Button
-                                size="sm"
-                                data-size="toolbar"
-                                type="button"
-                                variant="ghost"
-                                onClick={prepare}
-                              >
+                              <ComposerToolbarButton onClick={prepare}>
                                 <Box data-icon="inline-start" />
                                 选择模型
                                 <ChevronDown data-icon="inline-end" />
-                              </Button>
+                              </ComposerToolbarButton>
                             )}
                           </div>
                           {projectEntry(
-                            <Button
-                              size="sm"
-                              data-size="toolbar"
-                              type="button"
-                              variant="ghost"
+                            <ComposerToolbarButton
                               onClick={supported ? undefined : prepare}
                               disabled={locked || switching}
                             >
                               <SlidersHorizontal data-icon="inline-start" />
                               参数
-                            </Button>,
+                            </ComposerToolbarButton>,
                             "生成参数",
                             "选择项目和可用模型后，可配置比例、清晰度等生成参数。",
                           )}
                           {acceptsReferences && (
-                            <Button
-                              type="button"
-                              variant="ghost"
+                            <ComposerToolbarButton
                               size="icon"
-                              data-size="toolbar-icon"
                               aria-label="添加主体或素材引用"
                               onClick={() => {
                                 if (!session) login();
@@ -545,28 +536,30 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                               disabled={locked || switching || !currentEditor}
                             >
                               <AtSign />
-                            </Button>
+                            </ComposerToolbarButton>
                           )}
                           <div className="creation-project-control">
                             {projectControl}
                           </div>
-                          <span className="creation-credit-hint">
-                            {supported ? "费用待确认" : "暂未开放"}
-                          </span>
-                          <Button
-                            type="submit"
-                            size="icon"
-                            data-size="toolbar-icon"
-                            className="creation-submit rounded-full"
-                            disabled={supported && !hasInput}
-                            aria-label={
-                              supported
-                                ? "开始生成"
-                                : `${activeType.label}暂未开放`
-                            }
-                          >
-                            <ArrowUp />
-                          </Button>
+                          <ComposerToolbarActions>
+                            <span className="creation-credit-hint">
+                              {supported ? "费用待确认" : "暂未开放"}
+                            </span>
+                            <ComposerToolbarButton
+                              type="submit"
+                              variant="default"
+                              size="icon"
+                              className="creation-submit rounded-full"
+                              disabled={supported && !hasInput}
+                              aria-label={
+                                supported
+                                  ? "开始生成"
+                                  : `${activeType.label}暂未开放`
+                              }
+                            >
+                              <ArrowUp />
+                            </ComposerToolbarButton>
+                          </ComposerToolbarActions>
                         </ComposerToolbar>
                       </InputGroup>
                     </Field>

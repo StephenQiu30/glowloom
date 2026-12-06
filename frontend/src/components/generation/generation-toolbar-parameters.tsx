@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Clock, Layers, SlidersHorizontal } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   GenerationParameters,
@@ -36,16 +37,34 @@ export function GenerationToolbarParameters({
   children?: ReactNode;
   onChange: (params: PromptDraft["params"]) => void;
 }) {
-  const summary = [params.aspect_ratio, params.resolution]
-    .filter((v) => typeof v === "string" && v)
-    .join(" · ");
+  const aspectRatio =
+    typeof params.aspect_ratio === "string" && params.aspect_ratio
+      ? params.aspect_ratio
+      : "";
+  const resolution =
+    typeof params.resolution === "string" && params.resolution
+      ? params.resolution
+      : "";
+  const summaryNode =
+    aspectRatio && resolution ? (
+      <>
+        <span>{aspectRatio}</span>
+        <span className="composer-param-divider" aria-hidden="true" />
+        <span>{resolution}</span>
+      </>
+    ) : (
+      aspectRatio || resolution || "参数"
+    );
   const durationValue = params.duration_ms ?? duration?.default;
   return (
     <>
       {showParameters && (
         <ComposerToolbarPopover
           label="生成参数"
-          value={summary || "参数"}
+          icon={
+            <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
+          }
+          value={summaryNode}
           disabled={disabled}
         >
           {enabled ? (
@@ -60,6 +79,7 @@ export function GenerationToolbarParameters({
       {enabled && showQuantity && (
         <ComposerToolbarPopover
           label="生成数量"
+          icon={<Layers aria-hidden="true" data-icon="inline-start" />}
           value={`${params.output_count ?? 1}${outputUnit}`}
           disabled={disabled}
           width="quantity"
@@ -90,6 +110,7 @@ export function GenerationToolbarParameters({
       {enabled && duration && (
         <ComposerToolbarPopover
           label={durationLabel}
+          icon={<Clock aria-hidden="true" data-icon="inline-start" />}
           value={
             typeof durationValue === "number"
               ? `${durationValue / 1000}s`

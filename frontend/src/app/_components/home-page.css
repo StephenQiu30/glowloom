@@ -3,13 +3,12 @@
   isolation: isolate;
   min-height: 100%;
   container: home-page / inline-size;
-  background: var(--background);
 }
 
 .home-atmosphere {
   position: absolute;
   z-index: -1;
-  inset: 0 0 auto;
+  inset: 0 calc(-1 * var(--layout-content-x)) auto;
   block-size: 25rem;
   pointer-events: none;
   overflow: hidden;
@@ -73,13 +72,26 @@
   color: var(--home-switch-ink);
 }
 
+.creation-hero .creation-stage {
+  width: min(100%, var(--home-composer-width));
+  margin-inline: auto;
+}
+
 .creation-hero [data-variant="composer"].creation-composer {
   isolation: isolate;
   min-height: var(--home-composer-height);
   opacity: 1;
   justify-content: space-between;
+  gap: calc(var(--spacing) * 4);
   padding: calc(var(--spacing) * 4);
-  background: var(--card);
+  border-radius: var(--radius-composer);
+  background: linear-gradient(
+    180deg,
+    var(--composer-surface-start) 0%,
+    var(--composer-surface-end) 106.67%
+  );
+  -webkit-backdrop-filter: blur(80px);
+  backdrop-filter: blur(80px);
   border-color: var(--creation-border);
 }
 

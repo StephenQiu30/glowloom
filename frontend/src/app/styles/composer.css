@@ -78,10 +78,11 @@
   align-items: flex-start;
   gap: 12px;
   min-width: 0;
+  min-height: var(--creation-prompt-min-height);
 }
 .creation-ready-body > .creation-reference-tools {
-  width: 64px;
-  flex: 0 0 64px;
+  width: auto;
+  flex: 0 0 auto;
 }
 .creation-ready-body > .creation-reference-tools:empty {
   display: none;
@@ -376,9 +377,33 @@
   min-width: var(--toolbar-control-size);
   max-width: 100%;
   gap: 6px;
+  border-radius: var(--radius-md);
   font-size: var(--ui-text-control);
-  font-weight: 400;
+  font-weight: 450;
   line-height: var(--ui-leading-control);
+}
+.composer-control[data-creation-mode] {
+  color: var(--brand-accent);
+  background: color-mix(in srgb, var(--brand-accent) 12%, transparent);
+  font-weight: 500;
+}
+.composer-control[data-creation-mode]:is(
+    :hover,
+    [data-state="open"],
+    [aria-expanded="true"]
+  ) {
+  color: var(--brand-accent);
+  background: color-mix(in srgb, var(--brand-accent) 18%, transparent);
+}
+.composer-param-divider {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  opacity: 0.55;
+  margin-inline: 2px;
 }
 .composer-control[aria-expanded="true"] {
   background: var(--creation-track);

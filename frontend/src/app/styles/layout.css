@@ -735,9 +735,8 @@
 .product-page-bar:not(
   :has(
     > .product-page-filters:not(:empty),
-    > .product-page-tools:not(
-        :has(> :not([hidden], .product-page-tools-slot:empty))
-      )
+    > .product-page-tools > :not([hidden], .product-page-tools-slot),
+    > .product-page-tools > .product-page-tools-slot:not(:empty)
   )
 ) {
   display: none;
@@ -1088,6 +1087,8 @@
   [data-page="ai-tools"]
 ) {
   --layout-content-top: 0;
+  margin-inline: 0;
+  padding-inline: var(--layout-content-x);
 }
 .workspace-page:is(
     [data-page="home"],

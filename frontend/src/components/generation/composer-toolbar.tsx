@@ -102,13 +102,15 @@ export function ComposerPopoverContent({
 export function ComposerToolbarPopover({
   label,
   value,
+  icon,
   children,
   disabled,
   width,
   chevron = true,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
+  icon?: ReactNode;
   children: ReactNode;
   disabled?: boolean;
   width?: ComponentProps<typeof ComposerPopoverContent>["width"];
@@ -118,7 +120,10 @@ export function ComposerToolbarPopover({
     <Popover>
       <PopoverTrigger asChild>
         <ComposerToolbarButton aria-label={label} disabled={disabled}>
-          <span className="min-w-0 truncate">{value}</span>
+          {icon}
+          <span className="inline-flex min-w-0 items-center truncate">
+            {value}
+          </span>
           {chevron && <ChevronDown data-icon="inline-end" />}
         </ComposerToolbarButton>
       </PopoverTrigger>
