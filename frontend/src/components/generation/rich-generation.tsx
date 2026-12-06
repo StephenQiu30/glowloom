@@ -74,14 +74,16 @@ import {
   modelAvailableForMode,
 } from "./model-availability";
 import { ModelPicker } from "./model-picker";
-import { GenerationParameters } from "./generation-parameters";
+import {
+  GenerationParameters,
+  generationDurationScale,
+} from "./generation-parameters";
 import { GenerationModeSelect } from "./generation-mode-select";
 import { GenerationToolbarParameters } from "./generation-toolbar-parameters";
 import {
   ComposerToolbar,
   ComposerToolbarActions,
   ComposerToolbarButton,
-  ComposerToolbarPopover,
 } from "./composer-toolbar";
 import { ComposerLight } from "./composer-light";
 import { AvatarTextDrive } from "./avatar-text-drive";
@@ -520,7 +522,7 @@ function EditorWorkspace({
   const entryLayout = presentation === "home" || inConversation;
   const compact =
     presentation === "canvas" || entryLayout || presentation === "assistant";
-  const directVideo = inConversation && seed.creationType === "video";
+  const directVideo = entryLayout && seed.creationType === "video";
   const directCanvasSubmission = presentation === "canvas" && !reviewQuote;
   const [quoteReviewOpen, setQuoteReviewOpen] = useState(
     presentation !== "assistant",
@@ -1405,7 +1407,7 @@ function EditorWorkspace({
         editable={!suspended && (!frozen || session?.composing === true)}
         className={cn(
           entryLayout
-            ? "max-h-[22.5rem] min-h-[4.75rem] overflow-y-auto"
+            ? "max-h-[22.5rem] min-h-(--creation-prompt-min-height) overflow-y-auto"
             : compact
               ? "min-h-16"
               : "min-h-24",
@@ -1625,21 +1627,25 @@ function EditorWorkspace({
     compact &&
     (seed.capability === "video" ||
       (inConversation && creativeType === "music"))
-      ? parameterFields.find((f) => f.field === "duration_ms")
+      ? parameterFields.find(
+          (field) => generationDurationScale(field) !== undefined,
+        )
       : undefined;
   const backgroundField =
-    inConversation && creativeType === "image"
+    entryLayout && creativeType === "image"
       ? parameterFields.find((field) => field.field === "background")
       : undefined;
+  const generalFields = parameterFields.filter(
+    (field) =>
+      field.field !== "output_count" &&
+      field !== durationField &&
+      field !== backgroundField &&
+      (!collaborativeNegativeField || field.field !== "negative_prompt"),
+  );
   const parameterControls = model ? (
     <>
       <GenerationParameters
-        fields={parameterFields.filter(
-          (f) =>
-            (!collaborativeNegativeField || f.field !== "negative_prompt") &&
-            f !== durationField &&
-            f !== backgroundField,
-        )}
+        fields={generalFields}
         includeOutputCount={!compact}
         params={draft.params}
         maxOutputs={Number(model.current_version?.limits?.max_outputs ?? 1)}
@@ -1963,19 +1969,9 @@ function EditorWorkspace({
       outputUnit={entryLayout && seed.capability === "image" ? "张" : undefined}
       duration={durationField}
       durationLabel={creativeType === "music" ? "音乐时长" : "视频时长"}
+      background={backgroundField}
       showParameters={
-        !inConversation ||
-        ["image", "video"].includes(creativeType) ||
-        parameterFields.some(
-          (field) =>
-            field.field !== "output_count" &&
-            field.field !== durationField?.field,
-        )
-      }
-      showQuantity={
-        !inConversation ||
-        ["image", "video"].includes(creativeType) ||
-        Number(model?.current_version?.limits?.max_outputs) > 1
+        !model || generalFields.length > 0 || !!collaborativeNegativeField
       }
       onChange={(params) => session?.updateParams(params)}
     >
@@ -2296,24 +2292,6 @@ function EditorWorkspace({
               {videoReferenceControl}
               {inConversation && voiceControls}
               {toolbarParameters}
-              {backgroundField && (
-                <ComposerToolbarPopover
-                  label="图片背景"
-                  value="背景"
-                  disabled={!session || frozen}
-                  width="compact"
-                >
-                  <GenerationParameters
-                    fields={[backgroundField]}
-                    params={draft.params}
-                    disabled={frozen}
-                    compact
-                    includeOutputCount={false}
-                    maxOutputs={1}
-                    onChange={(params) => session?.updateParams(params)}
-                  />
-                </ComposerToolbarPopover>
-              )}
               {audioModeControl ??
                 (seed.creationType === "music" ? (
                   <span className="px-2 text-xs text-muted-foreground">

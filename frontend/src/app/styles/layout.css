@@ -145,7 +145,10 @@
   padding: 0;
 }
 [data-slot="input-group"][data-variant="composer"] {
-  @apply rounded-3xl border-border/60 bg-card/85 shadow-none backdrop-blur-2xl transition-shadow hover:shadow-md has-[[data-slot=input-group-control]:focus-visible]:border-border/60 has-[[data-slot=input-group-control]:focus-visible]:ring-0;
+  @apply rounded-3xl bg-card;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
 }
 [data-slot="toggle-group"][data-density="hero"] {
   @apply rounded-full border border-border/50 bg-secondary/80 p-1;

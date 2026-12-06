@@ -9,12 +9,12 @@ export const creationTypes = [
   {
     id: "image",
     label: "图片生成",
-    placeholder: "描述画面、风格或参考图。",
+    placeholder: "描述画面或风格，输入 @ 引用参考。",
   },
   {
     id: "video",
     label: "视频生成",
-    placeholder: "描述画面、动作与镜头，或添加参考素材。",
+    placeholder: "描述镜头与动作，输入 @ 引用参考。",
   },
   { id: "music", label: "音乐生成", placeholder: "描述曲风、情绪与节奏。" },
   {

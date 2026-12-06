@@ -208,19 +208,11 @@
 .creation-tabs {
   min-width: 0;
 }
-.creation-credit-hint {
-  margin-left: auto;
-  font-size: var(--ui-text-caption);
-  color: var(--muted-foreground);
-}
 @media (max-width: 767px) {
   [data-slot="select-item"],
   [data-slot="command-item"],
   [data-slot="dropdown-menu-item"] {
     min-height: 44px;
-  }
-  .creation-credit-hint {
-    display: none;
   }
   .creation-tools > button:last-child {
     margin-left: auto;

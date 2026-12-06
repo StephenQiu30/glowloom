@@ -90,9 +90,6 @@
     var(--composer-surface-start) 0%,
     var(--composer-surface-end) 106.67%
   );
-  -webkit-backdrop-filter: blur(80px);
-  backdrop-filter: blur(80px);
-  border-color: var(--creation-border);
 }
 
 @media (prefers-reduced-motion: reduce) {

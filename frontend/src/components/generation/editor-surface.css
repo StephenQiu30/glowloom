@@ -109,16 +109,15 @@
   margin-inline: 2px;
   vertical-align: middle;
   border-radius: 6px;
-  border: 1px solid var(--creation-border);
+  border: 0;
   background: var(--muted);
   color: var(--muted-foreground);
   pointer-events: auto;
   font-size: var(--ui-text-caption);
   font-weight: 500;
   transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease;
+    background-color var(--ui-motion-duration-layout),
+    color var(--ui-motion-duration-layout);
 }
 .prompt-inline-hint button:hover {
   background: var(--accent);

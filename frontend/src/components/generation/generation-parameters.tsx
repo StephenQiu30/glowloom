@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { cn } from "cn";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
@@ -19,11 +19,27 @@ import {
 import type { ParamField } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
 
-const backgroundLabels: Record<string, string> = {
-  auto: "自动",
-  opaque: "不透明",
-  transparent: "透明",
-};
+const backgroundLabels = new Map([
+  ["auto", "自动"],
+  ["opaque", "不透明"],
+  ["transparent", "透明"],
+]);
+
+export function generationBackgroundLabel(value: string) {
+  return backgroundLabels.get(value);
+}
+
+export function generationAspectRatioLabel(value: string | number) {
+  return value === "adaptive" || value === "auto" ? "智能比例" : value;
+}
+
+/** Number of stored units per displayed second for a declared duration field. */
+export function generationDurationScale(field: ParamField) {
+  if (field.type !== "integer" && field.type !== "number") return undefined;
+  if (field.field === "duration_ms") return 1000;
+  if (field.field === "duration") return 1;
+  return undefined;
+}
 
 export function outputCountLimit(maxOutputs: number) {
   return Number.isFinite(maxOutputs)
@@ -31,12 +47,18 @@ export function outputCountLimit(maxOutputs: number) {
     : 1;
 }
 
-export function RatioShape({ value }: { value: string | number }) {
+export function RatioShape({
+  value,
+  fallback = null,
+}: {
+  value: string | number;
+  fallback?: ReactNode;
+}) {
   const match = String(value).match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
-  if (!match) return null;
+  if (!match) return fallback;
   const width = Number(match[1]),
     height = Number(match[2]);
-  if (!width || !height) return null;
+  if (!width || !height) return fallback;
   return (
     <span
       aria-hidden="true"
@@ -77,11 +99,10 @@ export function GenerationParameters({
         .filter((field) => field.field !== "output_count")
         .map((field) => {
           const fieldID = `${id}-${field.field}`;
-          const ratio = field.field === "aspect_ratio";
-          const duration =
-            field.field === "duration_ms" &&
-            (field.type === "integer" || field.type === "number");
-          const scale = duration ? 1000 : 1;
+          const ratio =
+            field.field === "aspect_ratio" || field.field === "ratio";
+          const duration = generationDurationScale(field);
+          const scale = duration ?? 1;
           const label = duration
             ? "时长（秒）"
             : compact
@@ -151,13 +172,11 @@ export function GenerationParameters({
                   }}
                 >
                   {field.enum.map((value) => (
-                    <ToggleGroupItem
-                      key={String(value)}
-                      value={String(value)}
-                      aria-label={String(value)}
-                    >
+                    <ToggleGroupItem key={String(value)} value={String(value)}>
                       {ratio && <RatioShape value={value} />}
-                      <span>{value}</span>
+                      <span>
+                        {ratio ? generationAspectRatioLabel(value) : value}
+                      </span>
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
@@ -184,7 +203,8 @@ export function GenerationParameters({
                                 ? "歌词"
                                 : "描述"
                               : field.field === "background"
-                                ? (backgroundLabels[String(value)] ?? value)
+                                ? (generationBackgroundLabel(String(value)) ??
+                                  value)
                                 : value}
                         </SelectItem>
                       ))}
@@ -218,7 +238,7 @@ export function GenerationParameters({
                         disabled={disabled}
                         min={field.min / scale}
                         max={field.max / scale}
-                        step={(field.step ?? 1000) / scale}
+                        step={(field.step ?? scale) / scale}
                         value={[
                           typeof params[field.field] === "number"
                             ? Math.max(

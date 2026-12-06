@@ -1,11 +1,15 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Clock, Layers, SlidersHorizontal } from "lucide-react";
+import { Clock, Layers, SlidersHorizontal, SquareDashed } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   GenerationParameters,
+  generationAspectRatioLabel,
+  generationBackgroundLabel,
+  generationDurationScale,
   outputCountLimit,
+  RatioShape,
 } from "./generation-parameters";
 import { ComposerToolbarPopover } from "./composer-toolbar";
 import type { ParamField } from "./contracts";
@@ -20,8 +24,8 @@ export function GenerationToolbarParameters({
   outputUnit = "个",
   duration,
   durationLabel = "视频时长",
+  background,
   showParameters = true,
-  showQuantity = true,
   children,
   onChange,
 }: {
@@ -32,37 +36,56 @@ export function GenerationToolbarParameters({
   outputUnit?: "个" | "张";
   duration?: ParamField;
   durationLabel?: string;
+  background?: ParamField;
   showParameters?: boolean;
-  showQuantity?: boolean;
   children?: ReactNode;
   onChange: (params: PromptDraft["params"]) => void;
 }) {
-  const aspectRatio =
-    typeof params.aspect_ratio === "string" && params.aspect_ratio
-      ? params.aspect_ratio
-      : "";
+  const ratioValue = params.aspect_ratio ?? params.ratio;
+  const aspectRatio = typeof ratioValue === "string" ? ratioValue : "";
   const resolution =
     typeof params.resolution === "string" && params.resolution
       ? params.resolution
       : "";
+  const ratioLabel = generationAspectRatioLabel(aspectRatio);
   const summaryNode =
-    aspectRatio && resolution ? (
+    ratioLabel && resolution ? (
       <>
-        <span>{aspectRatio}</span>
+        <span>{ratioLabel}</span>
         <span className="composer-param-divider" aria-hidden="true" />
         <span>{resolution}</span>
       </>
     ) : (
-      aspectRatio || resolution || "参数"
+      ratioLabel || resolution || "参数"
     );
-  const durationValue = params.duration_ms ?? duration?.default;
+  const durationValue = duration
+    ? (params[duration.field] ?? duration.default)
+    : undefined;
+  const durationScale = duration
+    ? generationDurationScale(duration)
+    : undefined;
+  const quantityLimit = outputCountLimit(maxOutputs);
+  const outputCount = params.output_count ?? 1;
+  const backgroundValue = params.background ?? background?.default;
+  const backgroundLabel =
+    typeof backgroundValue === "string"
+      ? generationBackgroundLabel(backgroundValue)
+      : undefined;
   return (
     <>
       {showParameters && (
         <ComposerToolbarPopover
           label="生成参数"
           icon={
-            <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
+            <RatioShape
+              value={aspectRatio}
+              fallback={
+                <SlidersHorizontal
+                  aria-hidden="true"
+                  data-icon="inline-start"
+                />
+              }
+            />
           }
           value={summaryNode}
           disabled={disabled}
@@ -76,11 +99,11 @@ export function GenerationToolbarParameters({
           )}
         </ComposerToolbarPopover>
       )}
-      {enabled && showQuantity && (
+      {enabled && (quantityLimit > 1 || outputCount !== 1) && (
         <ComposerToolbarPopover
           label="生成数量"
           icon={<Layers aria-hidden="true" data-icon="inline-start" />}
-          value={`${params.output_count ?? 1}${outputUnit}`}
+          value={`${outputCount}${outputUnit}`}
           disabled={disabled}
           width="quantity"
           chevron={false}
@@ -88,7 +111,7 @@ export function GenerationToolbarParameters({
           <span className="text-xs text-muted-foreground">选择生成数量</span>
           <ToggleGroup
             type="single"
-            value={String(params.output_count ?? 1)}
+            value={String(outputCount)}
             disabled={disabled}
             aria-label="生成数量"
             className="composer-parameter-options"
@@ -96,15 +119,34 @@ export function GenerationToolbarParameters({
               if (value) onChange({ ...params, output_count: Number(value) });
             }}
           >
-            {Array.from(
-              { length: outputCountLimit(maxOutputs) },
-              (_, i) => i + 1,
-            ).map((value) => (
-              <ToggleGroupItem key={value} value={String(value)}>
-                {value}
-              </ToggleGroupItem>
-            ))}
+            {Array.from({ length: quantityLimit }, (_, i) => i + 1).map(
+              (value) => (
+                <ToggleGroupItem key={value} value={String(value)}>
+                  {value}
+                </ToggleGroupItem>
+              ),
+            )}
           </ToggleGroup>
+        </ComposerToolbarPopover>
+      )}
+      {enabled && background && (
+        <ComposerToolbarPopover
+          label="图片背景"
+          icon={<SquareDashed aria-hidden="true" data-icon="inline-start" />}
+          value={backgroundLabel ? `${backgroundLabel}背景` : "背景"}
+          disabled={disabled}
+          width="compact"
+          chevron={false}
+        >
+          <GenerationParameters
+            fields={[background]}
+            params={params}
+            maxOutputs={maxOutputs}
+            disabled={disabled}
+            compact
+            includeOutputCount={false}
+            onChange={onChange}
+          />
         </ComposerToolbarPopover>
       )}
       {enabled && duration && (
@@ -112,8 +154,8 @@ export function GenerationToolbarParameters({
           label={durationLabel}
           icon={<Clock aria-hidden="true" data-icon="inline-start" />}
           value={
-            typeof durationValue === "number"
-              ? `${durationValue / 1000}s`
+            typeof durationValue === "number" && durationScale
+              ? `${durationValue / durationScale}s`
               : "时长"
           }
           disabled={disabled}

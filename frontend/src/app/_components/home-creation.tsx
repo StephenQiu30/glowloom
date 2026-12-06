@@ -542,9 +542,11 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                             {projectControl}
                           </div>
                           <ComposerToolbarActions>
-                            <span className="creation-credit-hint">
-                              {supported ? "费用待确认" : "暂未开放"}
-                            </span>
+                            {!supported && (
+                              <span className="text-xs text-muted-foreground">
+                                暂未开放
+                              </span>
+                            )}
                             <ComposerToolbarButton
                               type="submit"
                               variant="default"

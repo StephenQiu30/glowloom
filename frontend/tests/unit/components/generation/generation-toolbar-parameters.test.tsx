@@ -46,3 +46,72 @@ it("未选择模型不伪造数量时长，参数提示仍可查看", async () =
     await screen.findByText("请先选择可用模型，再配置生成参数。"),
   ).toBeTruthy();
 });
+
+it("限单张时省略数量入口，并将智能比例以中文展示", () => {
+  render(
+    <GenerationToolbarParameters
+      enabled
+      disabled={false}
+      maxOutputs={1}
+      params={{ aspect_ratio: "adaptive", resolution: "2K" }}
+      onChange={() => {}}
+    >
+      比例和清晰度
+    </GenerationToolbarParameters>,
+  );
+  expect(
+    screen.getByRole("button", { name: "生成参数" }).textContent,
+  ).toContain("智能比例");
+  expect(screen.queryByRole("button", { name: "生成数量" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "图片背景" })).toBeNull();
+});
+
+it("模型收紧数量上限后，仍可把历史草稿调整为单张", async () => {
+  const change = mockFn();
+  render(
+    <GenerationToolbarParameters
+      enabled
+      disabled={false}
+      maxOutputs={1}
+      params={{ output_count: 4 }}
+      onChange={change}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "生成数量" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "1" }));
+  expect(change).toHaveBeenCalledWith({ output_count: 1 });
+});
+
+it("真实视频模型的 ratio 与秒制 duration 使用可读摘要并保留字段单位", async () => {
+  const change = mockFn();
+  render(
+    <GenerationToolbarParameters
+      enabled
+      disabled={false}
+      maxOutputs={1}
+      duration={{
+        field: "duration",
+        label: "duration",
+        type: "integer",
+        component: "input",
+        min: 4,
+        max: 10,
+      }}
+      params={{ ratio: "16:9", resolution: "720p", duration: 5 }}
+      onChange={change}
+    />,
+  );
+  const parameters = screen.getByRole("button", { name: "生成参数" });
+  expect(parameters.textContent).toContain("16:9");
+  expect(parameters.textContent).toContain("720p");
+  const duration = screen.getByRole("button", { name: "视频时长" });
+  expect(duration.textContent).toBe("5s");
+  fireEvent.click(duration);
+  const input = await screen.findByRole("spinbutton", { name: "时长（秒）" });
+  fireEvent.change(input, { target: { value: "8" } });
+  expect(change).toHaveBeenCalledWith({
+    ratio: "16:9",
+    resolution: "720p",
+    duration: 8,
+  });
+});
