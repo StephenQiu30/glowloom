@@ -31,6 +31,9 @@ describe("首页与编辑器加载骨架屏", () => {
     render(<CreationComposerSkeleton label="正在加载创作编辑器" />);
     const status = screen.getByRole("status", { name: "正在加载创作编辑器" });
     expect(status.getAttribute("aria-busy")).toBe("true");
-    expect(status.className).toContain("rounded-3xl");
+    expect(status.classList.contains("rounded-(--radius-composer)")).toBe(true);
+    expect(
+      [...status.classList].some((name) => /^border(?:-|$)/.test(name)),
+    ).toBe(false);
   });
 });

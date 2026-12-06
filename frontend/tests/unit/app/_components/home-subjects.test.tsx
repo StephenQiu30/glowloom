@@ -135,10 +135,17 @@ beforeEach(() => {
 });
 
 it("参考入口重试准备独立上下文，不展示项目选择或未授权素材", async () => {
-  render(<Page />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: /^添加参考(?:素材)?$/ }),
+  let rejectContext!: (error: Error) => void;
+  state.ensure.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectContext = reject;
+      }),
   );
+  render(<Page />);
+  await waitFor(() => expect(state.ensure).toHaveBeenCalledTimes(1));
+  await act(async () => rejectContext(new Error("创作空间暂不可用")));
+  fireEvent.click(await screen.findByRole("button", { name: "添加参考" }));
   await waitFor(() => expect(state.ensure).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole("button", { name: /选择.*项目/ })).toBeNull();
   expect(screen.queryByRole("option", { name: "上传参考内容" })).toBeNull();
