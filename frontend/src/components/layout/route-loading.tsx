@@ -2,7 +2,13 @@
 
 import { usePathname } from "next/navigation";
 import { ApplicationLoading } from "./application-state";
-import { PageLoading, loadingLayoutForScreen } from "./loading-state";
+import {
+  ExploreNavigationSkeleton,
+  PageLoading,
+  loadingLayoutForScreen,
+} from "./loading-state";
+
+import { PageToolbar } from "./page-toolbar";
 import { PageLayout } from "./page-layout";
 import { resolveAdminSection, resolveScreen, type Screen } from "./routes";
 
@@ -16,10 +22,16 @@ export function ScreenLoading({
   const layout = loadingLayoutForScreen(screen);
   return (
     <PageLayout screen={layout === "home" ? "home" : screen}>
+      {layout === "explore" && (
+        <PageToolbar portal>
+          <ExploreNavigationSkeleton />
+        </PageToolbar>
+      )}
       <PageLoading
         layout={layout}
         heading={
           layout !== "home" &&
+          layout !== "explore" &&
           layout !== "canvas" &&
           !resolveAdminSection(screen)
         }

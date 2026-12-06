@@ -4,7 +4,11 @@ import { Brand, BrandMark } from "@/components/brand/brand";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "./content-state";
-import { PageLoading, type LoadingLayout } from "./loading-state";
+import {
+  ExploreNavigationSkeleton,
+  PageLoading,
+  type LoadingLayout,
+} from "./loading-state";
 import type { Screen } from "./routes";
 
 /** Shared full-page boundary for session, route and editor startup states. */
@@ -74,7 +78,7 @@ export function ApplicationLoading({
         <PageLoading
           message={message}
           layout={layout}
-          heading={layout !== "canvas"}
+          heading={layout !== "canvas" && layout !== "explore"}
           className={layout === "canvas" ? undefined : "max-w-xl"}
         />
       </main>
@@ -110,7 +114,8 @@ export function ApplicationLoading({
             <Skeleton className="size-6" />
             <BrandMark />
           </div>
-          <div className="flex items-center gap-2">
+          {layout === "explore" && <ExploreNavigationSkeleton />}
+          <div className="flex shrink-0 items-center gap-2">
             <Skeleton className="h-9 w-24 rounded-lg max-xl:hidden" />
             <Skeleton className="h-9 w-28 rounded-lg" />
           </div>
@@ -120,7 +125,7 @@ export function ApplicationLoading({
             <PageLoading
               message={message}
               layout={layout}
-              heading={layout !== "home"}
+              heading={layout !== "home" && layout !== "explore"}
             />
           </div>
         </div>

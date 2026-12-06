@@ -71,3 +71,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@container product-content (width >= 56.25rem) {
+  .grid[data-dense] {
+    --gallery-columns: 4;
+  }
+}
+@container product-content (width >= 75rem) {
+  .grid[data-dense] {
+    --gallery-columns: 6;
+  }
+}

@@ -1112,10 +1112,13 @@
   .product-page-action-group [data-slot="button"] {
     min-height: var(--ui-control-size-touch);
   }
+  .application-loading[data-loading-view="explore"] .application-loading-header,
   .product-header {
     --product-header-mobile-inset: calc(1.5 * var(--spacing));
-    grid-template-columns: auto minmax(0, 1fr) auto;
     padding: 4px var(--product-header-mobile-inset);
+  }
+  .product-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
     column-gap: 4px;
   }
   .product-header .product-header-location {

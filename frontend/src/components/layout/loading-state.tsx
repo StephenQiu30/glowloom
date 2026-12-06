@@ -4,6 +4,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
 import { CanvasRefreshShell } from "@/components/canvas-editor/editor/canvas-refresh-shell";
+import gallery from "@/components/inspiration/explore-gallery.module.css";
 import type { Screen } from "./routes";
 
 /** Announce the real pending operation once; the spinner is decorative. */
@@ -30,6 +31,7 @@ export function LoadingState({
 
 export type LoadingLayout =
   | "home"
+  | "explore"
   | "grid"
   | "table"
   | "list"
@@ -44,10 +46,11 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
     case "login":
     case "register":
       return "home";
+    case "explore":
+      return "explore";
     case "assets":
     case "subjects":
     case "projects":
-    case "explore":
     case "canvas-home":
     case "ai-tools":
     case "motion-studio":
@@ -80,6 +83,19 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
 }
 
 const placeholderRows = [0, 1, 2, 3] as const;
+
+export function ExploreNavigationSkeleton() {
+  return (
+    <div
+      className="me-auto flex h-9 min-w-0 items-center gap-6 overflow-hidden"
+      aria-hidden="true"
+    >
+      {Array.from({ length: 10 }, (_, index) => (
+        <Skeleton key={index} className="h-4 w-14 shrink-0" />
+      ))}
+    </div>
+  );
+}
 
 function MediaGrid() {
   return (
@@ -162,6 +178,23 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      );
+    case "explore":
+      return (
+        <div className="flex flex-col gap-2">
+          <Skeleton className="size-9 self-end rounded-lg max-md:size-11" />
+          <div className={gallery.grid}>
+            {Array.from({ length: 8 }, (_, index) => (
+              <div key={index} className={gallery.entry}>
+                <Skeleton className="aspect-video w-full rounded-none" />
+                <div className={gallery.details}>
+                  <Skeleton className="h-(--ui-leading-control) w-2/3" />
+                  <Skeleton className="h-(--ui-leading-caption) w-1/3" />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       );

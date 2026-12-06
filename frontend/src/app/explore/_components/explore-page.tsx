@@ -30,6 +30,7 @@ export function ExplorePage({
 }) {
   const [search, setSearch] = useState(initialQuery);
   const router = useRouter();
+  const [skillFilter, setSkillFilter] = useState("all");
   const categoryGroup = useRef<HTMLDivElement>(null);
   const featuredTab = useRef<HTMLButtonElement>(null);
   const [selection, setSelection] = useState(() => {
@@ -64,9 +65,21 @@ export function ExplorePage({
         .find(Boolean);
   const content =
     category.kind === "skill" ? (
-      <ExploreSkillCatalog />
+      <ExploreSkillCatalog
+        filter={skillFilter}
+        onFilterChange={setSkillFilter}
+      />
     ) : examples.length ? (
-      <ExploreReferenceExamples items={examples} />
+      <ExploreReferenceExamples
+        items={examples}
+        dense={
+          scene?.id.endsWith(".visual") ||
+          scene?.id === "advertising.social" ||
+          category.id === "work.graphic" ||
+          category.id === "work.commerce" ||
+          scene?.id === "other.inspiration"
+        }
+      />
     ) : (
       <ContentState
         title={`${category.kind === "activity" ? "活动" : "作品"}尚未开放`}
@@ -161,7 +174,11 @@ export function ExplorePage({
             >
               <PageToolbar portal slot="filters">
                 <OverflowNavigation label={sceneLabel}>
-                  <TabsList variant="pill" aria-label={sceneLabel}>
+                  <TabsList
+                    className={styles.filters}
+                    variant="pill"
+                    aria-label={sceneLabel}
+                  >
                     {category.scenes.map((item) => (
                       <TabsTrigger key={item.id} value={item.id}>
                         {item.label}

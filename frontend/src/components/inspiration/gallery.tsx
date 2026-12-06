@@ -244,11 +244,17 @@ export function getExploreReferenceExamples(scene?: string) {
   return scene ? (examplesByScene[scene] ?? []) : featuredExamples;
 }
 
-export function ExploreReferenceExamples({ items }: { items: Preview[] }) {
+export function ExploreReferenceExamples({
+  items,
+  dense,
+}: {
+  items: Preview[];
+  dense?: boolean;
+}) {
   const galleryId = useId();
   return (
     <section aria-label="作品列表">
-      <div className={styles.grid}>
+      <div className={styles.grid} data-dense={dense || undefined}>
         {items.map((item, index) => (
           <InspirationPreview key={item.image} item={item}>
             <Button

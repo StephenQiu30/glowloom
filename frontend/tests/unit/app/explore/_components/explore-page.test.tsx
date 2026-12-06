@@ -166,3 +166,15 @@ it("opens a labeled drama poster as an image from the studio deep link", async (
   );
   expect(dialog.querySelector("video")).toBeNull();
 });
+
+it("reserves the skill filters and cards while the catalog is pending", () => {
+  listExploreSkills.mockReturnValueOnce(new Promise(() => {}));
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ExplorePage initialCategory="skill" />
+    </SWRConfig>,
+  );
+  const status = screen.getByRole("status", { name: "正在加载技能" });
+  expect(status.querySelectorAll("li").length).toBeGreaterThan(1);
+  expect(screen.queryByText("暂无已发布技能")).toBeNull();
+});

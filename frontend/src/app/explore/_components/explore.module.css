@@ -12,3 +12,30 @@
   inline-size: var(--ui-control-size-standard);
   mask-image: linear-gradient(to right, transparent, black 45%);
 }
+
+.filters[data-variant="pill"] > [role="tab"][aria-selected="true"] {
+  background-color: transparent;
+}
+.skills {
+  columns: 4;
+  column-gap: calc(2 * var(--spacing));
+}
+.skills > li {
+  break-inside: avoid;
+  margin-block-end: calc(4 * var(--spacing));
+}
+@container product-content (width < 75rem) {
+  .skills {
+    columns: 3;
+  }
+}
+@container product-content (width < 56.25rem) {
+  .skills {
+    columns: 2;
+  }
+}
+@container product-content (width < 31.25rem) {
+  .skills {
+    columns: 1;
+  }
+}
