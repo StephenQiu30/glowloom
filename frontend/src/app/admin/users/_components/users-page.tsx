@@ -78,8 +78,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 
-import "./user-directory.css";
-
 const defaultFilters = {
   search: "",
   status: "",
@@ -341,7 +339,7 @@ function UserAdministration() {
                   close();
                 }}
               >
-                <div className="admin-toolbar user-directory-filter-row">
+                <div className="admin-toolbar max-md:flex-col max-md:items-stretch">
                   <Field className="w-full sm:w-56 xl:w-60">
                     <FieldLabel
                       htmlFor={`${filterId}-search`}
@@ -360,7 +358,7 @@ function UserAdministration() {
                     />
                   </Field>
                   <div
-                    className="user-directory-filter-selects md:contents"
+                    className="max-md:grid max-md:grid-cols-2 max-md:gap-2 md:contents max-md:[&_>_p]:col-span-full max-md:[&_[data-slot=select-trigger]]:w-full max-md:[&_[data-slot=select-trigger]]:min-w-0"
                     role="group"
                     aria-labelledby={`${filterId}-account`}
                   >
@@ -418,7 +416,7 @@ function UserAdministration() {
                   </div>
 
                   <ButtonGroup
-                    className="user-directory-filter-actions"
+                    className="max-md:[&>button[type=submit]]:ms-auto"
                     aria-label="筛选操作"
                   >
                     <IconAction

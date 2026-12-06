@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskUsage } from "@/components/insights/task-usage";
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import { outputKindName } from "@/components/insights/contracts";
@@ -41,7 +42,7 @@ export function OutputMetrics({
   stats: API.DataCenterExecutionStats;
 }) {
   return (
-    <div className="grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4">
+    <div className="insights-metrics">
       {stats.outputs?.map(({ key, current, previous }) => (
         <Metric
           key={key}
@@ -119,16 +120,28 @@ function SkillAnalysis({ stats }: { stats: API.DataCenterExecutionStats }) {
 export function TasksAnalyticsPanel({
   report,
   href,
+  tab,
   toolbar,
+  onTabChange,
+  usageFilters,
 }: {
   report: Report;
   href: Href;
+  tab?: string;
   toolbar?: ReactNode;
+  onTabChange?: (tab: string) => void;
+  usageFilters?: { search: string; kind: string };
 }) {
-  const [selectedTab, setSelectedTab] = useState("outputs");
+  const [selectedTab, setSelectedTab] = useState(
+    report.authority?.details ? "usage" : "outputs",
+  );
   const canViewCosts = Boolean(report.authority?.finance);
+  const currentTab = tab ?? selectedTab;
   const activeTab =
-    selectedTab === "cost" && !canViewCosts ? "outputs" : selectedTab;
+    (currentTab === "cost" && !canViewCosts) ||
+    (currentTab === "usage" && !report.authority?.details)
+      ? "outputs"
+      : currentTab;
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -137,15 +150,14 @@ export function TasksAnalyticsPanel({
       ) : (
         <Tabs
           value={activeTab}
-          onValueChange={setSelectedTab}
+          onValueChange={onTabChange ?? setSelectedTab}
           className="min-w-0"
         >
-          <div className="dc-task-toolbar-row">
-            <TabsList
-              variant="pill"
-              aria-label="任务执行分析"
-              className="dc-task-tab-list"
-            >
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-(--product-toolbar-gap)">
+            <TabsList variant="pill" aria-label="任务执行分析">
+              {report.authority?.details && (
+                <TabsTrigger value="usage">任务用量</TabsTrigger>
+              )}
               <TabsTrigger value="outputs">创作产出</TabsTrigger>
               <TabsTrigger value="skills">Skill 调用</TabsTrigger>
               <TabsTrigger value="status">任务状态</TabsTrigger>
@@ -159,6 +171,31 @@ export function TasksAnalyticsPanel({
             {toolbar}
           </div>
 
+          {report.authority?.details && (
+            <TabsContent value="usage">
+              <TaskUsage
+                key={JSON.stringify([
+                  report.generation,
+                  report.criteria,
+                  usageFilters,
+                ])}
+                platform={{
+                  ...usageFilters,
+                  from: report.criteria?.from,
+                  to: report.criteria?.to,
+                  zone: report.criteria?.zone,
+                  organization: report.criteria?.organization,
+                  space_type: report.criteria?.space_type,
+                  scope: report.criteria?.scope,
+                  project: report.criteria?.project,
+                  origin: report.criteria?.origin,
+                  model: report.criteria?.model,
+                  modality: report.criteria?.modality,
+                  generation: report.generation,
+                }}
+              />
+            </TabsContent>
+          )}
           <TabsContent value="outputs">
             {report.execution ? (
               <OutputAnalysis stats={report.execution} />

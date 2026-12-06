@@ -44,7 +44,6 @@ import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import type { SelectedSubjectMedia } from "@/components/subjects/unified-contracts";
-import "./studios.css";
 
 const SourcePicker = dynamic(() =>
   import("@/components/subjects/unified-source-picker").then(
@@ -341,8 +340,7 @@ function StudioWorkspace({
             className="min-w-0"
           >
             <TabsList
-              variant="line"
-              className="studio-gallery-tabs w-full flex-wrap"
+              variant="pill"
               aria-label={marketing ? "营销模板分类" : "参考风格分类"}
             >
               {categories.map((value) => (
@@ -357,7 +355,7 @@ function StudioWorkspace({
             </TabsList>
             <TabsContent value={category}>
               {visibleStyles.length ? (
-                <div className="studio-template-grid">
+                <div className="grid grid-cols-3 gap-4 max-md:grid-cols-2 max-md:gap-3 @max-[42rem]/product-content:grid-cols-2 @max-[42rem]/product-content:gap-3">
                   {visibleStyles.map((item) => (
                     <Button
                       variant="ghost"
@@ -366,7 +364,7 @@ function StudioWorkspace({
                       data-size="asset-card"
                       key={item.title}
                       type="button"
-                      className="studio-template-card"
+                      className="group/card h-auto min-w-0 flex-col items-stretch justify-start gap-2 rounded-(--radius-panel) p-0 text-start font-normal"
                       onClick={() => {
                         setStyle(item.title);
                         editor.current?.editor.commands.focus(undefined, {
@@ -375,7 +373,7 @@ function StudioWorkspace({
                       }}
                       aria-pressed={style === item.title}
                     >
-                      <span className="studio-template-cover">
+                      <span className="relative aspect-video w-full overflow-hidden rounded-(--radius-panel) bg-muted group-aria-pressed/card:outline-1 group-aria-pressed/card:-outline-offset-1 group-aria-pressed/card:outline-ring">
                         <ReferenceCover image={item.image} />
                       </span>
                       <span className="resource-card-title">{item.title}</span>
@@ -428,19 +426,19 @@ function StudioWorkspace({
           <DialogDescription>
             选择一个风格，添加到当前创作想法。
           </DialogDescription>
-          <div className="studio-template-grid">
+          <div className="grid grid-cols-3 gap-4 max-md:grid-cols-2 max-md:gap-3 @max-[42rem]/product-content:grid-cols-2 @max-[42rem]/product-content:gap-3">
             {styles.map((item) => (
               <Button
                 variant="ghost"
                 type="button"
                 key={item.title}
-                className="studio-template-card"
+                className="group/card h-auto min-w-0 flex-col items-stretch justify-start gap-2 rounded-(--radius-panel) p-0 text-start font-normal"
                 onClick={() => {
                   setStyle(item.title);
                   setStyleOpen(false);
                 }}
               >
-                <span className="studio-template-cover">
+                <span className="relative aspect-video w-full overflow-hidden rounded-(--radius-panel) bg-muted">
                   <ReferenceCover image={item.image} />
                 </span>
                 <span>{item.title}</span>

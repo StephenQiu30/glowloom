@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "cn";
 import { useNotificationCenter } from "./notification-center";
-import "./notification-bell.css";
 
 export function NotificationBell({
   onLogin,
@@ -37,10 +36,13 @@ export function NotificationBell({
         center?.signedIn ? center.setInboxOpen(!center.inboxOpen) : onLogin()
       }
     >
-      <span className="notification-bell-symbol" aria-hidden="true">
+      <span
+        className="pointer-events-none relative inline-flex [&>.lucide]:size-(--ui-icon-size) [&>.lucide]:stroke-[length:var(--ui-icon-stroke)]"
+        aria-hidden="true"
+      >
         <Bell />
         {count ? (
-          <Badge className="notification-bell-count">
+          <Badge className="absolute -end-[9px] -top-[7px] h-[13px] min-w-[13px] px-0.5 text-[9px] leading-none tabular-nums">
             {count > 99 ? "99+" : count}
           </Badge>
         ) : null}

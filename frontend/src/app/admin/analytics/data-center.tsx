@@ -1,5 +1,9 @@
 "use client";
 import Link from "next/link";
+import {
+  readTaskUsageFilters,
+  TaskUsageFilterFields,
+} from "@/components/insights/task-usage";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useState } from "react";
@@ -64,7 +68,6 @@ import { CreditsAnalyticsPanel } from "./credits-panel";
 import { ApiCallsAnalyticsPanel } from "./api-calls-panel";
 import { OutputMetrics, TasksAnalyticsPanel } from "./tasks-panel";
 import { useOptionalSession } from "@/components/auth/session";
-import "./data-center.css";
 
 const paths: Record<string, string> = {
   overview: "/admin/analytics",
@@ -107,12 +110,18 @@ function Filters({
   onApply,
   showTrend,
   showBreakdown,
+  usage,
 }: {
   r?: Report;
   href: Href;
   onApply: () => void;
   showTrend: boolean;
   showBreakdown: boolean;
+  usage?: {
+    search: string;
+    kind: string;
+    onApply: (filters: ReturnType<typeof readTaskUsageFilters>) => void;
+  };
 }) {
   const router = useRouter();
   const c = r?.criteria;
@@ -129,6 +138,11 @@ function Filters({
       onSubmit={(e) => {
         e.preventDefault();
         const values = new FormData(e.currentTarget);
+        if (usage) {
+          usage.onApply(readTaskUsageFilters(values));
+          values.delete("kind");
+          values.delete("search");
+        }
         router.push(
           href({
             ...Object.fromEntries(
@@ -170,21 +184,25 @@ function Filters({
               />
             </ButtonGroup>
           </Field>
-          <Field className="w-auto max-w-full">
-            <FieldLabel className="sr-only" htmlFor="data-compare">
-              对照区间
-            </FieldLabel>
-            <NativeSelect
-              id="data-compare"
-              name="compare"
-              defaultValue={c?.compare ?? "previous"}
-            >
-              <NativeSelectOption value="previous">
-                上一等长区间
-              </NativeSelectOption>
-              <NativeSelectOption value="weekday">相同星期</NativeSelectOption>
-            </NativeSelect>
-          </Field>
+          {!usage && (
+            <Field className="w-auto max-w-full">
+              <FieldLabel className="sr-only" htmlFor="data-compare">
+                对照区间
+              </FieldLabel>
+              <NativeSelect
+                id="data-compare"
+                name="compare"
+                defaultValue={c?.compare ?? "previous"}
+              >
+                <NativeSelectOption value="previous">
+                  上一等长区间
+                </NativeSelectOption>
+                <NativeSelectOption value="weekday">
+                  相同星期
+                </NativeSelectOption>
+              </NativeSelect>
+            </Field>
+          )}
           <ButtonGroup aria-label="筛选操作">
             <CollapsibleTrigger asChild>
               <IconAction
@@ -198,8 +216,13 @@ function Filters({
             </Button>
           </ButtonGroup>
         </FieldGroup>
+        {usage && (
+          <FieldGroup className="mt-3 gap-3">
+            <TaskUsageFilterFields search={usage.search} kind={usage.kind} />
+          </FieldGroup>
+        )}
         {(showTrend || showBreakdown) && (
-          <FieldGroup className="mt-3 grid gap-3 sm:grid-cols-2">
+          <FieldGroup className="insights-field-grid mt-3">
             {showTrend && (
               <Field>
                 <FieldLabel htmlFor="data-interval">趋势粒度</FieldLabel>
@@ -295,7 +318,7 @@ function Filters({
           forceMount
           className="pt-3 data-[state=closed]:hidden"
         >
-          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <FieldGroup className="insights-field-grid">
             {(
               [
                 ["organization", "组织编号"],
@@ -389,6 +412,8 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
   const [action, setAction] = useState("");
   const [notice, setNotice] = useState("");
   const [share, setShare] = useState("");
+  const [taskTab, setTaskTab] = useState("usage");
+  const [usageFilters, setUsageFilters] = useState({ search: "", kind: "" });
   const needsDataCenterReport = !["credits", "api"].includes(activeView);
   const requestKey = new URLSearchParams(
     Array.from(params).filter(([k]) => keys.includes(k) || k === "ref"),
@@ -420,6 +445,11 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
   );
   const r = read.data?.report;
   const drill = params.get("drill") === "1";
+  const showingUsage =
+    activeView === "tasks" &&
+    taskTab === "usage" &&
+    !drill &&
+    r?.authority?.details;
   const href: Href = (changes, next = activeView) => {
     const base = new URLSearchParams(raw);
     base.delete("view");
@@ -556,11 +586,20 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
               r={r}
               href={href}
               onApply={close}
+              usage={
+                showingUsage
+                  ? { ...usageFilters, onApply: setUsageFilters }
+                  : undefined
+              }
               showTrend={
-                (activeView === "overview" || activeView === "tasks") && !drill
+                (activeView === "overview" || activeView === "tasks") &&
+                !drill &&
+                !showingUsage
               }
               showBreakdown={
-                !drill && (activeView === "overview" || activeView === "tasks")
+                !drill &&
+                !showingUsage &&
+                (activeView === "overview" || activeView === "tasks")
               }
             />
           )}
@@ -571,7 +610,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
   ) : null;
   return (
     <PageLayout screen="platform/analytics" hideSearch>
-      <div className="dc-analysis-content flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-4 [&_[data-slot=card]]:shadow-none">
         <HeaderLinks
           label="数据分析中心视图"
           active={activeView}
@@ -646,7 +685,10 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
               <TasksAnalyticsPanel
                 report={r}
                 href={href}
-                toolbar={hasTaskTabRow ? reportToolbar : undefined}
+                tab={taskTab}
+                toolbar={reportToolbar}
+                onTabChange={setTaskTab}
+                usageFilters={usageFilters}
               />
             ) : activeView === "overview" ? (
               <div className="grid min-w-0 gap-4">
@@ -669,7 +711,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
                   openApiHref={href({}, "api")}
                 />
                 {!r.suppressed && (
-                  <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+                  <div className="insights-panels min-w-0">
                     <Trend r={r} href={href} />
                     <Groups r={r} href={href} />
                   </div>

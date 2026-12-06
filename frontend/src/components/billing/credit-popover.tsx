@@ -94,19 +94,22 @@ export function CreditPopover({
   } = useCreditWallet(undefined, true, undefined, canvasScopeID);
   const available = wallet?.enabled ? wallet.general_credits : undefined;
   const billingLink = (previewOnly = false) => (
-    <div className="flex justify-end border-t pt-3">
-      <Button asChild variant="secondary" size="sm">
-        <Link
-          href={billingSections.overview.href}
-          tabIndex={previewOnly ? -1 : undefined}
-          onClick={() => {
-            setOpen(false);
-            setPreview(false);
-          }}
-        >
-          积分与账单 <ArrowRight data-icon="inline-end" />
-        </Link>
-      </Button>
+    <div className="flex flex-col gap-3">
+      <Separator />
+      <div className="flex justify-end">
+        <Button asChild variant="secondary" size="sm">
+          <Link
+            href={billingSections.overview.href}
+            tabIndex={previewOnly ? -1 : undefined}
+            onClick={() => {
+              setOpen(false);
+              setPreview(false);
+            }}
+          >
+            积分与账单 <ArrowRight data-icon="inline-end" />
+          </Link>
+        </Button>
+      </div>
     </div>
   );
   return (
@@ -180,9 +183,12 @@ export function CreditPopover({
           {canNavigate ? (
             billingLink()
           ) : (
-            <p className="border-t pt-3 text-xs text-muted-foreground">
-              画布同步完成后可前往账单。
-            </p>
+            <div className="flex flex-col gap-3">
+              <Separator />
+              <p className="text-xs text-muted-foreground">
+                画布同步完成后可前往账单。
+              </p>
+            </div>
           )}
         </PopoverContent>
       </Popover>

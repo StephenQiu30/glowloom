@@ -10,11 +10,61 @@ import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { setCSRFToken } from "@/lib/request";
+
+function PasswordInput({
+  id,
+  label,
+  autoComplete,
+  value,
+  disabled,
+  invalid,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  autoComplete: string;
+  value: string;
+  disabled: boolean;
+  invalid?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <InputGroup>
+      <InputGroupInput
+        id={id}
+        type={visible ? "text" : "password"}
+        required
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(e) => onChange(e.currentTarget.value)}
+        aria-invalid={invalid || undefined}
+        disabled={disabled}
+      />
+      <InputGroupAddon align="inline-end">
+        <InputGroupButton
+          size="icon-xs"
+          aria-label={visible ? `隐藏${label}` : `显示${label}`}
+          disabled={disabled}
+          onClick={() => setVisible((v) => !v)}
+        >
+          {visible ? <EyeOff /> : <Eye />}
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
+  );
+}
 
 export function PasswordChange({
   onPendingChange,
@@ -30,9 +80,6 @@ export function PasswordChange({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const flight = useRef<AbortController | null>(null);
@@ -125,106 +172,58 @@ export function PasswordChange({
       <FieldGroup>
         <Field data-disabled={pending}>
           <FieldLabel htmlFor={`${fieldId}-current`}>当前密码</FieldLabel>
-          <div className="relative flex items-center">
-            <Input
-              id={`${fieldId}-current`}
-              type={showCurrent ? "text" : "password"}
-              required
-              autoComplete="current-password"
-              className="pr-9"
-              value={currentPassword}
-              onChange={(e) => {
-                setCurrentPassword(e.currentTarget.value);
-                setError("");
-              }}
-              disabled={pending}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="absolute right-1.5"
-              aria-label={showCurrent ? "隐藏当前密码" : "显示当前密码"}
-              disabled={pending}
-              onClick={() => setShowCurrent((v) => !v)}
-            >
-              {showCurrent ? <EyeOff /> : <Eye />}
-            </Button>
-          </div>
+          <PasswordInput
+            id={`${fieldId}-current`}
+            label="当前密码"
+            autoComplete="current-password"
+            value={currentPassword}
+            disabled={pending}
+            onChange={(value) => {
+              setCurrentPassword(value);
+              setError("");
+            }}
+          />
         </Field>
-        <Field data-disabled={pending}>
+        <Field
+          data-disabled={pending}
+          data-invalid={sameAsCurrent || undefined}
+        >
           <FieldLabel htmlFor={`${fieldId}-new`}>新密码</FieldLabel>
-          <div className="relative flex items-center">
-            <Input
-              id={`${fieldId}-new`}
-              type={showNew ? "text" : "password"}
-              required
-              autoComplete="new-password"
-              className="pr-9"
-              value={newPassword}
-              onChange={(e) => {
-                setNewPassword(e.currentTarget.value);
-                setError("");
-              }}
-              aria-invalid={sameAsCurrent || undefined}
-              disabled={pending}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="absolute right-1.5"
-              aria-label={showNew ? "隐藏新密码" : "显示新密码"}
-              disabled={pending}
-              onClick={() => setShowNew((v) => !v)}
-            >
-              {showNew ? <EyeOff /> : <Eye />}
-            </Button>
-          </div>
+          <PasswordInput
+            id={`${fieldId}-new`}
+            label="新密码"
+            autoComplete="new-password"
+            value={newPassword}
+            disabled={pending}
+            invalid={sameAsCurrent}
+            onChange={(value) => {
+              setNewPassword(value);
+              setError("");
+            }}
+          />
           {sameAsCurrent ? (
-            <FieldDescription className="text-destructive">
-              新密码不能与当前密码相同
-            </FieldDescription>
+            <FieldError>新密码不能与当前密码相同</FieldError>
           ) : (
             <FieldDescription>
               建议使用 8 位及以上字符，包含字母与数字组合
             </FieldDescription>
           )}
         </Field>
-        <Field data-disabled={pending}>
+        <Field data-disabled={pending} data-invalid={mismatch || undefined}>
           <FieldLabel htmlFor={`${fieldId}-confirm`}>确认新密码</FieldLabel>
-          <div className="relative flex items-center">
-            <Input
-              id={`${fieldId}-confirm`}
-              type={showConfirm ? "text" : "password"}
-              required
-              autoComplete="new-password"
-              className="pr-9"
-              value={confirmPassword}
-              onChange={(e) => {
-                setConfirmPassword(e.currentTarget.value);
-                setError("");
-              }}
-              aria-invalid={mismatch || undefined}
-              disabled={pending}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              className="absolute right-1.5"
-              aria-label={showConfirm ? "隐藏确认新密码" : "显示确认新密码"}
-              disabled={pending}
-              onClick={() => setShowConfirm((v) => !v)}
-            >
-              {showConfirm ? <EyeOff /> : <Eye />}
-            </Button>
-          </div>
-          {mismatch ? (
-            <FieldDescription className="text-destructive">
-              两次输入的新密码不一致
-            </FieldDescription>
-          ) : null}
+          <PasswordInput
+            id={`${fieldId}-confirm`}
+            label="确认新密码"
+            autoComplete="new-password"
+            value={confirmPassword}
+            disabled={pending}
+            invalid={mismatch}
+            onChange={(value) => {
+              setConfirmPassword(value);
+              setError("");
+            }}
+          />
+          {mismatch ? <FieldError>两次输入的新密码不一致</FieldError> : null}
         </Field>
       </FieldGroup>
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

@@ -32,7 +32,7 @@ export function BillingOutcomeView({
   return (
     <section
       aria-label="费用与交付"
-      className="min-w-0 space-y-2 rounded border p-3 text-sm"
+      className="flex min-w-0 flex-col gap-2 rounded border p-3 text-sm"
     >
       <p>
         {chargeLabels[outcome?.charge_state ?? "unknown"] ??

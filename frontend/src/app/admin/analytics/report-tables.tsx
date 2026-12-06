@@ -124,7 +124,7 @@ export function ReportTable({
   const data = rows.map((cells, id) => ({ id, cells }));
   const page = useListPage(data);
   return (
-    <div className="dc-scroll grid gap-3">
+    <div className="grid min-w-0 gap-3 [&_[data-slot=table]_a]:underline [&_[data-slot=table]_a]:underline-offset-[3px] [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
       <DataTable<(typeof data)[number]>
         label={label}
         data={paginated ? data : page.rows}
@@ -145,7 +145,7 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
   const metrics: Record<string, API.DataCenterPair> = r.metrics ?? {};
   return (
     <>
-      <div className="grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="insights-metrics">
         {["creators", "productive", "delivered", "failure"].map((key) => {
           const pair = metrics[key];
           const current = pair?.current ?? (r.suppressed ? undefined : 0);
@@ -816,11 +816,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
   return (
     <Panel title="数据目录">
       <Tabs defaultValue="sources">
-        <TabsList
-          variant="line"
-          aria-label="目录内容"
-          className="[&>[data-slot=tabs-trigger]]:flex-none"
-        >
+        <TabsList variant="pill" aria-label="目录内容">
           <TabsTrigger value="sources">业务对象</TabsTrigger>
           <TabsTrigger value="metrics">指标口径</TabsTrigger>
         </TabsList>

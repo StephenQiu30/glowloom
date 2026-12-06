@@ -262,7 +262,7 @@ function EndpointRanking({
       </EmptyHeader>
     </Empty>
   ) : (
-    <div className="dc-scroll grid gap-3">
+    <div className="grid min-w-0 gap-3 [&_[data-slot=table]_a]:underline [&_[data-slot=table]_a]:underline-offset-[3px] [&_a]:wrap-anywhere [&_code]:wrap-anywhere">
       <DataTable
         label="接口调用排行"
         data={page.rows}
@@ -808,11 +808,7 @@ export function ApiCallsAnalyticsPanel({
       <Tabs value={tableView} onValueChange={setTableView}>
         <Card>
           <CardHeader className="items-center max-sm:grid-cols-1!">
-            <TabsList
-              variant="line"
-              aria-label="接口调用数据"
-              className="[&>[data-slot=tabs-trigger]]:flex-none"
-            >
+            <TabsList variant="pill" aria-label="接口调用数据">
               <TabsTrigger value="ranking">接口排行</TabsTrigger>
               <TabsTrigger value="history">请求流水</TabsTrigger>
             </TabsList>

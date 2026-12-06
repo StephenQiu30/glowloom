@@ -3,7 +3,6 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useEffect, useState } from "react";
-import "./information.css";
 import { getCanvasInformation } from "@/api/canvases";
 import { captureRequestContext } from "@/lib/request";
 import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
@@ -138,7 +137,7 @@ export function CanvasInformationDialog({
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
         aria-describedby={undefined}
-        className="canvas-information-surface flex max-h-[calc(100dvh-1.5rem)] min-h-[min(546px,calc(100dvh-1.5rem))] w-[calc(100dvw-1.5rem)] flex-col gap-4 overflow-y-auto rounded-2xl sm:max-w-[800px]"
+        className="flex max-h-[calc(100dvh-1.5rem)] min-h-[min(546px,calc(100dvh-1.5rem))] w-[calc(100dvw-1.5rem)] flex-col gap-4 overflow-y-auto rounded-2xl [--border:color-mix(in_srgb,var(--canvas-reference-foreground)_10%,transparent)] [--foreground:var(--canvas-reference-foreground)] [--muted-foreground:color-mix(in_srgb,var(--canvas-reference-foreground)_48%,transparent)] [--muted:var(--canvas-reference-text-start)] [--popover-foreground:var(--canvas-reference-foreground)] [--popover:var(--canvas-text-editor)] sm:max-w-[800px]"
         data-canvas-no-zoom
         data-canvas-shortcuts-ignore
         onPointerDown={(e) => e.stopPropagation()}

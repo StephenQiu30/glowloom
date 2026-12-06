@@ -9,9 +9,7 @@ import { Button } from "@/components/ui/button";
 import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { ExploreSearch } from "@/components/layout/explore-search";
-import exploreStyles from "../_components/explore.module.css";
 import { ExploreSkillCatalog } from "../_components/skill-catalog";
-import styles from "./search-results.module.css";
 const types = [
   { id: "inspiration", label: "灵感" },
   { id: "skill", label: "技能" },
@@ -42,7 +40,7 @@ export function ExploreSearchResults({
   return (
     <PageLayout screen="explore" search={{ ...search, mode: "hidden" }}>
       <h1 className="sr-only">搜索结果</h1>
-      <div className={styles.searchRow}>
+      <div className="mb-6 flex items-center gap-3 max-md:gap-2 max-md:[&_form]:w-0 max-md:[&_form]:flex-1">
         <Button asChild variant="ghost" size="icon-lg">
           <Link href="/explore" aria-label="返回探索">
             <ArrowLeft />
@@ -51,11 +49,7 @@ export function ExploreSearchResults({
         <ExploreSearch search={search} />
       </div>
       <Tabs value={type} onValueChange={(next) => navigate(query, next)}>
-        <TabsList
-          variant="line"
-          aria-label="搜索类型"
-          className={exploreStyles.sceneList}
-        >
+        <TabsList variant="pill" aria-label="搜索类型">
           {types.map((item) => (
             <TabsTrigger key={item.id} value={item.id}>
               {item.label}
