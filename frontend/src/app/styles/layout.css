@@ -493,6 +493,15 @@
   pointer-events: none;
   user-select: none;
   z-index: -1;
+  background: radial-gradient(
+    ellipse 78% 68% at 50% 0%,
+    color-mix(
+      in srgb,
+      var(--atmosphere-glow) var(--ui-ambient-strength),
+      transparent
+    ),
+    transparent 74%
+  );
 }
 .top-atmosphere-artwork {
   display: block;

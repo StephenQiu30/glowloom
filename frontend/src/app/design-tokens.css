@@ -63,7 +63,7 @@
   --home-tool-row: calc(2 * var(--ui-control-size-large) + --spacing(1.5));
   --home-card-gap: --spacing(2);
   --home-composer-height: calc(4 * var(--ui-control-size-large));
-  --home-hero-top: --spacing(6);
+  --home-hero-top: --spacing(13);
   --product-toolbar-icon-size: --spacing(4);
   --product-toolbar-gap: 0.5rem;
   --product-toolbar-padding: 0.25rem;
