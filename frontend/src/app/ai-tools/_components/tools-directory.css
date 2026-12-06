@@ -22,34 +22,7 @@
   min-block-size: var(--category-scrollport-height);
 }
 .tool-directory-navigation [data-slot="tabs-list"] {
-  display: flex;
-  gap: var(--secondary-tab-gap);
-  width: max-content;
-  max-width: none;
-  height: auto;
-  padding: 0;
-  background: transparent;
   overflow: visible;
-}
-.tool-directory-navigation [role="tab"] {
-  flex: none;
-  min-width: calc(var(--spacing) * 16);
-  min-height: var(--ui-control-size-default);
-  padding-inline: var(--ui-tab-padding-inline);
-  border: 0;
-  border-radius: var(--radius-full, 100vmax);
-  color: var(--muted-foreground);
-  font-size: var(--ui-text-control);
-  line-height: var(--ui-leading-control);
-}
-.tool-directory-navigation [role="tab"]:hover,
-.tool-directory-navigation [role="tab"][aria-selected="true"] {
-  background: var(--secondary);
-  color: var(--foreground);
-  box-shadow: none;
-}
-.tool-directory-navigation [role="tab"]:focus-visible {
-  outline-offset: calc(-1 * var(--spacing) / 2);
 }
 .tool-directory-section {
   padding-top: calc(var(--spacing) * 3);

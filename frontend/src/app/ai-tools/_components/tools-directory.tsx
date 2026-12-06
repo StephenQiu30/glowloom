@@ -88,7 +88,7 @@ export function ToolsDirectory() {
         >
           <StickyCategoryBar className="tool-directory-navigation">
             <OverflowNavigation label="工具分类">
-              <TabsList aria-label="分类">
+              <TabsList variant="pill" aria-label="分类">
                 {tabs.map((name) => (
                   <TabsTrigger key={name} value={name}>
                     {name}
