@@ -324,7 +324,7 @@
   align-items: center;
   justify-content: flex-end;
   padding: var(--layout-header-inset) var(--layout-header-inset)
-    var(--layout-header-bottom) var(--layout-content-start);
+    var(--layout-header-bottom) var(--layout-content-x);
 }
 .application-loading-mobile-brand {
   display: none;
@@ -421,10 +421,6 @@
 }
 .product-content {
   --product-floating-inset: var(--layout-header-inset);
-  --layout-content-start: max(
-    var(--layout-content-x),
-    calc((100cqi - var(--layout-content-max)) / 2)
-  );
   position: relative;
   isolation: isolate;
   container: product-content / inline-size;
@@ -650,7 +646,7 @@
   min-block-size: var(--layout-header-row);
   flex: none;
   padding: var(--layout-header-inset) var(--layout-header-inset)
-    var(--layout-header-bottom) var(--layout-content-start);
+    var(--layout-header-bottom) var(--layout-content-x);
 }
 .product-header .product-header-location,
 .product-header-toolbar:empty,
@@ -1052,9 +1048,7 @@
   padding: 32px 0 max(16px, env(safe-area-inset-bottom));
 }
 .workspace-page {
-  max-inline-size: var(--layout-content-max);
-  margin-inline: var(--layout-content-start, var(--layout-content-x))
-    var(--layout-content-x);
+  margin-inline: var(--layout-content-x);
 }
 .workspace-page {
   padding-block-start: var(--layout-content-top);

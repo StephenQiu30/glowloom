@@ -4,7 +4,7 @@ import { CreationComposerSkeleton } from "@/components/generation/composer-skele
 import { ApplicationLoading } from "@/components/layout/application-state";
 
 describe("首页与编辑器加载骨架屏", () => {
-  it("首页加载骨架使用共享内容框，并保留两栏工作台栅格", () => {
+  it("首页加载骨架复用正文、工作台和精选的布局", () => {
     const { container } = render(
       <ApplicationLoading
         layout="home"
@@ -18,16 +18,13 @@ describe("首页与编辑器加载骨架屏", () => {
       '.product-main .workspace-page[data-page="home"] .home-page',
     );
     expect(home).toBeTruthy();
-    expect(home?.querySelector(".creation-hero")?.className).toContain(
-      "max-w-(--home-hero-width)",
-    );
-    expect(home?.querySelector(".home-destination-grid")?.className).toContain(
-      "grid",
-    );
-    expect(home?.querySelector(".home-destination-links")?.className).toContain(
-      "grid-cols-2",
-    );
-    expect(home?.querySelector(".resource-card-grid")).toBeTruthy();
+    expect(home?.querySelector(".creation-hero")).toBeTruthy();
+    expect(
+      home?.querySelectorAll(".home-destination-grid .home-destination-link"),
+    ).toHaveLength(4);
+    expect(
+      home?.querySelectorAll(".inspiration-grid .work-cover"),
+    ).toHaveLength(4);
   });
 
   it("创作编辑器骨架在懒加载时提供可访问的状态提示与完整工具栏占位", () => {

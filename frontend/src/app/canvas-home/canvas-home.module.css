@@ -5,8 +5,6 @@
   min-block-size: 100%;
 }
 .hero {
-  max-inline-size: var(--home-hero-width);
-  margin-inline: auto;
   margin-block-end: clamp(
     var(--ui-control-size-large),
     4.5cqi,

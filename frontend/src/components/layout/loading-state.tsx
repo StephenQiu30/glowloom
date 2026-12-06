@@ -116,34 +116,31 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
     case "home":
       return (
         <div className="home-page min-h-full">
-          <div className="creation-hero mx-auto flex w-full max-w-(--home-hero-width) flex-col items-center">
+          <div className="creation-hero flex flex-col items-center">
             <Skeleton className="mb-4 h-9 w-64 max-w-full rounded-xl md:mb-6 md:h-10 md:w-80" />
             <div
               aria-hidden="true"
-              className="creation-toggle mb-4 flex h-12 w-(--home-toggle-width) max-w-full items-center gap-1 rounded-full border border-border/50 bg-secondary/75 p-1 md:mb-9 md:h-10"
+              className="creation-toggle flex items-center rounded-full border border-border/50 bg-secondary/75"
             >
               <Skeleton className="h-full flex-1 rounded-full bg-card/90" />
               <Skeleton className="h-full flex-1 rounded-full bg-transparent" />
             </div>
             <CreationComposerSkeleton />
           </div>
-          <div className="home-destinations mt-11 flex w-full flex-col gap-4 md:mt-[clamp(2.75rem,6cqi,5rem)]">
-            <div className="flex items-center justify-between gap-4">
+          <div className="home-destinations">
+            <div className="workspace-section-heading">
               <Skeleton className="h-6 w-24 rounded-md" />
               <Skeleton className="h-5 w-20 rounded-md" />
             </div>
-            <div className="home-destination-grid grid grid-cols-1 gap-2 md:gap-3 lg:grid-cols-[minmax(0,min(29%,var(--home-feature-width)))_minmax(0,1fr)]">
-              <div className="home-feature flex min-h-(--home-tool-row) flex-col justify-end rounded-2xl border border-border/50 bg-card/60 p-6">
+            <div className="home-destination-grid">
+              <div className="home-feature flex flex-col justify-end border border-border/50 bg-card/60 p-6">
                 <Skeleton className="h-5 w-32 rounded-md" />
               </div>
-              <div className="home-destination-links grid grid-cols-2 gap-2 md:gap-3">
+              <div className="home-destination-links">
                 {placeholderRows.map((index) => (
-                  <div
-                    key={index}
-                    className="flex min-h-(--home-tool-row) min-w-0 items-stretch gap-3 rounded-2xl bg-surface-1 p-1 max-md:flex-col"
-                  >
-                    <Skeleton className="w-2/5 shrink-0 rounded-xl max-md:aspect-2/1 max-md:w-full" />
-                    <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
+                  <div key={index} className="home-destination-link">
+                    <Skeleton className="home-destination-cover" />
+                    <div className="home-destination-copy">
                       <Skeleton className="h-4 w-20 max-w-full rounded-md" />
                       <Skeleton className="h-3 w-28 max-w-full rounded-md" />
                     </div>
@@ -152,12 +149,19 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
               </div>
             </div>
           </div>
-          <div className="inspiration mx-auto mt-11 flex w-full max-w-7xl flex-col gap-4 md:mt-[clamp(2.75rem,6cqi,5rem)]">
-            <div className="flex items-center justify-between gap-4">
+          <div className="inspiration">
+            <div className="workspace-section-heading">
               <Skeleton className="h-6 w-24 rounded-md" />
               <Skeleton className="h-4 w-20 rounded-md" />
             </div>
-            <MediaGrid />
+            <div className="inspiration-grid">
+              {placeholderRows.map((index) => (
+                <div key={index} className="grid min-w-0 gap-2">
+                  <Skeleton className="work-cover" />
+                  <Skeleton className="h-4 w-2/3 rounded-md" />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       );

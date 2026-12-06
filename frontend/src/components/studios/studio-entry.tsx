@@ -17,7 +17,7 @@ export function StudioEntry({
     <section
       aria-labelledby={id}
       className={cn(
-        "mx-auto flex w-full max-w-6xl flex-col gap-6 pt-4 md:gap-8 md:pt-10 xl:w-[86%]",
+        "flex min-w-0 flex-col gap-6 pt-4 md:gap-8 md:pt-10",
         className,
       )}
     >

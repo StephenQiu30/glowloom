@@ -28,8 +28,7 @@
   --workspace-navigation-history-line-height: var(--ui-leading-caption);
   --workspace-navigation-section-line-height: var(--ui-leading-body);
   --workspace-navigation-gap: 0.5rem;
-  --layout-content-x: --spacing(10);
-  --layout-content-max: var(--container-7xl);
+  --layout-content-x: clamp(--spacing(4), 2.5cqi, --spacing(10));
   --layout-content-top: --spacing(2);
   --layout-header-inset: --spacing(5);
   --layout-header-bottom: --spacing(3);
@@ -60,11 +59,9 @@
     calc(1rem + 1.2cqi),
     var(--text-3xl)
   );
-  --home-hero-width: min(83cqi, --spacing(300));
   --home-toggle-width: --spacing(80);
   --home-tool-row: calc(2 * var(--ui-control-size-large) + --spacing(1.5));
   --home-card-gap: --spacing(2);
-  --home-feature-width: --spacing(80);
   --home-composer-height: calc(4 * var(--ui-control-size-large));
   --home-hero-top: --spacing(20);
   --product-toolbar-icon-size: --spacing(4);

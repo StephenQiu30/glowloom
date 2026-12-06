@@ -1,8 +1,3 @@
-.entry {
-  width: min(100%, calc(40cqi + 36.5rem));
-  max-width: 75rem;
-}
-
 .atmosphere > svg {
   opacity: 0.8;
 }
@@ -194,8 +189,7 @@
   }
 }
 .recommendations {
-  width: min(100%, 62rem);
-  margin: 1rem auto 0;
+  margin-block-start: 1rem;
 }
 .recommendations [data-slot="button"] {
   flex: none;

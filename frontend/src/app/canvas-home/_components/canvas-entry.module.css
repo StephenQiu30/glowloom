@@ -1,8 +1,6 @@
 .entry {
   display: grid;
   gap: clamp(var(--layout-gap), 3cqi, var(--ui-control-size-standard));
-  inline-size: min(100%, var(--home-hero-width));
-  margin-inline: auto;
 }
 .blank[data-slot="button"] {
   position: relative;
@@ -88,9 +86,8 @@
   line-height: var(--ui-leading-control);
 }
 .prompt {
+  --conversation-column: 100%;
   min-inline-size: 0;
-  inline-size: min(100%, calc(var(--home-hero-width) * 0.8));
-  margin-inline: auto;
 }
 .error {
   display: flex;
