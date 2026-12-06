@@ -145,7 +145,7 @@ export function StudioReferences({
   );
   return (
     <>
-      <div className="min-w-0 space-y-2">
+      <div className="flex min-w-0 flex-col gap-2">
         {libraryOnly ? (
           <Button
             variant="ghost"

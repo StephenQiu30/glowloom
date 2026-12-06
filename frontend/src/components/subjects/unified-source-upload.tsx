@@ -272,7 +272,7 @@ export function UnifiedSubjectSourceUpload({
           />
           {entries.length > 1 ? (
             <ul
-              className="max-h-40 space-y-1 overflow-y-auto text-sm text-muted-foreground"
+              className="flex max-h-40 flex-col gap-1 overflow-y-auto text-sm text-muted-foreground"
               aria-label="已选择文件"
             >
               {entries.map((entry, index) => (

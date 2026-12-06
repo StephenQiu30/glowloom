@@ -1,6 +1,7 @@
 "use client";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { Separator } from "@/components/ui/separator";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
@@ -511,8 +512,9 @@ function TeamAdministration() {
                 <CollapsibleContent
                   forceMount
                   hidden={!advanced}
-                  className="border-t pt-3"
+                  className="flex flex-col gap-3"
                 >
+                  <Separator />
                   <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
                     <Field>
                       <FieldLabel htmlFor={`${filterId}-administrator`}>

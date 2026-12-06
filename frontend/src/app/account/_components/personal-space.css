@@ -69,14 +69,11 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   min-width: 0;
   padding: 1rem 0;
-  border: 1px solid var(--border);
+  background: var(--surface-1);
   border-radius: var(--radius-xl);
 }
 .credit-metrics > div {
   padding-inline: clamp(0.65rem, 2cqi, 1.5rem);
-}
-.credit-metrics > div + div {
-  border-inline-start: 1px solid var(--border);
 }
 .credit-metrics dt,
 .credit-metrics small {

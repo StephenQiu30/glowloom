@@ -297,7 +297,7 @@ export function Settings({
     <Button
       type="button"
       variant="ghost"
-      className="h-12 w-full justify-between px-0"
+      className="h-12 w-full justify-between rounded-xl px-3 hover:bg-muted/50"
       disabled={busy}
       onClick={() => setTab(view)}
     >
@@ -370,7 +370,7 @@ export function Settings({
             />
           ) : profile ? (
             <>
-              <div className="flex min-h-14 items-center gap-3">
+              <div className="flex min-h-14 items-center gap-3 rounded-xl bg-muted/35 p-3">
                 <BoundAvatar
                   assetID={profile.avatar_asset_id}
                   cacheKey={`me:${session.actor.id}`}
@@ -379,13 +379,14 @@ export function Settings({
                   size="compact"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate">{profile.display_name}</p>
+                  <p className="truncate font-medium">{profile.display_name}</p>
                   <p className="truncate text-sm text-muted-foreground">
                     {profile.email}
                   </p>
                 </div>
                 <Button
-                  variant="ghost"
+                  variant="secondary"
+                  size="sm"
                   disabled={busy}
                   onClick={() => {
                     setName(profile.display_name);
@@ -396,7 +397,7 @@ export function Settings({
                   编辑资料
                 </Button>
               </div>
-              <div>
+              <div className="grid gap-1">
                 {row(
                   "主题模式",
                   (

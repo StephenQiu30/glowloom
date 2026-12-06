@@ -161,7 +161,7 @@ function FilterSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="space-y-1">
+    <div className="flex flex-col gap-1">
       <span className="text-sm">{label}</span>
       <Select
         value={value || "all"}
@@ -200,7 +200,7 @@ function FilterMultiSelect({
   onChange: (values: string[]) => void;
 }) {
   return (
-    <FieldSet className="gap-2 space-y-0" aria-label={label}>
+    <FieldSet className="gap-2" aria-label={label}>
       <FieldLegend variant="label" className="mb-0">
         {label}
       </FieldLegend>

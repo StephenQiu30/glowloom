@@ -45,6 +45,7 @@ import { useBatchOperation } from "@/components/governance/use-batch-operation";
 import { BatchDialog } from "@/components/governance/batch-dialog";
 import { userBatchAction } from "@/components/governance/batch-actions";
 import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 import { ColumnMenu } from "@/components/governance/column-menu";
 import {
   Collapsible,
@@ -458,7 +459,8 @@ function UserAdministration() {
                 {error === "结束时间必须晚于开始时间。" && (
                   <p role="alert">{error}</p>
                 )}
-                <CollapsibleContent className="border-t pt-3">
+                <CollapsibleContent className="flex flex-col gap-3">
+                  <Separator />
                   <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
                     <Field>
                       <FieldLabel htmlFor={`${filterId}-verified`}>

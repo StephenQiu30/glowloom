@@ -15,6 +15,7 @@ import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 import { ContentState } from "@/components/layout/content-state";
 import { CreditActivity } from "./credit-activity";
 import { ProfileActions } from "./profile-actions";
+import { SettingsSkeleton } from "./settings-skeleton";
 import "./personal-space.css";
 
 const FavoriteAssets = dynamic(() =>
@@ -23,10 +24,18 @@ const FavoriteAssets = dynamic(() =>
 const ProjectList = dynamic(() =>
   import("@/components/projects/project-list").then((m) => m.ProjectList),
 );
+const Settings = dynamic(
+  () => import("./account-page").then((m) => m.Settings),
+  { loading: () => <SettingsSkeleton /> },
+);
 
-export function PersonalSpace() {
+export function PersonalSpace({
+  initialContent = "works",
+}: {
+  initialContent?: "works" | "favorites" | "canvases" | "settings";
+} = {}) {
   const { actor } = useSession();
-  const [content, setContent] = useState("works");
+  const [content, setContent] = useState<string>(initialContent);
   const [filter, setFilter] = useState<"active" | "archived" | "deleted">(
     "active",
   );
@@ -61,17 +70,18 @@ export function PersonalSpace() {
           <ProfileActions key={actor.id} actorId={actor.id} />
         </aside>
         <div className="profile-main">
-          <CreditActivity key={actor.id} />
+          {content !== "settings" && <CreditActivity key={actor.id} />}
           <Tabs
             value={content}
             onValueChange={setContent}
             className="personal-content"
           >
             <HeaderNavigation label="个人空间视图" active={content}>
-              <TabsList aria-label="个人内容">
+              <TabsList variant="pill" aria-label="个人内容">
                 <TabsTrigger value="works">作品</TabsTrigger>
                 <TabsTrigger value="favorites">收藏</TabsTrigger>
                 <TabsTrigger value="canvases">画布</TabsTrigger>
+                <TabsTrigger value="settings">账号设置</TabsTrigger>
               </TabsList>
             </HeaderNavigation>
             <TabsContent value="works">
@@ -119,6 +129,11 @@ export function PersonalSpace() {
                   onSortChange={setSort}
                 />
               </Suspense>
+            </TabsContent>
+            <TabsContent value="settings">
+              <div className="max-w-2xl">
+                <Settings />
+              </div>
             </TabsContent>
           </Tabs>
         </div>
