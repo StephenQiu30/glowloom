@@ -350,7 +350,7 @@ export function ConversationComposer({
       ref={anchor}
       data-variant="composer"
       className={cn(
-        "conversation-composer creation-input-surface creation-composer relative w-full flex-col items-stretch p-4 text-left",
+        "conversation-composer creation-composer creation-input-surface relative w-full flex-col items-stretch p-4 text-left",
         textReference && "p-3",
       )}
       data-welcome={welcome}

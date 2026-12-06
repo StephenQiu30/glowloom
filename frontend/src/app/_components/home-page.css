@@ -41,7 +41,7 @@
 .creation-toggle[aria-hidden] {
   width: min(100%, var(--home-toggle-width));
   height: var(--ui-control-size-large);
-  margin: 0 auto var(--ui-control-size-default);
+  margin: 0 auto var(--layout-gap);
   padding: calc(var(--spacing) / 2);
   gap: var(--spacing);
 }
@@ -95,10 +95,6 @@
 
 .home-canvas-launch {
   margin-bottom: 1rem;
-}
-
-.creation-hero[data-mode="canvas"] .creation-input-surface {
-  --creation-prompt-min-height: 2.5rem;
 }
 
 .home-destinations,

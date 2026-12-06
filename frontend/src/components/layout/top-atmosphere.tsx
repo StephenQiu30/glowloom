@@ -87,9 +87,9 @@ export function TopAtmosphere({
           >
             <ellipse
               cx="600"
-              cy="123.5"
-              rx="388"
-              ry="121.883"
+              cy="88"
+              rx="420"
+              ry="150"
               className="top-atmosphere-mask-fill"
               filter={`url(#${blurId})`}
             />
