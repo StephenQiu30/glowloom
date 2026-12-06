@@ -316,7 +316,7 @@ export function ReferenceControls({
   }, [referenceContext, referenceOwner]);
   const referenceUploadInput = useRef<HTMLInputElement>(null);
   const referenceStackAnchor = useRef<HTMLDivElement>(null);
-  const referenceStackAdd = useRef<HTMLButtonElement>(null);
+  const directUpload = home && !assistant && !inline && draft.mode !== "motion";
   const stackAnchor = useMemo(
     () => ({
       current: {
@@ -328,6 +328,7 @@ export function ReferenceControls({
     [],
   );
   const inlineSource = useRef(false);
+  const [confirmFile, setConfirmFile] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   function rememberAsset(asset: API.AssetSummary) {
     const name = asset.file_name;
@@ -506,7 +507,9 @@ export function ReferenceControls({
       setError("");
       if (inline) {
         setDetailsID(null);
-        session.editor.commands.focus(undefined, { scrollIntoView: false });
+        // A queued editor focus would dismiss the upload confirmation on the next frame.
+        if (!directUpload || binding.source.kind !== "pending_upload")
+          session.editor.commands.focus(undefined, { scrollIntoView: false });
       }
     } catch (e) {
       setError(String(e));
@@ -713,7 +716,10 @@ export function ReferenceControls({
     } else add(pending, inline);
     setFiles((prev) => new Map(prev).set(pending.id, file));
     setReview(false);
-    if (compact) setDetailsID(pending.id);
+    if (compact) {
+      if (directUpload && inline && !replace) setConfirmFile(pending.id);
+      setDetailsID(pending.id);
+    }
   }
   const acceptFiles = useEffectEvent((values: File[]) => {
     if (!projectID) {
@@ -803,8 +809,10 @@ export function ReferenceControls({
         throw new Error("上传范围不匹配");
       rememberAsset(result.asset);
       const source = mediaBinding(result.asset, ref.role).source;
-      if (!session.resolveUpload(ticket, source))
-        setError("该上传所属引用已改变；结果保留在参考素材，可重新选择。");
+      if (session.resolveUpload(ticket, source)) {
+        if (directUpload)
+          setDetailsID((current) => (current === id ? null : current));
+      } else setError("该上传所属引用已改变；结果保留在参考素材，可重新选择。");
       setFiles((prev) => {
         if (prev.get(id) !== file) return prev;
         const next = new Map(prev);
@@ -1573,51 +1581,56 @@ export function ReferenceControls({
               {home && !assistant ? (
                 <div ref={referenceStackAnchor}>
                   <ReferenceStack
-                    addButtonRef={referenceStackAdd}
                     inline={inline}
                     disabled={disabled}
-                    entries={draft.references.map((ref) => {
-                      const subject = unifiedReferencePreview(ref);
-                      const file =
-                        ref.source.kind === "pending_upload"
-                          ? files.get(ref.id)
-                          : undefined;
-                      return {
-                        id: ref.id,
-                        label: file?.name ?? displayLabel(ref.id),
-                        ...(ref.source.kind === "pending_upload"
-                          ? {
-                              status: uploading.includes(ref.id)
-                                ? "正在上传"
-                                : "待上传",
-                            }
-                          : {}),
-                        preview:
-                          file && ref.mediaKind === "image" ? (
-                            <LocalImage file={file} />
-                          ) : authorized && subject ? (
-                            <UnifiedSubjectMedia
-                              scopeID={scopeID}
-                              media={subject}
-                              label={displayLabel(ref.id)}
-                            />
-                          ) : authorized &&
-                            ref.source.kind === "media" &&
-                            ref.mediaKind !== "audio" ? (
-                            <ProjectMediaPreview
-                              projectID={projectID}
-                              id={ref.source.sourceId}
-                              kind={ref.mediaKind}
-                              compact
-                            />
-                          ) : (
-                            <ImageIcon className="m-auto mt-5 size-4" />
-                          ),
-                      };
-                    })}
+                    entries={draft.references
+                      .filter((ref) => !directUpload || !mentioned.has(ref.id))
+                      .map((ref) => {
+                        const subject = unifiedReferencePreview(ref);
+                        const file =
+                          ref.source.kind === "pending_upload"
+                            ? files.get(ref.id)
+                            : undefined;
+                        return {
+                          id: ref.id,
+                          label: file?.name ?? displayLabel(ref.id),
+                          ...(ref.source.kind === "pending_upload"
+                            ? {
+                                status: uploading.includes(ref.id)
+                                  ? "正在上传"
+                                  : "待上传",
+                              }
+                            : {}),
+                          preview:
+                            file && ref.mediaKind === "image" ? (
+                              <LocalImage file={file} />
+                            ) : authorized && subject ? (
+                              <UnifiedSubjectMedia
+                                scopeID={scopeID}
+                                media={subject}
+                                label={displayLabel(ref.id)}
+                              />
+                            ) : authorized &&
+                              ref.source.kind === "media" &&
+                              ref.mediaKind !== "audio" ? (
+                              <ProjectMediaPreview
+                                projectID={projectID}
+                                id={ref.source.sourceId}
+                                kind={ref.mediaKind}
+                                compact
+                              />
+                            ) : (
+                              <ImageIcon className="m-auto mt-5 size-4" />
+                            ),
+                        };
+                      })}
                     onAdd={() => {
-                      if (!projectID && onChooseProject) onChooseProject();
-                      else setAddOpen(true);
+                      if ((!projectID || !authorized) && onChooseProject)
+                        onChooseProject();
+                      else if (directUpload) {
+                        inlineSource.current = true;
+                        referenceUploadInput.current?.click();
+                      } else setAddOpen(true);
                     }}
                     onSelect={setDetailsID}
                     onRemove={(id) => {
@@ -1705,9 +1718,10 @@ export function ReferenceControls({
                     <Popover
                       key={ref.id}
                       open={detailsID === ref.id}
-                      onOpenChange={(open) =>
-                        setDetailsID(open ? ref.id : null)
-                      }
+                      onOpenChange={(open) => {
+                        setDetailsID(open ? ref.id : null);
+                        if (!open) setConfirmFile(null);
+                      }}
                     >
                       {home && !assistant ? (
                         <PopoverAnchor virtualRef={stackAnchor} />
@@ -1773,6 +1787,12 @@ export function ReferenceControls({
                         aria-label="参考详情"
                         onClick={(event) => event.stopPropagation()}
                         onCloseAutoFocus={(event) => {
+                          if (directUpload) {
+                            event.preventDefault();
+                            if (!session.editor.isDestroyed)
+                              session.editor.view.focus();
+                            return;
+                          }
                           if (home && !assistant) {
                             event.preventDefault();
                             referenceStackAnchor.current
@@ -1794,7 +1814,12 @@ export function ReferenceControls({
                       >
                         <PopoverHeader>
                           <PopoverTitle>
-                            {displayLabel(ref.id)}
+                            <span className="min-w-0 truncate">
+                              {ref.source.kind === "pending_upload"
+                                ? (files.get(ref.id)?.name ??
+                                  displayLabel(ref.id))
+                                : displayLabel(ref.id)}
+                            </span>
                             {linked ? (
                               <Badge variant="secondary" className="ml-2">
                                 <Link2 data-icon="inline-start" />
@@ -1803,8 +1828,31 @@ export function ReferenceControls({
                             ) : null}
                           </PopoverTitle>
                         </PopoverHeader>
-                        {referenceCards}
-                        {uploadConsent}
+                        {confirmFile === ref.id &&
+                        ref.source.kind === "pending_upload" &&
+                        files.has(ref.id) ? (
+                          <>
+                            {uploadConsent}
+                            <Button
+                              type="button"
+                              disabled={
+                                disabled ||
+                                !review ||
+                                uploading.includes(ref.id)
+                              }
+                              onClick={() => void upload(ref.id)}
+                            >
+                              {uploading.includes(ref.id)
+                                ? "正在上传"
+                                : "上传文件"}
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            {referenceCards}
+                            {uploadConsent}
+                          </>
+                        )}
                       </PopoverContent>
                     </Popover>
                   );
@@ -1834,7 +1882,7 @@ export function ReferenceControls({
                       onAdd={addCanvasSource}
                     />
                   ))}
-                {!frameSlots?.length && (
+                {!directUpload && !frameSlots?.length && (
                   <Popover
                     open={addOpen}
                     onOpenChange={(open) => {
@@ -1879,7 +1927,9 @@ export function ReferenceControls({
                       onCloseAutoFocus={(event) => {
                         if (home && !assistant) {
                           event.preventDefault();
-                          referenceStackAdd.current?.focus();
+                          referenceStackAnchor.current
+                            ?.querySelector<HTMLButtonElement>("button")
+                            ?.focus();
                         } else if (menu || session.editor.isFocused)
                           event.preventDefault();
                       }}

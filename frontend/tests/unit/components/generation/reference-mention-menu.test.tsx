@@ -266,3 +266,56 @@ it("纯文本模型的 @ 菜单隐藏主体和媒体分类", async () => {
   }
   expect(editor.getText()).toBe("@");
 });
+
+it("首页加号直接选择文件并插入正文，不重复堆叠，上传仍需确认", async () => {
+  jest.spyOn(URL, "createObjectURL").mockReturnValue("blob:local-preview");
+  jest.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const editor = new Editor(
+    composerEditorOptions({
+      contextKey: "home/direct",
+      replicaId: "test",
+      draft: emptyPromptDraft(),
+    }),
+  );
+  editors.push(editor);
+  document.body.appendChild(editor.view.dom);
+  const session = new ComposerSession(editor);
+  const tree = () => (
+    <ReferenceControls
+      session={session}
+      draft={session.snapshot().draft}
+      projectID="project"
+      authorized
+      compact
+      home
+    />
+  );
+  const { rerender } = render(tree());
+  const input = screen.getByLabelText("上传参考文件");
+  const picker = jest.spyOn(input, "click");
+  fireEvent.click(screen.getByRole("button", { name: "添加参考" }));
+  expect(picker).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog", { name: "添加参考素材" })).toBeNull();
+  fireEvent.change(input, {
+    target: {
+      files: [new File(["photo"], "海边.jpg", { type: "image/jpeg" })],
+    },
+  });
+  rerender(tree());
+  expect(
+    editor.view.dom.querySelector("[data-reference-slot]")?.textContent,
+  ).toBe("海边.jpg");
+  expect(screen.queryByRole("button", { name: /展开参考/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "添加参考" })).toBeTruthy();
+  expect(
+    await screen.findByRole("button", { name: "上传文件" }),
+  ).toHaveProperty("disabled", true);
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "我已确认这些素材可以用于本次创作" }),
+  );
+  expect(screen.getByRole("button", { name: "上传文件" })).toHaveProperty(
+    "disabled",
+    false,
+  );
+  editor.view.dom.remove();
+});
