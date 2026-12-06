@@ -1,13 +1,8 @@
 "use client";
 
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectValue,
-} from "@/components/ui/select";
-import { ComposerSelectTrigger } from "./composer-toolbar";
+import { ChevronDown } from "lucide-react";
+import { DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
+import { ComposerChoiceMenu, ComposerToolbarButton } from "./composer-toolbar";
 import { creationModeLabel } from "./creation-contract";
 
 export function GenerationModeSelect({
@@ -24,25 +19,29 @@ export function GenerationModeSelect({
   onChange: (mode: string) => void;
 }) {
   return (
-    <Select value={value} disabled={disabled} onValueChange={onChange}>
-      <ComposerSelectTrigger aria-label={label} className="w-auto">
-        <SelectValue />
-      </ComposerSelectTrigger>
-      <SelectContent
-        position="popper"
-        side="top"
-        align="start"
-        sideOffset={8}
-        collisionPadding={8}
-      >
-        <SelectGroup>
-          {options.map(({ mode, label, disabled }) => (
-            <SelectItem key={mode} value={mode} disabled={disabled}>
-              {label ?? creationModeLabel(mode)}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <ComposerChoiceMenu
+      label={label}
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+      trigger={
+        <ComposerToolbarButton aria-label={label}>
+          {options.find((option) => option.mode === value)?.label ??
+            creationModeLabel(value)}
+          <ChevronDown aria-hidden="true" data-icon="inline-end" />
+        </ComposerToolbarButton>
+      }
+    >
+      {options.map(({ mode, label, disabled }) => (
+        <DropdownMenuRadioItem
+          key={mode}
+          value={mode}
+          disabled={disabled}
+          className="min-h-9 max-md:min-h-11"
+        >
+          {label ?? creationModeLabel(mode)}
+        </DropdownMenuRadioItem>
+      ))}
+    </ComposerChoiceMenu>
   );
 }

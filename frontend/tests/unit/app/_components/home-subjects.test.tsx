@@ -136,7 +136,9 @@ beforeEach(() => {
 
 it("参考入口重试准备独立上下文，不展示项目选择或未授权素材", async () => {
   render(<Page />);
-  fireEvent.click(await screen.findByRole("button", { name: "添加参考" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /^添加参考(?:素材)?$/ }),
+  );
   await waitFor(() => expect(state.ensure).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole("button", { name: /选择.*项目/ })).toBeNull();
   expect(screen.queryByRole("option", { name: "上传参考内容" })).toBeNull();
@@ -240,17 +242,21 @@ it("图片主体引用切至视频不泄漏，返回图片仍有同一引用", a
     "disabled",
     false,
   );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "创作类型" }), {
+  fireEvent.keyDown(screen.getByRole("button", { name: "创作类型" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(await screen.findByRole("option", { name: "视频生成" }));
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: "视频生成" }),
+  );
   await waitFor(() =>
     expect(screen.getByLabelText("创作提示词").textContent).toBe(""),
   );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "创作类型" }), {
+  fireEvent.keyDown(screen.getByRole("button", { name: "创作类型" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(await screen.findByRole("option", { name: "图片生成" }));
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: "图片生成" }),
+  );
   await waitFor(() =>
     expect(screen.getByLabelText("创作提示词").textContent).toBe("主体1"),
   );

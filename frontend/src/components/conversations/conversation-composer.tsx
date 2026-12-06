@@ -37,7 +37,7 @@ import {
   ComposerToolbar,
   ComposerToolbarActions,
   ComposerToolbarButton,
-  ComposerPopoverContent,
+  ComposerHoverPopover,
 } from "@/components/generation/composer-toolbar";
 import {
   ConversationSkillPicker,
@@ -584,8 +584,11 @@ export function ConversationComposer({
           </span>
         )}
         {!homeGeneration && projectControl}
-        <Popover>
-          <PopoverTrigger asChild>
+        <ComposerHoverPopover
+          width="media-preferences"
+          className="gap-3"
+          aria-label="创作设置"
+          trigger={
             <ComposerToolbarButton
               type="button"
               variant="ghost"
@@ -602,43 +605,37 @@ export function ConversationComposer({
                 创作设置
               </span>
             </ComposerToolbarButton>
-          </PopoverTrigger>
-          <ComposerPopoverContent
-            width="media-preferences"
-            side="top"
-            align="start"
-            className="gap-3"
-          >
-            <PopoverTitle>创作设置</PopoverTitle>
-            <ConversationMediaSettings
-              projectID={projectID}
-              authorized={authorized && !c.denied}
-              disabled={c.phase !== "idle"}
-              value={c.settings.mediaPreferences ?? {}}
-              onChange={(mediaPreferences) =>
-                c.changeSettings({ ...c.settings, mediaPreferences })
+          }
+        >
+          <PopoverTitle>创作设置</PopoverTitle>
+          <ConversationMediaSettings
+            projectID={projectID}
+            authorized={authorized && !c.denied}
+            disabled={c.phase !== "idle"}
+            value={c.settings.mediaPreferences ?? {}}
+            onChange={(mediaPreferences) =>
+              c.changeSettings({ ...c.settings, mediaPreferences })
+            }
+          />
+          {projectSetting}
+          <Field>
+            <FieldLabel htmlFor={budgetID}>本轮预算上限（元）</FieldLabel>
+            <Input
+              id={budgetID}
+              inputMode="decimal"
+              value={c.settings.budget}
+              onChange={(event) =>
+                c.changeSettings({
+                  ...c.settings,
+                  budget: event.target.value,
+                })
               }
             />
-            {projectSetting}
-            <Field>
-              <FieldLabel htmlFor={budgetID}>本轮预算上限（元）</FieldLabel>
-              <Input
-                id={budgetID}
-                inputMode="decimal"
-                value={c.settings.budget}
-                onChange={(event) =>
-                  c.changeSettings({
-                    ...c.settings,
-                    budget: event.target.value,
-                  })
-                }
-              />
-            </Field>
-            <p className="text-xs leading-5 text-muted-foreground">
-              生成方案会列出模型、参数和预计费用，实际费用以任务回执为准。
-            </p>
-          </ComposerPopoverContent>
-        </Popover>
+          </Field>
+          <p className="text-xs leading-5 text-muted-foreground">
+            生成方案会列出模型、参数和预计费用，实际费用以任务回执为准。
+          </p>
+        </ComposerHoverPopover>
         <Popover
           open={skillsOpen}
           onOpenChange={(open) => {

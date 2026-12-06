@@ -38,7 +38,7 @@ import {
 } from "@/components/generation/composer-toolbar";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { ReferenceStack } from "@/components/generation/reference-stack";
-import { ProjectRequiredPopover } from "@/components/generation/project-required-popover";
+import { CreationPrerequisitePopover } from "@/components/generation/creation-prerequisite-popover";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup } from "@/components/ui/field";
 import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
@@ -264,24 +264,28 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
         }}
       />
     ) : null;
-  function projectEntry(
+  function creationEntry(
     trigger: ReactElement,
     title: string,
     description: string,
+    hover = false,
   ) {
-    if (independentType) {
+    if (independentType && !hover) {
       return cloneElement(trigger as ReactElement<{ onClick?: () => void }>, {
         onClick: prepare,
       });
     }
     return supported ? (
-      <ProjectRequiredPopover
+      <CreationPrerequisitePopover
+        hover={hover}
+        disabled={locked || switching}
         title={title}
         description={description}
-        onChooseProject={prepare}
+        actionLabel={independentType ? "进入创作" : "选择项目"}
+        onAction={prepare}
       >
         {trigger}
-      </ProjectRequiredPopover>
+      </CreationPrerequisitePopover>
     ) : (
       trigger
     );
@@ -442,7 +446,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                                   disabled={locked || switching}
                                   addLabel="添加参考素材"
                                   renderAdd={(trigger) =>
-                                    projectEntry(
+                                    creationEntry(
                                       trigger,
                                       "添加参考素材",
                                       "选择项目后，可从项目素材或上传内容添加参考。",
@@ -502,23 +506,28 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                                 onChooseProject={prepare}
                               />
                             ) : (
-                              <ComposerToolbarButton onClick={prepare}>
-                                <Box data-icon="inline-start" />
-                                选择模型
-                                <ChevronDown data-icon="inline-end" />
-                              </ComposerToolbarButton>
+                              creationEntry(
+                                <ComposerToolbarButton aria-label="生成模型">
+                                  <Box data-icon="inline-start" />
+                                  选择模型
+                                  <ChevronDown data-icon="inline-end" />
+                                </ComposerToolbarButton>,
+                                "选择模型",
+                                "进入创作后可查看可用模型。",
+                                true,
+                              )
                             )}
                           </div>
-                          {projectEntry(
-                            <ComposerToolbarButton
-                              onClick={supported ? undefined : prepare}
-                              disabled={locked || switching}
-                            >
+                          {creationEntry(
+                            <ComposerToolbarButton>
                               <SlidersHorizontal data-icon="inline-start" />
                               参数
                             </ComposerToolbarButton>,
                             "生成参数",
-                            "选择项目和可用模型后，可配置比例、清晰度等生成参数。",
+                            independentType
+                              ? "进入创作并选择模型后可配置生成参数。"
+                              : "选择项目和可用模型后，可配置生成参数。",
+                            true,
                           )}
                           {acceptsReferences && (
                             <ComposerToolbarButton

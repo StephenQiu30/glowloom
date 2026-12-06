@@ -144,29 +144,29 @@ it("登录后直接进入生图和生视频，不显示项目选择器", async (
 
 async function tab(name: string) {
   await waitFor(() =>
-    expect(screen.getByRole("combobox", { name: "创作类型" })).toHaveProperty(
+    expect(screen.getByRole("button", { name: "创作类型" })).toHaveProperty(
       "disabled",
       false,
     ),
   );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "创作类型" }), {
+  fireEvent.keyDown(screen.getByRole("button", { name: "创作类型" }), {
     key: "ArrowDown",
   });
   fireEvent.click(
-    await screen.findByRole("option", { name: new RegExp(name) }),
+    await screen.findByRole("menuitemradio", { name: new RegExp(name) }),
   );
 }
 
 it("使用紧凑类型菜单，游客切换输入不丢失且没有推荐技能行", async () => {
   render(<Page />);
-  expect(screen.getByRole("combobox", { name: "创作类型" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "创作类型" })).toBeTruthy();
   fireEvent.paste(await screen.findByLabelText("创作提示词"), {
     clipboardData: { files: [], getData: () => "保留这段想法" },
   });
   await tab("视频生成");
   await waitFor(() =>
     expect(
-      screen.getByRole("combobox", { name: "创作类型" }).textContent,
+      screen.getByRole("button", { name: "创作类型" }).textContent,
     ).toContain("视频生成"),
   );
   expect(screen.getByLabelText("创作提示词")).toHaveProperty("textContent", "");
@@ -213,7 +213,7 @@ it("报价冻结期间不能切换类型或工作模式", async () => {
   state.session = { actor: { id: "test-actor" } };
   render(<Page />);
   fireEvent.click(await screen.findByRole("button", { name: "冻结报价" }));
-  expect(screen.getByRole("combobox", { name: "创作类型" })).toHaveProperty(
+  expect(screen.getByRole("button", { name: "创作类型" })).toHaveProperty(
     "disabled",
     true,
   );

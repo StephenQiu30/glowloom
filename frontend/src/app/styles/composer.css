@@ -436,8 +436,19 @@
 .composer-popover [data-slot="field"] {
   gap: 10px;
 }
+[data-composer-choice]
+  [data-slot="dropdown-menu-radio-item"][data-state="checked"] {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+}
 .composer-model-list[data-slot] {
-  max-height: min(393px, var(--radix-select-content-available-height, 100dvh));
+  max-height: min(
+    393px,
+    var(
+      --radix-select-content-available-height,
+      var(--radix-dropdown-menu-content-available-height, 100dvh)
+    )
+  );
   padding: 8px;
 }
 .composer-parameter-options[data-slot] {
@@ -479,6 +490,7 @@
       288px,
       calc(100vw - 32px),
       var(--radix-popover-content-available-width, 100vw),
+      var(--radix-dropdown-menu-content-available-width, 100vw),
       var(--radix-select-content-available-width, 100vw)
     );
   }

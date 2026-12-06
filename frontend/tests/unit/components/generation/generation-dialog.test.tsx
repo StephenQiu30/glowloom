@@ -513,7 +513,7 @@ it("画布紧凑呈现等新节点保存但不物化空输入，重渲染不重�
   );
   expect(editor.closest('[data-slot="input-group-control"]')).toBeTruthy();
   expect(
-    screen.getByRole("combobox", { name: "生成模型" }).textContent,
+    screen.getByRole("button", { name: "生成模型" }).textContent,
   ).toContain("真实模型");
   expect(screen.queryByRole("combobox", { name: "生成模式" })).toBeNull();
   expect(screen.queryByText("全能参考")).toBeNull();
@@ -993,7 +993,7 @@ it("模型目录503仍能输入和保存，局部重试恢复模型且保留正�
     expect(screen.queryByRole("button", { name: "重试模型目录" })).toBeNull(),
   );
   expect(
-    screen.getByRole("combobox", { name: "生成模型" }).textContent,
+    screen.getByRole("button", { name: "生成模型" }).textContent,
   ).toContain("真实模型");
   expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
   expect(canvas.onChange.mock.calls.at(-1)?.[0]).toEqual(edited);
@@ -1429,12 +1429,14 @@ it("助手紧凑展示保持提示词草稿归属并经正式报价后确认发�
     await screen.findByRole("button", { name: "从本地、画布或资产库添加" }),
   ).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "生成模式" })).toBeNull();
-  expect(screen.getByRole("combobox", { name: "生成模型" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "生成模型" })).toBeTruthy();
   expect(screen.queryByText("全能参考")).toBeNull();
-  fireEvent.keyDown(await screen.findByRole("combobox", { name: "生成模型" }), {
+  fireEvent.keyDown(await screen.findByRole("button", { name: "生成模型" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(await screen.findByRole("option", { name: /真实模型/ }));
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /真实模型/ }),
+  );
   await waitFor(() =>
     expect(
       api.save.mock.calls.some(
@@ -1892,18 +1894,18 @@ it("首页取消报价后继续编辑，第二次检查费用仍打开确认弹�
   const editor = await screen.findByRole("textbox", { name: "创作提示词" });
   await waitFor(() =>
     expect(
-      screen
-        .getByRole("combobox", { name: "生成模型" })
-        .hasAttribute("disabled"),
+      screen.getByRole("button", { name: "生成模型" }).hasAttribute("disabled"),
     ).toBe(false),
   );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "生成模型" }), {
+  fireEvent.keyDown(screen.getByRole("button", { name: "生成模型" }), {
     key: "ArrowDown",
   });
-  fireEvent.click(await screen.findByRole("option", { name: /真实模型/ }));
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: /真实模型/ }),
+  );
   await waitFor(() =>
     expect(
-      screen.getByRole("combobox", { name: "生成模型" }).textContent,
+      screen.getByRole("button", { name: "生成模型" }).textContent,
     ).toContain("真实模型"),
   );
   fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
@@ -2060,7 +2062,7 @@ it("默认模型只用于展示，首次编辑时才随正文写入画布", asyn
   await screen.findByRole("textbox", { name: "创作提示词" });
   await waitFor(() =>
     expect(
-      screen.getByRole("combobox", { name: "生成模型" }).textContent,
+      screen.getByRole("button", { name: "生成模型" }).textContent,
     ).toContain("真实模型"),
   );
   const editor = screen.getByRole("textbox", { name: "创作提示词" });
@@ -2091,7 +2093,7 @@ it("只读画布不自动选择或保存默认模型", async () => {
   const canvas = defaultCanvasOwner(true);
   await screen.findByRole("textbox", { name: "创作提示词" });
   expect(
-    screen.getByRole("combobox", { name: "生成模型" }).textContent,
+    screen.getByRole("button", { name: "生成模型" }).textContent,
   ).toContain("选择模型");
   expect(canvas.onChange).not.toHaveBeenCalled();
 });
@@ -2105,7 +2107,7 @@ it("目录恢复只补充当前展示的默认模型，未编辑的画布仍保�
   fireEvent.click(screen.getByRole("button", { name: "重试模型目录" }));
   await waitFor(() =>
     expect(
-      screen.getByRole("combobox", { name: "生成模型" }).textContent,
+      screen.getByRole("button", { name: "生成模型" }).textContent,
     ).toContain("真实模型"),
   );
   expect(canvas.onChange).not.toHaveBeenCalled();
@@ -2126,7 +2128,7 @@ it("目录恢复后为未选择草稿补默认模型，保留同一输入器与�
   fireEvent.click(screen.getByRole("button", { name: "重试模型目录" }));
   await waitFor(() =>
     expect(
-      screen.getByRole("combobox", { name: "生成模型" }).textContent,
+      screen.getByRole("button", { name: "生成模型" }).textContent,
     ).toContain("真实模型"),
   );
   expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
@@ -2307,18 +2309,20 @@ it.each(["home", "conversation"] as const)(
       />,
     );
     if (presentation === "home") {
-      const model = await screen.findByRole("combobox", { name: "生成模型" });
+      const model = await screen.findByRole("button", { name: "生成模型" });
       await waitFor(() => expect(model.hasAttribute("disabled")).toBe(false));
       fireEvent.keyDown(model, { key: "ArrowDown" });
-      fireEvent.click(await screen.findByRole("option", { name: "视频模型" }));
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", { name: "视频模型" }),
+      );
     }
-    const trigger = await screen.findByRole("combobox", {
+    const trigger = await screen.findByRole("button", {
       name: "视频参考模式",
     });
     expect(trigger.textContent).toContain("全能参考");
     await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("option", { name: "首帧" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "首帧" }));
     expect(await screen.findByRole("button", { name: "首帧" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "尾帧" })).toBeNull();
     expect(api.create).toHaveBeenCalledTimes(1);
@@ -2369,10 +2373,12 @@ it.each(["home", "conversation"] as const)(
       />,
     );
     if (presentation === "home") {
-      const model = await screen.findByRole("combobox", { name: "生成模型" });
+      const model = await screen.findByRole("button", { name: "生成模型" });
       await waitFor(() => expect(model.hasAttribute("disabled")).toBe(false));
       fireEvent.keyDown(model, { key: "ArrowDown" });
-      fireEvent.click(await screen.findByRole("option", { name: "图片模型" }));
+      fireEvent.click(
+        await screen.findByRole("menuitemradio", { name: "图片模型" }),
+      );
     }
     const trigger = await screen.findByRole("button", { name: "图片背景" });
     expect(trigger.textContent).toContain("不透明背景");

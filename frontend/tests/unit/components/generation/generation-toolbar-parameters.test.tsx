@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { GenerationToolbarParameters } from "@/components/generation/generation-toolbar-parameters";
 
 import { afterEach, expect, it } from "@jest/globals";
@@ -6,6 +12,40 @@ import { afterEach, expect, it } from "@jest/globals";
 import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
+it("悬停可预览生成数量，移入浮层保持展开并可直接修改", async () => {
+  const change = mockFn();
+  render(
+    <>
+      <button type="button">正文</button>
+      <GenerationToolbarParameters
+        enabled
+        disabled={false}
+        maxOutputs={2}
+        params={{ output_count: 1 }}
+        onChange={change}
+      />
+    </>,
+  );
+  const editor = screen.getByRole("button", { name: "正文" });
+  const trigger = screen.getByRole("button", { name: "生成数量" });
+  editor.focus();
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  const panel = await screen.findByRole("dialog", { name: "生成数量" });
+  expect(document.activeElement).toBe(editor);
+
+  fireEvent.pointerOut(trigger, {
+    pointerType: "mouse",
+    relatedTarget: editor,
+  });
+  fireEvent.pointerOver(panel, { pointerType: "mouse" });
+  fireEvent.click(screen.getByRole("radio", { name: "2" }));
+  expect(change).toHaveBeenCalledWith({ output_count: 2 });
+
+  fireEvent.pointerOut(panel, { pointerType: "mouse", relatedTarget: editor });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(editor);
+});
+
 it("数量独立选择，保留模型上限和其他参数且不提交表单", async () => {
   const change = mockFn(),
     submit = mockFn();

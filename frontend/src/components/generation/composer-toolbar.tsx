@@ -1,17 +1,24 @@
 "use client";
 
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
-import { SelectTrigger } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Popover,
   PopoverContent,
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useHoverDropdown } from "@/hooks/use-hover-dropdown";
 
 /** Shared presentation; draft, model and submission ownership stay with the caller. */
 export function ComposerToolbar({
@@ -62,18 +69,51 @@ export function ComposerToolbarButton({
   );
 }
 
-export function ComposerSelectTrigger({
+export function ComposerChoiceMenu({
+  trigger,
+  label,
+  value,
+  disabled,
   className,
-  ...props
-}: ComponentProps<typeof SelectTrigger>) {
+  align,
+  children,
+  onChange,
+}: {
+  trigger: ReactElement;
+  label: string;
+  value: string;
+  disabled?: boolean;
+  className?: string;
+  align?: ComponentProps<typeof DropdownMenuContent>["align"];
+  children: ReactNode;
+  onChange: (value: string) => void;
+}) {
+  const menu = useHoverDropdown(!disabled);
   return (
-    <SelectTrigger
-      data-variant="quiet"
-      size="default"
-      data-size="toolbar"
-      className={cn("composer-control", className)}
-      {...props}
-    />
+    <DropdownMenu
+      modal={false}
+      open={menu.open}
+      onOpenChange={menu.onOpenChange}
+    >
+      <DropdownMenuTrigger asChild disabled={disabled} {...menu.triggerProps}>
+        {trigger}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        {...menu.contentProps}
+        onInteractOutside={menu.keepTriggerInteractive}
+        align={align}
+        side="bottom"
+        sideOffset={8}
+        collisionPadding={16}
+        data-composer-choice=""
+        className={cn("w-52 rounded-xl ring-0", className)}
+      >
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+          {children}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -93,9 +133,42 @@ export function ComposerPopoverContent({
       data-composer-popover={width}
       data-canvas-no-zoom=""
       data-canvas-shortcuts-ignore=""
-      className={cn("composer-popover", className)}
+      className={cn("composer-popover ring-0", className)}
       {...props}
     />
+  );
+}
+
+export function ComposerHoverPopover({
+  trigger,
+  disabled,
+  hover = true,
+  children,
+  ...content
+}: ComponentProps<typeof ComposerPopoverContent> & {
+  trigger: ReactElement;
+  disabled?: boolean;
+  hover?: boolean;
+}) {
+  const interaction = useHoverDropdown(hover && !disabled);
+  return (
+    <Popover open={interaction.open} onOpenChange={interaction.onOpenChange}>
+      <PopoverTrigger
+        asChild
+        disabled={disabled}
+        {...interaction.popoverTriggerProps}
+      >
+        {trigger}
+      </PopoverTrigger>
+      <ComposerPopoverContent
+        {...interaction.contentProps}
+        onPointerDownCapture={interaction.activateOnInteraction}
+        onFocusCapture={interaction.activateOnInteraction}
+        {...content}
+      >
+        {children}
+      </ComposerPopoverContent>
+    </Popover>
   );
 }
 
@@ -117,8 +190,8 @@ export function ComposerToolbarPopover({
   chevron?: boolean;
 }) {
   return (
-    <Popover>
-      <PopoverTrigger asChild>
+    <ComposerHoverPopover
+      trigger={
         <ComposerToolbarButton aria-label={label} disabled={disabled}>
           {icon}
           <span className="inline-flex min-w-0 items-center truncate">
@@ -126,11 +199,13 @@ export function ComposerToolbarPopover({
           </span>
           {chevron && <ChevronDown data-icon="inline-end" />}
         </ComposerToolbarButton>
-      </PopoverTrigger>
-      <ComposerPopoverContent width={width} aria-label={label}>
-        <PopoverTitle className="sr-only">{label}</PopoverTitle>
-        {children}
-      </ComposerPopoverContent>
-    </Popover>
+      }
+      disabled={disabled}
+      width={width}
+      aria-label={label}
+    >
+      <PopoverTitle className="sr-only">{label}</PopoverTitle>
+      {children}
+    </ComposerHoverPopover>
   );
 }

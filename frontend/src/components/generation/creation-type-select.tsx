@@ -2,6 +2,7 @@
 
 import {
   AudioLines,
+  ChevronDown,
   Clapperboard,
   Image,
   Music2,
@@ -9,16 +10,9 @@ import {
   ScanFace,
   Sparkles,
 } from "lucide-react";
-import {
-  Select,
-  SelectGroup,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-
+import { DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
 import { creationTypes, type CreationType } from "./creation-types";
-import { ComposerSelectTrigger } from "./composer-toolbar";
+import { ComposerChoiceMenu, ComposerToolbarButton } from "./composer-toolbar";
 
 const icons = {
   agent: Sparkles,
@@ -40,43 +34,37 @@ export function CreationTypeSelect({
 }) {
   const Icon = icons[value];
   return (
-    <Select
+    <ComposerChoiceMenu
+      label="创作类型"
       value={value}
       disabled={disabled}
-      onValueChange={(value) => onChange(value as CreationType)}
-    >
-      <ComposerSelectTrigger
-        aria-label="创作类型"
-        data-creation-mode={value}
-        className="w-auto shrink-0 max-md:min-h-11"
-      >
-        <Icon aria-hidden="true" />
-        <SelectValue>
+      onChange={(next) => onChange(next as CreationType)}
+      trigger={
+        <ComposerToolbarButton
+          aria-label="创作类型"
+          data-creation-mode={value}
+          className="w-auto shrink-0 max-md:min-h-11"
+        >
+          <Icon aria-hidden="true" data-icon="inline-start" />
           {creationTypes.find((item) => item.id === value)?.label}
-        </SelectValue>
-      </ComposerSelectTrigger>
-      <SelectContent
-        position="popper"
-        align="start"
-        side="top"
-        sideOffset={8}
-        collisionPadding={16}
-        className="w-48"
-      >
-        <SelectGroup>
-          {creationTypes.map((item) => {
-            const ItemIcon = icons[item.id];
-            return (
-              <SelectItem key={item.id} value={item.id} textValue={item.label}>
-                <span className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-                  <ItemIcon aria-hidden="true" />
-                  <span>{item.label}</span>
-                </span>
-              </SelectItem>
-            );
-          })}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+          <ChevronDown aria-hidden="true" data-icon="inline-end" />
+        </ComposerToolbarButton>
+      }
+    >
+      {creationTypes.map((item) => {
+        const ItemIcon = icons[item.id];
+        return (
+          <DropdownMenuRadioItem
+            key={item.id}
+            value={item.id}
+            textValue={item.label}
+            className="min-h-9 gap-2 max-md:min-h-11"
+          >
+            <ItemIcon aria-hidden="true" />
+            {item.label}
+          </DropdownMenuRadioItem>
+        );
+      })}
+    </ComposerChoiceMenu>
   );
 }

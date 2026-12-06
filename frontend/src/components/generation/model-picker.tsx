@@ -4,13 +4,13 @@ import { cn } from "cn";
 import { modelAvailableForMode } from "./model-availability";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 
-import { useState, type ComponentProps } from "react";
+import type { ComponentProps } from "react";
 import { providerConnectionName } from "@/lib/provider-connection-name";
 import { Box, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  ComposerSelectTrigger,
-  ComposerPopoverContent,
+  ComposerChoiceMenu,
+  ComposerHoverPopover,
   ComposerToolbarButton,
 } from "./composer-toolbar";
 import {
@@ -20,14 +20,9 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Popover, PopoverTrigger } from "@/components/ui/popover";
-import {
-  Select,
-  SelectGroup,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
+import { PopoverClose } from "@/components/ui/popover";
+import { DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
+import { SelectGroup, SelectContent, SelectItem } from "@/components/ui/select";
 
 export function ModelSelectList({
   compact,
@@ -63,57 +58,80 @@ export function ModelSelectList({
   );
 }
 
-export function ModelSelectOption({
-  name,
-  description,
-  detailed = false,
-  unavailable = false,
-  providerAdapterKey,
-  providerLogoAssetID,
-  ...props
-}: Omit<ComponentProps<typeof SelectItem>, "children" | "className"> & {
+type ModelOptionContentProps = {
   name: string;
   description?: string;
   detailed?: boolean;
   unavailable?: boolean;
   providerAdapterKey?: string;
   providerLogoAssetID?: string;
-}) {
+};
+
+export function ModelSelectOption({
+  name,
+  description,
+  detailed,
+  unavailable,
+  providerAdapterKey,
+  providerLogoAssetID,
+  ...props
+}: Omit<ComponentProps<typeof SelectItem>, "children" | "className"> &
+  ModelOptionContentProps) {
   return (
-    <SelectItem textValue={name} className="model-select-option" {...props}>
-      <span className="flex min-w-0 items-center gap-3">
-        {detailed && (
-          <span
-            aria-hidden="true"
-            className="model-select-symbol flex size-[42px] shrink-0 items-center justify-center rounded-lg border"
-          >
-            <ProviderLogo
-              adapterKey={providerAdapterKey}
-              logoAssetID={providerLogoAssetID}
-              iconOnly
-            />
-          </span>
-        )}
-        {!detailed && (providerAdapterKey || providerLogoAssetID) && (
+    <SelectItem textValue={name} {...props} className="model-select-option">
+      <ModelOptionContent
+        name={name}
+        description={description}
+        detailed={detailed}
+        unavailable={unavailable}
+        providerAdapterKey={providerAdapterKey}
+        providerLogoAssetID={providerLogoAssetID}
+      />
+    </SelectItem>
+  );
+}
+
+function ModelOptionContent({
+  name,
+  description,
+  detailed = false,
+  unavailable = false,
+  providerAdapterKey,
+  providerLogoAssetID,
+}: ModelOptionContentProps) {
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      {detailed && (
+        <span
+          aria-hidden="true"
+          className="model-select-symbol flex size-[42px] shrink-0 items-center justify-center rounded-lg border"
+        >
           <ProviderLogo
             adapterKey={providerAdapterKey}
             logoAssetID={providerLogoAssetID}
             iconOnly
           />
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="block wrap-anywhere whitespace-normal">
-            {name}
-            {unavailable && !description ? " · 当前不可用" : ""}
-          </span>
-          {description && (
-            <span className="mt-0.5 block text-xs wrap-anywhere whitespace-normal text-muted-foreground">
-              {description}
-            </span>
-          )}
         </span>
+      )}
+      {!detailed && (providerAdapterKey || providerLogoAssetID) && (
+        <ProviderLogo
+          adapterKey={providerAdapterKey}
+          logoAssetID={providerLogoAssetID}
+          iconOnly
+        />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block wrap-anywhere whitespace-normal">
+          {name}
+          {unavailable && !description ? " · 当前不可用" : ""}
+        </span>
+        {description && (
+          <span className="mt-0.5 block text-xs wrap-anywhere whitespace-normal text-muted-foreground">
+            {description}
+          </span>
+        )}
       </span>
-    </SelectItem>
+    </span>
   );
 }
 
@@ -141,7 +159,6 @@ export function ModelPicker({
   onChooseProject?: () => void;
   compact?: boolean;
 }) {
-  const [projectPromptOpen, setProjectPromptOpen] = useState(false);
   const choices = models.flatMap((model) => {
     const id = model.current_version?.id;
     if (!id || !modelAvailableForMode(model, mode)) return [];
@@ -150,7 +167,6 @@ export function ModelPicker({
         id,
         model,
         name: model.display_name || model.key || "未命名模型",
-        unavailable: false,
       },
     ];
   });
@@ -158,15 +174,15 @@ export function ModelPicker({
 
   if (onChooseProject) {
     return (
-      <Popover open={projectPromptOpen} onOpenChange={setProjectPromptOpen}>
-        <PopoverTrigger asChild>
+      <ComposerHoverPopover
+        disabled={disabled}
+        width="compact"
+        align={compact ? "end" : "start"}
+        className="model-select-list p-0"
+        aria-label="选择模型"
+        trigger={
           <ComposerToolbarButton
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={disabled}
             aria-label={label}
-            aria-expanded={projectPromptOpen}
             className={cn("max-w-60 justify-start", triggerClassName)}
           >
             {!compact && <Box data-icon="inline-start" />}
@@ -176,95 +192,87 @@ export function ModelPicker({
               className="text-muted-foreground"
             />
           </ComposerToolbarButton>
-        </PopoverTrigger>
-        <ComposerPopoverContent
-          width="compact"
-          align={compact ? "end" : "start"}
-          sideOffset={8}
-          collisionPadding={16}
-          className="model-select-list p-0"
-          aria-label="选择模型"
-        >
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>选择{label}</EmptyTitle>
-              <EmptyDescription>
-                请先选择项目，再查看该项目的可用模型。
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
+        }
+      >
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>选择{label}</EmptyTitle>
+            <EmptyDescription>
+              请先选择项目，再查看该项目的可用模型。
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <PopoverClose asChild>
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => {
-                  setProjectPromptOpen(false);
-                  onChooseProject();
-                }}
+                onClick={onChooseProject}
               >
                 选择项目
               </Button>
-            </EmptyContent>
-          </Empty>
-        </ComposerPopoverContent>
-      </Popover>
+            </PopoverClose>
+          </EmptyContent>
+        </Empty>
+      </ComposerHoverPopover>
     );
   }
 
   return (
-    <Select
+    <ComposerChoiceMenu
+      label={label}
       value={current?.id ?? ""}
       disabled={disabled || !choices.length}
-      onValueChange={(next) => {
+      align={compact ? "end" : "start"}
+      className={cn(
+        "composer-model-list model-select-list",
+        !compact && "model-select-list-detail",
+      )}
+      onChange={(next) => {
         const choice = choices.find(({ id }) => id === next);
-        if (choice && !choice.unavailable) onSelect(choice.model);
+        if (choice) onSelect(choice.model);
       }}
-    >
-      <ComposerSelectTrigger
-        aria-label={label}
-        className={cn("max-w-60", triggerClassName)}
-      >
-        {current ? (
-          <ProviderLogo
-            adapterKey={current.model.provider_adapter_key}
-            logoAssetID={current.model.provider_logo_asset_id}
-            iconOnly
-            className="size-(--ui-icon-size)"
-          />
-        ) : !compact ? (
-          <Box aria-hidden="true" />
-        ) : null}
-        <SelectValue
-          placeholder={choices.length ? "选择模型" : unavailableLabel}
+      trigger={
+        <ComposerToolbarButton
+          aria-label={label}
+          className={cn("max-w-60", triggerClassName)}
         >
-          {current?.name}
-        </SelectValue>
-      </ComposerSelectTrigger>
-      <ModelSelectList compact={compact} current={current?.name}>
-        {choices.map(({ id, model, name, unavailable }) => (
-          <ModelSelectOption
-            key={id}
-            value={id}
+          {current ? (
+            <ProviderLogo
+              adapterKey={current.model.provider_adapter_key}
+              logoAssetID={current.model.provider_logo_asset_id}
+              iconOnly
+              className="size-(--ui-icon-size)"
+            />
+          ) : !compact ? (
+            <Box aria-hidden="true" data-icon="inline-start" />
+          ) : null}
+          <span className="min-w-0 truncate">
+            {current?.name ?? (choices.length ? "选择模型" : unavailableLabel)}
+          </span>
+          <ChevronDown aria-hidden="true" data-icon="inline-end" />
+        </ComposerToolbarButton>
+      }
+    >
+      {choices.map(({ id, model, name }) => (
+        <DropdownMenuRadioItem
+          key={id}
+          value={id}
+          textValue={name}
+          className="model-select-option ps-2"
+        >
+          <ModelOptionContent
             name={name}
             providerAdapterKey={model.provider_adapter_key}
             providerLogoAssetID={model.provider_logo_asset_id}
-            disabled={unavailable}
             detailed={!compact}
-            unavailable={unavailable}
             description={
-              compact
-                ? undefined
-                : unavailable
-                  ? "当前不可用"
-                  : model.provider_name
-                    ? providerConnectionName({ name: model.provider_name })
-                    : undefined
+              !compact && model.provider_name
+                ? providerConnectionName({ name: model.provider_name })
+                : undefined
             }
           />
-        ))}
-        {!choices.length && (
-          <ModelSelectOption value="unavailable" name="暂无可用模型" disabled />
-        )}
-      </ModelSelectList>
-    </Select>
+        </DropdownMenuRadioItem>
+      ))}
+    </ComposerChoiceMenu>
   );
 }

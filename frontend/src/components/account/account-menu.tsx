@@ -2,13 +2,7 @@
 
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import Link from "next/link";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-  type ReactNode,
-} from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   ChevronLeft,
@@ -28,6 +22,7 @@ import {
 import { BoundAvatar } from "./avatar-editor";
 import { getMyAvatar } from "@/api/media";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useHoverDropdown } from "@/hooks/use-hover-dropdown";
 import {
   ThemeMenuItems,
   useThemeMenuSelection,
@@ -60,7 +55,6 @@ const itemClassName =
 type MenuLink = { label: string; href: string; icon: LucideIcon };
 
 type MenuSection = "外观" | "平台管理";
-type MenuMode = "hover" | "active" | null;
 
 function BillingMenuBalance({ scopeID }: { scopeID?: string }) {
   const { data } = useCreditWallet(undefined, true, undefined, scopeID);
@@ -139,56 +133,16 @@ export function AccountMenu({
   utilityItems?: ReactNode;
 }) {
   const isMobile = useIsMobile();
-  const accountTrigger = useRef<HTMLButtonElement>(null);
   const inlineSections = compact ?? isMobile;
   const [section, setSection] = useState<MenuSection | null>(null);
   const wallet = useCreditWallet(undefined, withWallet, undefined, scopeID);
   const balance = wallet.data?.enabled
     ? wallet.data.general_credits
     : undefined;
-  const [menuMode, setMenuMode] = useState<MenuMode>(null);
-  const menuContent = useRef<HTMLDivElement>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const openedByHover = useRef(false);
-  const hoverEnabled = withWallet && !inlineSections && !disabled;
-  useEffect(() => () => clearTimeout(hoverTimer.current), []);
-
-  function clearHoverTimer() {
-    clearTimeout(hoverTimer.current);
-  }
-
-  function startHover(event: PointerEvent<HTMLButtonElement>) {
-    if (!hoverEnabled || event.pointerType !== "mouse") return;
-    clearHoverTimer();
-    if (menuMode) return;
-    hoverTimer.current = setTimeout(() => {
-      openedByHover.current = true;
-      setSection(null);
-      setMenuMode("hover");
-    }, 180);
-  }
-
-  function endHover(event: PointerEvent) {
-    if (event.pointerType !== "mouse") return;
-    clearHoverTimer();
-    if (menuMode !== "hover") return;
-    hoverTimer.current = setTimeout(() => setMenuMode(null), 200);
-  }
-
-  function activateHoverMenu() {
-    clearHoverTimer();
-    openedByHover.current = false;
-    setMenuMode("active");
-    menuContent.current?.focus();
-  }
-
-  // Radix forwards this lifecycle hook to its focus scope. Hover previews keep
-  // focus where it is until the user activates the trigger.
-  const hoverFocus = {
-    onOpenAutoFocus(event: Event) {
-      if (openedByHover.current) event.preventDefault();
-    },
-  };
+  const menu = useHoverDropdown(
+    withWallet && !inlineSections && !disabled,
+    () => setSection(null),
+  );
 
   const themeSelection = useThemeMenuSelection();
   const themeLabel =
@@ -251,8 +205,8 @@ export function AccountMenu({
           <DropdownMenuSubContent
             collisionPadding={16}
             sideOffset={8}
-            onPointerEnter={clearHoverTimer}
-            onPointerLeave={endHover}
+            onPointerEnter={menu.contentProps.onPointerEnter}
+            onPointerLeave={menu.contentProps.onPointerLeave}
             className="max-h-(--radix-dropdown-menu-content-available-height) w-52 overflow-y-auto rounded-xl duration-(--ui-motion-duration-standard)"
           >
             {children}
@@ -269,17 +223,12 @@ export function AccountMenu({
     <>
       <DropdownMenu
         modal={!withWallet}
-        open={menuMode !== null}
-        onOpenChange={(open) => {
-          clearHoverTimer();
-          if (open) openedByHover.current = false;
-          setMenuMode(open ? "active" : null);
-          setSection(null);
-        }}
+        open={menu.open}
+        onOpenChange={menu.onOpenChange}
       >
         <DropdownMenuTrigger asChild>
           <Button
-            ref={accountTrigger}
+            {...menu.triggerProps}
             variant={variant}
             size={
               withWallet
@@ -306,23 +255,6 @@ export function AccountMenu({
             data-notification-trigger={compact && utilityItems ? "" : undefined}
             disabled={disabled}
             title={withWallet ? undefined : name}
-            onPointerEnter={startHover}
-            onPointerLeave={endHover}
-            onPointerDown={(event) => {
-              if (menuMode !== "hover" || event.button !== 0 || event.ctrlKey)
-                return;
-              event.preventDefault();
-              activateHoverMenu();
-            }}
-            onKeyDown={(event) => {
-              if (
-                menuMode !== "hover" ||
-                !["Enter", " ", "ArrowDown"].includes(event.key)
-              )
-                return;
-              event.preventDefault();
-              activateHoverMenu();
-            }}
           >
             {withWallet && (
               <span
@@ -347,22 +279,10 @@ export function AccountMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          {...hoverFocus}
-          ref={menuContent}
-          onInteractOutside={(event) => {
-            if (
-              withWallet &&
-              event.target instanceof Node &&
-              accountTrigger.current?.contains(event.target)
-            ) {
-              event.preventDefault();
-            }
-          }}
-          onCloseAutoFocus={(event) => {
-            if (openedByHover.current) event.preventDefault();
-          }}
-          onPointerEnter={clearHoverTimer}
-          onPointerLeave={endHover}
+          {...menu.contentProps}
+          onInteractOutside={
+            withWallet ? menu.keepTriggerInteractive : undefined
+          }
           onKeyDown={(event) => {
             if (inlineSections && section && event.key === "ArrowLeft") {
               event.preventDefault();
