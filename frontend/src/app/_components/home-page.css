@@ -2,7 +2,6 @@
   position: relative;
   isolation: isolate;
   min-height: 100%;
-  padding-block-start: var(--home-hero-top);
   container: home-page / inline-size;
   background: var(--background);
 }
@@ -228,10 +227,6 @@
 }
 
 @media (max-width: 767px) {
-  .home-page {
-    padding-block-start: var(--ui-control-size-standard);
-  }
-
   .creation-hero h1 {
     margin-bottom: 1rem;
   }

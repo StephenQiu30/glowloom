@@ -1038,15 +1038,29 @@
 .workspace-page:not(:has(> .product-footer)) {
   padding-block-end: var(--layout-content-y);
 }
-.workspace-page:is([data-page="canvas-home"], [data-page="ai-tools"]) {
-  --layout-content-top: var(--home-hero-top);
-}
-.workspace-page[data-page="home"] {
+.workspace-page:is(
+  [data-page="home"],
+  [data-page="canvas-home"],
+  [data-page="ai-tools"]
+) {
   --layout-content-top: 0;
 }
+.workspace-page:is(
+    [data-page="home"],
+    [data-page="canvas-home"],
+    [data-page="ai-tools"]
+  )
+  > :first-child {
+  padding-block-start: var(--home-hero-top);
+}
 @media (width < 768px) {
-  .workspace-page:is([data-page="canvas-home"], [data-page="ai-tools"]) {
-    --layout-content-top: var(--ui-control-size-standard);
+  .workspace-page:is(
+      [data-page="home"],
+      [data-page="canvas-home"],
+      [data-page="ai-tools"]
+    )
+    > :first-child {
+    padding-block-start: var(--ui-control-size-standard);
   }
   .product-page-action-group [data-slot="button"] {
     min-height: var(--ui-control-size-touch);
