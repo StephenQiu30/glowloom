@@ -170,16 +170,9 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
         <StickyCategoryBar>
           <div className="gallery-toolbar">
             <OverflowNavigation label="创作灵感分类">
-              <TabsList
-                className="gap-1 bg-transparent"
-                aria-label="创作灵感分类"
-              >
+              <TabsList variant="pill" aria-label="创作灵感分类">
                 {homeCategories.map((c) => (
-                  <TabsTrigger
-                    key={c}
-                    value={c}
-                    className="rounded-full px-3 data-active:bg-surface-3 data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-surface-3"
-                  >
+                  <TabsTrigger key={c} value={c}>
                     {c}
                   </TabsTrigger>
                 ))}
