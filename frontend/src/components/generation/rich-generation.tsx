@@ -2012,7 +2012,7 @@ function EditorWorkspace({
       data-presentation={presentation}
       data-creation-type={creativeType}
       className={cn(
-        "mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4",
+        "mx-auto flex w-full max-w-[var(--conversation-column,64rem)] min-w-0 flex-col gap-4",
         compact && "gap-2",
       )}
     >
@@ -2372,7 +2372,7 @@ function EditorWorkspace({
                 </ComposerToolbarButton>
               ) : (
                 <ComposerToolbarButton
-                  className="rounded-full"
+                  className="creation-submit rounded-full"
                   size="icon"
                   variant="default"
                   aria-label={directCanvasSubmission ? "生成" : "检查费用"}
