@@ -60,14 +60,16 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 	episodes := adoptedStudioEpisodes(t, env, actor, project)
 	const first = "episode-continuity-review"
 	const second = "episode-hook-review"
-	source := filepath.Join(env.dir, ".agents", "skills")
+	skillsDir := filepath.Join("resources", "skills")
+	source := filepath.Join(env.dir, skillsDir)
 	isolated, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	require.NoError(t, os.MkdirAll(filepath.Join(isolated, ".agents", "skills"), 0700))
+	target := filepath.Join(isolated, skillsDir)
+	require.NoError(t, os.MkdirAll(target, 0700))
 	publish := func(id string) {
-		staged := filepath.Join(isolated, ".agents", "skills", ".incoming")
+		staged := filepath.Join(target, ".incoming")
 		require.NoError(t, os.CopyFS(staged, os.DirFS(filepath.Join(source, id))))
-		require.NoError(t, os.Rename(staged, filepath.Join(isolated, ".agents", "skills", id)))
+		require.NoError(t, os.Rename(staged, filepath.Join(target, id)))
 	}
 	require.NoError(t, os.CopyFS(filepath.Join(isolated, "dist"), os.DirFS(filepath.Dir(filepath.Dir(env.entrypoint)))))
 	require.NoError(t, os.Symlink(filepath.Join(env.dir, "node_modules"), filepath.Join(isolated, "node_modules")))
