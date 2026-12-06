@@ -78,8 +78,7 @@
 .workspace-tab:focus-visible,
 [data-slot="tabs-list"][data-variant="pill"]
   > [data-slot="tabs-trigger"]:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
+  outline-offset: -1px;
 }
 [data-slot="select-trigger"] {
   max-width: 100%;

@@ -18,12 +18,14 @@ import (
 const taskUsagePageSize = 25
 const taskUsageMaxPage = 2000
 
+// TaskUsageBucket counts tasks of one kind on a reporting day.
 type TaskUsageBucket struct {
 	Day   string `json:"day"`
 	Kind  string `json:"kind"`
 	Count int    `json:"count"`
 } // @name TaskUsageBucket
 
+// TaskUsageRow describes one task and its originating workspace context.
 type TaskUsageRow struct {
 	Key         string    `json:"key"`
 	At          time.Time `json:"at"`
@@ -37,6 +39,7 @@ type TaskUsageRow struct {
 	Status      string    `json:"status"`
 } // @name TaskUsageRow
 
+// TaskUsageReport combines daily counts with a page of tasks from the same publication.
 type TaskUsageReport struct {
 	From       string            `json:"from"`
 	To         string            `json:"to"`
