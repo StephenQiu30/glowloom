@@ -35,7 +35,7 @@ import {
   PageActionsContext,
   type PageActionsRegistration,
 } from "./page-toolbar";
-import type { PageSearch } from "./product-search";
+import { ProductSearch, type PageSearch } from "./product-search";
 import { ApplicationLoading } from "./application-state";
 import { loadingLayoutForScreen } from "./loading-state";
 import { ScreenLoading } from "./route-loading";
@@ -73,18 +73,29 @@ function Shell({
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(
     null,
   );
+  const [filtersTarget, setFiltersTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(
     null,
   );
   const [actionsRegistration, setActionsRegistration] =
     useState<PageActionsRegistration | null>(null);
   const actionsContext = useMemo(
-    () => ({ target: actionsTarget, setPresentation: setActionsRegistration }),
-    [actionsTarget],
+    () => ({
+      target: actionsTarget,
+      filtersTarget,
+      setPresentation: setActionsRegistration,
+    }),
+    [actionsTarget, filtersTarget],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
-  const pageSearch =
-    pageOptions?.screen === screen ? pageOptions.search : search;
+  const currentOptions = pageOptions?.screen === screen ? pageOptions : null;
+  const pageSearch = currentOptions ? currentOptions.search : search;
+  const showPageSearch =
+    pageSearch &&
+    !currentOptions?.hideSearch &&
+    !["home", "canvas-home", "ai-tools"].includes(screen);
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [contentKey, screen]);
@@ -137,13 +148,6 @@ function Shell({
             if (!auth) mobileNavigationTrigger.current?.focus();
           }}
           toolbarRef={setToolbarTarget}
-          pageActionsRef={setActionsTarget}
-          replaceBase={actionsRegistration?.presentation === "replace-base"}
-          search={pageSearch}
-          inlineActions={
-            pageOptions?.screen === screen && pageOptions.inlineActions
-          }
-          hideSearch={pageOptions?.screen === screen && pageOptions.hideSearch}
           actor={session?.actor}
           isMobile={isMobile}
           navigationOpen={openMobile}
@@ -158,6 +162,27 @@ function Shell({
             tabIndex={-1}
             className="product-main"
           >
+            <div className="product-page-bar">
+              <div className="product-page-filters" ref={setFiltersTarget} />
+              <div
+                className="product-page-tools"
+                role="group"
+                aria-label="页面工具"
+              >
+                {showPageSearch && (
+                  <ProductSearch
+                    search={pageSearch}
+                    hidden={
+                      actionsRegistration?.presentation === "replace-base"
+                    }
+                  />
+                )}
+                <div
+                  className="product-page-tools-slot"
+                  ref={setActionsTarget}
+                />
+              </div>
+            </div>
             <PageOptionsContext.Provider value={setPageOptions}>
               <PageToolbarContext.Provider value={toolbarTarget}>
                 <PageActionsContext.Provider value={actionsContext}>

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
+import { PageToolbar } from "@/components/layout/page-toolbar";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
@@ -117,7 +118,11 @@ export function ExplorePage({
           className={styles.categories}
         >
           <OverflowNavigation label="探索分类" overlay>
-            <TabsList aria-label="探索分类" className={styles.categoryList}>
+            <TabsList
+              variant="pill"
+              aria-label="探索分类"
+              className={styles.categoryList}
+            >
               {exploreCategories.map((item) => (
                 <Fragment key={item.id}>
                   {item.id === "skill" && (
@@ -154,19 +159,17 @@ export function ExplorePage({
               }
               className="min-w-0 gap-(--layout-gap)"
             >
-              <OverflowNavigation label={sceneLabel}>
-                <TabsList
-                  variant="line"
-                  aria-label={sceneLabel}
-                  className={styles.sceneList}
-                >
-                  {category.scenes.map((item) => (
-                    <TabsTrigger key={item.id} value={item.id}>
-                      {item.label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </OverflowNavigation>
+              <PageToolbar portal slot="filters">
+                <OverflowNavigation label={sceneLabel}>
+                  <TabsList variant="pill" aria-label={sceneLabel}>
+                    {category.scenes.map((item) => (
+                      <TabsTrigger key={item.id} value={item.id}>
+                        {item.label}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </OverflowNavigation>
+              </PageToolbar>
               {category.scenes.map((item) => (
                 <TabsContent key={item.id} value={item.id}>
                   {item.id === selection.scene ? content : null}

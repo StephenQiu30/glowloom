@@ -23,6 +23,7 @@ export type PageActionsRegistration = {
 export const PageActionsContext = createContext<
   | {
       target: HTMLElement | null;
+      filtersTarget?: HTMLElement | null;
       setPresentation?: Dispatch<
         SetStateAction<PageActionsRegistration | null>
       >;
@@ -30,26 +31,31 @@ export const PageActionsContext = createContext<
   | undefined
 >(undefined);
 
-/** Keep page state and context with the page while placing its controls in the shell. */
+/** Navigation mounts in the shared header. Page filters & actions mount in the unified page bar. */
 export function PageToolbar({
-  inHeader,
+  portal,
   children,
   slot = "navigation",
   presentation = "adjacent",
 }: {
-  inHeader: boolean;
+  portal: boolean;
   children: ReactNode;
-  slot?: "navigation" | "actions";
+  slot?: "navigation" | "actions" | "filters";
   presentation?: PageActionsRegistration["presentation"];
 }) {
   const navigation = useContext(PageToolbarContext);
   const actions = useContext(PageActionsContext);
   const owner = useRef(Symbol("page-actions"));
-  const target = slot === "actions" ? actions?.target : navigation;
+  const target =
+    slot === "actions"
+      ? actions?.target
+      : slot === "filters"
+        ? actions?.filtersTarget
+        : navigation;
   const setPresentation = actions?.setPresentation;
   useLayoutEffect(() => {
     if (
-      !inHeader ||
+      !portal ||
       slot !== "actions" ||
       presentation !== "replace-base" ||
       !target ||
@@ -60,8 +66,8 @@ export function PageToolbar({
     setPresentation({ owner: id, presentation });
     return () =>
       setPresentation((current) => (current?.owner === id ? null : current));
-  }, [inHeader, slot, target, setPresentation, presentation]);
-  if (!inHeader || target === undefined) return children;
+  }, [portal, slot, target, setPresentation, presentation]);
+  if (!portal || target === undefined) return children;
   return target ? createPortal(children, target) : null;
 }
 
@@ -77,7 +83,7 @@ export function PageActionToolbar({
   local?: boolean;
 }) {
   return (
-    <PageToolbar inHeader={!local} slot="actions">
+    <PageToolbar portal={!local} slot="actions">
       <Toolbar
         role="group"
         aria-label={label}

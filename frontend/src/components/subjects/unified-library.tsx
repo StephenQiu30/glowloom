@@ -74,7 +74,7 @@ type Mutation = {
   subjects: UnifiedSubject[];
 };
 type SubjectLibraryProps = {
-  toolbarInHeader?: boolean;
+  pageToolbar?: boolean;
   embedded?: boolean;
   onLockChange?: (locked: boolean) => void;
   onBatchMode?: (batch: boolean) => void;
@@ -96,7 +96,7 @@ function SubjectLibrary({
   scopeID,
   query = "",
   onSelect,
-  toolbarInHeader = false,
+  pageToolbar = false,
   embedded = false,
   onLockChange,
   onBatchMode,
@@ -340,7 +340,7 @@ function SubjectLibrary({
     <UnifiedSubjectToolbar
       showTypes={embedded}
       batchTriggerRef={batchTrigger}
-      showBatchAction={!toolbarInHeader}
+      showBatchAction={!pageToolbar}
       searching={!!query.trim()}
       value={filter}
       disabled={locked}
@@ -356,18 +356,19 @@ function SubjectLibrary({
       className="unified-subject-library flex min-w-0 flex-col gap-5"
       aria-label="主体"
     >
-      {toolbarInHeader && !embedded ? (
-        <PageToolbar inHeader slot="actions">
+      {pageToolbar && !embedded ? (
+        <PageToolbar portal slot="actions">
           <PageToolPanel label="主体筛选">{filterTools}</PageToolPanel>
+        </PageToolbar>
+      ) : pageToolbar && embedded && !batch ? (
+        <PageToolbar portal slot="filters">
+          {filterTools}
         </PageToolbar>
       ) : !batch ? (
         filterTools
       ) : null}
 
-      <PageToolbar
-        inHeader={toolbarInHeader && (!embedded || !batch)}
-        slot="actions"
-      >
+      <PageToolbar portal={pageToolbar && (!embedded || !batch)} slot="actions">
         {batch ? (
           <Toolbar
             className={cn(
@@ -432,7 +433,7 @@ function SubjectLibrary({
               取消选择
             </Button>
           </Toolbar>
-        ) : toolbarInHeader ? (
+        ) : pageToolbar ? (
           <HeaderActionButton
             label="批量操作"
             icon={ListChecks}
