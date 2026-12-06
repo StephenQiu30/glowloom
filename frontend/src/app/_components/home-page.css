@@ -77,6 +77,21 @@
   margin-inline: auto;
 }
 
+/* Reserve the single recommendation row while the Agent catalog loads. */
+.creation-hero[data-mode="generate"] .creation-stage {
+  min-height: calc(
+    var(--home-composer-height) + 3 * var(--spacing) +
+      var(--ui-control-size-default)
+  );
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .creation-hero[data-mode="generate"] .creation-stage {
+    min-height: calc(
+      4.75rem + 15 * var(--spacing) + 2 * var(--ui-control-size-touch)
+    );
+  }
+}
+
 .creation-hero [data-variant="composer"].creation-composer {
   isolation: isolate;
   min-height: var(--home-composer-height);
@@ -92,6 +107,26 @@
   );
 }
 
+.creation-hero .creation-composer > .composer-toolbar {
+  margin-block-start: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
+.creation-hero .composer-toolbar .creation-primary-tools {
+  display: contents;
+}
+.creation-hero .composer-toolbar > *,
+.creation-hero .creation-primary-tools > * {
+  flex-shrink: 0;
+}
+.creation-hero .composer-toolbar-actions {
+  position: sticky;
+  inset-inline-end: 0;
+  background: var(--composer-surface-end);
+  border-radius: var(--radius-md);
+}
 @media (prefers-reduced-motion: reduce) {
   .creation-hero {
     --home-composer-fade: 0ms;

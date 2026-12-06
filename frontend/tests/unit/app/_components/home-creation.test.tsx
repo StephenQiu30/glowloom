@@ -351,16 +351,21 @@ it("数字人台词与音乐选项各自保留且不进入其他类型", async (
   fireEvent.paste(await screen.findByLabelText("创作提示词"), {
     clipboardData: { files: [], getData: () => "你好，欢迎来到这里" },
   });
+  fireEvent.click(screen.getByRole("button", { name: "生成参数" }));
   expect(screen.getByText(/选择项目后添加角色图片与讲话音频/)).toBeTruthy();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await tab("音乐生成");
+  fireEvent.click(screen.getByRole("button", { name: "生成参数" }));
   expect(screen.getByLabelText("创作提示词").textContent).toBe("");
   fireEvent.click(screen.getByRole("radio", { name: "纯音乐" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await tab("数字人");
   expect(screen.getByLabelText("创作提示词").textContent).toBe(
     "你好，欢迎来到这里",
   );
   expect(screen.queryByRole("radio", { name: "纯音乐" })).toBeNull();
   await tab("音乐生成");
+  fireEvent.click(screen.getByRole("button", { name: "生成参数" }));
   expect(
     screen.getByRole("radio", { name: "纯音乐" }).getAttribute("aria-checked"),
   ).toBe("true");

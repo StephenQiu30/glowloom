@@ -35,13 +35,13 @@ export function CreationComposerSkeleton({
       </div>
       <div
         aria-hidden="true"
-        className="flex flex-wrap items-center gap-2 md:flex-nowrap"
+        className="composer-toolbar flex-nowrap! overflow-hidden"
       >
-        <Skeleton className="h-8 w-24 rounded-lg" />
-        <Skeleton className="h-8 w-28 rounded-lg" />
-        <Skeleton className="h-8 w-16 rounded-lg" />
-        <Skeleton className="size-8 rounded-lg" />
-        <Skeleton className="ml-auto size-8 shrink-0 rounded-full" />
+        <Skeleton className="h-(--toolbar-control-size) w-24 rounded-lg" />
+        <Skeleton className="h-(--toolbar-control-size) w-28 rounded-lg" />
+        <Skeleton className="h-(--toolbar-control-size) w-16 rounded-lg" />
+        <Skeleton className="size-(--toolbar-control-size) rounded-lg" />
+        <Skeleton className="ml-auto size-(--toolbar-control-size) shrink-0 rounded-full" />
       </div>
     </div>
   );

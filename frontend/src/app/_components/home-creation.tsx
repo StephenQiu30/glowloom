@@ -34,6 +34,7 @@ import type { GenerationSeed } from "@/components/generation/generation-input";
 import {
   ComposerToolbar,
   ComposerToolbarActions,
+  ComposerToolbarPopover,
   ComposerToolbarButton,
 } from "@/components/generation/composer-toolbar";
 import { ModelPicker } from "@/components/generation/model-picker";
@@ -264,6 +265,14 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
         }}
       />
     ) : null;
+  const typeFields = (
+    <CreationTypeFields
+      type={type}
+      draft={homeDraft}
+      onChange={inputRecovery.change}
+      onUnavailable={setFeature}
+    />
+  );
   function creationEntry(
     trigger: ReactElement,
     title: string,
@@ -485,12 +494,11 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                             />
                           )}
                         </div>
-                        <CreationTypeFields
-                          type={type}
-                          draft={homeDraft}
-                          onChange={inputRecovery.change}
-                          onUnavailable={setFeature}
-                        />
+                        {type === "motion" && (
+                          <div className="creation-editor-body">
+                            {typeFields}
+                          </div>
+                        )}
                         <ComposerToolbar
                           aria-label="生成工具"
                           className="creation-tools"
@@ -518,17 +526,43 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                               )
                             )}
                           </div>
-                          {creationEntry(
-                            <ComposerToolbarButton>
-                              <SlidersHorizontal data-icon="inline-start" />
-                              参数
-                            </ComposerToolbarButton>,
-                            "生成参数",
-                            independentType
-                              ? "进入创作并选择模型后可配置生成参数。"
-                              : "选择项目和可用模型后，可配置生成参数。",
-                            true,
-                          )}
+                          {type === "music" ||
+                          type === "audio" ||
+                          type === "avatar" ? (
+                            <ComposerToolbarPopover
+                              label="生成参数"
+                              icon={
+                                <SlidersHorizontal data-icon="inline-start" />
+                              }
+                              value={
+                                type === "music"
+                                  ? homeDraft.params.music_mode ===
+                                    "instrumental"
+                                    ? "纯音乐"
+                                    : "歌曲"
+                                  : type === "audio"
+                                    ? homeDraft.mode === "omni_audio"
+                                      ? "全能配音"
+                                      : "文本朗读"
+                                    : "参数"
+                              }
+                              disabled={locked || switching}
+                            >
+                              {typeFields}
+                            </ComposerToolbarPopover>
+                          ) : (
+                            creationEntry(
+                              <ComposerToolbarButton>
+                                <SlidersHorizontal data-icon="inline-start" />
+                                参数
+                              </ComposerToolbarButton>,
+                              "生成参数",
+                              independentType
+                                ? "进入创作并选择模型后可配置生成参数。"
+                                : "选择项目和可用模型后，可配置生成参数。",
+                              true,
+                            )
+                          )}{" "}
                           {acceptsReferences && (
                             <ComposerToolbarButton
                               size="icon"

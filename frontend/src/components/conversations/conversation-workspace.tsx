@@ -215,7 +215,12 @@ export function ConversationWorkspace({
     <div
       role="group"
       aria-label="推荐技能"
-      className="mt-3 flex flex-wrap justify-center gap-2"
+      className={cn(
+        "mt-3 flex gap-2",
+        homeGeneration
+          ? "[scrollbar-width:none] justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0"
+          : "flex-wrap justify-center",
+      )}
     >
       {suggestedSkills.map((skill) => {
         const selected = c.settings.skills.some((pin) =>

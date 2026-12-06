@@ -321,7 +321,10 @@ export function RichGeneration(props: Props) {
                 throw new RequestError("invalid_receipt");
               add(mediaBinding(preview.asset, ref.role ?? "reference_image"));
             }
-            if (props.presentation === "conversation")
+            if (
+              props.presentation === "conversation" ||
+              props.presentation === "home"
+            )
               draft = defaultGenerationDraft(
                 draft,
                 draft.mode
@@ -380,7 +383,10 @@ export function RichGeneration(props: Props) {
     // Initial seed and owner are immutable for this mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.projectID, opened, retry, bootKey]);
-  if (!ready && props.presentation === "conversation")
+  if (
+    !ready &&
+    (props.presentation === "conversation" || props.presentation === "home")
+  )
     return (
       <InputGroup
         data-variant="composer"
