@@ -11,6 +11,7 @@ import {
   Plus,
   VideoIcon,
 } from "lucide-react";
+import { unifiedSubjectModelIssue } from "@/components/subjects/unified-reference";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import { selectedSubjectMedia } from "@/components/subjects/unified-contracts";
 import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
@@ -41,15 +42,16 @@ import type {
   CanvasMentionSource,
   CanvasReferenceSource,
 } from "./reference-source";
+import { LocalImage } from "./inline-references";
 import { ReferenceThumbnail } from "./reference-thumbnail";
 
-const categories = [
+const allCategories = [
   { kind: "subject", label: "主体", icon: UserRound },
   { kind: "image", label: "图片", icon: ImageIcon },
   { kind: "video", label: "视频", icon: Video },
   { kind: "audio", label: "音频", icon: AudioLines },
 ] as const;
-type Category = (typeof categories)[number]["kind"];
+type Category = (typeof allCategories)[number]["kind"];
 
 /** Both columns belong to the caret's popover; the editor keeps typing focus. */
 export function ReferenceMentionMenu({
@@ -67,6 +69,10 @@ export function ReferenceMentionMenu({
   disabled,
   onReference,
   onSource,
+  files,
+  names,
+  allowSubjects = true,
+  model,
   subjectCandidates = [],
   subjectLoading = false,
   subjectError = "",
@@ -88,6 +94,10 @@ export function ReferenceMentionMenu({
   disabled: boolean;
   onReference: (reference: ReferenceBinding) => void;
   onSource: (source: CanvasReferenceSource) => void;
+  files?: ReadonlyMap<string, File>;
+  names?: Record<string, string>;
+  allowSubjects?: boolean;
+  model?: API.ModelResponse;
   subjectCandidates?: UnifiedSubject[];
   subjectLoading?: boolean;
   subjectError?: string;
@@ -95,6 +105,15 @@ export function ReferenceMentionMenu({
   onCreateSubject?: () => void;
   onBrowseSubjects?: () => void;
 }) {
+  const categories = allCategories.filter(({ kind }) => {
+    if (kind === "subject") return allowSubjects;
+    if (!model) return true;
+    return model.input_roles?.some((role) => {
+      const types: unknown =
+        model.current_version?.limits?.roles?.[role]?.types;
+      return Array.isArray(types) && types.includes(kind);
+    });
+  });
   const [category, setCategory] = useState<Category | null>(null);
   const [column, setColumn] = useState<"categories" | "items">("categories");
   const [narrow, setNarrow] = useState(false);
@@ -150,12 +169,16 @@ export function ReferenceMentionMenu({
   const titleFor = (ref: ReferenceBinding) => {
     if (ref.source.kind === "subject" || ref.source.kind === "canvas_subject")
       return ref.source.description;
+    if (ref.source.kind === "pending_upload")
+      return files?.get(ref.id)?.name ?? "";
     if (ref.source.kind !== "media") return "";
     const id = ref.source.sourceId;
     return (
+      names?.[id + ":" + ref.source.sourceVersion] ??
       sources.find(
         (source) => source.assetID === id && source.kind === ref.mediaKind,
-      )?.title ?? ""
+      )?.title ??
+      ""
     );
   };
   const matches = (text: string) =>
@@ -209,6 +232,7 @@ export function ReferenceMentionMenu({
     );
   }
   function subjectRows(manage = false) {
+    if (!allowSubjects) return null;
     return (
       <>
         {manage && onCreateSubject && (
@@ -300,6 +324,7 @@ export function ReferenceMentionMenu({
         const references = draft.references.filter(
           (ref) =>
             labelKind(ref) === itemKind &&
+            !unifiedSubjectModelIssue([ref], model) &&
             matches(referenceLabel(draft.labelState, ref.id) + titleFor(ref)),
         );
         const connected = unbound.filter(
@@ -319,10 +344,20 @@ export function ReferenceMentionMenu({
                 className={rowClass}
                 onSelect={() => onReference(ref)}
               >
-                {thumbnail(
-                  itemKind,
-                  Icon,
-                  ref.source.kind === "media" ? ref.source.sourceId : undefined,
+                {ref.source.kind === "pending_upload" &&
+                itemKind === "image" &&
+                files?.has(ref.id) ? (
+                  <ReferenceThumbnail aria-hidden>
+                    <LocalImage file={files.get(ref.id)!} />
+                  </ReferenceThumbnail>
+                ) : (
+                  thumbnail(
+                    itemKind,
+                    Icon,
+                    ref.source.kind === "media"
+                      ? ref.source.sourceId
+                      : undefined,
+                  )
                 )}
                 <span className="truncate">
                   {referenceLabel(draft.labelState, ref.id)}
@@ -412,6 +447,7 @@ export function ReferenceMentionMenu({
         aria-label="引用类型"
         className="max-h-[min(28rem,var(--radix-popover-content-available-height))]"
       >
+        <CommandEmpty>暂无可用参考</CommandEmpty>
         {canvasNodeRows()}
         {canvas ? (
           <>

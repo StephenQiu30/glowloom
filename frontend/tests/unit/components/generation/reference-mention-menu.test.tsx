@@ -237,3 +237,32 @@ it("输入@后方向键先选分类再选参考，Enter替换触发文本且只�
   expect(screen.queryByRole("dialog", { name: "引用候选" })).toBeNull();
   editor.view.dom.remove();
 });
+
+it("纯文本模型的 @ 菜单隐藏主体和媒体分类", async () => {
+  const editor = new Editor(
+    composerEditorOptions({
+      contextKey: "mention/text-only",
+      replicaId: "test",
+      draft: emptyPromptDraft(),
+    }),
+  );
+  editors.push(editor);
+  const session = new ComposerSession(editor);
+  render(
+    <ReferenceControls
+      session={session}
+      draft={session.snapshot().draft}
+      projectID="project"
+      model={{ input_roles: ["prompt"] }}
+      compact
+    />,
+  );
+  act(() => {
+    editor.commands.insertContent("@");
+  });
+  expect(await screen.findByText("暂无可用参考")).toBeTruthy();
+  for (const name of ["主体", "图片", "视频", "音频", "添加主体"]) {
+    expect(screen.queryByRole("option", { name })).toBeNull();
+  }
+  expect(editor.getText()).toBe("@");
+});

@@ -163,8 +163,10 @@ it("切换空间不会将原空间的未提交主体身份带入新项目", asyn
   fireEvent.click(await screen.findByRole("option", { name: /几何主体/ }));
   await waitFor(() =>
     expect(
-      screen.getByRole("textbox", { name: "创作提示词" }).textContent,
-    ).toBe("主体1"),
+      screen
+        .getByRole("textbox", { name: "创作提示词" })
+        .querySelector("[data-reference-slot]")?.textContent,
+    ).toBe("缩略图几何主体"),
   );
   state.scope = "77777777-7777-4777-8777-777777777777";
   act(() => {
@@ -219,9 +221,19 @@ it("可引用当前空间主体，独立上下文就绪时完整绑定随草稿�
   fireEvent.click(await screen.findByRole("option", { name: /几何主体/ }));
   await waitFor(() =>
     expect(
-      screen.getByRole("textbox", { name: "创作提示词" }).textContent,
-    ).toBe("主体1"),
+      screen
+        .getByRole("textbox", { name: "创作提示词" })
+        .querySelector("[data-reference-slot]")?.textContent,
+    ).toBe("缩略图几何主体"),
   );
+  const trigger = screen
+    .getByText("几何主体")
+    .closest("[data-slot=hover-card-trigger]")!;
+  fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
+  expect(
+    await screen.findByRole("button", { name: "查看参考详情：几何主体" }),
+  ).toBeTruthy();
+  fireEvent.pointerLeave(trigger, { pointerType: "mouse" });
   expect(state.seed).toBeUndefined();
   expect(state.validate).not.toHaveBeenCalled();
   await resolveContext();
@@ -243,7 +255,10 @@ it("图片主体引用切至视频不泄漏，返回图片仍有同一引用", a
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("option", { name: /几何主体/ }));
   await waitFor(() =>
-    expect(screen.getByLabelText("创作提示词").textContent).toBe("主体1"),
+    expect(
+      screen.getByLabelText("创作提示词").querySelector("[data-reference-slot]")
+        ?.textContent,
+    ).toBe("缩略图几何主体"),
   );
   expect(screen.getByRole("button", { name: "开始生成" })).toHaveProperty(
     "disabled",
@@ -265,7 +280,10 @@ it("图片主体引用切至视频不泄漏，返回图片仍有同一引用", a
     await screen.findByRole("menuitemradio", { name: "图片生成" }),
   );
   await waitFor(() =>
-    expect(screen.getByLabelText("创作提示词").textContent).toBe("主体1"),
+    expect(
+      screen.getByLabelText("创作提示词").querySelector("[data-reference-slot]")
+        ?.textContent,
+    ).toBe("缩略图几何主体"),
   );
   await resolveContext();
   await screen.findByText("项目创作编辑器");

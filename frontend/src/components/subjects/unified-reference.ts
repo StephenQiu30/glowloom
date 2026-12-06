@@ -29,13 +29,41 @@ export function unifiedReferencePreview(
   };
 }
 
+export function supportsSubjectMedia(
+  model: API.ModelResponse | undefined,
+  role: string,
+  kind: string,
+) {
+  if (!model) return true;
+  const key = role === "subject" ? `reference_${kind}` : role;
+  const types: unknown = model.current_version?.limits?.roles?.[key]?.types;
+  return (
+    !!model.input_roles?.includes(key) &&
+    Array.isArray(types) &&
+    types.includes(kind)
+  );
+}
+
+export function subjectSupported(
+  subject: UnifiedSubject,
+  model: API.ModelResponse | undefined,
+  role: string,
+) {
+  const supported = (media: UnifiedSubject["primary"]) =>
+    supportsSubjectMedia(model, role, media.kind);
+  return (
+    supported(subject.primary) &&
+    subject.references.every(supported) &&
+    (!subject.voice || supported(subject.voice.media))
+  );
+}
+
 /** This is a display hint; server catalog validation still decides admission. */
 export function unifiedSubjectModelIssue(
   references: ReferenceBinding[],
   model?: API.ModelResponse,
 ): string | null {
   if (!model) return null;
-  const roles: unknown = model.current_version?.limits?.roles;
   for (const reference of references) {
     if (
       reference.source.kind !== "subject" &&
@@ -44,23 +72,7 @@ export function unifiedSubjectModelIssue(
       continue;
     for (const media of reference.source.media) {
       if (!media.bindingId) continue;
-      const role =
-        reference.role === "subject"
-          ? `reference_${media.mediaKind}`
-          : reference.role;
-      const rule: unknown =
-        roles && typeof roles === "object"
-          ? (roles as Record<string, unknown>)[role]
-          : null;
-      const types: unknown =
-        rule && typeof rule === "object"
-          ? (rule as Record<string, unknown>).types
-          : null;
-      if (
-        !model.input_roles?.includes(role) ||
-        !Array.isArray(types) ||
-        !types.includes(media.mediaKind)
-      ) {
+      if (!supportsSubjectMedia(model, reference.role, media.mediaKind)) {
         const kind =
           media.mediaKind === "audio"
             ? "音色"

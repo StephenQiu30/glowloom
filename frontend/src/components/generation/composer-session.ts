@@ -437,7 +437,13 @@ function referenceToken(
         const dom = document.createElement("span");
         dom.setAttribute("data-prompt-reference", "");
         dom.contentEditable = "false";
-        dom.className = referenceChipClass;
+        dom.className = "inline-flex max-w-full align-middle select-none";
+        const fallback = document.createElement("span");
+        fallback.className = "truncate peer-not-empty:hidden";
+        const slot = document.createElement("span");
+        slot.className = "peer min-w-0 empty:hidden";
+        slot.dataset.referenceSlot = "";
+        dom.append(slot, fallback);
         const update = (
           current: PMNode,
           currentDecorations: readonly PMDecoration[],
@@ -451,12 +457,16 @@ function referenceToken(
               current.attrs.referenceId,
               sessionKey.getState(this.editor.state)?.labels ?? initialLabels,
             );
-          dom.textContent = String(label);
+          fallback.textContent = String(label);
           dom.setAttribute("aria-label", String(label));
           return true;
         };
         update(node, decorations);
-        return { dom, update };
+        return {
+          dom,
+          update,
+          ignoreMutation: (mutation) => mutation.type !== "selection",
+        };
       };
     },
     addAttributes: () => ({ referenceId: { default: null, rendered: false } }),

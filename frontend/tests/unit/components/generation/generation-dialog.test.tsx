@@ -435,11 +435,12 @@ async function compactWorkspace(
       labelKind: "image",
       ordinal: 1,
     };
-    models.items[0].input_roles = ["reference_image"];
-    models.items[0].current_version.limits.roles = {
-      reference_image: { types: ["image"], max_count: 4 },
-    };
   }
+  // The picker must accept images even before the first reference is bound.
+  models.items[0].input_roles = ["reference_image"];
+  models.items[0].current_version.limits.roles = {
+    reference_image: { types: ["image"], max_count: 4 },
+  };
   models.items[0].current_version.param_schema = [
     {
       field: "aspect_ratio",

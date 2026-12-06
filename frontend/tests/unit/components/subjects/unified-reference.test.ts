@@ -1,5 +1,6 @@
 import {
   unifiedSubjectBinding,
+  subjectSupported,
   unifiedReferencePreview,
   unifiedSubjectModelIssue,
 } from "@/components/subjects/unified-reference";
@@ -111,6 +112,10 @@ it("不支持附带音色时保留整个主体并明确提示，不默默丢弃�
       limits: { roles: { reference_image: { types: ["image"] } } },
     },
   };
+  expect(subjectSupported(subject, imageModel, "subject")).toBe(false);
+  expect(
+    subjectSupported({ ...subject, voice: undefined }, imageModel, "subject"),
+  ).toBe(true);
   expect(unifiedSubjectModelIssue(references, imageModel)).toContain(
     "音色参考",
   );
@@ -125,6 +130,7 @@ it("不支持附带音色时保留整个主体并明确提示，不默默丢弃�
       },
     },
   };
+  expect(subjectSupported(subject, videoModel, "subject")).toBe(true);
   expect(unifiedSubjectModelIssue(references, videoModel)).toBeNull();
   expect(
     references[0].source.kind === "subject" && references[0].source.media,

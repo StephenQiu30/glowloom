@@ -49,6 +49,8 @@ import {
   unifiedSubjectBinding,
   unifiedReferencePreview,
   unifiedSubjectModelIssue,
+  supportsSubjectMedia,
+  subjectSupported,
 } from "@/components/subjects/unified-reference";
 import { getCanvas } from "@/api/canvases";
 import {
@@ -115,6 +117,7 @@ import { ReferenceMentionMenu } from "./reference-mention-menu";
 import { ReferenceStack } from "./reference-stack";
 import { ReferenceRoleSlot } from "./reference-role-slot";
 import { ReferenceThumbnail } from "./reference-thumbnail";
+import { InlineReferences, LocalImage } from "./inline-references";
 import { ComposerSession } from "./composer-session";
 import {
   referenceLabel,
@@ -274,7 +277,7 @@ export function ReferenceControls({
     range?: { from: number; to: number };
   } | null>(null);
   const lookup = referenceScopeCurrent ? openLookup : null;
-  const [fileIds, setFileIds] = useState<string[]>([]);
+  const [files, setFiles] = useState(() => new Map<string, File>());
   const [unavailablePaste, setUnavailablePaste] = useState<string | null>(null);
   const [detailsID, setDetailsID] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -325,8 +328,16 @@ export function ReferenceControls({
     [],
   );
   const inlineSource = useRef(false);
-  const files = useRef(new Map<string, File>()),
-    [uploading, setUploading] = useState<string[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  function rememberAsset(asset: API.AssetSummary) {
+    const name = asset.file_name;
+    if (name && asset.id)
+      setNames((prev) => ({
+        ...prev,
+        [asset.id + ":" + asset.revision]: name,
+      }));
+  }
+  const [uploading, setUploading] = useState<string[]>([]);
   const [mentionState, setMention] = useState<{
     range: { from: number; to: number };
     index: number;
@@ -341,16 +352,23 @@ export function ReferenceControls({
     setMenu(false);
     setSearch("");
   }
+  const subjectRole =
+    draft.mode === "avatar" || draft.mode === "motion"
+      ? "character_image"
+      : "subject";
+  const allowSubjects =
+    (!scopeID || (authorized && referenceScopeCurrent)) &&
+    ["image", "video", "audio"].some((kind) =>
+      supportsSubjectMedia(model, subjectRole, kind),
+    );
+  const canBrowseSubjects =
+    allowSubjects && authorized && !!actorID && referenceScopeCurrent;
   const subjectCatalog = useSubjectPage(referenceContext, {
     actorID,
     scopeID,
     query: search,
     revision: subjectRefresh,
-    enabled:
-      authorized &&
-      referenceScopeCurrent &&
-      !subjectDialog &&
-      !!(menu || mention),
+    enabled: canBrowseSubjects && !subjectDialog && !!(menu || mention),
   });
   function ownsReferenceInteraction() {
     return (
@@ -377,13 +395,12 @@ export function ReferenceControls({
     const original = draft.references.find(
       (reference) => reference.id === subjectDialog?.replace,
     );
-    const binding = unifiedSubjectBinding(
-      subject,
-      original?.role ??
-        (draft.mode === "avatar" || draft.mode === "motion"
-          ? "character_image"
-          : "subject"),
-    );
+    const role = original?.role ?? subjectRole;
+    if (!subjectSupported(subject, model, role)) {
+      setError("当前模型不支持该主体的参考素材。");
+      return;
+    }
+    const binding = unifiedSubjectBinding(subject, role);
     if (original) session.replaceReference(original.id, binding);
     else {
       const existing = draft.references.find(
@@ -694,8 +711,7 @@ export function ReferenceControls({
         return;
       }
     } else add(pending, inline);
-    files.current.set(pending.id, file);
-    setFileIds((ids) => [...new Set([...ids, pending.id])]);
+    setFiles((prev) => new Map(prev).set(pending.id, file));
     setReview(false);
     if (compact) setDetailsID(pending.id);
   }
@@ -758,7 +774,7 @@ export function ReferenceControls({
   async function upload(id: string) {
     const snapshot = session.snapshot(),
       ref = snapshot.draft.references.find((r) => r.id === id),
-      file = files.current.get(id);
+      file = files.get(id);
     if (
       !review ||
       !file ||
@@ -785,10 +801,16 @@ export function ReferenceControls({
       );
       if (result.asset?.project_id !== projectID)
         throw new Error("上传范围不匹配");
+      rememberAsset(result.asset);
       const source = mediaBinding(result.asset, ref.role).source;
       if (!session.resolveUpload(ticket, source))
         setError("该上传所属引用已改变；结果保留在参考素材，可重新选择。");
-      files.current.delete(id);
+      setFiles((prev) => {
+        if (prev.get(id) !== file) return prev;
+        const next = new Map(prev);
+        next.delete(id);
+        return next;
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "上传结果未知，请重试原上传。");
     } finally {
@@ -1085,7 +1107,7 @@ export function ReferenceControls({
             {ref.source.kind === "pending_upload" && (
               <div className="space-y-2 text-sm">
                 <p>
-                  {fileIds.includes(ref.id)
+                  {files.has(ref.id)
                     ? "待上传，草稿可保存"
                     : "请原位重选文件，引用编号会保留"}
                 </p>
@@ -1113,7 +1135,7 @@ export function ReferenceControls({
                   disabled={
                     disabled ||
                     !review ||
-                    !fileIds.includes(ref.id) ||
+                    !files.has(ref.id) ||
                     uploading.includes(ref.id)
                   }
                   onClick={() => void upload(ref.id)}
@@ -1483,6 +1505,18 @@ export function ReferenceControls({
   const subjectModelIssue = unifiedSubjectModelIssue(draft.references, model);
   return (
     <TooltipProvider>
+      {compact && (
+        <InlineReferences
+          session={session}
+          draft={draft}
+          projectID={projectID}
+          scopeID={scopeID}
+          authorized={authorized && referenceScopeCurrent}
+          names={names}
+          files={files}
+          onDetails={setDetailsID}
+        />
+      )}
       <Popover
         open={compact && menu}
         onOpenChange={(open) => {
@@ -1544,9 +1578,13 @@ export function ReferenceControls({
                     disabled={disabled}
                     entries={draft.references.map((ref) => {
                       const subject = unifiedReferencePreview(ref);
+                      const file =
+                        ref.source.kind === "pending_upload"
+                          ? files.get(ref.id)
+                          : undefined;
                       return {
                         id: ref.id,
-                        label: displayLabel(ref.id),
+                        label: file?.name ?? displayLabel(ref.id),
                         ...(ref.source.kind === "pending_upload"
                           ? {
                               status: uploading.includes(ref.id)
@@ -1555,7 +1593,9 @@ export function ReferenceControls({
                             }
                           : {}),
                         preview:
-                          authorized && subject ? (
+                          file && ref.mediaKind === "image" ? (
+                            <LocalImage file={file} />
+                          ) : authorized && subject ? (
                             <UnifiedSubjectMedia
                               scopeID={scopeID}
                               media={subject}
@@ -1916,7 +1956,17 @@ export function ReferenceControls({
                   query={mention ? search : ""}
                   busy={!!readingSource}
                   disabled={disabled}
-                  subjectCandidates={subjectCatalog.page?.items}
+                  files={files}
+                  names={names}
+                  allowSubjects={allowSubjects}
+                  model={model}
+                  subjectCandidates={
+                    canBrowseSubjects
+                      ? subjectCatalog.page?.items.filter((subject) =>
+                          subjectSupported(subject, model, subjectRole),
+                        )
+                      : []
+                  }
                   subjectLoading={subjectCatalog.loading}
                   subjectError={
                     subjectCatalog.failure
@@ -1924,12 +1974,12 @@ export function ReferenceControls({
                       : ""
                   }
                   onSubject={
-                    authorized && actorID && referenceScopeCurrent
+                    canBrowseSubjects
                       ? (subject) => insertUnifiedSubject(subject, true)
                       : undefined
                   }
                   onCreateSubject={
-                    authorized && actorID && referenceScopeCurrent
+                    canBrowseSubjects
                       ? () => {
                           openSubjectDialog({
                             kind: "create",
@@ -1942,7 +1992,7 @@ export function ReferenceControls({
                       : undefined
                   }
                   onBrowseSubjects={
-                    authorized && actorID && referenceScopeCurrent
+                    canBrowseSubjects
                       ? () => {
                           openSubjectDialog({
                             kind: "library",
@@ -2014,6 +2064,9 @@ export function ReferenceControls({
                             ),
                       );
                       session.insertReferences(bindings, lookup.range);
+                      candidates.forEach((c) => {
+                        if (c.media) rememberAsset(c.media);
+                      });
                       session.editor.commands.scrollIntoView();
                       setError("");
                       setLookup(null);
@@ -2051,11 +2104,9 @@ export function ReferenceControls({
             }}
           />
           {error && <FeedbackToast message={error} />}
-          {subjectModelIssue ? (
-            <p role="status" className="text-xs text-destructive">
-              {subjectModelIssue}
-            </p>
-          ) : null}
+          {subjectModelIssue && (
+            <FeedbackToast tone="warning" message={subjectModelIssue} />
+          )}
           {unavailablePaste !== null && (
             <div className="rounded border p-3">
               <p>
@@ -2116,6 +2167,7 @@ export function ReferenceControls({
                       role: original.role,
                     });
                   } else add(binding, picker.inline);
+                  rememberAsset(asset);
                   setPicker(null);
                 } catch (e) {
                   setError(String(e));
