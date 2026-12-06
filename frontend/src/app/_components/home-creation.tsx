@@ -53,10 +53,14 @@ import {
 
 import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
 
-const ConversationWorkspace = dynamic(() =>
-  import("@/components/conversations/conversation-workspace").then(
-    (module) => module.ConversationWorkspace,
-  ),
+const ConversationWorkspace = dynamic(
+  () =>
+    import("@/components/conversations/conversation-workspace").then(
+      (module) => module.ConversationWorkspace,
+    ),
+  {
+    loading: () => <CreationComposerSkeleton label="正在加载对话创作" />,
+  },
 );
 
 const RichGeneration = dynamic(
@@ -342,7 +346,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
             <div>
               {type === "agent" ? (
                 <ConversationWorkspace
-                  key={`${subjectScope}/${independent?.id ?? "unscoped"}/${mode}`}
+                  key={`${subjectScope}/${independent?.id ?? "unscoped"}`}
                   ownerKey={subjectScope}
                   projectID={independent?.id ?? ""}
                   enabled={!!session && !!space?.writable && !!independent}
@@ -351,7 +355,6 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                   onDraftChange={inputRecovery.change}
                   embedded
                   createCanvas={mode === "canvas"}
-                  compactEntry={mode === "canvas"}
                   homeGeneration={mode === "generate"}
                   onChooseProject={prepare}
                   onAccepted={(sid, canvasID) => {

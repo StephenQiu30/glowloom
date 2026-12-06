@@ -16,7 +16,7 @@ export function CreationComposerSkeleton({
       aria-label={label}
       aria-hidden={label ? undefined : true}
       className={cn(
-        "flex min-h-39 w-full flex-col justify-between gap-4 rounded-3xl border border-border/60 bg-card/85 p-4 backdrop-blur-2xl",
+        "flex min-h-40 w-full flex-col justify-between gap-4 rounded-2xl border border-border/60 bg-card/85 p-4 backdrop-blur-2xl",
         className,
       )}
     >
