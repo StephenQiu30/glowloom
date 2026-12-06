@@ -39,13 +39,15 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 		}
 		query := `SELECT a.document,a.capability,a.route_id,a.credential_id,
 			r.document->'driver_config'->>'adapter_key' AS adapter,r.document->>'upstream_model' AS upstream_model,
+			p.payload->>'display_name' AS preset_name, p.payload->>'adapter_key' AS preset_adapter,
+			v.payload->>'name' AS preset_provider,
 			p.payload->'execution'->'limits'->'roles' AS reference_roles
 			FROM ai.available_model a JOIN ai.route r ON r.id=a.route_id
-			LEFT JOIN catalog.model_preset p ON a.document->>'protocol'='media'
-			 AND a.document->>'preset_key'=p.preset_version_id::text || '/' || p.model_key
+			LEFT JOIN catalog.model_preset p ON a.document->>'preset_key'=p.preset_version_id::text || '/' || p.model_key
 			 AND p.payload->>'capability'=a.capability
-			 AND p.payload->>'adapter_key'=r.document->'driver_config'->>'adapter_key'
+			 AND (a.document->>'protocol'<>'media' OR p.payload->>'adapter_key'=r.document->'driver_config'->>'adapter_key')
 			 AND p.payload->>'provider_model_id'=r.document->>'upstream_model'
+			LEFT JOIN catalog.provider_preset_version v ON v.id=p.preset_version_id
 			WHERE true`
 		args := []any{}
 		if in.Capability != "" {
@@ -71,9 +73,10 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 		query += " ORDER BY a.name,a.id LIMIT ?"
 		args = append(args, limit+1)
 		var rows []struct {
-			Document, ReferenceRoles           []byte
-			Capability, Adapter, UpstreamModel string
-			RouteID, CredentialID              uuid.UUID
+			PresetName, PresetAdapter, PresetProvider string
+			Document, ReferenceRoles                  []byte
+			Capability, Adapter, UpstreamModel        string
+			RouteID, CredentialID                     uuid.UUID
 		}
 		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
 			return err
@@ -161,11 +164,22 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 				CurrentVersion: &catalog.ModelCatalogVersion{ID: m.ID, VersionNo: 1, ContextWindow: int(window), Modes: modes, Limits: limits, ParamSchema: schema},
 				CurrentPrice:   &catalog.ModelCatalogPrice{ID: m.ID, VersionNo: 1, Unit: unit, Rule: price, Currency: "CNY", EffectiveFrom: time.Unix(0, 0)}}
 
+			applyPresetIdentity(&item, row.UpstreamModel, row.PresetName, row.PresetAdapter, row.PresetProvider)
 			result.Models = append(result.Models, item)
 		}
 		return nil
 	})
 	return result, err
+}
+
+// Preserve published aliases and routing keys. Only replace an upstream ID shown verbatim.
+func applyPresetIdentity(item *catalog.ModelCatalogItem, upstream, name, adapter, provider string) {
+	if name != "" && item.DisplayName == upstream {
+		item.DisplayName = name
+	}
+	if adapter != "" && provider != "" {
+		item.ProviderAdapterKey, item.ProviderName = adapter, provider
+	}
 }
 
 // readAvailableModel resolves a saved name only when its capability has one selectable version.

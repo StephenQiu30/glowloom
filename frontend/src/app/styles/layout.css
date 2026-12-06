@@ -1273,9 +1273,6 @@
   padding-left: 12px;
   border-radius: 12px;
 }
-.model-select-option[data-state="checked"] .model-select-symbol {
-  background: var(--creation-track);
-}
 @media (max-width: 767px), (pointer: coarse) {
   .model-select-list .model-select-option {
     min-height: 44px;

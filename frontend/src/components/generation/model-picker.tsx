@@ -104,7 +104,7 @@ function ModelOptionContent({
       {detailed && (
         <span
           aria-hidden="true"
-          className="model-select-symbol flex size-[42px] shrink-0 items-center justify-center rounded-lg border"
+          className="flex size-8 shrink-0 items-center justify-center"
         >
           <ProviderLogo
             adapterKey={providerAdapterKey}
@@ -249,7 +249,9 @@ export function ModelPicker({
           <span className="min-w-0 truncate">
             {current?.name ?? (choices.length ? "选择模型" : unavailableLabel)}
           </span>
-          <ChevronDown aria-hidden="true" data-icon="inline-end" />
+          {!current && (
+            <ChevronDown aria-hidden="true" data-icon="inline-end" />
+          )}
         </ComposerToolbarButton>
       }
     >

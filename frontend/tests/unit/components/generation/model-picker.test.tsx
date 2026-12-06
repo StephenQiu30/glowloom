@@ -124,3 +124,32 @@ it("仅展示当前模式可用模型，生命周期与Key不能点亮状态", a
   expect(screen.queryByRole("menuitemradio", { name: /停用模型/ })).toBeNull();
   expect(select).not.toHaveBeenCalled();
 });
+
+it("火山方舟模型在列表和选中后使用同一品牌图标和预设名，选择仍返回原对象", async () => {
+  const model = {
+    ...models[0],
+    key: "doubao-seedance-2-0-mini-260615",
+    display_name: "Seedance 2.0 Mini",
+    provider_adapter_key: "volcengine_ark",
+    provider_name: "火山方舟",
+    mode_availability: [{ mode: "text2video", available: true }],
+  };
+  const onSelect = mockFn();
+  const props = { models: [model], disabled: false, onSelect };
+  const { rerender } = render(<ModelPicker {...props} value={null} />);
+  const trigger = screen.getByRole("button", { name: "生成模型" });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const option = await screen.findByRole("menuitemradio", {
+    name: /Seedance 2.0 Mini.*火山方舟/,
+  });
+  expect(option.querySelector("img")?.getAttribute("src")).toBe(
+    "/brand/providers/volcengine.svg",
+  );
+  fireEvent.click(option);
+  expect(onSelect).toHaveBeenCalledWith(model);
+  rerender(<ModelPicker {...props} value="first-version" />);
+  expect(trigger.textContent).toBe(model.display_name);
+  expect(trigger.querySelector("img")?.getAttribute("src")).toBe(
+    "/brand/providers/volcengine.svg",
+  );
+});

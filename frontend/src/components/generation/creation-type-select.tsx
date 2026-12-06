@@ -36,6 +36,8 @@ export function CreationTypeSelect({
   return (
     <ComposerChoiceMenu
       label="创作类型"
+      alignOffset={-16}
+      className="w-50"
       value={value}
       disabled={disabled}
       onChange={(next) => onChange(next as CreationType)}
@@ -58,7 +60,7 @@ export function CreationTypeSelect({
             key={item.id}
             value={item.id}
             textValue={item.label}
-            className="min-h-9 gap-2 max-md:min-h-11"
+            className="min-h-9 gap-2 rounded-lg pl-3 max-md:min-h-11"
           >
             <ItemIcon aria-hidden="true" />
             {item.label}

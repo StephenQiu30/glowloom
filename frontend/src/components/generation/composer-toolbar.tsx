@@ -76,6 +76,7 @@ export function ComposerChoiceMenu({
   disabled,
   className,
   align,
+  alignOffset,
   children,
   onChange,
 }: {
@@ -84,6 +85,7 @@ export function ComposerChoiceMenu({
   value: string;
   disabled?: boolean;
   className?: string;
+  alignOffset?: number;
   align?: ComponentProps<typeof DropdownMenuContent>["align"];
   children: ReactNode;
   onChange: (value: string) => void;
@@ -102,14 +104,21 @@ export function ComposerChoiceMenu({
         {...menu.contentProps}
         onInteractOutside={menu.keepTriggerInteractive}
         align={align}
+        alignOffset={alignOffset}
         side="bottom"
         sideOffset={8}
         collisionPadding={16}
         data-composer-choice=""
         className={cn("w-52 rounded-xl ring-0", className)}
       >
-        <DropdownMenuLabel>{label}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+        <DropdownMenuLabel className="px-3 py-2 text-xs font-normal text-muted-foreground">
+          {label}
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          className="flex flex-col gap-1"
+          value={value}
+          onValueChange={onChange}
+        >
           {children}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>

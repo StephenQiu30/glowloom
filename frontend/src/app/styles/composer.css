@@ -368,15 +368,15 @@
   height: var(--toolbar-control-size);
   min-width: var(--toolbar-control-size);
   max-width: 100%;
-  gap: 6px;
+  gap: var(--spacing);
   border-radius: var(--radius-md);
-  font-size: var(--ui-text-control);
+  font-size: var(--text-xs);
   font-weight: 450;
   line-height: var(--ui-leading-control);
 }
 .composer-control[data-creation-mode] {
   color: var(--brand-accent);
-  background: color-mix(in srgb, var(--brand-accent) 12%, transparent);
+  background: transparent;
   font-weight: 500;
 }
 .composer-control[data-creation-mode]:is(
@@ -385,7 +385,7 @@
     [aria-expanded="true"]
   ) {
   color: var(--brand-accent);
-  background: color-mix(in srgb, var(--brand-accent) 18%, transparent);
+  background: var(--creation-track);
 }
 .composer-param-divider {
   display: inline-block;
