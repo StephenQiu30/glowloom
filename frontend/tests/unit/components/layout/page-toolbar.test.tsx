@@ -37,7 +37,6 @@ function ResponsiveHeader({ mobile }: { mobile: boolean }) {
     <TooltipProvider>
       <ProductHeader
         toolbarRef={setHost}
-        pageActionsRef={setActionsHost}
         isMobile={mobile}
         navigationOpen={false}
         onOpenNavigation={mockFn()}
@@ -45,17 +44,20 @@ function ResponsiveHeader({ mobile }: { mobile: boolean }) {
         onLogout={mockFn()}
       />
       <PageToolbarContext.Provider value={host}>
-        <PageToolbar inHeader>
+        <PageToolbar portal>
           <Counter />
         </PageToolbar>
       </PageToolbarContext.Provider>
-      <PageActionsContext.Provider
-        value={{ target: actionsHost, setPresentation }}
-      >
-        <PageActionToolbar label="Page controls">
-          <Counter />
-        </PageActionToolbar>
-      </PageActionsContext.Provider>
+      <main>
+        <div className="product-page-tools" ref={setActionsHost} />
+        <PageActionsContext.Provider
+          value={{ target: actionsHost, setPresentation }}
+        >
+          <PageActionToolbar label="Page controls">
+            <Counter />
+          </PageActionToolbar>
+        </PageActionsContext.Provider>
+      </main>
     </TooltipProvider>
   );
 }
@@ -66,7 +68,9 @@ it("changing breakpoint preserves the portal host, child state, and visual keybo
   )!;
   const actions = screen.getByRole("group", { name: "Page controls" });
   const action = actions.querySelector("button")!;
-  const actionsHost = action.closest(".product-header-page-actions");
+  const actionsHost = action.closest(".product-page-tools");
+  expect(action.closest("main")).toBeTruthy();
+  expect(action.closest("[role=banner]")).toBeNull();
   const host = counter.closest(".product-header-toolbar");
   const common = view.container.querySelector(".product-header-actions")!;
   expect(
@@ -78,7 +82,7 @@ it("changing breakpoint preserves the portal host, child state, and visual keybo
   expect(counter.textContent).toBe("Filter 1");
   expect(action.textContent).toBe("Filter 1");
   expect(screen.getByRole("group", { name: "Page controls" })).toBe(actions);
-  expect(action.closest(".product-header-page-actions")).toBe(actionsHost);
+  expect(action.closest(".product-page-tools")).toBe(actionsHost);
   expect(counter.closest(".product-header-toolbar")).toBe(host);
   expect(
     common.compareDocumentPosition(host!) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -86,14 +90,14 @@ it("changing breakpoint preserves the portal host, child state, and visual keybo
 });
 it("standalone consumers fall back inline while a pending shell host waits", () => {
   const view = render(
-    <PageToolbar inHeader>
+    <PageToolbar portal>
       <button>Inline filter</button>
     </PageToolbar>,
   );
   expect(screen.getByRole("button", { name: "Inline filter" })).toBeTruthy();
   view.rerender(
     <PageToolbarContext.Provider value={null}>
-      <PageToolbar inHeader>
+      <PageToolbar portal>
         <button>Inline filter</button>
       </PageToolbar>
     </PageToolbarContext.Provider>,

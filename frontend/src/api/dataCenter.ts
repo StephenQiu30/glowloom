@@ -35,6 +35,21 @@ export async function downloadDataCenterExport(
   );
 }
 
+/** Read platform task usage GET /api/platform/data-center/task-usage */
+export async function readPlatformTaskUsage(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.readPlatformTaskUsageParams,
+  options?: RequestOptions,
+) {
+  return request<API.TaskUsageReport>("/api/platform/data-center/task-usage", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
 /** Save a fixed view, rolling view or bounded export POST /api/platform/data-center/views */
 export async function saveDataCenterView(
   body: API.DataCenterReferenceRequest,
@@ -65,4 +80,20 @@ export async function openDataCenterView(
       ...(options || {}),
     },
   );
+}
+
+/** Read task usage for a team the caller administers GET /api/teams/${param0}/task-usage */
+export async function readTeamTaskUsage(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.readTeamTaskUsageParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.TaskUsageReport>(`/api/teams/${param0}/task-usage`, {
+    method: "GET",
+    params: {
+      ...queryParams,
+    },
+    ...(options || {}),
+  });
 }

@@ -135,23 +135,20 @@ it("离开当前视图后迟到CSV不能触发下载", async () => {
   await act(async () => resolve(new Blob(["private,rows"])));
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
-it("团队统计保留member角色及暂停筛选，普通失败不伪造为零", async () => {
-  mockedFunction(request).mockRejectedValue(
-    new RequestError("temporarily_unavailable", 503),
-  );
-  render(
-    <DirectoryTools
-      teamID="team"
-      filter={{ role: "member", status: "suspended" }}
-    />,
-  );
-  await findFeedback();
+it("团队以当前成员筛选导出 CSV", async () => {
+  mockedFunction(request).mockImplementation(async (url) => {
+    if (url === "/api/me/reauthentication") return undefined;
+    if (url === "/api/teams/team/member-exports") return pending;
+    throw new Error("unexpected request");
+  });
+  const teamFilter = { role: "member", status: "suspended" };
+  render(<DirectoryTools teamID="team" filter={teamFilter} />);
   expect(screen.queryByText("成员关系总数")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+  await create();
   expect(request).toHaveBeenCalledWith(
-    "/api/teams/team/member-statistics",
-    expect.objectContaining({
-      params: { role: "member", status: "suspended" },
-    }),
+    "/api/teams/team/member-exports",
+    expect.objectContaining({ data: { filter: teamFilter } }),
   );
 });
 

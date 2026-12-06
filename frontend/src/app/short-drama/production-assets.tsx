@@ -134,7 +134,7 @@ export function ProductionAssets({
         }}
       >
         <OverflowNavigation label="制作资产分类">
-          <TabsList variant="line" aria-label="制作资产分类">
+          <TabsList variant="pill" aria-label="制作资产分类">
             <TabsTrigger value="media" disabled={write.locked}>
               项目素材
             </TabsTrigger>

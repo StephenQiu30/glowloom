@@ -240,7 +240,7 @@ export function ModelCatalog({
       onValueChange={setCategory}
       className="min-w-0 gap-4"
     >
-      <TabsList variant="line" aria-label="模型能力">
+      <TabsList variant="pill" aria-label="模型能力">
         {modelCapabilityCategories.map(([value, label]) => (
           <TabsTrigger key={value} value={value}>
             {value === "all" ? "全部" : label}

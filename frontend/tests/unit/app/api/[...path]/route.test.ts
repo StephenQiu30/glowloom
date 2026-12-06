@@ -969,6 +969,46 @@ it("平台团队精确筛选经过 BFF 且拒绝未知或重复参数", async ()
   ).toBe(422);
 });
 
+it("任务用量按入口转发授权范围和明细筛选", async () => {
+  const fetcher = mockFn().mockImplementation(
+    async () => new Response(JSON.stringify({ rows: [] })),
+  );
+  stubGlobal("fetch", fetcher);
+  const team = "11111111-1111-4111-8111-111111111111";
+  const path = `teams/${team}/task-usage`;
+  expect(
+    (
+      await GET(
+        new Request(
+          `http://localhost/api/${path}?kind=image&search=分镜&generation=3&page=1`,
+        ),
+        context(path),
+      )
+    ).status,
+  ).toBe(200);
+  expect(fetcher.mock.calls[0][0].searchParams.get("search")).toBe("分镜");
+  expect(
+    (
+      await GET(
+        new Request(`http://localhost/api/${path}?scope=${team}`),
+        context(path),
+      )
+    ).status,
+  ).toBe(422);
+  const platform = "platform/data-center/task-usage";
+  expect(
+    (
+      await GET(
+        new Request(
+          `http://localhost/api/${platform}?scope=${team}&kind=video`,
+        ),
+        context(platform),
+      )
+    ).status,
+  ).toBe(200);
+  expect(fetcher.mock.calls[1][0].searchParams.get("scope")).toBe(team);
+});
+
 it("统计查询不能携带分页或越范围字段，CSV下载保留授权与附件头", async () => {
   const fetcher = mockFn().mockImplementation(
     async () =>

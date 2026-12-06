@@ -5,15 +5,8 @@ import type { LucideIcon } from "lucide-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
+import { revealHorizontalItem } from "@/lib/horizontal-navigation";
 import { PageToolbar } from "./page-toolbar";
-
-function reveal(view: HTMLElement, item: Element) {
-  const bounds = view.getBoundingClientRect();
-  const active = item.getBoundingClientRect();
-  if (active.left < bounds.left) view.scrollLeft += active.left - bounds.left;
-  else if (active.right > bounds.right)
-    view.scrollLeft += active.right - bounds.right;
-}
 
 /** Scroll only the page navigation. The account controls and page scroll stay put. */
 export function HeaderNavigation({
@@ -34,7 +27,7 @@ export function HeaderNavigation({
       const current = viewport.querySelector(
         '[aria-current="page"], [aria-selected="true"]',
       );
-      if (current) reveal(viewport, current);
+      if (current) revealHorizontalItem(viewport, current);
     };
     revealCurrent();
     if (typeof ResizeObserver === "undefined") return;
@@ -43,12 +36,14 @@ export function HeaderNavigation({
     return () => observer.disconnect();
   }, [active, viewport]);
   return (
-    <PageToolbar inHeader>
+    <PageToolbar portal>
       <nav
         aria-label={label}
         className={cn("header-navigation", className)}
         ref={setViewport}
-        onFocusCapture={(event) => reveal(event.currentTarget, event.target)}
+        onFocusCapture={(event) =>
+          revealHorizontalItem(event.currentTarget, event.target)
+        }
       >
         {children}
       </nav>
@@ -81,7 +76,7 @@ export function HeaderLinks({
           variant={id === active ? "secondary" : "ghost"}
           size="lg"
           className={cn(
-            "rounded-full px-3.5 max-md:h-11",
+            "workspace-tab",
             id !== active && "text-muted-foreground",
           )}
           asChild

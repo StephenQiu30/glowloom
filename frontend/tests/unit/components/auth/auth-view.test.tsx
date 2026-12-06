@@ -526,7 +526,7 @@ it("ordinary password update can return to account settings without a mandatory 
   mockedFunction(request).mockResolvedValue(session);
   render(<AuthView mode="reset-password" />);
   const back = await screen.findByRole("link", { name: "返回账号设置" });
-  expect(back.getAttribute("href")).toBe("/account");
+  expect(back.getAttribute("href")).toBe("/account/settings");
   expect(
     screen.queryByText("当前账号需要先更新密码，完成后即可继续创作。"),
   ).toBeNull();

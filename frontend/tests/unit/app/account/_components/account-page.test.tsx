@@ -170,11 +170,7 @@ it("revocation refreshes directory and security activity contains no private pay
   render(<Settings initialView="profile" />);
   await screen.findByLabelText("显示名");
   fireEvent.click(screen.getByLabelText("返回账号设置"));
-  fireEvent.pointerDown(screen.getByLabelText("更多账号设置"), {
-    button: 0,
-    ctrlKey: false,
-  });
-  fireEvent.click(await screen.findByText("密码与会话"));
+  fireEvent.click(await screen.findByRole("button", { name: "账号安全" }));
   fireEvent.click(screen.getByText("退出其他设备"));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith(
@@ -185,6 +181,53 @@ it("revocation refreshes directory and security activity contains no private pay
   expect(
     await screen.findByRole("heading", { name: "暂无安全活动" }),
   ).toBeTruthy();
+});
+
+it("修改密码复用现有接口，并在账号安全内更新会话", async () => {
+  const original = mockedFunction(request).getMockImplementation()!;
+  const credentialSession = {
+    ...session,
+    actor: { ...profile, status: "active", capabilities: [] },
+    credential_epoch: "1",
+    csrf_token: "fixture-csrf",
+    must_change_password: false,
+    persistent: false,
+    last_active_at: new Date().toISOString(),
+    absolute_expires_at: new Date(Date.now() + 86400000).toISOString(),
+  };
+  const changed = { ...credentialSession, credential_epoch: "2" };
+  mockedFunction(request).mockImplementation(async (url, options) => {
+    if (url === "/api/session") return credentialSession;
+    if (url === "/api/me/password") return changed;
+    return original(url, options);
+  });
+  const { container } = render(<Settings />);
+  fireEvent.click(await screen.findByRole("button", { name: "账号安全" }));
+  fireEvent.click(screen.getByRole("button", { name: "修改密码" }));
+  expect(container.querySelector(".auth-security")).toBeNull();
+  expect(screen.queryByText("使用其他账号登录")).toBeNull();
+  fireEvent.change(await screen.findByLabelText("当前密码"), {
+    target: { value: "test-current-password" },
+  });
+  for (const label of ["新密码", "确认新密码"]) {
+    fireEvent.change(screen.getByLabelText(label, { exact: true }), {
+      target: { value: "test-new-password" },
+    });
+  }
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "保存新密码" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存新密码" }));
+  expect(await screen.findByText("密码已更新，其他设备已退出。")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "账号安全" })).toBeTruthy();
+  expect(screen.queryByLabelText("当前密码")).toBeNull();
+  expect(mocks.update).toHaveBeenCalledWith(
+    expect.objectContaining({ credential_epoch: "2" }),
+  );
+  expect(mocks.replace).not.toHaveBeenCalled();
 });
 
 it("security event failure cannot block loaded profile or leave loading visible", async () => {
@@ -201,11 +244,7 @@ it("security event failure cannot block loaded profile or leave loading visible"
   );
   expect(screen.queryByText("正在加载账号资料…")).toBeNull();
   fireEvent.click(screen.getByLabelText("返回账号设置"));
-  fireEvent.pointerDown(screen.getByLabelText("更多账号设置"), {
-    button: 0,
-    ctrlKey: false,
-  });
-  fireEvent.click(await screen.findByText("密码与会话"));
+  fireEvent.click(await screen.findByRole("button", { name: "账号安全" }));
   expect(
     await screen.findByRole("heading", { name: "安全活动暂时无法读取" }),
   ).toBeTruthy();

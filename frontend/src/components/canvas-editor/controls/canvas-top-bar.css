@@ -31,26 +31,16 @@
   flex-shrink: 0;
 }
 
-.canvas-header-popup .canvas-history-tabs[data-variant="line"] {
-  height: var(--ui-control-size-default);
+.canvas-header-popup .canvas-history-tabs[data-variant="pill"] {
+  min-height: var(--secondary-tab-height);
   gap: var(--spacing);
   padding: 0 calc(var(--spacing) * 2.5);
 }
 
-.canvas-header-popup .canvas-history-tabs[data-variant="line"] [role="tab"] {
-  height: 100%;
+.canvas-header-popup .canvas-history-tabs[data-variant="pill"] [role="tab"] {
   padding-inline: 7px;
   font-size: 13px;
   font-weight: 400;
-}
-
-.canvas-header-popup
-  .canvas-history-tabs[data-variant="line"]
-  [role="tab"]::after {
-  right: calc(var(--spacing) * 2);
-  bottom: var(--spacing);
-  left: calc(var(--spacing) * 2);
-  height: 1px;
 }
 
 .canvas-header-more-menu[data-slot="dropdown-menu-content"] {
@@ -86,25 +76,17 @@
 }
 
 .canvas-search-panel .canvas-search-tabs[data-slot="tabs-list"] {
-  height: var(--ui-control-size-default);
+  min-height: var(--secondary-tab-height);
   width: max-content;
   border: 0;
   gap: var(--spacing);
   padding: 0 calc(var(--spacing) * 2.5);
 }
 
-.canvas-search-panel .canvas-search-tabs[data-variant="line"] [role="tab"] {
-  height: 100%;
+.canvas-search-panel .canvas-search-tabs[data-variant="pill"] [role="tab"] {
   gap: var(--spacing);
   padding-inline: calc(var(--spacing) * 2);
   font-weight: 400;
-}
-
-.canvas-search-panel .canvas-search-tabs [role="tab"]::after {
-  right: calc(var(--spacing) * 2);
-  bottom: var(--spacing);
-  left: calc(var(--spacing) * 2);
-  height: 1px;
 }
 
 .canvas-search-panel [data-overlay] > button {

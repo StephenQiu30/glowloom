@@ -7,7 +7,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import type { PageSearch } from "./product-search";
 
-/** Page-owned results, inline input in the existing common header search slot. */
+/** Page-owned results, inline input in the page tool area. */
 export function ProductInlineSearch({ search }: { search: PageSearch }) {
   const [expanded, setExpanded] = useState(false);
   const [composing, setComposing] = useState(false);

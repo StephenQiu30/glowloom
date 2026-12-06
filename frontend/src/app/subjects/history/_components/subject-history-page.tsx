@@ -37,7 +37,7 @@ function ProjectHistory() {
         }}
       >
         <HeaderNavigation label="历史主体分类" active={kind}>
-          <TabsList aria-label="历史主体类型">
+          <TabsList variant="pill" aria-label="历史主体类型">
             {(Object.keys(kinds) as API.Kind[]).map((value) => (
               <TabsTrigger key={value} value={value}>
                 {kinds[value]}

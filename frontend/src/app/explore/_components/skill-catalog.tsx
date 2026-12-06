@@ -14,7 +14,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import styles from "./explore.module.css";
 
 const outputLabels = {
   image: "图片",
@@ -126,11 +125,7 @@ export function ExploreSkillCatalog({ query }: { query?: string }) {
   return (
     <Tabs defaultValue="all" className="min-w-0 gap-(--layout-gap)">
       <OverflowNavigation label="技能分类">
-        <TabsList
-          variant="line"
-          aria-label="技能分类"
-          className={styles.sceneList}
-        >
+        <TabsList variant="pill" aria-label="技能分类">
           <TabsTrigger value="all">全部技能</TabsTrigger>
           {kinds.map(({ kind }) => (
             <TabsTrigger key={kind} value={kind}>

@@ -122,6 +122,7 @@ export function AuthView({
   initialEmail = "",
   onEmailChange,
   onLoginRequested,
+  onCancel,
 }: {
   mode: "login" | "register" | "reset-password" | "recover";
   embedded?: boolean;
@@ -130,6 +131,7 @@ export function AuthView({
   initialEmail?: string;
   onEmailChange?: (email: string) => void;
   onLoginRequested?: (email: string) => void;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const [policyStatus, setPolicyStatus] = useState<
@@ -181,6 +183,7 @@ export function AuthView({
   useEffect(() => {
     const controller = new AbortController();
     if (
+      !embedded &&
       recoveryProof.current === null &&
       (mode === "recover" || mode === "reset-password")
     ) {
@@ -219,7 +222,7 @@ export function AuthView({
       flight.current?.abort();
       onPendingChange?.(false);
     };
-  }, [change, recover, register, mode, onPendingChange]);
+  }, [change, embedded, recover, register, mode, onPendingChange]);
   useEffect(() => {
     if (!register) return;
     const controller = new AbortController();
@@ -541,7 +544,8 @@ export function AuthView({
         setCSRFToken(result.csrf_token);
         if (onAuthenticated) onAuthenticated(result);
         else router.push(pendingInvitation() ? "/invitations" : "/");
-        if (onAuthenticated && pendingInvitation()) router.push("/invitations");
+        if (onAuthenticated && !change && pendingInvitation())
+          router.push("/invitations");
       }
     } catch (reason) {
       if (!controller.signal.aborted) {
@@ -989,7 +993,24 @@ export function AuthView({
         </>
       ) : null}
       {notice ? <FeedbackToast message={notice} tone="info" /> : null}
-      <Field>
+      {change && embedded && (
+        <p className="text-sm text-muted-foreground">
+          更新密码后，其他设备将退出登录。
+        </p>
+      )}
+      <Field
+        className={cn(change && embedded && "flex-row flex-wrap justify-end")}
+      >
+        {change && onCancel && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending}
+            onClick={onCancel}
+          >
+            取消
+          </Button>
+        )}
         <Button
           type="submit"
           className={securityPage ? "h-10 max-md:h-11" : undefined}
@@ -1021,7 +1042,7 @@ export function AuthView({
                   ? "保存新密码"
                   : "登录"}
         </Button>
-        {change && session ? (
+        {change && session && !embedded ? (
           <Button
             type="button"
             variant="link"
@@ -1041,7 +1062,7 @@ export function AuthView({
             {mode === "login" ? (
               <Link href="/recover">忘记密码</Link>
             ) : (
-              <Link href={change && session ? "/account" : "/login"}>
+              <Link href={change && session ? "/account/settings" : "/login"}>
                 {change && session ? "返回账号设置" : "返回登录"}
               </Link>
             )}
@@ -1081,8 +1102,9 @@ export function AuthView({
         <ProductFooter />
       </main>
     );
+  const Root = embedded ? "div" : "main";
   return (
-    <main
+    <Root
       className={embedded ? "auth-embedded" : "auth-shell"}
       data-registration-stage={
         register
@@ -1094,6 +1116,6 @@ export function AuthView({
     >
       {!embedded ? <Brand wordmark /> : null}
       <div className="auth-form-panel">{formContent}</div>
-    </main>
+    </Root>
   );
 }

@@ -137,30 +137,41 @@ func criteriaValues(f Criteria) url.Values {
 	}
 	return v
 }
-func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bool) (Report, error) {
-	var out Report
-	gen, e := strconv.ParseInt(def(q.Get("generation"), "0"), 10, 64)
-	if e != nil || gen < 0 {
-		return out, errFilter
-	}
-	var pub struct {
-		MetricVersion string
-		ID            int64
-		AsOf          time.Time
-	}
+
+type publication struct {
+	MetricVersion string
+	ID            int64
+	AsOf          time.Time
+}
+
+func (s Store) publication(tx *gorm.DB, gen int64) (publication, error) {
+	var pub publication
 	g := tx.Table("data_center.publication").Where("metric_version=? AND as_of>=?", Version, s.Clock().AddDate(0, 0, -30))
 	if gen != 0 {
 		g = g.Where("id=?", gen)
 	}
 	r := g.Order("id DESC").Limit(1).Find(&pub)
 	if r.Error != nil {
-		return out, r.Error
+		return pub, r.Error
 	}
 	if pub.ID == 0 {
 		if gen != 0 {
-			return out, errExpired
+			return pub, errExpired
 		}
-		return out, errPending
+		return pub, errPending
+	}
+	return pub, nil
+}
+
+func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bool) (Report, error) {
+	var out Report
+	gen, e := strconv.ParseInt(def(q.Get("generation"), "0"), 10, 64)
+	if e != nil || gen < 0 {
+		return out, errFilter
+	}
+	pub, e := s.publication(tx, gen)
+	if e != nil {
+		return out, e
 	}
 	f, p, e := parse(q, pub.AsOf)
 	if e != nil {
@@ -196,7 +207,7 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 	}
 	out = Report{ServerTime: s.Clock(), Generation: pub.ID, Version: pub.MetricVersion, AsOf: pub.AsOf, Environment: s.Environment, Criteria: f, Authority: a, PriorFrom: p.previous, PriorTo: p.priorEnd, Page: page}
 	base := func() *gorm.DB {
-		b := tx.Table("data_center.fact").Where("since<=? AND (until IS NULL OR until>?) AND kind<>'execution_coverage'", pub.ID, pub.ID)
+		b := tx.Table("data_center.fact").Where("since<=? AND (until IS NULL OR until>?) AND kind NOT IN ('execution_coverage','task_usage_coverage','conversation_run')", pub.ID, pub.ID)
 		if a.Organization != "" {
 			b = b.Where("organization_id=?", a.Organization)
 		}
@@ -233,7 +244,7 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 		accepted := base().Select("task_id").Where("kind IN ('request','operation') AND at>=? AND at<?", p.previous, p.end)
 		selection = base().Where("(at>=? AND at<=?) OR (kind IN ('output','ai_output','attempt','legacy_attempt') AND task_id IN (?) AND at<=?)", p.previous, end, accepted, pub.AsOf)
 	}
-	r = selection.Select("kind,key,at,scope_id,project_id,actor_id,task_id,model_id,origin,modality,status,currency,amount::text,model_name,organization_id,space_type,artifact_key").Order("at,kind,key").Limit(100001).Scan(&facts)
+	r := selection.Select("kind,key,at,scope_id,project_id,actor_id,task_id,model_id,origin,modality,status,currency,amount::text,model_name,organization_id,space_type,artifact_key").Order("at,kind,key").Limit(100001).Scan(&facts)
 	if r.Error != nil {
 		return out, r.Error
 	}

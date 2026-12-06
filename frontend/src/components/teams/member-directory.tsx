@@ -24,7 +24,7 @@ import { BoundAvatar } from "@/components/account/avatar-editor";
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
-import { ChartNoAxesColumn, Ellipsis, Search } from "lucide-react";
+import { Download, Ellipsis, Search } from "lucide-react";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { Toolbar } from "@/components/ui/toolbar";
@@ -342,8 +342,8 @@ export function MemberDirectory({
           {filterPanel}
           {admin && (
             <PageToolPanel
-              label="成员统计与导出"
-              icon={ChartNoAxesColumn}
+              label="导出成员"
+              icon={Download}
               inlineWithoutHeader={false}
             >
               {directoryTools}
@@ -359,8 +359,8 @@ export function MemberDirectory({
               {filterPanel}
               {admin && (
                 <IconAction
-                  icon={ChartNoAxesColumn}
-                  label="成员统计与导出"
+                  icon={Download}
+                  label="导出成员"
                   variant={toolsOpen ? "secondary" : "outline"}
                   aria-expanded={toolsOpen}
                   onClick={() => setToolsOpen(!toolsOpen)}

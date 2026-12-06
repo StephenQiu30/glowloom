@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { cn } from "cn";
-import { PageToolbar } from "@/components/layout/page-toolbar";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
@@ -145,7 +145,7 @@ function ScopedConversationPage({
       className={cn(styles.page, "flex h-full min-h-[22rem] min-w-0 flex-col")}
     >
       {sessionID && <h1 className="sr-only">对话</h1>}
-      <PageToolbar inHeader slot="actions">
+      <PageActionToolbar label="对话操作" local>
         {sessionID && (
           <Button
             asChild
@@ -204,7 +204,7 @@ function ScopedConversationPage({
             <Folder aria-hidden="true" />
           </Link>
         </Button>
-      </PageToolbar>
+      </PageActionToolbar>
       {scope.error && (
         <div
           role="alert"

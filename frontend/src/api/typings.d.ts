@@ -5983,11 +5983,61 @@ declare namespace API {
     id: string;
   };
 
+  type readPlatformTaskUsageParams = {
+    /** First calendar day */
+    from?: string;
+    /** Last calendar day */
+    to?: string;
+    /** Time zone */
+    zone?: string;
+    /** Task category: image, video or text */
+    kind?: string;
+    /** Member, project or canvas name or ID */
+    search?: string;
+    /** Fixed publication */
+    generation?: number;
+    /** Zero-based page */
+    page?: number;
+    /** Organization UUID */
+    organization?: string;
+    /** Personal or team */
+    space_type?: string;
+    /** Scope UUID */
+    scope?: string;
+    /** Project UUID */
+    project?: string;
+    /** Origin */
+    origin?: string;
+    /** Model UUID */
+    model?: string;
+    /** Model capability */
+    modality?: string;
+  };
+
   type readPromptDraftParams = {
     /** 项目 */
     pid: string;
     /** 草稿 */
     id: string;
+  };
+
+  type readTeamTaskUsageParams = {
+    /** Team UUID */
+    id: string;
+    /** First calendar day */
+    from?: string;
+    /** Last calendar day */
+    to?: string;
+    /** Time zone */
+    zone?: string;
+    /** Task category: image, video or text */
+    kind?: string;
+    /** Member, project or canvas name or ID */
+    search?: string;
+    /** Fixed publication */
+    generation?: number;
+    /** Zero-based page */
+    page?: number;
   };
 
   type ReauthenticationRequest = {
@@ -7458,6 +7508,36 @@ declare namespace API {
     target_id?: string | null;
     target_type?: string;
     update_time?: string;
+  };
+
+  type TaskUsageBucket = {
+    count?: number;
+    day?: string;
+    kind?: string;
+  };
+
+  type TaskUsageReport = {
+    buckets?: TaskUsageBucket[];
+    from?: string;
+    generation?: number;
+    page_size?: number;
+    rows?: TaskUsageRow[];
+    to?: string;
+    total?: number;
+    zone?: string;
+  };
+
+  type TaskUsageRow = {
+    actor_id?: string;
+    actor_name?: string;
+    at?: string;
+    canvas_id?: string;
+    canvas_name?: string;
+    key?: string;
+    kind?: string;
+    project_id?: string;
+    project_name?: string;
+    status?: string;
   };
 
   type teamAuthorityProposalsParams = {

@@ -58,10 +58,6 @@ export function TeamInvitationDialog({
         <IconAction icon={UserPlus} label="邀请成员" variant="outline" />
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>邀请成员</DialogTitle>
-          <DialogDescription>受邀者需验证邮箱。</DialogDescription>
-        </DialogHeader>
         <TeamInvitationForm
           teamID={teamID}
           pending={pending}
@@ -115,11 +111,11 @@ function TeamInvitationForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (request.current) return;
-    if (!confirming) {
+    if (!confirming && (role === "team_admin" || existing)) {
       setConfirming(true);
       return;
     }
-    if (!password) return;
+    if (confirming && !password) return;
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
@@ -127,7 +123,7 @@ function TeamInvitationForm({
     setError("");
     setPending(true);
     try {
-      await reauthenticate({ password }, { signal });
+      if (confirming) await reauthenticate({ password }, { signal });
       if (existing) {
         await resendTeamInvitation(
           { id: teamID, iid: existing.id },
@@ -159,9 +155,24 @@ function TeamInvitationForm({
         typeof id === "string" &&
         typeof revision === "string"
       ) {
+        setConfirming(false);
         setExisting({ id, revision });
         setError("该邮箱已有待接受邀请。重发将沿用原邀请角色，也可更换邮箱。");
+      } else if (
+        !confirming &&
+        cause instanceof RequestError &&
+        cause.code === "reauthentication_required"
+      ) {
+        setConfirming(true);
       } else {
+        if (
+          cause instanceof RequestError &&
+          ["team_invitation_already_member", "team_state_conflict"].includes(
+            cause.code,
+          )
+        ) {
+          setConfirming(false);
+        }
         if (existing && cause instanceof RequestError && cause.status === 409)
           setExisting(undefined);
         setError(
@@ -181,86 +192,121 @@ function TeamInvitationForm({
     }
   }
 
+  function back() {
+    setConfirming(false);
+    setPassword("");
+    setError("");
+  }
+
   return (
-    <form onSubmit={(event) => void submit(event)} aria-busy={pending}>
-      <FieldGroup className="grid gap-3">
-        <Field>
-          <FieldLabel htmlFor={formID + "-email"}>受邀邮箱</FieldLabel>
-          <Input
-            className="h-10"
-            id={formID + "-email"}
-            type="email"
-            autoComplete="off"
-            required
-            disabled={pending}
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              resetFeedback();
-            }}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={formID + "-role"}>团队角色</FieldLabel>
-          <Select
-            value={role}
-            disabled={pending || Boolean(existing)}
-            onValueChange={(value) => {
-              setRole(value);
-              resetFeedback();
-            }}
-          >
-            <SelectTrigger
-              id={formID + "-role"}
-              aria-label="邀请团队角色"
-              className="w-full data-[size=default]:h-10"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="member">普通成员</SelectItem>
-                <SelectItem value="team_admin">团队管理员</SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </Field>
-        {confirming && (
-          <Field>
-            <FieldLabel htmlFor={formID + "-password"}>当前密码</FieldLabel>
-            <Input
-              ref={passwordInput}
-              id={formID + "-password"}
-              type="password"
-              autoComplete="current-password"
-              required
-              readOnly={pending}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
-        )}
-        {error && <FieldError>{error}</FieldError>}
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={pending}
-            onClick={onClose}
-          >
-            取消
-          </Button>
-          <Button disabled={pending || (confirming && !password)}>
-            {pending
-              ? "正在发送…"
-              : existing
-                ? "重发已有邀请"
-                : confirming
-                  ? "确认发送"
-                  : "发送邀请"}
-          </Button>
-        </div>
-      </FieldGroup>
-    </form>
+    <>
+      <DialogHeader>
+        <DialogTitle>{confirming ? "确认身份" : "邀请成员"}</DialogTitle>
+        <DialogDescription>
+          {confirming
+            ? `验证当前账号密码后，${existing ? "重发邀请" : "发送邀请"}至 ${email.trim()}。`
+            : "受邀者需验证邮箱。"}
+        </DialogDescription>
+      </DialogHeader>
+      {confirming ? (
+        <form key="confirm" onSubmit={submit} aria-busy={pending}>
+          <FieldGroup className="gap-3">
+            <Field>
+              <FieldLabel htmlFor={formID + "-password"}>当前密码</FieldLabel>
+              <Input
+                ref={passwordInput}
+                id={formID + "-password"}
+                type="password"
+                autoComplete="current-password"
+                required
+                readOnly={pending}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Field>
+            {error && <FieldError>{error}</FieldError>}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending}
+                onClick={back}
+              >
+                返回
+              </Button>
+              <Button disabled={pending || !password}>
+                {pending ? "正在发送…" : existing ? "确认重发" : "确认发送"}
+              </Button>
+            </div>
+          </FieldGroup>
+        </form>
+      ) : (
+        <form key="draft" onSubmit={submit} aria-busy={pending}>
+          <FieldGroup className="gap-3">
+            <Field>
+              <FieldLabel htmlFor={formID + "-email"}>受邀邮箱</FieldLabel>
+              <Input
+                className="h-10"
+                id={formID + "-email"}
+                type="email"
+                autoComplete="off"
+                required
+                disabled={pending}
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  resetFeedback();
+                }}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={formID + "-role"}>团队角色</FieldLabel>
+              <Select
+                value={role}
+                disabled={pending || Boolean(existing)}
+                onValueChange={(value) => {
+                  setRole(value);
+                  resetFeedback();
+                }}
+              >
+                <SelectTrigger
+                  id={formID + "-role"}
+                  aria-label="邀请团队角色"
+                  className="w-full data-[size=default]:h-10"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="member">普通成员</SelectItem>
+                    <SelectItem value="team_admin">团队管理员</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            {error && <FieldError>{error}</FieldError>}
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending}
+                onClick={onClose}
+              >
+                取消
+              </Button>
+              <Button disabled={pending}>
+                {pending
+                  ? "正在发送…"
+                  : existing
+                    ? "重发已有邀请"
+                    : role === "team_admin"
+                      ? "继续"
+                      : "发送邀请"}
+              </Button>
+            </div>
+          </FieldGroup>
+        </form>
+      )}
+    </>
   );
 }

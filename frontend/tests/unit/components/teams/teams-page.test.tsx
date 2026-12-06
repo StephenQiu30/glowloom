@@ -105,7 +105,7 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   const invite = within(tools).getByRole("button", { name: "邀请成员" });
   const settings = screen.getByRole("button", { name: "团队设置" });
   expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
-  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.getByRole("tab", { name: "用量分析" })).toBeDefined();
   expect(
     screen.getByRole("heading", { name: "灯光组" }).closest("header")
       ?.textContent,
@@ -150,7 +150,7 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   expect(screen.queryByText("member@example.test")).toBeNull();
   expect(screen.queryByRole("columnheader", { name: "状态" })).toBeNull();
   expect(screen.queryByRole("button", { name: "邀请成员" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "成员统计与导出" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "导出成员" })).toBeNull();
   expect(screen.queryByRole("button", { name: "团队设置" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(replace).not.toHaveBeenCalled();
@@ -253,14 +253,24 @@ it("重复邀请保留受邀邮箱，重发使用已有邀请记录", async () =
   const dialog = within(screen.getByRole("dialog", { name: "邀请成员" }));
   const email = dialog.getByLabelText("受邀邮箱") as HTMLInputElement;
   fireEvent.change(email, { target: { value: "member@example.test" } });
+  expect(dialog.queryByLabelText("当前密码")).toBeNull();
   fireEvent.click(dialog.getByRole("button", { name: "发送邀请" }));
-  const password = dialog.getByLabelText("当前密码");
-  fireEvent.change(password, { target: { value: "test-only-password" } });
-  fireEvent.click(dialog.getByRole("button", { name: "确认发送" }));
   await dialog.findByText(/该邮箱已有待接受邀请/);
+  expect(reauthenticate).not.toHaveBeenCalled();
   expect(email.value).toBe("member@example.test");
-  fireEvent.change(password, { target: { value: "test-only-password" } });
   fireEvent.click(dialog.getByRole("button", { name: "重发已有邀请" }));
+  let confirmation = within(screen.getByRole("dialog", { name: "确认身份" }));
+  expect(confirmation.queryByLabelText("受邀邮箱")).toBeNull();
+  fireEvent.click(confirmation.getByRole("button", { name: "返回" }));
+  expect((dialog.getByLabelText("受邀邮箱") as HTMLInputElement).value).toBe(
+    "member@example.test",
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "重发已有邀请" }));
+  confirmation = within(screen.getByRole("dialog", { name: "确认身份" }));
+  fireEvent.change(confirmation.getByLabelText("当前密码"), {
+    target: { value: "test-only-password" },
+  });
+  fireEvent.click(confirmation.getByRole("button", { name: "确认重发" }));
   await waitFor(() =>
     expect(resendInvitation).toHaveBeenCalledWith(
       { id: team.id, iid: "pending-invitation" },

@@ -1,5 +1,6 @@
 "use client";
 
+import { ImagePlus } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -217,6 +218,7 @@ function TeamProfileForm({
             <Input
               id={avatarID}
               ref={input}
+              className="hidden"
               type="file"
               accept={AVATAR_FILE_ACCEPT}
               disabled={pending}
@@ -225,12 +227,26 @@ function TeamProfileForm({
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (!file) return;
+                event.currentTarget.value = "";
                 const message = avatarFileError(file);
                 setAvatarError(message);
                 if (!message)
                   setAvatar({ file, url: URL.createObjectURL(file) });
               }}
             />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              aria-invalid={Boolean(avatarError) || undefined}
+              aria-describedby={avatarError ? `${avatarID}-error` : undefined}
+              onClick={() => input.current?.click()}
+            >
+              <ImagePlus data-icon="inline-start" />
+              {avatar || (avatar !== null && base.avatar_asset_id)
+                ? "更换头像"
+                : "上传头像"}
+            </Button>
           </div>
           {(avatar !== undefined || avatarError || base.avatar_asset_id) && (
             <div className="flex">

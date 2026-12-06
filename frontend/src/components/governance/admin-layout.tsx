@@ -22,7 +22,7 @@ export function SelectionToolbar({ children }: { children: ReactNode }) {
 
 export function AdminHeaderTitle({ title }: { title: string }) {
   return (
-    <PageToolbar inHeader>
+    <PageToolbar portal>
       <span className="truncate text-[15px] font-medium text-foreground">
         {title}
       </span>

@@ -14,7 +14,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
-  KeyRound,
   LogOut,
   Monitor,
   Moon,
@@ -60,11 +59,7 @@ const itemClassName =
 
 type MenuLink = { label: string; href: string; icon: LucideIcon };
 
-const accountLinks: readonly MenuLink[] = [
-  { label: "我的团队", href: "/teams", icon: Users },
-  { label: "修改密码", href: "/reset-password", icon: KeyRound },
-];
-type MenuSection = "账号设置" | "外观" | "平台管理";
+type MenuSection = "外观" | "平台管理";
 type MenuMode = "hover" | "active" | null;
 
 function BillingMenuBalance({ scopeID }: { scopeID?: string }) {
@@ -400,9 +395,6 @@ export function AccountMenu({
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              {section === "账号设置" ? (
-                <MenuLinks links={accountLinks} disabled={navigationDisabled} />
-              ) : null}
               {section === "平台管理" && isAdmin ? (
                 <MenuLinks
                   links={adminDestinations}
@@ -502,14 +494,18 @@ export function AccountMenu({
               )}
               <DropdownMenuSeparator />
               <DropdownMenuGroup className="flex flex-col gap-1">
-                {submenu(
-                  "账号设置",
-                  <Settings aria-hidden="true" />,
-                  <MenuLinks
-                    links={accountLinks}
-                    disabled={navigationDisabled}
-                  />,
-                )}
+                <AccountDestination
+                  href="/account/settings"
+                  disabled={navigationDisabled}
+                >
+                  <Settings aria-hidden="true" />
+                  <span className="flex-1">账号设置</span>
+                  <ChevronRight aria-hidden="true" />
+                </AccountDestination>
+                <AccountDestination href="/teams" disabled={navigationDisabled}>
+                  <Users aria-hidden="true" />
+                  我的团队
+                </AccountDestination>
                 {submenu(
                   "外观",
                   themeSelection.theme === "light" ? (

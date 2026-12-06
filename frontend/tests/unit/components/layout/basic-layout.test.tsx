@@ -763,15 +763,12 @@ it("asset header options stay stable under the shared login context", async () =
     within(header).getByRole("tablist", { name: "资产来源" }),
   ).toBeTruthy();
   expect(
-    within(header).getByRole("button", { name: "搜索本人生成历史" }),
-  ).toBeTruthy();
-  const tools = within(header).getByRole("group", { name: "页面工具" });
-  const batch = within(tools).getByRole("button", { name: "批量操作" });
-  expect(tools.getAttribute("data-appearance")).toBe("surface");
-  expect(tools.hasAttribute("data-separated")).toBe(true);
-  expect(tools.closest('[data-toolbar-density="navigation"]')).toBeTruthy();
-  expect(within(tools).getAllByRole("button")).toHaveLength(2);
+    within(header).queryByRole("button", { name: "搜索本人生成历史" }),
+  ).toBeNull();
   const main = screen.getByRole("main");
+  const tools = within(main).getByRole("group", { name: "页面工具" });
+  const batch = within(tools).getByRole("button", { name: "批量操作" });
+  expect(within(tools).getAllByRole("button")).toHaveLength(2);
   expect(within(main).getByLabelText("资产筛选")).toBeTruthy();
   expect(
     within(tools).getByRole("button", { name: "搜索本人生成历史" }),
@@ -783,10 +780,10 @@ it("asset header options stay stable under the shared login context", async () =
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "搜索本人生成历史" })).toBeNull();
   fireEvent.click(cancel);
-  const restored = within(header).getByRole("button", { name: "批量操作" });
+  const restored = within(tools).getByRole("button", { name: "批量操作" });
   expect(document.activeElement).toBe(restored);
   expect(
-    tools.querySelector(".product-header-page-action-slot")?.contains(restored),
+    tools.querySelector(".product-page-tools-slot")?.contains(restored),
   ).toBeTruthy();
   const search = within(tools).getByRole("button", {
     name: "搜索本人生成历史",
@@ -823,11 +820,11 @@ it("asset header options stay stable under the shared login context", async () =
 function BatchHeaderPage({ batch }: { batch: boolean }) {
   return (
     <>
-      <PageToolbar inHeader>
+      <PageToolbar portal>
         <button>Page filter</button>
       </PageToolbar>
       <PageToolbar
-        inHeader
+        portal
         slot="actions"
         presentation={batch ? "replace-base" : "adjacent"}
       >
@@ -837,7 +834,7 @@ function BatchHeaderPage({ batch }: { batch: boolean }) {
   );
 }
 
-it("replacing public actions closes its search portal and releases shortcuts; unmount restores the shell", async () => {
+it("批量模式关闭页面搜索和快捷键，保留全局操作并在离开后恢复搜索", async () => {
   const search = {
     value: "",
     onValueChange: mockFn(),
@@ -851,7 +848,13 @@ it("replacing public actions closes its search portal and releases shortcuts; un
     </BasicLayout>,
   );
   const header = await screen.findByRole("banner");
-  await screen.findByRole("button", { name: "Header search" });
+  const content = screen.getByRole("main");
+  const actions = await screen.findByRole("button", { name: "Page action" });
+  expect(content.contains(actions)).toBe(true);
+  expect(header.contains(actions)).toBe(false);
+  expect(
+    within(content).getByRole("button", { name: "Header search" }),
+  ).toBeTruthy();
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   expect(await screen.findByRole("combobox")).toBeTruthy();
   view.rerender(
@@ -864,7 +867,7 @@ it("replacing public actions closes its search portal and releases shortcuts; un
     within(header).getByRole("button", { name: "Page filter" }),
   ).toBeTruthy();
   expect(
-    within(header).queryByRole("button", { name: "Header search" }),
+    within(content).queryByRole("button", { name: "Header search" }),
   ).toBeNull();
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   expect(screen.queryByRole("combobox")).toBeNull();
@@ -874,7 +877,7 @@ it("replacing public actions closes its search portal and releases shortcuts; un
     </BasicLayout>,
   );
   expect(
-    within(header).queryByRole("button", { name: "Page action" }),
+    within(content).queryByRole("button", { name: "Page action" }),
   ).toBeNull();
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   expect(await screen.findByRole("combobox")).toBeTruthy();
@@ -938,7 +941,7 @@ it.each(["platform/logs", "platform/analytics", "health", "account"] as const)(
   async (page) => {
     render(
       <BasicLayout screen={page}>
-        <PageToolbar inHeader>
+        <PageToolbar portal>
           <nav aria-label="当前页面视图" />
         </PageToolbar>
       </BasicLayout>,

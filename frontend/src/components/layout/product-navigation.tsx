@@ -8,16 +8,14 @@ import { ProductSider } from "./product-sider";
 /** Ordinary pages share one navigation tree; screen owns only the tool policy. */
 export function ProductNavigation({
   screen,
-  hideSearch,
   children,
   onMobileCloseAutoFocus,
   ...header
 }: Omit<
   ComponentProps<typeof ProductHeader>,
-  "inlineNavigation" | "showSearch" | "showUtilities" | "showCanvasHistory"
+  "inlineNavigation" | "showUtilities" | "showCanvasHistory"
 > & {
   screen: Screen;
-  hideSearch?: boolean;
   children: ReactNode;
   onMobileCloseAutoFocus: ComponentProps<
     typeof ProductSider
@@ -67,11 +65,6 @@ export function ProductNavigation({
               "analytics",
               "teams",
             ].includes(screen)
-          }
-          showSearch={
-            !hideSearch &&
-            !overlayHeader &&
-            (!adminSection || !header.isMobile || Boolean(header.search))
           }
           showUtilities
           showCanvasHistory={screen !== "assets" && screen !== "conversations"}

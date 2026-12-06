@@ -21,7 +21,9 @@ import {
   Confirmation,
   type ConfirmAction,
 } from "@/components/governance/confirmation";
+import { TaskUsage } from "@/components/insights/task-usage";
 import { ContentState } from "@/components/layout/content-state";
+import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageActionsContext } from "@/components/layout/page-toolbar";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
@@ -41,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { IconAction } from "@/components/ui/icon-action";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GovernanceLists, type TeamGovernanceView } from "./governance-lists";
 import { MemberDirectory } from "./member-directory";
 import { TeamInvitationDialog } from "./team-invitation-form";
@@ -61,6 +64,7 @@ export function TeamDetails({
   const [reload, setReload] = useState(0);
   const [action, setAction] = useState<ConfirmAction | null>(null);
   const [editing, setEditing] = useState(false);
+  const [selectedTab, setSelectedTab] = useState("members");
   const [records, setRecords] = useState<TeamGovernanceView | null>(null);
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const openingTeamDialog = useRef(false);
@@ -96,6 +100,15 @@ export function TeamDetails({
   }
 
   const showGovernance = team?.role === "team_admin";
+  const canViewUsage =
+    showGovernance && team.status !== "suspended" && !team.governance_blocked;
+  const activeTab = canViewUsage ? selectedTab : "members";
+  const teamTabs = (
+    <TabsList variant="pill" aria-label="团队">
+      <TabsTrigger value="members">团队成员</TabsTrigger>
+      <TabsTrigger value="usage">用量分析</TabsTrigger>
+    </TabsList>
+  );
   const manage = showGovernance && team.capabilities.includes("team:manage");
   const canRestore =
     showGovernance && team.status === "archived" && !team.governance_blocked;
@@ -171,9 +184,37 @@ export function TeamDetails({
     />
   );
 
+  const memberDirectory = team && (
+    <MemberDirectory
+      team={team}
+      reload={reload}
+      onAction={setAction}
+      pageTools
+      actions={
+        manage && team.invitation_enabled ? (
+          <TeamInvitationDialog
+            teamID={id}
+            onInvited={() => setReload((n) => n + 1)}
+          />
+        ) : (
+          leaveAction
+        )
+      }
+    />
+  );
+
   return (
     <PageActionsContext.Provider value={localActions}>
-      <div className="grid w-full min-w-0 gap-(--layout-gap)">
+      <Tabs
+        value={activeTab}
+        onValueChange={setSelectedTab}
+        className="grid w-full min-w-0 gap-(--layout-gap)"
+      >
+        {canViewUsage && !onBack && (
+          <HeaderNavigation label="团队导航" active={activeTab}>
+            {teamTabs}
+          </HeaderNavigation>
+        )}
         {onBack && (
           <Button variant="ghost" size="sm" className="w-fit" onClick={onBack}>
             <ChevronLeft data-icon="inline-start" />
@@ -224,7 +265,7 @@ export function TeamDetails({
                   <IconAction
                     ref={settingsTrigger}
                     icon={Settings}
-                    variant="outline"
+                    variant="ghost"
                     label="团队设置"
                   />
                 </DropdownMenuTrigger>
@@ -317,6 +358,7 @@ export function TeamDetails({
           )}
         </header>
 
+        {canViewUsage && onBack && teamTabs}
         {error ? (
           <ContentState
             state="error"
@@ -336,23 +378,17 @@ export function TeamDetails({
         ) : !team ? (
           <ContentState state="loading" title="正在读取团队" />
         ) : null}
-        {team && (
-          <MemberDirectory
-            team={team}
-            reload={reload}
-            onAction={setAction}
-            pageTools
-            actions={
-              manage && team.invitation_enabled ? (
-                <TeamInvitationDialog
-                  teamID={id}
-                  onInvited={() => setReload((n) => n + 1)}
-                />
-              ) : (
-                leaveAction
-              )
-            }
-          />
+        {canViewUsage ? (
+          <TabsContent value="members" className="min-w-0">
+            {memberDirectory}
+          </TabsContent>
+        ) : (
+          memberDirectory
+        )}
+        {canViewUsage && (
+          <TabsContent value="usage" className="min-w-0">
+            <TaskUsage teamID={id} />
+          </TabsContent>
         )}
         {team && showGovernance && records && (
           <Dialog open onOpenChange={(open) => !open && setRecords(null)}>
@@ -401,7 +437,7 @@ export function TeamDetails({
           onClose={() => setAction(null)}
           onDone={refresh}
         />
-      </div>
+      </Tabs>
     </PageActionsContext.Provider>
   );
 }

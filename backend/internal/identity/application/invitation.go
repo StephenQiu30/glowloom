@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -42,6 +43,9 @@ type PendingTeamInvitationError struct {
 
 func (e *PendingTeamInvitationError) Error() string { return "team invitation already pending" }
 func (e *PendingTeamInvitationError) Unwrap() error { return ErrGovernanceConflict }
+
+// ErrTeamInvitationAlreadyMember identifies an existing team relationship that blocks a new invitation.
+var ErrTeamInvitationAlreadyMember = errors.New("invitation recipient is already a member")
 
 // ErrInvitationRecipientMismatch means the signed-in account cannot use this invitation.
 var ErrInvitationRecipientMismatch = fmt.Errorf("invitation recipient mismatch: %w", ErrProofInvalid)

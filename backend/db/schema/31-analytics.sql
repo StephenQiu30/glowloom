@@ -18,7 +18,7 @@ CREATE TABLE data_center.verified_purchase (
  currency text NOT NULL CHECK(currency ~ '^[A-Z]{3}$'),amount_micros bigint NOT NULL CHECK(amount_micros>=0),
  statement_sha256 text NOT NULL CHECK(statement_sha256 ~ '^[a-f0-9]{64}$'), PRIMARY KEY(source,attempt_id,revision)
 );
-CREATE VIEW data_center.source_fact(kind,key,at,scope_id,project_id,actor_id,task_id,model_id,origin,modality,status,currency,amount,model_name,organization_id,space_type,artifact_key)
+CREATE VIEW data_center.source_fact(kind,key,at,scope_id,project_id,actor_id,task_id,model_id,origin,modality,status,currency,amount,model_name,organization_id,space_type,artifact_key,actor_name,project_name,canvas_id,canvas_name,usage_kind)
 WITH (security_barrier=true) AS
 WITH skill_calls AS (
  SELECT e.run_id,e.created_at,e.event_type,
@@ -91,6 +91,12 @@ SELECT 'ai_output'::text, x.asset_id::text, x.updated_at,
   FROM ai.output x JOIN ai.request r ON r.id=x.request_id JOIN ai.model m ON m.id=r.model_id
   LEFT JOIN media.media_asset a ON a.id=x.asset_id WHERE x.state='ready'
 UNION ALL
+SELECT 'conversation_run',r.id::text,r.created_at,s.scope_id,s.project_id,s.actor_id,r.id,NULL,'agent','text.generate',
+       CASE r.status WHEN 'completed' THEN 'success' ELSE r.status END,'',NULL
+ FROM agent.service_runs r JOIN agent.service_sessions s ON s.id=r.session_id
+ JOIN agent_business.run_authorization a ON a.root_run_id=r.id AND a.session_id=s.id
+ WHERE a.goal_contract->>'kind'='chat' AND r.retry_of_run_id IS NULL
+UNION ALL
 SELECT 'agent_text',x.message_id::text,x.created_at,s.scope_id,s.project_id,s.actor_id,r.id,NULL,'agent','text.generate','ready','',NULL
  FROM agent.service_public_messages x JOIN agent.service_runs r ON r.id=x.run_id JOIN agent.service_sessions s ON s.id=r.session_id
  WHERE x.kind='assistant' AND x.part_index=0 AND x.content ~ '[^[:space:]]' AND r.status='completed'
@@ -98,6 +104,8 @@ SELECT 'agent_text',x.message_id::text,x.created_at,s.scope_id,s.project_id,s.ac
       AND NOT (e.payload ?| ARRAY['episode_storyboard','shot_field_proposal','canvas_draft']))
 UNION ALL
 SELECT 'execution_coverage','v1','2000-01-01 00:00:00+00'::timestamptz,NULL,NULL,NULL,NULL,NULL,'','','','',NULL
+UNION ALL
+SELECT 'task_usage_coverage','v1','2000-01-01 00:00:00+00'::timestamptz,NULL,NULL,NULL,NULL,NULL,'','','','',NULL
 UNION ALL
 SELECT 'adoption'::text, concat(x.actor_id,'/',x.request_id)::text, x.created_at,
        p.owner_scope_id, x.project_id, x.actor_id, NULL::uuid, NULL::uuid, ''::text, ''::text, ''::text, ''::text, NULL::numeric
@@ -243,16 +251,39 @@ SELECT 'legacy_attempt',x.id::text,x.create_time,p.owner_scope_id,o.project_id,o
  UNION ALL SELECT 'reuse',id::text,media_asset_id::text FROM operation.operation_input WHERE media_asset_id IS NOT NULL
  UNION ALL SELECT 'delivery',e.id::text,v.id::text FROM mediatool.export_job e JOIN canvas.collab_version v ON v.document_id=e.canvas_id AND v.revision=e.source_revision WHERE e.status='succeeded'
 )
-SELECT s.*,coalesce(m.name,mp.display_name),coalesce(cs.physical_scope_id,CASE WHEN s.kind='organization' THEN s.key::uuid END),cs.kind,coalesce(l.artifact_key,CASE WHEN s.kind IN ('ai_output','agent_text','manual_result') THEN s.key END) FROM source s
+SELECT s.*,coalesce(m.name,mp.display_name),coalesce(cs.physical_scope_id,CASE WHEN s.kind='organization' THEN s.key::uuid END),cs.kind,coalesce(l.artifact_key,CASE WHEN s.kind IN ('ai_output','agent_text','manual_result') THEN s.key END),
+ CASE WHEN usage.kind IS NOT NULL THEN u.display_name END,
+ CASE WHEN usage.kind IS NOT NULL THEN p.name END,
+ CASE WHEN usage.kind IS NOT NULL THEN d.id END,
+ CASE WHEN usage.kind IS NOT NULL THEN d.name END,
+ usage.kind
+ FROM source s
  LEFT JOIN artifact_links l ON l.kind=s.kind AND l.key=s.key
  LEFT JOIN workspace.creation_scope cs ON cs.id=s.scope_id
  LEFT JOIN ai.model m ON m.id=s.model_id
- LEFT JOIN catalog.model_profile_version v ON v.id=s.model_id LEFT JOIN catalog.model_profile mp ON mp.id=v.model_profile_id;
+ LEFT JOIN catalog.model_profile_version v ON v.id=s.model_id LEFT JOIN catalog.model_profile mp ON mp.id=v.model_profile_id
+ LEFT JOIN operation.operation usage_op ON s.kind='operation' AND usage_op.id=s.task_id
+ LEFT JOIN ai.request usage_request ON s.kind='request' AND usage_request.id=s.task_id
+ LEFT JOIN agent.service_runs usage_run ON usage_run.id=CASE WHEN s.kind='conversation_run' THEN s.task_id ELSE usage_request.run_id END
+ LEFT JOIN agent.service_sessions usage_session ON usage_session.id=usage_run.session_id
+   AND usage_session.scope_id=s.scope_id AND usage_session.project_id=s.project_id AND usage_session.actor_id=s.actor_id
+ LEFT JOIN LATERAL (SELECT CASE
+   WHEN s.kind='conversation_run' THEN 'text'
+   WHEN s.kind IN ('request','operation') AND s.origin<>'upload' AND s.status NOT IN ('draft','quoted','expired')
+    AND (split_part(s.modality,'.',1) IN ('image','video')
+      OR (split_part(s.modality,'.',1)='text' AND usage_request.run_id IS NULL))
+    THEN split_part(s.modality,'.',1) END AS kind) usage ON true
+ LEFT JOIN identity."user" u ON usage.kind IS NOT NULL AND u.id=s.actor_id AND NOT u.is_delete
+ LEFT JOIN workspace.project p ON usage.kind IS NOT NULL AND p.id=s.project_id AND p.owner_scope_id=s.scope_id AND NOT p.is_delete
+ LEFT JOIN canvas.document d ON d.project_id=p.id AND NOT d.is_delete AND
+   (d.id=usage_session.canvas_id OR
+    d.id=CASE WHEN pg_input_is_valid(usage_op.source_context->>'canvas_id','uuid') THEN (usage_op.source_context->>'canvas_id')::uuid END);
 
 CREATE TABLE data_center.publication (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, as_of timestamptz NOT NULL, metric_version text NOT NULL);
 CREATE TABLE data_center.fact (
  kind text NOT NULL,key text NOT NULL,at timestamptz NOT NULL,scope_id uuid,project_id uuid,actor_id uuid,
  task_id uuid,model_id uuid,origin text,modality text,status text,currency text,amount numeric,model_name text,organization_id uuid,space_type text,artifact_key text,
+ actor_name text,project_name text,canvas_id uuid,canvas_name text,usage_kind text,
  since bigint NOT NULL REFERENCES data_center.publication(id),until bigint REFERENCES data_center.publication(id),
  PRIMARY KEY(kind,key,since), CHECK(until IS NULL OR until>since)
 );
@@ -260,6 +291,7 @@ CREATE UNIQUE INDEX dc_current ON data_center.fact(kind,key) WHERE until IS NULL
 CREATE INDEX dc_first_publication ON data_center.fact(since);
 CREATE INDEX dc_closed_publication ON data_center.fact(until) WHERE until IS NOT NULL;
 CREATE INDEX dc_publication_time ON data_center.publication(as_of);
+CREATE INDEX dc_usage_window ON data_center.fact(at,scope_id) WHERE usage_kind IS NOT NULL;
 CREATE INDEX dc_window ON data_center.fact(at,kind);
 CREATE INDEX dc_org_window ON data_center.fact(organization_id,at);
 CREATE INDEX dc_scope_window ON data_center.fact(scope_id,at);

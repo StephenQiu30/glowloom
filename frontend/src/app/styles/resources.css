@@ -236,6 +236,9 @@
   gap: calc(var(--spacing) * 3) calc(var(--spacing) * 5);
   min-height: var(--control-height);
 }
+.workspace-page-header > .product-page-action-group {
+  margin-inline-start: auto;
+}
 .workspace-page-heading {
   min-width: 0;
 }

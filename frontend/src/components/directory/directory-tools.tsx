@@ -11,7 +11,6 @@ import {
   downloadPlatformUserExport,
   downloadTeamMemberExport,
   getPlatformUserStatistics,
-  getTeamMemberStatistics,
 } from "@/api/identity";
 import { getSessionGeneration, RequestError } from "@/lib/request";
 import { authErrorMessage } from "@/components/auth/contracts";
@@ -89,9 +88,8 @@ export function DirectoryTools({
   teamID?: string;
   reload?: number;
 }) {
-  const [statistics, setStatistics] = useState<
-    API.PlatformStatisticsView | API.TeamMemberStatisticsView | null
-  >(null);
+  const [statistics, setStatistics] =
+    useState<API.PlatformStatisticsView | null>(null);
   const [statsError, setStatsError] = useState("");
   const [retry, setRetry] = useState(0);
   const [job, setJob] = useState<API.DirectoryExportView | null>(null);
@@ -114,11 +112,9 @@ export function DirectoryTools({
     }
   }, []);
   useEffect(() => {
+    if (teamID) return;
     const c = new AbortController();
-    (teamID
-      ? getTeamMemberStatistics({ id: teamID, ...filter }, { signal: c.signal })
-      : getPlatformUserStatistics(filter, { signal: c.signal })
-    )
+    getPlatformUserStatistics(filter, { signal: c.signal })
       .then((value) => {
         if (c.signal.aborted) return;
         if (
@@ -127,24 +123,15 @@ export function DirectoryTools({
           !value.filter
         )
           throw new RequestError("invalid_receipt");
-        if ("total_users" in value) {
-          [
-            value.total_users,
-            value.verified_users,
-            value.active_team_users,
-            value.membership_count,
-            value.account_states?.active,
-            value.account_states?.disabled,
-            value.account_states?.deleted,
-          ].forEach(count);
-        } else {
-          [
-            value.total_members,
-            value.member_states?.active,
-            value.member_states?.suspended,
-            value.member_states?.removed,
-          ].forEach(count);
-        }
+        [
+          value.total_users,
+          value.verified_users,
+          value.active_team_users,
+          value.membership_count,
+          value.account_states?.active,
+          value.account_states?.disabled,
+          value.account_states?.deleted,
+        ].forEach(count);
         setForbidden(false);
         setStatistics(value);
         setStatsError("");
@@ -255,10 +242,10 @@ export function DirectoryTools({
   }
   return (
     <section
-      className="my-4 grid gap-3 rounded-xl border p-4"
-      aria-label={teamID ? "成员统计与导出" : "用户统计与导出"}
+      className="grid gap-3"
+      aria-label={teamID ? "导出成员" : "用户统计与导出"}
     >
-      <h2>{teamID ? "成员统计与导出" : "用户统计与导出"}</h2>
+      {!teamID && <h2>用户统计与导出</h2>}
       <p className="text-sm break-words">
         目录筛选：{filterDescription(filter)}
       </p>
@@ -269,96 +256,62 @@ export function DirectoryTools({
           </p>
           <ReportBars
             horizontal
-            rows={
-              "total_users" in statistics
-                ? [
-                    {
-                      key: "active",
-                      label: "启用",
-                      current: statistics.account_states.active,
-                    },
-                    {
-                      key: "disabled",
-                      label: "禁用",
-                      current: statistics.account_states.disabled,
-                    },
-                    {
-                      key: "deleted",
-                      label: "已注销",
-                      current: statistics.account_states.deleted,
-                    },
-                  ]
-                : [
-                    {
-                      key: "active",
-                      label: "有效成员",
-                      current: statistics.member_states.active,
-                    },
-                    {
-                      key: "suspended",
-                      label: "暂停成员",
-                      current: statistics.member_states.suspended,
-                    },
-                    {
-                      key: "removed",
-                      label: "已移除",
-                      current: statistics.member_states.removed,
-                    },
-                  ]
-            }
+            rows={[
+              {
+                key: "active",
+                label: "启用",
+                current: statistics.account_states.active,
+              },
+              {
+                key: "disabled",
+                label: "禁用",
+                current: statistics.account_states.disabled,
+              },
+              {
+                key: "deleted",
+                label: "已注销",
+                current: statistics.account_states.deleted,
+              },
+            ]}
             config={{
               current: {
-                label: teamID ? "成员关系数" : "账号数",
+                label: "账号数",
                 color: "var(--chart-2)",
               },
             }}
           />
-          {"total_users" in statistics ? (
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {[
-                ["账号总数", statistics.total_users],
-                ["启用", statistics.account_states.active],
-                ["禁用", statistics.account_states.disabled],
-                ["已注销", statistics.account_states.deleted],
-                ["已验证邮箱", statistics.verified_users],
-                ["有效团队用户（去重）", statistics.active_team_users],
-                ["成员关系数量", statistics.membership_count],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd className="text-xl">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                ["成员关系总数", statistics.total_members],
-                ["有效成员", statistics.member_states.active],
-                ["暂停成员", statistics.member_states.suspended],
-                ["已移除", statistics.member_states.removed],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd className="text-xl">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {[
+              ["账号总数", statistics.total_users],
+              ["启用", statistics.account_states.active],
+              ["禁用", statistics.account_states.disabled],
+              ["已注销", statistics.account_states.deleted],
+              ["已验证邮箱", statistics.verified_users],
+              ["有效团队用户（去重）", statistics.active_team_users],
+              ["成员关系数量", statistics.membership_count],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd className="text-xl">{value}</dd>
+              </div>
+            ))}
+          </dl>
           <p className="text-sm text-muted-foreground">
             成员关系与可登录人数分别统计；账号数不按团队重复相加。
           </p>
         </>
-      ) : !statsError ? (
+      ) : !teamID && !statsError ? (
         <p role="status">正在读取统计…</p>
       ) : null}
       {statsError ? (
         <FeedbackToast message={["统计暂不可用：", statsError].join(" ")} />
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
-          刷新统计
-        </Button>
+        {!teamID && (
+          <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
+            刷新统计
+          </Button>
+        )}
         <Button
           disabled={pending || forbidden}
           onClick={() =>

@@ -397,11 +397,7 @@ export function PersonalProjects({
         }}
         className="flex flex-1 flex-col gap-5"
       >
-        <TabsList
-          variant="line"
-          aria-label="资源类型"
-          className="w-fit group-data-horizontal/tabs:h-10"
-        >
+        <TabsList variant="pill" aria-label="资源类型">
           <TabsTrigger value="all" className="px-6">
             全部
           </TabsTrigger>

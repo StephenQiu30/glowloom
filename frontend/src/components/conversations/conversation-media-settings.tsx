@@ -39,7 +39,7 @@ export function ConversationMediaSettings({
 }: Props) {
   return (
     <Tabs defaultValue="video">
-      <TabsList variant="line" aria-label="媒体创作设置" className="self-start">
+      <TabsList variant="pill" aria-label="媒体创作设置" className="self-start">
         {kinds.map((kind) => (
           <TabsTrigger key={kind} value={kind}>
             {mediaKinds[kind]}

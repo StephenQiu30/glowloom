@@ -14,6 +14,8 @@ import (
 // Register mounts the data center on the authenticated API group.
 func (s Store) Register(g *gin.RouterGroup) {
 	g.GET("/platform/data-center", s.report)
+	g.GET("/platform/data-center/task-usage", s.platformTaskUsage)
+	g.GET("/teams/:id/task-usage", s.teamTaskUsage)
 	g.POST("/platform/data-center/views", s.save)
 	g.GET("/platform/data-center/views/:id", s.resolve)
 	g.GET("/platform/data-center/exports/:id", s.download)
@@ -72,6 +74,57 @@ func respond(c *gin.Context, v any, err error) {
 func (s Store) report(c *gin.Context) {
 	out, e := s.Report(c.Request.Context(), identityhttp.Principal(c), c.Request.URL.Query())
 	respond(c, out, e)
+}
+
+// @Summary Read platform task usage
+// @ID readPlatformTaskUsage
+// @Tags dataCenter
+// @Produce json
+// @Param from query string false "First calendar day"
+// @Param to query string false "Last calendar day"
+// @Param zone query string false "Time zone"
+// @Param kind query string false "Task category: image, video or text"
+// @Param search query string false "Member, project or canvas name or ID"
+// @Param generation query int false "Fixed publication"
+// @Param page query int false "Zero-based page"
+// @Param organization query string false "Organization UUID"
+// @Param space_type query string false "Personal or team"
+// @Param scope query string false "Scope UUID"
+// @Param project query string false "Project UUID"
+// @Param origin query string false "Origin"
+// @Param model query string false "Model UUID"
+// @Param modality query string false "Model capability"
+// @Success 200 {object} TaskUsageReport
+// @Failure 403 {object} httpapi.Problem
+// @Router /api/platform/data-center/task-usage [get]
+func (s Store) platformTaskUsage(c *gin.Context) {
+	out, err := s.TaskUsage(c.Request.Context(), identityhttp.Principal(c), nil, c.Request.URL.Query())
+	respond(c, out, err)
+}
+
+// @Summary Read task usage for a team the caller administers
+// @ID readTeamTaskUsage
+// @Param id path string true "Team UUID"
+// @Tags dataCenter
+// @Produce json
+// @Param from query string false "First calendar day"
+// @Param to query string false "Last calendar day"
+// @Param zone query string false "Time zone"
+// @Param kind query string false "Task category: image, video or text"
+// @Param search query string false "Member, project or canvas name or ID"
+// @Param generation query int false "Fixed publication"
+// @Param page query int false "Zero-based page"
+// @Success 200 {object} TaskUsageReport
+// @Failure 403 {object} httpapi.Problem
+// @Router /api/teams/{id}/task-usage [get]
+func (s Store) teamTaskUsage(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil || id == uuid.Nil {
+		respond(c, nil, errFilter)
+		return
+	}
+	out, err := s.TaskUsage(c.Request.Context(), identityhttp.Principal(c), &id, c.Request.URL.Query())
+	respond(c, out, err)
 }
 
 // @Summary Save a fixed view, rolling view or bounded export

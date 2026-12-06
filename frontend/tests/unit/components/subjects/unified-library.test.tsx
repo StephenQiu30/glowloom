@@ -173,11 +173,7 @@ it("搜索结果禁用排序并展示创建时间", async () => {
 
 it("改变筛选退出批量，普通卡片勾选直接进入批量", async () => {
   render(
-    <UnifiedSubjectLibrary
-      actorID={actorID}
-      scopeID={scopeID}
-      toolbarInHeader
-    />,
+    <UnifiedSubjectLibrary actorID={actorID} scopeID={scopeID} pageToolbar />,
   );
   await screen.findByRole("button", { name: "设置主体 海边香氛" });
   fireEvent.click(screen.getByRole("checkbox", { name: "选择主体 海边香氛" }));
@@ -361,7 +357,7 @@ function HeaderLibraryHarness({
               <UnifiedSubjectLibrary
                 actorID={actorID}
                 scopeID={scopeID}
-                toolbarInHeader={!embedded}
+                pageToolbar={!embedded}
               />
             ) : (
               <h1>探索</h1>

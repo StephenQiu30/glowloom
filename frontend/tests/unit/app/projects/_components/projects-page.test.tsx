@@ -124,25 +124,9 @@ jest.doMock("@/components/projects/project-intent-store", () => {
   };
 });
 
-jest.doMock("@/components/layout/page-layout", () => {
-  const { ProductSearch } = jest.requireActual<
-    typeof import("@/components/layout/product-search")
-  >("@/components/layout/product-search");
-  return {
-    PageLayout: ({
-      children,
-      search,
-    }: {
-      children: React.ReactNode;
-      search: import("@/components/layout/product-search").PageSearch;
-    }) => (
-      <>
-        <ProductSearch search={search} />
-        {children}
-      </>
-    ),
-  };
-});
+jest.doMock("@/components/layout/page-layout", () => ({
+  PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 
 jest.doMock("@/api/projects", () => ({
   createIndependentCanvas: api.create,

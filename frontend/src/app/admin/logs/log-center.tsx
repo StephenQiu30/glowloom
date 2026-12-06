@@ -355,7 +355,7 @@ function Workspace({
         <Tabs value={activeTab} onValueChange={selectTab} className="min-w-0">
           {showLogTabs && (
             <HeaderNavigation label="日志与诊断视图" active={activeTab}>
-              <TabsList aria-label="日志与诊断视图">
+              <TabsList variant="pill" aria-label="日志与诊断视图">
                 {!["support", "auditor"].includes(data?.role ?? "") && (
                   <TabsTrigger value="issues">问题概览</TabsTrigger>
                 )}
@@ -556,7 +556,7 @@ function Workspace({
                           onCoverage={() => setTab("sources")}
                         />
                       )}
-                      <PageActionToolbar label="实时日志操作">
+                      <PageActionToolbar label="实时日志操作" local>
                         {data.role !== "support" && (
                           <Button
                             size="sm"

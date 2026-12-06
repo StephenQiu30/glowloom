@@ -247,11 +247,16 @@ const outputSeries = {
 
 export function OutputTrendChart({
   points,
+  series = outputSeries,
 }: {
   points: API.DataCenterOutputDay[];
+  series?: ChartConfig;
 }) {
   return (
-    <ChartContainer config={outputSeries} className="aspect-auto h-60 w-full">
+    <ChartContainer
+      config={series}
+      className="aspect-[16/5] max-h-64 min-h-44 w-full"
+    >
       <LineChart accessibilityLayer data={points}>
         <CartesianGrid vertical={false} />
         <XAxis
@@ -264,13 +269,13 @@ export function OutputTrendChart({
         />
         <YAxis
           tick={axisTick}
-          width={44}
+          width="auto"
           allowDecimals={false}
           domain={[0, (max: number) => Math.max(1, max)]}
         />
         <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
         <ChartLegend content={<ChartLegendContent />} />
-        {Object.keys(outputSeries).map((kind) => (
+        {Object.keys(series).map((kind) => (
           <Line
             key={kind}
             dataKey={kind}

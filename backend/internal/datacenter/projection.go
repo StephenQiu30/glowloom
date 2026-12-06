@@ -28,10 +28,10 @@ func Publish(ctx context.Context, db *gorm.DB) error {
 		if err := tx.Exec(`WITH incoming AS MATERIALIZED (SELECT * FROM data_center.source_fact),
     closed AS (UPDATE data_center.fact f SET until=? WHERE until IS NULL AND NOT EXISTS
     (SELECT 1 FROM incoming i WHERE i.kind=f.kind AND i.key=f.key AND
-     ROW(i.at,i.scope_id,i.project_id,i.actor_id,i.task_id,i.model_id,i.origin,i.modality,i.status,i.currency,i.amount,i.model_name,i.organization_id,i.space_type,i.artifact_key)
-     IS NOT DISTINCT FROM ROW(f.at,f.scope_id,f.project_id,f.actor_id,f.task_id,f.model_id,f.origin,f.modality,f.status,f.currency,f.amount,f.model_name,f.organization_id,f.space_type,f.artifact_key))
+     ROW(i.at,i.scope_id,i.project_id,i.actor_id,i.task_id,i.model_id,i.origin,i.modality,i.status,i.currency,i.amount,i.model_name,i.organization_id,i.space_type,i.artifact_key,i.actor_name,i.project_name,i.canvas_id,i.canvas_name,i.usage_kind)
+     IS NOT DISTINCT FROM ROW(f.at,f.scope_id,f.project_id,f.actor_id,f.task_id,f.model_id,f.origin,f.modality,f.status,f.currency,f.amount,f.model_name,f.organization_id,f.space_type,f.artifact_key,f.actor_name,f.project_name,f.canvas_id,f.canvas_name,f.usage_kind))
     RETURNING kind,key)
-    INSERT INTO data_center.fact(kind,key,at,scope_id,project_id,actor_id,task_id,model_id,origin,modality,status,currency,amount,model_name,organization_id,space_type,artifact_key,since)
+    INSERT INTO data_center.fact(kind,key,at,scope_id,project_id,actor_id,task_id,model_id,origin,modality,status,currency,amount,model_name,organization_id,space_type,artifact_key,actor_name,project_name,canvas_id,canvas_name,usage_kind,since)
     SELECT i.*,? FROM incoming i LEFT JOIN closed c USING(kind,key)
     WHERE c.key IS NOT NULL OR NOT EXISTS(SELECT 1 FROM data_center.fact f WHERE f.kind=i.kind AND f.key=i.key AND f.until IS NULL)`, gen, gen).Error; err != nil {
 			return err

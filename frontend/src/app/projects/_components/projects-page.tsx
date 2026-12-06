@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
+import { ProductSearch } from "@/components/layout/product-search";
 import { NewCanvasButton } from "@/components/projects/new-canvas-button";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageLayout } from "@/components/layout/page-layout";
@@ -46,16 +47,16 @@ function ProjectsContent({
     router.push(`/projects?${params}`);
   }
   return (
-    <PageLayout
-      screen="projects"
-      search={{
-        value: search,
-        onValueChange: setSearch,
-        onSearch: (value) => navigate(filter, value),
-        label: "搜索画布",
-      }}
-    >
+    <PageLayout screen="projects">
       <PageHeader title="我的画布" className="mb-(--layout-gap)">
+        <ProductSearch
+          search={{
+            value: search,
+            onValueChange: setSearch,
+            onSearch: (value) => navigate(filter, value),
+            label: "搜索画布",
+          }}
+        />
         <NewCanvasButton>新建画布</NewCanvasButton>
       </PageHeader>
       <ProjectList

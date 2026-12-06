@@ -18,7 +18,7 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   const actions = children ? (
-    <PageActionToolbar>
+    <PageActionToolbar local={!hideTitle || Boolean(description)}>
       <ToolbarGroup appearance="plain" className="max-w-full flex-wrap">
         {children}
       </ToolbarGroup>

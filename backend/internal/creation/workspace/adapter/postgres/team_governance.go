@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -185,7 +186,7 @@ func (g *TeamGovernance) CheckPlatformInvitation(team uuid.UUID, email, role str
 		return nil, nil
 	}
 	if current.Status != "removed" {
-		return nil, application.ErrTeamStateConflict
+		return nil, errors.Join(application.ErrTeamStateConflict, identity.ErrTeamInvitationAlreadyMember)
 	}
 	return &current.Revision, nil
 }

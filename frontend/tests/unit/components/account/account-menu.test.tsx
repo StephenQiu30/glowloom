@@ -168,20 +168,15 @@ it("键盘进入外观子菜单，主题选择写入现有偏好", async () => {
   expect(document.documentElement.classList.contains("dark")).toBe(true);
 });
 
-it("账号设置通过键盘进入二级，保留团队、邀请和密码真实路由", async () => {
+it("头像菜单直达账号设置，并保留独立的团队入口", async () => {
   await openMenu();
-  fireEvent.keyDown(screen.getByRole("menuitem", { name: "账号设置" }), {
-    key: "ArrowRight",
-  });
-  await screen.findByRole("menuitem", { name: "我的团队" });
-  for (const [name, href] of [
-    ["我的团队", "/teams"],
-    ["修改密码", "/reset-password"],
-  ]) {
-    expect(screen.getByRole("menuitem", { name }).getAttribute("href")).toBe(
-      href,
-    );
-  }
+  expect(
+    screen.getByRole("menuitem", { name: "账号设置" }).getAttribute("href"),
+  ).toBe("/account/settings");
+  expect(
+    screen.getByRole("menuitem", { name: "我的团队" }).getAttribute("href"),
+  ).toBe("/teams");
+  expect(screen.queryByRole("menuitem", { name: "修改密码" })).toBeNull();
 });
 
 it("手机在同一面板进入外观、返回并重置，所有主题都可选择", async () => {
@@ -195,11 +190,10 @@ it("手机在同一面板进入外观、返回并重置，所有主题都可选�
   expect(screen.getAllByRole("menu")).toHaveLength(1);
   fireEvent.click(screen.getByRole("menuitem", { name: "返回" }));
   expect(await screen.findByRole("menuitem", { name: "外观" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("menuitem", { name: "账号设置" }));
   expect(
-    await screen.findByRole("menuitem", { name: "修改密码" }),
-  ).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowLeft" });
+    screen.getByRole("menuitem", { name: "账号设置" }).getAttribute("href"),
+  ).toBe("/account/settings");
+  expect(screen.queryByRole("menuitem", { name: "修改密码" })).toBeNull();
   expect(
     await screen.findByRole("menuitem", { name: "退出登录" }),
   ).toBeTruthy();

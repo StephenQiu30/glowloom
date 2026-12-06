@@ -50,7 +50,7 @@ export function IssueInvestigations({
     selected ?? tabs.find((tab) => tab.issues.length)?.id ?? issueTabs[0].id;
   return (
     <Tabs value={active} onValueChange={setSelected} className="min-w-0">
-      <TabsList variant="line" aria-label="问题调查状态" className="max-w-full">
+      <TabsList variant="pill" aria-label="问题调查状态" className="max-w-full">
         {tabs.map(({ id, label }) => (
           <TabsTrigger key={id} value={id}>
             {label}
@@ -277,7 +277,7 @@ export function SampleComparison({
   ];
   return (
     <Tabs defaultValue="sample" className="min-w-0">
-      <TabsList variant="line" aria-label="样本对照">
+      <TabsList variant="pill" aria-label="样本对照">
         {samples.map(({ id, label }) => (
           <TabsTrigger key={id} value={id}>
             {label}

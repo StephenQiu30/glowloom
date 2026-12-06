@@ -147,18 +147,19 @@ it("任务执行默认展示有效产出，Skill 使用单表查询，撤销财�
     models: [{ key: "model-a", label: "示例模型" }],
     costs: [{ currency: "USD", micros: "3000000", verified: 1, outputs: 2 }],
   };
+  const toolbar = (
+    <div role="group" aria-label="数据中心工具栏">
+      <button>数据筛选</button>
+    </div>
+  );
   const view = render(
-    <TasksAnalyticsPanel
-      report={report}
-      href={href}
-      toolbar={<button type="button">数据筛选</button>}
-    />,
+    <TasksAnalyticsPanel report={report} href={href} toolbar={toolbar} />,
   );
   const tabs = screen.getByRole("tablist", { name: "任务执行分析" });
   expect(tabs.getAttribute("data-variant")).toBe("pill");
-  expect(tabs.parentElement).toBe(
-    screen.getByRole("button", { name: "数据筛选" }).parentElement,
-  );
+  expect(
+    screen.getByRole("group", { name: "数据中心工具栏" }).parentElement,
+  ).toBe(tabs.parentElement);
   const select = (name: string) => {
     fireEvent.mouseDown(within(tabs).getByRole("tab", { name }), { button: 0 });
     expect(

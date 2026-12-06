@@ -59,7 +59,7 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <Card>
+    <Card className="ring-0">
       <CardHeader>
         <CardTitle role="heading" aria-level={2}>
           {title}
@@ -81,7 +81,7 @@ export function Metric({
   hint?: string;
 }) {
   return (
-    <Card className="insights-metric">
+    <Card className="insights-metric ring-0">
       <CardHeader>
         <CardDescription>{label}</CardDescription>
       </CardHeader>
@@ -133,7 +133,7 @@ export function Loading({
         <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             {[0, 1, 2, 3].map((n) => (
-              <Card key={n} size="sm">
+              <Card key={n} size="sm" className="ring-0">
                 <CardHeader>
                   <Skeleton className="h-3 w-20 max-w-full" />
                 </CardHeader>
@@ -143,7 +143,7 @@ export function Loading({
               </Card>
             ))}
           </div>
-          <Card>
+          <Card className="ring-0">
             <CardHeader>
               <Skeleton className="h-4 w-28" />
             </CardHeader>

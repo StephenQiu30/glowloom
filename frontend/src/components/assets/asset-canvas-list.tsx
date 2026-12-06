@@ -91,13 +91,13 @@ export function AssetCanvasList({
   onClear,
   onLock,
   onBatchMode,
-  toolbarInHeader = false,
+  pageToolbar = false,
   recent = false,
 }: {
   kind: "canvas" | "short_drama";
   collection: "current" | "legacy";
   onLock: (locked: boolean) => void;
-  toolbarInHeader?: boolean;
+  pageToolbar?: boolean;
 } & (
   | { recent: true; filters?: never; onClear?: never; onBatchMode?: never }
   | {
@@ -464,7 +464,7 @@ export function AssetCanvasList({
     <div className="grid min-w-0 gap-5">
       {!recent && kind === "canvas" && <ProjectCreationStatus />}
       {!recent && (
-        <PageToolbar inHeader={toolbarInHeader && !batch} slot="actions">
+        <PageToolbar portal={pageToolbar && !batch} slot="actions">
           {batch ? (
             toolbar
           ) : (

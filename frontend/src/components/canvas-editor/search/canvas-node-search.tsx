@@ -145,7 +145,7 @@ export function CanvasNodeSearch({
           >
             <OverflowNavigation label="节点类型" overlay>
               <TabsList
-                variant="line"
+                variant="pill"
                 aria-label="节点类型筛选"
                 className="canvas-search-tabs"
               >

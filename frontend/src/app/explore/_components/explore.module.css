@@ -12,21 +12,3 @@
   inline-size: var(--ui-control-size-standard);
   mask-image: linear-gradient(to right, transparent, black 45%);
 }
-.sceneList[data-slot="tabs-list"][data-variant="line"] {
-  height: auto;
-  padding: 0;
-  gap: var(--secondary-tab-gap);
-  border: 0;
-}
-.sceneList[data-slot="tabs-list"][data-variant="line"] [role="tab"] {
-  min-height: var(--toolbar-control-size);
-  padding-inline: var(--secondary-tab-padding-inline);
-  color: var(--muted-foreground);
-}
-.sceneList[data-slot="tabs-list"] [role="tab"][aria-selected="true"],
-.sceneList[data-slot="tabs-list"] [role="tab"]:hover {
-  color: var(--foreground);
-}
-.sceneList [role="tab"]::after {
-  display: none;
-}

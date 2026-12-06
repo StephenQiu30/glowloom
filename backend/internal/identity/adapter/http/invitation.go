@@ -181,6 +181,8 @@ func invitationProblem(c *gin.Context, err error) {
 		seconds := max(1, int64((limited.RetryAfter+time.Second-1)/time.Second))
 		c.Header("Retry-After", strconv.FormatInt(seconds, 10))
 		httpapi.WriteProblem(c, 429, "rate_limited", map[string]any{"retry_after_seconds": seconds})
+	case errors.Is(err, application.ErrTeamInvitationAlreadyMember):
+		httpapi.WriteProblem(c, 409, "team_invitation_already_member", nil)
 	case errors.Is(err, application.ErrInvitationRecipientMismatch):
 		httpapi.WriteProblem(c, 403, "invitation_recipient_mismatch", nil)
 	case errors.Is(err, application.ErrProofInvalid):

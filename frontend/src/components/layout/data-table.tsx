@@ -149,7 +149,11 @@ export function DataTable<TData extends RowData>({
   const rows = table.getRowModel().rows;
 
   return (
-    <div data-slot="data-table" className="min-w-0" aria-busy={loading}>
+    <div
+      data-slot="data-table"
+      className="min-w-0 [contain:inline-size]"
+      aria-busy={loading}
+    >
       <Table aria-label={label}>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (

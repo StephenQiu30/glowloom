@@ -1,3 +1,12 @@
+.insights-field-grid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: calc(var(--spacing) * 3);
+}
+.insights-usage-counts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr));
+}
 .insights {
   display: flex;
   flex-direction: column;
@@ -14,7 +23,7 @@
 }
 .insights-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 16px;
 }
 .insights-metric {
@@ -28,8 +37,8 @@
 }
 .insights-panels {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: var(--layout-section-gap);
 }
 .insights-table {
   min-width: 0;
@@ -75,14 +84,6 @@
   align-items: start;
   justify-content: space-between;
   gap: 12px;
-}
-@media (max-width: 1100px) {
-  .insights-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .insights-panels {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (max-width: 767px) {
   .insights {

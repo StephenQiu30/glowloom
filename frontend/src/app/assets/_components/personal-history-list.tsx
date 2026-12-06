@@ -588,7 +588,7 @@ export function PersonalHistoryList({
   );
   return (
     <div className="grid min-w-0 gap-5">
-      <PageToolbar inHeader={!batch} slot="actions">
+      <PageToolbar portal={!batch} slot="actions">
         {batch ? (
           toolbar
         ) : (

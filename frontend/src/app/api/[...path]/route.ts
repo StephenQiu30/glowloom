@@ -3,6 +3,16 @@ import { getBackendOrigin } from "@/server/backend-origin";
 
 const identityUUID =
   "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const taskUsageQuery = [
+  "from",
+  "to",
+  "zone",
+  "kind",
+  "search",
+  "generation",
+  "page",
+];
+
 // Explicit current identity contracts. Adding a handler requires a reviewed entry here.
 const identityRoutes: {
   pattern: string;
@@ -35,6 +45,20 @@ const identityRoutes: {
       "window",
       "generation",
       "page",
+    ],
+  },
+  {
+    pattern: "platform/data-center/task-usage",
+    methods: ["GET"],
+    query: [
+      ...taskUsageQuery,
+      "organization",
+      "space_type",
+      "scope",
+      "project",
+      "origin",
+      "model",
+      "modality",
     ],
   },
   { pattern: "platform/data-center/views", methods: ["POST"], query: [] },
@@ -206,6 +230,11 @@ const identityRoutes: {
     pattern: `platform/user-exports/${identityUUID}(/download)?`,
     methods: ["GET"],
     query: [],
+  },
+  {
+    pattern: `teams/${identityUUID}/task-usage`,
+    methods: ["GET"],
+    query: taskUsageQuery,
   },
   {
     pattern: `teams/${identityUUID}/member-statistics`,
