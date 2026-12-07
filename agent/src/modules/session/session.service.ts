@@ -1525,17 +1525,12 @@ export class SessionService implements AgentApplication {
             missing_tools: missing,
           });
       }
-      const hasCanvasMcpTools = Object.keys(scopedTools).some((name) => {
-        const canon = name.replace(/^glowloom_/, '');
-        return (
-          canon === 'canvas_get' ||
-          canon === 'canvas_inspect' ||
-          canon === 'canvas_create_scene'
-        );
-      });
-      const currentCanvasId = hasCanvasMcpTools
-        ? await this.options.store.canvasIdForRun(runId)
-        : undefined;
+      const isTextOnlyExplicitSkill = Boolean(
+        explicitlySelected &&
+        !domain &&
+        packages.length > 0 &&
+        packages.every((pkg) => pkg.allowedTools.length === 0),
+      );
       const evidence = new RunEvidence();
       const projectRagRuntime = this.projectEvidenceRag;
       const rawProjectEvidenceGateway = createMcpProjectEvidenceGateway(
@@ -1544,6 +1539,7 @@ export class SessionService implements AgentApplication {
       );
       let projectEvidenceIndexContext: ProjectEvidenceIndexContext | undefined;
       if (
+        !isTextOnlyExplicitSkill &&
         projectRagRuntime &&
         rawProjectEvidenceGateway &&
         input.manifest.project_evidence === undefined
@@ -1559,6 +1555,7 @@ export class SessionService implements AgentApplication {
         }
       }
       const projectRagEnabled = Boolean(
+        !isTextOnlyExplicitSkill &&
         projectRagRuntime &&
         rawProjectEvidenceGateway &&
         !draftTarget &&
@@ -1662,7 +1659,7 @@ export class SessionService implements AgentApplication {
       let approvalHandedOff = false;
       const toolsFor = (allowlist?: string[]) => {
         const allowed =
-          allowlist && allowlist.length > 0
+          allowlist !== undefined
             ? filterToolsByAllowlist(rawTools, allowlist)
             : rawTools;
         return Object.fromEntries(
@@ -1816,13 +1813,22 @@ export class SessionService implements AgentApplication {
       }
       if (domain?.contract.studioPhrases && studio?.episode_id)
         userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
-      const declaredAllowedTools =
+      const modelTools = toolsFor(
         explicitlySelected && !domain
           ? packages.flatMap((pkg) => pkg.allowedTools)
-          : [];
-      const modelTools = toolsFor(
-        declaredAllowedTools.length > 0 ? declaredAllowedTools : undefined,
+          : undefined,
       );
+      const hasCanvasMcpTools = Object.keys(modelTools).some((name) => {
+        const canon = name.replace(/^glowloom_/, '');
+        return (
+          canon === 'canvas_get' ||
+          canon === 'canvas_inspect' ||
+          canon === 'canvas_create_scene'
+        );
+      });
+      const currentCanvasId = hasCanvasMcpTools
+        ? await this.options.store.canvasIdForRun(runId)
+        : undefined;
       const memoryUpdates: Array<{
         action: 'saved' | 'deleted';
         preference: UserPreferenceView;
