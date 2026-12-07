@@ -1,5 +1,6 @@
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import {
+  applyStreamingEvent,
   canSubmitConversation,
   mergeMessages,
   mergeRun,
@@ -228,4 +229,73 @@ it("exposes a recovery gap while retaining progress for overlapping snapshots", 
       ),
     ).older?.before,
   ).toBe("progress-cursor");
+});
+
+it("accumulates ephemeral streaming reasoning, text, tools, and delegation and clears on terminal snapshot", () => {
+  let streaming = applyStreamingEvent(undefined, "assistant.reasoning.start", {
+    role: "producer",
+  });
+  streaming = applyStreamingEvent(streaming, "assistant.reasoning.delta", {
+    delta: "先检索角色设定",
+  });
+  streaming = applyStreamingEvent(streaming, "tool.started", {
+    tool_call_id: "tc-1",
+    tool_name: "search_project_evidence",
+  });
+  streaming = applyStreamingEvent(streaming, "delegation.started", {
+    delegation_id: "del-1",
+    expert_id: "script-expert",
+    role: "script",
+  });
+  expect(streaming).toEqual({
+    reasoning: "先检索角色设定",
+    reasoningActive: true,
+    text: "",
+    activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
+    activeDelegation: {
+      id: "del-1",
+      expertId: "script-expert",
+      role: "script",
+    },
+  });
+  streaming = applyStreamingEvent(streaming, "tool.completed", {
+    tool_call_id: "tc-1",
+  });
+  streaming = applyStreamingEvent(streaming, "delegation.completed", {
+    delegation_id: "del-1",
+  });
+  streaming = applyStreamingEvent(streaming, "assistant.reasoning.end", {});
+  streaming = applyStreamingEvent(streaming, "assistant.text.delta", {
+    delta: "已为你整理好第一场方案。",
+  });
+  expect(streaming).toEqual({
+    reasoning: "先检索角色设定",
+    reasoningActive: false,
+    text: "已为你整理好第一场方案。",
+    activeTools: [],
+    activeDelegation: null,
+  });
+
+  const runningRun = {
+    snapshot: {
+      root_run_id: "run",
+      session_id: "sid",
+      submission_id: "sub",
+      goal: "",
+      manifest: {},
+      execution_available: true,
+      events: [],
+      snapshot_cursor: "1:0",
+      messages_page: { items: [], through: "1:0" },
+      state: { status: "running", execution_revision: 1 },
+    } satisfies API.RunSnapshot,
+    messages: [],
+    streaming,
+  };
+  const completed = mergeRun(runningRun, {
+    ...runningRun.snapshot,
+    snapshot_cursor: "2:0",
+    state: { status: "completed", execution_revision: 2 },
+  });
+  expect(completed.streaming).toBeUndefined();
 });

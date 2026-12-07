@@ -42,6 +42,7 @@ import {
   type ConversationSettings,
 } from "./conversation-context";
 import {
+  applyStreamingEvent,
   budgetMicros,
   isVersionedSkill,
   isSameSkillVersion,
@@ -924,33 +925,67 @@ export function useConversation({
           data.execution_revision >= run.snapshot.state.execution_revision &&
           "status" in data &&
           typeof data.status === "string"
-        )
+        ) {
+          const nextRun: ConversationRun = {
+            ...run,
+            snapshot: {
+              ...run.snapshot,
+              state: data as API.RunSnapshot["state"],
+            },
+          };
+          if (terminalStatuses.has(data.status)) {
+            delete nextRun.streaming;
+          }
           return {
             ...old,
             runs: {
               ...old.runs,
-              [id]: {
-                ...run,
-                snapshot: {
-                  ...run.snapshot,
-                  state: data as API.RunSnapshot["state"],
-                },
-              },
+              [id]: nextRun,
             },
           };
+        }
+        const nextStreaming = applyStreamingEvent(
+          run.streaming,
+          event.event,
+          data as Record<string, unknown>,
+        );
+        if (nextStreaming) {
+          return {
+            ...old,
+            runs: {
+              ...old.runs,
+              [id]: { ...run, streaming: nextStreaming },
+            },
+          };
+        }
         const parts =
           "message_parts" in data
             ? readMessageParts(data.message_parts, id)
             : [];
-        return parts.length
-          ? {
-              ...old,
-              runs: {
-                ...old.runs,
-                [id]: { ...run, messages: mergeMessages(run.messages, parts) },
-              },
-            }
-          : old;
+        if (!parts.length) return old;
+        const nextRun: ConversationRun = {
+          ...run,
+          messages: mergeMessages(run.messages, parts),
+        };
+        if (parts.some((part) => part.kind === "assistant")) {
+          delete nextRun.streaming;
+        } else if (
+          nextRun.streaming &&
+          parts.some((part) => part.kind === "reasoning")
+        ) {
+          nextRun.streaming = {
+            ...nextRun.streaming,
+            reasoning: "",
+            reasoningActive: false,
+          };
+        }
+        return {
+          ...old,
+          runs: {
+            ...old.runs,
+            [id]: nextRun,
+          },
+        };
       });
     },
     [patch],

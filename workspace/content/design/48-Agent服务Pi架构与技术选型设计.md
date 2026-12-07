@@ -173,7 +173,7 @@ flowchart LR
 | Go 积分钱包（[设计36](36-创作积分账户与权益设计.md)） | 唯一写入余额、冻结、实扣、释放与流水；以稳定业务身份受理幂等命令并返回原回执 |
 
 **Pi 与 Vercel AI SDK 接线约束**：
-- 宿主向 Producer 与每个委派专家注入同一受权网关的 `streamFn`，单次调用产生一个模型步骤，关闭 SDK 层自动重试（由宿主/网关统一控制尝试次数与预算，防止重试叠加）。
+- 宿主向 Producer 与每个委派专家注入同一受权网关的 `streamFn`（独立 Agent 服务内优先通过 `pi-gateway.adapter.ts` 接入 `GatewayOrchestratorService`，未配置 gRPC 或显式设 `GLOWLOOM_PI_USE_ORCHESTRATOR=false` 时回退 `pi-stream.adapter.ts` + `createGatewayModel`），单次调用产生一个模型步骤，关闭 SDK 层自动重试（由宿主/网关统一控制尝试次数与预算，防止重试叠加）。
 - 支持供应商增量、取消与可信用量的已验收线路启用 `streamText` 实时推送文本与思考增量；未达流式验收标准的线路保持非流式 `generateText` 封装为 Pi 事件。
 - 适配层严格校验 `tool_call_id` 匹配、同一工具提议单次执行、取消信号穿透上游、错误终态以及缺失用量时转入待对账状态（[计价与对账合同](40-模型号池与路由设计.md#procurement-metering)）。
 - 异步媒体任务由 Temporal Activity 按稳定操作 ID 提交；Go 接收供应商回调先落业务回执再发 Signal 唤醒 Workflow；消息缺失时由持久计时器触发受限回查，等待期间释放 Worker 槽位。
@@ -261,7 +261,7 @@ flowchart LR
 | `src/infrastructure/` | `prisma/`（`PrismaService` + `@prisma/adapter-pg` + `pg.Pool`，零 DDL）、`http/`（`undici` 出站封装）、`go-business/`（`AgentBusiness` gRPC Client）、`redis/`、`milvus/`（分离的 `agent_*` 私有集合和受限项目向量 adapter）、`observability/`（`nestjs-pino` + OTel + Langfuse） |
 | `src/modules/transport/`、`session/` | 薄 gRPC/HTTP 控制器与拆解用例（`session`、`run-admission`、`run-executor`、`approval`、`event-stream`、`recovery`） |
 | `src/modules/skill/`、`mcp/`、`tool-calling/` | 三层动态 Skill 加载；官方 `@modelcontextprotocol/sdk` 客户端与连接池；四重授权交集、幂等/裁剪/冲突熔断/HITL 门禁工具管线 |
-| `src/modules/gateway/`、`reasoning/`、`context/`、`pi/`、`delivery/` | Vercel AI SDK 运行时网关（[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)）；思考链策略/保真/脱敏/流式映射；8 层上下文、压缩与 Agentic RAG；Pi 循环与委派；零硬编码 `DeliveryStrategyRegistry` |
+| `src/modules/gateway/`、`reasoning/`、`context/`、`rag/`、`pi/`、`delivery/` | Vercel AI SDK 运行时网关（[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)）；思考链策略/保真/脱敏/流式映射；8 层上下文装配与循环内/跨轮动态压缩（`ContextCompactorService`）；独立 Agentic RAG（`QueryOptimizerService`、`RrfRerankerService`、`SemanticRerankerService`、`ScriptChunkerService`、`ProjectEvidenceIndexService`、`PrivateVectorIndexService`、`rag-eval.cli.ts`）；Pi 循环、独立网关适配（`pi-gateway.adapter.ts`）与隔离专家委派；零硬编码 `DeliveryStrategyRegistry` |
 | `src/modules/orchestration/temporal/` | 物理沙箱隔离的 `workflows/`（零 NestJS / I/O 导入）与 DI 注入的 `activities/` |
 | `agent/tests/` | `architecture/module-boundaries.test.ts` AST 静态门禁、单元/集成测试与轨迹评测 |
 

@@ -1331,7 +1331,6 @@ export class SessionService implements AgentApplication {
       }
       const projectRagEnabled = Boolean(
         projectRagRuntime &&
-        projectEvidenceIndexContext &&
         rawProjectEvidenceGateway &&
         !draftTarget &&
         !graph &&
@@ -1701,10 +1700,7 @@ export class SessionService implements AgentApplication {
           domain?.contract.output.type === 'evidence-review';
 
         const [ragResult, memoryContext] = await Promise.all([
-          projectRagEnabled &&
-          projectEvidenceGateway &&
-          projectRagRuntime &&
-          projectEvidenceIndexContext
+          projectRagEnabled && projectEvidenceGateway && projectRagRuntime
             ? projectRagRuntime.orchestrator
                 .retrieve(
                   projectEvidenceGateway,
@@ -1718,15 +1714,20 @@ export class SessionService implements AgentApplication {
                     perQueryLimit: 6,
                     maxOpenedSources: isEvidenceReview ? 6 : 4,
                     includeCounterQuery: isEvidenceReview,
-                    projectEvidenceIndex: {
-                      context: projectEvidenceIndexContext,
-                      validateCandidates: projectRagRuntime.validateCandidates,
-                      requestId: runIdentifier(runId, 'project:rag'),
-                      idempotencyKeyPrefix: runIdentifier(
-                        runId,
-                        'project:rag:query',
-                      ),
-                    },
+                    ...(projectEvidenceIndexContext
+                      ? {
+                          projectEvidenceIndex: {
+                            context: projectEvidenceIndexContext,
+                            validateCandidates:
+                              projectRagRuntime.validateCandidates,
+                            requestId: runIdentifier(runId, 'project:rag'),
+                            idempotencyKeyPrefix: runIdentifier(
+                              runId,
+                              'project:rag:query',
+                            ),
+                          },
+                        }
+                      : {}),
                     signal: controller.signal,
                   },
                   evidence,

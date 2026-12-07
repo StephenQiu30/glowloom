@@ -24,6 +24,7 @@ import { Attachment, AttachmentMedia } from "@/components/ui/attachment";
 import {
   Trace,
   TraceLine,
+  TraceTitle,
   TraceCollapsible,
   TraceCollapsibleContent,
   TraceCollapsibleTrigger,
@@ -66,6 +67,15 @@ const labels: Record<string, string> = {
   completed: "已完成",
   needs_reconciliation: "原任务结果待核对",
   rejected: "方案已驳回",
+};
+const roleLabels: Record<string, string> = {
+  script: "编剧",
+  art: "美术",
+  storyboard: "分镜",
+  shot: "镜头",
+  voice: "声音",
+  edit: "剪辑",
+  qa: "质检",
 };
 const evidenceChangedMessage =
   "之前使用的项目证据已变更或不可访问。请新建会话并选择当前来源。";
@@ -236,6 +246,35 @@ export function ConversationThread({
                   .map((p) => p.content)
                   .join(""),
               }));
+              const reasoningMessages = [
+                ...new Map(
+                  run.messages
+                    .filter((p) => p.kind === "reasoning")
+                    .map((p) => [p.message_id, p.message_id]),
+                ).keys(),
+              ]
+                .map((id) => ({
+                  id,
+                  text: run.messages
+                    .filter((p) => p.message_id === id)
+                    .sort((a, b) => a.part_index - b.part_index)
+                    .map((p) => p.content)
+                    .join(""),
+                }))
+                .filter((item) => item.text.trim().length > 0);
+              const streaming = !terminalStatuses.has(state.status)
+                ? run.streaming
+                : undefined;
+              const liveThinking = Boolean(
+                streaming &&
+                (streaming.reasoningActive ||
+                  streaming.activeTools.length > 0 ||
+                  streaming.activeDelegation !== null),
+              );
+              const hasReasoningTrace =
+                reasoningMessages.length > 0 ||
+                Boolean(streaming?.reasoning.trim()) ||
+                liveThinking;
               const retryAction =
                 canRegenerateConversationRun(s) &&
                 s.input &&
@@ -335,6 +374,8 @@ export function ConversationThread({
                         {drama &&
                         latest &&
                         !messages.length &&
+                        !streaming?.text &&
+                        !hasReasoningTrace &&
                         !terminalStatuses.has(state.status) &&
                         c.active &&
                         !c.stopping &&
@@ -381,25 +422,17 @@ export function ConversationThread({
                                     key={item.task_id}
                                     className="mt-2 text-muted-foreground"
                                   >
-                                    {(
-                                      {
-                                        script: "编剧",
-                                        art: "美术",
-                                        storyboard: "分镜",
-                                        shot: "镜头",
-                                        voice: "声音",
-                                        edit: "剪辑",
-                                        qa: "质检",
-                                      } as Record<string, string>
-                                    )[item.role] ?? "专业任务"}{" "}
-                                    · {labels[item.status] ?? item.status}
+                                    {roleLabels[item.role] ?? "专业任务"} ·{" "}
+                                    {labels[item.status] ?? item.status}
                                   </p>
                                 ))}
                               </TraceCollapsibleContent>
                             </TraceCollapsible>
                           </Trace>
                         ) : drama &&
-                          messages.length &&
+                          (messages.length ||
+                            Boolean(streaming?.text) ||
+                            hasReasoningTrace) &&
                           (state.status === "completed" ||
                             state.status === "running") ? null : (
                           <p
@@ -487,6 +520,53 @@ export function ConversationThread({
                             ))}
                           </div>
                         )}
+                        {hasReasoningTrace && (
+                          <Trace>
+                            <TraceCollapsible defaultOpen={liveThinking}>
+                              <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
+                                <TraceLine
+                                  status={liveThinking ? "running" : undefined}
+                                >
+                                  <TraceTitle>
+                                    {streaming?.activeDelegation
+                                      ? `正在委派${roleLabels[streaming.activeDelegation.role] ?? "专业任务"}…`
+                                      : streaming?.activeTools.length
+                                        ? `正在调用工具：${streaming.activeTools.map((tool) => tool.name).join("、")}`
+                                        : streaming?.reasoningActive
+                                          ? "正在思考…"
+                                          : "思考过程"}
+                                  </TraceTitle>
+                                </TraceLine>
+                              </TraceCollapsibleTrigger>
+                              {(reasoningMessages.length > 0 ||
+                                Boolean(streaming?.reasoning.trim())) && (
+                                <TraceCollapsibleContent>
+                                  <div className="space-y-2 text-xs whitespace-pre-wrap">
+                                    {reasoningMessages.length > 0 ? (
+                                      reasoningMessages.map((item) => (
+                                        <p key={item.id}>{item.text}</p>
+                                      ))
+                                    ) : (
+                                      <p>{streaming?.reasoning}</p>
+                                    )}
+                                  </div>
+                                </TraceCollapsibleContent>
+                              )}
+                            </TraceCollapsible>
+                          </Trace>
+                        )}
+                        {!messages.length && streaming?.text ? (
+                          <article className="group min-w-0" aria-live="polite">
+                            <MarkdownContent
+                              value={streaming.text}
+                              className={
+                                drama
+                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-sky-400 [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
+                                  : "break-words"
+                              }
+                            />
+                          </article>
+                        ) : null}
                         {messages.map((message, index) => (
                           <article key={message.id} className="group min-w-0">
                             <MarkdownContent

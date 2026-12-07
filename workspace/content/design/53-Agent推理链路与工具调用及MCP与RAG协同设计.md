@@ -148,7 +148,7 @@ flowchart LR
 - **推理策略映射**：`agent/src/modules/reasoning/reasoning-policy.service.ts`（`ReasoningPolicyService`）
 - **脱敏与跨轮剥离**：`agent/src/modules/reasoning/reasoning-sanitizer.service.ts`（`ReasoningSanitizerService`）
 - **类型契约**：`agent/src/modules/reasoning/reasoning.types.ts`
-- **ReAct 角色与循环**：`agent/src/pi/producer.ts`、`agent/src/pi/team.ts`、`agent/src/sessions/service.ts`
+- **ReAct 角色、流式桥接与循环**：`agent/src/modules/pi/pi-producer.service.ts`、`agent/src/modules/pi/pi-stream.adapter.ts`、`agent/src/modules/pi/pi-gateway.adapter.ts`、`agent/src/modules/pi/pi-team.service.ts`、`agent/src/modules/session/session.service.ts`
 
 #### 4.1.2 统一思考力度（`ReasoningEffort`）与多供应商协议映射
 
@@ -167,8 +167,11 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 
 #### 4.1.3 三阶段思考链不变量
 
-1. **同轮多步 ReAct 循环内（In-Loop）**：模型返回 `reasoning` + `providerMetadata`（如 Anthropic `signature`）后发出 `tool-call` 时，循环内存必须完整保留该 `assistant` 思考块与签名并回传给下一步模型调用，防止多步工具调用因签名断裂报错。
-2. **流式推送与持久化（Persist & Stream）**：向前端推送 `assistant.reasoning.delta` 及写入 `agent.service_messages(kind='reasoning')` 前，强制经 `ReasoningSanitizerService.sanitize()` 执行敏感信息脱敏（屏蔽 Bearer Token、API Key、连接串、绝对本地路径等）与单段最大长度截断，同时将 `reasoningTokens` 纳入模型用量计量。
+1. **同轮多步 ReAct 循环内（In-Loop）**：模型返回 `reasoning` + `providerMetadata`（如 Anthropic `signature`）后发出 `tool-call` 时，循环内存必须完整保留该 `assistant` 思考块与签名并回传给下一步模型调用，防止多步工具调用因签名断裂报错。`pi-producer.service.ts` 将 `ReasoningPolicyService` 解析出的 `providerOptions` 与 `timeout: { stepMs, chunkMs }` 透传至 `pi-stream.adapter.ts` / `pi-gateway.adapter.ts`；当 `GatewayOrchestratorService` 就绪时，Pi 默认经 `PiGatewayAdapter` 统一走独立网关派发与结算（支持 `GLOWLOOM_PI_USE_ORCHESTRATOR=false` 灰度回退）。
+2. **流式协议、错误契约与持久化（Persist & Stream）**：
+   - `pi-stream.adapter.ts` 与 `pi-gateway.adapter.ts` 严格遵守 `pi-agent-core` 的 `StreamFn` 契约：流式输出先发射 `{ type: 'start', partial }` 再推送 `thinking_delta` / `text_delta`，任何上游错误或取消均封装为 `stopReason: 'error' | 'aborted'` 事件流而非裸抛异常。
+   - `pi-producer.service.ts` 订阅 `runAgentLoop` 的 `emit` 回调，经 `ReasoningSanitizerService.redactForUi()` 脱敏后向 `RunEventBus` 实时发布非持久化临时流事件（`id = ephemeral:<runId>:<seq>`：`assistant.reasoning.start/delta/end`、`assistant.text.delta`、`tool.started/completed`、`delegation.started/completed`）；前端 SSE 客户端放行 `ephemeral:*` 临时帧且不覆盖持久化 `Last-Event-ID` 断点游标。
+   - Run 完成事务将脱敏思考链持久化为 `agent.service_public_messages(kind='reasoning')` 供刷新折叠回看，同时支持主 Agent 遭遇 `stopReason === 'length'` 截断时在剩余步数预算内自动续写 1 次。
 3. **跨轮对话装配（Cross-Turn）**：下一轮用户发问时，`ContextAssemblerService` 调用 `ReasoningSanitizerService.stripReasoningFromCrossTurnHistory()` 彻底过滤所有历史 `kind === 'reasoning'` 消息，只保留 `user` 与 `assistant` 最终答复进入新一轮 LLM 上下文。
 
 ---
@@ -178,8 +181,9 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 #### 4.2.1 核心模块与持久化表
 
 - **装配器**：`agent/src/modules/context/context-assembler.service.ts`（`ContextAssemblerService`）
-- **预算规划**：`agent/src/modules/context/token-budget.service.ts`（`TokenBudgetService`）
-- **记忆仓储**：`agent/src/modules/context/memory.repository.ts`（`ContextMemoryRepository`）
+- **动态压缩器**：`agent/src/modules/context/context-compactor.service.ts`（`ContextCompactorService`）
+- **预算规划**：`agent/src/modules/context/token-budget.service.ts`（`TokenBudgetService`，含 `resolveContextWindow` 与 `truncateToTokens`）
+- **记忆仓储**：`agent/src/modules/context/context-memory.repository.ts`（`ContextMemoryRepository`）
 - **PostgreSQL 真源表**（定义于 `backend/db/schema.sql`）：
   - `agent.context_summaries`：区间会话压缩摘要（`session_id`、`from_seq`、`through_seq`、`summary_text`、`token_count`）
   - `agent.user_preferences`：创作者/项目显式偏好（`actor_id`、`project_id`、`preference_key`、`preference_value`）
@@ -201,10 +205,10 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 | L2 | 当前激活 Skill 正文（`SKILL.md`）与渐进式资源清单 | 不可裁剪 |
 | L3 | 当前用户输入目标与画布选区快照 | 不可裁剪 |
 | L4 | 已确认任务约束（修订锁、预算与范围边界） | 不可裁剪 |
-| L5 | 已授权项目证据片段 `[E1]`（含来源标题与版本前缀） | 预算不足时从低优先级尾部裁剪并记入 `droppedEvidenceCount` |
-| L6 | 持久化创作者/项目显式偏好（`agent.user_preferences`） | 不可裁剪（限额内） |
-| L7 | 历史区间压缩摘要（`agent.context_summaries`） | 预算允许时按序纳入并记录 `includedSummaryIds` |
-| L8 | 最近完整对话轮次（已剥离历史 `reasoning` 块） | 从最新轮次倒序保留，超出预算的旧轮次丢弃并记录 `droppedHistoryCount` |
+| L5 | 已授权项目证据片段 `[E1]`（含来源标题与版本前缀） | 预算不足时优先按字符边界对超长单条摘录优雅截断（附 `…[已截断]`），剩余空间不足最小摘录阈值时从尾部裁剪并记入 `droppedEvidenceCount` |
+| L6 | 持久化创作者/项目显式偏好（`agent.user_preferences`） | 不可裁剪（限额内）；条目较多时可结合 `PrivateVectorIndexService` 按目标相关性优选 |
+| L7 | 历史区间压缩摘要（`agent.context_summaries`） | 预算允许时按序纳入并记录 `includedSummaryIds`；触发 `compactionRecommended` 时由 `ContextCompactorService` 幂等生成 |
+| L8 | 最近完整对话轮次（已剥离历史 `reasoning` 块） | 从最新轮次倒序保留，超出预算的旧轮次丢弃并记录 `droppedHistoryCount`；ReAct 循环内经 `ContextCompactorService.compactInLoopMessages` 实时折叠早期超长 `toolResult` 保护窗口不溢出 |
 
 ---
 
@@ -212,14 +216,14 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 
 #### 4.3.1 四重交集策略（`ToolPolicyService`）
 
-源码位于 `agent/src/modules/tool-calling/tool-policy.service.ts` 与 `agent/src/sessions/service.ts`。每个 ReAct 角色在单次运行中可见的工具集合严格等于：
+源码位于 `agent/src/modules/tool-calling/tool-policy.service.ts` 与 `agent/src/modules/pi/pi-producer.service.ts`。每个 ReAct 角色在单次运行中可见的工具集合严格等于：
 
-$$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \text{McpDiscovered} \cap \text{HitlGuard}$$
+$$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \text{StageAllowed} \cap \text{McpDiscovered} \cap \text{HitlGuard}$$
 
-1. **RoleAllowed**：由角色能力矩阵限定（例如 `continuity_reviewer` 严格只读，无法接触任何写画布或计费生成工具）。
-2. **SkillDeclared**：若激活的 Skill 声明了 `glowloom.tools` 白名单，仅放行声明的工具（自动兼容 `glowloom_` 命名空间前缀归一化）；`glowloom.tools_optional` 标记为可选依赖，不可用时允许降级并在提示词中显式声明证据缺口。
-3. **McpDiscovered**：仅允许本次运行从 Go 内部 MCP 及已登记白名单外部只读 MCP 实际发现并通过 Schema 校验的工具进入模型工具表。
-4. **HitlGuard（计费审批拦截）**：高风险或收费工具（`effect === 'billable'`）不得在模型单步内静默扣费，必须经 `operation_propose` / `operation_batch_quote` 生成不可变冻结报价单，由 Temporal Workflow 挂起等待 Go 侧持久化创作者批准决定（`Decision ID` + `authorization_revision`）后再唯一执行。
+1. **RoleAllowed**：由 `ToolPolicyService` 统一维护角色能力矩阵（例如 `continuity_reviewer` 严格只读，无法接触任何写画布或计费生成工具）。
+2. **SkillDeclared & StageAllowed**：若激活的 Skill 声明了 `glowloom.tools` 白名单或流程阶段限定工具集，仅放行交集工具（自动兼容 `glowloom_` 命名空间前缀归一化）；`glowloom.tools_optional` 标记为可选依赖，不可用时允许降级并在提示词中显式声明证据缺口。
+3. **McpDiscovered & 读写并发分级**：仅放行本次运行通过 Schema 校验的工具；只读工具（`effect === 'read'`）在 Pi 内标注 `executionMode: 'parallel'` 支持并发取证，写工具（`effect === 'write'`）与 `delegate_*` 专家委派严格保持 `executionMode: 'sequential'`。
+4. **HitlGuard、钩子拦截与多专家隔离**：计费工具（`effect === 'billable'`）与确认工具禁止模型直调；通过 Pi 原生 `beforeToolCall` / `afterToolCall` 钩子实施 Run 级 `maxToolSteps` 硬顶拦截、禁止专家递归委派，并对超 `24 KiB` 工具返回做安全截断且保留 `structuredContent`。主 Agent 专属输出格式指令（`producerInstructions`）与共享项目上下文（`sharedInstructions`）隔离传参，子专家拥有独立 `maxExpertSteps` 子配额与精简历史窗口，总步数受 `maxTotalTurns` 硬顶保护。
 
 #### 4.3.2 零硬编码动态 Skill 与交付策略（`SkillModule` + `DeliveryModule`）
 
@@ -263,7 +267,8 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | 项目索引策略、预算/结算、generation、模型发布及写入 manifest | **Go 控制面** | PostgreSQL + AgentBusiness 强类型控制合同 | Go 是策略/账务真源；Agent 无 Go DB 凭据，过期授权与 generation 必须拒绝 |
 | 项目 Embedding、向量 upsert/search/delete 与索引重试 | **Agent RAG 执行面** | Temporal ProjectEvidenceIndexWorkflow + GatewayOrchestratorService + Milvus `agent_project_evidence` | 仅使用获准批次和稳定来源 ID/version；不保存项目正文；Embedding 必须使用 Go 专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding`，按当前 `evidence_semantic_policy` 校验 generation、BudgetID、LimitCredits、purpose 与 release；通用 scope 钱包冻结不等价 |
 | 项目知识 UI 精确/词法搜索与 Agent 候选的最终正文读取 | **Go 控制面** | PostgreSQL `current_project_evidence` / versioned read contract | Go 每次校验 project、actor、ACL、source version 和 index generation；Agent/Milvus 命中不构成授权 |
-| 多步 Agentic RAG（查询改写、反证补查、候选融合、跨集状态比对、`[E1]` 引用核验） | **Agent 推理面** | Pi ReAct + Agent `ProjectEvidenceIndex` + 强类型 Go source-read contract | `RunEvidence` 仅登记 Go 已回源复核的引用，禁止直接展示 Milvus candidate |
+| 多步 Agentic RAG（查询优化/指代消解、并发多查询、反证补查、两阶段 RRF + 语义精排、`[E1]` 引用核验） | **Agent 推理面** | Pi ReAct + `QueryOptimizerService` + `AgenticRagOrchestratorService` + `RrfRerankerService` + `SemanticRerankerService` + `ProjectEvidenceIndex` | `RunEvidence` 仅登记 Go 已回源复核的引用，禁止直接展示 Milvus candidate；未开启项目语义策略时仍保留查询优化 + 并发词法召回 + RRF + 语义精排，自动降级跳过 Milvus 路 |
+| 离线评测与回归验证 | **Agent 推理面** | `RagEvaluatorService` + `rag-eval.cli.ts` | 输出 Recall@K、MRR、无答案误报率、伪造引用数与越权数 |
 | Skill 语义路由索引、Agent 会话长期记忆检索 | **Agent 私有向量面** | 独立 Milvus `agent_*` adapters (`agent_skill_index` / `agent_memory_index`) | 与项目 evidence adapter 分离；各自强制租户/项目/主体过滤，不能共用无范围客户端 |
 
 Agent 语义结果先经 `ValidateProjectEvidenceCandidates` 批量回传向量 ID，由 Go 按实时项目 ACL、当前代次、模型发布/profile、请求种类及已确认且未退役的 Agent manifest 复核，并返回权威定位而非正文。排序后 `read_project_evidence` 携带向量 ID 和精确版本，在签发读回执的事务内再次校验；词法来源不依赖向量 manifest。已签发的原文回执继续按原有实时来源/ACL 合同复核。只有当前发布/profile 的 Agent manifest 完成覆盖并确认后，才对获授权的调用开放语义索引。
@@ -272,8 +277,8 @@ Agent 语义结果先经 `ValidateProjectEvidenceCandidates` 批量回传向量 
 
 解析候选与项目向量索引是两个不同工作流，均由 `agent/src/modules/orchestration/temporal/workflows/session-run.workflow.ts` 导出到纯确定性 webpack 沙箱 bundle；Activity 才承担网络/数据库 I/O：
 
-1. 现有 `knowledgeIngestWorkflow` 继续负责大剧本解析、切片与结构化候选发布；Go 复核来源版本并原子发布，不能把该工作流临时内存状态当作重启恢复存储。
-2. 新增 `projectEvidenceIndexWorkflow` 消费 Go 事务写入的耐久索引任务，按 project/generation/source version 幂等启动；Agent Activity 通过 `AgentBusiness` 的受权批次接口读取当前获准 passage，经 GatewayOrchestratorService 生成向量并写入 Agent 项目集合。每次项目 Embedding 另经专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding` 预留并结算 Go 项目预算；不得复用只冻结 scope 钱包的通用 `ResolveDispatchPlan`。
+1. 现有 `knowledgeIngestWorkflow` 继续负责大剧本解析、Parent-Child 层级分块（含上下文前缀、多对多实体抽取与 Markdown 章节分块）及结构化候选发布；`KnowledgeIngestActivityService` 支持共享 `KnowledgeStagingStore`，并在跨 Worker 重启/本地暂存缺失时自动幂等回源重建，严禁以进程内 `Map` 作为唯一状态源导致静默提交空分块。
+2. `projectEvidenceIndexWorkflow` 消费 Go 事务写入的耐久索引任务，按 project/generation/source version 幂等启动；Go 控制面通过 `PrepareAgentPassages` 每次准备最多 16 条有界批次（单页 `1 MiB` 上限），Agent 侧 `ProjectEvidenceIndexService` 并发执行受 Go 预算结算的 Embedding 并合并为单次批量 Milvus `upsert`（`project_text` 与 `episode_passage` 已纳入 `EmbeddingKinds`，同时保留 `episode_id` 精确范围词法保护）。每次项目 Embedding 另经专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding` 预留并结算 Go 项目预算；不得复用只冻结 scope 钱包的通用 `ResolveDispatchPlan`。
    - 索引 Activity 统一通过准备页与确认页合同消费 `project.evidence_agent_index` 的有效租约（generation、owner、epoch），不再保留未投入生产的只读分页 RPC。Go 按策略操作者复核实时写权限，绑定精确来源、发布和代次；Agent 独立写路径只准备当前源及新 incarnation，稍后确认的必须是同一租约准备的向量。原文/向量不进入 Workflow 输入或历史。
    - Go Worker 续期任务租约并等待一个有界 Temporal 页；工作流 ID 绑定 generation 和 epoch。Agent 用 Go 分配的 incarnation 幂等 upsert。准备时优先使用同源同模型的已结算回执，否则才由 Agent 购买向量。Go 始终从当前权威来源准备，不读旧 manifest。周期任务按来源与策略发现退役项，按固定集合与精确范围/UUID 删除；首次删除延迟 2 分钟，保留 tombstone 并低频复查迟写。物理删除不决定回源授权。
 3. Agent 向量写入成功后回传稳定 vector ID；Go 仅确认同一租约准备、尚未退役且仍匹配来源版本与模型的 incarnation；完成当前覆盖后才发布读指针。回退抬升代次并清空读指针，仅保留授权词法。

@@ -358,10 +358,118 @@ export function mergeMessages(
       compareCursor(a.sequence, b.sequence) || a.part_index - b.part_index,
   );
 }
+export interface ConversationStreamingTool {
+  id: string;
+  name: string;
+}
+export interface ConversationStreamingDelegation {
+  id: string;
+  expertId: string;
+  role: string;
+}
+export interface ConversationStreamingState {
+  reasoning: string;
+  reasoningActive: boolean;
+  text: string;
+  activeTools: ConversationStreamingTool[];
+  activeDelegation: ConversationStreamingDelegation | null;
+}
+export function applyStreamingEvent(
+  current: ConversationStreamingState | undefined,
+  eventName: string,
+  data: Record<string, unknown>,
+): ConversationStreamingState | undefined {
+  const base: ConversationStreamingState = current ?? {
+    reasoning: "",
+    reasoningActive: false,
+    text: "",
+    activeTools: [],
+    activeDelegation: null,
+  };
+  switch (eventName) {
+    case "assistant.reasoning.start": {
+      const prefix =
+        base.reasoning.length > 0 && !base.reasoning.endsWith("\n")
+          ? "\n\n"
+          : "";
+      return {
+        ...base,
+        reasoning: prefix ? `${base.reasoning}${prefix}` : base.reasoning,
+        reasoningActive: true,
+      };
+    }
+    case "assistant.reasoning.delta":
+      if (typeof data.delta !== "string" || !data.delta) return undefined;
+      return {
+        ...base,
+        reasoning: `${base.reasoning}${data.delta}`,
+        reasoningActive: true,
+      };
+    case "assistant.reasoning.end":
+      return { ...base, reasoningActive: false };
+    case "assistant.text.delta":
+      if (typeof data.delta !== "string" || !data.delta) return undefined;
+      return { ...base, text: `${base.text}${data.delta}` };
+    case "tool.started": {
+      if (
+        typeof data.tool_call_id !== "string" ||
+        !data.tool_call_id ||
+        typeof data.tool_name !== "string" ||
+        !data.tool_name
+      )
+        return undefined;
+      if (base.activeTools.some((item) => item.id === data.tool_call_id))
+        return base;
+      return {
+        ...base,
+        activeTools: [
+          ...base.activeTools,
+          { id: data.tool_call_id, name: data.tool_name },
+        ],
+      };
+    }
+    case "tool.completed": {
+      if (typeof data.tool_call_id !== "string" || !data.tool_call_id)
+        return undefined;
+      return {
+        ...base,
+        activeTools: base.activeTools.filter(
+          (item) => item.id !== data.tool_call_id,
+        ),
+      };
+    }
+    case "delegation.started": {
+      if (
+        typeof data.delegation_id !== "string" ||
+        !data.delegation_id ||
+        typeof data.role !== "string" ||
+        !data.role
+      )
+        return undefined;
+      return {
+        ...base,
+        activeDelegation: {
+          id: data.delegation_id,
+          expertId: typeof data.expert_id === "string" ? data.expert_id : "",
+          role: data.role,
+        },
+      };
+    }
+    case "delegation.completed": {
+      if (typeof data.delegation_id !== "string" || !data.delegation_id)
+        return undefined;
+      if (base.activeDelegation?.id !== data.delegation_id) return base;
+      return { ...base, activeDelegation: null };
+    }
+    default:
+      return undefined;
+  }
+}
 export interface ConversationRun {
   snapshot: API.RunSnapshot;
   messages: API.PublicMessage[];
   older?: { before: string; through: string };
+  streaming?: ConversationStreamingState;
 }
 export function evidenceHidden(snapshot: API.RunSnapshot) {
   return (
@@ -402,10 +510,18 @@ export function mergeRun(
       incoming.state.execution_revision
       ? current.snapshot.state
       : incoming.state;
+  const keepStreaming =
+    !terminalStatuses.has(state.status) &&
+    !page.items.some(
+      (item) => item.kind === "assistant" || item.kind === "reasoning",
+    )
+      ? current?.streaming
+      : undefined;
   return {
     snapshot: { ...incoming, state },
     messages: mergeMessages(current?.messages ?? [], page.items),
     ...(older ? { older } : {}),
+    ...(keepStreaming ? { streaming: keepStreaming } : {}),
   };
 }
 export function readMessageParts(

@@ -1709,3 +1709,127 @@ it("restores earlier turns without selecting them or submitting a new request", 
   expect(calls.run).toHaveBeenCalledTimes(1);
   expect(calls.start).not.toHaveBeenCalled();
 });
+
+it("applies ephemeral SSE streaming events without advancing Last-Event-ID and clears streaming once committed parts arrive", async () => {
+  const runningSnapshot = {
+    ...snapshot,
+    snapshot_cursor: "1:1",
+    state: { status: "running", execution_revision: 1 },
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "流式推理",
+    execution_revision: 1,
+    run: runningSnapshot,
+  });
+  let emit: ((event: import("@/lib/request").ServerEvent) => void) | undefined;
+  calls.events.mockImplementationOnce(
+    (
+      _params: unknown,
+      options: {
+        adapter: (event: import("@/lib/request").ServerEvent) => void;
+      },
+    ) => {
+      emit = options.adapter;
+      return new Promise(() => {});
+    },
+  );
+  calls.run.mockResolvedValue(runningSnapshot);
+
+  const { result, unmount } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() => expect(emit).toBeDefined());
+
+  act(() => {
+    emit!({
+      id: `ephemeral:${rid}:1`,
+      event: "assistant.reasoning.start",
+      data: { root_run_id: rid, role: "producer" },
+    });
+    emit!({
+      id: `ephemeral:${rid}:2`,
+      event: "assistant.reasoning.delta",
+      data: { root_run_id: rid, role: "producer", delta: "正在核对角色动机" },
+    });
+    emit!({
+      id: `ephemeral:${rid}:3`,
+      event: "tool.started",
+      data: {
+        root_run_id: rid,
+        role: "producer",
+        tool_call_id: "call-1",
+        tool_name: "search_project_evidence",
+      },
+    });
+    emit!({
+      id: `ephemeral:${rid}:4`,
+      event: "assistant.text.delta",
+      data: { root_run_id: rid, delta: "第一场建议从雨夜切入。" },
+    });
+  });
+
+  expect(result.current.runMap[rid]?.streaming).toEqual({
+    reasoning: "正在核对角色动机",
+    reasoningActive: true,
+    text: "第一场建议从雨夜切入。",
+    activeTools: [{ id: "call-1", name: "search_project_evidence" }],
+    activeDelegation: null,
+  });
+
+  // Committed message batch replaces ephemeral streaming state.
+  act(() => {
+    emit!({
+      id: "2:0",
+      event: "message.completed",
+      data: {
+        root_run_id: rid,
+        message_parts: [
+          {
+            run_id: rid,
+            conversation_id: 1,
+            sequence: "2:0",
+            message_id: "m-reason",
+            part_index: 0,
+            kind: "reasoning",
+            content: "正在核对角色动机",
+          },
+          {
+            run_id: rid,
+            conversation_id: 1,
+            sequence: "2:0",
+            message_id: "m-reply",
+            part_index: 0,
+            kind: "assistant",
+            content: "第一场建议从雨夜切入。",
+          },
+        ],
+      },
+    });
+  });
+
+  expect(result.current.runMap[rid]?.streaming).toBeUndefined();
+  expect(
+    result.current.runMap[rid]?.messages.map((part) => [
+      part.kind,
+      part.content,
+    ]),
+  ).toEqual([
+    ["reasoning", "正在核对角色动机"],
+    ["assistant", "第一场建议从雨夜切入。"],
+  ]);
+
+  // First subscription used committed snapshot_cursor, never ephemeral:*
+  expect(calls.events).toHaveBeenNthCalledWith(
+    1,
+    { pid, sid, rid },
+    expect.objectContaining({ headers: { "Last-Event-ID": "1:1" } }),
+  );
+  unmount();
+});

@@ -502,3 +502,62 @@ it("整集任务在首场中断时仍显示具体原因，并可返回原集", (
     screen.getByRole("link", { name: "返回整集制作" }).getAttribute("href"),
   ).toBe("/short-drama/project?tab=episodes&episode=" + episode);
 });
+
+it("renders persisted reasoning messages in a collapsible trace separate from the assistant reply", () => {
+  const c = controller();
+  c.runMap.old!.snapshot = {
+    ...c.runMap.old!.snapshot,
+    state: { ...c.runMap.old!.snapshot.state, status: "completed" },
+  };
+  c.runMap.old!.messages = [
+    {
+      message_id: "reasoning-1",
+      run_id: "old",
+      conversation_id: 1,
+      part_index: 0,
+      sequence: "1:0",
+      kind: "reasoning",
+      content: "先检索项目设定，再组织分镜节奏。",
+    },
+    {
+      message_id: "assistant-1",
+      run_id: "old",
+      conversation_id: 1,
+      part_index: 0,
+      sequence: "1:1",
+      kind: "assistant",
+      content: "最终分镜建议如下。",
+    },
+  ];
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText("最终分镜建议如下。")).toBeTruthy();
+  const trigger = screen.getByRole("button", { name: "思考过程" });
+  expect(trigger).toBeTruthy();
+  fireEvent.click(trigger);
+  expect(screen.getByText("先检索项目设定，再组织分镜节奏。")).toBeTruthy();
+  // Reasoning must not spawn a duplicate reply copy action.
+  expect(screen.getAllByRole("button", { name: "复制回复" })).toHaveLength(1);
+});
+
+it("renders live streaming reasoning, active tool label, and streaming assistant text while running", () => {
+  const c = controller();
+  c.active = true;
+  c.runMap.old!.snapshot = {
+    ...c.runMap.old!.snapshot,
+    state: { ...c.runMap.old!.snapshot.state, status: "running" },
+  };
+  c.runMap.old!.messages = [];
+  c.runMap.old!.streaming = {
+    reasoning: "正在比对人物小传与当前场次",
+    reasoningActive: true,
+    text: "这里是正在生成的回复内容",
+    activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
+    activeDelegation: null,
+  };
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(
+    screen.getByText("正在调用工具：search_project_evidence"),
+  ).toBeTruthy();
+  expect(screen.getByText("正在比对人物小传与当前场次")).toBeTruthy();
+  expect(screen.getByText("这里是正在生成的回复内容")).toBeTruthy();
+});

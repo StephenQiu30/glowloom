@@ -54,17 +54,19 @@ export function useConversationEvents({
       return terminalStatuses.has(next.state.status);
     }
     const receive = (event: ServerEvent) => {
+      const isEphemeral = event.id.startsWith("ephemeral:");
       if (
         controller.signal.aborted ||
         seen.has(event.id) ||
-        !/^\d+:\d+$/.test(event.id)
+        (!isEphemeral && !/^\d+:\d+$/.test(event.id))
       )
         return;
       seen.add(event.id);
       if (seen.size > 10000) seen.delete(seen.values().next().value!);
-      cursor = event.id;
+      if (!isEphemeral) cursor = event.id;
       receiveEvent(event);
       if (
+        !isEphemeral &&
         event.event === "agent.state" &&
         event.data &&
         typeof event.data === "object" &&
