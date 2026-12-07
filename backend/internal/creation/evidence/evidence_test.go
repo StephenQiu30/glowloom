@@ -13,6 +13,14 @@ func TestOnlyEligibleSourcesMayUseProjectEmbedding(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, query.AllowsEmbedding())
 
+	textQuery, err := (Query{Text: "跨集交接", Kinds: []string{"project_text", "episode_passage"}}).Normalize()
+	require.NoError(t, err)
+	require.True(t, textQuery.AllowsEmbedding())
+
+	episodeOnly, err := (Query{Text: "第一集梗概", Kinds: []string{"episode"}}).Normalize()
+	require.NoError(t, err)
+	require.False(t, episodeOnly.AllowsEmbedding())
+
 	query.EpisodeID = new(uuid.New())
 	require.False(t, query.AllowsEmbedding())
 }

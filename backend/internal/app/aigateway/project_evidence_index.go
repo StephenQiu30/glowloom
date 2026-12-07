@@ -46,7 +46,7 @@ func (d *DispatchControlPlane) PrepareProjectEvidenceIndexPage(ctx context.Conte
 			OrgId: p.OrgID.String(), ProjectId: p.ProjectID.String(), Generation: generation.String(),
 			ModelReleaseId: p.ReleaseID.String(), Profile: evidencepg.Profile,
 		}
-		return prepareIndexPassage(ctx, tx, p, lease.Epoch, out)
+		return prepareIndexPage(ctx, tx, p, lease.Epoch, out)
 	})
 	if err != nil {
 		return nil, mapGatewayGRPCError(err)
@@ -54,9 +54,9 @@ func (d *DispatchControlPlane) PrepareProjectEvidenceIndexPage(ctx context.Conte
 	return out, nil
 }
 
-// prepareIndexPassage gives Temporal one bounded passage from the current
+// prepareIndexPage gives Temporal one bounded batch of passages from the current
 // corpus. Only settled receipts may bypass a fresh call through Agent Gateway.
-func prepareIndexPassage(ctx context.Context, tx *gorm.DB, p evidencepg.Policy, epoch int64, out *agentpb.ProjectEvidenceIndexPage) error {
+func prepareIndexPage(ctx context.Context, tx *gorm.DB, p evidencepg.Policy, epoch int64, out *agentpb.ProjectEvidenceIndexPage) error {
 	keepPolling := true
 	out.KeepPolling = &keepPolling
 	pending, err := evidencepg.PendingScriptIndex(tx, p.ProjectID)
@@ -70,36 +70,58 @@ func prepareIndexPassage(ctx context.Context, tx *gorm.DB, p evidencepg.Policy, 
 			return err
 		}
 	}
-	row, err := evidencepg.PrepareAgentPassage(tx, p, epoch)
+	rows, err := evidencepg.PrepareAgentPassages(tx, p, epoch, maxEvidencePageSize)
 	if err != nil {
 		return err
 	}
-	if row.VectorID == uuid.Nil {
+	if len(rows) == 0 {
 		if pending == uuid.Nil && !p.QueryReady() {
 			return evidencepg.ActivatePolicyIndex(tx, p)
 		}
 		return nil
 	}
-	vector, err := gatewaypg.ReadSettledEmbeddingVector(tx, p.ActorID, p.ScopeID, p.ProjectID, p.BudgetID, p.ReleaseID, documentEmbeddingKey(p, row.Version))
-	if err != nil && !errors.Is(err, domain.ErrUnavailable) {
-		return err
-	}
-	item := &agentpb.ProjectEvidenceIndexVector{VectorId: row.VectorID.String(), Values: vector,
-		Reference: &agentpb.ProjectEvidenceReference{Kind: row.Kind, Id: row.ID.String(), Part: int32(row.Part), Version: row.Version},
-	}
-	if errors.Is(err, domain.ErrUnavailable) {
-		if len(row.Text) > maxEvidencePageBytes {
-			return domain.ErrInvalid
-		}
-		var modelKey string
-		if err := tx.Raw("SELECT name FROM ai.available_model WHERE id=? AND capability=?", p.ReleaseID, domain.EmbeddingCapability).Row().Scan(&modelKey); err != nil {
+	var modelKey string
+	liveBytes := 0
+	for _, row := range rows {
+		vector, err := gatewaypg.ReadSettledEmbeddingVector(tx, p.ActorID, p.ScopeID, p.ProjectID, p.BudgetID, p.ReleaseID, documentEmbeddingKey(p, row.Version))
+		if err != nil && !errors.Is(err, domain.ErrUnavailable) {
 			return err
 		}
-		out.ModelKey = &modelKey
-		out.Identity = &agentpb.Identity{ActorId: p.ActorID.String(), OrgId: p.OrgID.String(), ScopeId: p.ScopeID.String(), ProjectId: p.ProjectID.String()}
-		item.TextToEmbed = &row.Text
+		item := &agentpb.ProjectEvidenceIndexVector{
+			VectorId: row.VectorID.String(),
+			Values:   vector,
+			Reference: &agentpb.ProjectEvidenceReference{
+				Kind:    row.Kind,
+				Id:      row.ID.String(),
+				Part:    int32(row.Part),
+				Version: row.Version,
+			},
+		}
+		if errors.Is(err, domain.ErrUnavailable) {
+			if len(row.Text) > maxEvidencePageBytes {
+				return domain.ErrInvalid
+			}
+			if liveBytes > 0 && liveBytes+len(row.Text) > maxEvidencePageBytes {
+				break
+			}
+			liveBytes += len(row.Text)
+			if modelKey == "" {
+				if err := tx.Raw("SELECT name FROM ai.available_model WHERE id=? AND capability=?", p.ReleaseID, domain.EmbeddingCapability).Row().Scan(&modelKey); err != nil {
+					return err
+				}
+				out.ModelKey = &modelKey
+				out.Identity = &agentpb.Identity{
+					ActorId:   p.ActorID.String(),
+					OrgId:     p.OrgID.String(),
+					ScopeId:   p.ScopeID.String(),
+					ProjectId: p.ProjectID.String(),
+				}
+			}
+			text := row.Text
+			item.TextToEmbed = &text
+		}
+		out.Vectors = append(out.Vectors, item)
 	}
-	out.Vectors = []*agentpb.ProjectEvidenceIndexVector{item}
 	return nil
 }
 

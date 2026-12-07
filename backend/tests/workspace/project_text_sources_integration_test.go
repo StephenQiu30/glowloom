@@ -221,9 +221,10 @@ func TestProjectTextPublishesLocatedEvidenceAndExpiresReceipts(t *testing.T) {
 	require.Equal(t, []evidence.Item{item}, c.resolve(item.Reference).Items)
 	verify := c.receipt(item.Reference)
 	require.NoError(t, verify())
-	_, err := evidencepg.ReadEmbeddingPassage(c.db, c.project, item.Reference)
-	require.ErrorIs(t, err, evidencepg.ErrStale, "published project text is authorized for lexical retrieval only")
-	require.False(t, evidence.Query{Text: "跨集交接", Kinds: []string{"project_text"}}.AllowsEmbedding())
+	passage, err := evidencepg.ReadEmbeddingPassage(c.db, c.project, item.Reference)
+	require.NoError(t, err, "published project text is eligible for project semantic embedding")
+	require.Contains(t, passage.Text, needle)
+	require.True(t, evidence.Query{Text: "跨集交接", Kinds: []string{"project_text"}}.AllowsEmbedding())
 
 	// A candidate whose library revision moved cannot replace the currently published text.
 	lifecycleFixtureSQL(t, c.db, "UPDATE media.library_item SET plain_text='待查候选',revision=2 WHERE id=?", asset)

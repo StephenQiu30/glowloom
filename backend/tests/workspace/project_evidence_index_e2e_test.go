@@ -76,11 +76,10 @@ func acceptAgentIndex(t *testing.T, db *gorm.DB, runtime *aigateway.Runtime, p e
 			OrgId: live.OrgID.String(), ProjectId: live.ProjectID.String(), Generation: live.Generation.String(), ModelReleaseId: live.ReleaseID.String(), Profile: evidencepg.Profile,
 		}}))
 	})
-	for range 3 {
-		page, err := control.PrepareProjectEvidenceIndexPage(wireCtx, lease)
-		require.NoError(t, err)
-		require.Len(t, page.GetVectors(), 1)
-		row := page.GetVectors()[0]
+	page, err := control.PrepareProjectEvidenceIndexPage(wireCtx, lease)
+	require.NoError(t, err)
+	require.Len(t, page.GetVectors(), 3)
+	for _, row := range page.GetVectors() {
 		written = append(written, row.GetVectorId())
 		if row.GetReference().GetId() == newSource.String() {
 			require.Empty(t, row.GetValues())
@@ -106,15 +105,15 @@ func acceptAgentIndex(t *testing.T, db *gorm.DB, runtime *aigateway.Runtime, p e
 		} else {
 			require.Len(t, row.GetValues(), gateway.EmbeddingDimensions, "rebuild reuses the exact settled receipt")
 		}
-		outcome, err := client.RunProjectEvidenceIndexPage(ctx, lease)
-		require.NoError(t, err)
-		require.EqualValues(t, 1, outcome.GetAccepted())
-		require.NoError(t, store.Reschedule(ctx, *job, time.Now()))
-		job, err = store.Claim(ctx, []string{"project.evidence_agent_index"}, "agent-rebuild-fixture", time.Minute)
-		require.NoError(t, err)
-		require.NotNil(t, job)
-		lease.Epoch = job.Epoch
 	}
+	outcome, err := client.RunProjectEvidenceIndexPage(ctx, lease)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, outcome.GetAccepted())
+	require.NoError(t, store.Reschedule(ctx, *job, time.Now()))
+	job, err = store.Claim(ctx, []string{"project.evidence_agent_index"}, "agent-rebuild-fixture", time.Minute)
+	require.NoError(t, err)
+	require.NotNil(t, job)
+	lease.Epoch = job.Epoch
 	end, err := client.RunProjectEvidenceIndexPage(ctx, lease)
 	require.NoError(t, err)
 	require.Zero(t, end.GetAccepted())

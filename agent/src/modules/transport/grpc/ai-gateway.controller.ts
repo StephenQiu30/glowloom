@@ -9,7 +9,7 @@ import { RpcException } from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
 import type { ModelMessage } from 'ai';
 import { HttpClientService } from '../../../infrastructure/http/http-client.service.js';
-import { runGatewayMedia } from '../../gateway/media-gateway.js';
+import { runGatewayMedia } from '../../gateway/media-gateway.service.js';
 import { Observable } from 'rxjs';
 import { estimateVideoTokens } from '../../gateway/video-metering.service.js';
 import { AgentRpcExceptionFilter } from '../../../common/errors/rpc-exception.filter.js';

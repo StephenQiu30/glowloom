@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { runGatewayMedia } from '../src/modules/gateway/media-gateway.js';
+import { runGatewayMedia } from '../src/modules/gateway/media-gateway.service.js';
 import type { GatewayMediaRequest } from '../src/generated/proto/glowloom/agent/runtime.js';
 
 const signal = new AbortController().signal;

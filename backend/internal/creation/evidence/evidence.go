@@ -32,9 +32,9 @@ func SearchableKinds() []string {
 	return slices.DeleteFunc(ReadableKinds(), func(kind string) bool { return kind == "shot_decision" })
 }
 
-// EmbeddingKinds enumerates source kinds admitted by the existing project embedding policy.
+// EmbeddingKinds enumerates source kinds admitted by the project embedding policy.
 func EmbeddingKinds() []string {
-	return []string{"brief", "decision", "canvas_node", "storyboard_shot", "script_source", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
+	return []string{"brief", "decision", "canvas_node", "storyboard_shot", "script_source", "project_text", "episode_passage", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
 }
 
 // Query searches published sources or locates an exact object by stable ID.

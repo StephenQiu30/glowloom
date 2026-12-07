@@ -79,7 +79,7 @@ describe('provider SDK contracts with stubbed transport', () => {
   });
 });
 
-import { runGatewayImage } from '../src/modules/gateway/image-gateway.js';
+import { runGatewayImage } from '../src/modules/gateway/image-gateway.service.js';
 
 describe('Agent image gateway', () => {
   it.each([

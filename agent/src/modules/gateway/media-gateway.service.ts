@@ -5,7 +5,7 @@ import {
 } from 'ai';
 import { z } from 'zod';
 import type { GatewayMediaRequest } from '../../generated/proto/glowloom/agent/runtime.js';
-import { readReceipt, runGatewayImage } from './image-gateway.js';
+import { readReceipt, runGatewayImage } from './image-gateway.service.js';
 
 const videoRoutes = {
   volcengine_ark: [

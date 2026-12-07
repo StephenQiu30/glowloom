@@ -18,7 +18,7 @@ import (
 
 const (
 	agentEvidenceIndexTask = "project.evidence_agent_index"
-	maxEvidencePageSize    = 1
+	maxEvidencePageSize    = 16
 	maxEvidencePageBytes   = 1 << 20
 )
 

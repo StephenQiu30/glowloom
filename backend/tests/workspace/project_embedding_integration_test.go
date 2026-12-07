@@ -116,17 +116,17 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	lease := &agentpb.ProjectEvidenceIndexLease{Generation: policy.Generation.String(), Owner: claim.Owner, Epoch: claim.Epoch}
 	var ids []string
 	var passage ep.Passage
-	for range 2 {
-		metadata, err := projectDispatch.GetProjectEvidenceIndexContext(ctx, contextReq)
-		require.NoError(t, err)
-		require.False(t, metadata.GetAgentIndexReady())
-		wrong := &agentpb.ProjectEvidenceIndexLease{Generation: lease.Generation, Owner: lease.Owner, Epoch: lease.Epoch + 1}
-		_, err = projectDispatch.PrepareProjectEvidenceIndexPage(ctx, wrong)
-		require.Equal(t, codes.PermissionDenied, status.Code(err))
-		prepared, err := projectDispatch.PrepareProjectEvidenceIndexPage(ctx, lease)
-		require.NoError(t, err)
-		require.Len(t, prepared.GetVectors(), 1)
-		item := prepared.GetVectors()[0]
+	metadata, err := projectDispatch.GetProjectEvidenceIndexContext(ctx, contextReq)
+	require.NoError(t, err)
+	require.False(t, metadata.GetAgentIndexReady())
+	wrong := &agentpb.ProjectEvidenceIndexLease{Generation: lease.Generation, Owner: lease.Owner, Epoch: lease.Epoch + 1}
+	_, err = projectDispatch.PrepareProjectEvidenceIndexPage(ctx, wrong)
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	prepared, err := projectDispatch.PrepareProjectEvidenceIndexPage(ctx, lease)
+	require.NoError(t, err)
+	require.Len(t, prepared.GetVectors(), 2)
+	expectedVectors := make(map[string][]float32, len(prepared.GetVectors()))
+	for _, item := range prepared.GetVectors() {
 		require.Empty(t, item.GetValues())
 		require.NotEmpty(t, item.GetTextToEmbed())
 		ref := item.GetReference()
@@ -150,36 +150,36 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 			vector[1] = 1
 		}
 		settleEvidenceFixture(ctx, t, projectDispatch, doc, vector)
-		replay, err := projectDispatch.PrepareProjectEvidenceIndexPage(ctx, lease)
-		require.NoError(t, err)
-		require.Len(t, replay.GetVectors(), 1)
-		require.Equal(t, item.GetVectorId(), replay.GetVectors()[0].GetVectorId())
-		require.Equal(t, vector, replay.GetVectors()[0].GetValues())
-		ack := &agentpb.CommitProjectEvidenceIndexPageRequest{Lease: lease, VectorIds: []string{item.GetVectorId()}}
-		if ref.GetId() == target.String() {
-			t.Run("withdrawn source cannot be acknowledged", func(t *testing.T) {
-				abort := errors.New("rollback source withdrawal fixture")
-				err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-					require.NoError(t, tx.Exec("UPDATE canvas.node SET is_delete=true WHERE id=?", target).Error)
-					_, err := (&aigateway.Runtime{DB: tx}).DispatchControlPlane().CommitProjectEvidenceIndexPage(ctx, ack)
-					require.Equal(t, codes.FailedPrecondition, status.Code(err))
-					return abort
-				})
-				require.ErrorIs(t, err, abort)
-			})
-		}
-		for range 2 {
-			receipt, err := projectDispatch.CommitProjectEvidenceIndexPage(ctx, ack)
-			require.NoError(t, err)
-			require.EqualValues(t, 1, receipt.GetAccepted())
-		}
+		expectedVectors[item.GetVectorId()] = vector
 		ids = append(ids, item.GetVectorId())
-		require.NoError(t, leaseStore.Reschedule(ctx, *claim, time.Now()))
-		claim, err = leaseStore.Claim(ctx, []string{kind}, "project-index-fixture", time.Minute)
-		require.NoError(t, err)
-		require.NotNil(t, claim)
-		lease = &agentpb.ProjectEvidenceIndexLease{Generation: lease.Generation, Owner: claim.Owner, Epoch: claim.Epoch}
 	}
+	replay, err := projectDispatch.PrepareProjectEvidenceIndexPage(ctx, lease)
+	require.NoError(t, err)
+	require.Len(t, replay.GetVectors(), 2)
+	for _, replayed := range replay.GetVectors() {
+		require.Equal(t, expectedVectors[replayed.GetVectorId()], replayed.GetValues())
+	}
+	ack := &agentpb.CommitProjectEvidenceIndexPageRequest{Lease: lease, VectorIds: ids}
+	t.Run("withdrawn source cannot be acknowledged", func(t *testing.T) {
+		abort := errors.New("rollback source withdrawal fixture")
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			require.NoError(t, tx.Exec("UPDATE canvas.node SET is_delete=true WHERE id=?", target).Error)
+			_, err := (&aigateway.Runtime{DB: tx}).DispatchControlPlane().CommitProjectEvidenceIndexPage(ctx, ack)
+			require.Equal(t, codes.FailedPrecondition, status.Code(err))
+			return abort
+		})
+		require.ErrorIs(t, err, abort)
+	})
+	for range 2 {
+		receipt, err := projectDispatch.CommitProjectEvidenceIndexPage(ctx, ack)
+		require.NoError(t, err)
+		require.EqualValues(t, len(ids), receipt.GetAccepted())
+	}
+	require.NoError(t, leaseStore.Reschedule(ctx, *claim, time.Now()))
+	claim, err = leaseStore.Claim(ctx, []string{kind}, "project-index-fixture", time.Minute)
+	require.NoError(t, err)
+	require.NotNil(t, claim)
+	lease = &agentpb.ProjectEvidenceIndexLease{Generation: lease.Generation, Owner: claim.Owner, Epoch: claim.Epoch}
 	ready, err := projectDispatch.PrepareProjectEvidenceIndexPage(ctx, lease)
 	require.NoError(t, err)
 	require.Empty(t, ready.GetVectors())

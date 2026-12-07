@@ -13,37 +13,58 @@ type AgentIndexPassage struct {
 	VectorID uuid.UUID
 }
 
-// PrepareAgentPassage stages a missing source directly from the current evidence
-// view and allocates an incarnation for this generation.
+// PrepareAgentPassage stages a single missing source directly from the current
+// evidence view and allocates an incarnation for this generation.
 func PrepareAgentPassage(tx *gorm.DB, p Policy, epoch int64) (AgentIndexPassage, error) {
-	var row AgentIndexPassage
+	rows, err := PrepareAgentPassages(tx, p, epoch, 1)
+	if err != nil || len(rows) == 0 {
+		return AgentIndexPassage{}, err
+	}
+	return rows[0], nil
+}
+
+// PrepareAgentPassages stages up to `limit` missing sources directly from the
+// current evidence view and allocates incarnations for this generation.
+func PrepareAgentPassages(tx *gorm.DB, p Policy, epoch int64, limit int) ([]AgentIndexPassage, error) {
+	if limit < 1 {
+		limit = 1
+	}
+	if limit > 16 {
+		limit = 16
+	}
+	var rows []AgentIndexPassage
 	found := tx.Raw(`SELECT e.kind,e.id,e.part,e.version,e.text,v.vector_id
 	  FROM (SELECT project_id,kind,id,part,version,`+passageText+` AS text
 	        FROM workspace.current_project_evidence WHERE project_id=? AND `+eligible+`) e
 	  LEFT JOIN workspace.agent_evidence_vector_manifest v ON `+currentJoin+`
 	    AND v.org_id=? AND v.generation=? AND v.release_id=? AND v.profile=? AND v.retired_at IS NULL
 	  WHERE v.indexed IS NOT TRUE
-	  ORDER BY coalesce(v.prepared_epoch=?,false) DESC,v.prepared_at NULLS FIRST,e.kind,e.id,e.part LIMIT 1`,
-		p.ProjectID, evidence.EmbeddingKinds(), p.OrgID, p.Generation, p.ReleaseID, Profile, epoch).Scan(&row)
-	if found.Error != nil || row.ID == uuid.Nil {
-		return row, found.Error
+	  ORDER BY coalesce(v.prepared_epoch=?,false) DESC,v.prepared_at NULLS FIRST,e.kind,e.id,e.part LIMIT ?`,
+		p.ProjectID, evidence.EmbeddingKinds(), p.OrgID, p.Generation, p.ReleaseID, Profile, epoch, limit).Scan(&rows)
+	if found.Error != nil || len(rows) == 0 {
+		return nil, found.Error
 	}
-	if row.VectorID != uuid.Nil {
-		updated := tx.Exec(`UPDATE workspace.agent_evidence_vector_manifest SET prepared_epoch=?,prepared_at=clock_timestamp() WHERE vector_id=? AND retired_at IS NULL`, epoch, row.VectorID)
-		if updated.Error != nil {
-			return AgentIndexPassage{}, updated.Error
+	for i := range rows {
+		row := &rows[i]
+		if row.VectorID != uuid.Nil {
+			updated := tx.Exec(`UPDATE workspace.agent_evidence_vector_manifest SET prepared_epoch=?,prepared_at=clock_timestamp() WHERE vector_id=? AND retired_at IS NULL`, epoch, row.VectorID)
+			if updated.Error != nil {
+				return nil, updated.Error
+			}
+			if updated.RowsAffected != 1 {
+				return nil, ErrStale
+			}
+			continue
 		}
-		if updated.RowsAffected != 1 {
-			return AgentIndexPassage{}, ErrStale
+		row.VectorID = uuid.New()
+		if err := tx.Exec(`INSERT INTO workspace.agent_evidence_vector_manifest
+		  (vector_id,project_id,org_id,generation,release_id,profile,kind,id,part,version,prepared_epoch)
+		  VALUES(?,?,?,?,?,?,?,?,?,?,?)`, row.VectorID, p.ProjectID, p.OrgID, p.Generation, p.ReleaseID, Profile,
+			row.Kind, row.ID, row.Part, row.Version, epoch).Error; err != nil {
+			return nil, err
 		}
-		return row, nil
 	}
-	row.VectorID = uuid.New()
-	err := tx.Exec(`INSERT INTO workspace.agent_evidence_vector_manifest
-	  (vector_id,project_id,org_id,generation,release_id,profile,kind,id,part,version,prepared_epoch)
-	  VALUES(?,?,?,?,?,?,?,?,?,?,?)`, row.VectorID, p.ProjectID, p.OrgID, p.Generation, p.ReleaseID, Profile,
-		row.Kind, row.ID, row.Part, row.Version, epoch).Error
-	return row, err
+	return rows, nil
 }
 
 // CheckPreparedAgentPassage prevents an authorized lease from buying embeddings
