@@ -48,6 +48,10 @@ import { ProjectEvidenceMilvusIndexService } from './infrastructure/milvus/proje
 import type { RunProjectEvidenceIndexPage } from './modules/orchestration/temporal/project-evidence-index.contracts.js';
 import { projectEvidenceIndexActivities } from './modules/rag/project-evidence-index-activity.service.js';
 import { ProjectEvidenceIndexService } from './modules/rag/project-evidence-index.service.js';
+import { KnowledgeIngestActivityService } from './modules/rag/knowledge-ingest-activity.service.js';
+import { PrivateVectorIndexService } from './modules/rag/private-vector-index.service.js';
+import { ContextMemoryRepository } from './modules/context/context-memory.repository.js';
+import type { KnowledgeIngestActivities } from './modules/orchestration/temporal/temporal.contracts.js';
 import type { CleanupProjectEvidence } from './modules/transport/grpc/agent-runtime.controller.js';
 
 export function resolveRuntimeProtoPath(): string {
@@ -265,6 +269,7 @@ export async function bootstrapAgentProcess(
     });
 
     let liveProjectIndex: ProjectEvidenceIndexService | undefined;
+    let liveKnowledgeIngest: KnowledgeIngestActivityService | undefined;
     const projectMilvus = config.milvus
       ? {
           adapter: new ProjectEvidenceMilvusIndexService(
@@ -283,8 +288,25 @@ export async function bootstrapAgentProcess(
             () => liveProjectIndex,
           )
         : undefined;
+    const knowledgeIngestActivities: KnowledgeIngestActivities = {
+      async parseAndEmbedEpisode(input) {
+        if (!liveKnowledgeIngest) {
+          throw new Error('KnowledgeIngestActivityService is not initialized');
+        }
+        return liveKnowledgeIngest.parseAndEmbedEpisode(input);
+      },
+      async commitKnowledgeCandidate(input) {
+        if (!liveKnowledgeIngest) {
+          throw new Error('KnowledgeIngestActivityService is not initialized');
+        }
+        return liveKnowledgeIngest.commitKnowledgeCandidate(input);
+      },
+    };
     if (temporal) {
-      const worker = await temporal.startWorker(service, indexActivities);
+      const worker = await temporal.startWorker(service, {
+        ...knowledgeIngestActivities,
+        ...(indexActivities ?? {}),
+      });
       void worker.done.catch((error: unknown) => {
         logger.error(
           { err: error instanceof Error ? error.message : String(error) },
@@ -551,10 +573,19 @@ export async function bootstrapAgentProcess(
         ...(config.milvus ? { milvus: config.milvus } : {}),
       },
       configureApplication: (nestApp) => {
+        if (typeof nestApp.get !== 'function') return;
+        liveKnowledgeIngest = nestApp.get(KnowledgeIngestActivityService);
         if (indexActivities)
           liveProjectIndex = nestApp.get(ProjectEvidenceIndexService);
-        if (!service || !businessGrpc) return;
+        if (!service) return;
         const session = service;
+        if (dbBundle) {
+          session.attachContextMemory(
+            new ContextMemoryRepository(dbBundle.db),
+            nestApp.get(PrivateVectorIndexService),
+          );
+        }
+        if (!businessGrpc) return;
         const business = businessGrpc;
         session.attachProjectEvidenceRag({
           orchestrator: nestApp.get(AgenticRagOrchestratorService),

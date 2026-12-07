@@ -118,6 +118,47 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(result.manifest.includedSummaryIds).toEqual(['sum-1']);
   });
 
+  it('resolves model-aware context windows and gracefully truncates oversized evidence excerpts', () => {
+    const budget = new TokenBudgetService();
+    expect(budget.resolveContextWindow('claude-sonnet-4')).toBe(200_000);
+    expect(budget.resolveContextWindow('gemini-2.5-pro')).toBe(1_000_000);
+    expect(budget.resolveContextWindow('gpt-6.2')).toBe(256_000);
+    expect(budget.resolveContextWindow('unknown-model')).toBe(128_000);
+
+    const assembler = new ContextAssemblerService(
+      budget,
+      new ReasoningSanitizerService(),
+    );
+    const oversizedExcerpt = '林晚将银戒藏进袖口并遮住刻字。'.repeat(250);
+    const result = assembler.assemble({
+      runId: '22222222-2222-4222-8222-222222222222',
+      modelKey: 'claude-sonnet-4',
+      budget: {
+        contextWindow: 1500,
+        reservedOutputTokens: 200,
+        reasoningBudgetTokens: 0,
+        safetyMarginTokens: 100,
+      },
+      systemInstructions: '你是连戏审稿专家。',
+      currentGoal: '核查第4集戒指刻字。',
+      evidence: [
+        {
+          citation: 'E1',
+          title: '第4集·书房',
+          version: 'b'.repeat(64),
+          excerpt: oversizedExcerpt,
+        },
+      ],
+    });
+
+    expect(result.manifest.includedEvidenceCitations).toEqual(['E1']);
+    expect(result.manifest.droppedEvidenceCount).toBe(0);
+    expect(result.systemPrompt).toContain('…[已截断]');
+    expect(result.manifest.estimatedInputTokens).toBeLessThanOrEqual(
+      result.manifest.budget.availableInputTokens,
+    );
+  });
+
   it('enforces 4-way tool intersection and blocks billable/confirmation tools from direct model calling', () => {
     const policy = new ToolPolicyService();
     const tools = {

@@ -3,28 +3,40 @@ import type { AgentMilvusConfig } from '../../infrastructure/milvus/milvus-clien
 import { MilvusModule } from '../../infrastructure/milvus/milvus.module.js';
 import { AgenticRagOrchestratorService } from './agentic-rag-orchestrator.service.js';
 import { GatewayProjectEvidenceEmbeddingProvider } from './gateway-project-evidence-embedding.provider.js';
+import { GatewayRagEmbeddingProvider } from './gateway-rag-embedding.provider.js';
 import {
   KnowledgeIngestActivityService,
   type KnowledgeCommitBridge,
+  type KnowledgeStagingStore,
 } from './knowledge-ingest-activity.service.js';
 import { PrivateVectorIndexService } from './private-vector-index.service.js';
 import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
+import { QueryOptimizerService } from './query-optimizer.service.js';
 import { RagEvaluatorService } from './rag-evaluator.service.js';
 import {
   PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
   PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN,
   RAG_EMBEDDING_PROVIDER_TOKEN,
   RAG_KNOWLEDGE_COMMIT_BRIDGE_TOKEN,
+  RAG_KNOWLEDGE_STAGING_STORE_TOKEN,
   RAG_MILVUS_CONFIG_TOKEN,
+  RAG_QUERY_REWRITE_PROVIDER_TOKEN,
+  RAG_SEMANTIC_RERANK_PROVIDER_TOKEN,
   type RagEmbeddingProvider,
+  type RagQueryRewriteProvider,
+  type RagSemanticRerankProvider,
 } from './rag.types.js';
 import { RrfRerankerService } from './rrf-reranker.service.js';
 import { ScriptChunkerService } from './script-chunker.service.js';
+import { SemanticRerankerService } from './semantic-reranker.service.js';
 
 export interface RagModuleOptions {
   milvus?: AgentMilvusConfig;
   embeddingProvider?: RagEmbeddingProvider;
   knowledgeCommitBridge?: KnowledgeCommitBridge;
+  knowledgeStagingStore?: KnowledgeStagingStore;
+  queryRewriteProvider?: RagQueryRewriteProvider;
+  semanticRerankProvider?: RagSemanticRerankProvider;
   gatewayModule?: DynamicModule;
 }
 
@@ -33,7 +45,9 @@ export class RagModule {
   static register(options: RagModuleOptions = {}): DynamicModule {
     const providers: Provider[] = [
       ScriptChunkerService,
+      QueryOptimizerService,
       RrfRerankerService,
+      SemanticRerankerService,
       AgenticRagOrchestratorService,
       PrivateVectorIndexService,
       ProjectEvidenceIndexService,
@@ -46,6 +60,12 @@ export class RagModule {
         provide: PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
         useExisting: GatewayProjectEvidenceEmbeddingProvider,
       });
+      if (!options.embeddingProvider) {
+        providers.push(GatewayRagEmbeddingProvider, {
+          provide: RAG_EMBEDDING_PROVIDER_TOKEN,
+          useExisting: GatewayRagEmbeddingProvider,
+        });
+      }
     }
 
     if (options.milvus) {
@@ -69,6 +89,45 @@ export class RagModule {
         useValue: options.knowledgeCommitBridge,
       });
     }
+    if (options.knowledgeStagingStore) {
+      providers.push({
+        provide: RAG_KNOWLEDGE_STAGING_STORE_TOKEN,
+        useValue: options.knowledgeStagingStore,
+      });
+    }
+    if (options.queryRewriteProvider) {
+      providers.push({
+        provide: RAG_QUERY_REWRITE_PROVIDER_TOKEN,
+        useValue: options.queryRewriteProvider,
+      });
+    }
+    if (options.semanticRerankProvider) {
+      providers.push({
+        provide: RAG_SEMANTIC_RERANK_PROVIDER_TOKEN,
+        useValue: options.semanticRerankProvider,
+      });
+    }
+
+    const exportsList: Array<
+      string | symbol | (new (...args: never[]) => unknown)
+    > = [
+      ScriptChunkerService,
+      QueryOptimizerService,
+      RrfRerankerService,
+      SemanticRerankerService,
+      AgenticRagOrchestratorService,
+      PrivateVectorIndexService,
+      ProjectEvidenceIndexService,
+      KnowledgeIngestActivityService,
+      RagEvaluatorService,
+    ];
+
+    if (options.gatewayModule) {
+      exportsList.push(PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN);
+    }
+    if (options.embeddingProvider || options.gatewayModule) {
+      exportsList.push(RAG_EMBEDDING_PROVIDER_TOKEN);
+    }
 
     return {
       module: RagModule,
@@ -77,18 +136,7 @@ export class RagModule {
         ...(options.gatewayModule ? [options.gatewayModule] : []),
       ],
       providers,
-      exports: [
-        ScriptChunkerService,
-        RrfRerankerService,
-        AgenticRagOrchestratorService,
-        PrivateVectorIndexService,
-        ProjectEvidenceIndexService,
-        KnowledgeIngestActivityService,
-        RagEvaluatorService,
-        ...(options.gatewayModule
-          ? [PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN]
-          : []),
-      ],
+      exports: exportsList,
     };
   }
 }

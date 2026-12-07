@@ -36,8 +36,24 @@ export interface ScriptChunk {
   endOffset: number;
   text: string;
   speakers: string[];
+  entityMentions?: string[];
   hasNegation: boolean;
   lines: ParsedScriptLine[];
+}
+
+export interface ScriptChildChunk {
+  childIndex: number;
+  parentChunkIndex: number;
+  sceneNumber?: string;
+  sceneHeading?: string;
+  contextualPrefix: string;
+  startOffset: number;
+  endOffset: number;
+  text: string;
+  contextualText: string;
+  speakers: string[];
+  entityMentions: string[];
+  hasNegation: boolean;
 }
 
 export interface ScriptFactCandidate {
@@ -45,6 +61,7 @@ export interface ScriptFactCandidate {
   speaker?: string;
   polarity: StatementPolarity;
   statement: string;
+  entities?: string[];
   startOffset: number;
   endOffset: number;
 }
@@ -52,14 +69,18 @@ export interface ScriptFactCandidate {
 export interface ScriptChunkingOptions {
   maxChunkChars?: number;
   overlapChars?: number;
-  strategy?: 'scene_boundary' | 'fixed_window';
+  childMaxChars?: number;
+  childOverlapChars?: number;
+  strategy?: 'scene_boundary' | 'fixed_window' | 'markdown_section';
 }
 
 export interface ScriptChunkingResult {
-  strategy: 'scene_boundary' | 'fixed_window';
+  strategy: 'scene_boundary' | 'fixed_window' | 'markdown_section';
   chunks: ScriptChunk[];
+  childChunks: ScriptChildChunk[];
   facts: ScriptFactCandidate[];
   speakers: string[];
+  entities: string[];
 }
 
 export interface EvidenceCandidate {
@@ -136,16 +157,67 @@ export type ValidateProjectEvidenceCandidates = (input: {
   >
 >;
 
+export interface RagConversationTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface OptimizedQueryPlan {
+  primaryQuery: string;
+  queries: string[];
+  entityHints: string[];
+  locatorHints: string[];
+  resolvedFromHistory: boolean;
+  hasCounterQuery: boolean;
+  strategy: 'llm_rewrite' | 'rule_optimized';
+}
+
+export interface RagQueryRewriteProvider {
+  rewrite(input: {
+    question: string;
+    recentHistory?: readonly RagConversationTurn[];
+    aliases?: readonly string[];
+    includeCounterQuery?: boolean;
+    maxQueries: number;
+    signal?: AbortSignal;
+  }): Promise<string[]>;
+}
+
+export interface SemanticRerankDocument {
+  key: string;
+  title: string;
+  excerpt: string;
+  rrfScore: number;
+  exact?: boolean;
+  matchedQueries?: readonly string[];
+}
+
+export interface SemanticRerankScore {
+  key: string;
+  score: number;
+}
+
+export interface RagSemanticRerankProvider {
+  rerank(input: {
+    query: string;
+    documents: readonly SemanticRerankDocument[];
+    topK: number;
+    signal?: AbortSignal;
+  }): Promise<SemanticRerankScore[]>;
+}
+
 export interface AgenticRagRequest {
   question: string;
   episodeId?: string;
   shotId?: string;
   kinds?: string[];
   aliases?: readonly string[];
+  recentHistory?: readonly RagConversationTurn[];
   maxSubQueries?: number;
   perQueryLimit?: number;
   maxOpenedSources?: number;
   includeCounterQuery?: boolean;
+  rerankMode?: 'hybrid' | 'rrf_only';
   projectEvidenceIndex?: {
     context: ProjectEvidenceIndexContext;
     requestId: string;
@@ -160,6 +232,8 @@ export interface AgenticRagEvidenceItem extends ContextEvidenceSnippet {
   id: string;
   part: number;
   rrfScore: number;
+  semanticScore?: number;
+  rerankMode?: 'provider' | 'local_cross' | 'rrf';
 }
 
 export interface AgenticRagResult {
@@ -170,6 +244,7 @@ export interface AgenticRagResult {
   staleOrUnavailableCount: number;
   scriptIndexPending: boolean;
   gaps: string[];
+  queryPlan?: OptimizedQueryPlan;
 }
 
 export interface RagEmbeddingProvider {
@@ -264,4 +339,13 @@ export const RAG_EMBEDDING_PROVIDER_TOKEN = Symbol('RAG_EMBEDDING_PROVIDER');
 export const RAG_MILVUS_CONFIG_TOKEN = Symbol('RAG_MILVUS_CONFIG');
 export const RAG_KNOWLEDGE_COMMIT_BRIDGE_TOKEN = Symbol(
   'RAG_KNOWLEDGE_COMMIT_BRIDGE',
+);
+export const RAG_KNOWLEDGE_STAGING_STORE_TOKEN = Symbol(
+  'RAG_KNOWLEDGE_STAGING_STORE',
+);
+export const RAG_QUERY_REWRITE_PROVIDER_TOKEN = Symbol(
+  'RAG_QUERY_REWRITE_PROVIDER',
+);
+export const RAG_SEMANTIC_RERANK_PROVIDER_TOKEN = Symbol(
+  'RAG_SEMANTIC_RERANK_PROVIDER',
 );

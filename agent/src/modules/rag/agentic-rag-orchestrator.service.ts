@@ -4,7 +4,9 @@ import { Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { RunEvidence } from '../../infrastructure/go-business/project-evidence.client.js';
 import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
+import { QueryOptimizerService } from './query-optimizer.service.js';
 import { RrfRerankerService } from './rrf-reranker.service.js';
+import { SemanticRerankerService } from './semantic-reranker.service.js';
 import type {
   AgenticRagEvidenceItem,
   AgenticRagRequest,
@@ -16,10 +18,9 @@ import type {
   ProjectEvidenceToolResult,
 } from './rag.types.js';
 
-const MAX_GO_QUERY_RUNES = 156;
-const DEFAULT_MAX_SUB_QUERIES = 4;
 const DEFAULT_PER_QUERY_LIMIT = 6;
 const DEFAULT_MAX_OPENED_SOURCES = 6;
+const MAX_READ_POOL = 16;
 
 const mcpEnvelopeSchema = z.object({
   isError: z.boolean().optional(),
@@ -49,28 +50,13 @@ const projectEvidenceToolResultSchema = z.object({
   items: z.array(evidenceCandidateSchema).default([]),
 });
 
-function truncateRunes(value: string, maxRunes: number): string {
-  const chars = [...value.trim().replace(/\s+/g, ' ')];
-  return chars.length <= maxRunes
-    ? chars.join('')
-    : chars.slice(0, maxRunes).join('');
-}
-
-function extractEntityHints(question: string): string[] {
-  const hints: string[] = [];
-  // Quoted terms: 「...」 『...』 "..." '...'
-  const quoteRe = /[「『"']([^「」『』"']{2,24})[」』"']/g;
-  let match: RegExpExecArray | null;
-  while ((match = quoteRe.exec(question)) !== null) {
-    const token = match[1]?.trim();
-    if (token) hints.push(token);
-  }
-  // Episode / scene locators: 第4集, 第7镜, 第3场
-  const locatorRe = /第[一二三四五六七八九十百千0-9]+[集场镜幕]/g;
-  while ((match = locatorRe.exec(question)) !== null) {
-    hints.push(match[0]);
-  }
-  return [...new Set(hints)];
+function candidateKey(item: {
+  kind: string;
+  id: string;
+  part: number;
+  version: string;
+}): string {
+  return `${item.kind}:${item.id}:${item.part}:${item.version}`;
 }
 
 function parseToolEnvelope(raw: unknown): ProjectEvidenceToolResult {
@@ -166,54 +152,46 @@ export function createMcpProjectEvidenceGateway(
 /**
  * Agentic RAG Orchestrator (Design 50 §4.4 & Design 53 §4.5).
  *
- * Coordinates multi-query planning (supporting + counter-evidence queries),
- * Go Control Plane authorized search via MCP, RRF deduplication & reranking,
- * version-pinned read-back, `RunEvidence` `[E1]` citation registration, and
- * explicit coverage/gap reporting ready for `ContextAssemblerService` L5.
+ * Coordinates:
+ * 1. Query optimization (coreference resolution, entity/locator extraction,
+ *    optional LLM rewrite, and counter-evidence query planning);
+ * 2. Parallel multi-query Go Control Plane authorized search + Agent Milvus
+ *    vector search with real-time ACL candidate validation;
+ * 3. Two-stage reranking: RRF deduplication/fusion over a wider candidate pool,
+ *    parallel version-pinned read-back via Go, followed by second-stage
+ *    semantic cross-reranking on authorized text;
+ * 4. Ordered `RunEvidence` `[E1]` citation registration and explicit gap
+ *    reporting ready for `ContextAssemblerService` L5.
  */
 @Injectable()
 export class AgenticRagOrchestratorService {
+  private readonly optimizer: QueryOptimizerService;
+  private readonly semanticReranker: SemanticRerankerService;
+
   constructor(
     private readonly reranker: RrfRerankerService,
     @Optional() private readonly projectIndex?: ProjectEvidenceIndexService,
-  ) {}
+    @Optional() queryOptimizer?: QueryOptimizerService,
+    @Optional() semanticReranker?: SemanticRerankerService,
+  ) {
+    this.optimizer = queryOptimizer ?? new QueryOptimizerService();
+    this.semanticReranker = semanticReranker ?? new SemanticRerankerService();
+  }
 
   planQueries(request: AgenticRagRequest): string[] {
-    const maxQueries = Math.max(
-      1,
-      Math.min(8, request.maxSubQueries ?? DEFAULT_MAX_SUB_QUERIES),
-    );
-    const queries: string[] = [];
-    const seen = new Set<string>();
-
-    const push = (raw: string) => {
-      const normalized = truncateRunes(raw, MAX_GO_QUERY_RUNES);
-      if (!normalized || seen.has(normalized) || queries.length >= maxQueries) {
-        return;
-      }
-      seen.add(normalized);
-      queries.push(normalized);
-    };
-
-    push(request.question);
-
-    for (const alias of request.aliases ?? []) {
-      push(alias);
-    }
-
-    const hints = extractEntityHints(request.question);
-    for (const hint of hints) {
-      push(hint);
-    }
-
-    if (request.includeCounterQuery && queries.length < maxQueries) {
-      const primaryHint = request.aliases?.[0] ?? hints[0];
-      if (primaryHint) {
-        push(`${primaryHint} 未 还没 隐藏 揭示`);
-      }
-    }
-
-    return queries;
+    return this.optimizer.planSync({
+      question: request.question,
+      ...(request.aliases ? { aliases: request.aliases } : {}),
+      ...(request.recentHistory
+        ? { recentHistory: request.recentHistory }
+        : {}),
+      ...(request.maxSubQueries !== undefined
+        ? { maxSubQueries: request.maxSubQueries }
+        : {}),
+      ...(request.includeCounterQuery !== undefined
+        ? { includeCounterQuery: request.includeCounterQuery }
+        : {}),
+    }).queries;
   }
 
   async retrieve(
@@ -221,7 +199,21 @@ export class AgenticRagOrchestratorService {
     request: AgenticRagRequest,
     evidenceTracker = new RunEvidence(),
   ): Promise<AgenticRagResult> {
-    const plannedQueries = this.planQueries(request);
+    const queryPlan = await this.optimizer.optimize({
+      question: request.question,
+      ...(request.aliases ? { aliases: request.aliases } : {}),
+      ...(request.recentHistory
+        ? { recentHistory: request.recentHistory }
+        : {}),
+      ...(request.maxSubQueries !== undefined
+        ? { maxSubQueries: request.maxSubQueries }
+        : {}),
+      ...(request.includeCounterQuery !== undefined
+        ? { includeCounterQuery: request.includeCounterQuery }
+        : {}),
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
+    const plannedQueries = queryPlan.queries;
     const perQueryLimit = Math.max(
       1,
       Math.min(12, request.perQueryLimit ?? DEFAULT_PER_QUERY_LIMIT),
@@ -230,6 +222,10 @@ export class AgenticRagOrchestratorService {
       1,
       Math.min(16, request.maxOpenedSources ?? DEFAULT_MAX_OPENED_SOURCES),
     );
+    const useSemanticRerank = request.rerankMode !== 'rrf_only';
+    const rrfPoolLimit = useSemanticRerank
+      ? Math.min(MAX_READ_POOL, Math.max(maxOpened * 2, maxOpened + 2))
+      : maxOpened;
 
     const rankedLists: Array<{
       query: string;
@@ -246,14 +242,105 @@ export class AgenticRagOrchestratorService {
         ? request.projectEvidenceIndex
         : undefined;
 
-    // 1. Exact shot-decision lookup when a shotId is explicitly targeted.
-    if (request.shotId) {
-      const shotResult = await gateway.search(
-        { shot_id: request.shotId },
-        request.signal,
-      );
+    // 1. Exact shot-decision lookup + 2. Parallel multi-query Go MCP + Milvus search.
+    const shotTask = request.shotId
+      ? gateway
+          .search({ shot_id: request.shotId }, request.signal)
+          .then((shotResult) => ({ shotId: request.shotId!, shotResult }))
+      : Promise.resolve(undefined);
+
+    const subQueryTasks = plannedQueries.map(async (query, idx) => {
+      const searchInput: ProjectEvidenceSearchToolInput = {
+        query,
+        limit: perQueryLimit,
+        ...(request.episodeId ? { episode_id: request.episodeId } : {}),
+        ...(request.kinds?.length ? { kinds: request.kinds } : {}),
+      };
+      const result = await gateway.search(searchInput, request.signal);
+      let vectorUnavailable = false;
+      let vectorCandidates: EvidenceCandidate[] = [];
+
+      if (
+        projectIndex &&
+        result.semantic_eligible === true &&
+        (result.status === 'ok' || result.status === 'no_match')
+      ) {
+        if (!this.projectIndex) {
+          vectorUnavailable = true;
+        } else {
+          const vectorResult = await this.projectIndex
+            .search({
+              context: projectIndex.context,
+              requestId: runIdentifier(projectIndex.requestId, `query:${idx}`),
+              idempotencyKey: `project-rag/query/${createHash('sha256')
+                .update(
+                  JSON.stringify([
+                    projectIndex.idempotencyKeyPrefix,
+                    idx,
+                    query,
+                  ]),
+                )
+                .digest('hex')}`,
+              query,
+              limit: perQueryLimit,
+              ...(request.signal ? { signal: request.signal } : {}),
+            })
+            .catch(() => {
+              request.signal?.throwIfAborted();
+              vectorUnavailable = true;
+              return undefined;
+            });
+
+          if (vectorResult) {
+            if (vectorResult.settlementStatus !== 'settled') {
+              vectorUnavailable = true;
+            } else if (vectorResult.hits.length > 0) {
+              try {
+                const vectorIds = [
+                  ...new Set(vectorResult.hits.map((hit) => hit.vectorId)),
+                ];
+                const candidates = await projectIndex.validateCandidates({
+                  context: projectIndex.context,
+                  vectorIds,
+                  kinds: request.kinds ?? [],
+                });
+                const requestedIds = new Set(vectorIds);
+                const accepted = candidates.filter(({ vectorId }) =>
+                  requestedIds.delete(vectorId),
+                );
+                vectorCandidates = accepted.map((candidate) => ({
+                  ...candidate,
+                  title: '',
+                  excerpt: '',
+                  retrievalMode: 'vector',
+                }));
+              } catch {
+                request.signal?.throwIfAborted();
+                vectorUnavailable = true;
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        idx,
+        query,
+        result,
+        vectorCandidates,
+        vectorUnavailable,
+      };
+    });
+
+    const [shotOutcome, subQueryOutcomes] = await Promise.all([
+      shotTask,
+      Promise.all(subQueryTasks),
+    ]);
+
+    if (shotOutcome) {
+      const { shotId, shotResult } = shotOutcome;
       this.recordSearchObservation(evidenceTracker, shotResult);
-      searchedQueries.push(`shot:${request.shotId}`);
+      searchedQueries.push(`shot:${shotId}`);
       if (shotResult.retrieval_mode) {
         retrievalModes.add(shotResult.retrieval_mode);
       }
@@ -262,57 +349,16 @@ export class AgenticRagOrchestratorService {
       }
       if (shotResult.items.length > 0) {
         rankedLists.push({
-          query: `shot:${request.shotId}`,
+          query: `shot:${shotId}`,
           weight: 1.5,
           items: shotResult.items.map((item) => ({ ...item, exact: true })),
         });
       }
     }
 
-    // 2. Multi-query authorized Go MCP search.
-    for (let idx = 0; idx < plannedQueries.length; idx += 1) {
-      const query = plannedQueries[idx]!;
-      const searchInput: ProjectEvidenceSearchToolInput = {
-        query,
-        limit: perQueryLimit,
-        ...(request.episodeId ? { episode_id: request.episodeId } : {}),
-        ...(request.kinds?.length ? { kinds: request.kinds } : {}),
-      };
-      const result = await gateway.search(searchInput, request.signal);
-      const vectorResult =
-        projectIndex &&
-        this.projectIndex &&
-        result.semantic_eligible === true &&
-        (result.status === 'ok' || result.status === 'no_match')
-          ? await this.projectIndex
-              .search({
-                context: projectIndex.context,
-                requestId: runIdentifier(
-                  projectIndex.requestId,
-                  `query:${idx}`,
-                ),
-                idempotencyKey: `project-rag/query/${createHash('sha256')
-                  .update(
-                    JSON.stringify([
-                      projectIndex.idempotencyKeyPrefix,
-                      idx,
-                      query,
-                    ]),
-                  )
-                  .digest('hex')}`,
-                query,
-                limit: perQueryLimit,
-                ...(request.signal ? { signal: request.signal } : {}),
-              })
-              .catch(() => {
-                request.signal?.throwIfAborted();
-                semanticUnavailable = true;
-                return undefined;
-              })
-          : undefined;
-      if (projectIndex && result.semantic_eligible && !this.projectIndex) {
-        semanticUnavailable = true;
-      }
+    for (const outcome of subQueryOutcomes) {
+      const { idx, query, result, vectorCandidates, vectorUnavailable } =
+        outcome;
       this.recordSearchObservation(evidenceTracker, result);
       searchedQueries.push(query);
 
@@ -321,6 +367,9 @@ export class AgenticRagOrchestratorService {
       }
       if (result.script_index_pending) {
         scriptIndexPending = true;
+      }
+      if (vectorUnavailable) {
+        semanticUnavailable = true;
       }
       if (result.status === 'ambiguous') {
         ambiguousCandidates.push(...result.items);
@@ -332,79 +381,125 @@ export class AgenticRagOrchestratorService {
           items: result.items,
         });
       }
-      if (vectorResult) {
-        if (vectorResult.settlementStatus !== 'settled') {
-          semanticUnavailable = true;
-        } else if (
-          projectIndex &&
-          vectorResult.hits.length > 0 &&
-          result.status !== 'unavailable'
-        ) {
-          try {
-            const vectorIds = [
-              ...new Set(vectorResult.hits.map((hit) => hit.vectorId)),
-            ];
-            const candidates = await projectIndex.validateCandidates({
-              context: projectIndex.context,
-              vectorIds,
-              kinds: request.kinds ?? [],
-            });
-            const requestedIds = new Set(vectorIds);
-            const accepted = candidates.filter(({ vectorId }) =>
-              requestedIds.delete(vectorId),
-            );
-            retrievalModes.add('vector');
-            rankedLists.push({
-              query,
-              weight: idx === 0 ? 1.25 : 1,
-              items: accepted.map((candidate) => ({
-                ...candidate,
-                title: '',
-                excerpt: '',
-                retrievalMode: 'vector',
-              })),
-            });
-          } catch {
-            request.signal?.throwIfAborted();
-            semanticUnavailable = true;
-          }
-        }
+      if (vectorCandidates.length > 0) {
+        retrievalModes.add('vector');
+        rankedLists.push({
+          query,
+          weight: idx === 0 ? 1.25 : 1,
+          items: vectorCandidates,
+        });
       }
     }
 
-    // 3. RRF deduplication and fusion across sub-queries.
-    const fused = this.reranker.fuse(rankedLists, { limit: maxOpened });
+    // 3. Stage 1 Rerank: RRF deduplication & fusion across sub-queries.
+    const fused = this.reranker.fuse(rankedLists, { limit: rrfPoolLimit });
 
-    // 4. Version-pinned authoritative read-back & [E1] citation assignment.
-    const evidence: AgenticRagEvidenceItem[] = [];
+    // 4. Parallel version-pinned authoritative read-back via Go Control Plane.
+    const readOutcomes = await Promise.all(
+      fused.map(async (candidate) => {
+        const readResult = await gateway.read(
+          {
+            kind: candidate.kind,
+            id: candidate.id,
+            part: candidate.part,
+            version: candidate.version,
+            ...(candidate.vectorId ? { vector_id: candidate.vectorId } : {}),
+          },
+          request.signal,
+        );
+        if (readResult.status !== 'ok' || readResult.items.length !== 1) {
+          return { ok: false as const };
+        }
+        const verified = readResult.items[0]!;
+        if (
+          verified.kind !== candidate.kind ||
+          verified.id !== candidate.id ||
+          verified.part !== candidate.part ||
+          verified.version !== candidate.version
+        ) {
+          return { ok: false as const };
+        }
+        return {
+          ok: true as const,
+          key: candidateKey(verified),
+          candidate,
+          verified,
+          readResult,
+        };
+      }),
+    );
+
     let staleOrUnavailableCount = 0;
-
-    for (const candidate of fused) {
-      const readResult = await gateway.read(
-        {
-          kind: candidate.kind,
-          id: candidate.id,
-          part: candidate.part,
-          version: candidate.version,
-          ...(candidate.vectorId ? { vector_id: candidate.vectorId } : {}),
-        },
-        request.signal,
-      );
-      if (readResult.status !== 'ok' || readResult.items.length !== 1) {
+    const verifiedPool: Array<{
+      key: string;
+      candidate: (typeof fused)[number];
+      verified: EvidenceCandidate;
+      readResult: ProjectEvidenceToolResult;
+    }> = [];
+    for (const outcome of readOutcomes) {
+      if (!outcome.ok) {
         staleOrUnavailableCount += 1;
         continue;
       }
-      const verified = readResult.items[0]!;
-      if (
-        verified.kind !== candidate.kind ||
-        verified.id !== candidate.id ||
-        verified.part !== candidate.part ||
-        verified.version !== candidate.version
-      ) {
-        staleOrUnavailableCount += 1;
-        continue;
-      }
+      verifiedPool.push(outcome);
+    }
 
+    // 5. Stage 2 Rerank: Semantic cross-reranking on verified text, then assign [E1] citations in final rank order.
+    let selectedEntries: Array<{
+      entry: (typeof verifiedPool)[number];
+      semanticScore?: number;
+      rerankMode: 'provider' | 'local_cross' | 'rrf';
+    }>;
+
+    if (useSemanticRerank && verifiedPool.length > 0) {
+      const reranked = await this.semanticReranker.rerank({
+        query: queryPlan.primaryQuery,
+        documents: verifiedPool.map(({ key, candidate, verified }) => ({
+          key,
+          title: verified.title,
+          excerpt: verified.excerpt,
+          rrfScore: candidate.rrfScore,
+          ...(candidate.exact ? { exact: true } : {}),
+          matchedQueries: candidate.matchedQueries,
+        })),
+        entityHints: queryPlan.entityHints,
+        locatorHints: queryPlan.locatorHints,
+        ...(request.includeCounterQuery !== undefined
+          ? { includeCounterQuery: request.includeCounterQuery }
+          : {}),
+        topK: maxOpened,
+        ...(request.signal ? { signal: request.signal } : {}),
+      });
+      const byKey = new Map(verifiedPool.map((item) => [item.key, item]));
+      selectedEntries = reranked
+        .map((scored) => {
+          const entry = byKey.get(scored.key);
+          if (!entry) return undefined;
+          return {
+            entry,
+            semanticScore: scored.semanticScore,
+            rerankMode: scored.mode,
+          };
+        })
+        .filter(
+          (
+            item,
+          ): item is {
+            entry: (typeof verifiedPool)[number];
+            semanticScore: number;
+            rerankMode: 'provider' | 'local_cross';
+          } => item !== undefined,
+        );
+    } else {
+      selectedEntries = verifiedPool.slice(0, maxOpened).map((entry) => ({
+        entry,
+        rerankMode: 'rrf' as const,
+      }));
+    }
+
+    const evidence: AgenticRagEvidenceItem[] = [];
+    for (const { entry, semanticScore, rerankMode } of selectedEntries) {
+      const { verified, candidate, readResult } = entry;
       const observed = evidenceTracker.observe('read_project_evidence', {
         content: [
           {
@@ -441,10 +536,12 @@ export class AgenticRagOrchestratorService {
         version: verified.version,
         excerpt: verified.excerpt,
         rrfScore: candidate.rrfScore,
+        ...(semanticScore !== undefined ? { semanticScore } : {}),
+        rerankMode,
       });
     }
 
-    // 5. Explicit gap reporting for transparent "证据不足" disclosure.
+    // 6. Explicit gap reporting for transparent "证据不足" disclosure.
     const gaps: string[] = [];
     if (scriptIndexPending) {
       gaps.push('剧本索引仍在更新中，当前结果可能未覆盖最新分集正文。');
@@ -474,6 +571,7 @@ export class AgenticRagOrchestratorService {
       staleOrUnavailableCount,
       scriptIndexPending,
       gaps,
+      queryPlan,
     };
   }
 

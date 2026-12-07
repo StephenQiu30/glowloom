@@ -195,4 +195,79 @@ describe('ProjectEvidenceIndexService', () => {
     expect(result).toEqual({ hits: expectedHits, settlementStatus: 'settled' });
     expect(searches).toEqual([{ scope, vector: [0.5, 0.5], limit: 6 }]);
   });
+
+  it('batches settled vectors into a single Milvus upsert while skipping unsettled passages', async () => {
+    const config: AgentMilvusConfig = { origin: 'https://milvus.example.test' };
+    const passage2: ProjectEvidenceIndexPassage = {
+      ...passage,
+      vectorId: '00000000-0000-4000-8000-000000000203',
+      reference: { ...passage.reference, part: 2 },
+      text: 'second authorised passage',
+    };
+    const passage3: ProjectEvidenceIndexPassage = {
+      ...passage,
+      vectorId: '00000000-0000-4000-8000-000000000204',
+      reference: { ...passage.reference, part: 3 },
+      text: 'unsettled passage',
+    };
+    const embeddingProvider: ProjectEvidenceEmbeddingProvider = {
+      async embed(input) {
+        if (input.text === 'unsettled passage') {
+          return {
+            vector: [0.1, 0.9],
+            settlementStatus: 'reconciliation_required',
+          };
+        }
+        return { vector: [0.6, 0.4], settlementStatus: 'settled' };
+      },
+    };
+    const upserts: Array<readonly ProjectEvidenceVectorRecord[]> = [];
+    const milvus = {
+      async upsert(
+        _config: AgentMilvusConfig,
+        _vectorScope: ProjectEvidenceVectorScope,
+        records: readonly ProjectEvidenceVectorRecord[],
+      ) {
+        upserts.push(records);
+      },
+      async search(): Promise<ProjectEvidenceVectorHit[]> {
+        return [];
+      },
+      async delete() {},
+    } as unknown as ProjectEvidenceMilvusIndexService;
+
+    const service = new ProjectEvidenceIndexService(
+      milvus,
+      embeddingProvider,
+      config,
+    );
+    const outcomes = await service.indexPassages({
+      context,
+      requestId: 'workflow-batch-1',
+      passages: [passage, passage2, passage3],
+    });
+
+    expect(outcomes).toEqual([
+      {
+        vectorId: passage.vectorId,
+        settlementStatus: 'settled',
+        indexed: true,
+      },
+      {
+        vectorId: passage2.vectorId,
+        settlementStatus: 'settled',
+        indexed: true,
+      },
+      {
+        vectorId: passage3.vectorId,
+        settlementStatus: 'reconciliation_required',
+        indexed: false,
+      },
+    ]);
+    expect(upserts).toHaveLength(1);
+    expect(upserts[0]?.map((r) => r.vectorId)).toEqual([
+      passage.vectorId,
+      passage2.vectorId,
+    ]);
+  });
 });

@@ -46,6 +46,59 @@ export class ContextMemoryRepository {
     return id;
   }
 
+  async listActiveSummaries(
+    sessionId: string,
+    limit = 8,
+  ): Promise<
+    Array<{
+      id: string;
+      fromSeq: number;
+      throughSeq: number;
+      summaryText: string;
+    }>
+  > {
+    const rows = await this.db.contextSummary.findMany({
+      where: {
+        sessionId,
+        invalidatedAt: null,
+      },
+      orderBy: { throughSeq: 'desc' },
+      take: Math.max(1, Math.min(32, limit)),
+      select: {
+        id: true,
+        fromSeq: true,
+        throughSeq: true,
+        summaryJson: true,
+      },
+    });
+
+    return rows
+      .reverse()
+      .map((row) => {
+        const json = row.summaryJson;
+        let summaryText = '';
+        if (typeof json === 'string') {
+          summaryText = json;
+        } else if (json && typeof json === 'object' && !Array.isArray(json)) {
+          const record = json as Record<string, unknown>;
+          if (typeof record.text === 'string') {
+            summaryText = record.text;
+          } else if (typeof record.summary === 'string') {
+            summaryText = record.summary;
+          } else {
+            summaryText = JSON.stringify(record);
+          }
+        }
+        return {
+          id: row.id,
+          fromSeq: Number(row.fromSeq),
+          throughSeq: Number(row.throughSeq),
+          summaryText: summaryText.trim(),
+        };
+      })
+      .filter((row) => row.summaryText.length > 0);
+  }
+
   async invalidateSessionSummaries(sessionId: string): Promise<void> {
     await this.db.contextSummary.updateMany({
       where: {

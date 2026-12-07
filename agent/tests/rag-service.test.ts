@@ -22,14 +22,18 @@ import {
 } from '../src/modules/rag/knowledge-ingest-activity.service.js';
 import { PrivateVectorIndexService } from '../src/modules/rag/private-vector-index.service.js';
 import { ProjectEvidenceIndexService } from '../src/modules/rag/project-evidence-index.service.js';
+import { QueryOptimizerService } from '../src/modules/rag/query-optimizer.service.js';
 import { RagEvaluatorService } from '../src/modules/rag/rag-evaluator.service.js';
 import type {
   EvidenceCandidate,
   ProjectEvidenceGateway,
   RagEmbeddingProvider,
+  RagQueryRewriteProvider,
+  RagSemanticRerankProvider,
 } from '../src/modules/rag/rag.types.js';
 import { RrfRerankerService } from '../src/modules/rag/rrf-reranker.service.js';
 import { ScriptChunkerService } from '../src/modules/rag/script-chunker.service.js';
+import { SemanticRerankerService } from '../src/modules/rag/semantic-reranker.service.js';
 import { ReasoningSanitizerService } from '../src/modules/reasoning/reasoning-sanitizer.service.js';
 
 const VER_A = 'a'.repeat(64);
@@ -106,6 +110,80 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
 
       expect(result.chunks[1]!.sceneNumber).toBe('6');
       expect(result.facts.some((f) => f.polarity === 'negative')).toBe(true);
+      expect(result.childChunks.length).toBeGreaterThanOrEqual(2);
+      expect(result.childChunks[0]!.parentChunkIndex).toBe(1);
+      expect(result.childChunks[0]!.contextualPrefix).toContain('第3场');
+      expect(result.childChunks[0]!.contextualPrefix).toContain('林晚');
+      expect(result.entities).toEqual(
+        expect.arrayContaining(['林晚', '沈砚', '银戒', '戒指', '刻字']),
+      );
+    });
+
+    it('supports markdown_section strategy for supplemental project_text documents', () => {
+      const markdown = [
+        '# 道具设定',
+        '「银戒」内圈刻有旧族徽，第6集才首次揭示。',
+        '',
+        '## 角色关系',
+        '林晚与阿兄在第3集尚未完成交接。',
+      ].join('\n');
+
+      const chunker = new ScriptChunkerService();
+      const result = chunker.chunk(markdown, { strategy: 'markdown_section' });
+
+      expect(result.chunks).toHaveLength(2);
+      expect(result.chunks[0]!.sceneHeading).toBe('# 道具设定');
+      expect(result.chunks[1]!.sceneHeading).toBe('## 角色关系');
+      expect(result.childChunks[0]!.contextualText).toContain('# 道具设定');
+      expect(result.entities).toEqual(expect.arrayContaining(['银戒', '族徽']));
+    });
+  });
+
+  describe('QueryOptimizerService', () => {
+    it('resolves deictic references from recent history and reserves a slot for counter-evidence queries', async () => {
+      const optimizer = new QueryOptimizerService();
+      const plan = await optimizer.optimize({
+        question: '请帮我核查一下他有没有提前把它交出去？',
+        recentHistory: [
+          { role: 'user', content: '我们刚才在看第4集的「银戒」设定。' },
+          { role: 'assistant', content: '第4集林晚一直把银戒藏在袖口里。' },
+        ],
+        maxSubQueries: 3,
+        includeCounterQuery: true,
+      });
+
+      expect(plan.resolvedFromHistory).toBe(true);
+      expect(plan.primaryQuery).toContain('银戒');
+      expect(plan.hasCounterQuery).toBe(true);
+      expect(plan.queries.some((q) => q.includes('隐藏 揭示'))).toBe(true);
+    });
+
+    it('uses an injected rewrite provider and falls back cleanly on error', async () => {
+      const okProvider: RagQueryRewriteProvider = {
+        rewrite: jest.fn<RagQueryRewriteProvider['rewrite']>(async () => [
+          '林晚 银戒 刻字 首次揭示',
+        ]),
+      };
+      const okOptimizer = new QueryOptimizerService(okProvider);
+      const llmPlan = await okOptimizer.optimize({
+        question: '戒指刻字什么时候曝光？',
+        maxSubQueries: 3,
+      });
+      expect(llmPlan.strategy).toBe('llm_rewrite');
+      expect(llmPlan.queries).toContain('林晚 银戒 刻字 首次揭示');
+
+      const failingProvider: RagQueryRewriteProvider = {
+        rewrite: jest.fn<RagQueryRewriteProvider['rewrite']>(async () => {
+          throw new Error('upstream timeout');
+        }),
+      };
+      const fallbackOptimizer = new QueryOptimizerService(failingProvider);
+      const fallbackPlan = await fallbackOptimizer.optimize({
+        question: '戒指刻字什么时候曝光？',
+        maxSubQueries: 2,
+      });
+      expect(fallbackPlan.strategy).toBe('rule_optimized');
+      expect(fallbackPlan.queries[0]).toBe('戒指刻字什么时候曝光？');
     });
   });
 
@@ -138,6 +216,94 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       expect(fused).toHaveLength(2);
       expect(fused[0]!.id).toBe(ID_2); // exact boost breaks tie
       expect(fused[0]!.matchedQueries).toEqual(['戒指刻字', '林晚 隐藏 戒指']);
+    });
+
+    it('preserves vectorId and merges non-empty title/excerpt across vector and lexical hits', () => {
+      const reranker = new RrfRerankerService();
+      const vectorHit: EvidenceCandidate = {
+        kind: 'character',
+        id: ID_1,
+        part: 1,
+        version: VER_A,
+        title: '',
+        excerpt: '',
+        vectorId: '00000000-0000-4000-8000-000000000999',
+        retrievalMode: 'vector',
+      };
+      const lexicalHit: EvidenceCandidate = {
+        kind: 'character',
+        id: ID_1,
+        part: 1,
+        version: VER_A,
+        title: '林晚',
+        excerpt: '林晚是主角，随身佩戴银戒。',
+        retrievalMode: 'lexical',
+      };
+
+      const fused = reranker.fuse([
+        { query: '林晚 银戒', items: [vectorHit] },
+        { query: '林晚 银戒', items: [lexicalHit] },
+      ]);
+
+      expect(fused).toHaveLength(1);
+      expect(fused[0]!.vectorId).toBe('00000000-0000-4000-8000-000000000999');
+      expect(fused[0]!.title).toBe('林晚');
+      expect(fused[0]!.excerpt).toBe('林晚是主角，随身佩戴银戒。');
+      expect(fused[0]!.retrievalMode).toBe('hybrid');
+    });
+  });
+
+  describe('SemanticRerankerService', () => {
+    it('promotes counter-evidence and high semantic overlap documents over generic RRF ties', async () => {
+      const reranker = new SemanticRerankerService();
+      const ranked = await reranker.rerank({
+        query: '第4集 林晚 银戒刻字 是否提前泄露',
+        entityHints: ['林晚', '银戒', '刻字'],
+        locatorHints: ['第4集'],
+        includeCounterQuery: true,
+        documents: [
+          {
+            key: 'generic',
+            title: '第4集 街道背景',
+            excerpt: '街市上人来人往，天色渐暗。',
+            rrfScore: 0.02,
+          },
+          {
+            key: 'counter',
+            title: '第4集 书房',
+            excerpt: '林晚把银戒藏进袖口，未展示内圈刻字，尚未向任何人揭示。',
+            rrfScore: 0.018,
+          },
+        ],
+      });
+
+      expect(ranked[0]!.key).toBe('counter');
+      expect(ranked[0]!.mode).toBe('local_cross');
+    });
+
+    it('supports an external semantic rerank provider with automatic fallback', async () => {
+      const provider: RagSemanticRerankProvider = {
+        rerank: jest.fn<RagSemanticRerankProvider['rerank']>(async () => [
+          { key: 'doc-b', score: 0.98 },
+          { key: 'doc-a', score: 0.12 },
+        ]),
+      };
+      const reranker = new SemanticRerankerService(provider);
+      const ranked = await reranker.rerank({
+        query: '谁拿走了钥匙',
+        documents: [
+          { key: 'doc-a', title: 'A', excerpt: '无关文本', rrfScore: 0.05 },
+          {
+            key: 'doc-b',
+            title: 'B',
+            excerpt: '阿宁把钥匙放回包里',
+            rrfScore: 0.02,
+          },
+        ],
+      });
+
+      expect(ranked[0]!.key).toBe('doc-b');
+      expect(ranked[0]!.mode).toBe('provider');
     });
   });
 
@@ -618,6 +784,70 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       expect(committedPayload?.parserVersion).toBe(KNOWLEDGE_PARSER_VERSION);
       expect(committedPayload?.idempotencyKey).toMatch(/^[a-f0-9]{64}$/);
       expect(committedPayload?.episodes[0]?.embeddings).toEqual([[0.5, 0.5]]);
+      expect(committedPayload?.episodes[0]?.childChunks?.length).toBe(1);
+    });
+
+    it('rebuilds episode knowledge deterministically if commitKnowledgeCandidate runs on a different worker', async () => {
+      let committedPayload: KnowledgeCommitPayload | undefined;
+      const bridge: KnowledgeCommitBridge = {
+        loadEpisodeSource: jest.fn<KnowledgeCommitBridge['loadEpisodeSource']>(
+          async (req) => ({
+            ...req,
+            text: '第2场 外景 码头 夜\n陈默：我还没把密信交给船长。',
+            identity: {
+              actorId: 'actor-1',
+              orgId: 'org-1',
+              scopeId: 'scope-1',
+              projectId: req.projectId,
+            },
+          }),
+        ),
+        commitCandidate: jest.fn<KnowledgeCommitBridge['commitCandidate']>(
+          async (payload) => {
+            committedPayload = payload;
+            return { committed: true };
+          },
+        ),
+      };
+      const embedder: RagEmbeddingProvider = {
+        embed: jest.fn<RagEmbeddingProvider['embed']>(async ({ values }) =>
+          values.map(() => [0.2, 0.8]),
+        ),
+      };
+      const workerA = new KnowledgeIngestActivityService(
+        new ScriptChunkerService(),
+        bridge,
+        embedder,
+      );
+      const workerB = new KnowledgeIngestActivityService(
+        new ScriptChunkerService(),
+        bridge,
+        embedder,
+      );
+
+      const summary = await workerA.parseAndEmbedEpisode({
+        projectId: ID_1,
+        sourceId: ID_2,
+        sourceVersion: VER_B,
+        episodeId: ID_3,
+        embeddingProfile: 'embed-v1',
+      });
+
+      // Simulate worker restart / cross-worker dispatch by committing on fresh workerB.
+      const commit = await workerB.commitKnowledgeCandidate({
+        projectId: ID_1,
+        sourceId: ID_2,
+        sourceVersion: VER_B,
+        embeddingProfile: 'embed-v1',
+        summaries: [summary],
+      });
+
+      expect(commit.committed).toBe(true);
+      expect(committedPayload?.episodes[0]?.chunks.length).toBe(1);
+      expect(
+        committedPayload?.episodes[0]?.facts.length,
+      ).toBeGreaterThanOrEqual(1);
+      expect(committedPayload?.episodes[0]?.embeddings).toEqual([[0.2, 0.8]]);
     });
 
     it('computes Recall@K, MRR, false-positive rate, fabricated citations, and ACL leaks', () => {

@@ -200,28 +200,53 @@ export class ProjectEvidenceIndexService {
     }
 
     const scope = vectorScope(context);
-    const outcomes: ProjectEvidenceIndexOutcome[] = [];
-    for (const passage of passages) {
-      const idempotencyKey = stableDocumentIdempotencyKey(
-        context,
-        passage.reference,
-      );
-      const embedding = await this.embeddings.embed({
-        identity: context.identity,
-        requestId: runIdentifier(passage.vectorId, 'project-evidence:document'),
-        idempotencyKey,
-        modelKey: context.modelKey,
-        text: passage.text,
-        projectEvidence: projectEmbeddingContext(
+    const embeddingProvider = this.embeddings;
+    const concurrency = Math.min(4, Math.max(1, passages.length));
+    const settledRecords: ProjectEvidenceVectorRecord[] = [];
+    const results = new Array<{
+      passage: (typeof passages)[number];
+      embedding: Awaited<ReturnType<ProjectEvidenceEmbeddingProvider['embed']>>;
+    }>(passages.length);
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < passages.length) {
+        input.signal?.throwIfAborted();
+        const index = cursor;
+        cursor += 1;
+        const passage = passages[index]!;
+        const idempotencyKey = stableDocumentIdempotencyKey(
           context,
-          'document',
           passage.reference,
-        ),
-        ...(input.signal ? { signal: input.signal } : {}),
-        ...(input.timeoutMs !== undefined
-          ? { timeoutMs: input.timeoutMs }
-          : {}),
-      });
+        );
+        const embedding = await embeddingProvider.embed({
+          identity: context.identity,
+          requestId: runIdentifier(
+            passage.vectorId,
+            'project-evidence:document',
+          ),
+          idempotencyKey,
+          modelKey: context.modelKey,
+          text: passage.text,
+          projectEvidence: projectEmbeddingContext(
+            context,
+            'document',
+            passage.reference,
+          ),
+          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.timeoutMs !== undefined
+            ? { timeoutMs: input.timeoutMs }
+            : {}),
+        });
+        results[index] = { passage, embedding };
+      }
+    };
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+    const outcomes: ProjectEvidenceIndexOutcome[] = [];
+    for (const entry of results) {
+      const { passage, embedding } = entry!;
       if (embedding.settlementStatus !== 'settled') {
         outcomes.push({
           vectorId: passage.vectorId,
@@ -231,7 +256,7 @@ export class ProjectEvidenceIndexService {
         continue;
       }
 
-      const record: ProjectEvidenceVectorRecord = {
+      settledRecords.push({
         ...scope,
         vectorId: passage.vectorId,
         kind: passage.reference.kind,
@@ -239,14 +264,24 @@ export class ProjectEvidenceIndexService {
         part: passage.reference.part,
         sourceVersion: passage.reference.version,
         vector: embedding.vector,
-      };
-      await this.milvus.upsert(this.milvusConfig, scope, [record]);
+      });
       outcomes.push({
         vectorId: passage.vectorId,
         settlementStatus: embedding.settlementStatus,
         indexed: true,
       });
     }
+
+    if (settledRecords.length > 0) {
+      input.signal?.throwIfAborted();
+      await this.milvus.upsert(
+        this.milvusConfig,
+        scope,
+        settledRecords,
+        input.signal,
+      );
+    }
+
     return outcomes;
   }
 

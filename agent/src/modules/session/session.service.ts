@@ -1,5 +1,6 @@
 import { mediaPlanningContext } from './media-planning.helper.js';
 import { ContextAssemblerService } from '../context/context-assembler.service.js';
+import type { ContextMemoryRepository } from '../context/context-memory.repository.js';
 import { TokenBudgetService } from '../context/token-budget.service.js';
 import { DeliveryRegistryService } from '../delivery/delivery-registry.service.js';
 import {
@@ -29,7 +30,9 @@ import {
   AgenticRagOrchestratorService,
   createMcpProjectEvidenceGateway,
 } from '../rag/agentic-rag-orchestrator.service.js';
+import type { PrivateVectorIndexService } from '../rag/private-vector-index.service.js';
 import type {
+  MemoryIndexDocument,
   ProjectEvidenceIndexContext,
   ValidateProjectEvidenceCandidates,
 } from '../rag/rag.types.js';
@@ -148,14 +151,25 @@ export class SessionService implements AgentApplication {
   private readonly deliveryRegistry: DeliveryRegistryService;
   private readonly reasoningPolicy: ReasoningPolicyService;
   private readonly reasoningSanitizer: ReasoningSanitizerService;
+  private readonly tokenBudget: TokenBudgetService;
   private readonly contextAssembler: ContextAssemblerService;
   private readonly toolPolicy: ToolPolicyService;
   private readonly mcpSessionManager: McpSessionManagerService;
   private readonly mcpServices: McpServiceRegistry;
   private projectEvidenceRag: ProjectEvidenceRagRuntime | undefined;
+  private contextMemory: ContextMemoryRepository | undefined;
+  private privateVectorIndex: PrivateVectorIndexService | undefined;
 
   attachProjectEvidenceRag(runtime: ProjectEvidenceRagRuntime): void {
     this.projectEvidenceRag = runtime;
+  }
+
+  attachContextMemory(
+    repository: ContextMemoryRepository,
+    privateVectorIndex?: PrivateVectorIndexService,
+  ): void {
+    this.contextMemory = repository;
+    this.privateVectorIndex = privateVectorIndex;
   }
 
   constructor(private readonly options: SessionServiceOptions) {
@@ -177,12 +191,10 @@ export class SessionService implements AgentApplication {
       options.reasoningPolicy ?? new ReasoningPolicyService();
     this.reasoningSanitizer =
       options.reasoningSanitizer ?? new ReasoningSanitizerService();
+    this.tokenBudget = new TokenBudgetService();
     this.contextAssembler =
       options.contextAssembler ??
-      new ContextAssemblerService(
-        new TokenBudgetService(),
-        this.reasoningSanitizer,
-      );
+      new ContextAssemblerService(this.tokenBudget, this.reasoningSanitizer);
     this.toolPolicy = options.toolPolicy ?? new ToolPolicyService();
     this.mcpSessionManager =
       options.mcpSessionManager ?? new McpSessionManagerService();
@@ -1584,21 +1596,36 @@ export class SessionService implements AgentApplication {
       };
       let recordedAppliedSkills = false;
       const generateText = async (goal: string) => {
-        const ragResult =
+        const rawHistory = domain
+          ? []
+          : await this.options.store.conversationHistory(runId);
+        const recentHistory = rawHistory.map((turn) => ({
+          role: turn.role,
+          kind: turn.role,
+          content: turn.content,
+        }));
+        const ragQuestion = input.goal.trim() || goal;
+        const isEvidenceReview =
+          domain?.contract.output.type === 'evidence-review';
+
+        const [ragResult, memoryContext] = await Promise.all([
           projectRagEnabled &&
           projectEvidenceGateway &&
           projectRagRuntime &&
           projectEvidenceIndexContext
-            ? await projectRagRuntime.orchestrator
+            ? projectRagRuntime.orchestrator
                 .retrieve(
                   projectEvidenceGateway,
                   {
-                    question: goal,
-                    maxSubQueries: 2,
+                    question: ragQuestion,
+                    recentHistory: rawHistory.slice(-6).map((turn) => ({
+                      role: turn.role,
+                      content: turn.content,
+                    })),
+                    maxSubQueries: isEvidenceReview ? 4 : 3,
                     perQueryLimit: 6,
-                    maxOpenedSources: 4,
-                    includeCounterQuery:
-                      domain?.contract.output.type === 'evidence-review',
+                    maxOpenedSources: isEvidenceReview ? 6 : 4,
+                    includeCounterQuery: isEvidenceReview,
                     projectEvidenceIndex: {
                       context: projectEvidenceIndexContext,
                       validateCandidates: projectRagRuntime.validateCandidates,
@@ -1620,17 +1647,20 @@ export class SessionService implements AgentApplication {
                   );
                   return undefined;
                 })
-            : undefined;
+            : Promise.resolve(undefined),
+          this.loadContextMemory(
+            input.sessionId,
+            mcpIdentity,
+            ragQuestion,
+            controller.signal,
+          ),
+        ]);
+
         const baseInstructions = draftTarget
-          ? [skillInstructions, draftInstructions(draftKinds)]
-              .filter(Boolean)
-              .join('\n\n')
+          ? draftInstructions(draftKinds)
           : domain
             ? [
-                skillInstructions,
-                domain.contract.output.type === 'evidence-review'
-                  ? evidenceReviewInstructions
-                  : undefined,
+                isEvidenceReview ? evidenceReviewInstructions : undefined,
                 `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
                 missing.length
                   ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
@@ -1638,36 +1668,52 @@ export class SessionService implements AgentApplication {
               ]
                 .filter(Boolean)
                 .join('\n\n')
-            : (skillInstructions ?? '');
+            : '';
         const retrievalGaps = ragResult?.gaps.length
           ? `项目检索缺口：\n${ragResult.gaps.map((gap) => `- ${gap}`).join('\n')}`
           : '';
+        const reasoningEffort = isEvidenceReview
+          ? 'high'
+          : domain?.contract.output.type === 'canvas-cards'
+            ? 'medium'
+            : 'low';
+        const resolvedReasoning = this.reasoningPolicy.resolve({
+          protocol: modelProtocol ?? 'openai-compatible',
+          effort: reasoningEffort,
+        });
         const context = this.contextAssembler.assemble({
           runId,
           modelKey: modelKey ?? 'default',
           budget: {
-            contextWindow: 128_000,
+            contextWindow: this.tokenBudget.resolveContextWindow(modelKey),
             reservedOutputTokens: 8_192,
-            reasoningBudgetTokens: this.reasoningPolicy.resolve({
-              protocol: modelProtocol ?? 'openai-compatible',
-              effort: 'low',
-            }).budgetTokens,
+            reasoningBudgetTokens: resolvedReasoning.budgetTokens,
           },
           systemInstructions: [baseInstructions, retrievalGaps]
             .filter(Boolean)
             .join('\n\n'),
+          ...(skillInstructions
+            ? { activeSkillInstructions: skillInstructions }
+            : {}),
           currentGoal: goal,
           ...(ragResult ? { evidence: ragResult.evidence } : {}),
-          recentHistory: domain
-            ? []
-            : (await this.options.store.conversationHistory(runId)).map(
-                (turn) => ({
-                  role: turn.role,
-                  kind: turn.role,
-                  content: turn.content,
-                }),
-              ),
+          ...(memoryContext.preferences.length > 0
+            ? { preferences: memoryContext.preferences }
+            : {}),
+          ...(memoryContext.summaries.length > 0
+            ? { summaries: memoryContext.summaries }
+            : {}),
+          recentHistory,
         });
+        if (this.contextMemory) {
+          void this.contextMemory
+            .recordContextManifest(
+              input.sessionId,
+              reasoningEffort,
+              context.manifest,
+            )
+            .catch(() => undefined);
+        }
         const producer = await this.options.agentTeam.createScopedProducer(
           identity,
           prompts,
@@ -1692,15 +1738,7 @@ export class SessionService implements AgentApplication {
               abortSignal: controller.signal,
               modelSettings: {
                 timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
-                ...this.reasoningPolicy.resolve({
-                  protocol: modelProtocol ?? 'openai-compatible',
-                  effort:
-                    domain?.contract.output.type === 'evidence-review'
-                      ? 'high'
-                      : domain?.contract.output.type === 'canvas-cards'
-                        ? 'medium'
-                        : 'low',
-                }).providerOptions,
+                ...resolvedReasoning.providerOptions,
               } as Record<string, unknown>,
               toolsets: {
                 glowloom: modelTools,
@@ -1997,6 +2035,101 @@ export class SessionService implements AgentApplication {
         ...(goMcpSession ? [goMcpSession.close()] : []),
         ...externalClients.map((client) => client.disconnect()),
       ]);
+    }
+  }
+
+  private async loadContextMemory(
+    sessionId: string,
+    identity: {
+      actorId: string;
+      orgId: string;
+      scopeId: string;
+      projectId: string;
+      runId?: string;
+    },
+    query: string,
+    signal: AbortSignal,
+  ): Promise<{
+    preferences: string[];
+    summaries: Array<{
+      id: string;
+      fromSeq: number;
+      throughSeq: number;
+      summaryText: string;
+    }>;
+  }> {
+    if (!this.contextMemory) {
+      return { preferences: [], summaries: [] };
+    }
+    try {
+      const [rawPreferences, rawSummaries] = await Promise.all([
+        this.contextMemory.listActivePreferences({
+          actorId: identity.actorId,
+          orgId: identity.orgId,
+          projectId: identity.projectId,
+        }),
+        this.contextMemory.listActiveSummaries(sessionId, 8),
+      ]);
+
+      let preferences = rawPreferences.map((p) => `${p.key}: ${p.value}`);
+      let summaries = rawSummaries;
+
+      // When private vector index is configured and there are many memory entries,
+      // prioritize query-relevant entries via Agent's private memory collection.
+      if (
+        this.privateVectorIndex &&
+        query.trim().length > 0 &&
+        rawPreferences.length + rawSummaries.length > 8
+      ) {
+        const memoryDocs: MemoryIndexDocument[] = [
+          ...rawPreferences.map((pref, idx) => ({
+            id: `pref:${idx}`,
+            orgId: identity.orgId,
+            actorId: identity.actorId,
+            projectId: identity.projectId,
+            kind: 'preference' as const,
+            text: `${pref.key}: ${pref.value}`,
+          })),
+          ...rawSummaries.map((sum) => ({
+            id: `sum:${sum.id}`,
+            orgId: identity.orgId,
+            actorId: identity.actorId,
+            projectId: identity.projectId,
+            kind: 'summary' as const,
+            text: sum.summaryText,
+          })),
+        ];
+        const hits = await this.privateVectorIndex
+          .searchMemory({
+            identity,
+            query,
+            embeddingVersion: 'v1',
+            fallbackDocs: memoryDocs,
+            limit: 8,
+            signal,
+          })
+          .catch(() => []);
+        if (hits.length > 0) {
+          const hitIds = new Set(hits.map((h) => h.id));
+          const selectedPrefs = rawPreferences
+            .filter((_, idx) => hitIds.has(`pref:${idx}`))
+            .map((p) => `${p.key}: ${p.value}`);
+          const selectedSums = rawSummaries.filter((sum) =>
+            hitIds.has(`sum:${sum.id}`),
+          );
+          if (selectedPrefs.length > 0) preferences = selectedPrefs;
+          if (selectedSums.length > 0) summaries = selectedSums;
+        }
+      }
+
+      return { preferences, summaries };
+    } catch {
+      signal.throwIfAborted();
+      this.options.logger.warn(
+        { sessionId, code: 'context_memory_load_unavailable' },
+        'Context memory could not be loaded; continuing without persisted memory',
+      );
+      return { preferences: [], summaries: [] };
     }
   }
 

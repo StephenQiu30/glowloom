@@ -34,6 +34,7 @@ export async function knowledgeIngestWorkflow(
     projectId: input.projectId,
     sourceId: input.sourceId,
     sourceVersion: input.sourceVersion,
+    embeddingProfile: input.embeddingProfile,
     summaries,
   });
 

@@ -62,12 +62,25 @@ export class RrfRerankerService {
           existing.score += contribution;
           existing.queries.add(list.query);
           existing.bestRank = Math.min(existing.bestRank, rank);
-          if (!item.vectorId && existing.item.vectorId) {
-            existing.item = item;
-          }
-          if (item.exact) {
-            existing.item = { ...existing.item, exact: true };
-          }
+          const mergedVectorId = existing.item.vectorId ?? item.vectorId;
+          const mergedTitle = existing.item.title || item.title;
+          const mergedExcerpt = existing.item.excerpt || item.excerpt;
+          const mergedMode =
+            existing.item.retrievalMode &&
+            item.retrievalMode &&
+            existing.item.retrievalMode !== item.retrievalMode
+              ? 'hybrid'
+              : (existing.item.retrievalMode ?? item.retrievalMode);
+          const mergedExact = Boolean(existing.item.exact || item.exact);
+          existing.item = {
+            ...item,
+            ...existing.item,
+            title: mergedTitle,
+            excerpt: mergedExcerpt,
+            ...(mergedVectorId ? { vectorId: mergedVectorId } : {}),
+            ...(mergedMode ? { retrievalMode: mergedMode } : {}),
+            ...(mergedExact ? { exact: true } : {}),
+          };
         } else {
           fused.set(key, {
             item,

@@ -7,6 +7,11 @@ import {
   type TokenBudgetPlan,
 } from './token-budget.service.js';
 
+const EVIDENCE_HEADER = '已授权项目证据：\n';
+const SUMMARY_HEADER = '历史区间摘要：\n';
+const TRUNCATION_SUFFIX = '…[已截断]';
+const MIN_TRUNCATED_EXCERPT_TOKENS = 24;
+
 export interface ContextSummarySlice {
   id: string;
   fromSeq: number;
@@ -102,24 +107,55 @@ export class ContextAssemblerService {
       this.tokenBudget.estimateTokens(systemBase) +
       this.tokenBudget.estimateTokens(userPrompt);
 
-    // Layer 5: Evidence snippets (trim lowest-priority tail if budget tight)
+    // Layer 5: Evidence snippets (gracefully truncate oversized single snippets
+    // when budget allows instead of dropping high-priority evidence outright).
     const includedEvidence: ContextEvidenceSnippet[] = [];
     let droppedEvidenceCount = 0;
+    const evidenceHeaderCost = this.tokenBudget.estimateTokens(EVIDENCE_HEADER);
+    const suffixCost = this.tokenBudget.estimateTokens(TRUNCATION_SUFFIX);
     for (const item of input.evidence ?? []) {
-      const rendered = `[${item.citation}] ${item.title} (${item.version.slice(0, 8)}): ${item.excerpt}`;
-      const cost = this.tokenBudget.estimateTokens(rendered);
+      const headerOverhead =
+        includedEvidence.length === 0 ? evidenceHeaderCost : 0;
+      const prefix = `[${item.citation}] ${item.title} (${item.version.slice(0, 8)}): `;
+      const rendered = `${prefix}${item.excerpt}`;
+      const cost = headerOverhead + this.tokenBudget.estimateTokens(rendered);
       if (usedTokens + cost <= budget.availableInputTokens) {
         includedEvidence.push(item);
         usedTokens += cost;
       } else {
+        const prefixCost =
+          headerOverhead + this.tokenBudget.estimateTokens(prefix) + suffixCost;
+        const remainingForExcerpt =
+          budget.availableInputTokens - usedTokens - prefixCost;
+        if (remainingForExcerpt >= MIN_TRUNCATED_EXCERPT_TOKENS) {
+          const truncatedExcerpt = this.tokenBudget.truncateToTokens(
+            item.excerpt,
+            remainingForExcerpt,
+          );
+          if (truncatedExcerpt.length > 0) {
+            const finalExcerpt = `${truncatedExcerpt}${TRUNCATION_SUFFIX}`;
+            const finalCost =
+              headerOverhead +
+              this.tokenBudget.estimateTokens(`${prefix}${finalExcerpt}`);
+            if (usedTokens + finalCost <= budget.availableInputTokens) {
+              includedEvidence.push({ ...item, excerpt: finalExcerpt });
+              usedTokens += finalCost;
+              continue;
+            }
+          }
+        }
         droppedEvidenceCount += 1;
       }
     }
 
-    // Layer 7: Interval summaries
+    // Layer 7: Interval summaries (account for section header and seq prefix).
     const includedSummaries: ContextSummarySlice[] = [];
+    const summaryHeaderCost = this.tokenBudget.estimateTokens(SUMMARY_HEADER);
     for (const summary of input.summaries ?? []) {
-      const cost = this.tokenBudget.estimateTokens(summary.summaryText);
+      const headerOverhead =
+        includedSummaries.length === 0 ? summaryHeaderCost : 0;
+      const rendered = `[#${summary.fromSeq}-${summary.throughSeq}] ${summary.summaryText}`;
+      const cost = headerOverhead + this.tokenBudget.estimateTokens(rendered);
       if (usedTokens + cost <= budget.availableInputTokens) {
         includedSummaries.push(summary);
         usedTokens += cost;
@@ -150,7 +186,7 @@ export class ContextAssemblerService {
     const extraSystemParts: string[] = [systemBase];
     if (includedEvidence.length > 0) {
       extraSystemParts.push(
-        `已授权项目证据：\n${includedEvidence
+        `${EVIDENCE_HEADER}${includedEvidence
           .map(
             (e) =>
               `[${e.citation}] ${e.title} (${e.version.slice(0, 8)}): ${e.excerpt}`,
@@ -160,7 +196,7 @@ export class ContextAssemblerService {
     }
     if (includedSummaries.length > 0) {
       extraSystemParts.push(
-        `历史区间摘要：\n${includedSummaries
+        `${SUMMARY_HEADER}${includedSummaries
           .map((s) => `[#${s.fromSeq}-${s.throughSeq}] ${s.summaryText}`)
           .join('\n')}`,
       );
