@@ -213,6 +213,29 @@ describe('IntentRouterService (Design 56 §4.1)', () => {
     });
     expect(i2v.primaryDomain).toBe('media_generation');
     expect(i2v.complexity).toBe('tool_loop');
+
+    const storyboardShot = await router.classify({
+      goal: '生成一张分镜',
+    });
+    expect(storyboardShot.primaryDomain).toBe('media_generation');
+    expect(storyboardShot.secondaryDomains).toContain('script_creation');
+    expect(storyboardShot.complexity).toBe('tool_loop');
+    const pruned = new ToolOrchestratorService().pruneToolsForIntent(
+      {
+        glowloom_operation_propose: { execute: async () => ({}) },
+        glowloom_operation_batch_propose: { execute: async () => ({}) },
+      },
+      storyboardShot,
+    );
+    expect(Object.keys(pruned.tools)).toEqual([
+      'glowloom_operation_propose',
+      'glowloom_operation_batch_propose',
+    ]);
+
+    const storyboardSheet = await router.classify({
+      goal: '生成分镜表',
+    });
+    expect(storyboardSheet.primaryDomain).toBe('script_creation');
   });
 });
 
