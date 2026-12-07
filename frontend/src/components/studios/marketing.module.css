@@ -53,7 +53,7 @@
   left: 50%;
   transform: translateX(-50%);
   color: white;
-  background: rgb(0 0 0 / 50%);
+  background: color-mix(in srgb, var(--color-black) 50%, transparent);
   z-index: 3;
   opacity: 0;
 }
@@ -142,7 +142,10 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent, rgb(0 0 0 / 85%));
+  background: linear-gradient(
+    transparent,
+    color-mix(in srgb, var(--color-black) 85%, transparent)
+  );
   z-index: 1;
 }
 .tool span {

@@ -250,7 +250,7 @@ function StudioWorkspace({
                   aria-label="创作参数"
                 >
                   {marketing && (
-                    <span className="px-2 text-xs font-medium text-sky-500">
+                    <span className="px-2 text-xs font-medium text-(--brand-accent)">
                       视频生成
                     </span>
                   )}
