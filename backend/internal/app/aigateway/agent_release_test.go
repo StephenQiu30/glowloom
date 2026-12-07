@@ -2,8 +2,9 @@ package aigateway
 
 import (
 	"encoding/json"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"testing"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
 func TestAgentReleaseLimits(t *testing.T) {

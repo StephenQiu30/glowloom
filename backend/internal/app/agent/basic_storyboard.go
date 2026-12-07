@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"strings"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
-	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"strings"
 )
 
 // Rebuild only the identity of a rule-based board. The actor's accepted canvas

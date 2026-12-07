@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	"image"
 	_ "image/jpeg" // Register JPEG dimension decoding.
 	_ "image/png"  // Register PNG dimension decoding.
@@ -23,6 +22,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/providerhttp"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
 // MediaGateway delegates a single validated media operation to the Agent.
@@ -138,7 +138,7 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if t.useSDK(r) {
 		var payload []byte
 		if r.Body != nil {
-			defer r.Body.Close()
+			defer func() { _ = r.Body.Close() }()
 			var err error
 			payload, err = io.ReadAll(io.LimitReader(r.Body, (7<<20)+1))
 			if err != nil || len(payload) > 7<<20 {

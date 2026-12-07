@@ -34,9 +34,10 @@ func (r *memoryRuntimeStub) Request(_ context.Context, op string, params map[str
 	r.lastParams = params
 	r.lastBody = body
 	payload := `{"actor_preferences":[],"project_preferences":[]}`
-	if op == "upsertAgentMemoryPreference" {
+	switch op {
+	case "upsertAgentMemoryPreference":
 		payload = `{"preference":{"id":"11111111-1111-4111-8111-111111111111","scope":"project","pref_key":"输出风格","pref_value":"简洁"}}`
-	} else if op == "deleteAgentMemoryPreference" {
+	case "deleteAgentMemoryPreference":
 		payload = `{"deleted":true,"id":"` + params["prefId"] + `"}`
 	}
 	return &stdhttp.Response{
@@ -62,7 +63,7 @@ func TestAgentMemoryPreferencesHTTPHandlers(t *testing.T) {
 
 	// 1. GET list
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(stdhttp.MethodGet, "/api/projects/"+pid.String()+"/agent/memory/preferences", nil)
+	req := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodGet, "/api/projects/"+pid.String()+"/agent/memory/preferences", nil)
 	router.ServeHTTP(w, req)
 	if w.Code != stdhttp.StatusOK || rt.lastOp != "listAgentMemoryPreferences" {
 		t.Fatalf("GET preferences failed: code=%d op=%s body=%s", w.Code, rt.lastOp, w.Body.String())
@@ -75,7 +76,7 @@ func TestAgentMemoryPreferencesHTTPHandlers(t *testing.T) {
 		"pref_value": "简洁",
 	})
 	w = httptest.NewRecorder()
-	req = httptest.NewRequest(stdhttp.MethodPut, "/api/projects/"+pid.String()+"/agent/memory/preferences", bytes.NewReader(bodyBytes))
+	req = httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPut, "/api/projects/"+pid.String()+"/agent/memory/preferences", bytes.NewReader(bodyBytes))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(w, req)
 	if w.Code != stdhttp.StatusOK || rt.lastOp != "upsertAgentMemoryPreference" {
@@ -93,7 +94,7 @@ func TestAgentMemoryPreferencesHTTPHandlers(t *testing.T) {
 		"pref_value": "v",
 	})
 	w = httptest.NewRecorder()
-	req = httptest.NewRequest(stdhttp.MethodPut, "/api/projects/"+pid.String()+"/agent/memory/preferences", bytes.NewReader(badBytes))
+	req = httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPut, "/api/projects/"+pid.String()+"/agent/memory/preferences", bytes.NewReader(badBytes))
 	req.Header.Set("Content-Type", "application/json")
 	router.ServeHTTP(w, req)
 	if w.Code != stdhttp.StatusUnprocessableEntity {
@@ -102,7 +103,7 @@ func TestAgentMemoryPreferencesHTTPHandlers(t *testing.T) {
 
 	// 4. DELETE valid preference UUID
 	w = httptest.NewRecorder()
-	req = httptest.NewRequest(stdhttp.MethodDelete, "/api/projects/"+pid.String()+"/agent/memory/preferences/"+prefID.String(), nil)
+	req = httptest.NewRequestWithContext(t.Context(), stdhttp.MethodDelete, "/api/projects/"+pid.String()+"/agent/memory/preferences/"+prefID.String(), nil)
 	router.ServeHTTP(w, req)
 	if w.Code != stdhttp.StatusOK || rt.lastOp != "deleteAgentMemoryPreference" || rt.lastParams["prefId"] != prefID.String() {
 		t.Fatalf("DELETE preference failed: code=%d op=%s params=%v body=%s", w.Code, rt.lastOp, rt.lastParams, w.Body.String())

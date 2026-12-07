@@ -1,9 +1,11 @@
 package agent
 
 import (
-	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
-	"github.com/google/uuid"
 	"testing"
+
+	"github.com/google/uuid"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 )
 
 func TestEpisodeCaption(t *testing.T) {

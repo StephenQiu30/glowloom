@@ -476,5 +476,7 @@ it("opens legacy assembled timelines without mutating Yjs or accepting partial s
   });
   expect(item.width).toBeUndefined();
   item.height = 100;
-  expect(() => serviceGraph(dto, canvas, project)).toThrow("画布节点身份或尺寸无效");
+  expect(() => serviceGraph(dto, canvas, project)).toThrow(
+    "画布节点身份或尺寸无效",
+  );
 });

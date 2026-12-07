@@ -104,7 +104,7 @@ func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key s
 		if err != nil {
 			return nil, domain.ErrUnavailable
 		}
-		defer listing.Body.Close()
+		defer func() { _ = listing.Body.Close() }()
 		if err := keyCheckStatus(listing.StatusCode, http.StatusOK); err != nil {
 			return nil, err
 		}

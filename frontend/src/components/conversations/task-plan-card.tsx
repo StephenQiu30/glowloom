@@ -59,21 +59,21 @@ function StepStatusIcon({
       return (
         <CheckCircle2
           aria-hidden
-          className="mt-0.5 size-3.5 shrink-0 text-emerald-500"
+          className="mt-0.5 size-3.5 shrink-0 text-primary"
         />
       );
     case "running":
       return (
         <Loader2
           aria-hidden
-          className="mt-0.5 size-3.5 shrink-0 animate-spin text-sky-500 motion-reduce:animate-none"
+          className="mt-0.5 size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
         />
       );
     case "waiting_approval":
       return (
         <Clock
           aria-hidden
-          className="mt-0.5 size-3.5 shrink-0 text-amber-500"
+          className="mt-0.5 size-3.5 shrink-0 text-foreground"
         />
       );
     case "skipped":

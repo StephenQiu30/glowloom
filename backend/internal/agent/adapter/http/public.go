@@ -38,19 +38,19 @@ type Runtime interface {
 
 // PublicHandler serves private Agent conversations under current business authority.
 type PublicHandler struct {
-	episode           episodeActions
-	sceneTimeline     func(context.Context, domain.Authority, string) (app.SceneTimeline, error)
-	shotVideo         func(context.Context, domain.Authority, uuid.UUID) (app.ShotVideoDraft, error)
-	shotField         func(context.Context, domain.Authority, uuid.UUID, string) (app.ShotFieldDecision, error)
-	evidenceCurrent   func(context.Context, domain.Scope, uuid.UUID, uuid.UUID) (bool, error)
-	store             app.BusinessStore
-	access            ProjectAccess
-	runtime           Runtime
-	canvas            func(context.Context, identity.Principal, uuid.UUID, uuid.UUID) error
-	privateCanvas     func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) (*uuid.UUID, error)
-	controls          app.ControlStatusReader
-	inputs            app.ConversationInputFreezer
-	storyboardTargets func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) ([]app.StoryboardTarget, error)
+	episode                episodeActions
+	sceneTimeline          func(context.Context, domain.Authority, string) (app.SceneTimeline, error)
+	shotVideo              func(context.Context, domain.Authority, uuid.UUID) (app.ShotVideoDraft, error)
+	shotField              func(context.Context, domain.Authority, uuid.UUID, string) (app.ShotFieldDecision, error)
+	evidenceCurrent        func(context.Context, domain.Scope, uuid.UUID, uuid.UUID) (bool, error)
+	store                  app.BusinessStore
+	access                 ProjectAccess
+	runtime                Runtime
+	canvas                 func(context.Context, identity.Principal, uuid.UUID, uuid.UUID) error
+	privateCanvas          func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) (*uuid.UUID, error)
+	controls               app.ControlStatusReader
+	inputs                 app.ConversationInputFreezer
+	storyboardTargets      func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) ([]app.StoryboardTarget, error)
 	history                app.ConversationHistoryReader
 	unresolved             app.UnresolvedConversationReader
 	projectMemory          func(context.Context, uuid.UUID) (any, string, error)

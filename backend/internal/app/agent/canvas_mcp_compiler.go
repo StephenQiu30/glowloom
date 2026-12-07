@@ -406,11 +406,12 @@ func compileCanvasCreateScene(
 
 		switch spec.Kind {
 		case canvasdomain.NodeTypeText:
-			if strings.TrimSpace(spec.Text) == "" {
+			switch {
+			case strings.TrimSpace(spec.Text) == "":
 				addErr(path+".text", "text_required", "text 节点必须提供非空 text 正文。")
-			} else if utf8.RuneCountInString(spec.Text) > 10000 {
+			case utf8.RuneCountInString(spec.Text) > 10000:
 				addErr(path+".text", "text_too_long", "text 节点正文不能超过 10000 字符。")
-			} else if utf8.RuneCountInString(spec.Text) > 1200 {
+			case utf8.RuneCountInString(spec.Text) > 1200:
 				addWarn(path+".text", "long_card_text", "单张卡片超过 1200 字，建议拆分为多张卡片以提升画布可读性。")
 			}
 			if spec.Format != "" && spec.Format != "markdown" && spec.Format != "plain" {
@@ -432,15 +433,16 @@ func compileCanvasCreateScene(
 			}
 		case canvasdomain.NodeTypeImage, canvasdomain.NodeTypeVideo, canvasdomain.NodeTypeAudio:
 			assetID, err := uuid.Parse(strings.TrimSpace(spec.MediaAssetID))
-			if err != nil || assetID == uuid.Nil {
+			switch {
+			case err != nil || assetID == uuid.Nil:
 				addErr(path+".media_asset_id", "media_asset_id_required", "媒体节点必须提供当前项目正式的 UUID 格式 media_asset_id（可先调用 media_list 查询）。")
-			} else if verifyMedia != nil {
+			case verifyMedia != nil:
 				if err := verifyMedia(assetID, spec.Kind); err != nil {
 					addErr(path+".media_asset_id", "media_asset_not_found", fmt.Sprintf("媒体资产 %s 不可用或类型不匹配 %s：%v", assetID, spec.Kind, err))
 				} else {
 					mediaIDs[i] = assetID
 				}
-			} else {
+			default:
 				mediaIDs[i] = assetID
 			}
 		}

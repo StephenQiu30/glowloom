@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"strings"
+
+	"github.com/google/uuid"
+
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	"github.com/google/uuid"
-	"strings"
 )
 
 // Only the explicit dialogue field is eligible. Never caption shot directions.

@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	"io"
 	"math/big"
 	"net"
@@ -33,6 +32,7 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
 const mediaPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="

@@ -316,9 +316,10 @@ func continuityText(defs []app.EpisodeDefinition) string {
 	var lines []string
 	for _, def := range defs {
 		kind := "角色"
-		if def.Kind == "prop" {
+		switch def.Kind {
+		case "prop":
 			kind = "道具"
-		} else if def.Kind == "location" {
+		case "location":
 			kind = "场景"
 		}
 		lines = append(lines, strings.TrimSpace(kind+" · "+def.Name+" "+def.Description))

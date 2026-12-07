@@ -704,7 +704,7 @@ export function ConversationThread({
                               value={streaming.text}
                               className={
                                 drama
-                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-sky-400 [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
+                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
                                   : "break-words"
                               }
                             />
@@ -716,7 +716,7 @@ export function ConversationThread({
                               value={message.text}
                               className={
                                 drama
-                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-sky-400 [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
+                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
                                   : "break-words"
                               }
                             />

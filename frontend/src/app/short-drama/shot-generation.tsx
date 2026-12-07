@@ -36,6 +36,8 @@ const RichGeneration = dynamic(
 type ShotMediaKind = "image" | "video";
 type ShotGenerationJob = { draftID?: string; operationID?: string };
 
+const shotGenerationMemory = new Map<string, ShotGenerationJob>();
+
 export function ShotGeneration({
   project,
   taskScope,
@@ -60,33 +62,20 @@ export function ShotGeneration({
     return `glowloom:shot-generation:${project.id}:${taskScope}:${media}`;
   }
   function open(media: ShotMediaKind) {
-    let saved: ShotGenerationJob = {};
-    try {
-      const raw = sessionStorage.getItem(storageKey(media));
-      const record = raw ? JSON.parse(raw) : null;
-      saved = {
-        draftID: isProjectID(record?.draftID) ? record.draftID : undefined,
-        operationID: isProjectID(record?.operationID)
-          ? record.operationID
-          : undefined,
-      };
-    } catch {
-      // The task remains available to the project through its generation record.
-    }
+    const record = shotGenerationMemory.get(storageKey(media));
+    const saved: ShotGenerationJob = {
+      draftID: isProjectID(record?.draftID) ? record.draftID : undefined,
+      operationID: isProjectID(record?.operationID)
+        ? record.operationID
+        : undefined,
+    };
     currentJob.current = saved;
     setJob(saved);
     setKind(media);
   }
   function remember(media: ShotMediaKind, next: ShotGenerationJob) {
     currentJob.current = { ...currentJob.current, ...next };
-    try {
-      sessionStorage.setItem(
-        storageKey(media),
-        JSON.stringify(currentJob.current),
-      );
-    } catch {
-      // Storage may be unavailable in a restricted browser session.
-    }
+    shotGenerationMemory.set(storageKey(media), currentJob.current);
   }
   async function close() {
     if (!busy && (!guard.current || (await guard.current())))
