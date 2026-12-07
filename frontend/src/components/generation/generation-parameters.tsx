@@ -2,6 +2,7 @@
 
 import { useId, type ReactNode } from "react";
 import { cn } from "cn";
+import { Scan } from "lucide-react";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
@@ -24,6 +25,13 @@ const backgroundLabels = new Map([
   ["opaque", "不透明"],
   ["transparent", "透明"],
 ]);
+const qualityLabels = new Map([
+  ["auto", "自动"],
+  ["low", "低"],
+  ["medium", "中"],
+  ["high", "高"],
+  ["xhigh", "极高"],
+]);
 
 export function generationBackgroundLabel(value: string) {
   return backgroundLabels.get(value);
@@ -31,6 +39,36 @@ export function generationBackgroundLabel(value: string) {
 
 export function generationAspectRatioLabel(value: string | number) {
   return value === "adaptive" || value === "auto" ? "智能比例" : value;
+}
+
+function imageDimensions(value: string | number) {
+  return typeof value === "string"
+    ? value.match(/^([1-9]\d*)\s*[x×]\s*([1-9]\d*)$/i)
+    : null;
+}
+
+export function generationImageSizeLabel(value: string | number) {
+  const dimensions = imageDimensions(value);
+  if (dimensions) return `${dimensions[1]} × ${dimensions[2]}`;
+  return value === "auto" ? "自动" : value;
+}
+
+export function generationImageSizeRatio(value: string | number) {
+  const dimensions = imageDimensions(value);
+  if (!dimensions) return "";
+  const width = Number(dimensions[1]);
+  const height = Number(dimensions[2]);
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return "";
+  let divisor = width;
+  let remainder = height;
+  while (remainder !== 0) {
+    [divisor, remainder] = [remainder, divisor % remainder];
+  }
+  return `${width / divisor}:${height / divisor}`;
+}
+
+export function generationQualityLabel(value: string | number) {
+  return qualityLabels.get(String(value)) ?? value;
 }
 
 /** Number of stored units per displayed second for a declared duration field. */
@@ -54,7 +92,12 @@ export function RatioShape({
   value: string | number;
   fallback?: ReactNode;
 }) {
-  const match = String(value).match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+  if (value === "adaptive" || value === "auto") {
+    return <Scan aria-hidden="true" data-icon="inline-start" />;
+  }
+  const match =
+    String(value).match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/) ??
+    imageDimensions(value);
   if (!match) return fallback;
   const width = Number(match[1]),
     height = Number(match[2]);
@@ -101,6 +144,18 @@ export function GenerationParameters({
           const fieldID = `${id}-${field.field}`;
           const ratio =
             field.field === "aspect_ratio" || field.field === "ratio";
+          const size = field.field === "size";
+          const quality = field.field === "quality";
+          const options = field.enum;
+          const sizeTiles =
+            compact && size && options?.some((value) => imageDimensions(value));
+          const resolutionSize =
+            size &&
+            options?.every((value) => /^\d+(?:\.\d+)?k$/i.test(String(value)));
+          const segmented =
+            ratio ||
+            field.field === "resolution" ||
+            (compact && (size || quality || field.field === "background"));
           const duration = generationDurationScale(field);
           const scale = duration ?? 1;
           const label = duration
@@ -108,10 +163,25 @@ export function GenerationParameters({
             : compact
               ? ratio
                 ? "画面比例"
-                : field.field === "resolution"
-                  ? "清晰度"
-                  : field.label
+                : field.field === "resolution" || resolutionSize
+                  ? "分辨率"
+                  : size
+                    ? "尺寸"
+                    : quality
+                      ? "画质"
+                      : field.label
               : field.label;
+          const optionLabel = (value: string | number) => {
+            if (ratio) return generationAspectRatioLabel(value);
+            if (size) return generationImageSizeLabel(value);
+            if (quality) return generationQualityLabel(value);
+            if (duration && typeof value === "number") return value / scale;
+            if (field.field === "music_input")
+              return value === "lyrics" ? "歌词" : "描述";
+            if (field.field === "background")
+              return generationBackgroundLabel(String(value)) ?? value;
+            return value;
+          };
           const update = (value: string, unit = scale) =>
             onChange({
               ...params,
@@ -128,7 +198,12 @@ export function GenerationParameters({
               className="min-w-0"
               data-disabled={disabled}
             >
-              <FieldLabel htmlFor={fieldID}>{label}</FieldLabel>
+              <FieldLabel
+                htmlFor={fieldID}
+                className={compact ? "composer-parameter-label" : undefined}
+              >
+                {label}
+              </FieldLabel>
               {field.field === "speaker" && !field.enum ? (
                 <Select
                   disabled={disabled}
@@ -156,7 +231,7 @@ export function GenerationParameters({
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-              ) : field.enum && (ratio || field.field === "resolution") ? (
+              ) : options && segmented ? (
                 <ToggleGroup
                   type="single"
                   id={fieldID}
@@ -166,19 +241,32 @@ export function GenerationParameters({
                   className={cn(
                     "composer-parameter-options",
                     ratio && "composer-ratio-options",
+                    sizeTiles && "composer-size-options",
                   )}
                   onValueChange={(value) => {
                     if (value) update(value, 1);
                   }}
                 >
-                  {field.enum.map((value) => (
-                    <ToggleGroupItem key={String(value)} value={String(value)}>
-                      {ratio && <RatioShape value={value} />}
-                      <span>
-                        {ratio ? generationAspectRatioLabel(value) : value}
-                      </span>
-                    </ToggleGroupItem>
-                  ))}
+                  {options.map((value) => {
+                    const sizeRatio =
+                      sizeTiles && generationImageSizeRatio(value);
+                    const option = optionLabel(value);
+                    return (
+                      <ToggleGroupItem
+                        key={String(value)}
+                        value={String(value)}
+                        aria-label={sizeRatio ? String(option) : undefined}
+                      >
+                        {(ratio || sizeTiles) && <RatioShape value={value} />}
+                        <span>{sizeRatio || option}</span>
+                        {sizeRatio && (
+                          <span className="text-xs text-muted-foreground">
+                            {option}
+                          </span>
+                        )}
+                      </ToggleGroupItem>
+                    );
+                  })}
                 </ToggleGroup>
               ) : field.enum ? (
                 <Select
@@ -196,16 +284,7 @@ export function GenerationParameters({
                     <SelectGroup>
                       {field.enum.map((value) => (
                         <SelectItem key={String(value)} value={String(value)}>
-                          {duration && typeof value === "number"
-                            ? value / scale
-                            : field.field === "music_input"
-                              ? value === "lyrics"
-                                ? "歌词"
-                                : "描述"
-                              : field.field === "background"
-                                ? (generationBackgroundLabel(String(value)) ??
-                                  value)
-                                : value}
+                          {optionLabel(value)}
                         </SelectItem>
                       ))}
                     </SelectGroup>

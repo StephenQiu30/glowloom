@@ -210,6 +210,7 @@ export function ComposerToolbarPopover({
         </ComposerToolbarButton>
       }
       disabled={disabled}
+      side="bottom"
       width={width}
       aria-label={label}
     >

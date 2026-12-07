@@ -6,6 +6,55 @@ import { afterEach, expect, it } from "@jest/globals";
 import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
+
+it("图片画质和尺寸以可读选项显示，并写回供应商声明的原值", () => {
+  const change = mockFn();
+  render(
+    <GenerationParameters
+      fields={[
+        {
+          field: "quality",
+          label: "quality",
+          type: "string",
+          component: "select",
+          enum: ["medium", "high"],
+        },
+        {
+          field: "size",
+          label: "size",
+          type: "string",
+          component: "select",
+          enum: ["1024x1024", "1024x1536", "1536x1024"],
+        },
+      ]}
+      params={{ size: "1024x1024", quality: "medium" }}
+      maxOutputs={1}
+      disabled={false}
+      compact
+      includeOutputCount={false}
+      onChange={change}
+    />,
+  );
+  expect(screen.getByRole("radiogroup", { name: "画质" })).toBeTruthy();
+  expect(screen.getByRole("radiogroup", { name: "尺寸" })).toBeTruthy();
+  expect(screen.queryByText("自定义")).toBeNull();
+  expect(
+    screen
+      .getByRole("radio", { name: "1024 × 1024" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("radio", { name: "高" }));
+  expect(change).toHaveBeenLastCalledWith({
+    size: "1024x1024",
+    quality: "high",
+  });
+  fireEvent.click(screen.getByRole("radio", { name: "1024 × 1536" }));
+  expect(change).toHaveBeenLastCalledWith({
+    size: "1024x1536",
+    quality: "medium",
+  });
+});
+
 it("比例与清晰度只展示模型声明的选项，取消选中不清空草稿", () => {
   const change = mockFn();
   render(

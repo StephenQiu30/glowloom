@@ -1,13 +1,22 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Clock, Layers, SlidersHorizontal, SquareDashed } from "lucide-react";
+import {
+  Clock,
+  Layers,
+  SlidersHorizontal,
+  SquareDashed,
+  Sun,
+} from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   GenerationParameters,
   generationAspectRatioLabel,
   generationBackgroundLabel,
   generationDurationScale,
+  generationImageSizeLabel,
+  generationImageSizeRatio,
+  generationQualityLabel,
   outputCountLimit,
   RatioShape,
 } from "./generation-parameters";
@@ -25,6 +34,7 @@ export function GenerationToolbarParameters({
   duration,
   durationLabel = "视频时长",
   background,
+  quality,
   showParameters = true,
   children,
   onChange,
@@ -37,6 +47,7 @@ export function GenerationToolbarParameters({
   duration?: ParamField;
   durationLabel?: string;
   background?: ParamField;
+  quality?: ParamField;
   showParameters?: boolean;
   children?: ReactNode;
   onChange: (params: PromptDraft["params"]) => void;
@@ -47,16 +58,19 @@ export function GenerationToolbarParameters({
     typeof params.resolution === "string" && params.resolution
       ? params.resolution
       : "";
-  const ratioLabel = generationAspectRatioLabel(aspectRatio);
+  const size = typeof params.size === "string" ? params.size : "";
+  const ratioLabel =
+    generationAspectRatioLabel(aspectRatio) || generationImageSizeRatio(size);
+  const formatLabel = resolution || (size && generationImageSizeLabel(size));
   const summaryNode =
-    ratioLabel && resolution ? (
+    ratioLabel && formatLabel ? (
       <>
         <span>{ratioLabel}</span>
         <span className="composer-param-divider" aria-hidden="true" />
-        <span>{resolution}</span>
+        <span>{formatLabel}</span>
       </>
     ) : (
-      ratioLabel || resolution || "参数"
+      ratioLabel || formatLabel || "参数"
     );
   const durationValue = duration
     ? (params[duration.field] ?? duration.default)
@@ -71,6 +85,9 @@ export function GenerationToolbarParameters({
     typeof backgroundValue === "string"
       ? generationBackgroundLabel(backgroundValue)
       : undefined;
+  const qualityValue = quality
+    ? (params.quality ?? quality.default)
+    : undefined;
   return (
     <>
       {showParameters && (
@@ -78,7 +95,7 @@ export function GenerationToolbarParameters({
           label="生成参数"
           icon={
             <RatioShape
-              value={aspectRatio}
+              value={aspectRatio || size}
               fallback={
                 <SlidersHorizontal
                   aria-hidden="true"
@@ -89,6 +106,7 @@ export function GenerationToolbarParameters({
           }
           value={summaryNode}
           disabled={disabled}
+          chevron={!ratioLabel && !formatLabel}
         >
           {enabled ? (
             children
@@ -97,6 +115,30 @@ export function GenerationToolbarParameters({
               请先选择可用模型，再配置生成参数。
             </p>
           )}
+        </ComposerToolbarPopover>
+      )}
+      {enabled && quality && (
+        <ComposerToolbarPopover
+          label="图片画质"
+          icon={<Sun aria-hidden="true" data-icon="inline-start" />}
+          value={
+            typeof qualityValue === "string" || typeof qualityValue === "number"
+              ? `画质 ${generationQualityLabel(qualityValue)}`
+              : "画质"
+          }
+          disabled={disabled}
+          width="compact"
+          chevron={false}
+        >
+          <GenerationParameters
+            fields={[quality]}
+            params={params}
+            maxOutputs={maxOutputs}
+            disabled={disabled}
+            compact
+            includeOutputCount={false}
+            onChange={onChange}
+          />
         </ComposerToolbarPopover>
       )}
       {enabled && (quantityLimit > 1 || outputCount !== 1) && (
@@ -108,7 +150,7 @@ export function GenerationToolbarParameters({
           width="quantity"
           chevron={false}
         >
-          <span className="text-xs text-muted-foreground">选择生成数量</span>
+          <span className="composer-parameter-label">选择生成数量</span>
           <ToggleGroup
             type="single"
             value={String(outputCount)}

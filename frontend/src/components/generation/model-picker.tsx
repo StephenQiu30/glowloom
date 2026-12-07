@@ -100,11 +100,11 @@ function ModelOptionContent({
   providerLogoAssetID,
 }: ModelOptionContentProps) {
   return (
-    <span className="flex min-w-0 items-center gap-3">
+    <span className="flex min-w-0 flex-1 items-center gap-2">
       {detailed && (
         <span
           aria-hidden="true"
-          className="flex size-8 shrink-0 items-center justify-center"
+          className="flex size-[42px] shrink-0 items-center justify-center rounded-lg"
         >
           <ProviderLogo
             adapterKey={providerAdapterKey}
@@ -121,12 +121,15 @@ function ModelOptionContent({
         />
       )}
       <span className="min-w-0 flex-1">
-        <span className="block wrap-anywhere whitespace-normal">
+        <span className="block truncate" title={name}>
           {name}
           {unavailable && !description ? " · 当前不可用" : ""}
         </span>
         {description && (
-          <span className="mt-0.5 block text-xs wrap-anywhere whitespace-normal text-muted-foreground">
+          <span
+            className="mt-0.5 block truncate text-xs text-muted-foreground"
+            title={description}
+          >
             {description}
           </span>
         )}
@@ -164,11 +167,19 @@ export function ModelPicker({
   const choices = models.flatMap((model) => {
     const id = model.current_version?.id;
     if (!id || !modelAvailableForMode(model, mode)) return [];
+    const name = model.display_name || model.key || "未命名模型";
+    const provider = model.provider_name
+      ? providerConnectionName({ name: model.provider_name })
+      : undefined;
     return [
       {
         id,
         model,
-        name: model.display_name || model.key || "未命名模型",
+        name,
+        description:
+          !compact && provider && !name.endsWith(` · ${provider}`)
+            ? provider
+            : undefined,
       },
     ];
   });
@@ -262,7 +273,7 @@ export function ModelPicker({
         </ComposerToolbarButton>
       }
     >
-      {choices.map(({ id, model, name }) => (
+      {choices.map(({ id, model, name, description }) => (
         <DropdownMenuRadioItem
           key={id}
           value={id}
@@ -274,11 +285,7 @@ export function ModelPicker({
             providerAdapterKey={model.provider_adapter_key}
             providerLogoAssetID={model.provider_logo_asset_id}
             detailed={!compact}
-            description={
-              !compact && model.provider_name
-                ? providerConnectionName({ name: model.provider_name })
-                : undefined
-            }
+            description={description}
           />
         </DropdownMenuRadioItem>
       ))}

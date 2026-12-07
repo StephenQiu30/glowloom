@@ -86,6 +86,35 @@ it("键盘打开模型列表并选择真实模型", async () => {
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });
 
+it("模型名称已有供应商后缀时只展示一次供应商", async () => {
+  const model = {
+    ...models[0],
+    display_name: "GPT Image 2.5 Sunburst · OpenAI",
+    provider_name: "OpenAI",
+    provider_adapter_key: "openai",
+  };
+  render(
+    <ModelPicker
+      models={[model]}
+      value="first-version"
+      disabled={false}
+      onSelect={mockFn()}
+    />,
+  );
+  fireEvent.keyDown(screen.getByRole("button", { name: "生成模型" }), {
+    key: "ArrowDown",
+  });
+  const option = await screen.findByRole("menuitemradio", {
+    name: model.display_name,
+  });
+  expect(option.textContent).toBe(model.display_name);
+  expect(
+    Array.from(option.querySelectorAll("span")).some(({ style }) =>
+      style.maskImage.includes("/brand/providers/openai.svg"),
+    ),
+  ).toBe(true);
+});
+
 it("仅展示当前模式可用模型，生命周期与Key不能点亮状态", async () => {
   const select = mockFn();
   const { unmount } = render(

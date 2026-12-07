@@ -1647,11 +1647,16 @@ function EditorWorkspace({
     entryLayout && creativeType === "image"
       ? parameterFields.find((field) => field.field === "background")
       : undefined;
+  const qualityField =
+    presentation === "home" && seed.capability === "image"
+      ? parameterFields.find((field) => field.field === "quality" && field.enum)
+      : undefined;
   const generalFields = parameterFields.filter(
     (field) =>
       field.field !== "output_count" &&
       field !== durationField &&
       field !== backgroundField &&
+      field !== qualityField &&
       (!collaborativeNegativeField || field.field !== "negative_prompt"),
   );
   const parameterControls = model ? (
@@ -1982,6 +1987,7 @@ function EditorWorkspace({
       duration={durationField}
       durationLabel={creativeType === "music" ? "音乐时长" : "视频时长"}
       background={backgroundField}
+      quality={qualityField}
       showParameters={
         !model || generalFields.length > 0 || !!collaborativeNegativeField
       }

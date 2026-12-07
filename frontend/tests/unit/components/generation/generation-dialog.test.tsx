@@ -2385,12 +2385,62 @@ it.each(["home", "conversation"] as const)(
     expect(trigger.textContent).toContain("不透明背景");
     expect(screen.queryByRole("button", { name: "生成参数" })).toBeNull();
     fireEvent.click(trigger);
-    const field = await screen.findByRole("combobox", { name: "背景选项" });
-    expect(field.textContent).toContain("不透明");
-    fireEvent.keyDown(field, { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("option", { name: "透明" }));
-    await waitFor(() => expect(field.textContent).toContain("透明"));
+    expect(
+      (await screen.findByRole("radio", { name: "不透明" })).getAttribute(
+        "aria-checked",
+      ),
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "透明" }));
     expect(trigger.textContent).toContain("透明背景");
     expect(api.quote).not.toHaveBeenCalled();
   },
 );
+
+it("首页 GPT Image 模型用比例尺寸摘要和独立画质入口", async () => {
+  const models = await api.models();
+  const model = models.items[0];
+  model.display_name = "GPT Image 2.5 Flare";
+  model.current_version.param_schema = [
+    {
+      field: "size",
+      label: "size",
+      component: "select",
+      type: "string",
+      enum: ["1024x1024", "1536x1024", "1024x1536"],
+      default: "1024x1024",
+    },
+    {
+      field: "quality",
+      label: "quality",
+      component: "select",
+      type: "string",
+      enum: ["low", "medium", "high"],
+      default: "medium",
+    },
+  ];
+  api.models.mockResolvedValue(models);
+  render(
+    <RichGeneration
+      projectID={project.id}
+      presentation="home"
+      seed={{ project, capability: "image", creationType: "image", prompt: "" }}
+    />,
+  );
+  const picker = await screen.findByRole("button", { name: "生成模型" });
+  await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
+  fireEvent.keyDown(picker, { key: "ArrowDown" });
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: model.display_name }),
+  );
+
+  const format = screen.getByRole("button", { name: "生成参数" });
+  const quality = screen.getByRole("button", { name: "图片画质" });
+  expect(format.textContent).toContain("1:1");
+  expect(format.textContent).toContain("1024 × 1024");
+  expect(quality.textContent).toContain("画质 中");
+  fireEvent.click(format);
+  fireEvent.click(await screen.findByRole("radio", { name: "1024 × 1536" }));
+  expect(format.textContent).toContain("2:3");
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(api.quote).not.toHaveBeenCalled();
+});

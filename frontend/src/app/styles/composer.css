@@ -48,6 +48,7 @@
   padding-inline-end: 4px;
 }
 .creation-tools:is([data-slot="input-group-addon"], [data-composer-toolbar]) {
+  --composer-desktop-control-size: var(--ui-control-size-standard);
   min-height: 32px;
   height: auto;
   padding: 0;
@@ -311,7 +312,10 @@
 
 /* Shared creation controls, used by home, conversations and canvas composers. */
 .composer-toolbar {
-  --toolbar-control-size: var(--ui-control-size-standard);
+  --toolbar-control-size: var(
+    --composer-desktop-control-size,
+    var(--ui-control-size-compact)
+  );
   display: flex;
   width: 100%;
   min-width: 0;
@@ -370,8 +374,8 @@
   max-width: 100%;
   gap: var(--spacing);
   border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  font-weight: 450;
+  font-size: 0.875rem;
+  font-weight: 400;
   line-height: var(--ui-leading-control);
 }
 .composer-control[data-creation-mode] {
@@ -409,6 +413,7 @@
 }
 .composer-popover[data-slot] {
   width: 336px;
+  border-radius: var(--radius-panel);
   min-width: 0;
   max-width: min(
     calc(100vw - 32px),
@@ -436,10 +441,23 @@
 .composer-popover [data-slot="field"] {
   gap: 10px;
 }
+.composer-parameter-label {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
 [data-composer-choice]
   [data-slot="dropdown-menu-radio-item"][data-state="checked"] {
-  background-color: var(--accent);
-  color: var(--accent-foreground);
+  background-color: var(--creation-track);
+  color: var(--foreground);
+}
+.composer-model-list [data-slot="dropdown-menu-label"] {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.composer-model-list
+  .model-select-option[data-slot="dropdown-menu-radio-item"][data-highlighted] {
+  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 .composer-model-list[data-slot] {
   max-height: min(
@@ -456,6 +474,7 @@
   flex-wrap: wrap;
   gap: 4px;
   padding: 2px;
+  background-color: var(--creation-track);
 }
 .composer-parameter-options [data-slot="toggle-group-item"] {
   flex: 1 1 auto;
@@ -466,14 +485,31 @@
   padding: 8px 4px;
   overflow-wrap: anywhere;
   white-space: normal;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.composer-parameter-options [data-slot="toggle-group-item"][data-state="on"] {
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  color: var(--foreground);
+  box-shadow: inset 0 -2px
+    color-mix(in srgb, var(--brand-accent) 75%, transparent);
 }
 .composer-ratio-options[data-slot] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
 }
-.composer-ratio-options [data-slot="toggle-group-item"] {
+.composer-size-options[data-slot] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+}
+:is(.composer-ratio-options, .composer-size-options)
+  [data-slot="toggle-group-item"] {
   height: 56px;
   flex-direction: column;
+}
+.composer-size-options [data-slot="toggle-group-item"] {
+  min-height: 76px;
+  height: 100%;
 }
 .composer-ratio-shape {
   flex-shrink: 0;
