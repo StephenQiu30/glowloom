@@ -1095,6 +1095,14 @@ function TimelineWorkspace({
           hasVisual={timeline.clips.some(
             (clip) => clip.kind === "video" || clip.kind === "image",
           )}
+          hasCaptions={timeline.clips.some(
+            (clip) =>
+              (clip.kind === "text" || clip.kind === "subtitle") &&
+              !!clip.text.trim() &&
+              timeline.tracks.some(
+                (track) => track.id === clip.track_id && track.visible,
+              ),
+          )}
           aspectRatio={timeline.aspect_ratio}
           nodeTitle={node?.title}
           onAddToCanvas={deliver}

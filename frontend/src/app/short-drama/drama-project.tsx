@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import useSWR from "swr";
-import { useEffect, useRef, useState } from "react";
+import useSWR, { useSWRConfig } from "swr";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listAgentSkills } from "@/api/agent";
 import { readPromptDraft, listPromptDrafts } from "@/api/promptEditor";
 import { readStudioBrief } from "./studio-brief";
@@ -285,6 +285,13 @@ function ProjectWorkspace({
   writable,
   initialVideo,
 }: ProjectProps & { recovered?: ReturnType<typeof restoreStudioInput> }) {
+  const { mutate } = useSWRConfig();
+  const refreshEpisodeProgress = useCallback(
+    (episode: string) => {
+      void mutate([owner, projectID, episode, "episode-production"]);
+    },
+    [mutate, owner, projectID],
+  );
   const content = useRef<HTMLDivElement>(null);
   const conversationMemory = useConversationContext();
   const scriptViewport = useRef<HTMLDivElement>(null);
@@ -732,7 +739,6 @@ function ProjectWorkspace({
                         ? (cardSkills.find((s) => s.builtin_name === method)
                             ?.name ?? method)
                         : (shotCardSkill?.name ?? "画布交付"))}{" "}
-                  · 结果写到本项目画布
                 </p>
               )}
               <ConversationWorkspace
@@ -741,6 +747,7 @@ function ProjectWorkspace({
                 studioContext={
                   openedEpisode ? { episode_id: openedEpisode } : {}
                 }
+                onEpisodeProgress={refreshEpisodeProgress}
                 onOpenEpisode={(id) => {
                   setOpenedEpisode(id);
                   openStage(

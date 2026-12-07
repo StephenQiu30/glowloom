@@ -281,11 +281,15 @@ export async function writeCanvasDrafts(
   targetCanvas?: string,
   source?: z.infer<typeof scriptExcerptPin>,
   sceneKey?: string,
+  onWriteIssue?: (reason: string) => void,
 ) {
   const tool = draftTool.safeParse(
     tools.glowloom_canvas_append_drafts ?? tools.canvas_append_drafts,
   );
-  if (!tool.success) return { status: 'pending' as const };
+  if (!tool.success) {
+    onWriteIssue?.('tool_unavailable');
+    return { status: 'pending' as const };
+  }
   const operationId = runIdentifier(
     runId,
     sceneKey ? 'canvas:append-drafts:' + sceneKey : 'canvas:append-drafts',
@@ -305,9 +309,17 @@ export async function writeCanvasDrafts(
           { toolCallId: operationId, abortSignal: signal },
         ),
       );
-      if (!result.success) break;
+      if (!result.success) {
+        onWriteIssue?.('invalid_mcp_response');
+        break;
+      }
       const message = result.data.content[0]?.text ?? '';
       if (result.data.isError) {
+        onWriteIssue?.(
+          message.match(
+            /\b(agent_[a-z_]+|invalid_agent_request|PROJECTION_DRIFT|INVALID_COMMAND_PROJECTION|SQLSTATE [0-9A-Z]{5})\b/,
+          )?.[0] ?? 'tool_rejected',
+        );
         if (
           /baseline changed|idempotency conflict|agent.*conflict/i.test(message)
         )
@@ -317,8 +329,13 @@ export async function writeCanvasDrafts(
       const written = receipt.parse(JSON.parse(message)).result;
       if (targetCanvas && written.canvas_id !== targetCanvas) break;
       return written;
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      onWriteIssue?.(
+        error instanceof z.ZodError
+          ? 'invalid_canvas_receipt'
+          : 'canvas_write_transport',
+      );
     }
   }
   return { status: 'pending' as const };
@@ -346,6 +363,7 @@ export async function runEpisodeStoryboards(
     nodes: number,
   ) => Promise<void>,
   onUnconfirmed?: (text: string) => void,
+  onWriteIssue?: (reason: string) => void,
 ) {
   const pin = episodePin.parse(input);
   const tool = draftTool.parse(
@@ -436,6 +454,7 @@ export async function runEpisodeStoryboards(
       canvasId,
       scene.source,
       key,
+      onWriteIssue,
     );
     if (
       delivery.status === 'pending' ||

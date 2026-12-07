@@ -41,6 +41,7 @@ import { ResultFrame, ResultMediaPreview } from "./result-media-preview";
 
 type TaskDetailProps = {
   adoptLabel?: string;
+  taskName?: string;
   projectID: string;
   id: string;
   onAdopt?: (id: string, kind: string) => Promise<void> | void;
@@ -59,6 +60,7 @@ function ScopedTaskDetail({
   id,
   onAdopt,
   adoptLabel = "采用结果到画布",
+  taskName,
   onAdoptText,
   onReuse,
   outputID,
@@ -401,7 +403,7 @@ function ScopedTaskDetail({
                   completed={task.status === "completed"}
                 />
               ) : null}
-              {onAdopt && (
+              {onAdopt && task.status === "completed" && (
                 <Button
                   disabled={adopting}
                   onClick={() => void adopt(o.media_asset_id!, o.kind!)}
@@ -416,6 +418,20 @@ function ScopedTaskDetail({
     </>
   );
   if (presentation === "inline") {
+    const phase = task
+      ? (
+          {
+            confirmed: "已确认，等待执行",
+            submitting: "正在提交",
+            submitted: "模型正在生成",
+            succeeded: "正在处理模型结果",
+            ingesting: "正在保存到项目素材库",
+            unknown: "正在核对原任务结果",
+            reconciling: "正在核对原任务结果",
+            completed: "已保存到项目素材库",
+          } as Record<string, string>
+        )[task.status ?? ""]
+      : "正在读取原任务";
     const notice =
       error ||
       (task &&
@@ -424,18 +440,55 @@ function ScopedTaskDetail({
         : "");
     const recoverable = task?.billing_outcome?.delivery_state === "recoverable";
     return (
-      <section aria-label="生成结果" className="min-w-0" aria-live="polite">
+      <section
+        aria-label="生成结果"
+        className="min-w-0 space-y-2"
+        aria-live="polite"
+      >
+        {taskName && phase && !notice && (
+          <div
+            role="status"
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+          >
+            {task?.status !== "completed" && <Spinner aria-hidden />}
+            <span>
+              {taskName} · {phase}
+            </span>
+          </div>
+        )}
         {notice || recoverable ? (
-          <FeedbackToast
-            message={notice || "结果可重新取回"}
-            action={
-              recoverable
-                ? { label: "取回结果", onClick: () => void recover() }
-                : error || task?.status === "unknown"
-                  ? { label: "重新查询", onClick: () => setRetry((n) => n + 1) }
-                  : undefined
-            }
-          />
+          taskName ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+              <span>{notice || "结果可取回"}</span>
+              {recoverable || error || task?.status === "unknown" ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => {
+                    if (recoverable) void recover();
+                    else setRetry((n) => n + 1);
+                  }}
+                >
+                  {recoverable ? "取回结果" : "重新查询"}
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <FeedbackToast
+              message={notice || "结果可重新取回"}
+              action={
+                recoverable
+                  ? { label: "取回结果", onClick: () => void recover() }
+                  : error || task?.status === "unknown"
+                    ? {
+                        label: "重新查询",
+                        onClick: () => setRetry((n) => n + 1),
+                      }
+                    : undefined
+              }
+            />
+          )
         ) : null}
         {!notice &&
         !recoverable &&

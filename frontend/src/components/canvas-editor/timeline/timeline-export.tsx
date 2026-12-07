@@ -9,6 +9,7 @@ import {
   retryMediaExport,
   previewMediaExport,
   downloadMediaExport,
+  downloadMediaExportSubtitles,
 } from "@/api/mediaExports";
 import { RequestError } from "@/lib/request";
 import {
@@ -30,7 +31,6 @@ import {
   PopoverContent,
   PopoverHeader,
   PopoverTitle,
-  PopoverDescription,
 } from "@/components/ui/popover";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -129,6 +129,7 @@ type ExportProps = {
   projectID: string;
   disabled: boolean;
   hasVisual: boolean;
+  hasCaptions?: boolean;
   aspectRatio: string;
   nodeTitle?: string;
   localDeliveryOnly?: boolean;
@@ -151,6 +152,7 @@ function TimelineExportSession({
   projectID,
   disabled,
   hasVisual,
+  hasCaptions,
   nodeTitle = "时间线",
   localDeliveryOnly = false,
   compact = false,
@@ -175,6 +177,7 @@ function TimelineExportSession({
   const [job, setJob] = useState<API.ExportJobResponse | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [downloadingCaptions, setDownloadingCaptions] = useState(false);
   const [delivery, setDelivery] = useState<
     "idle" | "working" | "canvas" | "local" | "native" | "failed"
   >("idle");
@@ -638,7 +641,6 @@ function TimelineExportSession({
         >
           <PopoverHeader>
             <PopoverTitle id={`${fieldID}-title`}>导出设置</PopoverTitle>
-            <PopoverDescription>选择导出位置、分辨率和格式</PopoverDescription>
           </PopoverHeader>
           <FieldGroup className="gap-3">
             <Field>
@@ -826,6 +828,39 @@ function TimelineExportSession({
                       : job.settings?.destination === "canvas"
                         ? "添加到画布"
                         : "下载到本地"}
+                </Button>
+              )}
+            {hasCaptions &&
+              job?.status === "succeeded" &&
+              job.output_kind === "video" &&
+              job.id && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={downloadingCaptions}
+                  onClick={async () => {
+                    setDownloadingCaptions(true);
+                    setError("");
+                    try {
+                      const data = await downloadMediaExportSubtitles({
+                        job_id: job.id!,
+                        project_id: projectID,
+                      });
+                      const saver = await import("file-saver");
+                      if (alive.current)
+                        (saver.saveAs ?? saver.default)(
+                          data,
+                          `${job.settings?.file_name || nodeTitle}.srt`,
+                        );
+                    } catch (cause) {
+                      if (alive.current)
+                        setError(exportErrorMessage(cause, "字幕下载未完成"));
+                    } finally {
+                      if (alive.current) setDownloadingCaptions(false);
+                    }
+                  }}
+                >
+                  {downloadingCaptions ? "正在下载字幕…" : "下载字幕"}
                 </Button>
               )}
             {job?.output_kind === "jianying" &&

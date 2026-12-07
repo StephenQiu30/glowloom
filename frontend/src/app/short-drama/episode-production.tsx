@@ -419,7 +419,7 @@ function EpisodeWorkspace({
         />
       )}
       <FieldSet className="grid gap-2" disabled={!writable || write.locked}>
-        <FieldLegend className="font-medium">跨场角色、场景与道具</FieldLegend>
+        <FieldLegend className="font-medium">本集设定</FieldLegend>
         {data.needs_review && (
           <Alert>
             <AlertDescription>
@@ -493,12 +493,6 @@ function EpisodeWorkspace({
             </div>
           ))}
         </div>
-        {data.definitions?.map((d) => (
-          <p className="text-xs text-muted-foreground" key={d.entry_id}>
-            已采用 · {d.name}
-            {d.description && ` · ${d.description}`}
-          </p>
-        ))}
         <Button
           className="w-fit"
           onClick={adopt}
@@ -568,7 +562,7 @@ function EpisodeWorkspace({
               });
             }}
           >
-            按剧本生成基础分镜 · 每场三镜
+            生成基础分镜
           </Button>
         )}
       </div>
@@ -592,7 +586,7 @@ function EpisodeWorkspace({
                 </ItemTitle>
                 {delivery?.shot_titles?.length ? (
                   <p className="text-sm text-muted-foreground">
-                    {delivery.shot_titles.join(" / ")}
+                    {delivery.shot_titles.length} 镜
                   </p>
                 ) : null}
                 <ItemActions className="flex-wrap">
@@ -707,14 +701,21 @@ function EpisodeWorkspace({
       </div>
       {preview && (
         <section className="grid min-w-0 gap-3" aria-label="整集素材与时间线">
-          <h3 className={styles.heading}>整集素材与时间线</h3>
+          <div className={styles.sectionHeader}>
+            <h3 className={styles.heading}>镜头视频</h3>
+            <span className="text-sm text-muted-foreground">
+              {preview.shots?.filter((shot) => shot.status === "ready")
+                .length ?? 0}
+              /{preview.shots?.length ?? 0} 已采用
+            </span>
+          </div>
           <ItemGroup>
             {preview.shots?.map((s, i) => {
-              const adoptTake = (asset: string, revision: number) => {
+              const adoptTake = async (asset: string, revision: number) => {
                 const node = s.node_id;
                 const continuity = data.continuity;
-                if (!node || !continuity) return;
-                void write.submit(async ({ signal }) => {
+                if (!node || !continuity) return false;
+                return write.submit(async ({ signal }) => {
                   await adoptAgentEpisodeTake(
                     params,
                     {
@@ -753,6 +754,7 @@ function EpisodeWorkspace({
                       {s.prompt && (
                         <ShotGeneration
                           project={project}
+                          taskScope={`${owner}/${data.continuity}/${s.node_id}`}
                           title={s.title ?? "分镜"}
                           prompt={[
                             s.prompt,

@@ -64,6 +64,7 @@ export function ConversationWorkspace({
   onLock,
   onUseReply,
   onOpenEpisode,
+  onEpisodeProgress,
   replyAction,
   textReference,
   useReplyLabel,
@@ -89,6 +90,7 @@ export function ConversationWorkspace({
   onLock?: (locked: boolean) => void;
   onUseReply?: (text: string) => void;
   onOpenEpisode?: (id: string) => void;
+  onEpisodeProgress?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => ReactNode;
   textReference?: DraftTextReference;
   useReplyLabel?: string;
@@ -100,6 +102,15 @@ export function ConversationWorkspace({
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });
+  const sceneDelivery = c.activeRunID
+    ? c.runMap[c.activeRunID]?.snapshot.events?.findLast(
+        (event) => event.event_type === "episode.scene.completed",
+      )
+    : undefined;
+  useEffect(() => {
+    const episode = sceneDelivery?.payload.episode_id;
+    if (typeof episode === "string") onEpisodeProgress?.(episode);
+  }, [sceneDelivery, onEpisodeProgress]);
   useSpaceSwitchGuard(() => {
     if (c.phase !== "idle") return false;
     return draftText(c.draft).trim() || c.draft.references.length

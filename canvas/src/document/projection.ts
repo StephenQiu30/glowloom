@@ -253,6 +253,24 @@ export function serviceProjection(snapshot: any, base: any) {
         config.editor.document = clone(node.textDocument);
       }
     }
+    // Go omits an empty editor metadata map. Preserve nonempty metadata and
+    // accept older shared documents that materialized the empty object.
+    if (
+      config.editor?.metadata &&
+      !Object.keys(config.editor.metadata).length &&
+      !original?.config?.editor?.metadata
+    ) {
+      delete config.editor.metadata;
+    }
+    // TimelineClip serializes unbound nullable fields as null in Go. Older
+    // browser editors could leave these keys absent in the shared document.
+    if (Array.isArray(config.timeline?.clips)) {
+      for (const clip of config.timeline.clips) {
+        clip.node_id ??= null;
+        clip.asset_id ??= null;
+        clip.source_duration_ms ??= null;
+      }
+    }
     return result;
   });
   return {

@@ -178,7 +178,11 @@ func openEpisodeStudio(t *testing.T) episodeStudio {
 		}
 		var cards []map[string]string
 		for _, shot := range []string{"全景", "中景", "特写"} {
-			cards = append(cards, map[string]string{"kind": "shot", "title": scene + " · " + shot, "text": "阿禾带着行李箱。景别：" + shot})
+			text := "阿禾带着行李箱。\n景别：" + shot
+			if scene == "站台" && shot == "中景" {
+				text += "\n对白：阿禾：还来得及。"
+			}
+			cards = append(cards, map[string]string{"kind": "shot", "title": scene + " · " + shot, "text": text})
 		}
 		if scene == "车厢" && interrupt.Swap(false) {
 			cards = nil
@@ -358,9 +362,28 @@ func testEpisodeExport(t *testing.T, basic bool) {
 		require.Equal(t, s.videos[i], *shot.AssetID)
 	}
 	original := *preview.TimelineNodeID
+	if !basic {
+		var captions []struct {
+			Text       string
+			StartMS    int64
+			DurationMS int64
+		}
+		require.NoError(t, s.admin.Raw(`SELECT clip->>'text' AS text,
+            (clip->>'start_ms')::bigint AS start_ms, (clip->>'duration_ms')::bigint AS duration_ms
+            FROM canvas.node, jsonb_array_elements(config->'timeline'->'clips') AS clip
+            WHERE id=? AND clip->>'kind'='subtitle'`, original).Scan(&captions).Error)
+		require.Len(t, captions, 1)
+		require.Equal(t, "阿禾：还来得及。", captions[0].Text)
+		require.Equal(t, preview.Shots[0].DurationMS, captions[0].StartMS)
+		require.Equal(t, preview.Shots[1].DurationMS, captions[0].DurationMS)
+	}
 	decode(t, post(ep+"/timeline", choice), &preview)
 	require.Equal(t, original, *preview.TimelineNodeID)
-	for _, kind := range []tool.OutputKind{tool.OutputVideo, tool.OutputFCPXML} {
+	kinds := []tool.OutputKind{tool.OutputVideo}
+	if basic {
+		kinds = append(kinds, tool.OutputFCPXML)
+	}
+	for _, kind := range kinds {
 		var job tool.ExportJob
 		decode(t, requestJSON(t, client, "POST", project+"/media-exports", toolapp.CreateInput{CanvasID: s.canvas, NodeID: original, Revision: preview.ExportRevision, OutputKind: kind, Settings: &tool.ExportSettings{FileName: "回程", Destination: "local", Resolution: 720}}, map[string]string{"Idempotency-Key": uuid.NewString()}, 202), &job)
 		s.render(t, job.ID)
@@ -369,6 +392,11 @@ func testEpisodeExport(t *testing.T, basic bool) {
 		require.Equal(t, tool.Succeeded, job.Status)
 		body := requestJSON(t, client, "GET", root+"/download?project_id="+s.project.String(), nil, nil, 200)
 		require.Equal(t, *job.SHA256, fmt.Sprintf("%x", sha256.Sum256(body)))
+		if !basic && kind == tool.OutputVideo {
+			srt := requestJSON(t, client, "GET", root+"/subtitles?project_id="+s.project.String(), nil, nil, 200)
+			require.Contains(t, string(srt), "00:00:00,600 --> 00:00:01,200")
+			require.Contains(t, string(srt), "阿禾：还来得及。")
+		}
 		if kind == tool.OutputFCPXML {
 			z, e := zip.NewReader(bytes.NewReader(body), int64(len(body)))
 			require.NoError(t, e)

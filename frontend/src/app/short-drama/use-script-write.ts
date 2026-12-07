@@ -15,20 +15,21 @@ export function useScriptWrite() {
   useEffect(() => () => controller.current?.abort(), []);
 
   async function submit(next?: Command) {
-    if (controller.current) return;
+    if (controller.current || (next && command.current)) return false;
     command.current ??= next ?? null;
-    if (!command.current) return;
+    if (!command.current) return false;
     const flight = new AbortController();
     controller.current = flight;
     setPending(true);
     setError("");
     try {
       await command.current({ signal: flight.signal });
-      if (flight.signal.aborted) return;
+      if (flight.signal.aborted) return false;
       command.current = null;
       setUnknown(false);
+      return true;
     } catch (reason) {
-      if (flight.signal.aborted) return;
+      if (flight.signal.aborted) return false;
       const rejected =
         reason instanceof RequestError &&
         [400, 401, 403, 404, 409, 413, 415, 422].includes(reason.status) &&
@@ -40,6 +41,7 @@ export function useScriptWrite() {
           ? readErrorMessage(reason)
           : "结果尚未确认，请核对并重试原操作。",
       );
+      return false;
     } finally {
       controller.current = null;
       if (!flight.signal.aborted) setPending(false);

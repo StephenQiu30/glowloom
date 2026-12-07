@@ -139,6 +139,8 @@ type Props = {
   referenceSources?: CanvasReferenceSource[];
   subjectSources?: CanvasSubjectReferenceSource[];
   draftID?: string;
+  resumeOperationID?: string;
+  inlineTaskName?: string;
   presentation?: "canvas" | "home" | "assistant" | "conversation";
   onComposerSession?: (session: ComposerSession | null) => void;
   onSkillShortcut?: () => void;
@@ -498,6 +500,8 @@ function EditorWorkspace({
   presentation,
   onComposerSession,
   onOperationReady,
+  resumeOperationID,
+  inlineTaskName,
   onSkillShortcut,
   headerActions,
   canvasToolbar,
@@ -633,7 +637,7 @@ function EditorWorkspace({
     [task, setTask] = useState<string | null>(
       initialCurrent.submission?.state === "accepted"
         ? (initialCurrent.submission.operation_id ?? null)
-        : null,
+        : (resumeOperationID ?? null),
     ),
     [revision, setRevision] = useState(snapshot.revision),
     [saveState, setSaveState] = useState("已保存"),
@@ -2006,6 +2010,7 @@ function EditorWorkspace({
         presentation={compact ? "inline" : "default"}
         onAdopt={onAdopt}
         adoptLabel={adoptLabel}
+        taskName={inlineTaskName}
         onAdoptText={onAdoptText}
       />
     );
