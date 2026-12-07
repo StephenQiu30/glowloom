@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { OrchestrationAuditSummary } from '../orchestration/orchestration.types.js';
 import { ReasoningSanitizerService } from '../reasoning/reasoning-sanitizer.service.js';
 import type { PublicHistoryTurn } from '../reasoning/reasoning-sanitizer.service.js';
 import {
@@ -77,6 +78,7 @@ export interface ContextManifest {
   droppedHistoryCount: number;
   droppedEvidenceCount: number;
   droppedCrossSessionCount: number;
+  orchestration?: OrchestrationAuditSummary;
 }
 
 export interface AssembledContext {

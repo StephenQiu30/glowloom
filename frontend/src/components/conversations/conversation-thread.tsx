@@ -49,9 +49,11 @@ import {
   canRegenerateConversationRun,
   operationBatchCandidateKind,
   readCanvasSceneApplied,
+  readIntentClassified,
   readMemoryUpdates,
   readOperationBatch,
   readShotDeliveryProposal,
+  readTaskPlan,
   runBuiltinSkillLabels,
   shotDeliveryCandidateKind,
   type ConversationCanvasSceneSync,
@@ -61,6 +63,7 @@ import { readErrorMessage } from "@/lib/read-error";
 import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
 import { projectSource, type ProjectSource } from "./project-citation";
+import { TaskPlanCard } from "./task-plan-card";
 const labels: Record<string, string> = {
   accepted: "已受理",
   running: "正在创作",
@@ -294,17 +297,21 @@ export function ConversationThread({
                     .join(""),
                 }))
                 .filter((item) => item.text.trim().length > 0);
-              const persistedScenePayload = s.events?.findLast(
+              const completedPayload = s.events?.findLast(
                 (e) => e.event_type === "run.completed",
-              )?.payload.canvas_scene;
+              )?.payload;
+              const persistedScenePayload = completedPayload?.canvas_scene;
               const persistedMemoryUpdates = readMemoryUpdates(
-                s.events?.findLast((e) => e.event_type === "run.completed")
-                  ?.payload.memory_updates,
+                completedPayload?.memory_updates,
               );
               const memoryUpdates =
                 run.memoryUpdates && run.memoryUpdates.length > 0
                   ? run.memoryUpdates
                   : persistedMemoryUpdates;
+              const intent =
+                run.intent ?? readIntentClassified(completedPayload?.intent);
+              const taskPlan =
+                run.taskPlan ?? readTaskPlan(completedPayload?.task_plan);
               const canvasScene =
                 run.lastCanvasScene ??
                 (persistedScenePayload &&
@@ -428,6 +435,7 @@ export function ConversationThread({
                         !messages.length &&
                         !streaming?.text &&
                         !hasReasoningTrace &&
+                        !taskPlan &&
                         !terminalStatuses.has(state.status) &&
                         c.active &&
                         !c.stopping &&
@@ -642,6 +650,13 @@ export function ConversationThread({
                               </Button>
                             ))}
                           </div>
+                        )}
+                        {taskPlan && taskPlan.steps.length > 0 && (
+                          <TaskPlanCard
+                            plan={taskPlan}
+                            intent={intent}
+                            active={!terminalStatuses.has(state.status)}
+                          />
                         )}
                         {hasReasoningTrace && (
                           <Trace>

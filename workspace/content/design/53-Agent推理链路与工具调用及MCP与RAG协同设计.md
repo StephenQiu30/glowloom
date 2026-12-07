@@ -216,6 +216,8 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 
 ### 4.3 Tool Calling 安全治理、策略矩阵与 HITL 审批
 
+> 两级意图识别与复杂度分级、意图驱动工具集裁剪与监督器（只读退避重试/写操作幂等/自修复）、Plan-and-Execute DAG 动态任务编排、交付前 Critic 自检与前端实时计划卡片的完整专项设计，见[设计56 · Agent 意图识别与工具调用及任务编排架构设计](56-Agent意图识别与工具调用及任务编排架构设计.md)。
+
 #### 4.3.1 四重交集策略（`ToolPolicyService`）
 
 源码位于 `agent/src/modules/tool-calling/tool-policy.service.ts` 与 `agent/src/modules/pi/pi-producer.service.ts`。每个 ReAct 角色在单次运行中可见的工具集合严格等于：

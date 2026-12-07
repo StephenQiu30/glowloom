@@ -19,6 +19,17 @@ import {
   type ActiveMcpSession,
 } from '../mcp/mcp-session.service.js';
 import { canvasWorkflowSchema } from '../orchestration/pipelines/canvas-delivery.workflow.js';
+import { CriticGateService } from '../orchestration/critic-gate.service.js';
+import { IntentRouterService } from '../orchestration/intent-router.service.js';
+import {
+  resolveOrchestratorMode,
+  type GatewayTextGenerator,
+  type IntentClassification,
+  type OrchestrationAuditSummary,
+  type TaskPlanSnapshot,
+} from '../orchestration/orchestration.types.js';
+import { TaskOrchestratorService } from '../orchestration/task-orchestrator.service.js';
+import { TaskPlannerService } from '../orchestration/task-planner.service.js';
 import type { PiRuntimeEvent } from '../pi/pi-producer.service.js';
 import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
 import { ReasoningSanitizerService } from '../reasoning/reasoning-sanitizer.service.js';
@@ -29,6 +40,7 @@ import {
 } from '../skill/skill-contract.adapter.js';
 import { SkillParserService } from '../skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from '../skill/skill-registry.service.js';
+import { ToolOrchestratorService } from '../tool-calling/tool-orchestrator.service.js';
 import { ToolPolicyService } from '../tool-calling/tool-policy.service.js';
 import type { MCPClient } from '../../infrastructure/go-business/mcp-business.client.js';
 import { McpServiceRegistry } from '../mcp/mcp-registry.loader.js';
@@ -174,11 +186,13 @@ export class SessionService implements AgentApplication {
   private readonly contextAssembler: ContextAssemblerService;
   private readonly contextCompactor: ContextCompactorService;
   private readonly toolPolicy: ToolPolicyService;
+  private readonly toolOrchestrator = new ToolOrchestratorService();
   private readonly mcpSessionManager: McpSessionManagerService;
   private readonly mcpServices: McpServiceRegistry;
   private readonly citationVerifier = new CitationVerifierService();
   private projectEvidenceRag: ProjectEvidenceRagRuntime | undefined;
   private ragIntelligence: GatewayRagIntelligenceProvider | undefined;
+  private gatewayOrchestrator: GatewayTextGenerator | undefined;
   private contextMemory: ContextMemoryRepository | undefined;
   private privateVectorIndex: PrivateVectorIndexService | undefined;
   private readonly indexedSkillCatalogDigests = new Set<string>();
@@ -189,6 +203,10 @@ export class SessionService implements AgentApplication {
 
   attachRagIntelligence(provider: GatewayRagIntelligenceProvider): void {
     this.ragIntelligence = provider;
+  }
+
+  attachGatewayOrchestrator(gateway: GatewayTextGenerator): void {
+    this.gatewayOrchestrator = gateway;
   }
 
   attachContextMemory(
@@ -2105,6 +2123,10 @@ export class SessionService implements AgentApplication {
       });
       let lastCompactionRecommended = false;
       let lastIncludedEvidenceCitations: string[] = [];
+      let lastIntentClassification: IntentClassification | undefined;
+      let lastTaskPlan: TaskPlanSnapshot | undefined;
+      let lastCriticAdjusted = false;
+      const orchestratorMode = resolveOrchestratorMode();
 
       const generateText = async (goal: string) => {
         const rawHistory = domain
@@ -2120,8 +2142,70 @@ export class SessionService implements AgentApplication {
           domain?.contract.output.type === 'evidence-review';
         const preRetrieveStart = new Date();
 
+        // L1 Two-tier Intent Recognition & Complexity Routing (Design 56 §4.1).
+        const intentRouter = new IntentRouterService(
+          this.gatewayOrchestrator,
+          this.privateVectorIndex,
+        );
+        const intentClassification =
+          orchestratorMode === 'off'
+            ? undefined
+            : await intentRouter.classify({
+                goal: ragQuestion,
+                mode: orchestratorMode,
+                ...(explicitlySelected
+                  ? { explicitSkillNames: packages.map((p) => p.name) }
+                  : {}),
+                hasDomainContract: Boolean(domain),
+                hasSelectionContext: Boolean(
+                  selected || hasCanvasReferences || source,
+                ),
+                hasRecentHistory: rawHistory.length > 0,
+                recentHistory: rawHistory.slice(-4).map((t) => ({
+                  role: t.role,
+                  content: t.content,
+                })),
+                availableSkills: packages.map((pkg) => ({
+                  skillId: pkg.name,
+                  name: pkg.name,
+                  title: pkg.catalogTitle ?? pkg.name,
+                  description: pkg.description,
+                  version: pkg.digest.slice(0, 12),
+                })),
+                identity: mcpIdentity,
+                ...(modelKey ? { modelKey } : {}),
+                signal: controller.signal,
+              });
+        if (intentClassification) {
+          lastIntentClassification = intentClassification;
+          publishEphemeralEvent('intent.classified', {
+            primary_domain: intentClassification.primaryDomain,
+            secondary_domains: intentClassification.secondaryDomains,
+            complexity: intentClassification.complexity,
+            confidence: intentClassification.confidence,
+            source: intentClassification.source,
+            recommended_skills: intentClassification.recommendedSkills,
+          });
+          if (
+            intentClassification.needsClarification &&
+            intentClassification.clarificationQuestion &&
+            !domain &&
+            !draftTarget &&
+            !field
+          ) {
+            return intentClassification.clarificationQuestion;
+          }
+        }
+
+        const skipHeavyRag =
+          intentClassification?.complexity === 'direct' &&
+          intentClassification.primaryDomain === 'qa_chat';
+
         const [ragResult, memoryContext] = await Promise.all([
-          projectRagEnabled && projectEvidenceGateway && projectRagRuntime
+          !skipHeavyRag &&
+          projectRagEnabled &&
+          projectEvidenceGateway &&
+          projectRagRuntime
             ? projectRagRuntime.orchestrator
                 .retrieve(
                   projectEvidenceGateway,
@@ -2199,9 +2283,18 @@ export class SessionService implements AgentApplication {
                 .filter(Boolean)
                 .join('\n\n')
             : '';
-        const retrievalGaps = ragResult?.gaps.length
-          ? `项目检索缺口：\n${ragResult.gaps.map((gap) => `- ${gap}`).join('\n')}`
-          : '';
+        const recommendedSkillHint =
+          intentClassification?.recommendedSkills.length && !explicitlySelected
+            ? `意图路由推荐参考技能：${intentClassification.recommendedSkills.join('、')}`
+            : '';
+        const retrievalGaps = [
+          recommendedSkillHint,
+          ragResult?.gaps.length
+            ? `项目检索缺口：\n${ragResult.gaps.map((gap) => `- ${gap}`).join('\n')}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
         const reasoningEffort = isEvidenceReview
           ? 'high'
           : domain?.contract.output.type === 'canvas-cards'
@@ -2290,6 +2383,55 @@ export class SessionService implements AgentApplication {
         lastCompactionRecommended = context.manifest.compactionRecommended;
         lastIncludedEvidenceCitations =
           context.manifest.includedEvidenceCitations;
+        // L2 Intent-Scoped Tool Pruning & Supervised Execution (Design 56 §4.2).
+        const prunedToolset = intentClassification
+          ? this.toolOrchestrator.pruneToolsForIntent(
+              modelTools,
+              intentClassification,
+            )
+          : {
+              tools: modelTools,
+              totalBefore: Object.keys(modelTools).length,
+              totalAfter: Object.keys(modelTools).length,
+              prunedCount: 0,
+            };
+        const supervisedTools = this.toolOrchestrator.superviseToolset(
+          prunedToolset.tools,
+          {
+            onTelemetry: (telemetry) => {
+              runTracer?.recordSpan(`tool.${telemetry.toolName}`, {
+                metadata: {
+                  effect: telemetry.effect,
+                  durationMs: telemetry.durationMs,
+                  retryCount: telemetry.retryCount,
+                  ok: telemetry.ok,
+                  ...(telemetry.errorCategory
+                    ? { errorCategory: telemetry.errorCategory }
+                    : {}),
+                },
+              });
+            },
+          },
+        );
+        const orchestrationAudit: OrchestrationAuditSummary | undefined =
+          intentClassification
+            ? {
+                intent: {
+                  primaryDomain: intentClassification.primaryDomain,
+                  secondaryDomains: intentClassification.secondaryDomains,
+                  complexity: intentClassification.complexity,
+                  confidence: intentClassification.confidence,
+                  source: intentClassification.source,
+                  recommendedSkills: intentClassification.recommendedSkills,
+                  needsClarification: intentClassification.needsClarification,
+                },
+                prunedToolCount: prunedToolset.prunedCount,
+                exposedToolCount: prunedToolset.totalAfter,
+              }
+            : undefined;
+        if (orchestrationAudit) {
+          context.manifest.orchestration = orchestrationAudit;
+        }
         if (this.contextMemory) {
           void this.contextMemory
             .recordContextManifest(
@@ -2345,6 +2487,159 @@ export class SessionService implements AgentApplication {
           for (const skill of packages)
             await recordSkill('skill.applied', skill.digest);
         }
+
+        // L3 Plan-and-Execute DAG Orchestration for composite multi-domain tasks (Design 56 §4.3).
+        if (
+          intentClassification?.complexity === 'planned_dag' &&
+          !domain &&
+          !draftTarget &&
+          !field
+        ) {
+          const taskPlanner = new TaskPlannerService(this.gatewayOrchestrator);
+          const taskOrchestrator = new TaskOrchestratorService(taskPlanner);
+          const plan = await taskPlanner.buildPlan({
+            goal: ragQuestion,
+            intent: intentClassification,
+            availableToolNames: Object.keys(modelTools),
+            confirmedConstraints: projectMemorySnapshot.constraints,
+            mode: orchestratorMode,
+            identity: mcpIdentity,
+            ...(modelKey ? { modelKey } : {}),
+            signal: controller.signal,
+          });
+          if (plan) {
+            lastTaskPlan = plan;
+            publishEphemeralEvent('plan.created', {
+              plan_id: plan.planId,
+              version: plan.version,
+              replan_count: plan.replanCount,
+              steps: plan.steps.map((s) => ({
+                step_id: s.stepId,
+                title: s.title,
+                kind: s.kind,
+                role: s.role,
+                depends_on: s.dependsOn,
+                status: s.status,
+              })),
+            });
+
+            const fullSupervisedTools =
+              this.toolOrchestrator.superviseToolset(modelTools);
+            const dagResult = await taskOrchestrator.executePlan({
+              plan,
+              goal: ragQuestion,
+              availableToolNames: Object.keys(modelTools),
+              signal: controller.signal,
+              onPlanUpdated: (updatedPlan) => {
+                lastTaskPlan = updatedPlan;
+                publishEphemeralEvent('plan.created', {
+                  plan_id: updatedPlan.planId,
+                  version: updatedPlan.version,
+                  replan_count: updatedPlan.replanCount,
+                  steps: updatedPlan.steps.map((s) => ({
+                    step_id: s.stepId,
+                    title: s.title,
+                    kind: s.kind,
+                    role: s.role,
+                    depends_on: s.dependsOn,
+                    status: s.status,
+                    ...(s.outputSummary
+                      ? { output_summary: s.outputSummary }
+                      : {}),
+                    ...(s.errorCode ? { error_code: s.errorCode } : {}),
+                    ...(s.durationMs !== undefined
+                      ? { duration_ms: s.durationMs }
+                      : {}),
+                  })),
+                });
+              },
+              onStepUpdated: (activePlan, step) => {
+                lastTaskPlan = activePlan;
+                publishEphemeralEvent('plan.step.updated', {
+                  plan_id: activePlan.planId,
+                  version: activePlan.version,
+                  step_id: step.stepId,
+                  title: step.title,
+                  status: step.status,
+                  ...(step.outputSummary
+                    ? { output_summary: step.outputSummary }
+                    : {}),
+                  ...(step.errorCode ? { error_code: step.errorCode } : {}),
+                  ...(step.durationMs !== undefined
+                    ? { duration_ms: step.durationMs }
+                    : {}),
+                });
+              },
+              runStep: async ({ step, upstreamSummaries, signal }) => {
+                const stepPruned = this.toolOrchestrator.pruneToolsForIntent(
+                  fullSupervisedTools,
+                  intentClassification,
+                  step.allowedTools,
+                );
+                const upstreamText = upstreamSummaries.length
+                  ? `\n\n上游已完成步骤结论（供衔接参考）：\n${upstreamSummaries.map((u) => `- [${u.stepId} ${u.title}] ${u.summary}`).join('\n')}`
+                  : '';
+                const stepPrompt = `当前执行计划步骤 [${step.stepId}] ${step.title}（角色：${step.role}）。\n步骤目标：${step.goal}${upstreamText}`;
+                const stepGen = await producer.generate(stepPrompt, {
+                  onSkillActivated,
+                  onEvent: handlePiRuntimeEvent,
+                  ...(currentCanvasId ? { currentCanvasId } : {}),
+                  maxSteps: 4,
+                  maxTotalTurns: 8,
+                  maxExpertSteps: 4,
+                  maxToolSteps: 12,
+                  maxInputTokens: context.manifest.budget.availableInputTokens,
+                  streaming: false,
+                  history: context.history.slice(-4),
+                  abortSignal: signal,
+                  modelSettings: {
+                    timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
+                    ...resolvedReasoning.providerOptions,
+                  } as Record<string, unknown>,
+                  toolsets: {
+                    glowloom: stepPruned.tools,
+                  },
+                });
+                if (stepGen.reasoning) {
+                  const redactedStepReasoning =
+                    this.reasoningSanitizer.redactForUi(stepGen.reasoning);
+                  if (redactedStepReasoning) {
+                    collectedReasoningParts.push(redactedStepReasoning);
+                  }
+                }
+                return { text: stepGen.text ?? '' };
+              },
+            });
+
+            lastTaskPlan = dagResult.plan;
+            if (orchestrationAudit) {
+              orchestrationAudit.taskPlanId = dagResult.plan.planId;
+              orchestrationAudit.planStepCount = dagResult.plan.steps.length;
+              orchestrationAudit.replanCount = dagResult.plan.replanCount;
+            }
+            const combinedDraft = dagResult.stepOutputs
+              .map((o) => `### ${o.title}\n\n${o.text.trim()}`)
+              .join('\n\n');
+            const critic = new CriticGateService(this.gatewayOrchestrator);
+            const checked = await critic.verify({
+              draftReply: combinedDraft || '已完成全部计划步骤。',
+              goal: ragQuestion,
+              plan: dagResult.plan,
+              gaps: dagResult.gaps,
+              confirmedConstraints: projectMemorySnapshot.constraints,
+              allowedCitations: evidence.sources.map((src) => src.key),
+              identity: mcpIdentity,
+              ...(modelKey ? { modelKey } : {}),
+              signal: controller.signal,
+            });
+            lastCriticAdjusted = checked.adjusted;
+            if (orchestrationAudit) {
+              orchestrationAudit.criticAdjusted = checked.adjusted;
+            }
+            return checked.text;
+          }
+        }
+
         const generated = await producer.generate(context.userPrompt, {
           onSkillActivated,
           onEvent: handlePiRuntimeEvent,
@@ -2362,7 +2657,7 @@ export class SessionService implements AgentApplication {
             ...resolvedReasoning.providerOptions,
           } as Record<string, unknown>,
           toolsets: {
-            glowloom: modelTools,
+            glowloom: supervisedTools,
           },
         });
         if (generated.reasoning) {
@@ -2627,6 +2922,20 @@ export class SessionService implements AgentApplication {
         evidenceCount: evidence.sources.length,
         memoryUpdateCount: memoryUpdates.length,
         hasCanvasScene: Boolean(persistedCanvasScene),
+        ...(lastIntentClassification
+          ? {
+              intentDomain: lastIntentClassification.primaryDomain,
+              intentComplexity: lastIntentClassification.complexity,
+            }
+          : {}),
+        ...(lastTaskPlan
+          ? {
+              taskPlanId: lastTaskPlan.planId,
+              planStepCount: lastTaskPlan.steps.length,
+              replanCount: lastTaskPlan.replanCount,
+              criticAdjusted: lastCriticAdjusted,
+            }
+          : {}),
       });
       await this.publishEvents(
         await this.options.store.transitionRun(
@@ -2643,6 +2952,44 @@ export class SessionService implements AgentApplication {
               : {}),
             ...(memoryUpdates.length > 0
               ? { memory_updates: memoryUpdates }
+              : {}),
+            ...(lastIntentClassification
+              ? {
+                  intent: {
+                    primary_domain: lastIntentClassification.primaryDomain,
+                    secondary_domains:
+                      lastIntentClassification.secondaryDomains,
+                    complexity: lastIntentClassification.complexity,
+                    confidence: lastIntentClassification.confidence,
+                    source: lastIntentClassification.source,
+                    recommended_skills:
+                      lastIntentClassification.recommendedSkills,
+                  },
+                }
+              : {}),
+            ...(lastTaskPlan
+              ? {
+                  task_plan: {
+                    plan_id: lastTaskPlan.planId,
+                    version: lastTaskPlan.version,
+                    replan_count: lastTaskPlan.replanCount,
+                    steps: lastTaskPlan.steps.map((s) => ({
+                      step_id: s.stepId,
+                      title: s.title,
+                      kind: s.kind,
+                      role: s.role,
+                      depends_on: s.dependsOn,
+                      status: s.status,
+                      ...(s.outputSummary
+                        ? { output_summary: s.outputSummary }
+                        : {}),
+                      ...(s.errorCode ? { error_code: s.errorCode } : {}),
+                      ...(s.durationMs !== undefined
+                        ? { duration_ms: s.durationMs }
+                        : {}),
+                    })),
+                  },
+                }
               : {}),
             ...(proposal
               ? { shot_field_proposal: proposal }

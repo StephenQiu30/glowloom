@@ -1,0 +1,633 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import { z } from 'zod';
+import { IntentRouterService } from '../src/modules/orchestration/intent-router.service.js';
+import {
+  TaskPlannerService,
+  validateDagPlan,
+} from '../src/modules/orchestration/task-planner.service.js';
+import { TaskOrchestratorService } from '../src/modules/orchestration/task-orchestrator.service.js';
+import { CriticGateService } from '../src/modules/orchestration/critic-gate.service.js';
+import {
+  ToolOrchestratorService,
+  classifyToolError,
+} from '../src/modules/tool-calling/tool-orchestrator.service.js';
+import type {
+  GatewayTextGenerator,
+  IntentClassification,
+  TaskPlanSnapshot,
+  TaskPlanStep,
+} from '../src/modules/orchestration/orchestration.types.js';
+import type { PrivateVectorIndexService } from '../src/modules/rag/private-vector-index.service.js';
+import type { PipelineDefinition } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+
+const testIdentity = {
+  orgId: '00000000-0000-0000-0000-000000000001',
+  projectId: '00000000-0000-0000-0000-000000000002',
+  actorId: '00000000-0000-0000-0000-000000000003',
+  scopeId: 'project:00000000-0000-0000-0000-000000000002',
+};
+
+describe('IntentRouterService (Design 56 §4.1)', () => {
+  it('prioritizes explicit Skill or domain contract above heuristic rules', async () => {
+    const generateTextMock = jest.fn<GatewayTextGenerator['generateText']>();
+    const gateway: GatewayTextGenerator = {
+      generateText: generateTextMock,
+    };
+    const router = new IntentRouterService(gateway);
+
+    const res = await router.classify({
+      goal: '你好，介绍一下三幕结构',
+      explicitSkillNames: ['script-review-builtin'],
+      identity: testIdentity,
+      modelKey: 'gpt-4o-mini',
+    });
+
+    expect(res.source).toBe('explicit');
+    expect(res.complexity).toBe('tool_loop');
+    expect(res.confidence).toBe(1);
+    expect(res.recommendedSkills).toEqual(['script-review-builtin']);
+    expect(gateway.generateText).not.toHaveBeenCalled();
+  });
+
+  it('routes pure conceptual Q&A directly without planning or LLM fallback', async () => {
+    const generateTextMock = jest.fn<GatewayTextGenerator['generateText']>();
+    const gateway: GatewayTextGenerator = {
+      generateText: generateTextMock,
+    };
+    const router = new IntentRouterService(gateway);
+
+    const res = await router.classify({
+      goal: '什么是镜头语言和景别切换原则？',
+      identity: testIdentity,
+      modelKey: 'gpt-4o-mini',
+    });
+
+    expect(res.primaryDomain).toBe('qa_chat');
+    expect(res.complexity).toBe('direct');
+    expect(res.source).toBe('rule');
+    expect(res.needsClarification).toBe(false);
+    expect(gateway.generateText).not.toHaveBeenCalled();
+  });
+
+  it('routes multi-domain composite workflows to planned_dag', async () => {
+    const router = new IntentRouterService();
+
+    const res = await router.classify({
+      goal: '先核查第1集和第2集的伏笔矛盾，再把线索整理成关系板画到画布上',
+    });
+
+    expect(res.primaryDomain).toBe('composite_workflow');
+    expect(res.complexity).toBe('planned_dag');
+    expect(res.secondaryDomains).toEqual(
+      expect.arrayContaining(['knowledge_research', 'canvas_design']),
+    );
+    expect(res.needsClarification).toBe(false);
+  });
+
+  it('flags targetless ambiguous write requests for clarification when ungrounded', async () => {
+    const router = new IntentRouterService();
+
+    const ungrounded = await router.classify({
+      goal: '帮我把那一段重写一下',
+      hasSelectionContext: false,
+      hasRecentHistory: false,
+    });
+    expect(ungrounded.needsClarification).toBe(true);
+    expect(ungrounded.missingSlots).toContain('target_object');
+    expect(ungrounded.clarificationQuestion).toBeTruthy();
+
+    const grounded = await router.classify({
+      goal: '帮我把那一段重写一下',
+      hasSelectionContext: true,
+    });
+    expect(grounded.needsClarification).toBe(false);
+  });
+
+  it('falls back to lightweight gateway LLM on low-confidence input and gracefully recovers on timeout', async () => {
+    const generateTextMock = jest
+      .fn<GatewayTextGenerator['generateText']>()
+      .mockResolvedValueOnce({
+        text: JSON.stringify({
+          primaryDomain: 'knowledge_research',
+          secondaryDomains: [],
+          complexity: 'tool_loop',
+          confidence: 0.87,
+          needsClarification: false,
+          missingSlots: [],
+          rationale: 'user asks about character backstory',
+        }),
+      });
+    const gateway: GatewayTextGenerator = {
+      generateText: generateTextMock,
+    };
+    const router = new IntentRouterService(gateway);
+
+    const llmClassified = await router.classify({
+      goal: '林雪和周明之间到底藏了什么秘密',
+      identity: testIdentity,
+      modelKey: 'gpt-4o-mini',
+    });
+    expect(llmClassified.source).toBe('llm');
+    expect(llmClassified.primaryDomain).toBe('knowledge_research');
+    expect(llmClassified.complexity).toBe('tool_loop');
+
+    // Timeout / rejection falls back cleanly to rule result without crashing.
+    generateTextMock.mockRejectedValueOnce(new Error('gateway timeout'));
+    const fallback = await router.classify({
+      goal: '林雪和周明之间到底藏了什么秘密',
+      identity: testIdentity,
+      modelKey: 'gpt-4o-mini',
+    });
+    expect(fallback.source).toBe('rule');
+    expect(fallback.primaryDomain).toBe('qa_chat');
+  });
+
+  it('attaches semantic Skill recommendations via PrivateVectorIndexService when non-direct', async () => {
+    const privateVectorIndex = {
+      searchSkills: jest
+        .fn<PrivateVectorIndexService['searchSkills']>()
+        .mockResolvedValue([
+          {
+            id: 's1',
+            score: 0.91,
+            mode: 'vector',
+            metadata: {
+              skillId: 'continuity-audit',
+              name: 'continuity-audit',
+              title: '连戏核查',
+              description: '核查剧本伏笔与前后连戏冲突',
+              version: '1.0.0',
+            },
+          },
+          {
+            id: 's2',
+            score: 0.78,
+            mode: 'vector',
+            metadata: {
+              skillId: 'script-polish',
+              name: 'script-polish',
+              title: '剧本润色',
+              description: '润色剧本台词与节奏',
+              version: '1.0.0',
+            },
+          },
+        ]),
+    } as unknown as PrivateVectorIndexService;
+    const router = new IntentRouterService(undefined, privateVectorIndex);
+
+    const res = await router.classify({
+      goal: '核查第3集的连戏伏笔',
+      identity: testIdentity,
+      availableSkills: [
+        {
+          skillId: 'continuity-audit',
+          name: 'continuity-audit',
+          title: '连戏核查',
+          description: '核查剧本伏笔与前后连戏冲突',
+          version: '1.0.0',
+        },
+      ],
+    });
+
+    expect(res.recommendedSkills).toEqual([
+      'continuity-audit',
+      'script-polish',
+    ]);
+  });
+});
+
+describe('ToolOrchestratorService (Design 56 §4.2)', () => {
+  const orchestrator = new ToolOrchestratorService();
+
+  const makeTool = (
+    effect: 'read' | 'write',
+    execute: (args: unknown) => Promise<unknown>,
+  ) => ({
+    mcp: { _meta: { effect } },
+    execute,
+  });
+
+  it('prunes tools strictly within authorized set by intent domain and step allowlist', () => {
+    const authorized = {
+      glowloom_search_project_evidence: makeTool('read', async () => ({})),
+      glowloom_canvas_inspect: makeTool('read', async () => ({})),
+      glowloom_canvas_create_scene: makeTool('write', async () => ({})),
+      glowloom_operation_propose: makeTool('write', async () => ({})),
+      remember_user_preference: makeTool('write', async () => ({})),
+    };
+
+    const canvasIntent: IntentClassification = {
+      primaryDomain: 'canvas_design',
+      secondaryDomains: [],
+      complexity: 'tool_loop',
+      confidence: 0.9,
+      source: 'rule',
+      recommendedSkills: [],
+      needsClarification: false,
+      missingSlots: [],
+      rationale: 'canvas',
+    };
+    const prunedCanvas = orchestrator.pruneToolsForIntent(
+      authorized,
+      canvasIntent,
+    );
+    expect(Object.keys(prunedCanvas.tools)).toEqual(
+      expect.arrayContaining([
+        'glowloom_canvas_inspect',
+        'glowloom_canvas_create_scene',
+        'glowloom_search_project_evidence',
+        'remember_user_preference',
+      ]),
+    );
+    expect(prunedCanvas.tools).not.toHaveProperty('glowloom_operation_propose');
+    expect(prunedCanvas.prunedCount).toBe(1);
+
+    // Step allowlist cannot expand beyond authorized tools.
+    const stepPruned = orchestrator.pruneToolsForIntent(
+      authorized,
+      canvasIntent,
+      ['canvas_inspect', 'non_existent_admin_tool'],
+    );
+    expect(Object.keys(stepPruned.tools)).toEqual(['glowloom_canvas_inspect']);
+  });
+
+  it('retries read-only tools on transient errors up to maxReadRetries, but never retries write tools', async () => {
+    let readCalls = 0;
+    let writeCalls = 0;
+    const telemetry: Array<{
+      toolName: string;
+      retryCount: number;
+      ok: boolean;
+    }> = [];
+
+    const supervised = orchestrator.superviseToolset(
+      {
+        search_docs: makeTool('read', async () => {
+          readCalls += 1;
+          if (readCalls < 3) {
+            throw new Error('503 temporarily unavailable');
+          }
+          return { items: ['ok'] };
+        }),
+        create_scene: makeTool('write', async () => {
+          writeCalls += 1;
+          throw new Error('503 temporarily unavailable');
+        }),
+      },
+      {
+        maxReadRetries: 2,
+        baseRetryDelayMs: 0,
+        onTelemetry: (ev) => telemetry.push(ev),
+      },
+    );
+
+    const readOut = await supervised.search_docs.execute({});
+    expect(readOut).toEqual({ items: ['ok'] });
+    expect(readCalls).toBe(3);
+
+    await expect(supervised.create_scene.execute({})).rejects.toThrow(
+      '503 temporarily unavailable',
+    );
+    expect(writeCalls).toBe(1);
+    expect(telemetry).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          toolName: 'search_docs',
+          retryCount: 2,
+          ok: true,
+        }),
+        expect.objectContaining({
+          toolName: 'create_scene',
+          retryCount: 0,
+          ok: false,
+        }),
+      ]),
+    );
+  });
+
+  it('converts Zod validation errors into structured self-repair feedback instead of crashing', async () => {
+    const schema = z.object({ episode_id: z.string().uuid() });
+    const supervised = orchestrator.superviseToolset({
+      read_episode: makeTool('read', async (args) => schema.parse(args)),
+    });
+
+    const out = (await supervised.read_episode.execute({
+      episode_id: 'not-a-uuid',
+    })) as Record<string, unknown>;
+
+    expect(out.status).toBe('validation_error');
+    expect(out.retryable).toBe(true);
+    expect(out.tool).toBe('read_episode');
+    expect(String(out.error)).toContain('episode_id');
+    expect(classifyToolError(new Error('revision_conflict'))).toBe(
+      'conflict_error',
+    );
+  });
+});
+
+describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () => {
+  const planner = new TaskPlannerService();
+  const orchestrator = new TaskOrchestratorService(planner);
+
+  const makeStep = (overrides: Partial<TaskPlanStep>): TaskPlanStep => ({
+    stepId: 'S1',
+    title: '步骤',
+    kind: 'retrieve',
+    role: 'producer',
+    domain: 'knowledge_research',
+    dependsOn: [],
+    allowedTools: [],
+    optional: false,
+    goal: '执行目标',
+    status: 'pending',
+    ...overrides,
+  });
+
+  it('rejects cyclic DAGs via Kahn topological validation and converts static PipelineDefinition', () => {
+    const cyclic = validateDagPlan([
+      makeStep({ stepId: 'S1', dependsOn: ['S2'] }),
+      makeStep({ stepId: 'S2', dependsOn: ['S1'] }),
+    ]);
+    expect(cyclic.valid).toBe(false);
+    expect(cyclic.reason).toContain('Cycle');
+
+    const staticPipeline: PipelineDefinition = {
+      id: 'pipe-demo',
+      version: '1.0.0',
+      description: '测试静态管线',
+      defaultAspectRatio: '9:16',
+      stages: [
+        {
+          id: 'st-1',
+          name: '编剧分场',
+          role: 'scriptwriter',
+          skill: 'script-outline',
+          maxReviewRounds: 1,
+        },
+        {
+          id: 'st-2',
+          name: '视觉生成审批',
+          role: 'production',
+          skill: 'shot-media',
+          maxReviewRounds: 1,
+          approvalGate: {
+            required: true,
+            stageKey: 'visual-gen',
+            quoteTool: 'operation_quote',
+          },
+        },
+      ],
+    };
+
+    const converted = planner.fromPipelineDefinition(
+      staticPipeline,
+      '制作第一集分镜',
+      ['operation_quote'],
+    );
+    expect(converted.steps).toHaveLength(2);
+    expect(converted.steps[0]?.dependsOn).toEqual([]);
+    expect(converted.steps[1]?.dependsOn).toEqual(['S1']);
+    expect(converted.steps[1]?.kind).toBe('approval');
+    expect(converted.steps[1]?.allowedTools).toEqual(['operation_quote']);
+  });
+
+  it('executes independent read steps in parallel and write steps sequentially', async () => {
+    const plan: TaskPlanSnapshot = {
+      planId: 'plan:par',
+      version: 1,
+      replanCount: 0,
+      steps: [
+        makeStep({ stepId: 'S1', title: '读证据A', kind: 'retrieve' }),
+        makeStep({ stepId: 'S2', title: '读证据B', kind: 'review' }),
+        makeStep({
+          stepId: 'S3',
+          title: '写画布1',
+          kind: 'tool',
+          dependsOn: ['S1', 'S2'],
+        }),
+        makeStep({
+          stepId: 'S4',
+          title: '写画布2',
+          kind: 'tool',
+          dependsOn: ['S1', 'S2'],
+        }),
+      ],
+    };
+
+    let activeReads = 0;
+    let maxConcurrentReads = 0;
+    let activeWrites = 0;
+    let maxConcurrentWrites = 0;
+    let upstreamSeenByS3 = 0;
+
+    const result = await orchestrator.executePlan({
+      plan,
+      goal: '核查并绘制画布',
+      availableToolNames: ['canvas_create_scene'],
+      signal: new AbortController().signal,
+      runStep: async ({ step, upstreamSummaries }) => {
+        if (step.kind === 'retrieve' || step.kind === 'review') {
+          activeReads += 1;
+          maxConcurrentReads = Math.max(maxConcurrentReads, activeReads);
+          await new Promise((r) => setTimeout(r, 25));
+          activeReads -= 1;
+          return { text: `${step.title} 结论` };
+        }
+        if (step.stepId === 'S3') upstreamSeenByS3 = upstreamSummaries.length;
+        activeWrites += 1;
+        maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+        await new Promise((r) => setTimeout(r, 15));
+        activeWrites -= 1;
+        return { text: `${step.title} 已落盘` };
+      },
+    });
+
+    expect(result.status).toBe('completed');
+    expect(maxConcurrentReads).toBe(2);
+    expect(maxConcurrentWrites).toBe(1);
+    expect(upstreamSeenByS3).toBe(2);
+  });
+
+  it('skips optional step failures and triggers bounded 1x local replan on required step failure', async () => {
+    const plan: TaskPlanSnapshot = {
+      planId: 'plan:recover',
+      version: 1,
+      replanCount: 0,
+      steps: [
+        makeStep({ stepId: 'S1', title: '首步核查', kind: 'retrieve' }),
+        makeStep({
+          stepId: 'S2',
+          title: '可选保存偏好',
+          kind: 'tool',
+          dependsOn: ['S1'],
+          optional: true,
+        }),
+        makeStep({
+          stepId: 'S3',
+          title: '必需画布写入',
+          kind: 'tool',
+          dependsOn: ['S1'],
+          optional: false,
+        }),
+      ],
+    };
+
+    const planUpdates: number[] = [];
+    const result = await orchestrator.executePlan({
+      plan,
+      goal: '核查并同步画布',
+      availableToolNames: ['search_and_verify_project_knowledge'],
+      signal: new AbortController().signal,
+      onPlanUpdated: (p) => planUpdates.push(p.version),
+      runStep: async ({ step }) => {
+        if (step.stepId === 'S1') return { text: '已核查证据 [E1]' };
+        if (step.stepId === 'S2') throw new Error('pref_write_timeout');
+        if (step.stepId === 'S3') throw new Error('canvas_locked');
+        return { text: '降级替代完成并保留建议方案' };
+      },
+    });
+
+    expect(planUpdates).toEqual([2]);
+    expect(result.plan.replanCount).toBe(1);
+    expect(result.stepOutputs.map((o) => o.stepId)).toEqual(['S1', 'R2']);
+    expect(result.gaps.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('suspends gracefully when a step signals waitingApproval', async () => {
+    const plan: TaskPlanSnapshot = {
+      planId: 'plan:hitl',
+      version: 1,
+      replanCount: 0,
+      steps: [
+        makeStep({ stepId: 'S1', title: '检索设定', kind: 'retrieve' }),
+        makeStep({
+          stepId: 'S2',
+          title: '提交生图提案',
+          kind: 'approval',
+          dependsOn: ['S1'],
+        }),
+        makeStep({
+          stepId: 'S3',
+          title: '后置整理',
+          kind: 'tool',
+          dependsOn: ['S2'],
+        }),
+      ],
+    };
+
+    const executed: string[] = [];
+    const result = await orchestrator.executePlan({
+      plan,
+      goal: '生成封面图',
+      availableToolNames: [],
+      signal: new AbortController().signal,
+      runStep: async ({ step }) => {
+        executed.push(step.stepId);
+        if (step.stepId === 'S2') {
+          return { text: '已生成报价，等待确认', waitingApproval: true };
+        }
+        return { text: '完成' };
+      },
+    });
+
+    expect(result.status).toBe('waiting_approval');
+    expect(executed).toEqual(['S1', 'S2']);
+    expect(result.plan.steps[1]?.status).toBe('waiting_approval');
+    expect(result.plan.steps[2]?.status).toBe('pending');
+  });
+});
+
+describe('CriticGateService (Design 56 §4.4)', () => {
+  it('strips fabricated citations and appends honest incomplete-step disclosure', async () => {
+    const critic = new CriticGateService();
+    const res = await critic.verify({
+      draftReply: '第1集确认主角持有钥匙 [E1]，并提到隐藏密室 [E99]。',
+      goal: '核查钥匙与密室线索',
+      allowedCitations: ['E1'],
+      plan: {
+        planId: 'plan:1',
+        version: 1,
+        replanCount: 0,
+        steps: [
+          {
+            stepId: 'S1',
+            title: '核查剧本',
+            kind: 'retrieve',
+            role: 'continuity_reviewer',
+            domain: 'knowledge_research',
+            dependsOn: [],
+            allowedTools: [],
+            optional: false,
+            goal: '核查',
+            status: 'completed',
+          },
+          {
+            stepId: 'S2',
+            title: '写入画布',
+            kind: 'tool',
+            role: 'producer',
+            domain: 'canvas_design',
+            dependsOn: ['S1'],
+            allowedTools: [],
+            optional: true,
+            goal: '写入',
+            status: 'skipped',
+            errorCode: 'canvas_unavailable',
+          },
+        ],
+      },
+    });
+
+    expect(res.adjusted).toBe(true);
+    expect(res.fabricatedCitations).toEqual(['E99']);
+    expect(res.text).toContain('[E1]');
+    expect(res.text).not.toContain('[E99]');
+    expect(res.text).toContain('写入画布');
+    expect(res.text).toContain('已跳过');
+  });
+
+  it('applies L3 constraint revision when gateway detects violation and passes through safely on timeout', async () => {
+    const generateTextMock = jest
+      .fn<GatewayTextGenerator['generateText']>()
+      .mockResolvedValueOnce({
+        text: '已按现代都市写实风格修正全部对白与场景描述，保留核心证据 [E1] 并去除超自然元素。',
+      });
+    const gateway: GatewayTextGenerator = {
+      generateText: generateTextMock,
+    };
+    const critic = new CriticGateService(gateway);
+
+    const revised = await critic.verify({
+      draftReply: '主角施展魔法打开传送门 [E1]。',
+      goal: '改写开场',
+      allowedCitations: ['E1'],
+      confirmedConstraints: ['现代都市写实题材，禁止出现超自然魔法'],
+      plan: {
+        planId: 'plan:2',
+        version: 1,
+        replanCount: 0,
+        steps: [],
+      },
+      identity: testIdentity,
+      modelKey: 'gpt-4o-mini',
+    });
+
+    expect(revised.adjusted).toBe(true);
+    expect(revised.notes).toContain('critic_constraint_revision');
+    expect(revised.text).toContain('现代都市写实');
+
+    // Safe pass-through on timeout.
+    generateTextMock.mockRejectedValueOnce(new Error('critic timeout'));
+    const passthrough = await critic.verify({
+      draftReply: '保留原稿输出 [E1]。',
+      goal: '改写开场',
+      allowedCitations: ['E1'],
+      confirmedConstraints: ['写实风格'],
+      plan: { planId: 'plan:3', version: 1, replanCount: 0, steps: [] },
+      identity: testIdentity,
+      modelKey: 'gpt-4o-mini',
+    });
+    expect(passthrough.adjusted).toBe(false);
+    expect(passthrough.text).toBe('保留原稿输出 [E1]。');
+  });
+});

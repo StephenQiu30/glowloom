@@ -1,0 +1,244 @@
+import { Injectable } from '@nestjs/common';
+import type { TaskPlanSnapshot, TaskPlanStep } from './orchestration.types.js';
+import { TaskPlannerService, validateDagPlan } from './task-planner.service.js';
+
+export interface StepExecutionOutput {
+  text: string;
+  waitingApproval?: boolean;
+}
+
+export type TaskStepRunner = (input: {
+  step: TaskPlanStep;
+  upstreamSummaries: ReadonlyArray<{
+    stepId: string;
+    title: string;
+    summary: string;
+  }>;
+  signal: AbortSignal;
+}) => Promise<StepExecutionOutput>;
+
+export interface TaskOrchestrationResult {
+  plan: TaskPlanSnapshot;
+  status: 'completed' | 'partial' | 'waiting_approval' | 'failed';
+  stepOutputs: Array<{ stepId: string; title: string; text: string }>;
+  gaps: string[];
+}
+
+function isReadParallelStep(step: TaskPlanStep): boolean {
+  return step.kind === 'retrieve' || step.kind === 'review';
+}
+
+/**
+ * Plan-and-Execute DAG Topology Scheduler (Design 56 §4.3):
+ *
+ * - Executes ready read-only steps (`retrieve` / `review`) in parallel;
+ * - Serializes write/tool/delegate/approval steps to protect revision consistency;
+ * - Suspends gracefully on `waitingApproval` (Temporal HITL);
+ * - Skips optional step failures without aborting the plan;
+ * - Triggers at most 1 bounded local replan (`maxReplans = 1`) on required step failure,
+ *   preserving all previously completed step outputs.
+ */
+@Injectable()
+export class TaskOrchestratorService {
+  constructor(private readonly planner: TaskPlannerService) {}
+
+  async executePlan(input: {
+    plan: TaskPlanSnapshot;
+    goal: string;
+    availableToolNames: readonly string[];
+    runStep: TaskStepRunner;
+    signal: AbortSignal;
+    onPlanUpdated?: (plan: TaskPlanSnapshot) => void;
+    onStepUpdated?: (plan: TaskPlanSnapshot, step: TaskPlanStep) => void;
+  }): Promise<TaskOrchestrationResult> {
+    let currentPlan: TaskPlanSnapshot = {
+      ...input.plan,
+      steps: input.plan.steps.map((s) => ({ ...s })),
+    };
+
+    const outputByStep = new Map<string, { title: string; text: string }>();
+    const gaps: string[] = [];
+
+    const executeOne = async (
+      step: TaskPlanStep,
+    ): Promise<'completed' | 'waiting_approval' | 'failed' | 'skipped'> => {
+      input.signal.throwIfAborted();
+      step.status = 'running';
+      input.onStepUpdated?.(currentPlan, { ...step });
+      const startedAt = Date.now();
+      const upstreamSummaries = step.dependsOn
+        .map((depId) => {
+          const out = outputByStep.get(depId);
+          return out
+            ? {
+                stepId: depId,
+                title: out.title,
+                summary: out.text.slice(0, 800),
+              }
+            : undefined;
+        })
+        .filter(
+          (item): item is { stepId: string; title: string; summary: string } =>
+            item !== undefined,
+        );
+
+      try {
+        const res = await input.runStep({
+          step,
+          upstreamSummaries,
+          signal: input.signal,
+        });
+        step.durationMs = Date.now() - startedAt;
+        if (res.waitingApproval) {
+          step.status = 'waiting_approval';
+          step.outputSummary = res.text.slice(0, 240);
+          input.onStepUpdated?.(currentPlan, { ...step });
+          return 'waiting_approval';
+        }
+        step.status = 'completed';
+        step.outputSummary = res.text.replace(/\s+/g, ' ').trim().slice(0, 240);
+        outputByStep.set(step.stepId, { title: step.title, text: res.text });
+        input.onStepUpdated?.(currentPlan, { ...step });
+        return 'completed';
+      } catch (error: unknown) {
+        input.signal.throwIfAborted();
+        step.durationMs = Date.now() - startedAt;
+        const message =
+          error instanceof Error
+            ? error.message
+            : String(error ?? 'step_failed');
+        step.errorCode = message.slice(0, 120);
+        if (step.optional) {
+          step.status = 'skipped';
+          gaps.push(
+            `可选步骤「${step.title}」未能完成（${step.errorCode}），已跳过。`,
+          );
+          input.onStepUpdated?.(currentPlan, { ...step });
+          return 'skipped';
+        }
+        step.status = 'failed';
+        input.onStepUpdated?.(currentPlan, { ...step });
+        return 'failed';
+      }
+    };
+
+    while (true) {
+      input.signal.throwIfAborted();
+      const validation = validateDagPlan(currentPlan.steps);
+      if (!validation.valid) {
+        return {
+          plan: currentPlan,
+          status: outputByStep.size > 0 ? 'partial' : 'failed',
+          stepOutputs: [...outputByStep.entries()].map(([stepId, v]) => ({
+            stepId,
+            ...v,
+          })),
+          gaps: [...gaps, validation.reason ?? 'invalid_plan_dag'],
+        };
+      }
+
+      const doneSet = new Set(
+        currentPlan.steps
+          .filter((s) => s.status === 'completed' || s.status === 'skipped')
+          .map((s) => s.stepId),
+      );
+      const ready = currentPlan.steps.filter(
+        (s) =>
+          s.status === 'pending' &&
+          s.dependsOn.every((depId) => doneSet.has(depId)),
+      );
+
+      if (ready.length === 0) {
+        break;
+      }
+
+      const parallelReadSteps = ready.filter(isReadParallelStep);
+      const sequentialWriteSteps = ready.filter((s) => !isReadParallelStep(s));
+
+      let failedStep: TaskPlanStep | undefined;
+      let waitingApproval = false;
+
+      if (parallelReadSteps.length > 0) {
+        const outcomes = await Promise.all(
+          parallelReadSteps.map(async (step) => ({
+            step,
+            outcome: await executeOne(step),
+          })),
+        );
+        for (const item of outcomes) {
+          if (item.outcome === 'waiting_approval') waitingApproval = true;
+          if (item.outcome === 'failed' && !failedStep) failedStep = item.step;
+        }
+      }
+
+      if (!waitingApproval && !failedStep) {
+        for (const step of sequentialWriteSteps) {
+          const outcome = await executeOne(step);
+          if (outcome === 'waiting_approval') {
+            waitingApproval = true;
+            break;
+          }
+          if (outcome === 'failed') {
+            failedStep = step;
+            break;
+          }
+        }
+      }
+
+      if (waitingApproval) {
+        return {
+          plan: currentPlan,
+          status: 'waiting_approval',
+          stepOutputs: [...outputByStep.entries()].map(([stepId, v]) => ({
+            stepId,
+            ...v,
+          })),
+          gaps,
+        };
+      }
+
+      if (failedStep) {
+        const replanned = await this.planner.replanRemaining({
+          originalPlan: currentPlan,
+          failedStepId: failedStep.stepId,
+          errorMessage: failedStep.errorCode ?? 'step_failed',
+          goal: input.goal,
+          availableToolNames: input.availableToolNames,
+        });
+        if (replanned) {
+          gaps.push(
+            `步骤「${failedStep.title}」执行失败，已触发局部重规划（第 ${replanned.replanCount} 次）。`,
+          );
+          currentPlan = replanned;
+          input.onPlanUpdated?.(currentPlan);
+          continue;
+        }
+        gaps.push(
+          `必需步骤「${failedStep.title}」失败且已达重规划上限（${failedStep.errorCode ?? 'unknown'}）。`,
+        );
+        return {
+          plan: currentPlan,
+          status: outputByStep.size > 0 ? 'partial' : 'failed',
+          stepOutputs: [...outputByStep.entries()].map(([stepId, v]) => ({
+            stepId,
+            ...v,
+          })),
+          gaps,
+        };
+      }
+    }
+
+    const hasFailuresOrSkips = currentPlan.steps.some(
+      (s) => s.status === 'failed' || s.status === 'skipped',
+    );
+    return {
+      plan: currentPlan,
+      status: hasFailuresOrSkips ? 'partial' : 'completed',
+      stepOutputs: [...outputByStep.entries()].map(([stepId, v]) => ({
+        stepId,
+        ...v,
+      })),
+      gaps,
+    };
+  }
+}

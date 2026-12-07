@@ -42,6 +42,7 @@ import {
   type ConversationSettings,
 } from "./conversation-context";
 import {
+  applyPlanStepUpdate,
   applyStreamingEvent,
   budgetMicros,
   isVersionedSkill,
@@ -52,8 +53,10 @@ import {
   mergeMessages,
   mergeRun,
   readCanvasSceneApplied,
+  readIntentClassified,
   readMemoryUpdate,
   readMessageParts,
+  readTaskPlan,
   skillManifest,
   terminalStatuses,
   isApprovalOutcomeUnknown,
@@ -986,6 +989,39 @@ export function useConversation({
             runs: {
               ...old.runs,
               [id]: { ...run, memoryUpdates: next },
+            },
+          };
+        }
+        if (event.event === "intent.classified") {
+          const intent = readIntentClassified(data);
+          if (!intent) return old;
+          return {
+            ...old,
+            runs: {
+              ...old.runs,
+              [id]: { ...run, intent },
+            },
+          };
+        }
+        if (event.event === "plan.created") {
+          const taskPlan = readTaskPlan(data);
+          if (!taskPlan) return old;
+          return {
+            ...old,
+            runs: {
+              ...old.runs,
+              [id]: { ...run, taskPlan },
+            },
+          };
+        }
+        if (event.event === "plan.step.updated") {
+          const taskPlan = applyPlanStepUpdate(run.taskPlan, data);
+          if (!taskPlan || taskPlan === run.taskPlan) return old;
+          return {
+            ...old,
+            runs: {
+              ...old.runs,
+              [id]: { ...run, taskPlan },
             },
           };
         }

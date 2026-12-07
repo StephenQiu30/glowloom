@@ -603,9 +603,9 @@ export async function bootstrapAgentProcess(
         if (indexActivities)
           liveProjectIndex = nestApp.get(ProjectEvidenceIndexService);
         if (businessGrpc) {
-          agentTeam.attachGatewayOrchestrator?.(
-            nestApp.get(GatewayOrchestratorService),
-          );
+          const gatewayOrchestrator = nestApp.get(GatewayOrchestratorService);
+          agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
+          service?.attachGatewayOrchestrator(gatewayOrchestrator);
         }
         if (!service) return;
         const session = service;

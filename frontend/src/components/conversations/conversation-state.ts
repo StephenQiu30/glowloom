@@ -550,6 +550,196 @@ export function readMemoryUpdates(value: unknown): ConversationMemoryUpdate[] {
   return out;
 }
 
+export interface ConversationIntentSummary {
+  primary_domain: string;
+  secondary_domains: string[];
+  complexity: "direct" | "tool_loop" | "planned_dag";
+  confidence: number;
+  source: "explicit" | "rule" | "llm" | "fallback";
+  recommended_skills: string[];
+}
+
+export type ConversationTaskPlanStepStatus =
+  | "pending"
+  | "running"
+  | "waiting_approval"
+  | "completed"
+  | "failed"
+  | "skipped";
+
+export interface ConversationTaskPlanStep {
+  step_id: string;
+  title: string;
+  kind: string;
+  role: string;
+  depends_on: string[];
+  status: ConversationTaskPlanStepStatus;
+  output_summary?: string;
+  error_code?: string;
+  duration_ms?: number;
+}
+
+export interface ConversationTaskPlan {
+  plan_id: string;
+  version: number;
+  replan_count: number;
+  steps: ConversationTaskPlanStep[];
+}
+
+const taskPlanStepStatuses = new Set<ConversationTaskPlanStepStatus>([
+  "pending",
+  "running",
+  "waiting_approval",
+  "completed",
+  "failed",
+  "skipped",
+]);
+
+function readStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is string =>
+      typeof item === "string" && item.trim().length > 0,
+  );
+}
+
+export function readIntentClassified(
+  value: unknown,
+): ConversationIntentSummary | undefined {
+  if (!record(value)) return undefined;
+  if (!nonBlank(value.primary_domain)) return undefined;
+  const complexity =
+    value.complexity === "direct" ||
+    value.complexity === "tool_loop" ||
+    value.complexity === "planned_dag"
+      ? value.complexity
+      : undefined;
+  const source =
+    value.source === "explicit" ||
+    value.source === "rule" ||
+    value.source === "llm" ||
+    value.source === "fallback"
+      ? value.source
+      : "rule";
+  if (!complexity) return undefined;
+  const confidence =
+    typeof value.confidence === "number" &&
+    Number.isFinite(value.confidence) &&
+    value.confidence >= 0 &&
+    value.confidence <= 1
+      ? value.confidence
+      : 0.7;
+  return {
+    primary_domain: value.primary_domain,
+    secondary_domains: readStringList(value.secondary_domains),
+    complexity,
+    confidence,
+    source,
+    recommended_skills: readStringList(value.recommended_skills),
+  };
+}
+
+function readTaskPlanStep(
+  value: unknown,
+): ConversationTaskPlanStep | undefined {
+  if (!record(value)) return undefined;
+  if (!nonBlank(value.step_id) || !nonBlank(value.title)) return undefined;
+  const status =
+    typeof value.status === "string" &&
+    taskPlanStepStatuses.has(value.status as ConversationTaskPlanStepStatus)
+      ? (value.status as ConversationTaskPlanStepStatus)
+      : "pending";
+  return {
+    step_id: value.step_id,
+    title: value.title,
+    kind: nonBlank(value.kind) ? value.kind : "draft",
+    role: nonBlank(value.role) ? value.role : "producer",
+    depends_on: readStringList(value.depends_on),
+    status,
+    ...(nonBlank(value.output_summary)
+      ? { output_summary: value.output_summary }
+      : {}),
+    ...(nonBlank(value.error_code) ? { error_code: value.error_code } : {}),
+    ...(typeof value.duration_ms === "number" &&
+    Number.isFinite(value.duration_ms) &&
+    value.duration_ms >= 0
+      ? { duration_ms: value.duration_ms }
+      : {}),
+  };
+}
+
+export function readTaskPlan(value: unknown): ConversationTaskPlan | undefined {
+  if (!record(value)) return undefined;
+  if (!nonBlank(value.plan_id) || !Array.isArray(value.steps)) return undefined;
+  const steps = value.steps
+    .map((item) => readTaskPlanStep(item))
+    .filter((item): item is ConversationTaskPlanStep => item !== undefined);
+  if (!steps.length) return undefined;
+  return {
+    plan_id: value.plan_id,
+    version:
+      typeof value.version === "number" &&
+      Number.isSafeInteger(value.version) &&
+      value.version >= 1
+        ? value.version
+        : 1,
+    replan_count:
+      typeof value.replan_count === "number" &&
+      Number.isSafeInteger(value.replan_count) &&
+      value.replan_count >= 0
+        ? value.replan_count
+        : 0,
+    steps,
+  };
+}
+
+export function applyPlanStepUpdate(
+  current: ConversationTaskPlan | undefined,
+  value: unknown,
+): ConversationTaskPlan | undefined {
+  if (!current || !record(value)) return current;
+  if (
+    !nonBlank(value.plan_id) ||
+    value.plan_id !== current.plan_id ||
+    !nonBlank(value.step_id) ||
+    typeof value.status !== "string" ||
+    !taskPlanStepStatuses.has(value.status as ConversationTaskPlanStepStatus)
+  ) {
+    return current;
+  }
+  const nextStatus = value.status as ConversationTaskPlanStepStatus;
+  let changed = false;
+  const nextSteps = current.steps.map((step) => {
+    if (step.step_id !== value.step_id) return step;
+    changed = true;
+    return {
+      ...step,
+      ...(nonBlank(value.title) ? { title: value.title } : {}),
+      status: nextStatus,
+      ...(nonBlank(value.output_summary)
+        ? { output_summary: value.output_summary }
+        : {}),
+      ...(nonBlank(value.error_code) ? { error_code: value.error_code } : {}),
+      ...(typeof value.duration_ms === "number" &&
+      Number.isFinite(value.duration_ms) &&
+      value.duration_ms >= 0
+        ? { duration_ms: value.duration_ms }
+        : {}),
+    };
+  });
+  if (!changed) return current;
+  return {
+    ...current,
+    version:
+      typeof value.version === "number" &&
+      Number.isSafeInteger(value.version) &&
+      value.version >= current.version
+        ? value.version
+        : current.version,
+    steps: nextSteps,
+  };
+}
+
 export interface ConversationRun {
   snapshot: API.RunSnapshot;
   messages: API.PublicMessage[];
@@ -557,6 +747,8 @@ export interface ConversationRun {
   streaming?: ConversationStreamingState;
   lastCanvasScene?: ConversationCanvasSceneSync;
   memoryUpdates?: ConversationMemoryUpdate[];
+  intent?: ConversationIntentSummary;
+  taskPlan?: ConversationTaskPlan;
 }
 export function evidenceHidden(snapshot: API.RunSnapshot) {
   return (
@@ -615,6 +807,8 @@ export function mergeRun(
     ...(current?.memoryUpdates?.length
       ? { memoryUpdates: current.memoryUpdates }
       : {}),
+    ...(current?.intent ? { intent: current.intent } : {}),
+    ...(current?.taskPlan ? { taskPlan: current.taskPlan } : {}),
   };
 }
 export function readMessageParts(
