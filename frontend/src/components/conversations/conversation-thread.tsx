@@ -48,10 +48,12 @@ import {
   isApprovalOutcomeUnknown,
   canRegenerateConversationRun,
   operationBatchCandidateKind,
+  readCanvasSceneApplied,
   readOperationBatch,
   readShotDeliveryProposal,
   runBuiltinSkillLabels,
   shotDeliveryCandidateKind,
+  type ConversationCanvasSceneSync,
 } from "./conversation-state";
 import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
@@ -87,6 +89,7 @@ export function ConversationThread({
   writable = false,
   onUseReply,
   onOpenEpisode,
+  onOpenCanvasScene,
   onOpenSource,
   replyAction,
   displayInput,
@@ -100,6 +103,7 @@ export function ConversationThread({
   onUseReply?: (text: string) => void;
   onOpenSource?: (source: ProjectSource) => void;
   onOpenEpisode?: (id: string) => void;
+  onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => React.ReactNode;
   displayInput?: (text: string) => string;
   onDraftProjectMemory?: (text: string) => void;
@@ -262,6 +266,18 @@ export function ConversationThread({
                     .join(""),
                 }))
                 .filter((item) => item.text.trim().length > 0);
+              const persistedScenePayload = s.events?.findLast(
+                (e) => e.event_type === "run.completed",
+              )?.payload.canvas_scene;
+              const canvasScene =
+                run.lastCanvasScene ??
+                (persistedScenePayload &&
+                typeof persistedScenePayload === "object" &&
+                !Array.isArray(persistedScenePayload)
+                  ? readCanvasSceneApplied(
+                      persistedScenePayload as Record<string, unknown>,
+                    )
+                  : undefined);
               const streaming = !terminalStatuses.has(state.status)
                 ? run.streaming
                 : undefined;
@@ -493,16 +509,25 @@ export function ConversationThread({
                             </Button>
                           </div>
                         )}
-                        {run.lastCanvasScene &&
-                          run.lastCanvasScene.createdCount > 0 && (
-                            <p
-                              role="status"
-                              className="text-xs text-muted-foreground"
-                            >
-                              已自动同步 {run.lastCanvasScene.createdCount}{" "}
-                              个节点到画布
-                            </p>
-                          )}
+                        {canvasScene && canvasScene.createdCount > 0 && (
+                          <div
+                            role="status"
+                            className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+                          >
+                            <span>
+                              已自动同步 {canvasScene.createdCount} 个节点到画布
+                            </span>
+                            {onOpenCanvasScene && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onOpenCanvasScene(canvasScene)}
+                              >
+                                在画布中查看
+                              </Button>
+                            )}
+                          </div>
+                        )}
                         <ShotFieldProposal
                           snapshot={s}
                           projectID={projectID}

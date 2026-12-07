@@ -24,6 +24,7 @@ export interface PiGatewayBinding {
   modelKey: string;
   runId: string;
   stepMs: number;
+  chunkMs?: number;
   streaming?: boolean;
   reasoningEffort?: ReasoningEffort;
   reasoningBudgetTokens?: number;
@@ -228,6 +229,20 @@ export function createOrchestratorStreamFn(
 
     if (binding.streaming) {
       void (async () => {
+        const chunkController = new AbortController();
+        const streamSignal = AbortSignal.any([signal, chunkController.signal]);
+        let chunkTimer: ReturnType<typeof setTimeout> | undefined;
+        const chunkMs =
+          binding.chunkMs && binding.chunkMs > 0 ? binding.chunkMs : undefined;
+        const armChunkTimer = () => {
+          if (chunkTimer) clearTimeout(chunkTimer);
+          if (!chunkMs) return;
+          chunkTimer = setTimeout(() => {
+            chunkController.abort(
+              new Error(`Model stream chunk timeout after ${chunkMs}ms`),
+            );
+          }, chunkMs);
+        };
         try {
           const message = assistantMessage(descriptor);
           eventStream.push({ type: 'start', partial: message });
@@ -235,8 +250,13 @@ export function createOrchestratorStreamFn(
           let thinkingIndex = -1;
           let finishReason: 'stop' | 'toolUse' | 'length' = 'stop';
 
-          for await (const frame of orchestrator.streamText(commonInput)) {
-            signal.throwIfAborted();
+          armChunkTimer();
+          for await (const frame of orchestrator.streamText({
+            ...commonInput,
+            signal: streamSignal,
+          })) {
+            armChunkTimer();
+            streamSignal.throwIfAborted();
             if (frame.frameType === 'text_delta' && frame.textDelta) {
               if (textIndex < 0) {
                 textIndex = message.content.length;
@@ -310,7 +330,9 @@ export function createOrchestratorStreamFn(
             message,
           });
         } catch (error: unknown) {
-          pushOrchestratorError(eventStream, descriptor, error, signal);
+          pushOrchestratorError(eventStream, descriptor, error, streamSignal);
+        } finally {
+          if (chunkTimer) clearTimeout(chunkTimer);
         }
       })();
       return eventStream;

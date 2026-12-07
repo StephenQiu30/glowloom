@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -939,29 +940,39 @@ func (h *PublicHandler) Events(c *gin.Context) {
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4096), 8<<20)
 	var frame strings.Builder
+	var frameIsEphemeral bool
+	var lastAuthCheck time.Time
+	const ephemeralAuthCheckInterval = 500 * time.Millisecond
 	for scanner.Scan() {
 		line := scanner.Text()
 		if frame.Len()+len(line)+1 > 1<<20 {
 			return
+		}
+		if strings.HasPrefix(line, "id:") && strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(line, "id:")), "ephemeral:") {
+			frameIsEphemeral = true
 		}
 		frame.WriteString(line)
 		frame.WriteByte('\n')
 		if line != "" {
 			continue
 		}
-		if _, err := h.store.ReadAuthority(c.Request.Context(), identityhttp.Principal(c), a.Scope.ProjectID, a.RootRunID); err != nil {
-			return
-		}
-		if h.evidenceCurrent != nil {
-			current, readErr := h.evidenceCurrent(c.Request.Context(), a.Scope, a.SessionID, a.RootRunID)
-			if readErr != nil || !current {
+		if !frameIsEphemeral || lastAuthCheck.IsZero() || time.Since(lastAuthCheck) >= ephemeralAuthCheckInterval {
+			if _, err := h.store.ReadAuthority(c.Request.Context(), identityhttp.Principal(c), a.Scope.ProjectID, a.RootRunID); err != nil {
 				return
 			}
+			if h.evidenceCurrent != nil {
+				current, readErr := h.evidenceCurrent(c.Request.Context(), a.Scope, a.SessionID, a.RootRunID)
+				if readErr != nil || !current {
+					return
+				}
+			}
+			lastAuthCheck = time.Now()
 		}
 		if _, err = fmt.Fprint(c.Writer, frame.String()); err != nil {
 			return
 		}
 		c.Writer.Flush()
 		frame.Reset()
+		frameIsEphemeral = false
 	}
 }

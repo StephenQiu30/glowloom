@@ -21,6 +21,7 @@ import {
   isSameSkillVersion,
   isVersionedSkill,
   selectSkillVersion,
+  type ConversationCanvasSceneSync,
 } from "./conversation-state";
 import { cn } from "cn";
 import { ConversationThread } from "./conversation-thread";
@@ -64,6 +65,7 @@ export function ConversationWorkspace({
   onLock,
   onUseReply,
   onOpenEpisode,
+  onOpenCanvasScene,
   onEpisodeProgress,
   replyAction,
   textReference,
@@ -90,6 +92,7 @@ export function ConversationWorkspace({
   onLock?: (locked: boolean) => void;
   onUseReply?: (text: string) => void;
   onOpenEpisode?: (id: string) => void;
+  onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
   onEpisodeProgress?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => ReactNode;
   textReference?: DraftTextReference;
@@ -395,6 +398,7 @@ export function ConversationWorkspace({
           projectID={options.projectID}
           onUseReply={onUseReply}
           onOpenEpisode={onOpenEpisode}
+          onOpenCanvasScene={onOpenCanvasScene}
           onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
           displayInput={

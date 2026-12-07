@@ -769,6 +769,21 @@ function ProjectWorkspace({
                     setAutoFocusCanvasNodeID(scene.focusNodeId);
                   }
                 }}
+                onOpenCanvasScene={(scene) => {
+                  if (scene.focusNodeId) {
+                    setAutoFocusCanvasNodeID(scene.focusNodeId);
+                  }
+                  if (!canvasMode) {
+                    setAssetView("canvas");
+                    openStage(
+                      "assets",
+                      `/short-drama/${projectID}?${new URLSearchParams({
+                        tab: "assets",
+                        view: "canvas",
+                      })}`,
+                    );
+                  }
+                }}
                 panelEmptyMessage="和短剧助手聊聊创作想法"
                 canvasSelection={canvasSelection}
                 canvasMentions={

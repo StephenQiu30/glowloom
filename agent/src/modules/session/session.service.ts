@@ -40,6 +40,7 @@ import type {
 } from '../rag/rag.types.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   checkDomainSelection,
@@ -162,6 +163,7 @@ export class SessionService implements AgentApplication {
   private projectEvidenceRag: ProjectEvidenceRagRuntime | undefined;
   private contextMemory: ContextMemoryRepository | undefined;
   private privateVectorIndex: PrivateVectorIndexService | undefined;
+  private readonly indexedSkillCatalogDigests = new Set<string>();
 
   attachProjectEvidenceRag(runtime: ProjectEvidenceRagRuntime): void {
     this.projectEvidenceRag = runtime;
@@ -1342,6 +1344,7 @@ export class SessionService implements AgentApplication {
         input.manifest.project_evidence === undefined,
       );
       let streamEventCounter = 0;
+      let persistedCanvasScene: Record<string, unknown> | undefined;
       const publishEphemeralEvent = (
         event: string,
         data: Record<string, unknown>,
@@ -1414,7 +1417,7 @@ export class SessionService implements AgentApplication {
           });
         },
         onCanvasSceneApplied: (sceneEvent) => {
-          publishEphemeralEvent('canvas.scene.applied', {
+          const payload: Record<string, unknown> = {
             canvas_id: sceneEvent.canvasId,
             ...(sceneEvent.focusNodeId
               ? { focus_node_id: sceneEvent.focusNodeId }
@@ -1425,7 +1428,9 @@ export class SessionService implements AgentApplication {
               ? { revision: sceneEvent.revision }
               : {}),
             ...(sceneEvent.bounds ? { bounds: sceneEvent.bounds } : {}),
-          });
+          };
+          persistedCanvasScene = payload;
+          publishEphemeralEvent('canvas.scene.applied', payload);
         },
       });
       const projectEvidenceGateway = projectRagEnabled
@@ -1893,7 +1898,7 @@ export class SessionService implements AgentApplication {
           maxExpertSteps: 6,
           maxToolSteps: 32,
           maxInputTokens: context.manifest.budget.availableInputTokens,
-          streaming: process.env.GLOWLOOM_PI_STREAMING === 'true',
+          streaming: process.env.GLOWLOOM_PI_STREAMING !== 'false',
           history: context.history,
           abortSignal: controller.signal,
           modelSettings: {
@@ -2154,6 +2159,9 @@ export class SessionService implements AgentApplication {
             ...(evidence.sources.length
               ? { project_evidence: evidence.sources }
               : {}),
+            ...(persistedCanvasScene
+              ? { canvas_scene: persistedCanvasScene }
+              : {}),
             ...(proposal
               ? { shot_field_proposal: proposal }
               : delivery
@@ -2170,6 +2178,21 @@ export class SessionService implements AgentApplication {
           },
         ),
       );
+      void this.persistPostRunMemoryAndSkills({
+        runId,
+        sessionId: input.sessionId,
+        identity: {
+          actorId: input.identity.actorId,
+          orgId: input.identity.orgId ?? input.identity.actorId,
+          scopeId: input.identity.scopeId ?? input.identity.projectId,
+          projectId: input.identity.projectId,
+        },
+        goal: input.goal,
+        assistantText,
+        evidenceSources: evidence.sources,
+        modelKey: modelKey ?? 'default',
+        skills: packages,
+      });
     } catch (cause: unknown) {
       const error = failedDomainTool ?? cause;
       if (controller.signal.aborted) {
@@ -2307,6 +2330,114 @@ export class SessionService implements AgentApplication {
         'Context memory could not be loaded; continuing without persisted memory',
       );
       return { preferences: [], summaries: [] };
+    }
+  }
+
+  private async persistPostRunMemoryAndSkills(params: {
+    runId: string;
+    sessionId: string;
+    identity: {
+      actorId: string;
+      orgId: string;
+      scopeId: string;
+      projectId: string;
+    };
+    goal: string;
+    assistantText: string;
+    evidenceSources: unknown[];
+    modelKey: string;
+    skills: ReadonlyArray<{
+      name: string;
+      catalogTitle?: string | undefined;
+      description: string;
+      version?: string | undefined;
+      digest: string;
+      deliveryKind?: string | undefined;
+    }>;
+  }): Promise<void> {
+    if (!this.contextMemory && !this.privateVectorIndex) return;
+    try {
+      const cleanGoal = params.goal.trim().slice(0, 240);
+      const cleanReply = params.assistantText.trim().slice(0, 600);
+      if (this.contextMemory && cleanGoal && cleanReply) {
+        const history = await this.options.store
+          .conversationHistory(params.runId)
+          .catch(() => []);
+        if (history.length >= 2) {
+          const summaryText = `用户诉求：${cleanGoal}\n助手结论：${cleanReply}`;
+          const inputDigest = createHash('sha256')
+            .update(`${params.sessionId}:${params.runId}:${summaryText}`)
+            .digest('hex');
+          const summaryId = await this.contextMemory.saveContextSummary({
+            sessionId: params.sessionId,
+            actorId: params.identity.actorId,
+            projectId: params.identity.projectId,
+            fromSeq: Math.max(1, history.length - 1),
+            throughSeq: history.length,
+            inputDigest,
+            summaryJson: { text: summaryText, runId: params.runId },
+            evidenceRefs: params.evidenceSources,
+            modelKey: params.modelKey,
+            promptDigest: inputDigest.slice(0, 16),
+          });
+          if (this.privateVectorIndex) {
+            await this.privateVectorIndex
+              .indexMemory({
+                identity: params.identity,
+                embeddingVersion: 'v1',
+                documents: [
+                  {
+                    id: `sum:${summaryId}`,
+                    orgId: params.identity.orgId,
+                    actorId: params.identity.actorId,
+                    projectId: params.identity.projectId,
+                    kind: 'summary',
+                    text: summaryText,
+                  },
+                ],
+              })
+              .catch(() => undefined);
+          }
+        }
+      }
+
+      if (this.privateVectorIndex && params.skills.length > 0) {
+        const catalogDigest = createHash('sha256')
+          .update(
+            `${params.identity.orgId}:${params.skills
+              .map((s) => `${s.name}@${s.version ?? '1.0.0'}:${s.digest}`)
+              .sort()
+              .join('|')}`,
+          )
+          .digest('hex');
+        if (!this.indexedSkillCatalogDigests.has(catalogDigest)) {
+          this.indexedSkillCatalogDigests.add(catalogDigest);
+          if (this.indexedSkillCatalogDigests.size > 256) {
+            const first = this.indexedSkillCatalogDigests.values().next().value;
+            if (first) this.indexedSkillCatalogDigests.delete(first);
+          }
+          await this.privateVectorIndex
+            .indexSkills({
+              identity: params.identity,
+              embeddingVersion: 'v1',
+              skills: params.skills.map((skill) => ({
+                skillId: skill.name,
+                name: skill.name,
+                title: skill.catalogTitle ?? skill.name,
+                description: skill.description,
+                version: skill.version ?? '1.0.0',
+                ...(skill.deliveryKind
+                  ? { deliveryKind: skill.deliveryKind }
+                  : {}),
+              })),
+            })
+            .catch(() => {
+              this.indexedSkillCatalogDigests.delete(catalogDigest);
+            });
+        }
+      }
+    } catch {
+      // Best-effort async memory/skill vector indexing must never affect run completion.
     }
   }
 

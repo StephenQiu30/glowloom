@@ -70,6 +70,11 @@ const envSchema = z.object({
     .string()
     .min(32, 'GLOWLOOM_AGENT_SERVICE_TOKEN must be at least 32 chars'),
   GLOWLOOM_AGENT_BUSINESS_ORIGIN: z.string().url(),
+  GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN: z.preprocess(
+    (value) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().url().optional(),
+  ),
   GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: z.string().trim().default(''),
   GLOWLOOM_AGENT_BUSINESS_TOKEN: z
     .string()
@@ -170,6 +175,7 @@ export interface AgentConfig {
   dbDsn: string;
   serviceToken: string;
   businessOrigin: string;
+  canvasMcpOrigin?: string;
   businessGrpcAddr?: string;
   businessToken: string;
   temporal?: {
@@ -282,6 +288,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     dbDsn: parsed.GLOWLOOM_AGENT_DB_DSN,
     serviceToken: parsed.GLOWLOOM_AGENT_SERVICE_TOKEN,
     businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(/\/+$/, ''),
+    ...(parsed.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN
+      ? {
+          canvasMcpOrigin: parsed.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN.replace(
+            /\/+$/,
+            '',
+          ),
+        }
+      : {}),
     ...(parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR
       ? { businessGrpcAddr: parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR }
       : {}),

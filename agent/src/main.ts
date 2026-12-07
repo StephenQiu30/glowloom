@@ -49,6 +49,7 @@ import type { RunProjectEvidenceIndexPage } from './modules/orchestration/tempor
 import { projectEvidenceIndexActivities } from './modules/rag/project-evidence-index-activity.service.js';
 import { ProjectEvidenceIndexService } from './modules/rag/project-evidence-index.service.js';
 import { KnowledgeIngestActivityService } from './modules/rag/knowledge-ingest-activity.service.js';
+import { RedisKnowledgeStagingStore } from './modules/rag/redis-knowledge-staging.store.js';
 import { PrivateVectorIndexService } from './modules/rag/private-vector-index.service.js';
 import { ContextMemoryRepository } from './modules/context/context-memory.repository.js';
 import { ContextCompactorService } from './modules/context/context-compactor.service.js';
@@ -176,6 +177,7 @@ export async function bootstrapAgentProcess(
   const prompts = new PromptRegistry(config.langfuse, logger);
   let dbBundle: ReturnType<typeof createDatabaseBundle> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
+  let knowledgeStagingStore: RedisKnowledgeStagingStore | undefined;
   let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
   let businessGrpc: BusinessGrpcClient | undefined;
   let service: SessionService | undefined;
@@ -229,6 +231,9 @@ export async function bootstrapAgentProcess(
 
     dbBundle = createDatabaseBundle(config.dbDsn, config.poolMax);
     eventBus = createEventBus(config.redisUrl, logger);
+    if (config.redisUrl) {
+      knowledgeStagingStore = new RedisKnowledgeStagingStore(config.redisUrl);
+    }
     const agentTeam = createAgentTeam({
       gatewayConfig: {
         businessOrigin: config.businessOrigin,
@@ -263,6 +268,9 @@ export async function bootstrapAgentProcess(
         : {}),
       mcpConfig: {
         businessOrigin: config.businessOrigin,
+        ...(config.canvasMcpOrigin
+          ? { canvasMcpOrigin: config.canvasMcpOrigin }
+          : {}),
         businessToken: config.businessToken,
       },
       skills,
@@ -577,6 +585,7 @@ export async function bootstrapAgentProcess(
       },
       rag: {
         ...(config.milvus ? { milvus: config.milvus } : {}),
+        ...(knowledgeStagingStore ? { knowledgeStagingStore } : {}),
       },
       configureApplication: (nestApp) => {
         if (typeof nestApp.get !== 'function') return;
@@ -704,6 +713,7 @@ export async function bootstrapAgentProcess(
         businessGrpc?.close();
         const cleanup = await Promise.allSettled([
           eventBus?.close(),
+          knowledgeStagingStore?.close(),
           prompts.shutdown(),
           dbBundle?.close(),
         ]);
