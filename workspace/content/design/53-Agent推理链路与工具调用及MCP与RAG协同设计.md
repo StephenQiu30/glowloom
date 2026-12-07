@@ -178,6 +178,8 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 
 ### 4.2 Context 工程与 8 层装配管线
 
+> L0 工作记忆、L1 会话短期滚动压缩、L2 个人偏好与跨会话情节记忆、L3 项目共享权威约定协同、6 级冲突裁决及失效遗忘闭环的完整专项设计，见[设计55 · Agent 短期记忆与长期记忆架构设计](55-Agent短期记忆与长期记忆架构设计.md)。
+
 #### 4.2.1 核心模块与持久化表
 
 - **装配器**：`agent/src/modules/context/context-assembler.service.ts`（`ContextAssemblerService`）
