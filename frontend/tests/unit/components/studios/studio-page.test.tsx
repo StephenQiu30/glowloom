@@ -110,3 +110,15 @@ it("营销模板先预览，确认后才切换参考风格", () => {
     screen.getByRole("button", { name: "选择参考风格：香氛广告" }),
   ).toBeTruthy();
 });
+
+it("动效封面可预览，快捷使用直接选中风格", () => {
+  render(<StudioPage kind="motion" />);
+  fireEvent.click(screen.getByRole("button", { name: "幻境光效" }));
+  const preview = screen.getByRole("dialog", { name: "幻境光效" });
+  fireEvent.click(within(preview).getByRole("button", { name: "应用风格" }));
+  expect(
+    screen.getByRole("button", { name: "选择参考风格：幻境光效" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "使用幻境光效" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

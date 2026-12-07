@@ -91,7 +91,7 @@
   min-height: 0;
   border-radius: 12px;
 }
-.references > button:first-child {
+.references > button:first-child:has(img) {
   position: relative;
   overflow: hidden;
   justify-content: flex-end;
@@ -222,4 +222,48 @@
   .showcase .slide {
     transition: none;
   }
+}
+
+.page.motion {
+  gap: 32px;
+}
+.motion .references {
+  grid-template-columns: 1fr;
+}
+.motion .composer [data-slot="card-content"] {
+  grid-template-columns: 96px minmax(0, 1fr) 96px;
+}
+.motionGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 8px;
+  margin-top: 16px;
+}
+.motionGrid [data-asset-cover] + span {
+  padding-right: 64px;
+}
+@container (width >= 700px) {
+  .motion .entry {
+    gap: 28px;
+  }
+}
+@container (width < 700px) {
+  .motionGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .motion .composer [data-slot="card-content"] {
+    grid-template-columns: 72px minmax(0, 1fr) 56px;
+    gap: 8px;
+  }
+  .motion .composer [data-slot="card-content"] > :first-child {
+    grid-column: auto;
+  }
+}
+@container (width < 400px) {
+  .motionGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.motion .references > button {
+  padding-inline: 4px;
 }

@@ -5,16 +5,6 @@
   container: home-page / inline-size;
 }
 
-.home-atmosphere {
-  position: absolute;
-  z-index: -1;
-  inset: 0 calc(-1 * var(--layout-content-x)) auto;
-  block-size: 25rem;
-  pointer-events: none;
-  overflow: hidden;
-  user-select: none;
-}
-
 .creation-hero {
   --conversation-column: 100%;
   --home-composer-fade: 600ms;

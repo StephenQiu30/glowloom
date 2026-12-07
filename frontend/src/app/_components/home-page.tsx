@@ -46,7 +46,6 @@ export function HomePage({
   return (
     <PageLayout screen="home">
       <div className="home-page">
-        <TopAtmosphere className="home-atmosphere motion-breathe" />
         <HomeCreation initialType={initialType} />
         <section
           aria-labelledby="home-destinations"
@@ -117,6 +116,7 @@ export function HomePage({
         </section>
         <InspirationGallery />
       </div>
+      <TopAtmosphere scrollFade />
     </PageLayout>
   );
 }
