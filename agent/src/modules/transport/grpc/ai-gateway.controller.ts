@@ -104,6 +104,12 @@ function toProtoUsage(usage: GatewayNormalizedUsage): ProtoUsage {
   };
 }
 
+// The runtime proto loader decodes int64 as strings, even when generated types say number.
+export function gatewayTimeout(value: number | string): number {
+  const ms = Number(value);
+  return Number.isSafeInteger(ms) && ms > 0 ? Math.min(ms, 300_000) : 120_000;
+}
+
 function parseJsonBytes<T>(raw: Uint8Array | undefined, fallback: T): T {
   if (!raw || raw.byteLength === 0) return fallback;
   return JSON.parse(Buffer.from(raw).toString('utf8')) as T;
@@ -199,7 +205,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
             freezeId: request.freeze_id,
             candidates,
             ...(request.timeout_ms > 0
-              ? { deadlineMs: request.timeout_ms }
+              ? { deadlineMs: gatewayTimeout(request.timeout_ms) }
               : {}),
           }
         : undefined;
@@ -231,7 +237,9 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       ...(request.reasoning_budget_tokens > 0
         ? { reasoningBudgetTokens: request.reasoning_budget_tokens }
         : {}),
-      ...(request.timeout_ms > 0 ? { timeoutMs: request.timeout_ms } : {}),
+      ...(request.timeout_ms > 0
+        ? { timeoutMs: gatewayTimeout(request.timeout_ms) }
+        : {}),
       ...(preResolvedPlan ? { preResolvedPlan } : {}),
     });
 
@@ -278,7 +286,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
             freezeId: request.freeze_id,
             candidates,
             ...(request.timeout_ms > 0
-              ? { deadlineMs: request.timeout_ms }
+              ? { deadlineMs: gatewayTimeout(request.timeout_ms) }
               : {}),
           }
         : undefined;
@@ -317,7 +325,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
               ? { reasoningBudgetTokens: request.reasoning_budget_tokens }
               : {}),
             ...(request.timeout_ms > 0
-              ? { timeoutMs: request.timeout_ms }
+              ? { timeoutMs: gatewayTimeout(request.timeout_ms) }
               : {}),
             signal: controller.signal,
             ...(preResolvedPlan ? { preResolvedPlan } : {}),
@@ -379,7 +387,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
             freezeId: request.freeze_id,
             candidates,
             ...(request.timeout_ms > 0
-              ? { deadlineMs: request.timeout_ms }
+              ? { deadlineMs: gatewayTimeout(request.timeout_ms) }
               : {}),
           }
         : undefined;
@@ -397,7 +405,9 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       idempotencyKey: request.idempotency_key || request.request_id,
       modelKey: request.model_key,
       values: request.values ?? [],
-      ...(request.timeout_ms > 0 ? { timeoutMs: request.timeout_ms } : {}),
+      ...(request.timeout_ms > 0
+        ? { timeoutMs: gatewayTimeout(request.timeout_ms) }
+        : {}),
       ...(preResolvedPlan ? { preResolvedPlan } : {}),
     });
 

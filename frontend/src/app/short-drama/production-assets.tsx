@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContentState } from "@/components/layout/content-state";
 import { Item, ItemGroup, ItemTitle } from "@/components/ui/item";
 
-import { AudioLines, FileText } from "lucide-react";
+import { AudioLines, FileText, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
@@ -40,6 +40,8 @@ type Kind = (typeof kinds)[number]["id"];
 export type ProductionAssetTab = Kind | "media";
 
 export function ProductionAssets({
+  onScript,
+  onEpisodes,
   active,
   tab,
   onTabChange,
@@ -49,6 +51,8 @@ export function ProductionAssets({
   canvas,
   onLock,
 }: {
+  onScript: () => void;
+  onEpisodes: () => void;
   active: boolean;
   tab: ProductionAssetTab;
   onTabChange: (tab: ProductionAssetTab) => void;
@@ -59,8 +63,10 @@ export function ProductionAssets({
   onLock: (locked: boolean) => void;
 }) {
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
-  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
-  const cursor = cursors.at(-1);
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [filter, setFilter] = useState("video");
   const [upload, setUpload] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [drafts, setDrafts] = useState<
@@ -83,17 +89,51 @@ export function ProductionAssets({
     return () => onLock(false);
   }, [onLock, write.locked]);
   const media = useSWR(
-    active && tab === "media"
-      ? [owner, projectID, "production-media", pageSize, cursor]
-      : null,
-    () => listMediaAssets({ pid: projectID, limit: pageSize, cursor }),
+    active ? [owner, projectID, "library-media"] : null,
+    async () => {
+      const items: API.AssetSummary[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await listMediaAssets({
+          pid: projectID,
+          limit: 200,
+          cursor,
+        });
+        items.push(
+          ...(page.items ?? []).filter(
+            (item) => item.project_id === projectID && isProjectID(item.id),
+          ),
+        );
+        cursor = page.next_cursor;
+      } while (cursor);
+      return items;
+    },
   );
-  const entities = useSWR(
-    active && tab !== "media"
-      ? [owner, projectID, "production-assets", tab]
-      : null,
-    () => listBibleEntries({ pid: projectID, kind: tab as Kind }),
+  function useEntries(kind: Kind) {
+    return useSWR(
+      active ? [owner, projectID, "production-assets", kind] : null,
+      () => listBibleEntries({ pid: projectID, kind, limit: 200 }),
+    );
+  }
+  const groups = {
+    character: useEntries("character"),
+    location: useEntries("location"),
+    prop: useEntries("prop"),
+  };
+  const entities = groups[tab === "media" ? "character" : tab];
+  const formats = [
+    ["image", "图片"],
+    ["video", "视频"],
+    ["audio", "音频"],
+    ["all", "全部素材"],
+  ];
+  const matching = (media.data ?? []).filter(
+    (item) =>
+      (filter === "all" || item.kind === filter) &&
+      (item.file_name ?? "").toLowerCase().includes(query.trim().toLowerCase()),
   );
+  const visible = matching.slice((page - 1) * pageSize, page * pageSize);
+  const label = formats.find(([key]) => key === filter)?.[1];
   function create(kind: Kind) {
     if (!name.trim() || !writable || write.locked) return;
     const key = crypto.randomUUID();
@@ -116,11 +156,22 @@ export function ProductionAssets({
 
   return (
     <section className={styles.surface}>
-      <h2 className="sr-only">制作资产库</h2>
+      <header className={styles.documentHeading}>
+        <h2>资产库</h2>
+      </header>
       <Tabs
-        value={tab}
+        value={tab === "media" ? filter : tab}
         onValueChange={(value) => {
-          if (!write.locked) onTabChange(value as ProductionAssetTab);
+          if (write.locked) return;
+          setPage(1);
+          setQuery("");
+          setSearching(false);
+          setPreview(undefined);
+          if (kinds.some((k) => k.id === value)) onTabChange(value as Kind);
+          else {
+            setFilter(value);
+            onTabChange("media");
+          }
         }}
       >
         <PageBar
@@ -129,28 +180,56 @@ export function ProductionAssets({
           filters={
             <OverflowNavigation label="制作资产分类">
               <TabsList variant="pill" aria-label="制作资产分类">
-                <TabsTrigger value="media" disabled={write.locked}>
-                  项目素材
-                </TabsTrigger>
                 {kinds.map(({ id, label }) => (
                   <TabsTrigger key={id} value={id} disabled={write.locked}>
-                    {label}
+                    {label}{" "}
+                    {groups[id].data
+                      ? (groups[id].data?.entries?.length ?? 0)
+                      : "…"}
+                  </TabsTrigger>
+                ))}
+                {formats.map(([key, title]) => (
+                  <TabsTrigger key={key} value={key} disabled={write.locked}>
+                    {title}{" "}
+                    {media.data?.filter(
+                      (item) => key === "all" || item.kind === key,
+                    ).length ?? "…"}
                   </TabsTrigger>
                 ))}
               </TabsList>
             </OverflowNavigation>
           }
         >
-          <div className="flex flex-wrap gap-2">
-            {writable && (
-              <Button onClick={() => setUpload(true)}>上传项目素材</Button>
-            )}
-            <Button variant="ghost" asChild>
-              <Link href={canvas}>在画布使用素材</Link>
+          {tab === "media" && (
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="搜索素材"
+              aria-expanded={searching}
+              onClick={() => {
+                setSearching(!searching);
+                setQuery("");
+                setPage(1);
+              }}
+            >
+              <Search />
             </Button>
-          </div>
+          )}
         </PageBar>
-        <TabsContent value="media">
+        <TabsContent value={filter}>
+          {searching && (
+            <Input
+              autoFocus
+              className="mb-4"
+              placeholder="搜索素材名称"
+              aria-label="素材名称"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+            />
+          )}
           {media.error && (
             <Alert role="alert">
               <AlertDescription>
@@ -166,11 +245,11 @@ export function ProductionAssets({
               loadingLayout="grid"
             />
           )}
-          {media.data && !media.data.items?.length && (
-            <ContentState title="暂无项目素材" />
+          {media.data && !matching.length && (query || !writable) && (
+            <ContentState title="暂无匹配素材" />
           )}
           <div className={styles.mediaGrid}>
-            {media.data?.items?.map((asset) => {
+            {visible.map((asset) => {
               const id = asset.id;
               if (!isProjectID(id) || asset.project_id !== projectID)
                 return null;
@@ -212,15 +291,19 @@ export function ProductionAssets({
                       ) : (
                         <FileText aria-hidden />
                       )}
+                      {!!asset.duration_ms && (
+                        <span className={styles.duration}>
+                          {String(
+                            Math.floor(asset.duration_ms / 60000),
+                          ).padStart(2, "0")}
+                          :
+                          {String(
+                            Math.floor(asset.duration_ms / 1000) % 60,
+                          ).padStart(2, "0")}
+                        </span>
+                      )}
                     </span>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <span className="flex-1 truncate">{name}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {asset.duration_ms
-                          ? `${(asset.duration_ms / 1000).toFixed(1)} 秒`
-                          : label}
-                      </span>
-                    </span>
+                    <span className="truncate px-3">{name}</span>
                   </Button>
                   {preview === id && (
                     <Dialog
@@ -247,24 +330,36 @@ export function ProductionAssets({
                 </div>
               );
             })}
+            {writable && (
+              <Button
+                className={styles.mediaTile}
+                variant="ghost"
+                aria-label="上传项目素材"
+                onClick={() => setUpload(true)}
+              >
+                <span className={styles.mediaCover}>
+                  <Plus />
+                </span>
+                <span className="px-3">
+                  {filter === "all" ? "上传素材" : "新建" + label}
+                </span>
+              </Button>
+            )}
           </div>
-          <ListPagination
-            mode="cursor"
-            label="项目素材分页"
-            current={cursors.length}
-            pageSize={pageSize}
-            hasNextPage={Boolean(media.data?.next_cursor)}
-            disabled={media.isLoading}
-            onPageChange={(next) => {
-              if (next < cursors.length) setCursors(cursors.slice(0, -1));
-              else if (media.data?.next_cursor)
-                setCursors([...cursors, media.data.next_cursor]);
-            }}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCursors([undefined]);
-            }}
-          />
+          {matching.length > pageSize && (
+            <ListPagination
+              mode="cursor"
+              label="项目素材分页"
+              current={page}
+              pageSize={pageSize}
+              hasNextPage={page * pageSize < matching.length}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          )}
         </TabsContent>
         {kinds.map(({ id, label }) => (
           <TabsContent key={id} value={id}>
@@ -390,6 +485,17 @@ export function ProductionAssets({
           </AlertDescription>
         </Alert>
       )}
+      <footer className={styles.workflowFooter}>
+        <Button variant="ghost" asChild>
+          <Link href={canvas}>打开画布</Link>
+        </Button>
+        <Button disabled={write.locked} variant="secondary" onClick={onScript}>
+          回到剧本页
+        </Button>
+        <Button disabled={write.locked} onClick={onEpisodes}>
+          生成分集视频
+        </Button>
+      </footer>
       {upload && (
         <UploadDialog
           projectID={projectID}

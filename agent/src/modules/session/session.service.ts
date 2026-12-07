@@ -1093,6 +1093,7 @@ export class SessionService implements AgentApplication {
     domain?: DomainSnapshot,
   ): Promise<void> {
     let failedDomainTool: DomainError | undefined;
+    let unconfirmedDraft: string | undefined;
     const controller = new AbortController();
     this.activeControllers.set(runId, controller);
     const leaseTimer = setInterval(
@@ -1520,6 +1521,17 @@ export class SessionService implements AgentApplication {
           '\n\n作者引用的画布节点（参考资料）：\n' + JSON.stringify(referenced);
       }
       const studio = domain?.studioContext;
+      if (
+        input.manifest.studio_context &&
+        !domain &&
+        !graph &&
+        !field &&
+        !cardOutput &&
+        !(Array.isArray(storyboardTargets) && storyboardTargets.length)
+      ) {
+        userGoal +=
+          '\n\n短剧助手回答要求：优先直接回答本轮问题，遵循用户指定的格式和篇幅。需要项目事实时先读取有权限的剧本或素材，无法读取就说明缺少什么，不编造原文、引用或任务结果。建议与已完成的操作要分开，只有收到成功回执才能声称已写入或生成。多段回复使用简短 Markdown 标题、列表和加粗，简短问题直接作答。不要暴露内部 ID 或工具参数。';
+      }
       if (domain?.contract.studioPhrases && studio?.episode_id)
         userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
       const modelTools = toolsFor(
@@ -1728,6 +1740,9 @@ export class SessionService implements AgentApplication {
               title,
               shots,
             }).then(() => undefined),
+          (text) => {
+            unconfirmedDraft = text;
+          },
         );
         await this.publishEvents(
           await this.options.store.transitionRun(
@@ -1967,6 +1982,9 @@ export class SessionService implements AgentApplication {
               : {}),
           },
           {
+            ...(unconfirmedDraft && !failedDomainTool
+              ? { assistantText: unconfirmedDraft }
+              : {}),
             errorCode:
               error instanceof DomainError ? error.code : 'execution_failed',
           },

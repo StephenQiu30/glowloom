@@ -364,8 +364,18 @@ export function ConversationWorkspace({
           </Button>
         </div>
       ) : null}
-      {hasMessages ? (
+      {options.studioContext &&
+      !hasMessages &&
+      (c.phase === "submitting" || c.active) ? (
+        <p
+          role="status"
+          className="flex-1 px-5 pt-6 text-sm text-muted-foreground"
+        >
+          正在发送…
+        </p>
+      ) : hasMessages ? (
         <ConversationThread
+          drama={!!options.studioContext}
           conversation={c}
           writable={authorized}
           projectID={options.projectID}
@@ -477,7 +487,7 @@ export function ConversationWorkspace({
       {c.phase === "unknown" ||
       c.error ||
       c.connection !== "connected" ||
-      c.unresolved.length > 0 ? (
+      (c.unresolved.length > 0 && !(options.studioContext && c.active)) ? (
         <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,880px)] empty:hidden">
           <FeedbackNotice
             inline={Boolean(panel)}
@@ -562,6 +572,7 @@ export function ConversationWorkspace({
         ) : (
           (alternateComposer ?? (
             <ConversationComposer
+              drama={!!options.studioContext}
               key={identity}
               ref={composer}
               initialSkillsOpen={initialSkillsOpen}

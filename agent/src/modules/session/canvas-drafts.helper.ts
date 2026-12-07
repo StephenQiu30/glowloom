@@ -345,6 +345,7 @@ export async function runEpisodeStoryboards(
     title: string,
     nodes: number,
   ) => Promise<void>,
+  onUnconfirmed?: (text: string) => void,
 ) {
   const pin = episodePin.parse(input);
   const tool = draftTool.parse(
@@ -445,11 +446,21 @@ export async function runEpisodeStoryboards(
       Object.entries(scene.source).some(
         ([k, v]) => delivery.source?.[k as keyof typeof scene.source] !== v,
       )
-    )
+    ) {
+      onUnconfirmed?.(
+        [
+          `**第 ${index + 1} 场 · 分镜草稿**（画布写入待确认）`,
+          ...cards.cards.map(
+            (card) =>
+              `### ${card.title}\n\n${card.text.replaceAll('\n', '  \n')}`,
+          ),
+        ].join('\n\n'),
+      );
       throw new DomainError(
         'domain_dependency_unavailable',
         `第 ${index + 1} 场的画布写入待核对。继续制作时会先读取原回执。`,
       );
+    }
     preceding = [scene.title, ...delivery.nodes.map((n) => n.title)].join('、');
     if (delivery.status === 'written') written++;
     await sceneDone(

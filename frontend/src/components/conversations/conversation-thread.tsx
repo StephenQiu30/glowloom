@@ -66,6 +66,7 @@ const evidenceChangedMessage =
 
 export function ConversationThread({
   conversation: c,
+  drama = false,
   projectID,
   writable = false,
   onUseReply,
@@ -77,6 +78,7 @@ export function ConversationThread({
   useReplyLabel = "作为剧本草稿",
 }: {
   conversation: ConversationController;
+  drama?: boolean;
   projectID: string;
   writable?: boolean;
   onUseReply?: (text: string) => void;
@@ -92,7 +94,13 @@ export function ConversationThread({
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller className="flex-1">
         <MessageScrollerViewport aria-label="对话消息" preserveScrollOnPrepend>
-          <MessageScrollerContent className="mx-auto w-full max-w-[var(--conversation-column,1014px)] gap-6 pt-4 pb-8">
+          <MessageScrollerContent
+            className={
+              drama
+                ? "mx-auto w-full gap-6 px-5 pt-4 pb-6"
+                : "mx-auto w-full max-w-[var(--conversation-column,1014px)] gap-6 pt-4 pb-8"
+            }
+          >
             {c.hasOlderRuns ? (
               <MessageScrollerItem messageId="load-older">
                 <Button variant="ghost" onClick={() => void c.loadOlderRuns()}>
@@ -299,7 +307,7 @@ export function ConversationThread({
                     aria-label={`第${summary.accepted_revision}轮回复`}
                   >
                     <Message>
-                      <MessageContent className="gap-4">
+                      <MessageContent className={drama ? "gap-2" : "gap-4"}>
                         {run.older ? (
                           <Button
                             variant="ghost"
@@ -310,7 +318,32 @@ export function ConversationThread({
                             加载本轮较早消息
                           </Button>
                         ) : null}
-                        {state.plan?.length || state.delegations?.length ? (
+                        {drama &&
+                        latest &&
+                        !messages.length &&
+                        !terminalStatuses.has(state.status) &&
+                        c.active &&
+                        !c.stopping &&
+                        !unknownApproval &&
+                        (state.status === "running" ||
+                          state.status === "queued") &&
+                        !state.plan?.length &&
+                        !state.delegations?.length ? (
+                          <p
+                            role="status"
+                            className="flex items-center gap-2 text-sm text-muted-foreground"
+                          >
+                            <span
+                              aria-hidden
+                              className="size-2 animate-pulse rounded-full bg-current motion-reduce:animate-none"
+                            />
+                            {state.status === "queued"
+                              ? "正在排队…"
+                              : episode
+                                ? "正在制作分镜…"
+                                : "正在思考…"}
+                          </p>
+                        ) : state.plan?.length || state.delegations?.length ? (
                           <Trace>
                             <TraceCollapsible>
                               <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
@@ -351,7 +384,10 @@ export function ConversationThread({
                               </TraceCollapsibleContent>
                             </TraceCollapsible>
                           </Trace>
-                        ) : (
+                        ) : drama &&
+                          messages.length &&
+                          (state.status === "completed" ||
+                            state.status === "running") ? null : (
                           <p
                             role={latest ? "status" : undefined}
                             className="text-sm text-muted-foreground"
@@ -359,6 +395,17 @@ export function ConversationThread({
                             {status}
                           </p>
                         )}
+                        {drama &&
+                          state.status === "failed" &&
+                          !messages.length &&
+                          !episode &&
+                          !evidenceFailure && (
+                            <p className="text-sm leading-6">
+                              {c.unresolved.length
+                                ? "这次请求还没有收到完整回执。请先查看状态，避免重复提交。"
+                                : "这次没有收到可展示的回答。可以修改问题后再发送。"}
+                            </p>
+                          )}
                         {isProjectID(episode) && (
                           <div className="flex flex-wrap items-center gap-2">
                             {episodeFailure && (
@@ -430,9 +477,13 @@ export function ConversationThread({
                           <article key={message.id} className="group min-w-0">
                             <MarkdownContent
                               value={message.text}
-                              className="break-words"
+                              className={
+                                drama
+                                  ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-sky-400 [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
+                                  : "break-words"
+                              }
                             />
-                            {terminalStatuses.has(state.status) ? (
+                            {!drama && terminalStatuses.has(state.status) ? (
                               <p className="mt-3 text-xs text-muted-foreground">
                                 以上内容由 AI 生成
                               </p>
@@ -666,7 +717,8 @@ export function ConversationThread({
                           </div>
                         ) : latest &&
                           (state.status === "needs_reconciliation" ||
-                            state.status === "failed") ? (
+                            (state.status === "failed" &&
+                              (!drama || c.unresolved.length > 0))) ? (
                           <Button
                             variant="outline"
                             disabled={
@@ -677,7 +729,7 @@ export function ConversationThread({
                             }
                             onClick={() => void c.command("pause")}
                           >
-                            暂停以核对原任务
+                            {drama ? "暂停并核对任务" : "暂停以核对原任务"}
                           </Button>
                         ) : null}
                         {!messages.length && retryAction}

@@ -336,9 +336,9 @@ function ProjectWorkspace({
   const [assetView, setAssetView] = useState<"canvas" | "list">(
     initialNode || initialCanvasView ? "canvas" : "list",
   );
-  const [scriptSection, setScriptSection] = useState<ScriptSection>(
-    studioInput?.kind === "upload" || initialExcerpt ? "剧本正文" : "故事设定",
-  );
+  const [selectedSection, setScriptSection] = useState<
+    ScriptSection | undefined
+  >(studioInput?.kind === "upload" || initialExcerpt ? "剧本正文" : undefined);
   function openScriptSection(section: ScriptSection) {
     setScriptSection(section);
     scriptViewport.current?.scrollTo({ top: 0 });
@@ -452,6 +452,9 @@ function ProjectWorkspace({
   );
   const scriptVersion =
     script.data?.adopted_version_id ?? script.data?.draft_version_id;
+  const scriptSection =
+    selectedSection ??
+    (scriptVersion || result["剧本正文"] ? "剧本正文" : "故事设定");
   const outline = useSWR(
     stage === "script" && scriptVersion && !script.error && !project.error
       ? [owner, projectID, scriptVersion, "episode-split"]
@@ -902,7 +905,14 @@ function ProjectWorkspace({
                 展开目录
               </Button>
             )}
-            <h2 className="sr-only">剧本</h2>
+            <header className={styles.documentHeading}>
+              <h2>剧本</h2>
+              {result["剧本正文"] ? (
+                <p>剧本累积生成{Array.from(result["剧本正文"]).length}字</p>
+              ) : episodes.length > 0 ? (
+                <p>共 {episodes.length} 集</p>
+              ) : null}
+            </header>
             <Tabs
               value={scriptSection}
               onValueChange={(value) =>
@@ -921,13 +931,7 @@ function ProjectWorkspace({
                     ))}
                   </TabsList>
                 }
-              >
-                {result["剧本正文"] && (
-                  <span className="text-xs text-muted-foreground">
-                    {Array.from(result["剧本正文"]).length} 字
-                  </span>
-                )}
-              </PageBar>
+              ></PageBar>
               <TabsContent value="故事设定">
                 {result["故事设定"] || project.data.description ? (
                   <MarkdownContent
@@ -1140,9 +1144,14 @@ function ProjectWorkspace({
       )}
       <div
         hidden={tab !== "assets" || assetView !== "list"}
-        className={styles.stagePage}
+        className={styles.libraryPage}
       >
         <ProductionAssets
+          onScript={() => {
+            openScriptSection("剧本正文");
+            selectTab("script");
+          }}
+          onEpisodes={() => selectTab("episodes")}
           active={tab === "assets" && assetView === "list"}
           tab={assetTab}
           onTabChange={setAssetTab}

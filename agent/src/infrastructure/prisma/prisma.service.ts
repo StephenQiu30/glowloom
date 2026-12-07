@@ -23,6 +23,9 @@ export function createPrismaDatabaseBundle(
 ): PrismaDatabaseBundle {
   const pool = new Pool({
     connectionString,
+    // Prisma serializes UTC timestamps without an offset. Keep leases aligned
+    // with clock_timestamp() even on hosts using a local database timezone.
+    options: '-c timezone=UTC',
     max: maxConnections,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,

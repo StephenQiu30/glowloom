@@ -98,6 +98,7 @@ export function ConversationComposer({
   initialSkillsOpen = false,
   homeGeneration = false,
   standalone = false,
+  drama = false,
   showIdleLight = false,
   textReference,
 }: {
@@ -116,6 +117,7 @@ export function ConversationComposer({
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
   standalone?: boolean;
+  drama?: boolean;
   showIdleLight?: boolean;
   textReference?: DraftTextReference;
 }) {
@@ -293,10 +295,65 @@ export function ConversationComposer({
         : !hasInput;
   const inlineReferences = Boolean(compactEntry || textReference);
   const shortAgentHint = homeGeneration && !standalone;
+  const preferences = (
+    <ComposerHoverPopover
+      width="media-preferences"
+      className="gap-3"
+      aria-label="创作设置"
+      trigger={
+        <ComposerToolbarButton
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label="创作设置"
+        >
+          <SlidersHorizontal aria-hidden="true" />
+          <span
+            className={cn(
+              "max-sm:sr-only",
+              (textReference || panel) && "sr-only",
+            )}
+          >
+            创作设置
+          </span>
+        </ComposerToolbarButton>
+      }
+    >
+      <PopoverTitle>创作设置</PopoverTitle>
+      <ConversationMediaSettings
+        projectID={projectID}
+        authorized={authorized && !c.denied}
+        disabled={c.phase !== "idle"}
+        value={c.settings.mediaPreferences ?? {}}
+        onChange={(mediaPreferences) =>
+          c.changeSettings({ ...c.settings, mediaPreferences })
+        }
+      />
+      {projectSetting}
+      <Field>
+        <FieldLabel htmlFor={budgetID}>本轮预算上限（元）</FieldLabel>
+        <Input
+          id={budgetID}
+          inputMode="decimal"
+          value={c.settings.budget}
+          onChange={(event) =>
+            c.changeSettings({
+              ...c.settings,
+              budget: event.target.value,
+            })
+          }
+        />
+      </Field>
+      <p className="text-xs leading-5 text-muted-foreground">
+        生成方案会列出模型、参数和预计费用，实际费用以任务回执为准。
+      </p>
+    </ComposerHoverPopover>
+  );
   const modelPicker = (
     <ModelPicker
       compact
       label="对话模型"
+      shortLabel={drama ? "模型" : undefined}
       triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
       unavailableLabel={
         c.modelCatalogLoading
@@ -346,434 +403,437 @@ export function ConversationComposer({
     />
   );
   return (
-    <InputGroup
-      ref={anchor}
-      data-variant="composer"
-      className={cn(
-        "conversation-composer creation-composer creation-input-surface relative w-full flex-col items-stretch p-4 text-left",
-        textReference && "p-3",
-      )}
-      data-welcome={welcome}
-      data-storyboard-input={!!textReference || undefined}
-      data-compact-entry={compactEntry || undefined}
-      data-has-input={(compactEntry === "landing" && hasInput) || undefined}
-      data-home-generation={homeGeneration || undefined}
-      aria-label="创作输入"
-    >
-      {showIdleLight && (
-        <ComposerLight quiet={hasInput || c.phase !== "idle" || !!c.active} />
-      )}
-      {c.quote ? (
-        <div className="mb-3 flex items-start gap-2 rounded-lg border-l-2 bg-muted/60 px-3 py-2 text-sm">
-          <div className="min-w-0 flex-1">
-            <p className="mb-1 text-xs text-muted-foreground">引用回复</p>
-            <p className="line-clamp-2 break-words whitespace-pre-wrap">
-              {c.quote.text}
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0 max-md:size-11"
-            aria-label="移除引用"
-            onClick={c.clearQuote}
+    <>
+      {drama &&
+        authorized &&
+        session &&
+        !hasInput &&
+        !c.active &&
+        !c.settings.skills.length &&
+        c.phase === "idle" &&
+        !c.unresolved.length && (
+          <div
+            role="group"
+            aria-label="短剧助手快捷提问"
+            className="mb-2 flex flex-wrap gap-2 px-3"
           >
-            <X />
-          </Button>
-        </div>
-      ) : null}
-      {c.settings.skills.length > 0 && (
-        <div aria-label="已选技能" className="mb-2 flex flex-wrap gap-1.5">
-          {c.settings.skills.map((pin) => {
-            const skill = skills.find((item) => isSameSkillVersion(pin, item));
-            const title = skill?.name || pin.builtin_name || "已选技能";
-            return (
+            {[
+              [
+                "剧本资产拆解",
+                "请根据当前剧本，按角色、场景、道具列出制作清单，并标明出现的集数。先展示清单，不写入画布。",
+              ],
+              [
+                "诊断剧本",
+                "请阅读当前剧本，指出最影响剧情的两个问题，引用对应原文，给出具体改写建议。",
+              ],
+            ].map(([title, prompt]) => (
               <Button
-                key={pin.skill_id}
+                type="button"
+                key={title}
+                variant="outline"
+                size="sm"
+                className="rounded-full px-4"
+                onClick={() =>
+                  session.editor.chain().focus().insertContent(prompt!).run()
+                }
+              >
+                {title}
+              </Button>
+            ))}
+          </div>
+        )}
+      <InputGroup
+        ref={anchor}
+        data-variant="composer"
+        className={cn(
+          "conversation-composer creation-composer creation-input-surface relative w-full flex-col items-stretch p-4 text-left",
+          textReference && "p-3",
+        )}
+        data-welcome={welcome}
+        data-storyboard-input={!!textReference || undefined}
+        data-compact-entry={compactEntry || undefined}
+        data-has-input={(compactEntry === "landing" && hasInput) || undefined}
+        data-home-generation={homeGeneration || undefined}
+        aria-label="创作输入"
+      >
+        {showIdleLight && (
+          <ComposerLight quiet={hasInput || c.phase !== "idle" || !!c.active} />
+        )}
+        {c.quote ? (
+          <div className="mb-3 flex items-start gap-2 rounded-lg border-l-2 bg-muted/60 px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="mb-1 text-xs text-muted-foreground">引用回复</p>
+              <p className="line-clamp-2 break-words whitespace-pre-wrap">
+                {c.quote.text}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="shrink-0 max-md:size-11"
+              aria-label="移除引用"
+              onClick={c.clearQuote}
+            >
+              <X />
+            </Button>
+          </div>
+        ) : null}
+        {c.settings.skills.length > 0 && (
+          <div aria-label="已选技能" className="mb-2 flex flex-wrap gap-1.5">
+            {c.settings.skills.map((pin) => {
+              const skill = skills.find((item) =>
+                isSameSkillVersion(pin, item),
+              );
+              const title = skill?.name || pin.builtin_name || "已选技能";
+              return (
+                <Button
+                  key={pin.skill_id}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 rounded-full px-2 text-xs"
+                  aria-label={`移除技能 ${title}`}
+                  onClick={() =>
+                    c.changeSettings({
+                      ...c.settings,
+                      skills: c.settings.skills.filter(
+                        (item) => item.skill_id !== pin.skill_id,
+                      ),
+                    })
+                  }
+                >
+                  <WandSparkles />
+                  {title}
+                  <X />
+                </Button>
+              );
+            })}
+          </div>
+        )}
+        {textReferences.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2" aria-label="镜头引用">
+            {textReferences.map(({ key, label, paragraph }) => (
+              <Button
+                key={key}
                 type="button"
                 variant="secondary"
                 size="sm"
-                className="h-7 rounded-full px-2 text-xs"
-                aria-label={`移除技能 ${title}`}
-                onClick={() =>
-                  c.changeSettings({
-                    ...c.settings,
-                    skills: c.settings.skills.filter(
-                      (item) => item.skill_id !== pin.skill_id,
-                    ),
-                  })
-                }
+                className="max-lg:h-11"
+                aria-label={`移除 ${label}`}
+                onClick={() => {
+                  const content = c.draft.document.content.filter(
+                    (item) => item !== paragraph,
+                  );
+                  c.changeDraft({
+                    ...c.draft,
+                    document: {
+                      ...c.draft.document,
+                      content: content.length
+                        ? content
+                        : [{ type: "paragraph" }],
+                    },
+                  });
+                  session?.editor.commands.focus();
+                }}
               >
-                <WandSparkles />
-                {title}
-                <X />
+                {label}
+                <X data-icon="inline-end" />
               </Button>
-            );
-          })}
-        </div>
-      )}
-      {textReferences.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-2" aria-label="镜头引用">
-          {textReferences.map(({ key, label, paragraph }) => (
-            <Button
-              key={key}
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="max-lg:h-11"
-              aria-label={`移除 ${label}`}
-              onClick={() => {
-                const content = c.draft.document.content.filter(
-                  (item) => item !== paragraph,
-                );
-                c.changeDraft({
-                  ...c.draft,
-                  document: {
-                    ...c.draft.document,
-                    content: content.length ? content : [{ type: "paragraph" }],
-                  },
-                });
-                session?.editor.commands.focus();
-              }}
-            >
-              {label}
-              <X data-icon="inline-end" />
-            </Button>
-          ))}
-        </div>
-      )}
-      <div
-        data-slot="conversation-reference-input"
-        className="flex min-w-0 items-start gap-3"
-      >
-        {!inlineReferences && referenceControls}
-        <div
-          data-slot="conversation-prompt"
-          className={cn(
-            "min-w-0 flex-1 overflow-y-auto",
-            textReference
-              ? "max-h-60 min-h-12"
-              : "max-h-[22.5rem] min-h-(--creation-prompt-min-height)",
-          )}
-          onKeyDownCapture={navigateSkills}
-        >
-          <PromptEditor
-            label="对话创作输入"
-            canvasNodeMentions={!!c.canvasMentions}
-            contextKey={contextKey}
-            replicaId={replicaID}
-            draft={initial}
-            placeholder={
-              textReference
-                ? "输入想法，或用 @ 引用素材"
-                : panel === "canvas"
-                  ? "输入想法、剧本或参考，用 / 选技能，@ 引用画布节点、主体或素材"
-                  : panel
-                    ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                    : compactEntry
-                      ? "输入想法、剧本或上传参考"
-                      : shortAgentHint
-                        ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                        : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
-            }
-            placeholderContent={
-              inlineReferences &&
-              compactEntry !== "landing" &&
-              !panel ? undefined : (
-                <>
-                  {shortAgentHint
-                    ? "输入想法、剧本或参考，用 "
-                    : "输入想法、剧本或上传参考，支持 "}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="使用技能快捷入口"
-                    onClick={openSkillShortcut}
-                  >
-                    /
-                  </Button>{" "}
-                  {shortAgentHint ? "选技能， " : "使用技能， "}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={
-                      c.canvasMentions
-                        ? "引用画布节点、主体或素材"
-                        : "添加主体快捷入口"
-                    }
-                    disabled={!session}
-                    onClick={mention}
-                  >
-                    @
-                  </Button>{" "}
-                  {panel === "canvas"
-                    ? "引用画布节点、主体或素材"
-                    : shortAgentHint
-                      ? "引用素材"
-                      : "添加主体，和 Agent 一起创作"}
-                </>
-              )
-            }
-            className={cn(
-              textReference
-                ? "min-h-12"
-                : "min-h-(--creation-prompt-min-height)",
-            )}
-            inputGroup
-            onSkillShortcut={openSkillShortcut}
-            onReady={setSession}
-            onChange={(snapshot, transaction) => {
-              if (skillCommandStart.current !== null && transaction) {
-                const { $from, empty } = transaction.selection;
-                const start = skillCommandStart.current;
-                const prefix =
-                  empty && start >= $from.start() && start < $from.pos
-                    ? transaction.doc.textBetween(
-                        start,
-                        $from.pos,
-                        "\n",
-                        "\ufffc",
-                      )
-                    : "";
-                if (/^\/[^\s/\ufffc]*$/u.test(prefix))
-                  setSkillSearch(prefix.slice(1));
-                else resetSkillMenu();
-              }
-              const value = canonical(snapshot.draft);
-              if (last.current === value) return;
-              last.current = value;
-              c.changeDraft(
-                textReferences.length
-                  ? {
-                      ...snapshot.draft,
-                      document: {
-                        ...snapshot.draft.document,
-                        content: [
-                          ...textReferences.map((item) => item.paragraph),
-                          ...snapshot.draft.document.content,
-                        ],
-                      },
-                    }
-                  : snapshot.draft,
-              );
-            }}
-            onRequestSubmit={() => {
-              if (!authorized && hasInput && compactEntry === "landing")
-                onChooseProject();
-              else if (c.canSend) void c.send();
-            }}
-          />
-        </div>
-      </div>
-      <ComposerToolbar
-        className="mt-3 flex-wrap"
-        aria-label="对话创作工具"
-        role="group"
-      >
-        {inlineReferences && referenceControls}
-        {inlineReferences && !panel && modelPicker}
-        {headerActions ?? (
-          <span
-            className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground"
-            data-welcome={welcome}
-          >
-            <Sparkles aria-hidden="true" className="size-(--ui-icon-size)" />
-            Agent 模式
-          </span>
+            ))}
+          </div>
         )}
-        {!homeGeneration && projectControl}
-        <ComposerHoverPopover
-          width="media-preferences"
-          className="gap-3"
-          aria-label="创作设置"
-          trigger={
-            <ComposerToolbarButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label="创作设置"
-            >
-              <SlidersHorizontal aria-hidden="true" />
-              <span
-                className={cn(
-                  "max-sm:sr-only",
-                  (textReference || panel) && "sr-only",
-                )}
-              >
-                创作设置
-              </span>
-            </ComposerToolbarButton>
-          }
+        <div
+          data-slot="conversation-reference-input"
+          className="flex min-w-0 items-start gap-3"
         >
-          <PopoverTitle>创作设置</PopoverTitle>
-          <ConversationMediaSettings
-            projectID={projectID}
-            authorized={authorized && !c.denied}
-            disabled={c.phase !== "idle"}
-            value={c.settings.mediaPreferences ?? {}}
-            onChange={(mediaPreferences) =>
-              c.changeSettings({ ...c.settings, mediaPreferences })
-            }
-          />
-          {projectSetting}
-          <Field>
-            <FieldLabel htmlFor={budgetID}>本轮预算上限（元）</FieldLabel>
-            <Input
-              id={budgetID}
-              inputMode="decimal"
-              value={c.settings.budget}
-              onChange={(event) =>
-                c.changeSettings({
-                  ...c.settings,
-                  budget: event.target.value,
-                })
-              }
-            />
-          </Field>
-          <p className="text-xs leading-5 text-muted-foreground">
-            生成方案会列出模型、参数和预计费用，实际费用以任务回执为准。
-          </p>
-        </ComposerHoverPopover>
-        <Popover
-          open={skillsOpen}
-          onOpenChange={(open) => {
-            if (open) {
-              setSkillsOpen(true);
-              c.refreshSkillCatalog();
-            } else resetSkillMenu();
-          }}
-        >
-          <PopoverAnchor virtualRef={anchor} />
-          <PopoverTrigger asChild>
-            <ComposerToolbarButton
-              type="button"
-              variant="ghost"
-              aria-label="选择技能或专家"
-              size="sm"
-            >
-              <WandSparkles aria-hidden="true" />
-              <span className={panel ? "sr-only" : "max-sm:sr-only"}>
-                {standalone ? "技能" : "技能与专家"}
-                {c.settings.skills.length ? ` ${c.settings.skills.length}` : ""}
-              </span>
-            </ComposerToolbarButton>
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="start"
-            sideOffset={4}
-            collisionPadding={10}
-            aria-label="选择创作技能"
-            className="relative z-[80] w-[min(var(--radix-popover-trigger-width),23rem,calc(100vw-1.5rem))] gap-0 rounded-xl p-1.5"
-            onOpenAutoFocus={(event) => {
-              const rect = anchor.current?.getBoundingClientRect();
-              setPreviewSide(
-                rect &&
-                  (rect.left >= 276
-                    ? "left"
-                    : window.innerWidth - rect.right >= 276
-                      ? "right"
-                      : undefined),
-              );
-              if (skillCommandStart.current !== null) event.preventDefault();
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              if (session && !session.editor.isDestroyed)
-                session.editor.commands.focus();
-            }}
-            onInteractOutside={(event) => {
-              if (
-                skillCommandStart.current !== null &&
-                session?.editor.view.dom.contains(event.target as Node)
-              )
-                event.preventDefault();
-            }}
+          {!inlineReferences && referenceControls}
+          <div
+            data-slot="conversation-prompt"
+            className={cn(
+              "min-w-0 flex-1 overflow-y-auto",
+              textReference
+                ? "max-h-60 min-h-12"
+                : "max-h-[22.5rem] min-h-(--creation-prompt-min-height)",
+            )}
             onKeyDownCapture={navigateSkills}
           >
-            <ConversationSkillPicker
-              skills={matchingSkills}
-              selected={c.settings.skills}
-              active={activeSkill}
-              onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
-              onSelect={selectMethod}
-              loading={c.skillsLoading}
-              error={c.skillCatalogError}
-              onRetry={c.refreshSkillCatalog}
-              search={skillSearch}
-              onSearch={setSkillSearch}
-              showSearch={!inlineSearch}
-              previewSide={previewSide}
-            />
-          </PopoverContent>
-        </Popover>
-        {(!inlineReferences || panel) && (
-          <ComposerToolbarButton
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={
-              c.canvasMentions
-                ? "引用画布节点、主体或素材"
-                : "添加主体或素材引用"
-            }
-            disabled={!session}
-            onClick={mention}
-          >
-            <AtSign aria-hidden="true" />
-          </ComposerToolbarButton>
-        )}
-        {homeGeneration && projectControl}
-        <ComposerToolbarActions
-          appearance="plain"
-          aria-label="模型与发送"
-          className="ml-auto max-w-full shrink-0"
-        >
-          <span className="sr-only">对话模型</span>
-          {(!inlineReferences || panel) && modelPicker}
-          <ComposerToolbarButton
-            type="button"
-            variant="default"
-            size="icon"
-            aria-label={label}
-            aria-describedby={hintID}
-            disabled={disabled}
-            className="rounded-full!"
-            onClick={() => {
-              if (!authorized) {
-                onChooseProject();
-                return;
+            <PromptEditor
+              label="对话创作输入"
+              canvasNodeMentions={!!c.canvasMentions}
+              contextKey={contextKey}
+              replicaId={replicaID}
+              draft={initial}
+              placeholder={
+                textReference
+                  ? "输入想法，或用 @ 引用素材"
+                  : panel === "canvas"
+                    ? "输入想法、剧本或参考，用 / 选技能，@ 引用画布节点、主体或素材"
+                    : panel
+                      ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
+                      : compactEntry
+                        ? "输入想法、剧本或上传参考"
+                        : shortAgentHint
+                          ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
+                          : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
               }
-              if (c.active) void c.stop();
-              else if (unknown && !c.canRetrySubmission) c.refresh();
-              else void c.send();
+              placeholderContent={
+                inlineReferences &&
+                compactEntry !== "landing" &&
+                !panel ? undefined : (
+                  <>
+                    {shortAgentHint
+                      ? "输入想法、剧本或参考，用 "
+                      : "输入想法、剧本或上传参考，支持 "}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="使用技能快捷入口"
+                      onClick={openSkillShortcut}
+                    >
+                      /
+                    </Button>{" "}
+                    {shortAgentHint ? "选技能， " : "使用技能， "}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={
+                        c.canvasMentions
+                          ? "引用画布节点、主体或素材"
+                          : "添加主体快捷入口"
+                      }
+                      disabled={!session}
+                      onClick={mention}
+                    >
+                      @
+                    </Button>{" "}
+                    {panel === "canvas"
+                      ? "引用画布节点、主体或素材"
+                      : drama
+                        ? "添加素材，和短剧 Agent 一起创作"
+                        : shortAgentHint
+                          ? "引用素材"
+                          : "添加主体，和 Agent 一起创作"}
+                  </>
+                )
+              }
+              className={cn(
+                textReference
+                  ? "min-h-12"
+                  : "min-h-(--creation-prompt-min-height)",
+              )}
+              inputGroup
+              onSkillShortcut={openSkillShortcut}
+              onReady={setSession}
+              onChange={(snapshot, transaction) => {
+                if (skillCommandStart.current !== null && transaction) {
+                  const { $from, empty } = transaction.selection;
+                  const start = skillCommandStart.current;
+                  const prefix =
+                    empty && start >= $from.start() && start < $from.pos
+                      ? transaction.doc.textBetween(
+                          start,
+                          $from.pos,
+                          "\n",
+                          "\ufffc",
+                        )
+                      : "";
+                  if (/^\/[^\s/\ufffc]*$/u.test(prefix))
+                    setSkillSearch(prefix.slice(1));
+                  else resetSkillMenu();
+                }
+                const value = canonical(snapshot.draft);
+                if (last.current === value) return;
+                last.current = value;
+                c.changeDraft(
+                  textReferences.length
+                    ? {
+                        ...snapshot.draft,
+                        document: {
+                          ...snapshot.draft.document,
+                          content: [
+                            ...textReferences.map((item) => item.paragraph),
+                            ...snapshot.draft.document.content,
+                          ],
+                        },
+                      }
+                    : snapshot.draft,
+                );
+              }}
+              onRequestSubmit={() => {
+                if (!authorized && hasInput && compactEntry === "landing")
+                  onChooseProject();
+                else if (c.canSend) void c.send();
+              }}
+            />
+          </div>
+        </div>
+        <ComposerToolbar
+          className={drama ? "mt-3 flex-nowrap" : "mt-3 flex-wrap"}
+          aria-label="对话创作工具"
+          role="group"
+        >
+          {inlineReferences && referenceControls}
+          {inlineReferences && !panel && modelPicker}
+          {headerActions ?? (
+            <span
+              className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground"
+              data-welcome={welcome}
+            >
+              <Sparkles aria-hidden="true" className="size-(--ui-icon-size)" />
+              Agent 模式
+            </span>
+          )}
+          {!homeGeneration && projectControl}
+          {!drama && preferences}
+          <Popover
+            open={skillsOpen}
+            onOpenChange={(open) => {
+              if (open) {
+                setSkillsOpen(true);
+                c.refreshSkillCatalog();
+              } else resetSkillMenu();
             }}
           >
-            {submitting || c.stopping ? (
-              <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-            ) : c.active ? (
-              <Square className="fill-current" />
-            ) : unknown ? (
-              <RefreshCw />
-            ) : (
-              <ArrowUp />
-            )}
-          </ComposerToolbarButton>
-        </ComposerToolbarActions>
-      </ComposerToolbar>
-      <p
-        id={hintID}
-        role={c.canvasMentionError ? "status" : undefined}
-        className={
-          c.canvasMentionError
-            ? "mt-1 text-xs text-muted-foreground"
-            : "sr-only"
-        }
-      >
-        {c.sendReason ?? "发送当前需求"}
-      </p>
-    </InputGroup>
+            <PopoverAnchor virtualRef={anchor} />
+            <PopoverTrigger asChild>
+              <ComposerToolbarButton
+                type="button"
+                variant="ghost"
+                aria-label="选择技能或专家"
+                size="sm"
+              >
+                <WandSparkles aria-hidden="true" />
+                <span
+                  className={
+                    drama ? undefined : panel ? "sr-only" : "max-sm:sr-only"
+                  }
+                >
+                  {standalone || drama ? "技能" : "技能与专家"}
+                  {c.settings.skills.length
+                    ? ` ${c.settings.skills.length}`
+                    : ""}
+                </span>
+              </ComposerToolbarButton>
+            </PopoverTrigger>
+            <PopoverContent
+              side="top"
+              align="start"
+              sideOffset={4}
+              collisionPadding={10}
+              aria-label="选择创作技能"
+              className="relative z-[80] w-[min(var(--radix-popover-trigger-width),23rem,calc(100vw-1.5rem))] gap-0 rounded-xl p-1.5"
+              onOpenAutoFocus={(event) => {
+                const rect = anchor.current?.getBoundingClientRect();
+                setPreviewSide(
+                  rect &&
+                    (rect.left >= 276
+                      ? "left"
+                      : window.innerWidth - rect.right >= 276
+                        ? "right"
+                        : undefined),
+                );
+                if (skillCommandStart.current !== null) event.preventDefault();
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                if (session && !session.editor.isDestroyed)
+                  session.editor.commands.focus();
+              }}
+              onInteractOutside={(event) => {
+                if (
+                  skillCommandStart.current !== null &&
+                  session?.editor.view.dom.contains(event.target as Node)
+                )
+                  event.preventDefault();
+              }}
+              onKeyDownCapture={navigateSkills}
+            >
+              <ConversationSkillPicker
+                skills={matchingSkills}
+                selected={c.settings.skills}
+                active={activeSkill}
+                onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
+                onSelect={selectMethod}
+                loading={c.skillsLoading}
+                error={c.skillCatalogError}
+                onRetry={c.refreshSkillCatalog}
+                search={skillSearch}
+                onSearch={setSkillSearch}
+                showSearch={!inlineSearch}
+                previewSide={previewSide}
+              />
+            </PopoverContent>
+          </Popover>
+          {drama && modelPicker}
+          {(!inlineReferences || panel) && (
+            <ComposerToolbarButton
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={
+                c.canvasMentions
+                  ? "引用画布节点、主体或素材"
+                  : "添加主体或素材引用"
+              }
+              disabled={!session}
+              onClick={mention}
+            >
+              <AtSign aria-hidden="true" />
+            </ComposerToolbarButton>
+          )}
+          {drama && preferences}
+          {homeGeneration && projectControl}
+          <ComposerToolbarActions
+            appearance="plain"
+            aria-label="模型与发送"
+            className="ml-auto max-w-full shrink-0"
+          >
+            <span className="sr-only">对话模型</span>
+            {!drama && (!inlineReferences || panel) && modelPicker}
+            <ComposerToolbarButton
+              type="button"
+              variant="default"
+              size="icon"
+              aria-label={label}
+              aria-describedby={hintID}
+              disabled={disabled}
+              className="rounded-full!"
+              onClick={() => {
+                if (!authorized) {
+                  onChooseProject();
+                  return;
+                }
+                if (c.active) void c.stop();
+                else if (unknown && !c.canRetrySubmission) c.refresh();
+                else void c.send();
+              }}
+            >
+              {submitting || c.stopping ? (
+                <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+              ) : c.active ? (
+                <Square className="fill-current" />
+              ) : unknown ? (
+                <RefreshCw />
+              ) : (
+                <ArrowUp />
+              )}
+            </ComposerToolbarButton>
+          </ComposerToolbarActions>
+        </ComposerToolbar>
+        <p
+          id={hintID}
+          role={c.canvasMentionError ? "status" : undefined}
+          className={
+            c.canvasMentionError
+              ? "mt-1 text-xs text-muted-foreground"
+              : "sr-only"
+          }
+        >
+          {c.sendReason ?? "发送当前需求"}
+        </p>
+      </InputGroup>
+    </>
   );
 }

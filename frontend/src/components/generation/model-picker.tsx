@@ -145,10 +145,12 @@ export function ModelPicker({
   onChooseProject,
   compact,
   label = "生成模型",
+  shortLabel,
   triggerClassName,
   unavailableLabel = "暂无可用模型",
 }: {
   label?: string;
+  shortLabel?: string;
   triggerClassName?: string;
   unavailableLabel?: string;
   models: API.ModelResponse[];
@@ -236,7 +238,9 @@ export function ModelPicker({
           aria-label={label}
           className={cn("max-w-60", triggerClassName)}
         >
-          {current ? (
+          {shortLabel && current ? (
+            <Box aria-hidden />
+          ) : current ? (
             <ProviderLogo
               adapterKey={current.model.provider_adapter_key}
               logoAssetID={current.model.provider_logo_asset_id}
@@ -246,8 +250,11 @@ export function ModelPicker({
           ) : !compact ? (
             <Box aria-hidden="true" data-icon="inline-start" />
           ) : null}
-          <span className="min-w-0 truncate">
-            {current?.name ?? (choices.length ? "选择模型" : unavailableLabel)}
+          <span className="min-w-0 truncate" title={current?.name}>
+            {current && shortLabel
+              ? shortLabel
+              : (current?.name ??
+                (choices.length ? "选择模型" : unavailableLabel))}
           </span>
           {!current && (
             <ChevronDown aria-hidden="true" data-icon="inline-end" />
