@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import { InputGroupText } from "@/components/ui/input-group";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
+import { TopAtmosphere } from "@/components/layout/top-atmosphere";
 import { StudioComposerCard, StudioEntry } from "./studio-entry";
 import { StudioPrompt } from "./studio-prompt";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
@@ -73,7 +74,7 @@ const marketingTemplates = [
   { title: "柑橘静物", image: "citrus-still-life", category: "社媒营销" },
 ];
 const referenceTile =
-  "h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl border border-dashed border-border px-2 @2xl:min-h-0";
+  "h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl bg-foreground/6 px-2 hover:bg-foreground/10 data-selected:bg-primary/15 dark:hover:bg-foreground/10 @2xl:min-h-0";
 const marketingSources = [
   { label: "商品", icon: ShoppingBag },
   { label: "角色", icon: UserRound },
@@ -174,12 +175,14 @@ function StudioWorkspace({
   }
   return (
     <PageLayout screen={marketing ? "marketing-studio" : "motion-studio"}>
+      <TopAtmosphere scrollFade />
       <div className="flex w-full min-w-0 flex-col gap-8 pb-8 md:gap-10">
         <StudioEntry
           id={`${promptID}-title`}
           title={marketing ? "聊聊你的营销创意" : "聊聊你的动效创意"}
         >
           <StudioComposerCard
+            className="bg-linear-to-br from-(--home-composer-shade) to-(--home-composer-light)"
             media={
               <div
                 className={
@@ -190,6 +193,7 @@ function StudioWorkspace({
               >
                 <Button
                   ref={styleTrigger}
+                  data-selected={style ? "" : undefined}
                   type="button"
                   variant="ghost"
                   className={cn(referenceTile, !marketing && "@2xl:h-46")}
@@ -210,6 +214,7 @@ function StudioWorkspace({
                         type="button"
                         variant="ghost"
                         className={referenceTile}
+                        data-selected={name ? "" : undefined}
                         onClick={() => chooseSource(label)}
                         aria-label={name ? `更换${label}：${name}` : label}
                       >
@@ -364,7 +369,7 @@ function StudioWorkspace({
                       data-size="asset-card"
                       key={item.title}
                       type="button"
-                      className="group/card h-auto min-w-0 flex-col items-stretch justify-start gap-2 rounded-(--radius-panel) p-0 text-start font-normal"
+                      className="group/card h-auto min-w-0 flex-col items-stretch justify-start gap-0 overflow-hidden rounded-(--radius-panel) bg-card p-0 text-start font-normal"
                       onClick={() => {
                         setStyle(item.title);
                         editor.current?.editor.commands.focus(undefined, {
@@ -373,10 +378,15 @@ function StudioWorkspace({
                       }}
                       aria-pressed={style === item.title}
                     >
-                      <span className="relative aspect-video w-full overflow-hidden rounded-(--radius-panel) bg-muted group-aria-pressed/card:outline-1 group-aria-pressed/card:-outline-offset-1 group-aria-pressed/card:outline-ring">
+                      <span
+                        data-asset-cover
+                        className="relative aspect-video w-full overflow-hidden bg-muted"
+                      >
                         <ReferenceCover image={item.image} />
                       </span>
-                      <span className="resource-card-title">{item.title}</span>
+                      <span className="resource-card-title truncate px-3 py-2.5 group-hover/card:bg-secondary group-aria-pressed/card:bg-primary/15">
+                        {item.title}
+                      </span>
                     </Button>
                   ))}
                 </div>
