@@ -2784,7 +2784,10 @@ export class SessionService implements AgentApplication {
           maxExpertSteps: 6,
           maxToolSteps: 32,
           maxInputTokens: context.manifest.budget.availableInputTokens,
-          streaming: process.env.GLOWLOOM_PI_STREAMING !== 'false',
+          streaming:
+            process.env.GLOWLOOM_PI_STREAMING === 'true' ||
+            (Boolean(this.gatewayOrchestrator) &&
+              process.env.GLOWLOOM_PI_STREAMING !== 'false'),
           history: context.history,
           abortSignal: controller.signal,
           modelSettings: {

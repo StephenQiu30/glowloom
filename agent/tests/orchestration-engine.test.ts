@@ -429,8 +429,8 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     );
     expect(Object.keys(roleFiltered)).toEqual(['glowloom_catalog_models']);
 
-    // mediaPlanningContext provides media_inputs guidance even when media_preferences is undefined.
-    const guidance = mediaPlanningContext(undefined, [
+    // mediaPlanningContext provides media_inputs guidance for empty media_preferences object.
+    const guidance = mediaPlanningContext({}, [
       'glowloom_catalog_models',
       'glowloom_operation_quote',
     ]);

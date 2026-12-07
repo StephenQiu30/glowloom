@@ -215,10 +215,13 @@ export class ToolOrchestratorService {
       }
     }
 
-    // When explicit Skill or composite_workflow without step filter, keep full authorized set.
+    // When explicit Skill, composite_workflow, or uncertain default candidate (non-direct qa_chat),
+    // keep the full authorized set so non-Chinese or generic prompts never lose required tools.
     if (
       classification.source === 'explicit' ||
-      classification.primaryDomain === 'composite_workflow'
+      classification.primaryDomain === 'composite_workflow' ||
+      (classification.primaryDomain === 'qa_chat' &&
+        classification.complexity !== 'direct')
     ) {
       return {
         tools: { ...authorizedTools },

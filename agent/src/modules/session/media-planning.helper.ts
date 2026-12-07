@@ -16,7 +16,8 @@ export function mediaPlanningContext(
   input: unknown,
   toolNames: readonly string[],
 ): string {
-  const choices = input === undefined ? {} : mediaPreferences.parse(input);
+  if (input === undefined) return '';
+  const choices = mediaPreferences.parse(input);
   const selected = Object.keys(choices).length
     ? '本轮创作者的媒体设置（未指定的字段由你选择）：' + JSON.stringify(choices)
     : '';

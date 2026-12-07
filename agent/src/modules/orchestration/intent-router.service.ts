@@ -323,7 +323,7 @@ export class IntentRouterService {
     return {
       primaryDomain: 'qa_chat',
       secondaryDomains: [],
-      complexity: 'direct',
+      complexity: looksLikePureQuestion ? 'direct' : 'tool_loop',
       confidence: looksLikePureQuestion ? 0.86 : 0.65,
       source: 'rule',
       recommendedSkills: [],

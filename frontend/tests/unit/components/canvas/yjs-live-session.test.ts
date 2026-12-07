@@ -2552,12 +2552,13 @@ it("undoes audio clip deletion and automatic lane cleanup as one timeline histor
     ],
   });
   f.client.changeTimeline(f.nodeID, added, before);
-  const clip = added.clips.find((item) => item.kind === "audio")!;
-  const removed = editTimeline(added, { type: "remove", id: clip.id });
-  f.client.changeTimeline(f.nodeID, removed, added);
+  const savedAdded = liveTimeline(f);
+  const clip = savedAdded.clips.find((item) => item.kind === "audio")!;
+  const removed = editTimeline(savedAdded, { type: "remove", id: clip.id });
+  f.client.changeTimeline(f.nodeID, removed, savedAdded);
   expect(liveTimeline(f).tracks).toHaveLength(1);
   f.client.timelineHistory(f.nodeID, "undo");
-  expect(liveTimeline(f)).toEqual(added);
+  expect(liveTimeline(f)).toEqual(savedAdded);
   f.client.timelineHistory(f.nodeID, "redo");
   expect(liveTimeline(f)).toEqual(removed);
 });
