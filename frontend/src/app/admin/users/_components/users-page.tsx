@@ -1,4 +1,5 @@
 "use client";
+import { Toolbar } from "@/components/ui/toolbar";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -340,7 +341,7 @@ function UserAdministration() {
                   close();
                 }}
               >
-                <div className="admin-toolbar max-md:flex-col max-md:items-stretch">
+                <Toolbar className="flex-wrap max-md:flex-col max-md:items-stretch">
                   <Field className="w-full sm:w-56 xl:w-60">
                     <FieldLabel
                       htmlFor={`${filterId}-search`}
@@ -455,7 +456,7 @@ function UserAdministration() {
                       label="查询"
                     />
                   </ButtonGroup>
-                </div>
+                </Toolbar>
                 {error === "结束时间必须晚于开始时间。" && (
                   <p role="alert">{error}</p>
                 )}

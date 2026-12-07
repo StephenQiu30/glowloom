@@ -1,6 +1,10 @@
 "use client";
 
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { HeaderLinks } from "@/components/layout/header-navigation";
+import {
+  PageActionToolbar,
+  PageFilterTabs,
+} from "@/components/layout/page-toolbar";
 import Link from "next/link";
 import {
   useId,
@@ -24,7 +28,7 @@ import { providerLabel } from "@/components/providers/provider-label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
-import { Toolbar } from "@/components/ui/toolbar";
+
 import {
   Select,
   SelectContent,
@@ -110,33 +114,21 @@ function ChannelNavigation({
   account?: string;
 }) {
   return (
-    <nav aria-label="渠道视图" className="flex gap-1 overflow-x-auto">
-      {views.map(([key, label]) => {
+    <HeaderLinks
+      local
+      label="渠道视图"
+      active={current}
+      links={views.map(([id, label]) => {
         const params = new URLSearchParams();
         if (provider) params.set("provider", provider);
-        if (key !== views[0][0]) params.set("view", key);
+        if (id !== views[0][0]) params.set("view", id);
         const href =
           "/admin/providers" +
-          (params.size ? `?${params}` : "") +
-          (account ? `#channel-${account}` : "");
-        return (
-          <Button
-            key={key}
-            asChild
-            variant={current === key ? "secondary" : "ghost"}
-            size="sm"
-          >
-            <Link
-              href={href}
-              scroll={false}
-              aria-current={current === key ? "page" : undefined}
-            >
-              {label}
-            </Link>
-          </Button>
-        );
+          (params.size ? "?" + params : "") +
+          (account ? "#channel-" + account : "");
+        return { id, label, href };
       })}
-    </nav>
+    />
   );
 }
 
@@ -346,12 +338,10 @@ export function ChannelCatalog({
         tabIndex={-1}
         className="flex min-w-0 flex-col gap-6"
       >
-        <Toolbar className="flex-wrap gap-2">
+        <PageFilterTabs>
           <ChannelNavigation views={overviewViews} current={current} />
-          <PageActionToolbar label="渠道操作">
-            {toolbarActions}
-          </PageActionToolbar>
-        </Toolbar>
+        </PageFilterTabs>
+        <PageActionToolbar label="渠道操作">{toolbarActions}</PageActionToolbar>
         {current === "records" ? (
           records(onboarding, drafts)
         ) : (
@@ -446,7 +436,7 @@ export function ChannelCatalog({
       aria-label={nameOf(provider)}
       className="flex min-w-0 flex-col gap-6"
     >
-      <Toolbar className="flex-wrap gap-3">
+      <PageFilterTabs>
         <AiServiceAction
           label="返回供应商"
           icon={ArrowLeft}
@@ -455,39 +445,37 @@ export function ChannelCatalog({
         <ItemTitle role="heading" aria-level={2}>
           {nameOf(provider)}
         </ItemTitle>
-        <PageActionToolbar label="渠道操作">{toolbarActions}</PageActionToolbar>
-      </Toolbar>
-      <Toolbar className="flex-wrap gap-2">
         <ChannelNavigation
           views={accountViews}
           current={current}
           provider={provider}
           account={account}
         />
-        {accounts.length > 1 && (
-          <PageActionToolbar label="渠道筛选">
-            <Select
-              value={account}
-              onValueChange={(id) => {
-                window.location.hash = `channel-${id}`;
-              }}
-            >
-              <SelectTrigger aria-label="选择渠道账号">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {accounts.map((id) => (
-                    <SelectItem value={id} key={id}>
-                      {accountName(id)}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </PageActionToolbar>
-        )}
-      </Toolbar>
+      </PageFilterTabs>
+      <PageActionToolbar label="渠道操作">{toolbarActions}</PageActionToolbar>
+      {accounts.length > 1 && (
+        <PageActionToolbar label="渠道筛选">
+          <Select
+            value={account}
+            onValueChange={(id) => {
+              window.location.hash = `channel-${id}`;
+            }}
+          >
+            <SelectTrigger aria-label="选择渠道账号">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {accounts.map((id) => (
+                  <SelectItem value={id} key={id}>
+                    {accountName(id)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </PageActionToolbar>
+      )}
       <section
         key={`${account}:${current}`}
         id={`channel-${account}`}

@@ -14,6 +14,7 @@ const {
   PageToolbarContext,
   PageActionsContext,
   PageActionToolbar,
+  PageFilterTabs,
 } =
   require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
 const { ProductHeader } =
@@ -135,4 +136,24 @@ it("管理工作台不注入跨页管理导航，顶栏槽位交由当前管理�
   } finally {
     host.remove();
   }
+});
+
+it("mounts secondary tabs alongside page actions and removes both on navigation", () => {
+  const filtersTarget = document.createElement("div");
+  const target = document.createElement("div");
+  const { unmount } = render(
+    <PageActionsContext.Provider value={{ filtersTarget, target }}>
+      <PageFilterTabs>
+        <button>资源类型</button>
+      </PageFilterTabs>
+      <PageActionToolbar>
+        <button>管理资源</button>
+      </PageActionToolbar>
+    </PageActionsContext.Provider>,
+  );
+  expect(filtersTarget.textContent).toBe("资源类型");
+  expect(target.textContent).toBe("管理资源");
+  unmount();
+  expect(filtersTarget.childElementCount).toBe(0);
+  expect(target.childElementCount).toBe(0);
 });

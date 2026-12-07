@@ -1,5 +1,8 @@
 "use client";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import {
+  PageActionToolbar,
+  PageFilterTabs,
+} from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { pageBusinessMemory } from "@/lib/page-business-memory";
 
@@ -397,17 +400,13 @@ export function PersonalProjects({
         }}
         className="flex flex-1 flex-col gap-5"
       >
-        <TabsList variant="pill" aria-label="资源类型">
-          <TabsTrigger value="all" className="px-6">
-            全部
-          </TabsTrigger>
-          <TabsTrigger value="project" className="px-6">
-            项目
-          </TabsTrigger>
-          <TabsTrigger value="canvas" className="px-6">
-            画布
-          </TabsTrigger>
-        </TabsList>
+        <PageFilterTabs>
+          <TabsList variant="pill" aria-label="资源类型">
+            <TabsTrigger value="all">全部</TabsTrigger>
+            <TabsTrigger value="project">项目</TabsTrigger>
+            <TabsTrigger value="canvas">画布</TabsTrigger>
+          </TabsList>
+        </PageFilterTabs>
         <TabsContent value={kind} className="flex flex-1 flex-col gap-5">
           <PageActionToolbar label="项目工具栏">
             <PageToolPanel label="项目筛选">

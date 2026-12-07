@@ -69,7 +69,7 @@ function PolicyBody({ text }: { text: string }) {
 
       const [header, , ...rows] = block.split("\n");
       return (
-        <Table className="policy-table" key={header}>
+        <Table variant="plain" className="policy-table" key={header}>
           <TableHeader>
             <TableRow>
               {cells(header).map((value) => (

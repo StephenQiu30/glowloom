@@ -4,7 +4,7 @@ import {
   type DataTableColumn,
 } from "@/components/layout/data-table";
 import dynamic from "next/dynamic";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageActionToolbar, PageBar } from "@/components/layout/page-toolbar";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
@@ -447,13 +447,18 @@ export function DiagnosticsPanel({
           </PageActionToolbar>
         </>
       ) : (
-        <div role="group" aria-label="运行诊断工具栏" className="admin-toolbar">
-          <TabsList variant="pill" aria-label="运行诊断视图">
-            <TabsTrigger value="overview">概览</TabsTrigger>
-            <TabsTrigger value="logs">诊断日志</TabsTrigger>
-          </TabsList>
-          <div className="ml-auto flex items-center gap-2">{controls}</div>
-        </div>
+        <PageBar
+          inline
+          label="运行诊断工具栏"
+          filters={
+            <TabsList variant="pill" aria-label="运行诊断视图">
+              <TabsTrigger value="overview">概览</TabsTrigger>
+              <TabsTrigger value="logs">诊断日志</TabsTrigger>
+            </TabsList>
+          }
+        >
+          {controls}
+        </PageBar>
       )}
       <TabsContent value="overview">
         <div className="flex flex-col gap-5">

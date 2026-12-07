@@ -1,4 +1,5 @@
 "use client";
+import { Toolbar } from "@/components/ui/toolbar";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { Separator } from "@/components/ui/separator";
@@ -444,7 +445,7 @@ function TeamAdministration() {
                   close();
                 }}
               >
-                <div className="admin-toolbar">
+                <Toolbar className="flex-wrap">
                   <Input
                     name="search"
                     defaultValue={filters.search}
@@ -508,7 +509,7 @@ function TeamAdministration() {
                       />
                     </CollapsibleTrigger>
                   </ButtonGroup>
-                </div>
+                </Toolbar>
                 <CollapsibleContent
                   forceMount
                   hidden={!advanced}

@@ -1,4 +1,5 @@
 "use client";
+import { PageBar } from "@/components/layout/page-toolbar";
 import Image from "next/image";
 import { ReferenceCover } from "./reference-cover";
 import { BrandMark } from "@/components/brand/brand";
@@ -168,16 +169,21 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
         className="gap-0"
       >
         <StickyCategoryBar>
-          <div className="gallery-toolbar">
-            <OverflowNavigation label="创作灵感分类">
-              <TabsList variant="pill" aria-label="创作灵感分类">
-                {homeCategories.map((c) => (
-                  <TabsTrigger key={c} value={c}>
-                    {c}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </OverflowNavigation>
+          <PageBar
+            inline
+            label="灵感操作"
+            filters={
+              <OverflowNavigation label="创作灵感分类">
+                <TabsList variant="pill" aria-label="创作灵感分类">
+                  {homeCategories.map((c) => (
+                    <TabsTrigger key={c} value={c}>
+                      {c}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </OverflowNavigation>
+            }
+          >
             {searchQuery === undefined && (
               <InputGroup className="gallery-search">
                 <InputGroupAddon>
@@ -191,7 +197,7 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
                 />
               </InputGroup>
             )}
-          </div>
+          </PageBar>
         </StickyCategoryBar>
         <TabsContent value={category}>
           <ReferenceGrid items={matches} />

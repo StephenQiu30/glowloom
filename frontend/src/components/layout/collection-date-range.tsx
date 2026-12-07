@@ -307,6 +307,7 @@ export function CollectionDateRange({
                     </Button>
                   </div>
                   <Table
+                    variant="plain"
                     ref={calendar}
                     role="grid"
                     aria-label={label}

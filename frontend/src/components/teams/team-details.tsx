@@ -24,7 +24,7 @@ import {
 import { TaskUsage } from "@/components/insights/task-usage";
 import { ContentState } from "@/components/layout/content-state";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
-import { PageActionsContext } from "@/components/layout/page-toolbar";
+import { PageActionsContext, PageBar } from "@/components/layout/page-toolbar";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
 import {
@@ -253,11 +253,13 @@ export function TeamDetails({
               </div>
             </div>
           )}
-          <div
-            className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden sm:col-span-1 sm:col-start-2 sm:row-start-1"
-            ref={setActionTarget}
-            aria-label="团队页面工具"
-          />
+          {!(canViewUsage && onBack) && (
+            <div
+              className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden sm:col-span-1 sm:col-start-2 sm:row-start-1"
+              ref={setActionTarget}
+              aria-label="团队页面工具"
+            />
+          )}
           {team && showGovernance && (
             <div className="col-start-2 row-start-1 sm:col-start-3">
               <DropdownMenu>
@@ -358,7 +360,14 @@ export function TeamDetails({
           )}
         </header>
 
-        {canViewUsage && onBack && teamTabs}
+        {canViewUsage && onBack && (
+          <PageBar
+            inline
+            filters={teamTabs}
+            label="团队页面工具"
+            actionsRef={setActionTarget}
+          />
+        )}
         {error ? (
           <ContentState
             state="error"

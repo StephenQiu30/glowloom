@@ -17,7 +17,7 @@ import {
 import { Loading, Metric, Panel } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageActionToolbar, PageBar } from "@/components/layout/page-toolbar";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -332,27 +332,32 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
         actions={<CreditModeToggle mode={mode} onChange={setMode} />}
       >
         <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Tabs
-              value={metric}
-              onValueChange={(v) => {
-                if (v === "spent" || v === "recharge" || v === "granted")
-                  setMetric(v);
-              }}
-            >
-              <TabsList aria-label="选择积分统计口径">
-                <TabsTrigger value="spent">消耗</TabsTrigger>
-                <TabsTrigger value="recharge">充值</TabsTrigger>
-                <TabsTrigger value="granted">发放</TabsTrigger>
-              </TabsList>
-            </Tabs>
+          <PageBar
+            inline
+            label="积分统计操作"
+            filters={
+              <Tabs
+                value={metric}
+                onValueChange={(v) => {
+                  if (v === "spent" || v === "recharge" || v === "granted")
+                    setMetric(v);
+                }}
+              >
+                <TabsList variant="pill" aria-label="选择积分统计口径">
+                  <TabsTrigger value="spent">消耗</TabsTrigger>
+                  <TabsTrigger value="recharge">充值</TabsTrigger>
+                  <TabsTrigger value="granted">发放</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            }
+          >
             <Button asChild variant="ghost" size="sm">
               <Link href="/admin/billing">
                 平台账务
                 <ArrowRight data-icon="inline-end" />
               </Link>
             </Button>
-          </div>
+          </PageBar>
           <CreditActivityCalendar
             year={data.year}
             days={points}

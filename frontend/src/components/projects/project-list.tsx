@@ -18,7 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { StatusFilter } from "@/components/layout/status-filter";
 import { Button } from "@/components/ui/button";
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
@@ -176,7 +176,7 @@ export function ProjectList({
         role="group"
         aria-label="画布管理工具栏"
         tabIndex={-1}
-        className="workspace-toolbar project-management-toolbar outline-none focus-visible:ring-1 focus-visible:ring-ring/50"
+        className="mb-(--layout-gap) flex-wrap outline-none focus-visible:ring-1 focus-visible:ring-ring/50"
       >
         {managing ? (
           <>
@@ -236,24 +236,16 @@ export function ProjectList({
           </>
         ) : (
           <>
-            <ToggleGroup
-              type="single"
-              size="sm"
-              aria-label="画布状态"
+            <StatusFilter
+              label="画布状态"
               value={filter}
-              onValueChange={(value) => {
-                if (
-                  value === "active" ||
-                  value === "archived" ||
-                  value === "deleted"
-                )
-                  onFilterChange?.(value);
-              }}
-            >
-              <ToggleGroupItem value="active">画布</ToggleGroupItem>
-              <ToggleGroupItem value="archived">已归档</ToggleGroupItem>
-              <ToggleGroupItem value="deleted">回收站</ToggleGroupItem>
-            </ToggleGroup>
+              onChange={onFilterChange}
+              options={[
+                ["active", "画布"],
+                ["archived", "已归档"],
+                ["deleted", "回收站"],
+              ]}
+            />
             <Select
               value={sort}
               onValueChange={(value) =>

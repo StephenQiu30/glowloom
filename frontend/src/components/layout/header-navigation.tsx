@@ -4,7 +4,6 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { Button } from "@/components/ui/button";
 import { revealHorizontalItem } from "@/lib/horizontal-navigation";
 import { PageToolbar } from "./page-toolbar";
 
@@ -14,7 +13,9 @@ export function HeaderNavigation({
   active,
   children,
   className,
+  local = false,
 }: {
+  local?: boolean;
   className?: string;
   label: string;
   active: string;
@@ -36,7 +37,7 @@ export function HeaderNavigation({
     return () => observer.disconnect();
   }, [active, viewport]);
   return (
-    <PageToolbar portal>
+    <PageToolbar portal={!local}>
       <nav
         aria-label={label}
         className={cn("header-navigation", className)}
@@ -56,7 +57,9 @@ export function HeaderLinks({
   active,
   links,
   className,
+  local = false,
 }: {
+  local?: boolean;
   className?: string;
   label: string;
   active: string;
@@ -69,27 +72,24 @@ export function HeaderLinks({
   }[];
 }) {
   return (
-    <HeaderNavigation label={label} active={active} className={className}>
+    <HeaderNavigation
+      local={local}
+      label={label}
+      active={active}
+      className={className}
+    >
       {links.map(({ id, href, label, title, icon: Icon }) => (
-        <Button
+        <Link
           key={id}
-          variant={id === active ? "secondary" : "ghost"}
-          size="lg"
-          className={cn(
-            "workspace-tab",
-            id !== active && "text-muted-foreground",
-          )}
-          asChild
+          href={href}
+          scroll={local ? false : undefined}
+          className="workspace-tab inline-flex items-center justify-center gap-2 border border-transparent whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          aria-label={title}
+          aria-current={id === active ? "page" : undefined}
         >
-          <Link
-            href={href}
-            aria-label={title}
-            aria-current={id === active ? "page" : undefined}
-          >
-            {Icon ? <Icon aria-hidden="true" /> : null}
-            {label}
-          </Link>
-        </Button>
+          {Icon ? <Icon aria-hidden="true" className="size-4" /> : null}
+          {label}
+        </Link>
       ))}
     </HeaderNavigation>
   );

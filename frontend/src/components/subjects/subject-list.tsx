@@ -1,4 +1,6 @@
 "use client";
+import { StatusFilter } from "@/components/layout/status-filter";
+import { Toolbar } from "@/components/ui/toolbar";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
@@ -97,7 +99,23 @@ export function SubjectList({
     kind === "character" ? UserRound : kind === "location" ? MapPin : Box;
   return (
     <>
-      <div className="subject-toolbar">
+      <Toolbar className="mb-(--layout-gap) flex-wrap">
+        <StatusFilter
+          label="主体状态"
+          value={deleted ? "deleted" : "active"}
+          options={[
+            ["active", "可用主体"],
+            ["deleted", "已删除"],
+          ]}
+          onChange={(next) => {
+            pageRequest.current?.abort();
+            setLoading(true);
+            setItems([]);
+            setCursor(undefined);
+            setCursorHistory([undefined]);
+            setDeleted(next === "deleted");
+          }}
+        />
         <InputGroup className="subject-search">
           <InputGroupAddon>
             <Search />
@@ -110,41 +128,11 @@ export function SubjectList({
             maxLength={100}
           />
         </InputGroup>
-        <div className="toolbar-filter-group">
-          <Button
-            variant={deleted ? "outline" : "secondary"}
-            disabled={!deleted}
-            onClick={() => {
-              pageRequest.current?.abort();
-              setLoading(true);
-              setItems([]);
-              setCursor(undefined);
-              setCursorHistory([undefined]);
-              setDeleted(false);
-            }}
-          >
-            可用主体
-          </Button>
-          <Button
-            variant={deleted ? "secondary" : "outline"}
-            disabled={deleted}
-            onClick={() => {
-              pageRequest.current?.abort();
-              setLoading(true);
-              setItems([]);
-              setCursor(undefined);
-              setCursorHistory([undefined]);
-              setDeleted(true);
-            }}
-          >
-            已删除
-          </Button>
-        </div>
         <Button className="ml-auto" onClick={() => setCreate(true)}>
           <Plus />
           创建{kinds[kind]}
         </Button>
-      </div>
+      </Toolbar>
       {error && (
         <ContentState
           state="error"

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageBar } from "@/components/layout/page-toolbar";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import {
@@ -17,7 +18,6 @@ import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
 import { StudioEntry } from "@/components/studios/studio-entry";
 import { Button } from "@/components/ui/button";
-import { Toolbar } from "@/components/ui/toolbar";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { StudioComposer, type StudioPromptHandle } from "./studio-composer";
@@ -96,29 +96,31 @@ function StudioWorkspace() {
           onValueChange={setMode}
           className="@container min-w-0 gap-0"
         >
-          <Toolbar className={styles.modeBar}>
-            <TabsList
-              aria-label="短剧创作方式"
-              className="grid h-auto w-full grid-cols-4 gap-0 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
-            >
-              {modes.map(({ id, label, icon: Icon }) => (
-                <TabsTrigger key={id} value={id} className="w-full px-1">
-                  <Icon aria-hidden="true" className="hidden sm:block" />
-                  {label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+          <PageBar
+            inline
+            label="短剧创作操作"
+            filters={
+              <TabsList variant="pill" aria-label="短剧创作方式">
+                {modes.map(({ id, label, icon: Icon }) => (
+                  <TabsTrigger key={id} value={id}>
+                    <Icon aria-hidden="true" className="hidden sm:block" />
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            }
+          >
             <Button
               type="button"
               variant="ghost"
-              className="w-full px-1 text-muted-foreground hover:text-foreground"
+              size="sm"
               disabled={createDisabled}
               onClick={() => (session ? setCreating("canvas") : login())}
             >
               <ArrowUpRight aria-hidden="true" className="hidden sm:block" />
               短剧画布
             </Button>
-          </Toolbar>
+          </PageBar>
           {modes.map(({ id }) => (
             <TabsContent key={id} value={id} forceMount hidden={mode !== id}>
               <StudioComposer

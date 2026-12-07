@@ -2530,3 +2530,85 @@ it("从供应商目录接入时自动勾选对应型号，一次提交密钥和�
     ),
   );
 });
+
+it("shows each persisted route without collapsing separate channel records", async () => {
+  send.mockResolvedValueOnce({
+    models: [
+      {
+        model: { ...model, protocol: "media", capability: "image.generate" },
+        enabled: true,
+      },
+    ],
+    routes: [false, true].map((enabled, index) => ({
+      route: {
+        ...mediaRoute,
+        id: index ? "66666666-6666-4666-8666-666666666666" : verificationID,
+        group: index ? "primary" : "legacy",
+      },
+      enabled,
+      provider_key: "openai",
+    })),
+    credentials: [{ id: credential, supplier_id: supplier, state: "active" }],
+    quotas: [],
+    unknown: [],
+    onboarding: [],
+  });
+  render(<AiServiceAdmin />);
+  const table = await screen.findByRole("table", { name: "已接入模型" });
+  expect(within(table).getAllByText("gpt-image-1")).toHaveLength(2);
+  expect(within(table).getByText("可用")).toBeTruthy();
+  expect(within(table).getByText("不可用")).toBeTruthy();
+});
+
+it("keeps channel overview and account navigation beside the page controls", async () => {
+  const { PageToolsProvider } =
+    require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
+  send.mockResolvedValue({
+    models: [
+      {
+        model: { ...model, protocol: "media", capability: "image.generate" },
+        enabled: true,
+      },
+    ],
+    routes: [
+      {
+        route: { ...mediaRoute, id: verificationID },
+        enabled: true,
+        provider_key: "openai",
+      },
+    ],
+    credentials: [{ id: credential, supplier_id: supplier, state: "active" }],
+    quotas: [],
+    unknown: [],
+    onboarding: [],
+  });
+  const page = (provider?: string) => (
+    <PageToolsProvider>
+      <AiServiceAdmin entry="providers" initialProvider={provider} />
+    </PageToolsProvider>
+  );
+
+  for (const provider of [undefined, "openai"]) {
+    const result = render(page(provider));
+    await screen.findByRole("table", {
+      name: provider ? "供应商路由" : "供应商",
+    });
+    const nav = await screen.findByRole("navigation", { name: "渠道视图" });
+    const active = within(nav).getByRole("link", {
+      name: provider ? "模型路由" : "供应商",
+      current: "page",
+    });
+    expect(active.classList.contains("workspace-tab")).toBe(true);
+    expect(
+      within(nav)
+        .getByRole("link", { name: "接入记录" })
+        .classList.contains("workspace-tab"),
+    ).toBe(true);
+    const tools = screen.getByRole("group", { name: "渠道操作" });
+    expect(nav.closest(".product-page-bar")).toBeTruthy();
+    expect(nav.closest(".product-page-bar")).toBe(
+      tools.closest(".product-page-bar"),
+    );
+    result.unmount();
+  }
+});

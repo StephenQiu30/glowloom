@@ -1,4 +1,5 @@
 "use client";
+import { PageBar } from "@/components/layout/page-toolbar";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import {
@@ -49,9 +50,13 @@ function HistoryScope() {
         />
       ) : (
         <>
-          <div className="page-toolbar">
-            <ProjectPicker value={project} onChange={setProject} compact />
-          </div>
+          <PageBar
+            inline
+            label="项目选择"
+            filters={
+              <ProjectPicker value={project} onChange={setProject} compact />
+            }
+          />
           <ContentState icon={FolderOpen} title="选择项目，查看生成记录" />
         </>
       )}
@@ -120,12 +125,11 @@ function HistoryList({
   }, [load]);
   return (
     <>
-      <div className="page-toolbar justify-between">
-        {picker}
+      <PageBar inline label="生成记录操作" filters={picker}>
         <Button variant="ghost" disabled={pending} onClick={() => void load()}>
           刷新记录
         </Button>
-      </div>
+      </PageBar>
       {error && (
         <ContentState
           state="error"

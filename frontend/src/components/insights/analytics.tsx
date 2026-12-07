@@ -1,4 +1,5 @@
 "use client";
+import { PageFilterTabs } from "@/components/layout/page-toolbar";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { lazy, Suspense, useState } from "react";
 import {
@@ -366,12 +367,16 @@ function AnalyticsContent({ management }: { management: boolean }) {
         />
         <Tabs value={tab} onValueChange={setTab} className="gap-4">
           {management ? (
-            <TabsList variant="pill" aria-label="分析类型">
-              <TabsTrigger value="creation">
-                {admin ? "创作" : "数据分析"}
-              </TabsTrigger>
-              {admin ? <TabsTrigger value="business">经营</TabsTrigger> : null}
-            </TabsList>
+            <PageFilterTabs>
+              <TabsList variant="pill" aria-label="分析类型">
+                <TabsTrigger value="creation">
+                  {admin ? "创作" : "数据分析"}
+                </TabsTrigger>
+                {admin ? (
+                  <TabsTrigger value="business">经营</TabsTrigger>
+                ) : null}
+              </TabsList>
+            </PageFilterTabs>
           ) : (
             <HeaderNavigation label="分析导航" active={tab}>
               <TabsList variant="pill" aria-label="分析类型">

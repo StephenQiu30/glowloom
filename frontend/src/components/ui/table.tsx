@@ -3,11 +3,20 @@
 import * as React from "react";
 import { cn } from "cn";
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({
+  className,
+  variant = "data",
+  ...props
+}: React.ComponentProps<"table"> & { variant?: "data" | "plain" }) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      data-variant={variant}
+      className={cn(
+        "relative w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain",
+        variant === "data" &&
+          "rounded-lg [&_td]:tabular-nums [&_th]:text-muted-foreground [&_thead]:bg-muted",
+      )}
     >
       <table
         data-slot="table"

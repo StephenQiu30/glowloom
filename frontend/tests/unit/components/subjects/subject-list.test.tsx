@@ -173,7 +173,7 @@ it.each(["success", "failure"])(
     await screen.findByText("角色");
     fireEvent.click(screen.getByRole("button", { name: "下一页" }));
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole("button", { name: "已删除" }));
+    fireEvent.click(screen.getByRole("radio", { name: "已删除" }));
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
     await act(async () => {
       if (outcome === "success")

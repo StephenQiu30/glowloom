@@ -20,16 +20,11 @@ import {
 import { Loading, Metric, Panel } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageActionToolbar, PageBar } from "@/components/layout/page-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   ChartContainer,
@@ -807,12 +802,17 @@ export function ApiCallsAnalyticsPanel({
 
       <Tabs value={tableView} onValueChange={setTableView}>
         <Card>
-          <CardHeader className="items-center max-sm:grid-cols-1!">
-            <TabsList variant="pill" aria-label="接口调用数据">
-              <TabsTrigger value="ranking">接口排行</TabsTrigger>
-              <TabsTrigger value="history">请求流水</TabsTrigger>
-            </TabsList>
-            <CardAction className="self-center max-sm:col-start-1 max-sm:row-start-2 max-sm:justify-self-start">
+          <CardHeader>
+            <PageBar
+              inline
+              label="接口调用操作"
+              filters={
+                <TabsList variant="pill" aria-label="接口调用数据">
+                  <TabsTrigger value="ranking">接口排行</TabsTrigger>
+                  <TabsTrigger value="history">请求流水</TabsTrigger>
+                </TabsList>
+              }
+            >
               <Button asChild variant="ghost" size="sm">
                 <Link
                   href={
@@ -825,7 +825,7 @@ export function ApiCallsAnalyticsPanel({
                   <ArrowRight data-icon="inline-end" />
                 </Link>
               </Button>
-            </CardAction>
+            </PageBar>
           </CardHeader>
           <CardContent>
             <TabsContent value="ranking">

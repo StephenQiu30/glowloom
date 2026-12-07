@@ -5,6 +5,9 @@ import {
   useContext,
   useLayoutEffect,
   useRef,
+  useMemo,
+  useState,
+  type Ref,
   type Dispatch,
   type SetStateAction,
   type ReactNode,
@@ -30,6 +33,64 @@ export const PageActionsContext = createContext<
     }
   | undefined
 >(undefined);
+
+/** One row owns the width budget for both navigation and management actions. */
+export function PageBar({
+  filters,
+  filtersRef,
+  actionsRef,
+  children,
+  label = "页面工具",
+  inline = false,
+}: {
+  filters?: ReactNode;
+  filtersRef?: Ref<HTMLDivElement>;
+  actionsRef?: Ref<HTMLDivElement>;
+  children?: ReactNode;
+  label?: string;
+  inline?: boolean;
+}) {
+  return (
+    <div className="product-page-bar" data-inline={inline || undefined}>
+      <div className="product-page-filters" ref={filtersRef}>
+        {filters}
+      </div>
+      <div className="product-page-tools" role="group" aria-label={label}>
+        {children}
+        {actionsRef && (
+          <div className="product-page-tools-slot" ref={actionsRef} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function PageToolsProvider({
+  children,
+  base,
+}: {
+  children: ReactNode;
+  base?: (hidden: boolean) => ReactNode;
+}) {
+  const [filtersTarget, setFiltersTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const [registration, setPresentation] =
+    useState<PageActionsRegistration | null>(null);
+  const value = useMemo(
+    () => ({ target, filtersTarget, setPresentation }),
+    [target, filtersTarget],
+  );
+  return (
+    <PageActionsContext.Provider value={value}>
+      <PageBar filtersRef={setFiltersTarget} actionsRef={setTarget}>
+        {base?.(registration?.presentation === "replace-base")}
+      </PageBar>
+      {children}
+    </PageActionsContext.Provider>
+  );
+}
 
 /** Navigation mounts in the shared header. Page filters & actions mount in the unified page bar. */
 export function PageToolbar({
@@ -69,6 +130,15 @@ export function PageToolbar({
   }, [portal, slot, target, setPresentation, presentation]);
   if (!portal || target === undefined) return children;
   return target ? createPortal(children, target) : null;
+}
+
+/** Keep page-level tabs beside actions while retaining the parent Tabs context. */
+export function PageFilterTabs({ children }: { children: ReactNode }) {
+  return (
+    <PageToolbar portal slot="filters">
+      <div className="product-page-tabs">{children}</div>
+    </PageToolbar>
+  );
 }
 
 export function PageActionToolbar({

@@ -157,9 +157,13 @@ it("任务执行默认展示有效产出，Skill 使用单表查询，撤销财�
   );
   const tabs = screen.getByRole("tablist", { name: "任务执行分析" });
   expect(tabs.getAttribute("data-variant")).toBe("pill");
+  const row = tabs.closest(".product-page-bar");
+  expect(row).toBeTruthy();
   expect(
-    screen.getByRole("group", { name: "数据中心工具栏" }).parentElement,
-  ).toBe(tabs.parentElement);
+    screen
+      .getByRole("group", { name: "数据中心工具栏" })
+      .closest(".product-page-bar"),
+  ).toBe(row);
   const select = (name: string) => {
     fireEvent.mouseDown(within(tabs).getByRole("tab", { name }), { button: 0 });
     expect(

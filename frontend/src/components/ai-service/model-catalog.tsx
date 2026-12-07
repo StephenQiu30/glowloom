@@ -1,5 +1,6 @@
 "use client";
 
+import { PageFilterTabs } from "@/components/layout/page-toolbar";
 import Link from "next/link";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Info, LayoutGrid, List, Pencil, Search } from "lucide-react";
@@ -240,13 +241,15 @@ export function ModelCatalog({
       onValueChange={setCategory}
       className="min-w-0 gap-4"
     >
-      <TabsList variant="pill" aria-label="模型能力">
-        {modelCapabilityCategories.map(([value, label]) => (
-          <TabsTrigger key={value} value={value}>
-            {value === "all" ? "全部" : label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+      <PageFilterTabs>
+        <TabsList variant="pill" aria-label="模型能力">
+          {modelCapabilityCategories.map(([value, label]) => (
+            <TabsTrigger key={value} value={value}>
+              {value === "all" ? "全部" : label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </PageFilterTabs>
       <TabsContent value={category} className="min-w-0">
         <AiServiceTable
           inlineActions

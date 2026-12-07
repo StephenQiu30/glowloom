@@ -1,5 +1,6 @@
 "use client";
 
+import { PageBar } from "@/components/layout/page-toolbar";
 import { TaskUsage } from "@/components/insights/task-usage";
 import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
@@ -153,23 +154,30 @@ export function TasksAnalyticsPanel({
           onValueChange={onTabChange ?? setSelectedTab}
           className="min-w-0"
         >
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-(--product-toolbar-gap)">
-            <TabsList variant="pill" aria-label="任务执行分析">
-              {report.authority?.details && (
-                <TabsTrigger value="usage">任务用量</TabsTrigger>
-              )}
-              <TabsTrigger value="outputs">创作产出</TabsTrigger>
-              <TabsTrigger value="skills">Skill 调用</TabsTrigger>
-              <TabsTrigger value="status">任务状态</TabsTrigger>
-              <TabsTrigger value="models">模型表现</TabsTrigger>
-              <TabsTrigger value="groups">变化拆解</TabsTrigger>
-              <TabsTrigger value="trend">任务趋势</TabsTrigger>
-              <TabsTrigger value="delivery">创作到交付</TabsTrigger>
-              <TabsTrigger value="adoption">产物采用</TabsTrigger>
-              {canViewCosts && <TabsTrigger value="cost">采购成本</TabsTrigger>}
-            </TabsList>
+          <PageBar
+            inline
+            label="任务分析操作"
+            filters={
+              <TabsList variant="pill" aria-label="任务执行分析">
+                {report.authority?.details && (
+                  <TabsTrigger value="usage">任务用量</TabsTrigger>
+                )}
+                <TabsTrigger value="outputs">创作产出</TabsTrigger>
+                <TabsTrigger value="skills">Skill 调用</TabsTrigger>
+                <TabsTrigger value="status">任务状态</TabsTrigger>
+                <TabsTrigger value="models">模型表现</TabsTrigger>
+                <TabsTrigger value="groups">变化拆解</TabsTrigger>
+                <TabsTrigger value="trend">任务趋势</TabsTrigger>
+                <TabsTrigger value="delivery">创作到交付</TabsTrigger>
+                <TabsTrigger value="adoption">产物采用</TabsTrigger>
+                {canViewCosts && (
+                  <TabsTrigger value="cost">采购成本</TabsTrigger>
+                )}
+              </TabsList>
+            }
+          >
             {toolbar}
-          </div>
+          </PageBar>
 
           {report.authority?.details && (
             <TabsContent value="usage">

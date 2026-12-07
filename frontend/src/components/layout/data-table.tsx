@@ -151,7 +151,7 @@ export function DataTable<TData extends RowData>({
   return (
     <div
       data-slot="data-table"
-      className="min-w-0 [contain:inline-size]"
+      className="w-full max-w-full min-w-0 [contain:inline-size]"
       aria-busy={loading}
     >
       <Table aria-label={label}>

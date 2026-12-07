@@ -30,12 +30,6 @@
 .library-primary-row [data-slot="tabs-trigger"] {
   min-width: 100px;
 }
-.toolbar-filter-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
 .library-secondary-actions {
   margin-left: auto;
 }

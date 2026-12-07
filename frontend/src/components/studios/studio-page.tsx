@@ -1,5 +1,6 @@
 "use client";
 
+import { PageBar } from "@/components/layout/page-toolbar";
 import { useId, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
@@ -340,25 +341,24 @@ function StudioWorkspace({
             onValueChange={setCategory}
             className="min-w-0"
           >
-            <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
+            <PageBar
+              inline
+              label="模板分类操作"
+              filters={
                 <OverflowNavigation label="模板分类">
                   <TabsList
                     variant="pill"
                     aria-label={marketing ? "营销模板分类" : "参考风格分类"}
                   >
                     {categories.map((value) => (
-                      <TabsTrigger
-                        key={value}
-                        value={value}
-                        className="min-h-9 flex-none max-md:min-h-11"
-                      >
+                      <TabsTrigger key={value} value={value}>
                         {value}
                       </TabsTrigger>
                     ))}
                   </TabsList>
                 </OverflowNavigation>
-              </div>{" "}
+              }
+            >
               {!marketing && (
                 <Button asChild variant="ghost" size="sm">
                   <Link href="/assets?view=motion">
@@ -367,7 +367,7 @@ function StudioWorkspace({
                   </Link>
                 </Button>
               )}
-            </div>
+            </PageBar>
             <TabsContent value={category}>
               {visibleStyles.length ? (
                 <div

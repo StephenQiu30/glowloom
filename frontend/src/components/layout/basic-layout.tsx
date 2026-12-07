@@ -6,7 +6,6 @@ import {
   useState,
   useEffect,
   useRef,
-  useMemo,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -30,11 +29,7 @@ import {
   type Screen,
 } from "./routes";
 import { AdminWorkspace } from "@/components/governance/admin-layout";
-import {
-  PageToolbarContext,
-  PageActionsContext,
-  type PageActionsRegistration,
-} from "./page-toolbar";
+import { PageToolbarContext, PageToolsProvider } from "./page-toolbar";
 import { ProductSearch, type PageSearch } from "./product-search";
 import { ApplicationLoading } from "./application-state";
 import { loadingLayoutForScreen } from "./loading-state";
@@ -72,22 +67,6 @@ function Shell({
   const [pageOptions, setPageOptions] = useState<PageOptions | null>(null);
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(
     null,
-  );
-  const [filtersTarget, setFiltersTarget] = useState<HTMLDivElement | null>(
-    null,
-  );
-  const [actionsTarget, setActionsTarget] = useState<HTMLDivElement | null>(
-    null,
-  );
-  const [actionsRegistration, setActionsRegistration] =
-    useState<PageActionsRegistration | null>(null);
-  const actionsContext = useMemo(
-    () => ({
-      target: actionsTarget,
-      filtersTarget,
-      setPresentation: setActionsRegistration,
-    }),
-    [actionsTarget, filtersTarget],
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const currentOptions = pageOptions?.screen === screen ? pageOptions : null;
@@ -162,38 +141,23 @@ function Shell({
             tabIndex={-1}
             className="product-main"
           >
-            <div className="product-page-bar">
-              <div className="product-page-filters" ref={setFiltersTarget} />
-              <div
-                className="product-page-tools"
-                role="group"
-                aria-label="页面工具"
-              >
-                {showPageSearch && (
-                  <ProductSearch
-                    search={pageSearch}
-                    hidden={
-                      actionsRegistration?.presentation === "replace-base"
-                    }
-                  />
-                )}
-                <div
-                  className="product-page-tools-slot"
-                  ref={setActionsTarget}
-                />
-              </div>
-            </div>
-            <PageOptionsContext.Provider value={setPageOptions}>
-              <PageToolbarContext.Provider value={toolbarTarget}>
-                <PageActionsContext.Provider value={actionsContext}>
+            <PageToolsProvider
+              base={(hidden) =>
+                showPageSearch && (
+                  <ProductSearch search={pageSearch} hidden={hidden} />
+                )
+              }
+            >
+              <PageOptionsContext.Provider value={setPageOptions}>
+                <PageToolbarContext.Provider value={toolbarTarget}>
                   {adminSection ? (
                     <AdminWorkspace>{page}</AdminWorkspace>
                   ) : (
                     page
                   )}
-                </PageActionsContext.Provider>
-              </PageToolbarContext.Provider>
-            </PageOptionsContext.Provider>
+                </PageToolbarContext.Provider>
+              </PageOptionsContext.Provider>
+            </PageToolsProvider>
           </main>
         </ProductNavigation>
       )}

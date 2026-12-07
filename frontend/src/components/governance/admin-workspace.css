@@ -23,14 +23,6 @@
   gap: calc(var(--spacing) * 5);
 }
 
-.admin-toolbar {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--spacing) * 2);
-}
-
 .admin-heading .workspace-page-heading h1 {
   font-size: var(--ui-text-section);
   line-height: var(--ui-leading-section);
@@ -82,18 +74,4 @@
     height: var(--ui-control-size-touch);
     transform: translate(-50%, -50%);
   }
-}
-
-[data-slot="data-table"] [data-slot="table-container"] {
-  border-radius: var(--radius-lg);
-}
-[data-slot="data-table"] [data-slot="table-header"] {
-  background: var(--muted);
-}
-[data-slot="data-table"] [data-slot="table-head"] {
-  color: var(--muted-foreground);
-  font-weight: 500;
-}
-[data-slot="data-table"] [data-slot="table-cell"] {
-  font-variant-numeric: tabular-nums;
 }

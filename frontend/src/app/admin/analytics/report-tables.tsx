@@ -1,4 +1,5 @@
 "use client";
+import { Toolbar } from "@/components/ui/toolbar";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -821,10 +822,10 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
           <TabsTrigger value="metrics">指标口径</TabsTrigger>
         </TabsList>
         <TabsContent value="sources">
-          <div
+          <Toolbar
             role="search"
             aria-label="业务对象目录筛选"
-            className="admin-toolbar mb-4"
+            className="mb-4 flex-wrap"
           >
             <Input
               id="catalog-search"
@@ -947,7 +948,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
                 </Button>
               </form>
             )}
-          </div>
+          </Toolbar>
           <ReportTable
             paginated
             heads={[
@@ -1164,7 +1165,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
         </ButtonGroup>
       }
     >
-      <div className="admin-toolbar mb-4">
+      <Toolbar className="mb-4 flex-wrap">
         <form
           className="flex flex-wrap items-center gap-2"
           action={href({})}
@@ -1244,7 +1245,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
             }}
           />
         )}
-      </div>
+      </Toolbar>
 
       <ReportTable
         paginated
