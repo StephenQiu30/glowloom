@@ -3,7 +3,19 @@
 import { useId, type ReactNode } from "react";
 import { cn } from "cn";
 import { Scan } from "lucide-react";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from "@/components/ui/input-group";
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -134,6 +146,9 @@ export function GenerationParameters({
 }) {
   const id = useId();
   const count = outputCountLimit(maxOutputs);
+  const hasRatio = fields.some(
+    (field) => field.field === "aspect_ratio" || field.field === "ratio",
+  );
   return (
     <FieldGroup
       className={cn("min-w-0 gap-3", !compact && "grid gap-5 sm:grid-cols-2")}
@@ -147,8 +162,21 @@ export function GenerationParameters({
           const size = field.field === "size";
           const quality = field.field === "quality";
           const options = field.enum;
-          const sizeTiles =
-            compact && size && options?.some((value) => imageDimensions(value));
+          const sizeRatios =
+            compact && size && !hasRatio
+              ? (options?.map(generationImageSizeRatio) ?? [])
+              : [];
+          const ratioFromSize =
+            sizeRatios.length > 0 &&
+            sizeRatios.every(Boolean) &&
+            new Set(sizeRatios).size === sizeRatios.length;
+          const ratioOptions = ratio || ratioFromSize;
+          const dimensions =
+            size && compact
+              ? imageDimensions(
+                  String(params[field.field] ?? field.default ?? ""),
+                )
+              : null;
           const resolutionSize =
             size &&
             options?.every((value) => /^\d+(?:\.\d+)?k$/i.test(String(value)));
@@ -161,7 +189,7 @@ export function GenerationParameters({
           const label = duration
             ? "时长（秒）"
             : compact
-              ? ratio
+              ? ratioOptions
                 ? "画面比例"
                 : field.field === "resolution" || resolutionSize
                   ? "分辨率"
@@ -240,33 +268,26 @@ export function GenerationParameters({
                   disabled={disabled}
                   className={cn(
                     "composer-parameter-options",
-                    ratio && "composer-ratio-options",
-                    sizeTiles && "composer-size-options",
+                    ratioOptions && "composer-ratio-options",
                   )}
                   onValueChange={(value) => {
                     if (value) update(value, 1);
                   }}
                 >
-                  {options.map((value) => {
-                    const sizeRatio =
-                      sizeTiles && generationImageSizeRatio(value);
-                    const option = optionLabel(value);
-                    return (
-                      <ToggleGroupItem
-                        key={String(value)}
-                        value={String(value)}
-                        aria-label={sizeRatio ? String(option) : undefined}
-                      >
-                        {(ratio || sizeTiles) && <RatioShape value={value} />}
-                        <span>{sizeRatio || option}</span>
-                        {sizeRatio && (
-                          <span className="text-xs text-muted-foreground">
-                            {option}
-                          </span>
-                        )}
-                      </ToggleGroupItem>
-                    );
-                  })}
+                  {options.map((value, index) => (
+                    <ToggleGroupItem
+                      key={String(value)}
+                      value={String(value)}
+                      aria-description={
+                        ratioFromSize ? String(optionLabel(value)) : undefined
+                      }
+                    >
+                      {ratioOptions && <RatioShape value={value} />}
+                      <span>
+                        {ratioFromSize ? sizeRatios[index] : optionLabel(value)}
+                      </span>
+                    </ToggleGroupItem>
+                  ))}
                 </ToggleGroup>
               ) : field.enum ? (
                 <Select
@@ -355,6 +376,38 @@ export function GenerationParameters({
                     onChange={(event) => update(event.target.value)}
                   />
                 </div>
+              )}
+              {dimensions && ratioFromSize && (
+                <FieldSet className="mt-2 min-w-0">
+                  <FieldLegend
+                    variant="label"
+                    className="text-muted-foreground"
+                  >
+                    尺寸（px）
+                  </FieldLegend>
+                  <FieldGroup className="grid grid-cols-2 gap-2">
+                    <InputGroup>
+                      <InputGroupAddon>
+                        <InputGroupText aria-hidden="true">W</InputGroupText>
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        aria-label="宽度（像素）"
+                        readOnly
+                        value={dimensions[1]}
+                      />
+                    </InputGroup>
+                    <InputGroup>
+                      <InputGroupAddon>
+                        <InputGroupText aria-hidden="true">H</InputGroupText>
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        aria-label="高度（像素）"
+                        readOnly
+                        value={dimensions[2]}
+                      />
+                    </InputGroup>
+                  </FieldGroup>
+                </FieldSet>
               )}
             </Field>
           );

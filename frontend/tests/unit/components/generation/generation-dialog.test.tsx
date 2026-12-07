@@ -2439,8 +2439,16 @@ it("首页 GPT Image 模型用比例尺寸摘要和独立画质入口", async ()
   expect(format.textContent).toContain("1024 × 1024");
   expect(quality.textContent).toContain("画质 中");
   fireEvent.click(format);
-  fireEvent.click(await screen.findByRole("radio", { name: "1024 × 1536" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "2:3" }));
   expect(format.textContent).toContain("2:3");
+  if (format.getAttribute("aria-expanded") === "false") fireEvent.click(format);
+  expect(
+    await screen.findByRole("textbox", { name: "宽度（像素）" }),
+  ).toHaveProperty("value", "1024");
+  expect(screen.getByRole("textbox", { name: "高度（像素）" })).toHaveProperty(
+    "value",
+    "1536",
+  );
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(api.quote).not.toHaveBeenCalled();
 });

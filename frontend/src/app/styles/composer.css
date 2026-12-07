@@ -470,6 +470,7 @@
   padding: 8px;
 }
 .composer-parameter-options[data-slot] {
+  --muted: color-mix(in srgb, var(--popover), var(--foreground) 12%);
   width: 100%;
   flex-wrap: wrap;
   gap: 4px;
@@ -485,31 +486,14 @@
   padding: 8px 4px;
   overflow-wrap: anywhere;
   white-space: normal;
-  font-size: 0.875rem;
-  font-weight: 400;
-}
-.composer-parameter-options [data-slot="toggle-group-item"][data-state="on"] {
-  background: color-mix(in srgb, var(--foreground) 12%, transparent);
-  color: var(--foreground);
-  box-shadow: inset 0 -2px
-    color-mix(in srgb, var(--brand-accent) 75%, transparent);
 }
 .composer-ratio-options[data-slot] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
 }
-.composer-size-options[data-slot] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
-}
-:is(.composer-ratio-options, .composer-size-options)
-  [data-slot="toggle-group-item"] {
+.composer-ratio-options [data-slot="toggle-group-item"] {
   height: 56px;
   flex-direction: column;
-}
-.composer-size-options [data-slot="toggle-group-item"] {
-  min-height: 76px;
-  height: 100%;
 }
 .composer-ratio-shape {
   flex-shrink: 0;

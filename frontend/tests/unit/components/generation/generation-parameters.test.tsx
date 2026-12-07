@@ -36,19 +36,20 @@ it("图片画质和尺寸以可读选项显示，并写回供应商声明的原�
     />,
   );
   expect(screen.getByRole("radiogroup", { name: "画质" })).toBeTruthy();
-  expect(screen.getByRole("radiogroup", { name: "尺寸" })).toBeTruthy();
+  expect(screen.getByRole("radiogroup", { name: "画面比例" })).toBeTruthy();
   expect(screen.queryByText("自定义")).toBeNull();
   expect(
-    screen
-      .getByRole("radio", { name: "1024 × 1024" })
-      .getAttribute("aria-checked"),
+    screen.getByRole("radio", { name: "1:1" }).getAttribute("aria-checked"),
   ).toBe("true");
+  const width = screen.getByRole("textbox", { name: "宽度（像素）" });
+  expect(width).toHaveProperty("value", "1024");
+  expect(width).toHaveProperty("readOnly", true);
   fireEvent.click(screen.getByRole("radio", { name: "高" }));
   expect(change).toHaveBeenLastCalledWith({
     size: "1024x1024",
     quality: "high",
   });
-  fireEvent.click(screen.getByRole("radio", { name: "1024 × 1536" }));
+  fireEvent.click(screen.getByRole("radio", { name: "2:3" }));
   expect(change).toHaveBeenLastCalledWith({
     size: "1024x1536",
     quality: "medium",
