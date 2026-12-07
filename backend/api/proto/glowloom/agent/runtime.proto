@@ -418,6 +418,8 @@ message HealthResponse {
 
 // AiRuntimeGateway serves model execution capabilities independently of conversation runs.
 service AiRuntimeGateway {
+  // One paid attempt. Chunks preserve the native receipt for Go settlement.
+  rpc GenerateMedia(GatewayMediaRequest) returns (stream GatewayMediaChunk);
   rpc EstimateVideoTokens(EstimateVideoTokensRequest) returns (EstimateVideoTokensResponse);
   rpc GenerateText(GatewayTextRequest) returns (GatewayTextResponse);
   rpc StreamText(GatewayTextRequest) returns (stream GatewayStreamFrame);
@@ -733,4 +735,23 @@ message GatewayEmbeddingResponse {
   repeated GatewayEmbeddingVector embeddings = 4;
   GatewayNormalizedUsage usage = 5;
   string settlement_status = 6;
+}
+
+message GatewayMediaRequest {
+  string adapter = 1;
+  string base_url = 2;
+  string api_key = 3;
+  bytes payload = 4;
+  uint32 timeout_ms = 5;
+  string operation = 6;
+  string model_id = 7;
+  string task_id = 8;
+  string request_id = 9;
+}
+
+message GatewayMediaChunk {
+  bytes data = 1;
+  string request_id = 2;
+  uint32 http_status = 3;
+  string content_type = 4;
 }

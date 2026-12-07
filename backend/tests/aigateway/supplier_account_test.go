@@ -257,3 +257,103 @@ func TestOptionalCredentialRoutePreservesExistingCommandHashes(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(raw), in.CredentialRoute.String())
 }
+
+func TestSupplierDiscoveryUsesAccountScopedDirectories(t *testing.T) {
+	for _, tt := range []struct {
+		base  string
+		paths []string
+	}{
+		{"https://ark.cn-beijing.volces.com/api/v3", []string{"/api/v3/models"}},
+		{"https://openrouter.ai/api/v1", []string{"/api/v1/key", "/api/v1/models/user"}},
+	} {
+		t.Run(tt.base, func(t *testing.T) {
+			var paths []string
+			c := mediaClient(func(req *http.Request) (*http.Response, error) {
+				paths = append(paths, req.URL.Path)
+				require.Equal(t, "Bearer synthetic", req.Header.Get("Authorization"))
+				if req.URL.Path == "/api/v1/key" {
+					return mediaResponse(200, `{"data":{"label":"fixture"}}`), nil
+				}
+				return mediaResponse(200, `{"data":[{"id":"model-a"},{"id":"model-a"},{"id":"vendor/image"}]}`), nil
+			})
+			ids, err := c.DiscoverAccountModels(t.Context(), domain.Route{Protocol: "chat", BaseURL: tt.base}, "synthetic")
+			require.NoError(t, err)
+			require.Equal(t, tt.paths, paths)
+			require.Equal(t, []string{"model-a", "vendor/image"}, ids)
+		})
+	}
+}
+
+func TestSupplierMediaPresetActivation(t *testing.T) {
+	db, store, _, _ := fixture(t)
+	for _, adapter := range []string{"openai", "volcengine_ark", "openrouter", "volcengine_speech"} {
+		t.Run(adapter, func(t *testing.T) {
+			var rows []struct{ Key, Upstream, Capability string }
+			require.NoError(t, db.Raw(`SELECT v.id::text||'/'||m.model_key AS key,m.payload->>'provider_model_id' AS upstream,m.payload->>'capability' AS capability FROM catalog.model_preset m JOIN catalog.provider_preset_version v ON v.id=m.preset_version_id WHERE v.version_no=(SELECT max(version_no) FROM catalog.provider_preset_version WHERE preset_id=v.preset_id) AND m.payload->>'adapter_key'=? AND m.payload->>'capability' IN ('image.generate','video.generate','audio.generate') AND m.payload->>'lifecycle' IN ('active','alias') ORDER BY m.model_key`, adapter).Scan(&rows).Error)
+			in := pg.AccountOnboarding{ID: uuid.New(), Provider: adapter, Name: "预设验收"}
+			var grants []string
+			for _, r := range rows {
+				if adapter == "volcengine_speech" && r.Upstream != "seed-tts-2.0" {
+					continue
+				}
+				in.Presets = append(in.Presets, pg.AccountSelection{Key: r.Key})
+				grants = append(grants, r.Upstream)
+			}
+			require.NotEmpty(t, in.Presets)
+			out, err := store.OnboardAccount(t.Context(), in, uuid.NewString(), testProviderKeyMAC(t), func(context.Context, domain.Route, string) ([]string, error) { return grants, nil }, func(uuid.UUID, uuid.UUID) ([]byte, string, error) { return []byte("sealed"), "test", nil }, nil)
+			require.NoError(t, err)
+			active := map[string]bool{}
+			for _, b := range out {
+				for _, r := range rows {
+					if b.Key == r.Key {
+						t.Log(r.Upstream, b.State)
+						if b.State == "active" {
+							active[r.Capability] = true
+						}
+					}
+				}
+			}
+			if adapter == "volcengine_speech" {
+				require.True(t, active["audio.generate"])
+			} else {
+				require.True(t, active["image.generate"])
+			}
+			if adapter == "volcengine_ark" {
+				require.True(t, active["video.generate"])
+			}
+		})
+	}
+}
+
+func TestOpenAITextAndImageShareOneDiscovery(t *testing.T) {
+	db, store, _, _ := fixture(t)
+	var keys []string
+	require.NoError(t, db.Raw(`SELECT v.id::text||'/'||m.model_key FROM catalog.model_preset m JOIN catalog.provider_preset_version v ON v.id=m.preset_version_id WHERE m.payload->>'adapter_key'='openai' AND m.payload->>'provider_model_id' IN ('gpt-6.1-sol','gpt-image-2.5-flare') ORDER BY m.model_key`).Scan(&keys).Error)
+	require.Len(t, keys, 2)
+	in := pg.AccountOnboarding{ID: uuid.New(), Provider: "openai", Name: "OpenAI fixture", Presets: []pg.AccountSelection{{Key: keys[0]}, {Key: keys[1]}}}
+	checks := 0
+	client := mediaClient(func(req *http.Request) (*http.Response, error) {
+		checks++
+		require.Equal(t, "GET", req.Method)
+		require.Equal(t, "api.openai.com", req.Host)
+		require.Equal(t, "/v1/models", req.URL.Path)
+		require.Equal(t, "Bearer fixture", req.Header.Get("Authorization"))
+		return mediaResponse(200, `{"object":"list","data":[{"id":"gpt-6.1-sol"},{"id":"gpt-image-2.5-flare"}]}`), nil
+	})
+	seal := func(id, _ uuid.UUID) ([]byte, string, error) {
+		require.Equal(t, in.ID, id)
+		return []byte("sealed"), "test", nil
+	}
+	out, err := store.OnboardAccount(t.Context(), in, "fixture", testProviderKeyMAC(t), client.DiscoverAccountModels, seal, nil)
+	require.NoError(t, err)
+	require.Len(t, out, 2)
+	for _, b := range out {
+		require.Equal(t, "active", b.State)
+	}
+	require.Equal(t, 1, checks)
+	var routes, credentials, attempts int
+	require.NoError(t, db.Raw(`SELECT count(distinct b.route_id),count(distinct c.id),count(a.id) FROM ai.supplier_binding b JOIN ai.credential c ON c.supplier_id=b.account_id LEFT JOIN ai.attempt a ON a.credential_id=c.id WHERE b.account_id=?`, in.ID).Row().Scan(&routes, &credentials, &attempts))
+	require.Equal(t, 2, routes)
+	require.Equal(t, 1, credentials)
+	require.Zero(t, attempts)
+}

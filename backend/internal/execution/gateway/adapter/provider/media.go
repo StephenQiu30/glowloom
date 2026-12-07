@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	"image"
 	_ "image/jpeg" // Register JPEG dimension decoding.
 	_ "image/png"  // Register PNG dimension decoding.
@@ -23,6 +24,18 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/providerhttp"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
+
+// MediaGateway delegates a single validated media operation to the Agent.
+type MediaGateway interface {
+	GenerateMedia(context.Context, *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error)
+}
+
+// WithMediaGateway installs the SDK transport without changing polling or settlement.
+func (c *Client) WithMediaGateway(g MediaGateway) *Client {
+	configured := *c
+	configured.mediaGateway = g
+	return &configured
+}
 
 // MediaReferences resolves owned inputs to their exact original bytes or signed URL.
 // The credential-owning worker injects ownership and version validation here.
@@ -81,15 +94,69 @@ func (c *Client) WithLookup(lookup func(context.Context, string, string) ([]neti
 // mediaTransport fences every installed driver's HTTP request, including drivers
 // that call http.Client directly. A dispatch can never issue a second request.
 type mediaTransport struct {
-	fence   fenced
-	calls   atomic.Int32
-	notSent atomic.Bool
+	operation, taskID string
+	fence             fenced
+	calls             atomic.Int32
+	notSent           atomic.Bool
+}
+
+func (t *mediaTransport) useSDK(r *http.Request) bool {
+	// Inline Ark reference images can exceed the 8 MiB unary gRPC envelope.
+	// Keep those on their original driver before attempting any network call.
+	if t.fence.client.mediaGateway == nil {
+		return false
+	}
+	if t.operation == "video.generate" {
+		switch t.fence.mediaAdapter {
+		case "volcengine_ark", "openrouter", "volcengine_motion", "volcengine_avatar":
+			return true
+		}
+	}
+	if t.operation == "audio.generate" && t.fence.mediaAdapter == "volcengine_speech" {
+		return true
+	}
+	if r.Method != http.MethodPost || r.Body == nil || r.ContentLength > 7<<20 {
+		return false
+	}
+	base := t.fence.route.BaseURL
+	switch t.fence.mediaAdapter {
+	case "openai":
+		return base == "https://api.openai.com/v1" && r.URL.String() == base+"/images/generations"
+	case "volcengine_ark":
+		return base == "https://ark.cn-beijing.volces.com/api/v3" && r.URL.String() == base+"/images/generations"
+	case "openrouter":
+		return base == "https://openrouter.ai/api/v1" && r.URL.String() == base+"/images"
+	}
+	return false
 }
 
 func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if t.calls.Add(1) != 1 {
 		t.notSent.Store(false)
 		return nil, domain.ErrUnknown
+	}
+	if t.useSDK(r) {
+		var payload []byte
+		if r.Body != nil {
+			defer r.Body.Close()
+			var err error
+			payload, err = io.ReadAll(io.LimitReader(r.Body, (7<<20)+1))
+			if err != nil || len(payload) > 7<<20 {
+				t.notSent.Store(true)
+				return nil, application.ErrNotSent
+			}
+		}
+		req := &agentpb.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseUrl: t.fence.route.BaseURL, ApiKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskId: t.taskID, ModelId: t.fence.route.UpstreamModel, RequestId: r.Header.Get("X-Api-Request-Id")}
+		reply, err := t.fence.client.mediaGateway.GenerateMedia(r.Context(), req)
+		if err != nil || reply == nil || reply.HttpStatus < 200 || reply.HttpStatus > 599 {
+			return nil, domain.ErrUnknown
+		}
+		header := make(http.Header)
+		if operation.ValidProviderRequestID(reply.RequestId) {
+			header.Set("X-Request-Id", reply.RequestId)
+		}
+		header.Set("Content-Type", reply.ContentType)
+		return &http.Response{StatusCode: int(reply.HttpStatus), Header: header, Body: io.NopCloser(bytes.NewReader(reply.Data)), Request: r}, nil
 	}
 	var connected atomic.Bool
 	ctx := httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
@@ -117,7 +184,7 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 	if _, installed := providerhttp.GetDriver(config.AdapterKey); !installed {
 		return domain.Receipt{}, mediaPreflightError(d)
 	}
-	transport := &mediaTransport{fence: fenced{client: c, route: d.Route, key: key, mediaAdapter: config.AdapterKey}}
+	transport := &mediaTransport{operation: model.Capability, taskID: d.PollTask, fence: fenced{client: c, route: d.Route, key: key, mediaAdapter: config.AdapterKey}}
 	driver := providerhttp.NewClient(&http.Client{Transport: transport})
 	var result operation.GenerationResult
 	var err error

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	"io"
 	"math/big"
 	"net"
@@ -660,4 +661,89 @@ func TestImageMissingSupplierAmountReconcilesOnlyTheOriginalResult(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, settled, replayed)
 	require.Equal(t, 1, sends)
+}
+
+type sdkImageFixture struct {
+	calls int
+	fail  bool
+}
+
+func (s *sdkImageFixture) GenerateMedia(_ context.Context, r *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+	s.calls++
+	if s.fail || r.Adapter != "openai" || r.Operation != "image.generate" || r.ApiKey == "" || !strings.Contains(string(r.Payload), "gpt-image-1") {
+		return nil, domain.ErrUnknown
+	}
+	return &agentpb.GatewayMediaChunk{Data: fmt.Appendf(nil, `{"data":[{"b64_json":%q}]}`, mediaPNG), RequestId: "req_sdk", HttpStatus: 200}, nil
+}
+func TestImageSDKDispatchDoesNotReplay(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		d := mediaDispatch(t, "openai", "image.generate", "text2image", "gpt-image-1")
+		sdk := &sdkImageFixture{fail: fail}
+		c := mediaClient(func(*http.Request) (*http.Response, error) {
+			t.Fatal("unexpected direct HTTP submission")
+			return nil, domain.ErrUnknown
+		}).WithMediaGateway(sdk)
+		receipt, err := c.Send(t.Context(), d, nil)
+		require.Equal(t, 1, sdk.calls)
+		if fail {
+			require.ErrorIs(t, err, domain.ErrUnknown)
+			continue
+		}
+		require.NoError(t, err)
+		require.EqualValues(t, 1234, receipt.PurchaseMicros)
+	}
+}
+
+type sdkMediaFunc func(*agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error)
+
+func (f sdkMediaFunc) GenerateMedia(_ context.Context, r *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+	return f(r)
+}
+
+func TestSDKVideoAndSpeechDispatch(t *testing.T) {
+	video := mediaDispatch(t, "volcengine_ark", "video.generate", "text2video", "seedance-fixture")
+	speech := mediaDispatch(t, "volcengine_speech", "audio.generate", "text2audio", "seed-tts-2.0")
+	var calls []string
+	c := mediaClient(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected direct generation")
+		return nil, domain.ErrUnknown
+	}).WithMediaGateway(sdkMediaFunc(func(r *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+		require.Equal(t, "fixture-only", r.ApiKey)
+		calls = append(calls, r.Operation+"/"+r.TaskId)
+		res := &agentpb.GatewayMediaChunk{HttpStatus: 200, ContentType: "application/json"}
+		switch r.Operation {
+		case "video.generate":
+			if r.TaskId == "" {
+				require.Contains(t, string(r.Payload), "seedance-fixture")
+				res.Data = []byte(`{"id":"task_fixture"}`)
+			} else {
+				require.Empty(t, r.Payload)
+				res.Data = []byte(`{"id":"task_fixture","status":"succeeded","content":{"video_url":"https://fixture.tos-cn-beijing.volces.com/out.mp4"},"usage":{"total_tokens":50}}`)
+			}
+		case "audio.generate":
+			require.Equal(t, speech.Call.ID.String(), r.RequestId)
+			require.Equal(t, "seed-tts-2.0", r.ModelId)
+			res.ContentType = "text/event-stream"
+			mp3 := base64.StdEncoding.EncodeToString([]byte("ID3" + strings.Repeat("\x00", 64)))
+			res.Data = fmt.Appendf(nil, "data: {\"code\":0,\"data\":%q}\n\ndata: {\"code\":20000000,\"usage\":{\"text_words\":15}}\n\n", mp3)
+		default:
+			t.Fatal("unknown SDK request")
+		}
+		return res, nil
+	}))
+	started, err := c.Send(t.Context(), video, nil)
+	require.NoError(t, err)
+	require.True(t, started.Pending)
+	video.PollTask = started.UpstreamID
+	video.Call.Raw = nil
+	finished, err := c.Send(t.Context(), video, nil)
+	require.NoError(t, err)
+	require.False(t, finished.Pending)
+	audio, err := c.Send(t.Context(), speech, nil)
+	require.NoError(t, err)
+	var result operation.GenerationResult
+	require.NoError(t, json.Unmarshal(audio.Body, &result))
+	require.Len(t, result.Audio, 1)
+	require.JSONEq(t, `{"text_words":15}`, string(result.Usage))
+	require.Equal(t, []string{"video.generate/", "video.generate/task_fixture", "audio.generate/"}, calls)
 }

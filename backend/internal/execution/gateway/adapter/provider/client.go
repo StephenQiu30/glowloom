@@ -39,6 +39,7 @@ type Client struct {
 	client          http.Client
 	lookup          func(context.Context, string, string) ([]netip.Addr, error)
 	mediaReferences MediaReferences
+	mediaGateway    MediaGateway
 }
 
 // New copies the HTTP settings and enforces bounded requests without redirects.

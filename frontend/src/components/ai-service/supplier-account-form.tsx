@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/item";
 import type { AiServiceConfiguration } from "@/lib/ai-service-admin";
 import {
+  capabilityLabel,
   CheckField,
   FormDetails,
   priceSummary,
@@ -37,7 +38,7 @@ import {
 import type { SetupProvider } from "./onboarding-catalog";
 
 const bindingLabels: Record<string, string> = {
-  active: "可用",
+  active: "已启用",
   inactive: "不可用",
   permission_pending: "待验证 · 缺少型号授权",
   configuration_required: "待补充规格或采购价",
@@ -46,6 +47,7 @@ const bindingLabels: Record<string, string> = {
 
 export function SupplierAccountForm({
   provider,
+  initialPreset,
   configuration,
   busy,
   run,
@@ -54,6 +56,7 @@ export function SupplierAccountForm({
   onCancel,
 }: {
   provider: SetupProvider;
+  initialPreset?: string;
   configuration: AiServiceConfiguration;
   busy: boolean;
   run: RunMutation;
@@ -69,7 +72,17 @@ export function SupplierAccountForm({
     accounts.find((a) => a.state === "active")?.id ?? "new",
   );
   const [name, setName] = useState(provider.name);
-  const [keys, setKeys] = useState<string[]>([]);
+  const [keys, setKeys] = useState<string[]>(() =>
+    initialPreset &&
+    configuration.model_presets?.some(
+      (p) => p.adapter === provider.id && p.key === initialPreset,
+    ) &&
+    !accounts
+      .find((a) => a.id === choice)
+      ?.bindings?.some((b) => b.key === initialPreset && b.state === "active")
+      ? [initialPreset]
+      : [],
+  );
   const [results, setResults] = useState<API.AccountBinding[]>([]);
   const newID = useRef<string | undefined>(undefined);
   const replacement = useRef<HTMLInputElement>(null);
@@ -77,6 +90,13 @@ export function SupplierAccountForm({
   const account = accounts.find((a) => a.id === choice);
   const presets =
     configuration.model_presets?.filter((p) => p.adapter === provider.id) ?? [];
+  const capabilities = [...new Set(presets.map((p) => p.capability))];
+  const [category, setCategory] = useState(
+    () => presets.find((p) => p.key === initialPreset)?.capability ?? "all",
+  );
+  const visible = presets.filter(
+    (p) => category === "all" || p.capability === category,
+  );
   const bindings = new Map(
     [...(account?.bindings ?? []), ...results].map((row) => [row.key, row]),
   );
@@ -86,7 +106,18 @@ export function SupplierAccountForm({
     if (secret.current) secret.current.value = "";
     if (replacement.current) replacement.current.value = "";
     setChoice(value);
-    setKeys([]);
+    setCategory("all");
+    setKeys(
+      initialPreset &&
+        presets.some((p) => p.key === initialPreset) &&
+        !accounts
+          .find((a) => a.id === value)
+          ?.bindings?.some(
+            (b) => b.key === initialPreset && b.state === "active",
+          )
+        ? [initialPreset]
+        : [],
+    );
     setResults([]);
     onDirty(false);
   }
@@ -98,7 +129,7 @@ export function SupplierAccountForm({
       provider: provider.id,
       name: account?.name ?? name.trim(),
       ...(!account && {
-        key: secret.current?.value,
+        key: secret.current?.value.trim(),
       }),
       presets: selected.map((p) => ({
         key: p.key,
@@ -114,16 +145,18 @@ export function SupplierAccountForm({
   }
   return (
     <FieldGroup>
-      <SetupSelectField
-        label="接入渠道"
-        value={choice}
-        disabled={busy}
-        onValueChange={switchAccount}
-        options={[
-          ...accounts.map((a) => providerOption(a.id, a.name, a.provider)),
-          providerOption("new", "使用新 API Key", provider.id),
-        ]}
-      />
+      {accounts.length > 0 && (
+        <SetupSelectField
+          label="接入渠道"
+          value={choice}
+          disabled={busy}
+          onValueChange={switchAccount}
+          options={[
+            ...accounts.map((a) => providerOption(a.id, a.name, a.provider)),
+            providerOption("new", "使用新 API Key", provider.id),
+          ]}
+        />
+      )}
       {!account && choice === "new" && (
         <Field>
           <FieldLabel htmlFor="supplier-account-key">API Key</FieldLabel>
@@ -182,7 +215,86 @@ export function SupplierAccountForm({
           </Button>
         </FormDetails>
       )}
-      <FormDetails label={`高级型号配置（已选 ${selected.length} 个）`}>
+      <FieldSet>
+        <FieldLegend variant="label">
+          模型预设（已选 {selected.length} 个）
+        </FieldLegend>
+        {capabilities.length > 1 && (
+          <div className="flex flex-wrap gap-1">
+            {["all", ...capabilities].map((value) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                variant={category === value ? "secondary" : "ghost"}
+                aria-pressed={category === value}
+                onClick={() => setCategory(value)}
+              >
+                {value === "all"
+                  ? "全部"
+                  : value === "audio.generate"
+                    ? "语音生成"
+                    : capabilityLabel(value)}
+              </Button>
+            ))}
+          </div>
+        )}
+        <ItemGroup className="max-h-64 overflow-y-auto overscroll-contain">
+          {visible.map((p) => {
+            const binding = bindings.get(p.key);
+            return (
+              <Item key={p.key} size="sm">
+                <ItemContent>
+                  <CheckField
+                    label={
+                      <>
+                        <ProviderLogo adapterKey={p.adapter} iconOnly />
+                        {p.name}
+                      </>
+                    }
+                    checked={keys.includes(p.key)}
+                    disabled={
+                      busy ||
+                      (!keys.includes(p.key) && keys.length >= 100) ||
+                      binding?.state === "active" ||
+                      account?.state === "revoked" ||
+                      account?.state === "draining"
+                    }
+                    onCheckedChange={(v) => {
+                      setKeys((prev) =>
+                        v === true
+                          ? [...prev, p.key]
+                          : prev.filter((k) => k !== p.key),
+                      );
+                      onDirty(true);
+                    }}
+                  />
+                  <ItemDescription>{p.upstream}</ItemDescription>
+                  {keys.includes(p.key) && (
+                    <ItemDescription>
+                      {p.default_price
+                        ? priceSummary(p.default_price, p.protocols?.[0] ?? "")
+                        : p.rates.length
+                          ? p.rates.join(" · ")
+                          : p.price_snapshot
+                            ? "按供应商费率"
+                            : "待补充采购价"}
+                    </ItemDescription>
+                  )}
+                </ItemContent>
+                {binding?.state && (
+                  <ItemActions>
+                    <Badge variant="secondary">
+                      {bindingLabels[binding.state] ?? "待验证"}
+                    </Badge>
+                  </ItemActions>
+                )}
+              </Item>
+            );
+          })}
+        </ItemGroup>
+      </FieldSet>
+      <FormDetails label="高级配置">
         <FieldGroup>
           {!account && choice === "new" && (
             <Field>
@@ -199,64 +311,7 @@ export function SupplierAccountForm({
               />
             </Field>
           )}
-          <FieldSet>
-            <FieldLegend variant="label">接入型号</FieldLegend>
-            <ItemGroup>
-              {presets.map((p) => {
-                const binding = bindings.get(p.key);
-                return (
-                  <Item key={p.key} size="sm">
-                    <ItemContent>
-                      <CheckField
-                        label={
-                          <>
-                            <ProviderLogo adapterKey={p.adapter} iconOnly />
-                            {p.name}
-                          </>
-                        }
-                        checked={keys.includes(p.key)}
-                        disabled={
-                          busy ||
-                          binding?.state === "active" ||
-                          account?.state === "revoked" ||
-                          account?.state === "draining"
-                        }
-                        onCheckedChange={(v) => {
-                          setKeys((prev) =>
-                            v === true
-                              ? [...prev, p.key]
-                              : prev.filter((k) => k !== p.key),
-                          );
-                          onDirty(true);
-                        }}
-                      />
-                      {keys.includes(p.key) && (
-                        <ItemDescription>
-                          {p.default_price
-                            ? priceSummary(
-                                p.default_price,
-                                p.protocols?.[0] ?? "",
-                              )
-                            : p.rates.length
-                              ? p.rates.join(" · ")
-                              : p.price_snapshot
-                                ? "按供应商费率"
-                                : "待补充采购价"}
-                        </ItemDescription>
-                      )}
-                    </ItemContent>
-                    {binding?.state && (
-                      <ItemActions>
-                        <Badge variant="secondary">
-                          {bindingLabels[binding.state] ?? "待验证"}
-                        </Badge>
-                      </ItemActions>
-                    )}
-                  </Item>
-                );
-              })}
-            </ItemGroup>
-          </FieldSet>
+
           <Button
             type="button"
             variant="ghost"
@@ -270,7 +325,16 @@ export function SupplierAccountForm({
       </FormDetails>
       {selected.length > 0 && (
         <FieldDescription>
-          保存时进行免费检查，首次售价采用供应商费率。
+          仅检查密钥和型号权限，不发起生成。符合条件的型号按供应商费率上架。
+        </FieldDescription>
+      )}
+      {selected.some(
+        (p) =>
+          p.media_tariff?.meter === "image_tokens_v1" ||
+          p.media_tariff?.meter === "reported_image_amount_v1",
+      ) && (
+        <FieldDescription>
+          按量计费的图片模型每次授权上限为 10 元，生成前确认，按实际用量结算。
         </FieldDescription>
       )}
       <DialogFooter>
@@ -284,9 +348,15 @@ export function SupplierAccountForm({
         </Button>
         <Button
           type="button"
-          disabled={busy || !keys.length || (!account && !name.trim())}
+          disabled={
+            busy ||
+            (choice !== "new" && !account) ||
+            !keys.length ||
+            (!account && !name.trim())
+          }
           onClick={() => {
-            if (!account && !secret.current?.value) {
+            if (!account && !secret.current?.value.trim()) {
+              if (secret.current) secret.current.value = "";
               secret.current?.reportValidity();
               return;
             }

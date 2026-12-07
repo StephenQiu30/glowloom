@@ -2317,7 +2317,7 @@ it("previews the current supplier snapshot at 1× with no discount and waits for
   ]);
 });
 
-it("shows provider logos in account onboarding and keeps the model choices collapsed until requested", async () => {
+it("shows provider logos in account onboarding and exposes presets without opening advanced settings", async () => {
   const baseURL = "https://api.deepseek.com";
   send.mockResolvedValueOnce({
     supplier_accounts: [
@@ -2366,14 +2366,11 @@ it("shows provider logos in account onboarding and keeps the model choices colla
     "password",
   );
   const advanced = dialog.getByRole("button", {
-    name: "高级型号配置（已选 0 个）",
+    name: "高级配置",
   });
   expect(advanced.getAttribute("aria-expanded")).toBe("false");
-  fireEvent.click(advanced);
   fireEvent.click(dialog.getByRole("checkbox", { name: "DeepSeek Flash" }));
-  expect(
-    dialog.getByRole("button", { name: "高级型号配置（已选 1 个）" }),
-  ).toBeTruthy();
+  expect(dialog.getByText("模型预设（已选 1 个）")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "取消" }));
   expect(
     screen.getByRole("alertdialog", { name: "离开当前表单？" }),
@@ -2472,4 +2469,60 @@ it("复用同一管理员在 AI 服务页面间已读取的配置，仍支持手
   expect(reads()).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "刷新配置" }));
   await waitFor(() => expect(reads()).toHaveLength(2));
+});
+
+it("从供应商目录接入时自动勾选对应型号，一次提交密钥和预设", async () => {
+  const base_url = "https://api.openai.com/v1";
+  const preset = {
+    key: "openai/sol",
+    provider: "OpenAI",
+    adapter: "openai",
+    name: "GPT Sol",
+    upstream: "gpt-6.1-sol",
+    capability: "text.generate",
+    fields: [],
+    modes: ["text_to_text"],
+    rates: [],
+    currency: "USD",
+    request_micros: null,
+    base_url,
+    price_snapshot: "a".repeat(64),
+  };
+  const config = {
+    supplier_accounts: [],
+    key_endpoints: [{ provider: "openai", base_url }],
+    model_presets: [preset],
+  };
+  send
+    .mockResolvedValueOnce(config)
+    .mockResolvedValueOnce([{ key: preset.key, state: "active" }])
+    .mockResolvedValueOnce(config);
+  render(<AiServiceAdmin entry="suppliers" />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 GPT Sol" }));
+  fireEvent.click(screen.getByRole("button", { name: "接入此预设" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "新增接入" }),
+  );
+  expect(
+    dialog
+      .getByRole("checkbox", { name: "GPT Sol" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(dialog.queryByLabelText("销售输入价")).toBeNull();
+  fireEvent.change(dialog.getByLabelText("API Key"), {
+    target: { value: " fixture " },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "保存接入" }));
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      "/api/ai/admin/supplier-accounts/onboard",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          provider: "openai",
+          key: "fixture",
+          presets: [{ key: preset.key, snapshot: preset.price_snapshot }],
+        }),
+      }),
+    ),
+  );
 });

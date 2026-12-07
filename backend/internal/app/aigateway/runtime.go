@@ -98,7 +98,7 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		r.Keys = keys
 		baseProvider := provider.New(keys, nil).WithMediaReferences(r.mediaReferences)
 		if r.AgentGateway != nil {
-			r.Provider = NewAgentGatewayProvider(r.AgentGateway, keys, baseProvider)
+			r.Provider = NewAgentGatewayProvider(r.AgentGateway, keys, baseProvider.WithMediaGateway(r.AgentGateway))
 		} else {
 			r.Provider = baseProvider
 		}

@@ -116,3 +116,31 @@ func TestVideoSecondsTariffUsesFractionalVideoDuration(t *testing.T) {
 	_, err = p.Cost(Usage{})
 	require.ErrorIs(t, err, ErrUnknown)
 }
+
+func TestImagePurchaseAndSaleAcrossProviders(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tariff MediaTariff
+		usage  Usage
+	}{
+		{"openai", MediaTariff{Meter: ImageTokens, UnitSize: 1000000, UnitPrice: "5", OutputTokenPrice: "30"}, Usage{Input: 100, Output: 2000}},
+		{"openrouter", MediaTariff{Meter: ReportedImageAmount, Adapter: "openrouter"}, Usage{ProviderAmount: "0.0605"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			purchase := Price{Currency: "USD", FX: "7.25", Multiplier: "1", Discount: "1", MediaTariff: &tc.tariff}
+			sale := purchase
+			sale.Multiplier, sale.Discount = "1.2", "0.9"
+			cost, err := purchase.Cost(tc.usage)
+			require.NoError(t, err)
+			require.EqualValues(t, 438625, cost)
+			amount, err := sale.Cost(tc.usage)
+			require.NoError(t, err)
+			require.EqualValues(t, 473715, amount)
+			credits, err := Credits(amount)
+			require.NoError(t, err)
+			require.EqualValues(t, 5, credits)
+			_, err = purchase.Cost(Usage{})
+			require.ErrorIs(t, err, ErrUnknown)
+		})
+	}
+}

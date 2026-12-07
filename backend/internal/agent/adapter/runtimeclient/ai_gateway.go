@@ -177,3 +177,36 @@ func classifyGatewayRPCError(err error, receivedAnyFrame bool) error {
 		return domain.ErrUnknown
 	}
 }
+
+// GenerateMedia reassembles one native receipt. A failed stream may already have
+// incurred a charge, including failures before the first response chunk.
+func (c *GatewayClient) GenerateMedia(ctx context.Context, req *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+	client, err := c.client()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := client.GenerateMedia(c.transport.outgoingContext(ctx), req)
+	if err != nil {
+		return nil, domain.ErrUnknown
+	}
+	var result *agentpb.GatewayMediaChunk
+	for {
+		chunk, err := stream.Recv()
+		if errors.Is(err, io.EOF) && result != nil {
+			return result, nil
+		}
+		if err != nil || chunk == nil || len(chunk.Data) == 0 {
+			return nil, domain.ErrUnknown
+		}
+		if result == nil {
+			result = chunk
+			continue
+		}
+		if len(result.Data)+len(chunk.Data) > 64<<20 {
+			return nil, domain.ErrUnknown
+		}
+		result.Data = append(result.Data, chunk.Data...)
+	}
+}

@@ -44,7 +44,11 @@ func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key s
 		requestURL = endpoint.BaseURL + "/models?limit=1000"
 	}
 	if endpoint.Provider == "volcengine_speech" {
-		return nil, c.verifySpeechKey(ctx, route, key, requestURL)
+		if err := c.verifySpeechKey(ctx, route, key, requestURL); err != nil || !discover {
+			return nil, err
+		}
+		// The handshake explicitly requests this resource only.
+		return []string{"seed-tts-2.0"}, nil
 	}
 	method, body := http.MethodGet, ""
 	switch endpoint.Provider {
@@ -90,7 +94,26 @@ func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key s
 		return nil, nil
 	}
 	switch endpoint.Provider {
-	case "openai", "deepseek", "anthropic":
+	case "openrouter":
+		// Only the authenticated user-filtered list can supply account models.
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.BaseURL+"/models/user", nil)
+		if err != nil {
+			return nil, domain.ErrUnavailable
+		}
+		listing, err := (fenced{client: c, route: route, key: key}).Do(req)
+		if err != nil {
+			return nil, domain.ErrUnavailable
+		}
+		defer listing.Body.Close()
+		if err := keyCheckStatus(listing.StatusCode, http.StatusOK); err != nil {
+			return nil, err
+		}
+		const maxListing = 16 << 20
+		raw, err = io.ReadAll(io.LimitReader(listing.Body, maxListing+1))
+		if err != nil || len(raw) > maxListing {
+			return nil, domain.ErrUnavailable
+		}
+	case "openai", "deepseek", "anthropic", "volcengine_ark":
 	default:
 		return nil, nil
 	}
@@ -99,7 +122,7 @@ func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key s
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(raw, &list); err != nil {
+	if err := json.Unmarshal(raw, &list); err != nil || list.Data == nil {
 		return nil, domain.ErrUnavailable
 	}
 	models := make([]string, 0, len(list.Data))
@@ -219,7 +242,7 @@ func readKeyResponse(provider string, raw []byte) error {
 			Data   []json.RawMessage `json:"data"`
 		}
 		if json.Unmarshal(raw, &list) == nil && list.Data != nil &&
-			(list.Object == "list" || provider == "anthropic" && list.Object == "") {
+			(list.Object == "list" || (provider == "anthropic" || provider == "volcengine_ark") && list.Object == "") {
 			return nil
 		}
 	}

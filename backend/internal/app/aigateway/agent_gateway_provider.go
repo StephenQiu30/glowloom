@@ -25,8 +25,8 @@ type AgentGatewayTransport interface {
 var _ AgentGatewayTransport = (*runtimeclient.GatewayClient)(nil)
 
 // AgentGatewayProvider delegates synchronous text protocols (chat, responses, messages)
-// to the standalone Agent AiRuntimeGateway (Vercel AI SDK), while keeping async media
-// generation and proprietary Ark multimodal embeddings on the Go fallback provider.
+// to the standalone Agent AiRuntimeGateway (Vercel AI SDK), with Go handling
+// media settlement, image SDK delegation, async tasks and Ark embeddings.
 type AgentGatewayProvider struct {
 	gateway  AgentGatewayTransport
 	keys     provider.Keys

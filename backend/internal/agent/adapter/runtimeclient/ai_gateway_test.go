@@ -219,3 +219,42 @@ func TestGatewayClientErrorClassification(t *testing.T) {
 		require.True(t, errors.Is(err, application.ErrNotSent))
 	})
 }
+
+func (s *aiGatewayStub) GenerateMedia(req *agentpb.GatewayMediaRequest, stream grpc.ServerStreamingServer[agentpb.GatewayMediaChunk]) error {
+	if err := s.checkAuth(stream.Context()); err != nil {
+		return err
+	}
+	if req.ApiKey != "fixture" || req.Adapter != "openai" {
+		return status.Error(codes.InvalidArgument, "unexpected channel")
+	}
+	for i := range 18 {
+		chunk := &agentpb.GatewayMediaChunk{Data: make([]byte, 512<<10)}
+		if i == 0 {
+			chunk.RequestId = "req_fixture"
+		}
+		if err := stream.Send(chunk); err != nil {
+			return err
+		}
+	}
+	return s.streamErr
+}
+
+func TestGatewayMediaChunksAndAmbiguousFailure(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		stub := &aiGatewayStub{token: strings.Repeat("g", 32)}
+		if fail {
+			stub.streamErr = status.Error(codes.Unavailable, "interrupted")
+		}
+		client := startGatewayStubServer(t, stub)
+		reply, err := client.GenerateMedia(t.Context(), &agentpb.GatewayMediaRequest{Adapter: "openai", ApiKey: "fixture"})
+		data, id := reply.GetData(), reply.GetRequestId()
+		if fail {
+			require.ErrorIs(t, err, domain.ErrUnknown)
+			require.Empty(t, data)
+			continue
+		}
+		require.NoError(t, err)
+		require.Len(t, data, 9<<20)
+		require.Equal(t, "req_fixture", id)
+	}
+}

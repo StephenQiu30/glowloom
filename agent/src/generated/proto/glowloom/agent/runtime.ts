@@ -692,6 +692,25 @@ export interface GatewayEmbeddingResponse {
   settlement_status: string;
 }
 
+export interface GatewayMediaRequest {
+  adapter: string;
+  base_url: string;
+  api_key: string;
+  payload: Uint8Array;
+  timeout_ms: number;
+  operation: string;
+  model_id: string;
+  task_id: string;
+  request_id: string;
+}
+
+export interface GatewayMediaChunk {
+  data: Uint8Array;
+  request_id: string;
+  http_status: number;
+  content_type: string;
+}
+
 export const GLOWLOOM_AGENT_PACKAGE_NAME = "glowloom.agent";
 
 /** AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC. */
@@ -1109,6 +1128,10 @@ export const AGENT_BUSINESS_SERVICE_NAME = "AgentBusiness";
 /** AiRuntimeGateway serves model execution capabilities independently of conversation runs. */
 
 export interface AiRuntimeGatewayClient {
+  /** One paid attempt. Chunks preserve the native receipt for Go settlement. */
+
+  generateMedia(request: GatewayMediaRequest, metadata?: Metadata): Observable<GatewayMediaChunk>;
+
   estimateVideoTokens(
     request: EstimateVideoTokensRequest,
     metadata?: Metadata,
@@ -1124,6 +1147,10 @@ export interface AiRuntimeGatewayClient {
 /** AiRuntimeGateway serves model execution capabilities independently of conversation runs. */
 
 export interface AiRuntimeGatewayController {
+  /** One paid attempt. Chunks preserve the native receipt for Go settlement. */
+
+  generateMedia(request: GatewayMediaRequest, metadata?: Metadata): Observable<GatewayMediaChunk>;
+
   estimateVideoTokens(
     request: EstimateVideoTokensRequest,
     metadata?: Metadata,
@@ -1144,7 +1171,13 @@ export interface AiRuntimeGatewayController {
 
 export function AiRuntimeGatewayControllerMethods() {
   return function (constructor: Function) {
-    const grpcMethods: string[] = ["estimateVideoTokens", "generateText", "streamText", "generateEmbedding"];
+    const grpcMethods: string[] = [
+      "generateMedia",
+      "estimateVideoTokens",
+      "generateText",
+      "streamText",
+      "generateEmbedding",
+    ];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcMethod("AiRuntimeGateway", method)(constructor.prototype[method], method, descriptor);

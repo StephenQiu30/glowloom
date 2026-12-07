@@ -94,13 +94,20 @@ export function ModelOnboardingDialog({
   const [existing, setExisting] = useState(Boolean(setup.existing));
   const [modelID, setModelID] = useState(setup.modelID);
   const [firstModel, setFirstModel] = useState<FirstModelDraft>();
+  const accountSetup = (id?: string) =>
+    Boolean(
+      configuration.supplier_accounts &&
+      configuration.key_endpoints?.some((endpoint) => endpoint.provider === id),
+    );
   const [selected, setSelected] = useState(() =>
-    providers
-      .find(({ id }) => id === setup.providerID)
-      ?.models.find(
-        ({ preset }) =>
-          preset?.key === setup.presetKey && setup.presetKey !== undefined,
-      ),
+    accountSetup(setup.providerID)
+      ? undefined
+      : providers
+          .find(({ id }) => id === setup.providerID)
+          ?.models.find(
+            ({ preset }) =>
+              preset?.key === setup.presetKey && setup.presetKey !== undefined,
+          ),
   );
   const [candidate, setCandidate] = useState<
     { id: string; initial?: OnboardingReview } | undefined
@@ -311,7 +318,7 @@ export function ModelOnboardingDialog({
         <DialogHeader className="pr-8">
           <DialogTitle>{setup.existing ? "配置渠道" : "新增接入"}</DialogTitle>
           <DialogDescription className="sr-only">
-            选择供应商和型号，配置价格并验证接入。
+            选择供应商和模型预设，填写 API Key 或复用已有账号。
           </DialogDescription>
           {allowExistingModel &&
             !setup.existing &&
@@ -359,13 +366,14 @@ export function ModelOnboardingDialog({
             {provider &&
               !selected &&
               !modelID &&
-              (configuration.supplier_accounts &&
-              configuration.key_endpoints?.some(
-                (endpoint) => endpoint.provider === provider.id,
-              ) &&
-              !individual ? (
+              (accountSetup(provider.id) && !individual ? (
                 <SupplierAccountForm
                   key={provider.id}
+                  initialPreset={
+                    setup.providerID === provider.id
+                      ? setup.presetKey
+                      : undefined
+                  }
                   provider={provider}
                   configuration={configuration}
                   busy={busy}

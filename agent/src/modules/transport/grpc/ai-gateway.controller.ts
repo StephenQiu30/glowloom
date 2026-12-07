@@ -8,6 +8,8 @@ import {
 import { RpcException } from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
 import type { ModelMessage } from 'ai';
+import { HttpClientService } from '../../../infrastructure/http/http-client.service.js';
+import { runGatewayMedia } from '../../gateway/media-gateway.js';
 import { Observable } from 'rxjs';
 import { estimateVideoTokens } from '../../gateway/video-metering.service.js';
 import { AgentRpcExceptionFilter } from '../../../common/errors/rpc-exception.filter.js';
@@ -19,6 +21,8 @@ import {
   type EstimateVideoTokensRequest,
   type EstimateVideoTokensResponse,
   type GatewayCandidateChannel as ProtoCandidateChannel,
+  type GatewayMediaRequest,
+  type GatewayMediaChunk,
   type GatewayEmbeddingRequest,
   type GatewayEmbeddingResponse,
   type GatewayNormalizedUsage as ProtoUsage,
@@ -113,7 +117,48 @@ function parseJsonBytes<T>(raw: Uint8Array | undefined, fallback: T): T {
 export class AiGatewayController implements AiRuntimeGatewayController {
   constructor(
     @Optional() private readonly orchestrator?: GatewayOrchestratorService,
+    @Optional() private readonly http?: HttpClientService,
   ) {}
+
+  generateMedia(request: GatewayMediaRequest): Observable<GatewayMediaChunk> {
+    return new Observable((subscriber) => {
+      if (!this.http) {
+        subscriber.error(
+          new RpcException({
+            code: grpc.status.UNAVAILABLE,
+            message: 'MEDIA_GATEWAY_UNAVAILABLE',
+          }),
+        );
+        return;
+      }
+      const abort = new AbortController();
+      const controlled = this.http.createControlledFetch({
+        timeoutMs: Math.min(request.timeout_ms || 180000, 300000),
+      });
+      void runGatewayMedia(request, controlled, abort.signal)
+        .then(({ receipt, requestId, status, contentType }) => {
+          const size = 512 * 1024;
+          for (let i = 0; i < receipt.length && !subscriber.closed; i += size) {
+            subscriber.next({
+              data: receipt.subarray(i, i + size),
+              http_status: status,
+              content_type: contentType,
+              request_id: i === 0 ? requestId : '',
+            });
+          }
+          subscriber.complete();
+        })
+        .catch(() =>
+          subscriber.error(
+            new RpcException({
+              code: grpc.status.UNKNOWN,
+              message: 'MEDIA_DISPATCH_UNKNOWN',
+            }),
+          ),
+        );
+      return () => abort.abort();
+    });
+  }
 
   estimateVideoTokens(
     request: EstimateVideoTokensRequest,
