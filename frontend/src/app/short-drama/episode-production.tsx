@@ -37,10 +37,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
 import { RequestError } from "@/lib/request";
 import { useScriptWrite } from "./use-script-write";
@@ -205,20 +202,22 @@ export function EpisodeProduction(props: Props) {
             inline
             label="分集操作"
             filters={
-              <Label>
-                分集{" "}
-                <NativeSelect
-                  value={id}
-                  disabled={sceneLocked || write.locked}
-                  onChange={(e) => onSelectEpisode(e.target.value)}
-                >
-                  {episodes.map((e) => (
-                    <NativeSelectOption key={e.id} value={e.id}>
-                      {e.title}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </Label>
+              <OptionSelect
+                label="分集"
+                value={id}
+                options={episodes.flatMap((episode) =>
+                  episode.id
+                    ? [
+                        {
+                          value: episode.id,
+                          label: episode.title || "未命名分集",
+                        },
+                      ]
+                    : [],
+                )}
+                disabled={sceneLocked || write.locked}
+                onValueChange={onSelectEpisode}
+              />
             }
           >
             <Button
@@ -624,28 +623,29 @@ function EpisodeWorkspace({
                     {scene.deliveries?.length ? "重做本场分镜" : "制作本场分镜"}
                   </Button>
                   {(scene.deliveries?.length ?? 0) > 1 && (
-                    <Label>
-                      采用分镜{" "}
-                      <NativeSelect
-                        disabled={write.locked}
-                        value={commands[i]}
-                        onChange={(e) =>
-                          setChoices({ ...choices, [i]: e.target.value })
-                        }
-                      >
-                        <NativeSelectOption value="">
-                          选择本场版本
-                        </NativeSelectOption>
-                        {scene.deliveries?.map((d, k) => (
-                          <NativeSelectOption
-                            key={d.command_id}
-                            value={d.command_id}
-                          >
-                            第 {k + 1} 版
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                    </Label>
+                    <OptionSelect
+                      label="采用分镜"
+                      size="sm"
+                      disabled={write.locked}
+                      value={commands[i]}
+                      options={[
+                        { value: "", label: "选择本场版本" },
+                        ...(scene.deliveries ?? []).flatMap(
+                          (delivery, index) =>
+                            delivery.command_id
+                              ? [
+                                  {
+                                    value: delivery.command_id,
+                                    label: `第 ${index + 1} 版`,
+                                  },
+                                ]
+                              : [],
+                        ),
+                      ]}
+                      onValueChange={(value) =>
+                        setChoices({ ...choices, [i]: value })
+                      }
+                    />
                   )}
                   {isProjectID(delivery?.first_node_id) ? (
                     <Button asChild variant="ghost" size="sm">

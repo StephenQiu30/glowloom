@@ -154,10 +154,10 @@ it("来源管理使用素材条目的版本登记，发布时固定候选版本"
     <ProjectKnowledgeDialog projectID="project" writable onClose={() => {}} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "项目资料" }));
-  await screen.findByRole("option", { name: "车票设定" });
-  fireEvent.change(screen.getByRole("combobox", { name: "纳入项目文本" }), {
-    target: { value: entry.id },
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "纳入项目文本" }), {
+    key: "Enter",
   });
+  fireEvent.click(await screen.findByRole("option", { name: "车票设定" }));
   fireEvent.click(screen.getByRole("button", { name: "纳入此版本" }));
   await waitFor(() =>
     expect(api.registerProjectKnowledgeSource).toHaveBeenCalledWith(

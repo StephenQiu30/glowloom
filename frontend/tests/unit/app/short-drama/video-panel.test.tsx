@@ -114,17 +114,24 @@ function openVideoPanel(initialInput?: {
   );
 }
 
+function videoChooser() {
+  return screen.getByRole("combobox", { name: /转绘源视频/ });
+}
+
+async function chooseVideo(name: string) {
+  fireEvent.keyDown(videoChooser(), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("option", { name }));
+}
+
 it("keeps manual redraw available and preserves its draft when a source switch cannot save", async () => {
   guard.list.mockResolvedValue({ items: guard.videos.map(video) });
   guard.flush.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   openVideoPanel();
   expect(screen.queryByRole("button", { name: "单镜制作" })).toBeNull();
-  const chooser = screen.getByRole("combobox", { name: /转绘源视频/ });
-  await screen.findByRole("option", { name: "素材1.mp4" });
-  fireEvent.change(chooser, { target: { value: guard.videos[0] } });
+  await chooseVideo("素材1.mp4");
   fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
   await screen.findByText(guard.videos[0]);
-  fireEvent.change(chooser, { target: { value: guard.videos[1] } });
+  await chooseVideo("素材2.mp4");
   fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
   await waitFor(() => expect(guard.flush).toHaveBeenCalledTimes(1));
   expect(screen.getByText(guard.videos[0])).toBeTruthy();
@@ -158,10 +165,7 @@ it("continues past a full page of ineligible videos and uses the later source", 
   );
   openVideoPanel();
   fireEvent.click(await screen.findByRole("button", { name: "加载更多视频" }));
-  const option = await screen.findByRole("option", { name: "素材2.mp4" });
-  fireEvent.change(screen.getByRole("combobox", { name: /转绘源视频/ }), {
-    target: { value: (option as HTMLOptionElement).value },
-  });
+  await chooseVideo("素材2.mp4");
   fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
   expect(await screen.findByText(guard.videos[1])).toBeTruthy();
   expect(screen.queryByRole("button", { name: "加载更多视频" })).toBeNull();
@@ -173,13 +177,10 @@ it("selects the accepted upload when the refreshed page precedes that video", as
     next_cursor: "next",
   });
   openVideoPanel();
-  await screen.findByRole("option", { name: "素材1.mp4" });
+  await chooseVideo("素材1.mp4");
   fireEvent.click(screen.getByRole("button", { name: "上传视频素材" }));
   fireEvent.click(screen.getByRole("button", { name: "完成测试上传" }));
-  const chooser = screen.getByRole("combobox", {
-    name: /转绘源视频/,
-  }) as HTMLSelectElement;
-  await waitFor(() => expect(chooser.value).toBe(guard.videos[1]));
+  await waitFor(() => expect(videoChooser().textContent).toBe("素材2.mp4"));
   fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
   expect(await screen.findByText(guard.videos[1])).toBeTruthy();
 });
@@ -191,7 +192,7 @@ it("用服务端回执重开草稿和当前页以外的项目视频", async () =
   guard.preview.mockResolvedValue({ asset: video(assetID, 1) });
   openVideoPanel({ uploadedID: assetID, draftID, style: "", market: "" });
   expect(await screen.findByText(draftID)).toBeTruthy();
-  await screen.findByRole("option", { name: "素材2.mp4" });
+  await waitFor(() => expect(videoChooser().textContent).toBe("素材2.mp4"));
   expect(guard.preview).toHaveBeenCalledWith({
     pid: guard.project,
     asset_id: assetID,

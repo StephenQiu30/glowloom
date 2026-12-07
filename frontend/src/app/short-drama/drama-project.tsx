@@ -33,10 +33,7 @@ import styles from "./project-workspace.module.css";
 import { ContentState } from "@/components/layout/content-state";
 import { canvasHref, requireProject } from "@/components/projects/project";
 import { useSpace } from "@/components/spaces/space-context";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { IconAction } from "@/components/ui/icon-action";
@@ -686,18 +683,18 @@ function ProjectWorkspace({
             </ToggleGroup>
           )}
           {stage === "edit" && (
-            <NativeSelect
-              aria-label="剪辑工具"
+            <OptionSelect
+              label="剪辑工具"
               disabled={locked}
-              className="max-w-full"
               value={tab}
-              onChange={(e) =>
-                selectTab(e.target.value === "video" ? "video" : "edit")
+              options={[
+                { value: "edit", label: "多轨编辑器" },
+                { value: "video", label: "转绘" },
+              ]}
+              onValueChange={(value) =>
+                selectTab(value === "video" ? "video" : "edit")
               }
-            >
-              <NativeSelectOption value="edit">多轨编辑器</NativeSelectOption>
-              <NativeSelectOption value="video">转绘</NativeSelectOption>
-            </NativeSelect>
+            />
           )}
         </>
       }

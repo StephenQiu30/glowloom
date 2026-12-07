@@ -22,10 +22,7 @@ import {
   FieldError,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  NativeSelectOption,
-  NativeSelect,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 
 import {
   Popover,
@@ -718,20 +715,19 @@ export function StudioComposer({
                         <FieldLabel htmlFor={id + "-audience"}>
                           目标市场
                         </FieldLabel>
-                        <NativeSelect
+                        <OptionSelect
                           id={id + "-audience"}
                           value={values.market ?? ""}
-                          onChange={(e) => update("market", e.target.value)}
-                        >
-                          <NativeSelectOption value="">
-                            由 Agent 建议
-                          </NativeSelectOption>
-                          {redrawMarkets.slice(1).map(([value, label]) => (
-                            <NativeSelectOption key={value} value={value}>
-                              {label}
-                            </NativeSelectOption>
-                          ))}
-                        </NativeSelect>
+                          disabled={disabled}
+                          placeholder="由 Agent 建议"
+                          onValueChange={(value) => update("market", value)}
+                          options={[
+                            { value: "", label: "由 Agent 建议" },
+                            ...redrawMarkets
+                              .slice(1)
+                              .map(([value, label]) => ({ value, label })),
+                          ]}
+                        />
                       </Field>
                       <Field>
                         <FieldLabel htmlFor={`${id}-episodes`}>
@@ -830,33 +826,33 @@ export function StudioComposer({
               </Field>
               <Field>
                 <FieldLabel htmlFor={id + "-ratio"}>画面比例</FieldLabel>
-                <NativeSelect
+                <OptionSelect
                   id={id + "-ratio"}
                   value={values.ratio ?? ""}
-                  onChange={(e) => update("ratio", e.target.value)}
-                >
-                  <NativeSelectOption value="">模型默认</NativeSelectOption>
-                  {aspectRatios.map((r) => (
-                    <NativeSelectOption key={r} value={r}>
-                      {r}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  disabled={disabled}
+                  onValueChange={(value) => update("ratio", value)}
+                  options={[
+                    { value: "", label: "模型默认" },
+                    ...aspectRatios.map((ratio) => ({
+                      value: ratio,
+                      label: ratio,
+                    })),
+                  ]}
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor={`${id}-market`}>目标市场</FieldLabel>
-                <NativeSelect
-                  id={`${id}-market`}
+                <OptionSelect
+                  id={id + "-market"}
                   value={values.market ?? redrawMarkets[0][0]}
-                  onChange={(event) => update("market", event.target.value)}
+                  disabled={disabled}
+                  onValueChange={(value) => update("market", value)}
                   className="w-full"
-                >
-                  {redrawMarkets.map(([value, label]) => (
-                    <NativeSelectOption key={value} value={value}>
-                      {label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  options={redrawMarkets.map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                />
               </Field>
             </FieldGroup>
           </FieldSet>

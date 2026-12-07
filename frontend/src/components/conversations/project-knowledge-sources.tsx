@@ -9,10 +9,7 @@ import {
   retryProjectKnowledgeSource,
   withdrawProjectKnowledgeSource,
 } from "@/api/projectKnowledge";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";
@@ -148,21 +145,20 @@ export function ProjectKnowledgeSources({
         <div className="grid gap-2">
           <div>
             <Label htmlFor={assetSelect}>纳入项目文本</Label>
-            <NativeSelect
+            <OptionSelect
               className="w-full"
               id={assetSelect}
               value={assetID}
-              onChange={(e) => setAssetID(e.target.value)}
-            >
-              <NativeSelectOption value="">选择项目文本素材</NativeSelectOption>
-              {assets.data?.items
-                ?.filter((a) => a.id && a.revision)
-                .map((a) => (
-                  <NativeSelectOption key={a.id} value={a.id}>
-                    {a.title}
-                  </NativeSelectOption>
-                ))}
-            </NativeSelect>
+              onValueChange={setAssetID}
+              options={[
+                { value: "", label: "选择项目文本素材" },
+                ...(assets.data?.items ?? []).flatMap((asset) =>
+                  asset.id && asset.revision
+                    ? [{ value: asset.id, label: asset.title || "未命名文本" }]
+                    : [],
+                ),
+              ]}
+            />
           </div>
           {assets.error && <p role="alert">{readErrorMessage(assets.error)}</p>}
           <div className="flex gap-2">

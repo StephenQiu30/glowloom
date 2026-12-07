@@ -5,10 +5,7 @@ import {
   resolveProjectCitation,
   searchProjectKnowledge,
 } from "@/api/projectKnowledge";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -248,20 +245,17 @@ function Knowledge({
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
-            <NativeSelect
-              aria-label="来源类型"
+            <OptionSelect
+              label="来源类型"
               value={kind}
-              onChange={(e) => setKind(e.target.value)}
-            >
-              <NativeSelectOption value="">全部来源</NativeSelectOption>
-              {Object.entries(sourceKinds)
-                .filter(([k]) => k !== "shot_decision")
-                .map(([k, name]) => (
-                  <NativeSelectOption key={k} value={k}>
-                    {name}
-                  </NativeSelectOption>
-                ))}
-            </NativeSelect>
+              onValueChange={setKind}
+              options={[
+                { value: "", label: "全部来源" },
+                ...Object.entries(sourceKinds)
+                  .filter(([value]) => value !== "shot_decision")
+                  .map(([value, label]) => ({ value, label })),
+              ]}
+            />
             <Button disabled={!text.trim()}>搜索</Button>
           </form>
           {search.error ? (

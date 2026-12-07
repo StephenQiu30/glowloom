@@ -989,8 +989,9 @@ function TimelineWorkspace({
       onDoubleClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (
+          event.defaultPrevented ||
           (event.target as HTMLElement).closest(
-            "input:not([type=range]),textarea,[contenteditable=true]",
+            "input:not([type=range]),textarea,[contenteditable=true],[role=combobox],[role=listbox]",
           )
         )
           return;
@@ -1079,7 +1080,7 @@ function TimelineWorkspace({
             </div>
           </>
         ) : projectSelector ? (
-          <div className="max-w-[55%] min-w-0 truncate">{projectSelector}</div>
+          <div className="max-w-[55%] min-w-0">{projectSelector}</div>
         ) : (
           <h2 className="ml-1.5 text-sm">时间线</h2>
         )}

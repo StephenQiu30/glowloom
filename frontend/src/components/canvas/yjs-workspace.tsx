@@ -59,10 +59,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useOptionalSession } from "@/components/auth/session";
 import { ensureSessionFresh } from "@/components/auth/session-renewal";
 import { WorkspaceAccountControls } from "@/components/account/workspace-account-controls";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
 import { CanvasLocalDrafts } from "@/components/canvas-editor/controls/canvas-local-drafts.tsx";
 import { Input } from "@/components/ui/input";
@@ -525,24 +522,34 @@ function CollaborativeEditor({
           }
         />
       );
+    const titleCounts = new Map<string, number>();
+    const titleOccurrences = new Map<string, number>();
+    for (const { title } of timelines)
+      titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+    const timelineOptions = timelines.map(({ id, title }) => {
+      const occurrence = (titleOccurrences.get(title) ?? 0) + 1;
+      titleOccurrences.set(title, occurrence);
+      return {
+        value: id,
+        label:
+          (titleCounts.get(title) ?? 0) > 1
+            ? `${title}（${occurrence}）`
+            : title,
+      };
+    });
     return (
       <div className="canvas-workspace flex h-full min-h-0 flex-col">
         <div className="min-h-0 flex-1">
           <CanvasTimelineWorkspace
             projectSelector={
               timelines.length > 1 && (
-                <NativeSelect
-                  aria-label="切换剪辑工程"
-                  className="w-fit max-w-full bg-background text-sm"
+                <OptionSelect
+                  label="切换剪辑工程"
                   value={active.id}
-                  onChange={(e) => setTimelineID(e.target.value)}
-                >
-                  {timelines.map((node) => (
-                    <NativeSelectOption key={node.id} value={node.id}>
-                      {node.title}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  options={timelineOptions}
+                  onValueChange={setTimelineID}
+                  disabled={view.unsafeToLeave || view.migration}
+                />
               )
             }
             client={client}

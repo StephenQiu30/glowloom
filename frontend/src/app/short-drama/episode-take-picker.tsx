@@ -2,11 +2,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import { listMediaAssets } from "@/api/media";
-import { Label } from "@/components/ui/label";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 import { Button } from "@/components/ui/button";
 import { isProjectID } from "@/components/projects/project";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
@@ -57,22 +53,27 @@ export function EpisodeTakePicker({
     );
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Label>
-        {title}的{label}{" "}
-        <NativeSelect
-          value={id}
-          disabled={disabled}
-          onChange={(e) => setID(e.target.value)}
-        >
-          <NativeSelectOption value="">请选择</NativeSelectOption>
-          {valid?.map((a) => (
-            <NativeSelectOption key={a.id} value={a.id}>
-              {a.file_name?.trim() || `项目${label} · ${a.id?.slice(0, 8)}`}
-              {a.duration_ms ? ` · ${a.duration_ms / 1000} 秒` : ""}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Label>
+      <OptionSelect
+        label={`${title}的${label}`}
+        size="sm"
+        value={id}
+        disabled={disabled || !valid?.length}
+        placeholder="请选择"
+        options={[
+          { value: "", label: "请选择" },
+          ...(valid ?? []).flatMap((asset) => {
+            if (!asset.id) return [];
+            const name =
+              asset.file_name?.trim() ||
+              `项目${label} · ${asset.id.slice(0, 8)}`;
+            const duration = asset.duration_ms
+              ? ` · ${asset.duration_ms / 1000} 秒`
+              : "";
+            return [{ value: asset.id, label: name + duration }];
+          }),
+        ]}
+        onValueChange={setID}
+      />
       {list.error && (
         <Button size="sm" onClick={() => void list.mutate()}>
           重新读取{label}

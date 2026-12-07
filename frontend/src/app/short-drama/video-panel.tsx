@@ -24,10 +24,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import {
-  NativeSelectOption,
-  NativeSelect,
-} from "@/components/ui/native-select";
+import { OptionSelect } from "@/components/ui/option-select";
 
 import {
   emptyPromptDraft,
@@ -223,22 +220,29 @@ export function VideoPanel({
               <FieldLabel htmlFor="short-drama-video">
                 转绘源视频（MP4 / MOV，5–300 秒）
               </FieldLabel>
-              <NativeSelect
+              <OptionSelect
                 id="short-drama-video"
                 value={selected.id}
-                onChange={(event) => setSelected({ id: event.target.value })}
+                className="w-full"
+                onValueChange={(id) => setSelected({ id })}
                 disabled={locked || change.pending}
-              >
-                <NativeSelectOption value="">
-                  选择已上传的项目视频
-                </NativeSelectOption>
-                {choices.map((asset) => (
-                  <NativeSelectOption key={asset.id} value={asset.id}>
-                    {asset.file_name?.trim() ||
-                      `项目视频 · ${asset.id?.slice(0, 8)}`}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                placeholder="选择已上传的项目视频"
+                options={[
+                  { value: "", label: "选择已上传的项目视频" },
+                  ...choices.flatMap((asset) =>
+                    asset.id
+                      ? [
+                          {
+                            value: asset.id,
+                            label:
+                              asset.file_name?.trim() ||
+                              `项目视频 · ${asset.id.slice(0, 8)}`,
+                          },
+                        ]
+                      : [],
+                  ),
+                ]}
+              />
               {hasMore && !media.error && (
                 <Button
                   type="button"
@@ -253,18 +257,16 @@ export function VideoPanel({
             </Field>
             <Field>
               <FieldLabel htmlFor="short-drama-market">目标市场</FieldLabel>
-              <NativeSelect
+              <OptionSelect
                 id="short-drama-market"
                 value={market}
                 disabled={locked || change.pending}
-                onChange={(event) => setMarket(event.target.value)}
-              >
-                {redrawMarkets.map(([value, label]) => (
-                  <NativeSelectOption key={value} value={value}>
-                    {label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                onValueChange={setMarket}
+                options={redrawMarkets.map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+              />
             </Field>
             <Field>
               <FieldLabel htmlFor="short-drama-style">转绘风格</FieldLabel>

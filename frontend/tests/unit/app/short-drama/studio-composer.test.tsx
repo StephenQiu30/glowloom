@@ -109,9 +109,10 @@ it("电商简报连同开场钩子和目标市场交给同一短剧项目", asyn
   });
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   fireEvent.click(screen.getByRole("button", { name: "生成设置" }));
-  fireEvent.change(screen.getByRole("combobox", { name: "目标市场" }), {
-    target: { value: "海外" },
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "目标市场" }), {
+    key: "Enter",
   });
+  fireEvent.click(await screen.findByRole("option", { name: "海外" }));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   fireEvent.click(screen.getByRole("button", { name: "开始电商短剧" }));
   expect(start).toHaveBeenCalledWith({
