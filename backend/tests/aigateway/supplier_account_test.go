@@ -81,7 +81,9 @@ func TestSupplierAccountFiveSelectionsAndAtomicRotation(t *testing.T) {
 	db, store, model, actor := fixture(t)
 	ctx := t.Context()
 	var presets []struct{ Key, Upstream, Capability string }
-	require.NoError(t, db.Raw(`SELECT v.id::text||'/'||m.model_key AS key,m.payload->>'provider_model_id' AS upstream,m.payload->>'capability' AS capability FROM catalog.model_preset m JOIN catalog.provider_preset_version v ON v.id=m.preset_version_id WHERE m.payload->>'adapter_key'='openai' ORDER BY (m.payload->>'capability'='text.generate') DESC,m.model_key LIMIT 5`).Scan(&presets).Error)
+	require.NoError(t, db.Raw(`SELECT v.id::text||'/'||m.model_key AS key,m.payload->>'provider_model_id' AS upstream,m.payload->>'capability' AS capability FROM catalog.model_preset m JOIN catalog.provider_preset_version v ON v.id=m.preset_version_id WHERE m.payload->>'adapter_key'='openai' AND m.payload->>'provider_model_id' IN
+ ('gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-sol','gpt-6.1-terra','gpt-image-2.6-sunburst')
+ ORDER BY (m.payload->>'capability'='text.generate') DESC,m.model_key`).Scan(&presets).Error)
 	require.Len(t, presets, 5)
 	in := pg.AccountOnboarding{ID: uuid.New(), Provider: "openai", Name: "批量接入验收"}
 	var grants []string
@@ -328,7 +330,7 @@ func TestSupplierMediaPresetActivation(t *testing.T) {
 func TestOpenAITextAndImageShareOneDiscovery(t *testing.T) {
 	db, store, _, _ := fixture(t)
 	var keys []string
-	require.NoError(t, db.Raw(`SELECT v.id::text||'/'||m.model_key FROM catalog.model_preset m JOIN catalog.provider_preset_version v ON v.id=m.preset_version_id WHERE m.payload->>'adapter_key'='openai' AND m.payload->>'provider_model_id' IN ('gpt-6.1-sol','gpt-image-2.5-flare') ORDER BY m.model_key`).Scan(&keys).Error)
+	require.NoError(t, db.Raw(`SELECT v.id::text||'/'||m.model_key FROM catalog.model_preset m JOIN catalog.provider_preset_version v ON v.id=m.preset_version_id WHERE m.payload->>'adapter_key'='openai' AND m.payload->>'provider_model_id' IN ('gpt-6.2-sol','gpt-image-2.6-flare') ORDER BY m.model_key`).Scan(&keys).Error)
 	require.Len(t, keys, 2)
 	in := pg.AccountOnboarding{ID: uuid.New(), Provider: "openai", Name: "OpenAI fixture", Presets: []pg.AccountSelection{{Key: keys[0]}, {Key: keys[1]}}}
 	checks := 0
@@ -338,7 +340,7 @@ func TestOpenAITextAndImageShareOneDiscovery(t *testing.T) {
 		require.Equal(t, "api.openai.com", req.Host)
 		require.Equal(t, "/v1/models", req.URL.Path)
 		require.Equal(t, "Bearer fixture", req.Header.Get("Authorization"))
-		return mediaResponse(200, `{"object":"list","data":[{"id":"gpt-6.1-sol"},{"id":"gpt-image-2.5-flare"}]}`), nil
+		return mediaResponse(200, `{"object":"list","data":[{"id":"gpt-6.2-sol"},{"id":"gpt-image-2.6-flare"}]}`), nil
 	})
 	seal := func(id, _ uuid.UUID) ([]byte, string, error) {
 		require.Equal(t, in.ID, id)

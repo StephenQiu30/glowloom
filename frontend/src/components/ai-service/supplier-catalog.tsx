@@ -126,7 +126,18 @@ export function SupplierCatalog({
                 {preset.upstream}
               </ItemDescription>,
               capabilityLabel(preset.capability),
-              rates.length > 1 ? "查看费率" : (rates[0] ?? "—"),
+              rates.length > 1 ? (
+                <div
+                  key="rates"
+                  className="grid gap-1 wrap-anywhere whitespace-normal"
+                >
+                  {rates.map((rate, index) => (
+                    <span key={index}>{rate}</span>
+                  ))}
+                </div>
+              ) : (
+                (rates[0] ?? "—")
+              ),
               <Dialog key="details">
                 <DialogTrigger asChild>
                   <Button

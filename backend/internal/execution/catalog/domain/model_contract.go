@@ -47,7 +47,7 @@ func ModelParameterContract(model string) (map[string]ParameterContract, bool) {
 			"size":      {Type: "string", Values: []string{"1K", "1.5K", "2K"}},
 			"watermark": {Type: "boolean"},
 		}, true
-	case "gpt-image-2.5-sunburst", "gpt-image-2.5-flare":
+	case "gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare":
 		return map[string]ParameterContract{
 			"size":    {Type: "string", Values: []string{"1024x1024", "1536x1024", "1024x1536"}},
 			"quality": {Type: "string", Values: []string{"low", "medium", "high"}},

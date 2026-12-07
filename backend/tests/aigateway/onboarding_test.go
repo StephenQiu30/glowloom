@@ -761,7 +761,7 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		Presets []preset `json:"model_presets"`
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
-	require.Len(t, result.Presets, 82)
+	require.Len(t, result.Presets, 86)
 	var generationPresets []preset
 	supplierRates := map[string]preset{}
 	for _, row := range result.Presets {
@@ -830,7 +830,17 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 	require.Equal(t, domain.OriginalAudioSeconds, supplierRates["volcengine_speech/seed-audio-1.0"].MediaTariff.Meter)
 	require.Equal(t, domain.SpeechCharacters, supplierRates["volcengine_speech/seed-tts-2.0"].MediaTariff.Meter)
 	require.Equal(t, "xai", supplierRates["vercel/spacexai/grok-4.20-reasoning"].TextTariff.VercelProvider)
+	for id, rates := range map[string][]string{"gpt-6.2-astra": {"8", "40", "16", "60"}, "gpt-6.2-sol": {"2", "10", "4", "15"}} {
+		tariff := supplierRates["openai/"+id].TextTariff
+		require.NotNil(t, tariff)
+		require.Len(t, tariff.Tiers, 2)
+		short, long := tariff.Tiers[0], tariff.Tiers[1]
+		require.EqualValues(t, 272001, long.FromInput)
+		require.Equal(t, rates, []string{short.Input, short.Output, long.Input, long.Output})
+	}
 	for key, meter := range map[string]string{
+		"openai/gpt-image-2.6-flare":                               domain.ImageTokens,
+		"openai/gpt-image-2.6-sunburst":                            domain.ImageTokens,
 		"openai/gpt-image-2.5-flare":                               domain.ImageTokens,
 		"openai/gpt-image-2.5-sunburst":                            domain.ImageTokens,
 		"openrouter/openai/gpt-image-2":                            domain.ReportedImageAmount,
@@ -864,7 +874,7 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 	// onboarding. The verifier records calls without reaching a supplier.
 	mac := testProviderKeyMAC(t)
 	checks := make(map[string]map[string]bool)
-	require.Len(t, generationPresets, 81)
+	require.Len(t, generationPresets, 85)
 	for _, row := range generationPresets {
 		t.Run(row.Adapter+"/"+row.Upstream, func(t *testing.T) {
 			var routeID uuid.UUID
@@ -963,7 +973,7 @@ FROM ai.available_model m
 JOIN ai.route_current r ON r.id=m.route_id
 JOIN ai.onboarding o ON o.id=m.route_id
 WHERE o.document->>'scope_id'=?`, actor.ScopeID.String()).Row().Scan(&published, &usingSupplierPrice))
-	require.EqualValues(t, 81, published, "same-name models from different suppliers must coexist")
+	require.EqualValues(t, 85, published, "same-name models from different suppliers must coexist")
 	require.EqualValues(t, published, usingSupplierPrice, "default sale terms must match procurement")
 }
 

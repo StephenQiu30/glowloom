@@ -148,6 +148,10 @@ $model_presets$
 {"slug":"openai","ordinal":3,"model":{"adapter_key":"openai","capability":"text.generate","display_name":"GPT-6 Luna","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"max_tokens","label":"最大输出 Token","component":"input","type":"integer","min":1,"max":32768,"default":4096}],"supports_query":false},"key":"openai-luna","lifecycle":"active","modes":["text_to_text"],"provider_model_id":"gpt-6-luna","requires_model_selection":false,"reviewed_at":"2026-10-31","source_url":"https://developers.openai.com/api/docs/models","metering_strategy":"token_io_v1"},"preset_version_id":"6da07a11-0000-4000-8000-000000000009"},
 {"slug":"openai","ordinal":4,"model":{"adapter_key":"openai","capability":"image.generate","display_name":"GPT Image 2.5 Sunburst","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"size","label":"图像尺寸","component":"select","type":"string","enum":["1024x1024","1536x1024","1024x1536"],"default":"1024x1024"},{"field":"quality","label":"画质","component":"select","type":"string","enum":["low","medium","high"],"default":"medium"}],"supports_query":false},"key":"openai-image-sunburst","lifecycle":"active","max_outputs":1,"modes":["text2image"],"provider_model_id":"gpt-image-2.5-sunburst","requires_model_selection":false,"reviewed_at":"2026-10-31","source_url":"https://developers.openai.com/api/reference/resources/images/methods/generate","metering_strategy":"image_token_buckets_v1"},"preset_version_id":"6da07a11-0000-4000-8000-000000000009"},
 {"slug":"openai","ordinal":5,"model":{"adapter_key":"openai","capability":"image.generate","display_name":"GPT Image 2.5 Flare","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"size","label":"图像尺寸","component":"select","type":"string","enum":["1024x1024","1536x1024","1024x1536"],"default":"1024x1024"},{"field":"quality","label":"画质","component":"select","type":"string","enum":["low","medium","high"],"default":"medium"}],"supports_query":false},"key":"openai-image-flare","lifecycle":"active","max_outputs":1,"modes":["text2image"],"provider_model_id":"gpt-image-2.5-flare","requires_model_selection":false,"reviewed_at":"2026-10-31","source_url":"https://developers.openai.com/api/reference/resources/images/methods/generate","metering_strategy":"image_token_buckets_v1"},"preset_version_id":"6da07a11-0000-4000-8000-000000000009"},
+{"slug":"openai","ordinal":6,"model":{"adapter_key":"openai","capability":"text.generate","display_name":"GPT-6.2 Sol","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"max_tokens","label":"最大输出 Token","component":"input","type":"integer","min":1,"max":32768,"default":4096}],"supports_query":false},"key":"openai-gpt-6.2-sol","lifecycle":"active","modes":["text_to_text"],"provider_model_id":"gpt-6.2-sol","requires_model_selection":false,"reviewed_at":"2026-12-07","source_url":"https://developers.openai.com/api/docs/models/gpt-6.2-sol","metering_strategy":"token_io_v1"},"preset_version_id":"6da07a11-0000-4000-8000-000000000009"},
+{"slug":"openai","ordinal":7,"model":{"adapter_key":"openai","capability":"text.generate","display_name":"GPT-6.2 Astra","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"max_tokens","label":"最大输出 Token","component":"input","type":"integer","min":1,"max":32768,"default":4096}],"supports_query":false},"key":"openai-gpt-6.2-astra","lifecycle":"active","modes":["text_to_text"],"provider_model_id":"gpt-6.2-astra","requires_model_selection":false,"reviewed_at":"2026-12-07","source_url":"https://developers.openai.com/api/docs/models/gpt-6.2-astra","metering_strategy":"token_io_v1"},"preset_version_id":"6da07a11-0000-4000-8000-000000000009"},
+{"slug":"openai","ordinal":8,"model":{"adapter_key":"openai","capability":"image.generate","display_name":"GPT Image 2.6 Sunburst","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"size","label":"图像尺寸","component":"select","type":"string","enum":["1024x1024","1536x1024","1024x1536"],"default":"1024x1024"},{"field":"quality","label":"画质","component":"select","type":"string","enum":["low","medium","high"],"default":"medium"}],"supports_query":false},"key":"openai-gpt-image-2.6-sunburst","lifecycle":"active","max_outputs":1,"modes":["text2image"],"provider_model_id":"gpt-image-2.6-sunburst","requires_model_selection":false,"reviewed_at":"2026-12-07","source_url":"https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst","metering_strategy":"image_token_buckets_v1"},"preset_version_id":"6da07a11-0000-4000-8000-000000000009"},
+{"slug":"openai","ordinal":9,"model":{"adapter_key":"openai","capability":"image.generate","display_name":"GPT Image 2.6 Flare","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"size","label":"图像尺寸","component":"select","type":"string","enum":["1024x1024","1536x1024","1024x1536"],"default":"1024x1024"},{"field":"quality","label":"画质","component":"select","type":"string","enum":["low","medium","high"],"default":"medium"}],"supports_query":false},"key":"openai-gpt-image-2.6-flare","lifecycle":"active","max_outputs":1,"modes":["text2image"],"provider_model_id":"gpt-image-2.6-flare","requires_model_selection":false,"reviewed_at":"2026-12-07","source_url":"https://developers.openai.com/api/docs/models/gpt-image-2.6-flare","metering_strategy":"image_token_buckets_v1"},"preset_version_id":"6da07a11-0000-4000-8000-000000000009"},
 {"slug":"vercel","ordinal":0,"model":{"adapter_key":"vercel","capability":"text.generate","display_name":"GPT-6.1 Sol (Gateway)","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"max_tokens","label":"最大输出 Token","component":"input","type":"integer","min":1,"max":32768,"default":4096}],"supports_query":false},"key":"vercel-gpt-6-1-sol","lifecycle":"active","modes":["text_to_text"],"provider_model_id":"openai/gpt-6.1-sol","requires_model_selection":false,"reviewed_at":"2026-11-02","source_url":"https://vercel.com/docs/ai/ai-gateway","metering_strategy":"token_io_v1"},"preset_version_id":"6da07a11-0000-4000-8000-00000000000a"},
 {"slug":"vercel","ordinal":1,"model":{"adapter_key":"vercel","capability":"text.generate","display_name":"GPT-6.1 Terra (Gateway)","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"max_tokens","label":"最大输出 Token","component":"input","type":"integer","min":1,"max":32768,"default":4096}],"supports_query":false},"key":"vercel-gpt-6-1-terra","lifecycle":"active","modes":["text_to_text"],"provider_model_id":"openai/gpt-6.1-terra","requires_model_selection":false,"reviewed_at":"2026-11-02","source_url":"https://vercel.com/docs/ai/ai-gateway","metering_strategy":"token_io_v1"},"preset_version_id":"6da07a11-0000-4000-8000-00000000000a"},
 {"slug":"vercel","ordinal":2,"model":{"adapter_key":"vercel","capability":"text.generate","display_name":"o3 Pro (Gateway)","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"max_tokens","label":"最大输出 Token","component":"input","type":"integer","min":1,"max":32768,"default":4096}],"supports_query":false},"key":"vercel-o3-pro","lifecycle":"active","modes":["text_to_text"],"provider_model_id":"openai/o3-pro","requires_model_selection":false,"reviewed_at":"2026-11-02","source_url":"https://vercel.com/docs/ai/ai-gateway","metering_strategy":"token_io_v1"},"preset_version_id":"6da07a11-0000-4000-8000-00000000000a"},
@@ -278,11 +282,16 @@ WITH sources AS (
     UNION ALL SELECT 'openai', id, 'USD', openai,
            ARRAY['标准档，每百万 Token：文本输入 $5、图片输入 $8、图片输出 $30',
                  '缓存输入：文本 $1.25、图片 $2'], NULL, NULL, NULL
-           FROM sources CROSS JOIN (VALUES ('gpt-image-2.5-flare'), ('gpt-image-2.5-sunburst')) AS image(id)
+           FROM sources CROSS JOIN (VALUES ('gpt-image-2.6-flare'), ('gpt-image-2.6-sunburst'), ('gpt-image-2.5-flare'), ('gpt-image-2.5-sunburst')) AS image(id)
     UNION ALL SELECT 'openai', id, 'USD', openai,
            ARRAY['标准短上下文，每百万 Token（输入 / 缓存命中 / 输出）', rates,
-                 '长上下文、缓存写入和其他服务档另计'], NULL, NULL, NULL
+                 CASE id
+                     WHEN 'gpt-6.2-astra' THEN '超过 272K 输入：$16 / $0.80 / $60；缓存写入及其他服务档另计'
+                     WHEN 'gpt-6.2-sol' THEN '超过 272K 输入：$4 / $0.20 / $15；缓存写入及其他服务档另计'
+                     ELSE '长上下文、缓存写入和其他服务档另计' END], NULL, NULL, NULL
            FROM sources CROSS JOIN (VALUES
+             ('gpt-6.2-astra', '$8 / $0.40 / $40'),
+             ('gpt-6.2-sol', '$2 / $0.10 / $10'),
              ('gpt-6.1-sol', '$2 / $0.10 / $10'),
              ('gpt-6.1-terra', '$1 / $0.05 / $5'),
              ('gpt-6-luna', '$0.10 / $0.01 / $0.50'),
@@ -365,7 +374,9 @@ SET currency=EXCLUDED.currency,source_url=EXCLUDED.source_url,reference_lines=EX
 -- Official conditions that are preserved for review even where the runtime has
 -- no matching meter. Monetary values use the currency declared in each row.
 UPDATE catalog.model_price_preset p
-SET official_price=details.pricing, official_price_observed_on=DATE '2026-11-27'
+SET official_price=details.pricing, official_price_observed_on=CASE
+    WHEN details.adapter_key='openai' AND details.model_id IN ('gpt-6.2-astra','gpt-6.2-sol','gpt-image-2.6-sunburst','gpt-image-2.6-flare') THEN DATE '2026-12-07'
+    ELSE DATE '2026-11-27' END
 FROM (VALUES
     ('volcengine_ark','doubao-seedream-5-0-pro-260628',
      '{"output_image":{"max_pixels":2610000,"at_or_below":0.30,"above":0.60},"output_layer":{"max_pixels":2610000,"at_or_below":0.15,"above":0.30},"reference_image":{"first":0,"additional":0.02}}'::jsonb),
@@ -377,15 +388,23 @@ FROM (VALUES
      '{"per_million_tokens":{"peak":{"input":2,"cache_read":0.04,"output":8},"off_peak":{"input":1,"cache_read":0.02,"output":4}},"schedule":"deepseek_cn_2026"}'::jsonb),
     ('deepseek','deepseek-v4-pro',
      '{"per_million_tokens":{"peak":{"input":9,"cache_read":0.30,"output":27},"off_peak":{"input":4.5,"cache_read":0.15,"output":13.5}},"schedule":"deepseek_cn_2026"}'::jsonb),
+    ('openai','gpt-6.2-sol',
+     '{"standard_short_per_million_tokens":{"input":2,"cache_read":0.10,"output":10,"cache_write_30m":2.5,"cache_write_12h":5},"long_context":{"over_input_tokens":272000,"input_multiplier":2,"output_multiplier":1.5}}'::jsonb),
     ('openai','gpt-6.1-sol',
      '{"standard_short_per_million_tokens":{"input":2,"cache_read":0.10,"output":10,"cache_write_30m":2.5,"cache_write_12h":5},"long_context":{"over_input_tokens":272000,"input_multiplier":2,"output_multiplier":1.5}}'::jsonb),
+    ('openai','gpt-6.2-astra',
+     '{"standard_short_per_million_tokens":{"input":8,"cache_read":0.40,"output":40,"cache_write_30m":10,"cache_write_12h":20},"long_context":{"over_input_tokens":272000,"input_multiplier":2,"output_multiplier":1.5}}'::jsonb),
     ('openai','gpt-6-astra',
      '{"standard_short_per_million_tokens":{"input":10,"cache_read":1,"output":50,"cache_write_30m":12.5,"cache_write_12h":25},"long_context":{"over_input_tokens":272000,"input_multiplier":2,"output_multiplier":1.5}}'::jsonb),
     ('openai','gpt-6.1-terra',
      '{"standard_short_per_million_tokens":{"input":1,"cache_read":0.05,"output":5,"cache_write_30m":1.25,"cache_write_12h":2.50},"long_context":{"over_input_tokens":272000,"input_multiplier":2,"output_multiplier":1.5}}'::jsonb),
     ('openai','gpt-6-luna',
      '{"standard_short_per_million_tokens":{"input":0.10,"cache_read":0.01,"output":0.50,"cache_write":0.125},"long_context":{"over_input_tokens":272000,"input_multiplier":2,"output_multiplier":1.5}}'::jsonb),
+    ('openai','gpt-image-2.6-flare',
+     '{"standard_per_million_tokens":{"text_input":5,"text_cache_read":1.25,"image_input":8,"image_cache_read":2,"image_output":30}}'::jsonb),
     ('openai','gpt-image-2.5-flare',
+     '{"standard_per_million_tokens":{"text_input":5,"text_cache_read":1.25,"image_input":8,"image_cache_read":2,"image_output":30}}'::jsonb),
+    ('openai','gpt-image-2.6-sunburst',
      '{"standard_per_million_tokens":{"text_input":5,"text_cache_read":1.25,"image_input":8,"image_cache_read":2,"image_output":30}}'::jsonb),
     ('openai','gpt-image-2.5-sunburst',
      '{"standard_per_million_tokens":{"text_input":5,"text_cache_read":1.25,"image_input":8,"image_cache_read":2,"image_output":30}}'::jsonb)
@@ -446,8 +465,10 @@ WITH text_rates(adapter_key, model_id, tariff) AS (
     VALUES
     ('deepseek','deepseek-flash','{"tiers":[{"from_input":0,"input":"2","cache_read":"0.04","cache_write":"2","output":"8"}],"schedule":"deepseek_cn_2026","off_peak":{"input":"1","cache_read":"0.02","cache_write":"1","output":"4"}}'::jsonb),
     ('deepseek','deepseek-v4-pro','{"tiers":[{"from_input":0,"input":"9","cache_read":"0.3","cache_write":"9","output":"27"}],"schedule":"deepseek_cn_2026","off_peak":{"input":"4.5","cache_read":"0.15","cache_write":"4.5","output":"13.5"}}'::jsonb),
+    ('openai','gpt-6.2-astra','{"tiers":[{"from_input":0,"input":"8","cache_read":"0.4","cache_write":"10","output":"40"},{"from_input":272001,"input":"16","cache_read":"0.8","cache_write":"20","output":"60"}]}'::jsonb),
     ('openai','gpt-6-astra','{"tiers":[{"from_input":0,"input":"10","cache_read":"1","cache_write":"12.5","output":"50"},{"from_input":272001,"input":"20","cache_read":"2","cache_write":"25","output":"75"}]}'::jsonb),
     ('openai','gpt-6-luna','{"tiers":[{"from_input":0,"input":"0.1","cache_read":"0.01","cache_write":"0.125","output":"0.5"},{"from_input":272001,"input":"0.2","cache_read":"0.02","cache_write":"0.25","output":"0.75"}]}'::jsonb),
+    ('openai','gpt-6.2-sol','{"tiers":[{"from_input":0,"input":"2","cache_read":"0.1","cache_write":"2.5","output":"10"},{"from_input":272001,"input":"4","cache_read":"0.2","cache_write":"5","output":"15"}]}'::jsonb),
     ('openai','gpt-6.1-sol','{"tiers":[{"from_input":0,"input":"2","cache_read":"0.1","cache_write":"2.5","output":"10"},{"from_input":272001,"input":"4","cache_read":"0.2","cache_write":"5","output":"15"}]}'::jsonb),
     ('openai','gpt-6.1-terra','{"tiers":[{"from_input":0,"input":"1","cache_read":"0.05","cache_write":"1.25","output":"5"},{"from_input":272001,"input":"2","cache_read":"0.1","cache_write":"2.5","output":"7.5"}]}'::jsonb),
     ('openrouter','anthropic/claude-haiku-5.5','{"tiers":[{"from_input":0,"input":"0.1","cache_read":"0.01","cache_write":"0.125","output":"0.5"},{"from_input":100001,"input":"0.5","cache_read":"0.05","cache_write":"0.625","output":"2.5"}]}'::jsonb),
@@ -503,8 +524,12 @@ WHERE adapter_key='volcengine_ark' AND provider_model_id='doubao-seedream-5-0-pr
 -- The customer and dispatch limits come from the reviewed CNY model cap.
 WITH image_terms(adapter_key, model_id, tariff, reference, pricing_source) AS (
     VALUES
+    ('openai','gpt-image-2.6-flare','{"meter":"image_tokens_v1","unit_price":"5","unit_size":1000000,"output_token_price":"30"}'::jsonb,
+     'Images API 单图，文本输入 $5 / 百万 Token，图像输出 $30 / 百万 Token','https://developers.openai.com/api/docs/models/gpt-image-2.6-flare'),
     ('openai','gpt-image-2.5-flare','{"meter":"image_tokens_v1","unit_price":"5","unit_size":1000000,"output_token_price":"30"}'::jsonb,
      'Images API 单图，文本输入 $5 / 百万 Token，图像输出 $30 / 百万 Token','https://developers.openai.com/api/docs/models/gpt-image-2.5-flare'),
+    ('openai','gpt-image-2.6-sunburst','{"meter":"image_tokens_v1","unit_price":"5","unit_size":1000000,"output_token_price":"30"}'::jsonb,
+     'Images API 单图，文本输入 $5 / 百万 Token，图像输出 $30 / 百万 Token','https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst'),
     ('openai','gpt-image-2.5-sunburst','{"meter":"image_tokens_v1","unit_price":"5","unit_size":1000000,"output_token_price":"30"}'::jsonb,
      'Images API 单图，文本输入 $5 / 百万 Token，图像输出 $30 / 百万 Token','https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst'),
     ('openrouter','openai/gpt-image-2','{"meter":"reported_image_amount_v1","adapter":"openrouter","max_quantity":8}'::jsonb,

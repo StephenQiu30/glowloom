@@ -405,9 +405,10 @@ func validateReleaseContract(tx *gorm.DB, modelID uuid.UUID, input application.C
 	if procurementID == uuid.Nil {
 		return nil
 	}
-	// GPT Image 2.5 requires a token meter that this image adapter has not
+	// GPT Image requires a token meter that this image adapter has not
 	// published yet. A flat retail rule cannot stand in for supplier evidence.
-	if version.ProviderModelID == "gpt-image-2.5-sunburst" || version.ProviderModelID == "gpt-image-2.5-flare" {
+	switch version.ProviderModelID {
+	case "gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare":
 		return application.ErrModelSourceUnavailable
 	}
 	procurement, err := readReleasePrice(tx, modelID, procurementID)

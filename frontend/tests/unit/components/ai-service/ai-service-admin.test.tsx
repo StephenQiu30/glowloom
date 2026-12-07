@@ -2390,7 +2390,7 @@ it("opens the exact supplier preset with its original rates before preparing a c
         name: "Seed",
         upstream: "doubao-seed",
         capability: "text.generate",
-        rates: ["输入 ¥6、输出 ¥30 / 百万 Token"],
+        rates: ["输入 ¥6、输出 ¥30 / 百万 Token", "缓存命中 ¥1.2 / 百万 Token"],
         fields: [],
         modes: ["text_to_text"],
         currency: "CNY",
@@ -2418,6 +2418,10 @@ it("opens the exact supplier preset with its original rates before preparing a c
   render(<AiServiceAdmin entry="suppliers" />);
   const table = await screen.findByRole("table", { name: "供应商服务" });
   expect(within(table).getByText("GPT Image")).toBeTruthy();
+  expect(
+    within(table).getByText("输入 ¥6、输出 ¥30 / 百万 Token"),
+  ).toBeTruthy();
+  expect(within(table).getByText("缓存命中 ¥1.2 / 百万 Token")).toBeTruthy();
   await chooseOption("供应商", "火山方舟");
   expect(within(table).queryByText("GPT Image")).toBeNull();
 
