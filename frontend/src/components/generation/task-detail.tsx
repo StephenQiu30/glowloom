@@ -725,7 +725,10 @@ function ScopedTaskDetail({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="flex flex-col gap-3 pt-3">
-                <BillingOutcomeView outcome={task.billing_outcome} />
+                <BillingOutcomeView
+                  outcome={task.billing_outcome}
+                  credits={task.quote_detail?.version === "gateway.v1"}
+                />
                 {task.quote_detail && (
                   <QuoteCostDetail
                     amount={task.quote_micros}
@@ -757,6 +760,9 @@ function ScopedTaskDetail({
           )}
         {task && ["unknown", "reconciling", "manual"].includes(task.status) && (
           <p>结果正在核对，请保留此任务，避免重复提交。</p>
+        )}
+        {task?.billing_outcome?.reason === "credits_insufficient" && (
+          <p>积分不足，到账后将自动扣费并交付。</p>
         )}
         {task?.status === "cancelled" && (
           <p>已记录取消。是否收费以账务事实为准，请先核对原任务。</p>

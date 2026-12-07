@@ -521,6 +521,32 @@ UPDATE catalog.model_price_preset
 SET official_price=official_price || '{"images_endpoint":{"google-ai-studio":60,"google-vertex/global":60,"google-vertex/us":66,"unit":"per_million_image_output_tokens"}}'::jsonb
 WHERE adapter_key='openrouter' AND provider_model_id='google/gemini-3.1-flash-image';
 
+-- Published single-image output estimates in supplier currency micro-units.
+-- OpenAI image-generation guide calculator and Gemini image output pricing.
+-- The empty size/quality keys describe a supplier's default when the request
+-- has no size/quality field. These baselines never replace terminal usage.
+WITH image_estimates(family, amounts) AS (
+    VALUES
+      ('gpt-image-2.5', '{"1024x1024":{"low":5880,"medium":13170,"high":52680},"1024x1536":{"low":4740,"medium":10290,"high":41160},"1536x1024":{"low":4740,"medium":10290,"high":41160}}'::jsonb),
+      ('gpt-image-2.6', '{"1024x1024":{"low":24720,"medium":43470,"high":52680},"1024x1536":{"low":19920,"medium":33960,"high":41160},"1536x1024":{"low":19920,"medium":33960,"high":41160}}'::jsonb),
+      ('gpt-image-2', '{"":{"":52680},"1024x1024":{"low":5880,"medium":52680,"high":210720},"1024x1536":{"low":4740,"medium":41160,"high":164640},"1536x1024":{"low":4740,"medium":41160,"high":164640}}'::jsonb),
+      ('gemini-3.1-flash-image', '{"":{"":67200},"1024x1024":{"":67200},"1024x1536":{"":67200},"1536x1024":{"":67200}}'::jsonb)
+), covered_models(adapter, model_id, family) AS (
+    VALUES
+      ('openai','gpt-image-2.5-flare','gpt-image-2.5'),
+      ('openai','gpt-image-2.5-sunburst','gpt-image-2.5'),
+      ('openai','gpt-image-2.6-flare','gpt-image-2.6'),
+      ('openai','gpt-image-2.6-sunburst','gpt-image-2.6'),
+      ('openrouter','openai/gpt-image-2','gpt-image-2'),
+      ('openrouter','google/gemini-3.1-flash-image','gemini-3.1-flash-image'),
+      ('vercel','openai/gpt-image-2.5-sunburst','gpt-image-2.5'),
+      ('vercel','google/gemini-3.1-flash-image','gemini-3.1-flash-image')
+)
+UPDATE catalog.model_price_preset AS p
+SET official_price=p.official_price || jsonb_build_object('image_estimate_micros',estimates.amounts)
+FROM covered_models AS model JOIN image_estimates AS estimates USING(family)
+WHERE p.adapter_key=model.adapter AND p.provider_model_id=model.model_id AND p.currency='USD';
+
 -- Jimeng publishes the rate per second of generated video, without an invoice
 -- rounding rule or a billable duration field. Stored nominal amounts use the
 -- measured video track. The motion ceiling includes the optional second of intro.

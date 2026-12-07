@@ -6676,6 +6676,8 @@ declare namespace API {
   type searchAiCreditRecipientsParams = {
     /** 名称或账号 */
     q?: string;
+    /** 发放对象类型 */
+    kind?: "personal" | "team";
   };
 
   type searchProjectKnowledgeParams = {
@@ -8319,11 +8321,21 @@ declare namespace API {
     created_at?: string;
     credits?: string;
     expires_at?: string;
+    grant_order_id?: string;
     id?: string;
     kind?: string;
     model_key?: string;
     operation_id?: string;
+    request_charge?: WalletRequestCharge;
     source?: string;
+  };
+
+  type WalletRequestCharge = {
+    charged: string;
+    held: string;
+    released: string;
+    reserved: string;
+    state: string;
   };
 
   type WalletView = {

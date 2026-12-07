@@ -178,3 +178,40 @@ it("labels the image authorization cap as the maximum debit", () => {
   expect(screen.getByText("最多扣 100 积分")).toBeTruthy();
   expect(screen.queryByText("预计消耗 100 积分")).toBeNull();
 });
+
+it("shows one primary amount when the video estimate is the debit cap", () => {
+  render(
+    <QuoteCostDetail
+      amount={2_500_000}
+      detail={{
+        unit: "per_million_video_tokens",
+        estimated_tokens: 108_000,
+        estimated_credits: 25,
+        exact_credits: "25",
+        max_charge_credits: "25",
+      }}
+    />,
+  );
+  expect(screen.getByText("预计消耗 25 积分")).toBeTruthy();
+  expect(screen.queryByText("本次最多扣 25 积分")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "费用说明" }));
+  expect(screen.queryByText(/预计预留/)).toBeNull();
+  expect(screen.getByText(/本次最多扣 25 积分，按实际用量结算/)).toBeTruthy();
+});
+
+it("shows the estimate and usage settlement when the estimate is not a debit cap", () => {
+  render(
+    <QuoteCostDetail
+      amount={2_500_000}
+      detail={{
+        unit: "per_million_video_tokens",
+        estimated_credits: 25,
+        exact_credits: "25",
+        amount_kind: "actual_usage",
+      }}
+    />,
+  );
+  expect(screen.getByText("预计消耗 25 积分")).toBeTruthy();
+  expect(screen.getByText("按实际用量扣费")).toBeTruthy();
+  expect(screen.queryByText(/最多扣/)).toBeNull();
+});

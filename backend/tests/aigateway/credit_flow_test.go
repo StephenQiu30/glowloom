@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
@@ -13,6 +14,9 @@ import (
 func TestCreditFlowSeparatesBalancesReceiptsAndReleasedHold(t *testing.T) {
 	db, store, model, actor := fixture(t, 100)
 	ctx := t.Context()
+	entrypointProject(t, db, actor)
+	entrypointSession(t, db, actor)
+	runtime := &aigateway.Runtime{DB: db}
 	terms := pg.CreditGrantTerms{ScopeID: actor.ScopeID, Credits: 12, Reason: "积分流转测试"}
 	firstPreview, err := store.PreviewCreditGrant(ctx, terms)
 	require.NoError(t, err)
@@ -70,6 +74,12 @@ func TestCreditFlowSeparatesBalancesReceiptsAndReleasedHold(t *testing.T) {
 	require.EqualValues(t, dispatch.Record.Held, c.Limit)
 	require.Equal(t, report.Held, report.Days[6].Frozen)
 	require.NotEqual(t, "0", report.Held)
+	pending, err := runtime.Wallet(ctx, actor, nil, 20)
+	require.NoError(t, err)
+	require.Equal(t, report.Held, pending.HeldCredits)
+	require.NotNil(t, pending.Entries[0].RequestCharge)
+	require.Equal(t, report.Held, pending.Entries[0].RequestCharge.Held)
+	require.Equal(t, "0", pending.Entries[0].RequestCharge.Charged)
 	usage := domain.Usage{Input: 100, Output: 20, CacheRead: 20}
 	cost, err := dispatch.Route.Purchase.Cost(usage)
 	require.NoError(t, err)
@@ -77,6 +87,23 @@ func TestCreditFlowSeparatesBalancesReceiptsAndReleasedHold(t *testing.T) {
 	settled, err := store.Settle(ctx, c.ID)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, settled.Charged)
+	balance, err := runtime.Wallet(ctx, actor, nil, 20)
+	require.NoError(t, err)
+	require.Equal(t, "111", balance.GeneralCredits)
+	require.Equal(t, "0", balance.HeldCredits)
+	var settledMovements int
+	for _, movement := range balance.Entries {
+		if movement.OperationID == nil || *movement.OperationID != c.ID {
+			continue
+		}
+		settledMovements++
+		require.NotNil(t, movement.RequestCharge)
+		require.Equal(t, pending.HeldCredits, movement.RequestCharge.Reserved)
+		require.Equal(t, "settled", movement.RequestCharge.State)
+		require.Equal(t, "0", movement.RequestCharge.Held)
+		require.Equal(t, "1", movement.RequestCharge.Charged)
+	}
+	require.GreaterOrEqual(t, settledMovements, 2)
 	report, err = store.CreditFlow(ctx, 7, &actor.ScopeID)
 	require.NoError(t, err)
 	require.Equal(t, "111", report.Available)

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -83,13 +84,27 @@ func saveVideoReceipt(ctx context.Context, tx *gorm.DB, request, attempt uuid.UU
 	return taskruntime.Enqueue(ctx, tx, work, request.String(), time.Now())
 }
 
-func videoDeliveryReady(tx *gorm.DB, request uuid.UUID) (bool, error) {
+func videoDeliveryReady(tx *gorm.DB, request uuid.UUID, variable bool) (bool, error) {
 	var ready bool
 	err := tx.Raw(`SELECT EXISTS(
  SELECT 1 FROM ai.output o JOIN media.media_asset a ON a.id=o.asset_id AND a.source_ai_request_id=o.request_id AND a.sha256=o.sha256
  WHERE o.request_id=? AND o.kind='video' AND o.state='ready' AND a.kind='video'
- AND a.status='ready' AND a.moderation_status='passed' AND NOT a.is_delete)`, request).Scan(&ready).Error
+ AND (a.status='ready' OR (? AND a.status='processing')) AND a.moderation_status='passed' AND NOT a.is_delete)`, request, variable).Scan(&ready).Error
 	return ready, err
+}
+
+func publishSettledVideo(tx *gorm.DB, request uuid.UUID) error {
+	q := tx.Exec(`UPDATE media.media_asset a SET status='ready',update_time=clock_timestamp()
+		FROM ai.output o WHERE o.request_id=? AND o.asset_id=a.id AND o.sha256=a.sha256
+		AND a.source_ai_request_id=o.request_id AND o.state='ready' AND a.status='processing'
+		AND a.moderation_status='passed' AND NOT a.is_delete`, request)
+	if q.Error != nil {
+		return q.Error
+	}
+	if q.RowsAffected != 1 {
+		return domain.ErrConflict
+	}
+	return nil
 }
 
 func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model domain.Model, in Reconciliation, digest, state string) (domain.Record, error) {
@@ -120,7 +135,14 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 	}
 	inner := *s
 	inner.db = tx
-	return inner.Settle(ctx, in.Request)
+	out, err := inner.Settle(ctx, in.Request)
+	if errors.Is(err, domain.ErrFunds) || errors.Is(err, domain.ErrBudget) {
+		if err := taskruntime.Enqueue(ctx, tx, SettlementKind, in.Request.String(), time.Now()); err != nil {
+			return domain.Record{}, err
+		}
+		return out, nil
+	}
+	return out, err
 }
 
 type outputDurationEvidence struct {
@@ -144,7 +166,7 @@ func applyOutputDuration(receipt *domain.Receipt, raw []byte) error {
 
 // measureDeliveredVideo links a measured video track to the original paid
 // attempt and freezes the projected supplier amount before releasing the hold.
-func measureDeliveredVideo(tx *gorm.DB, request uuid.UUID, receipt *domain.Receipt) (bool, error) {
+func measureDeliveredVideo(tx *gorm.DB, request uuid.UUID, receipt *domain.Receipt, variable bool) (bool, error) {
 	var row struct {
 		ID         uuid.UUID
 		DurationMS int64
@@ -156,8 +178,8 @@ func measureDeliveredVideo(tx *gorm.DB, request uuid.UUID, receipt *domain.Recei
  JOIN media.media_asset m ON m.id=o.asset_id AND m.source_ai_request_id=a.request_id AND m.sha256=o.sha256
  WHERE a.request_id=? AND a.state='received' AND a.receipt->>'upstream_id'=?
  AND a.receipt->>'purchase_pending'='true' AND o.kind='video' AND o.state='ready'
- AND m.kind='video' AND m.status='ready' AND m.moderation_status='passed' AND NOT m.is_delete
- AND m.duration_ms>0 FOR UPDATE OF a FOR SHARE OF o,m`, request, receipt.UpstreamID).Scan(&row)
+ AND m.kind='video' AND (m.status='ready' OR (? AND m.status='processing')) AND m.moderation_status='passed' AND NOT m.is_delete
+ AND m.duration_ms>0 FOR UPDATE OF a FOR SHARE OF o,m`, request, receipt.UpstreamID, variable).Scan(&row)
 	if q.Error != nil || q.RowsAffected == 0 {
 		return false, q.Error
 	}

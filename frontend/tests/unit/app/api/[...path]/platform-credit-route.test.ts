@@ -174,6 +174,23 @@ it("钱包分页和赠送单撤回可从正式页面代理访问", async () => {
   expect(decision.status).toBe(200);
 });
 
+it("积分发放对象查询将团队筛选和搜索词透传给后端", async () => {
+  const fetcher = mockFn(async () => new Response("[]", { status: 200 }));
+  stubGlobal("fetch", fetcher);
+  const path = "ai/admin/credits/recipients";
+  const response = await GET(
+    new Request(`http://localhost/api/${path}?q=studio&kind=team`),
+    context(path),
+  );
+  expect(response.status).toBe(200);
+  const [upstream] = fetcher.mock.calls[0] as unknown as [URL];
+  expect(upstream.pathname).toBe(`/api/${path}`);
+  expect(Object.fromEntries(upstream.searchParams)).toEqual({
+    q: "studio",
+    kind: "team",
+  });
+});
+
 it.each(["ai/admin/credits/movements", "ai/admin/credits/accounts/movements"])(
   "积分流水分页沿用总览截止点与范围 (%s)",
   async (path) => {

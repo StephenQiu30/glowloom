@@ -35,7 +35,7 @@ func imageUsage(meter string, raw json.RawMessage) (domain.Usage, error) {
 	total, totalErr := count(fields, "total_tokens", false)
 	if inputErr != nil || outputErr != nil || totalErr != nil || input <= 0 || output <= 0 ||
 		fields["total_tokens"] != nil && total != input+output ||
-		!imageTokenDetails(fields["input_tokens_details"], input, false) ||
+		fields["input_tokens_details"] != nil && !imageTokenDetails(fields["input_tokens_details"], input, false) ||
 		fields["output_tokens_details"] != nil && !imageTokenDetails(fields["output_tokens_details"], output, true) {
 		return domain.Usage{}, domain.ErrUnknown
 	}
@@ -57,6 +57,38 @@ func imageTokenDetails(raw json.RawMessage, expected int64, imageOutput bool) bo
 const vercelImageOrigin = "https://ai-gateway.vercel.sh"
 
 var vercelGenerationID = regexp.MustCompile(`^gen_[A-Za-z0-9]{26}$`)
+var openRouterGenerationID = regexp.MustCompile(`^gen-[A-Za-z0-9-]{8,100}$`)
+
+// ReadImageCost only looks up a saved generation on its original route.
+func (c *Client) ReadImageCost(ctx context.Context, route domain.Route, id string) (domain.Usage, error) {
+	if c.keys == nil || route.Protocol != "media" || route.Purchase.MediaTariff == nil || route.Purchase.MediaTariff.Meter != domain.ReportedImageAmount {
+		return domain.Usage{}, domain.ErrUnavailable
+	}
+	adapter := route.Purchase.MediaTariff.Adapter
+	base := strings.TrimRight(route.BaseURL, "/")
+	if !(adapter == "vercel" && base == vercelImageOrigin+"/v1" && vercelGenerationID.MatchString(id)) &&
+		!(adapter == "openrouter" && base == "https://openrouter.ai/api/v1" && openRouterGenerationID.MatchString(id)) {
+		return domain.Usage{}, domain.ErrUnavailable
+	}
+	secret, err := c.keys.Open(route.KeyID, route.Supplier, route.Credential, route.Ciphertext)
+	if err != nil {
+		return domain.Usage{}, domain.ErrUnavailable
+	}
+	defer clear(secret)
+	var envelope struct {
+		APIKey string `json:"api_key"`
+	}
+	if err := json.Unmarshal(secret, &envelope); err != nil || envelope.APIKey == "" || strings.ContainsAny(envelope.APIKey, "\r\n\x00") {
+		return domain.Usage{}, domain.ErrUnavailable
+	}
+	request := fenced{client: c, route: route, key: envelope.APIKey, mediaAdapter: adapter}
+	amount := readImageCost(ctx, request, id, route.UpstreamModel)
+	usage := domain.Usage{ProviderAmount: amount}
+	if _, err := route.Purchase.Cost(usage); err != nil {
+		return domain.Usage{}, domain.ErrUnknown
+	}
+	return usage, nil
+}
 
 func submitVercelImage(ctx context.Context, transport *mediaTransport, input operation.GenerationRequest) (operation.GenerationResult, error) {
 	if strings.TrimRight(input.Config.BaseURL, "/") != vercelImageOrigin+"/v1" || input.Capability != "image.generate" ||
@@ -121,7 +153,7 @@ func submitVercelImage(ctx context.Context, transport *mediaTransport, input ope
 	if vercelGenerationID.MatchString(evidence.GenerationID) {
 		result.ProviderLogID = evidence.GenerationID
 		if cost == "" {
-			cost = vercelImageCost(ctx, transport.fence, evidence.GenerationID, input.ModelID)
+			cost = readImageCost(ctx, transport.fence, evidence.GenerationID, input.ModelID)
 		}
 	}
 	if cost != "" {
@@ -130,10 +162,10 @@ func submitVercelImage(ctx context.Context, transport *mediaTransport, input ope
 	return result, nil
 }
 
-func vercelImageCost(ctx context.Context, fence fenced, id, model string) json.Number {
+func readImageCost(ctx context.Context, fence fenced, id, model string) json.Number {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, vercelImageOrigin+"/v1/generation?id="+url.QueryEscape(id), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(fence.route.BaseURL, "/")+"/generation?id="+url.QueryEscape(id), nil)
 	if err != nil {
 		return ""
 	}

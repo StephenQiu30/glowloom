@@ -2,6 +2,7 @@ package aigateway
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"time"
 
@@ -51,18 +52,23 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 			return nil
 		}
 		var rows []struct {
-			ID                                    uuid.UUID
-			RequestID                             *uuid.UUID
-			Kind, Origin, Capability              string
-			ModelKey                              *string
-			AvailableDelta, HeldDelta, SpentDelta int64
-			CreatedAt                             time.Time
+			ID                                      uuid.UUID
+			RequestID, GrantOrderID                 *uuid.UUID
+			Kind, Origin, Capability, RequestState  string
+			ModelKey                                *string
+			AvailableDelta, SpentDelta              int64
+			Reserved, Charged, HeldCharge, Released *int64
+			CreatedAt                               time.Time
 		}
-		query := `SELECT e.id,e.request_id,e.kind,e.available_delta,e.held_delta,e.spent_delta,e.created_at,
+		query := `SELECT e.id,e.request_id,e.kind,e.available_delta,e.spent_delta,e.created_at,
+            gr.order_id AS grant_order_id,r.state AS request_state,h.amount AS reserved,h.charged AS held_charge,h.released,
+            COALESCE((SELECT s.spent_delta FROM ai.money_event s WHERE s.scope_id=e.scope_id AND s.event_key='settle/'||r.id::text),h.charged) AS charged,
 			CASE WHEN gr.state='issued' THEN 'promotional' ELSE coalesce(r.origin,'') END AS origin,
 			r.contract->>'capability' AS capability,r.contract->>'name' AS model_key
-			FROM ai.money_event e LEFT JOIN ai.request r ON r.id=e.request_id
-			LEFT JOIN ai.credit_grant_outcome gr ON gr.event_id=e.id WHERE e.scope_id=?`
+			FROM ai.money_event e LEFT JOIN ai.request r ON r.id=e.request_id AND r.scope_id=e.scope_id
+            LEFT JOIN ai.hold h ON h.request_id=r.id
+			LEFT JOIN ai.credit_grant_outcome gr ON gr.event_id=e.id
+			WHERE e.scope_id=? AND e.event_key NOT LIKE 'freeze/settlement/%'`
 		args := []any{a.ScopeID}
 		if cursor != nil {
 			query += " AND (e.created_at,e.id)<(SELECT created_at,id FROM ai.money_event WHERE id=? AND scope_id=?)"
@@ -83,10 +89,24 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 			if e.Kind == "settle" {
 				amount = -e.SpentDelta
 			}
-			out.Entries = append(out.Entries, billing.WalletEntry{ID: e.ID, Kind: e.Kind, Credits: strconv.FormatInt(amount, 10), Source: e.Origin, Capability: e.Capability, ModelKey: e.ModelKey, OperationID: e.RequestID, CreatedAt: e.CreatedAt})
+			item := billing.WalletEntry{
+				ID: e.ID, Kind: e.Kind, Credits: strconv.FormatInt(amount, 10), Source: e.Origin,
+				Capability: e.Capability, ModelKey: e.ModelKey, OperationID: e.RequestID,
+				GrantOrderID: e.GrantOrderID, CreatedAt: e.CreatedAt,
+			}
+			if e.Reserved != nil && e.Charged != nil && e.HeldCharge != nil && e.Released != nil {
+				item.RequestCharge = &billing.WalletRequestCharge{
+					State:    e.RequestState,
+					Reserved: strconv.FormatInt(*e.Reserved, 10),
+					Held:     strconv.FormatInt(*e.Reserved-*e.HeldCharge-*e.Released, 10),
+					Charged:  strconv.FormatInt(*e.Charged, 10),
+					Released: strconv.FormatInt(*e.Released, 10),
+				}
+			}
+			out.Entries = append(out.Entries, item)
 		}
 		return nil
-	})
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	return out, err
 }
 

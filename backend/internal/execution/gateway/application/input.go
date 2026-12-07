@@ -31,7 +31,7 @@ func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.U
 		return prepareEmbedding(c, raw)
 	}
 	if model.Protocol == "media" {
-		return prepareMedia(c, raw, estimateVideo)
+		return prepareMedia(c, raw, estimateVideo, false)
 	}
 	var fields map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(raw))

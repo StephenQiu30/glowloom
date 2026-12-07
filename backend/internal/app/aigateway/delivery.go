@@ -207,6 +207,9 @@ func (r *Runtime) Deliver(ctx context.Context, id uuid.UUID) error {
 		state = "ready"
 	}
 	summary := OutputSummary{RequestID: id, AssetID: asset.ID, Kind: kind, Status: string(asset.Status), SHA256: manifest.SHA256}
+	if state == "ready" && source.Call.MediaEstimate != nil && source.Call.MediaEstimate.Variable && source.Call.Model.UsesVideoDeliveryMeter() {
+		asset.Status = mediadomain.StatusProcessing
+	}
 	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := r.verifyDeliveryClaim(tx, id, token, manifest); err != nil {
 			return err
@@ -222,6 +225,15 @@ func (r *Runtime) Deliver(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if source.Call.Model.UsesVideoDeliveryMeter() && state == "ready" {
+			if source.Call.Model.VideoMetering != nil && source.Receipt.PurchasePending {
+				var requestState string
+				if err := tx.Raw("SELECT state FROM ai.request WHERE id=? FOR SHARE", id).Row().Scan(&requestState); err != nil {
+					return err
+				}
+				if requestState != "received" {
+					return nil
+				}
+			}
 			return taskruntime.Enqueue(ctx, tx, pggateway.SettlementKind, id.String(), time.Now())
 		}
 		return nil

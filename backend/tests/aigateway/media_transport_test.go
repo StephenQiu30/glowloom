@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
@@ -33,6 +34,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 const mediaPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -536,7 +538,7 @@ func TestOfficialImagePresetsUseOriginalProviderReceipt(t *testing.T) {
 		{"openrouter", "google/gemini-3.1-flash-image", "/api/v1/images", `{"cost":0.066,"output_tokens":1100}`, "0.066", 462_000, false},
 		{"vercel", "openai/gpt-image-2.5-sunburst", "/v4/ai/image-model", "", "0.0605", 423_500, false},
 		{"vercel", "google/gemini-3.1-flash-image", "/v4/ai/image-model", "", "0.067", 469_000, true},
-		{"openai", "gpt-image-2.5-flare", "/v1/images/generations", `{"input_tokens":19,"output_tokens":1173}`, "", 0, false},
+		{"openai", "gpt-image-2.5-flare", "/v1/images/generations", `{"input_tokens":19,"output_tokens":1173}`, "", 246_995, false},
 		{"openrouter", "google/gemini-3.1-flash-image", "/api/v1/images", `{"output_tokens":1100}`, "", 0, false},
 		{"vercel", "google/gemini-3.1-flash-image", "/v4/ai/image-model", "", "", 0, true},
 	} {
@@ -620,13 +622,23 @@ func TestImageMissingSupplierAmountReconcilesOnlyTheOriginalResult(t *testing.T)
 	require.NoError(t, err)
 	quote, err := store.Quote(ctx, call)
 	require.NoError(t, err)
-	require.EqualValues(t, 100, quote.Credits)
+	require.EqualValues(t, 5, quote.Credits)
 	require.EqualValues(t, 200, quote.Available)
 	d, err = store.Admit(ctx, call)
 	require.NoError(t, err)
-	const original = "test-original-image"
-	sends := 0
+	const original = "gen-original-image-42"
+	sends, reads := 0, 0
 	client := mediaClient(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet {
+			require.Equal(t, "/api/v1/generation", r.URL.Path)
+			require.Equal(t, original, r.URL.Query().Get("id"))
+			reads++
+			// The provider can publish the bill after returning the image.
+			if reads == 1 {
+				return mediaResponse(http.StatusNotFound, "{}"), nil
+			}
+			return mediaResponse(200, fmt.Sprintf(`{"data":{"id":%q,"model":%q,"total_cost":0.066}}`, original, route.UpstreamModel)), nil
+		}
 		require.Equal(t, http.MethodPost, r.Method)
 		sends++
 		response := mediaResponse(200, fmt.Sprintf(`{"data":[{"b64_json":%q}],"usage":{"output_tokens":1722}}`, mediaPNG))
@@ -641,7 +653,7 @@ func TestImageMissingSupplierAmountReconcilesOnlyTheOriginalResult(t *testing.T)
 	pending, err := store.Settle(ctx, call.ID)
 	require.NoError(t, err)
 	require.Equal(t, "unknown", pending.State)
-	require.EqualValues(t, 100, pending.Held)
+	require.EqualValues(t, 5, pending.Held)
 	require.Zero(t, pending.Charged)
 	require.Contains(t, string(pending.Receipt.Body), mediaPNG)
 
@@ -649,17 +661,27 @@ func TestImageMissingSupplierAmountReconcilesOnlyTheOriginalResult(t *testing.T)
 		Usage: &domain.Usage{ProviderAmount: "0.066"}}
 	_, err = store.Reconcile(ctx, evidence)
 	require.ErrorIs(t, err, domain.ErrConflict)
-	evidence.Reference = original
-	settled, err := store.Reconcile(ctx, evidence)
+	handlers := map[string]taskruntime.Handler{}
+	(&aigateway.Runtime{DB: db, Provider: client}).RegisterWorker(handlers)
+	recoverBill := handlers[pg.ImageUsageKind]
+	job := taskruntime.Job{Kind: pg.ImageUsageKind, BusinessID: call.ID.String()}
+	next, err := recoverBill(ctx, job)
+	require.NoError(t, err)
+	require.False(t, next.IsZero())
+	next, err = recoverBill(ctx, job)
+	require.NoError(t, err)
+	require.True(t, next.IsZero())
+	settled, err := store.Read(ctx, actor.ScopeID, call.ID)
 	require.NoError(t, err)
 	require.Equal(t, "settled", settled.State)
 	require.EqualValues(t, 5, settled.Charged)
-	require.EqualValues(t, 95, settled.Released)
+	require.Zero(t, settled.Released)
 	require.EqualValues(t, 462_000, settled.Receipt.PurchaseMicros)
 	require.JSONEq(t, string(receipt.Body), string(settled.Receipt.Body))
-	replayed, err := store.Reconcile(ctx, evidence)
+	next, err = recoverBill(ctx, job)
 	require.NoError(t, err)
-	require.Equal(t, settled, replayed)
+	require.True(t, next.IsZero())
+	require.Equal(t, 2, reads)
 	require.Equal(t, 1, sends)
 }
 

@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -148,7 +154,7 @@ it("网关流水区分冻结、实扣、解冻与入账，并保留发生时间"
     "+100 积分",
     "冻结 20 积分",
     "−8 积分",
-    "返还 12 积分",
+    "释放 12 积分",
     "0 积分",
   ]) {
     expect(screen.getByText(amount)).toBeTruthy();
@@ -157,4 +163,82 @@ it("网关流水区分冻结、实扣、解冻与入账，并保留发生时间"
   expect(document.querySelector("time")?.textContent).toMatch(
     /11[-/]23.*\d{2}:42/,
   );
+});
+
+it("个人账单展示原任务的当前结算，待核对的额度仍显示为预占", () => {
+  render(
+    <BillingView
+      section="transactions"
+      wallet={{
+        enabled: true,
+        payer: "personal",
+        history_available: true,
+        entries: [
+          {
+            id: "event-id",
+            operation_id: "request-id",
+            kind: "freeze",
+            source: "creation",
+            capability: "video.generate",
+            credits: "-75",
+            request_charge: {
+              state: "unknown",
+              reserved: "75",
+              charged: "0",
+              released: "0",
+              held: "75",
+            },
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "查看视频生成明细" }));
+  const detail = within(screen.getByRole("dialog", { name: "消费明细" }));
+  expect(detail.getByText("费用待核对")).toBeTruthy();
+  expect(detail.getAllByText("75 积分")).toHaveLength(2);
+  expect(detail.queryByText("其中补扣")).toBeNull();
+  expect(detail.getByText("request-id")).toBeTruthy();
+});
+
+it.each([
+  ["26", "0", "1 积分"],
+  ["25", "0", null],
+  ["24", "1", null],
+])("已结算实扣 %s 积分时仅展示实际补扣", (charged, released, topUp) => {
+  render(
+    <BillingView
+      section="transactions"
+      wallet={{
+        enabled: true,
+        payer: "personal",
+        history_available: true,
+        entries: [
+          {
+            id: "settlement",
+            operation_id: "request-id",
+            kind: "settle",
+            source: "creation",
+            capability: "video.generate",
+            credits: "-" + charged,
+            request_charge: {
+              state: "settled",
+              reserved: "25",
+              charged,
+              released,
+              held: "0",
+            },
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "查看视频生成明细" }));
+  const detail = within(screen.getByRole("dialog", { name: "消费明细" }));
+  const label = detail.queryByText("其中补扣");
+  if (topUp) {
+    expect(label?.nextElementSibling?.textContent).toBe(topUp);
+  } else {
+    expect(label).toBeNull();
+  }
 });

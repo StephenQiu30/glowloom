@@ -44,6 +44,14 @@ func NewAgentGatewayProvider(gateway AgentGatewayTransport, keys provider.Keys, 
 
 var _ application.Provider = (*AgentGatewayProvider)(nil)
 
+// ReadImageCost retrieves the original media bill through the Go provider.
+func (p *AgentGatewayProvider) ReadImageCost(ctx context.Context, route domain.Route, reference string) (domain.Usage, error) {
+	if reader, ok := p.fallback.(imageCostReader); ok {
+		return reader.ReadImageCost(ctx, route, reference)
+	}
+	return domain.Usage{}, domain.ErrUnavailable
+}
+
 // Send executes one committed dispatch attempt via Agent AiRuntimeGateway for text protocols.
 func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch, emit func(json.RawMessage) error) (domain.Receipt, error) {
 	if p == nil {

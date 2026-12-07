@@ -8,7 +8,7 @@ import (
 )
 
 // VideoMetering is the reviewed estimate profile of a single public video specification.
-// MaxOutput on the published model is its confirmation and procurement bound.
+// MaxOutput on the published model bounds supported estimates and procurement.
 type VideoMetering struct {
 	Resolution      string                   `json:"resolution"`
 	FramesPerSecond int64                    `json:"frames_per_second"`
@@ -107,7 +107,18 @@ func (m Model) validVideoContract() bool {
 		m.Parameters["aspect_ratio"].Type == "" && m.Parameters["duration_ms"].Type == ""
 }
 
-// VideoEstimatedCredits prices the validated estimate without changing the frozen upper limit.
+// ReservationCredits reads the frozen media estimate or the legacy reservation.
+func (c Call) ReservationCredits() (int64, error) {
+	if c.MediaEstimate != nil {
+		return c.MediaEstimate.Credits, nil
+	}
+	if c.Model.VideoMetering == nil {
+		return c.Limit, nil
+	}
+	return c.VideoEstimatedCredits()
+}
+
+// VideoEstimatedCredits prices the validated estimate at the frozen sale rate.
 func (c Call) VideoEstimatedCredits() (int64, error) {
 	if c.Model.VideoMetering == nil || c.EstimatedVideoTokens <= 0 {
 		return 0, ErrInvalid

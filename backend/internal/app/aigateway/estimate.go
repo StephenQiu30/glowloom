@@ -47,36 +47,15 @@ func (c Creation) Estimate(ctx context.Context, a identity.Principal, p uuid.UUI
 				return err
 			}
 			raw := canonical(domain.MediaInput{Model: m.Name, Capability: m.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: params, References: refs, OutputCount: 1})
-			call, err := c.prepare(ctx, m, a, p, "estimate", raw)
+			call, err := application.PreviewMedia(m, p, raw)
 			if err != nil {
 				return err
 			}
-			if m.VideoMetering != nil {
-				credits, err := call.VideoEstimatedCredits()
-				if err != nil {
-					return err
-				}
-				out = operation.GenerationEstimate{
-					Credits:        strconv.FormatInt(credits, 10),
-					MaximumCredits: strconv.FormatInt(call.Limit, 10),
-					Kind:           "estimate",
-					Basis:          "video_tokens",
-					Quantity:       strconv.FormatInt(call.EstimatedVideoTokens, 10),
-				}
-				return nil
+			estimate, err := c.store(tx, a).PreviewMediaCredits(ctx, call)
+			if err != nil {
+				return err
 			}
-			if tariff := m.Price.MediaTariff; tariff != nil {
-				basis := "per_second"
-				switch tariff.Meter {
-				case domain.SpeechCharacters:
-					basis = "per_1k_chars"
-				case domain.ArkImagePixels, domain.ImageTokens, domain.ReportedImageAmount:
-					basis = "per_image"
-				}
-				out = operation.GenerationEstimate{Credits: strconv.FormatInt(call.Limit, 10), Kind: "maximum", Basis: basis}
-				return nil
-			}
-			out = operation.GenerationEstimate{Credits: strconv.FormatInt(call.Limit, 10), Kind: "estimate", Basis: "per_request", Quantity: "1"}
+			out = operation.GenerationEstimate{Credits: strconv.FormatInt(estimate.Credits, 10), Kind: estimate.Kind, Basis: estimate.Basis, Quantity: estimate.Quantity}
 			return nil
 		}
 		if len(compiled.Media) > 0 || *d.Mode != "text_to_text" {

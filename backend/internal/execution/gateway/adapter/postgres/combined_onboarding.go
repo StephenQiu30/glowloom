@@ -126,6 +126,13 @@ func setOnboardingPrices(tx *gorm.DB, in *application.PrepareOnboardingInput) er
 	sale.Discount = cmp.Or(in.Discount, sale.Discount, "1")
 	in.Model.Price = sale
 	in.Route.Purchase = purchase
+	if in.Model.PresetKey != "" && in.Model.PurchaseCap == 0 {
+		var err error
+		in.Model.PurchaseCap, err = presetPurchaseBound(in.Model, purchase)
+		if err != nil {
+			return err
+		}
+	}
 	if in.Model.Validate() != nil {
 		return domain.ErrInvalid
 	}
@@ -138,6 +145,15 @@ func setOnboardingPrices(tx *gorm.DB, in *application.PrepareOnboardingInput) er
 		return domain.ErrBudget
 	}
 	return nil
+}
+
+func presetPurchaseBound(model domain.Model, price domain.Price) (int64, error) {
+	if price.MediaTariff != nil && price.MediaTariff.UsesAuthorizedCeiling() {
+		// This remains an internal purchase bound for providers without a
+		// terminal usage ceiling. The customer quote uses the model's estimate.
+		return 10_000_000, nil
+	}
+	return application.PurchaseBound(model, price)
 }
 
 type onboardingPreset struct {

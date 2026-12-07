@@ -48,7 +48,7 @@ func TestPrepareWithVideoMeterPreservesSeedanceQuoteBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credits, err := remote.VideoEstimatedCredits()
+	credits, err := remote.ReservationCredits()
 	if !called || err != nil || credits != 25 || remote.Limit != 75 ||
 		remote.EstimatedVideoTokens != local.EstimatedVideoTokens || remote.Limit != local.Limit || remote.Hash != local.Hash {
 		t.Fatalf("metered estimate or approval bound changed: called=%t estimate=%d credits=%d limit=%d, error=%v", called, remote.EstimatedVideoTokens, credits, remote.Limit, err)

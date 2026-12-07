@@ -30,17 +30,29 @@ type WalletBalance struct {
 	RedeemedToday     string `json:"redeemed_today"`
 }
 
-// WalletEntry is one immutable movement attributed to a funding lot.
+// WalletEntry is one immutable movement. RequestCharge is the current
+// snapshot of the request linked to this historical movement.
 type WalletEntry struct {
-	ID          uuid.UUID  `json:"id"`
-	Kind        string     `json:"kind"`
-	Credits     string     `json:"credits"`
-	Source      string     `json:"source"`
-	Capability  string     `json:"capability,omitempty"`
-	ModelKey    *string    `json:"model_key,omitempty"`
-	OperationID *uuid.UUID `json:"operation_id,omitempty"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID            uuid.UUID            `json:"id"`
+	Kind          string               `json:"kind"`
+	Credits       string               `json:"credits"`
+	Source        string               `json:"source"`
+	Capability    string               `json:"capability,omitempty"`
+	ModelKey      *string              `json:"model_key,omitempty"`
+	OperationID   *uuid.UUID           `json:"operation_id,omitempty"`
+	GrantOrderID  *uuid.UUID           `json:"grant_order_id,omitempty"`
+	RequestCharge *WalletRequestCharge `json:"request_charge,omitempty"`
+	ExpiresAt     *time.Time           `json:"expires_at,omitempty"`
+	CreatedAt     time.Time            `json:"created_at"`
+}
+
+// WalletRequestCharge exposes only customer credits, without supplier cost.
+type WalletRequestCharge struct {
+	State    string `json:"state" binding:"required"`
+	Reserved string `json:"reserved" binding:"required"`
+	Held     string `json:"held" binding:"required"`
+	Charged  string `json:"charged" binding:"required"`
+	Released string `json:"released" binding:"required"`
 }
 
 // WalletDemand is a server-priced item in confirmation order.

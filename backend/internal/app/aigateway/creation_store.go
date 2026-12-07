@@ -185,23 +185,30 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			return err
 		}
 		confirm := uuid.New()
-		details := map[string]any{"version": "gateway.v1", "unit": "credits", "maximum_credits": quote.Credits, "exact_credits": strconv.FormatInt(quote.Credits, 10), "model_version": model.ID}
+		variable := quote.Call.MediaEstimate != nil && quote.Call.MediaEstimate.Variable
+		details := map[string]any{"version": "gateway.v1", "unit": "credits", "exact_credits": strconv.FormatInt(quote.Credits, 10), "model_version": model.ID}
+		if variable {
+			details["amount_kind"] = "actual_usage"
+			if quote.Call.MediaEstimate.Kind == "estimate" {
+				details["estimated_credits"] = quote.Credits
+			}
+			details["unit"] = quote.Call.MediaEstimate.Basis
+		} else {
+			details["maximum_credits"] = quote.Credits
+		}
 		if call.EstimatedVideoTokens > 0 {
 			price := call.Model.Price
-			credits, err := call.VideoEstimatedCredits()
-			if err != nil {
-				return err
-			}
 			details["unit"] = "per_million_video_tokens"
 			details["currency"] = price.Currency
 			details["unit_price_micros"] = price.Output
 			details["estimated_tokens"] = call.EstimatedVideoTokens
-			details["estimated_credits"] = credits
-			details["exact_credits"] = strconv.FormatInt(credits, 10)
-			details["max_charge_credits"] = strconv.FormatInt(quote.Credits, 10)
+			details["estimated_credits"] = quote.Credits
+			if !variable {
+				details["max_charge_credits"] = strconv.FormatInt(quote.Credits, 10)
+			}
 		}
 		if tariff := call.Model.Price.MediaTariff; tariff != nil &&
-			(tariff.UsesAuthorizedCeiling() || call.Model.UsesOutputVideoDuration()) {
+			!variable && (tariff.UsesAuthorizedCeiling() || call.Model.UsesOutputVideoDuration()) {
 			details["amount_kind"] = "maximum"
 			details["max_charge_credits"] = strconv.FormatInt(quote.Credits, 10)
 			details["currency"] = call.Model.Price.Currency
@@ -416,6 +423,9 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 		}
 		if d.Record.State == "received" {
 			_, err = store.Settle(ctx, id)
+			if errors.Is(err, domain.ErrFunds) || errors.Is(err, domain.ErrBudget) {
+				return time.Time{}, nil
+			}
 			if err != nil {
 				return time.Now().Add(time.Second), err
 			}
@@ -423,6 +433,9 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 		return time.Time{}, nil
 	}
 	_, err = application.New(store, c.Runtime.Provider).ExecuteDispatch(ctx, d, nil)
+	if errors.Is(err, domain.ErrFunds) || errors.Is(err, domain.ErrBudget) {
+		return time.Time{}, nil
+	}
 	if err != nil && !errors.Is(err, domain.ErrUnknown) && !errors.Is(err, domain.ErrUnavailable) {
 		return time.Now().Add(time.Second), err
 	}

@@ -218,6 +218,7 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 		reserved, charged, released := record.Held*100000, record.Charged*100000, record.Released*100000
 		out.BillingOutcome = operation.BillingOutcome{ReservedMicros: &reserved, ChargedMicros: &charged, ReleasedMicros: &released, ChargeState: "pending", ProviderSettlementState: "unknown", DeliveryState: "pending", Regenerate: "blocked", Reason: "charge_pending", ReconciliationRequired: true}
 		out.Status = "submitted"
+		variable := call.MediaEstimate != nil && call.MediaEstimate.Variable
 		switch record.State {
 		case "unknown":
 			out.Status = "unknown"
@@ -225,10 +226,37 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 				out.BillingOutcome.ChargeState = "unknown"
 				out.BillingOutcome.Reason = "video_usage_pending"
 				out.BillingOutcome.EvidencePresent = true
+				if variable {
+					return nil
+				}
 				return projectMediaDelivery(tx, p, id, record, &out)
 			}
 		case "received":
 			out.Status = "succeeded"
+			if variable {
+				out.BillingOutcome.ReconciliationRequired = false
+				out.BillingOutcome.EvidencePresent = record.Receipt != nil
+				if record.Receipt != nil && !record.Receipt.PurchasePending {
+					micros, err := call.Model.Price.Cost(record.Receipt.Usage)
+					if err != nil {
+						return err
+					}
+					charge, err := domain.Credits(micros)
+					if err != nil {
+						return err
+					}
+					if charge > record.Held {
+						var available int64
+						if err := tx.Raw("SELECT available FROM ai.account WHERE scope_id=?", a.ScopeID).Row().Scan(&available); err != nil {
+							return err
+						}
+						if charge-record.Held > available {
+							out.BillingOutcome.Reason = "credits_insufficient"
+						}
+					}
+				}
+				return nil
+			}
 			if call.Model.UsesVideoDeliveryMeter() {
 				out.BillingOutcome.ReconciliationRequired = false
 				out.BillingOutcome.EvidencePresent = record.Receipt != nil

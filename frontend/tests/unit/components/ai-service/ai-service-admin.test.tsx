@@ -246,6 +246,7 @@ async function chooseOption(label: string, name: string | RegExp) {
 }
 
 async function submitPresetChannel() {
+  expect(screen.queryByLabelText("单次采购上限（元）")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "继续配置渠道" }));
   expect(screen.queryByLabelText("创作空间 ID")).toBeNull();
   expect(screen.queryByLabelText("共享配额组")).toBeNull();
@@ -887,13 +888,15 @@ it("submits a promotional grant with an automatically generated reference and im
         state: "issued",
         credits: 100,
         recipient_label: "测试收款人",
+        recipient_kind: "personal",
+        scope_id: supplier,
       };
     throw new Error(path);
   });
   render(<AiServiceAdmin entry="billing" />);
   fireEvent.click(await screen.findByRole("button", { name: "赠送积分" }));
   fireEvent.click(await screen.findByRole("option", { name: /首选账户/ }));
-  fireEvent.click(screen.getByRole("button", { name: /首选账户|收款人/ }));
+  fireEvent.click(screen.getByRole("button", { name: /首选账户|发放对象/ }));
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "确认发放" })
       .disabled,
@@ -923,6 +926,46 @@ it("submits a promotional grant with an automatically generated reference and im
   expect(await screen.findByText("测试收款人 已到账 100 积分")).toBeTruthy();
 });
 
+it("切换团队发放会清空已选个人对象，团队到账后展示对应回执", async () => {
+  send.mockImplementation(
+    async (path: string, request?: { params?: { kind?: string } }) => {
+      if (path.endsWith("/recipients"))
+        return request?.params?.kind === "team"
+          ? [{ scope_id: supplier, kind: "team", label: "验收团队" }]
+          : [{ scope_id: modelID, kind: "personal", label: "验收个人" }];
+      if (path.endsWith("/accounts")) return creditAccounts;
+      if (path.endsWith("/preview")) return { key: credential };
+      if (path.endsWith("/issue"))
+        return {
+          id: verificationID,
+          event_id: credential,
+          state: "issued",
+          credits: 20,
+          scope_id: supplier,
+          recipient_kind: "team",
+          recipient_label: "验收团队",
+        };
+      throw new Error(path);
+    },
+  );
+  render(<AiServiceAdmin entry="billing" />);
+  fireEvent.click(await screen.findByRole("button", { name: "赠送积分" }));
+  fireEvent.click(await screen.findByRole("option", { name: /验收个人/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "团队" }));
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "确认发放" })
+      .disabled,
+  ).toBe(true);
+  fireEvent.click(await screen.findByRole("option", { name: /验收团队/ }));
+  fireEvent.change(screen.getByRole("spinbutton", { name: "赠送积分" }), {
+    target: { value: "20" },
+  });
+  fireEvent.change(screen.getByLabelText("赠送原因"), {
+    target: { value: "团队验收" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "确认发放" }));
+  expect(await screen.findByText("验收团队 已到账 20 积分")).toBeTruthy();
+});
 it("从用户积分账户回查同一时段和截止时间的个人流水", async () => {
   send.mockImplementation(async (path: string) => {
     if (path.endsWith("/accounts")) return creditAccounts;
@@ -993,6 +1036,8 @@ it("recovers a lost receipt after another issue and requires explicit confirmati
     event_id: credential,
     credits: 100,
     recipient_label: "收款甲",
+    recipient_kind: "personal",
+    scope_id: supplier,
     created_at: "2026-12-04T02:00:00Z",
   };
   send.mockImplementation(

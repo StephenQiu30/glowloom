@@ -345,7 +345,7 @@ func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleI
 				return err
 			}
 			record.Receipt = &receipt
-			if err := settleWallet(tx, call, model, account, &record); err != nil {
+			if err := settleWallet(tx, call, model, account, &record, false); err != nil {
 				return err
 			}
 			if err := tx.Exec(

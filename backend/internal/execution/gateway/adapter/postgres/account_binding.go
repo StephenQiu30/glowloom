@@ -115,11 +115,6 @@ func (p accountPreset) initialModel(route domain.Route, price domain.Price) (dom
 		m.Capability = p.Capability
 		m.Modes = p.Modes
 		m.MaxInput, m.MaxOutput = 1, 1
-		if price.MediaTariff != nil && price.MediaTariff.UsesAuthorizedCeiling() {
-			// Match the single-model form. The user still confirms the hold
-			// before generation and settlement uses the native receipt.
-			m.PurchaseCap = 10_000_000
-		}
 	default:
 		// Use the same conservative release limits as the individual onboarding form.
 		m.MaxInput, m.MaxOutput = 32768, 4096
@@ -136,7 +131,7 @@ func (p accountPreset) initialModel(route domain.Route, price domain.Price) (dom
 		return m, err
 	}
 	var err error
-	m.PurchaseCap, err = application.PurchaseBound(m, price)
+	m.PurchaseCap, err = presetPurchaseBound(m, price)
 	if err != nil {
 		return m, err
 	}

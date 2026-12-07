@@ -53,18 +53,32 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 			if json.Unmarshal(prior.Contract, &original) != nil {
 				return domain.ErrInvalid
 			}
-			result = Quote{ID: prior.ID, Credits: original.Limit, Expires: prior.ExpiresAt, Call: original}
+			result = Quote{ID: prior.ID, Expires: prior.ExpiresAt, Call: original}
 		} else {
 			if err := checkCallSale(tx, call, call.Origin == application.OnboardingOrigin, false); err != nil {
 				return err
+			}
+			if call.Model.Protocol == "media" && call.Origin != application.OnboardingOrigin {
+				scoped := *s
+				scoped.db = tx
+				estimate, err := scoped.PreviewMediaCredits(ctx, call)
+				if err != nil {
+					return err
+				}
+				call.MediaEstimate = &estimate
 			}
 			raw, _ := json.Marshal(call)
 			expires := time.Now().Add(15 * time.Minute)
 			if err := tx.Exec("INSERT INTO ai.quote(id,scope_id,actor_id,idempotency_key,input_hash,contract,expires_at) VALUES(?,?,?,?,?,?::jsonb,?)", call.ID, call.Scope, call.Actor, call.Key, call.Hash, string(raw), expires).Error; err != nil {
 				return err
 			}
-			result = Quote{ID: call.ID, Credits: call.Limit, Expires: expires, Call: call}
+			result = Quote{ID: call.ID, Expires: expires, Call: call}
 		}
+		credits, err := result.Call.ReservationCredits()
+		if err != nil {
+			return err
+		}
+		result.Credits = credits
 		return tx.Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id=?),0)", call.Scope).Scan(&result.Available).Error
 	})
 	return result, err

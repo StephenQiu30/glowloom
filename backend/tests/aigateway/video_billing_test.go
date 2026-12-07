@@ -26,7 +26,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/tests/gatewayfixture"
 )
 
-func TestVideoTokenEstimateUsesConfirmationMaximumWithoutReservingCredits(t *testing.T) {
+func TestVideoTokenEstimateUsesRequestCostWithoutReservingCredits(t *testing.T) {
 	db, store, _, actor := fixture(t, 300)
 	model := videoBillingModel(t, store)
 	project := entrypointProject(t, db, actor)
@@ -36,10 +36,8 @@ func TestVideoTokenEstimateUsesConfirmationMaximumWithoutReservingCredits(t *tes
 	}
 	draft := prompt.Draft{
 		SchemaVersion: 1, ModelVersion: &version, Mode: &mode,
-		Params: map[string]any{"duration": float64(4)},
-		Document: prompt.Document{Type: "doc", Content: []prompt.Paragraph{{
-			Type: "paragraph", Content: []prompt.Inline{{Type: "text", Text: "A silent test scene"}},
-		}}},
+		Params:     map[string]any{"duration": float64(4)},
+		Document:   prompt.Document{Type: "doc", Content: []prompt.Paragraph{{Type: "paragraph"}}},
 		References: []prompt.Reference{},
 		LabelState: prompt.LabelState{
 			HighWater:   map[string]int64{"image": 0, "video": 0, "audio": 0, "subject": 0},
@@ -49,7 +47,7 @@ func TestVideoTokenEstimateUsesConfirmationMaximumWithoutReservingCredits(t *tes
 	estimate, err := creation.Estimate(t.Context(), actor, project, draft)
 	require.NoError(t, err)
 	require.Equal(t, "87", estimate.Credits)
-	require.Equal(t, "100", estimate.MaximumCredits)
+	require.Empty(t, estimate.MaximumCredits)
 	require.Equal(t, "86400", estimate.Quantity)
 	balance, err := store.Wallet(t.Context(), actor.ScopeID)
 	require.NoError(t, err)
@@ -75,14 +73,16 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 	for _, tc := range []struct {
 		name, usage, state        string
 		tokens, charged, released int64
+		available                 int64
 	}{
-		{"actual-usage", `{"completion_tokens":93600,"total_tokens":999999}`, "settled", 93600, 94, 6},
-		{"confirmed-cap", `{"completion_tokens":112000}`, "settled", 112000, 100, 0},
-		{"missing-usage", `{"total_tokens":93600}`, "unknown", 0, 0, 0},
-		{"confirmed-failure", `{"completion_tokens":93600}`, "released", 93600, 0, 100},
+		{"actual-usage", `{"completion_tokens":85000,"total_tokens":999999}`, "settled", 85000, 85, 2, 87},
+		{"above-estimate", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 100},
+		{"wait-for-funds", `{"completion_tokens":93600}`, "settled", 93600, 94, 0, 87},
+		{"missing-usage", `{"total_tokens":93600}`, "unknown", 0, 0, 0, 87},
+		{"confirmed-failure", `{"completion_tokens":93600}`, "released", 93600, 0, 87, 87},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db, store, _, actor := fixture(t, 300)
+			db, store, _, actor := fixture(t, tc.available)
 			m := videoBillingModel(t, store)
 			project := entrypointProject(t, db, actor)
 			output, err := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=1280x720:r=24", "-t", "4", "-c:v", "libx264", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1").Output()
@@ -109,22 +109,25 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			input := operationhttp.QuoteItemRequest{ModelKey: m.Name, Capability: m.Capability, Mode: "text2video", Prompt: "A silent test scene", Params: json.RawMessage(`{"duration":4}`), OutputCount: 1}
 			quote, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
 			require.NoError(t, err)
-			require.EqualValues(t, 10000000, quote.QuoteMicros)
+			require.EqualValues(t, 8700000, quote.QuoteMicros)
+			require.True(t, quote.Confirmable, "only the requested duration is required in the wallet")
 			require.Contains(t, string(quote.QuoteDetail), `"estimated_credits":87`)
 			require.Contains(t, string(quote.QuoteDetail), `"estimated_tokens":86400`)
+			require.Contains(t, string(quote.QuoteDetail), `"amount_kind":"actual_usage"`)
+			require.NotContains(t, string(quote.QuoteDetail), `"max_charge_credits"`)
 			input.Params = json.RawMessage(`{"duration":5}`)
 			_, err = creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
 			require.ErrorIs(t, err, domain.ErrInvalid)
 			before, err := store.Wallet(t.Context(), actor.ScopeID)
 			require.NoError(t, err)
-			require.EqualValues(t, 300, before["available"])
+			require.EqualValues(t, tc.available, before["available"])
 			for range 2 {
 				_, err = creation.Confirm(t.Context(), actor, project, quote.OperationID, "video-confirm")
 				require.NoError(t, err)
 			}
 			record, err := store.Read(t.Context(), actor.ScopeID, quote.OperationID)
 			require.NoError(t, err)
-			require.EqualValues(t, 100, record.Held)
+			require.EqualValues(t, 87, record.Held)
 			_, err = creation.Execute(t.Context(), taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: quote.OperationID.String()})
 			require.NoError(t, err)
 			handlers := map[string]taskruntime.Handler{}
@@ -149,6 +152,21 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			}
 			run("ai.deliver")
 			run("ai.settle")
+			if tc.name == "wait-for-funds" {
+				pending, err := store.Read(t.Context(), actor.ScopeID, quote.OperationID)
+				require.NoError(t, err)
+				require.Equal(t, "received", pending.State)
+				require.Zero(t, pending.Charged)
+				task, err := creation.Task(t.Context(), actor, project, quote.OperationID)
+				require.NoError(t, err)
+				require.Empty(t, task.Outputs)
+				require.Equal(t, "credits_insufficient", task.BillingOutcome.Reason)
+				var status string
+				require.NoError(t, db.Raw("SELECT status FROM media.media_asset WHERE source_ai_request_id=?", quote.OperationID).Row().Scan(&status))
+				require.Equal(t, "processing", status)
+				require.NoError(t, store.Grant(t.Context(), actor.ScopeID, uuid.NewString(), 7))
+				run("ai.settle")
+			}
 			run("ai.deliver")
 			run("ai.poll")
 			record, err = store.Read(t.Context(), actor.ScopeID, quote.OperationID)
@@ -160,11 +178,24 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			require.Equal(t, tc.tokens*50, record.Receipt.PurchaseMicros)
 			task, err := creation.Task(t.Context(), actor, project, quote.OperationID)
 			require.NoError(t, err)
-			require.Equal(t, "ready", task.BillingOutcome.DeliveryState)
-			require.Len(t, task.Outputs, 1)
-			var freezes, charges int64
-			require.NoError(t, db.Raw("SELECT count(*) FILTER (WHERE kind='freeze'),count(*) FILTER (WHERE kind='settle') FROM ai.money_event WHERE request_id=?", quote.OperationID).Row().Scan(&freezes, &charges))
-			require.EqualValues(t, 1, freezes)
+			if tc.tokens == 0 {
+				require.Empty(t, task.Outputs)
+			} else {
+				require.Equal(t, "ready", task.BillingOutcome.DeliveryState)
+				require.Len(t, task.Outputs, 1)
+			}
+			var freezes, charges, releases int64
+			require.NoError(t, db.Raw("SELECT count(*) FILTER (WHERE kind='freeze'),count(*) FILTER (WHERE kind='settle'),count(*) FILTER (WHERE kind='release') FROM ai.money_event WHERE request_id=?", quote.OperationID).Row().Scan(&freezes, &charges, &releases))
+			expectedFreezes := 1
+			if tc.charged > 87 {
+				expectedFreezes++
+			}
+			require.EqualValues(t, expectedFreezes, freezes)
+			if tc.released > 0 {
+				require.EqualValues(t, 1, releases)
+			} else {
+				require.Zero(t, releases)
+			}
 			if tc.tokens == 0 {
 				require.True(t, task.BillingOutcome.ReconciliationRequired)
 				require.Zero(t, charges)
@@ -175,15 +206,15 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 				require.Contains(t, string(unknown), quote.OperationID.String())
 				var attempt uuid.UUID
 				require.NoError(t, db.Raw("SELECT id FROM ai.attempt WHERE request_id=?", quote.OperationID).Row().Scan(&attempt))
-				evidence := pg.Reconciliation{Request: quote.OperationID, Attempt: attempt, Reference: "video-billing-fixture", Reason: "verified original task usage", Usage: &domain.Usage{Output: 93600}}
+				evidence := pg.Reconciliation{Request: quote.OperationID, Attempt: attempt, Reference: "video-billing-fixture", Reason: "verified original task usage", Usage: &domain.Usage{Output: 85000}}
 				wrong := evidence
 				wrong.Reference = "another-task"
 				_, err = store.Reconcile(t.Context(), wrong)
 				require.ErrorIs(t, err, domain.ErrConflict)
 				resolved, err := store.Reconcile(t.Context(), evidence)
 				require.NoError(t, err)
-				require.EqualValues(t, 94, resolved.Charged)
-				require.EqualValues(t, 6, resolved.Released)
+				require.EqualValues(t, 85, resolved.Charged)
+				require.EqualValues(t, 2, resolved.Released)
 				replayed, err := store.Reconcile(t.Context(), evidence)
 				require.NoError(t, err)
 				require.Equal(t, resolved, replayed)

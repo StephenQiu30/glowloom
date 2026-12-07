@@ -17,14 +17,16 @@ export function CreditRecipientPicker({
   value,
   onSelect,
   disabled,
+  kind,
 }: {
   value?: API.CreditRecipient;
   onSelect: (value: API.CreditRecipient | undefined) => void;
   disabled: boolean;
+  kind?: "personal" | "team";
 }) {
   return (
     <Field>
-      <FieldLabel htmlFor="credit-recipient">收款人</FieldLabel>
+      <FieldLabel htmlFor="credit-recipient">发放对象</FieldLabel>
       {value ? (
         <Button
           id="credit-recipient"
@@ -38,7 +40,12 @@ export function CreditRecipientPicker({
           <ChevronsUpDown />
         </Button>
       ) : (
-        <RecipientSearch disabled={disabled} onSelect={onSelect} />
+        <RecipientSearch
+          key={kind}
+          kind={kind}
+          disabled={disabled}
+          onSelect={onSelect}
+        />
       )}
     </Field>
   );
@@ -47,9 +54,11 @@ export function CreditRecipientPicker({
 function RecipientSearch({
   disabled,
   onSelect,
+  kind,
 }: {
   disabled: boolean;
   onSelect: (recipient: API.CreditRecipient) => void;
+  kind?: "personal" | "team";
 }) {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<API.CreditRecipient[]>([]);
@@ -58,12 +67,12 @@ function RecipientSearch({
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void searchAiCreditRecipients(
-        { q: query },
+        { q: query, kind },
         { signal: controller.signal },
       ).then(
         (results) => {
           if (controller.signal.aborted) return;
-          setRows(results);
+          setRows(kind ? results.filter((row) => row.kind === kind) : results);
           setStatus("没有匹配的收款人");
         },
         () => {
@@ -76,12 +85,12 @@ function RecipientSearch({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }, [kind, query]);
   return (
     <Command shouldFilter={false} className="rounded-md border">
       <CommandInput
         id="credit-recipient"
-        placeholder="搜索名称或账号"
+        placeholder={kind === "team" ? "搜索团队名称" : "搜索名称或账号"}
         value={query}
         onValueChange={(nextQuery) => {
           setRows([]);
@@ -110,5 +119,5 @@ function RecipientSearch({
 function recipientLabel(value: API.CreditRecipient) {
   return value.kind === "team"
     ? `${value.label} · 团队`
-    : `${value.label} · ${value.login || "个人"}`;
+    : `${value.label} · 个人${value.login ? " · " + value.login : ""}`;
 }

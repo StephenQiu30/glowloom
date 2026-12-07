@@ -15,6 +15,14 @@ import (
 // requireNewMediaVisible is for new ordinary bindings, not previously frozen
 // immutable evidence. Callers hold project then library locks before originals.
 func requireNewMediaVisible(tx *gorm.DB, library uuid.UUID, ids []uuid.UUID) error {
+	var unpaid bool
+	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM media.media_asset
+		WHERE id IN ? AND source_ai_request_id IS NOT NULL AND status='processing' AND moderation_status='passed')`, ids).Scan(&unpaid).Error; err != nil {
+		return fmt.Errorf("%w: check staged AI media: %w", application.ErrUnavailable, err)
+	}
+	if unpaid {
+		return application.ErrNotFound
+	}
 	var rows []libraryItemRow
 	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Select("id, catalog_state, purged_at").Where("library_id = ? AND id IN ?", library, ids).Order("id").Find(&rows).Error; err != nil {
 		return fmt.Errorf("%w: check new media visibility: %w", application.ErrUnavailable, err)

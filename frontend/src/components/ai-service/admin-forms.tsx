@@ -44,6 +44,7 @@ import {
   uuidPattern,
   type RunMutation,
 } from "./admin-fields";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CreditRecipientPicker } from "./credit-recipient-picker";
 import {
   MediaModelFields,
@@ -462,17 +463,6 @@ export function ModelSettings({
   const expectedSnapshot = videoTokens
     ? preset?.price_snapshots?.[videoResolution]
     : preset?.price_snapshot;
-  const mediaTariff = preset?.media_tariff;
-  const presetPurchaseCap =
-    videoSeconds && mediaTariff?.max_quantity
-      ? rateInCurrency(
-          Math.round(
-            Number(mediaTariff.unit_price) *
-              mediaTariff.max_quantity *
-              1_000_000,
-          ),
-        )
-      : "10";
   const fields =
     preset?.fields.filter(
       (field) =>
@@ -491,12 +481,9 @@ export function ModelSettings({
   const purchaseCap = (
     <InputField
       key={videoTokens ? "video-procurement-cap" : "default-procurement-cap"}
-      label={imageBudget ? "单次授权上限（元）" : "单次采购上限（元）"}
+      label="单次采购上限（元）"
       name="purchase_cap"
-      value={videoTokens ? undefined : presetPurchaseCap}
-      description={
-        imageBudget ? "确认时冻结此金额对应的积分，核销按实际用量。" : undefined
-      }
+      value={videoTokens ? undefined : "10"}
       inputMode="decimal"
       maxLength={18}
       pattern="[0-9]+([.][0-9]{1,6})?"
@@ -582,7 +569,7 @@ export function ModelSettings({
   );
   const limits = (
     <FieldGroup className="grid sm:grid-cols-2">
-      {!videoTokens && !videoSeconds && !imageBudget && purchaseCap}
+      {!preset && !videoTokens && !videoSeconds && !imageBudget && purchaseCap}
       {!media && (
         <>
           <InputField
@@ -747,7 +734,7 @@ export function ModelSettings({
                 : "该规格暂无可执行的供应商价目。"}
           </FieldDescription>
         )}
-        {(videoTokens || videoSeconds || imageBudget) && purchaseCap}
+        {!preset && (videoTokens || videoSeconds || imageBudget) && purchaseCap}
         <div className="flex justify-end">
           <SubmitButton
             busy={busy}
@@ -1267,6 +1254,9 @@ export function CreditsForm({
 }) {
   const [repeat, setRepeat] = useState<API.CreditGrantPreview>();
   const [recipient, setRecipient] = useState<API.CreditRecipient>();
+  const [recipientKind, setRecipientKind] = useState<"personal" | "team">(
+    "personal",
+  );
 
   return (
     <form
@@ -1293,7 +1283,13 @@ export function CreditsForm({
               ...terms,
               key: preview.key,
             });
-            if (order.state !== "issued" || !order.event_id)
+            if (
+              order.state !== "issued" ||
+              !order.event_id ||
+              order.scope_id !== recipient.scope_id ||
+              order.recipient_kind !== recipientKind ||
+              order.credits !== terms.credits
+            )
               throw new Error("尚未确认到账，请在赠送单中核对原单。");
             onIssued(order);
           },
@@ -1304,8 +1300,25 @@ export function CreditsForm({
     >
       <FieldSet disabled={busy}>
         <FieldGroup>
+          <ToggleGroup
+            type="single"
+            aria-label="发放对象类型"
+            value={recipientKind}
+            disabled={busy}
+            onValueChange={(value) => {
+              if (value !== "personal" && value !== "team") return;
+              setRecipientKind(value);
+              setRepeat(undefined);
+              setRecipient(undefined);
+              onRecipientChange();
+            }}
+          >
+            <ToggleGroupItem value="personal">个人</ToggleGroupItem>
+            <ToggleGroupItem value="team">团队</ToggleGroupItem>
+          </ToggleGroup>
           <FieldGroup className="grid sm:grid-cols-2">
             <CreditRecipientPicker
+              kind={recipientKind}
               value={recipient}
               onSelect={(value) => {
                 setRepeat(undefined);

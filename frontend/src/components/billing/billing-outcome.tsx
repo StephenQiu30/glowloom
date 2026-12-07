@@ -24,35 +24,47 @@ export function BillingOutcomeView({
   outcome,
   onRecover,
   pending = false,
+  credits = false,
 }: {
   outcome?: API.BillingOutcome;
   onRecover?: () => void;
   pending?: boolean;
+  credits?: boolean;
 }) {
+  const format = (amount: number) =>
+    credits
+      ? `${(amount / 100_000).toLocaleString("zh-CN")} 积分`
+      : formatBillingMicros(amount);
+  const chargeLabel =
+    outcome?.reason === "credits_insufficient"
+      ? "积分不足，待扣费"
+      : (chargeLabels[outcome?.charge_state ?? "unknown"] ??
+        chargeLabels.unknown);
   return (
     <section
       aria-label="费用与交付"
       className="flex min-w-0 flex-col gap-2 rounded border p-3 text-sm"
     >
       <p>
-        {chargeLabels[outcome?.charge_state ?? "unknown"] ??
-          chargeLabels.unknown}{" "}
-        ·{" "}
+        {chargeLabel} ·{" "}
         {deliveryLabels[outcome?.delivery_state ?? "pending"] ??
           deliveryLabels.pending}
       </p>
       <dl className="flex flex-wrap gap-x-4 gap-y-1">
         {outcome?.reserved_micros != null && (
-          <div>当前预留：{formatBillingMicros(outcome.reserved_micros)}</div>
+          <div>
+            {credits ? "初始预占：" : "当前预留："}
+            {format(outcome.reserved_micros)}
+          </div>
         )}
         {outcome?.charged_micros != null && (
-          <div>实扣：{formatBillingMicros(outcome.charged_micros)}</div>
+          <div>实扣：{format(outcome.charged_micros)}</div>
         )}
         {outcome?.released_micros != null && (
-          <div>预留释放：{formatBillingMicros(outcome.released_micros)}</div>
+          <div>预留释放：{format(outcome.released_micros)}</div>
         )}
         {outcome?.refunded_micros != null && (
-          <div>已入账退款：{formatBillingMicros(outcome.refunded_micros)}</div>
+          <div>已入账退款：{format(outcome.refunded_micros)}</div>
         )}
       </dl>
       {outcome?.reconciliation_required && (

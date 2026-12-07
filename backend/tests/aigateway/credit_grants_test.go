@@ -14,6 +14,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	gatewayhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/http"
+	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -91,6 +92,33 @@ func TestCreditGrantImmediateIssuanceAndPendingWithdrawal(t *testing.T) {
 	require.Equal(t, "35", projected.GeneralCredits)
 	require.Equal(t, *issued.EventID, projected.Entries[0].ID)
 	require.Equal(t, "promotional", projected.Entries[0].Source)
+	require.Equal(t, &issued.ID, projected.Entries[0].GrantOrderID)
+
+	teamID, teamScope := uuid.New(), uuid.New()
+	require.NoError(t, db.Exec("INSERT INTO workspace.team(id,name,created_by) VALUES(?,?,?)", teamID, "积分发放验收团队", operator.ID).Error)
+	require.NoError(t, db.Exec("INSERT INTO workspace.creation_scope(id,kind,team_id,physical_scope_id) VALUES(?,'team',?,?)", teamScope, teamID, operator.OrgID).Error)
+	targets, err := wallet.CreditRecipients(t.Context(), "积分发放验收团队", "team")
+	require.NoError(t, err)
+	require.Contains(t, targets, pg.CreditRecipient{ScopeID: teamScope, Kind: "team", Label: "积分发放验收团队"})
+	targets, err = wallet.CreditRecipients(t.Context(), teamScope.String(), "personal")
+	require.NoError(t, err)
+	require.Empty(t, targets)
+	_, err = wallet.CreditRecipients(t.Context(), "", "invalid")
+	require.ErrorIs(t, err, domain.ErrInvalid)
+	teamGrant := domain.CreditGrantInput{ScopeID: teamScope, Key: uuid.NewString(), Credits: 18, Reason: "团队测试积分"}
+	response := post("operator", "/issue", teamGrant)
+	require.Equal(t, 201, response.Code, response.Body.String())
+	require.Equal(t, response.Body.String(), post("operator", "/issue", teamGrant).Body.String())
+	var teamOrder domain.CreditGrantOrder
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &teamOrder))
+	require.Equal(t, "team", teamOrder.RecipientKind)
+	require.Equal(t, teamScope, teamOrder.ScopeID)
+	var teamBalance int64
+	require.NoError(t, db.Raw("SELECT available FROM ai.account WHERE scope_id=?", teamScope).Scan(&teamBalance).Error)
+	require.EqualValues(t, 18, teamBalance)
+	personal, err := (&aigateway.Runtime{DB: db}).Wallet(t.Context(), operator, nil, 10)
+	require.NoError(t, err)
+	require.Equal(t, "35", personal.GeneralCredits)
 	newPending := func() uuid.UUID {
 		id := uuid.New()
 		require.NoError(t, db.Exec("INSERT INTO ai.credit_grant_order(id,source_key,scope_id,proposer_id,credits,reason,recipient_kind,recipient_label) VALUES(?,?,?,?,1,'待处理测试','personal','AI Test')", id, id.String(), operator.ScopeID, operator.ID).Error)

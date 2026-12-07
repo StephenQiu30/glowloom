@@ -40,7 +40,7 @@ const movementLabels: Record<string, string> = {
   hold: "冻结",
   settle: "实扣",
   redeem: "实扣",
-  release: "解冻",
+  release: "解除预占",
   expire: "到期",
   restore: "到期返还",
   compensate: "消费返还",
@@ -56,6 +56,7 @@ const purposes: Record<string, string> = {
   "audio.generate": "音频生成",
   "subject.voice": "主体配音",
   transcription: "语音转写",
+  chat: "模型对话",
   creation: "工作台创作",
   workbench: "工作台创作",
   canvas: "画布创作",
@@ -83,7 +84,7 @@ function movementAmount(kind: string, credits?: string) {
     case "freeze":
       return "冻结 " + value;
     case "release":
-      return "返还 " + value;
+      return "释放 " + value;
     case "redeem":
     case "settle":
     case "expire":

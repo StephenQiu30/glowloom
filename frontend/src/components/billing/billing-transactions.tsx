@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import {
   ArrowRight,
@@ -25,9 +27,96 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ReactNode } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Fragment, type ReactNode } from "react";
 import { billingSections } from "./billing-sections";
-import { payerLabel, presentMovement } from "./wallet-presentation";
+import {
+  formatCredits,
+  payerLabel,
+  presentMovement,
+} from "./wallet-presentation";
+
+function MovementDetails({ entry }: { entry: API.WalletEntry }) {
+  const charge = entry.request_charge;
+  const movement = presentMovement(entry);
+  if ((!entry.operation_id || !charge) && !entry.grant_order_id) return null;
+  const supplementalCharge =
+    charge?.state === "settled"
+      ? Number(charge.charged) - Number(charge.reserved)
+      : 0;
+  const status =
+    charge?.state === "settled"
+      ? "已结算"
+      : charge?.state === "released"
+        ? "预占已释放"
+        : charge?.state === "unknown"
+          ? "费用待核对"
+          : "处理中";
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`查看${movement.purpose}明细`}
+        >
+          详情
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{charge ? "消费明细" : "发放明细"}</DialogTitle>
+          <DialogDescription>{movement.purpose}</DialogDescription>
+        </DialogHeader>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-sm">
+          {charge ? (
+            <>
+              <dt className="text-muted-foreground">当前状态</dt>
+              <dd>{status}</dd>
+              {(
+                [
+                  ["初始预占", charge.reserved],
+                  ["当前预占", charge.held],
+                  ["实际扣除", charge.charged],
+                  ["已释放", charge.released],
+                ] as const
+              ).map(([label, amount]) => (
+                <Fragment key={label}>
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="tabular-nums">{formatCredits(amount)} 积分</dd>
+                </Fragment>
+              ))}
+              {supplementalCharge > 0 && (
+                <>
+                  <dt className="text-muted-foreground">其中补扣</dt>
+                  <dd className="tabular-nums">
+                    {formatCredits(String(supplementalCharge))} 积分
+                  </dd>
+                </>
+              )}
+              <dt className="text-muted-foreground">请求号</dt>
+              <dd className="wrap-anywhere">{entry.operation_id}</dd>
+            </>
+          ) : (
+            <>
+              <dt className="text-muted-foreground">到账积分</dt>
+              <dd className="tabular-nums">{movement.amount}</dd>
+              <dt className="text-muted-foreground">发放单号</dt>
+              <dd className="wrap-anywhere">{entry.grant_order_id}</dd>
+            </>
+          )}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function BillingTransactions({
   wallet,
@@ -90,6 +179,7 @@ export function BillingTransactions({
                         <span className="wrap-anywhere">
                           {movement.purpose}
                         </span>
+                        {!preview && <MovementDetails entry={entry} />}
                       </div>
                       {movement.time && (
                         <time
@@ -101,6 +191,7 @@ export function BillingTransactions({
                       )}
                       {!preview &&
                         entry.source === "promotional" &&
+                        !entry.grant_order_id &&
                         entry.id && (
                           <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">
                             流水号 {entry.id}

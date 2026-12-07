@@ -264,10 +264,20 @@ type Call struct {
 	Model                Model
 	Raw                  json.RawMessage
 	Limit                int64
-	EstimatedVideoTokens int64 `json:",omitempty"`
+	EstimatedVideoTokens int64                `json:",omitempty"`
+	MediaEstimate        *MediaCreditEstimate `json:",omitempty"`
 	Stream               bool
 	Origin               string
 	Deadline             time.Time
+}
+
+// MediaCreditEstimate is frozen with the quote and reused when reserving funds.
+type MediaCreditEstimate struct {
+	Credits  int64
+	Kind     string
+	Basis    string
+	Quantity string
+	Variable bool
 }
 
 // Receipt persists protocol output before settlement so crash recovery never buys it again.

@@ -345,10 +345,11 @@ func (h *Handler) read(c *gin.Context) {
 // @Tags ai-gateway
 // @Produce json
 // @Param q query string false "名称或账号"
+// @Param kind query string false "发放对象类型" Enums(personal, team)
 // @Success 200 {array} pg.CreditRecipient
 // @Router /api/ai/admin/credits/recipients [get]
 func (h *Handler) creditRecipients(c *gin.Context) {
-	rows, err := h.store(identityhttp.Principal(c)).CreditRecipients(c.Request.Context(), c.Query("q"))
+	rows, err := h.store(identityhttp.Principal(c)).CreditRecipients(c.Request.Context(), c.Query("q"), c.Query("kind"))
 	if err != nil {
 		problem(c, err)
 		return

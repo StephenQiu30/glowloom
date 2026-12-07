@@ -1224,7 +1224,11 @@ async function forward(request: Request, resource: string, requestID?: string) {
       methods: ["GET"],
       query: ["state", "q", "page", "limit"],
     },
-    { pattern: "ai/admin/credits/recipients", methods: ["GET"], query: ["q"] },
+    {
+      pattern: "ai/admin/credits/recipients",
+      methods: ["GET"],
+      query: ["q", "kind"],
+    },
     {
       pattern: `ai/admin/credits/${identityUUID}/(issue|withdraw)`,
       methods: ["POST"],

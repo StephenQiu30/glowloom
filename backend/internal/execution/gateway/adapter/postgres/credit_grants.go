@@ -244,9 +244,9 @@ type CreditRecipient struct {
 }
 
 // CreditRecipients searches eligible grant wallets for a platform administrator.
-func (s *Store) CreditRecipients(ctx context.Context, search string) ([]CreditRecipient, error) {
+func (s *Store) CreditRecipients(ctx context.Context, search, kind string) ([]CreditRecipient, error) {
 	search = strings.TrimSpace(search)
-	if utf8.RuneCountInString(search) > 100 {
+	if utf8.RuneCountInString(search) > 100 || (kind != "" && kind != "personal" && kind != "team") {
 		return nil, domain.ErrInvalid
 	}
 	rows := make([]CreditRecipient, 0)
@@ -258,8 +258,9 @@ func (s *Store) CreditRecipients(ctx context.Context, search string) ([]CreditRe
 		 FROM workspace.creation_scope s
 		 LEFT JOIN identity."user" u ON u.id=s.owner_user_id AND u.status='active' AND NOT u.is_delete
 		 LEFT JOIN workspace.team t ON t.id=s.team_id AND t.status='active' AND NOT t.governance_blocked
-		 WHERE (u.id IS NOT NULL OR t.id IS NOT NULL) AND strpos(lower(concat_ws(' ',u.display_name,u.login_name,t.name,s.id::text)),lower(?))>0
-		 ORDER BY (s.owner_user_id IS NOT DISTINCT FROM ?::uuid) DESC,label,s.id LIMIT 30`, search, s.actor.ID).Scan(&rows).Error
+		 WHERE (u.id IS NOT NULL OR t.id IS NOT NULL) AND (?='' OR s.kind=?)
+           AND strpos(lower(concat_ws(' ',u.display_name,u.login_name,t.name,s.id::text)),lower(?))>0
+		 ORDER BY (s.owner_user_id IS NOT DISTINCT FROM ?::uuid) DESC,label,s.id LIMIT 30`, kind, kind, search, s.actor.ID).Scan(&rows).Error
 	})
 	return rows, err
 }

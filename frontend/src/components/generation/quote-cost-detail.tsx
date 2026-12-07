@@ -53,6 +53,11 @@ export function QuoteCostDetail({
     typeof credits === "number" &&
     Number.isSafeInteger(credits) &&
     credits >= 0;
+  const billsActualUsage = detail?.amount_kind === "actual_usage";
+  const videoEstimateIsCap =
+    detail?.unit === "per_million_video_tokens" &&
+    knownCredits &&
+    cap === String(credits);
   const factors = detail?.multipliers;
   const namedFactors: Record<string, string | number> = {};
   if (factors && typeof factors === "object" && !Array.isArray(factors)) {
@@ -74,21 +79,28 @@ export function QuoteCostDetail({
       aria-label="本次费用"
     >
       <p>
-        {cap !== null &&
-        cap === exactCredits &&
-        !knownCredits &&
-        (detail?.amount_kind === "maximum" ||
-          detail?.pricing_strategy === "original_duration_v1")
-          ? `最多扣 ${exactCredits} 积分`
-          : exactCredits !== null
-            ? `预计消耗 ${exactCredits} 积分`
-            : knownCredits
-              ? `预计消耗 ${credits} 积分`
-              : `预计预留 ${formatBillingMicros(amount)}`}
+        {billsActualUsage && !knownCredits && exactCredits !== null
+          ? `本次预占 ${exactCredits} 积分`
+          : cap !== null &&
+              cap === exactCredits &&
+              !knownCredits &&
+              (detail?.amount_kind === "maximum" ||
+                detail?.pricing_strategy === "original_duration_v1")
+            ? `最多扣 ${exactCredits} 积分`
+            : exactCredits !== null
+              ? `预计消耗 ${exactCredits} 积分`
+              : knownCredits
+                ? `预计消耗 ${credits} 积分`
+                : `预计预留 ${formatBillingMicros(amount)}`}
       </p>
-      {cap !== null && detail?.unit === "per_million_video_tokens" && (
-        <p className="text-muted-foreground">本次最多扣 {cap} 积分</p>
+      {billsActualUsage && (
+        <p className="text-muted-foreground">按实际用量扣费</p>
       )}
+      {cap !== null &&
+        detail?.unit === "per_million_video_tokens" &&
+        !videoEstimateIsCap && (
+          <p className="text-muted-foreground">本次最多扣 {cap} 积分</p>
+        )}
       {typeof detail?.before_discount_credits === "number" && (
         <p className="text-muted-foreground">
           折前 {detail.before_discount_credits} 积分
@@ -111,13 +123,18 @@ export function QuoteCostDetail({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="flex flex-col gap-3 pt-3">
-            {known && (knownCredits || exactCredits !== null) && (
-              <p>预计预留 {formatBillingMicros(amount)}</p>
-            )}
+            {known &&
+              (knownCredits || exactCredits !== null) &&
+              !videoEstimateIsCap &&
+              !billsActualUsage && (
+                <p>预计预留 {formatBillingMicros(amount)}</p>
+              )}
             <p className="text-muted-foreground">
-              {cap !== null
-                ? `本次最多扣 ${cap} 积分，按实际用量结算。费用待核查时保留冻结。`
-                : "预留金额不代表最终实扣或费用上限。"}
+              {billsActualUsage
+                ? "先预占预计积分，结算时按实际用量扣费。余额不足时，结果待扣费。"
+                : cap !== null
+                  ? `本次最多扣 ${cap} 积分，按实际用量结算。费用待核查时保留冻结。`
+                  : "预留金额不代表最终实扣或费用上限。"}
               {exactCredits === null && knownCredits
                 ? "积分按本次报价规则向上取整。"
                 : ""}

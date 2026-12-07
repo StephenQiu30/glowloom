@@ -745,10 +745,7 @@ function EditorWorkspace({
     (m) => m.current_version?.id === draft.modelVersion,
   );
   const issues = editorIssues(draft, model);
-  const estimateIssues =
-    seed.capability === "image"
-      ? editorIssues(draft, model, { allowEmptyPrompt: true })
-      : issues;
+  const estimateIssues = editorIssues(draft, model, { allowEmptyPrompt: true });
 
   const pendingMode = session?.pendingTarget;
   const creditPreview = useGenerationCredits({
