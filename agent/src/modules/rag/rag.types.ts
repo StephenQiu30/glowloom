@@ -179,6 +179,8 @@ export interface RagQueryRewriteProvider {
     aliases?: readonly string[];
     includeCounterQuery?: boolean;
     maxQueries: number;
+    identity?: GatewayDispatchIdentity;
+    modelKey?: string;
     signal?: AbortSignal;
   }): Promise<string[]>;
 }
@@ -202,6 +204,8 @@ export interface RagSemanticRerankProvider {
     query: string;
     documents: readonly SemanticRerankDocument[];
     topK: number;
+    identity?: GatewayDispatchIdentity;
+    modelKey?: string;
     signal?: AbortSignal;
   }): Promise<SemanticRerankScore[]>;
 }
@@ -218,6 +222,9 @@ export interface AgenticRagRequest {
   maxOpenedSources?: number;
   includeCounterQuery?: boolean;
   rerankMode?: 'hybrid' | 'rrf_only';
+  identity?: GatewayDispatchIdentity;
+  modelKey?: string;
+  enableSelfRagRefinement?: boolean;
   projectEvidenceIndex?: {
     context: ProjectEvidenceIndexContext;
     requestId: string;

@@ -40,6 +40,29 @@ export interface LangfuseConfig {
   secretKey: string;
 }
 
+export interface AgentRunTracer {
+  recordSpan(
+    name: string,
+    data: {
+      startTime?: Date;
+      endTime?: Date;
+      input?: unknown;
+      output?: unknown;
+      metadata?: Record<string, unknown>;
+    },
+  ): void;
+  finish(output: Record<string, unknown>): void;
+}
+
+const NOOP_RUN_TRACER: AgentRunTracer = {
+  recordSpan() {
+    // No-op when Langfuse is disabled.
+  },
+  finish() {
+    // No-op when Langfuse is disabled.
+  },
+};
+
 interface CachedPrompt {
   revision: PromptRevision;
   expiresAt: number;
@@ -141,6 +164,61 @@ export class PromptRegistry {
     };
     this.cache.set(name, { revision, expiresAt: now + promptTtlMs });
     return revision;
+  }
+
+  startRunTrace(input: {
+    runId: string;
+    sessionId: string;
+    actorId: string;
+    orgId?: string;
+    projectId: string;
+    goal: string;
+    modelKey?: string;
+  }): AgentRunTracer {
+    if (!this.client) {
+      return NOOP_RUN_TRACER;
+    }
+    try {
+      const trace = this.client.trace({
+        id: input.runId,
+        name: 'agent.run',
+        userId: input.actorId,
+        sessionId: input.sessionId,
+        input: { goal: input.goal.slice(0, 500) },
+        metadata: {
+          projectId: input.projectId,
+          ...(input.orgId ? { orgId: input.orgId } : {}),
+          ...(input.modelKey ? { modelKey: input.modelKey } : {}),
+        },
+      });
+      return {
+        recordSpan(name, data) {
+          try {
+            trace.span({
+              name,
+              ...(data.startTime ? { startTime: data.startTime } : {}),
+              ...(data.endTime ? { endTime: data.endTime } : {}),
+              ...(data.input !== undefined ? { input: data.input } : {}),
+              ...(data.output !== undefined ? { output: data.output } : {}),
+              ...(data.metadata ? { metadata: data.metadata } : {}),
+            });
+          } catch {
+            // Telemetry failures must never impact runtime execution.
+          }
+        },
+        finish(output) {
+          try {
+            trace.update({
+              output,
+            });
+          } catch {
+            // Ignore telemetry errors.
+          }
+        },
+      };
+    } catch {
+      return NOOP_RUN_TRACER;
+    }
   }
 
   async shutdown(): Promise<void> {

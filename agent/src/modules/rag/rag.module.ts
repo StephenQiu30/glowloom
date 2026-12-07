@@ -2,8 +2,11 @@ import { Module, type DynamicModule, type Provider } from '@nestjs/common';
 import type { AgentMilvusConfig } from '../../infrastructure/milvus/milvus-client.service.js';
 import { MilvusModule } from '../../infrastructure/milvus/milvus.module.js';
 import { AgenticRagOrchestratorService } from './agentic-rag-orchestrator.service.js';
+import { CitationVerifierService } from './citation-verifier.service.js';
+import { EntityGraphIndexService } from './entity-graph-index.service.js';
 import { GatewayProjectEvidenceEmbeddingProvider } from './gateway-project-evidence-embedding.provider.js';
 import { GatewayRagEmbeddingProvider } from './gateway-rag-embedding.provider.js';
+import { GatewayRagIntelligenceProvider } from './gateway-rag-intelligence.provider.js';
 import {
   KnowledgeIngestActivityService,
   type KnowledgeCommitBridge,
@@ -49,6 +52,8 @@ export class RagModule {
       RrfRerankerService,
       SemanticRerankerService,
       AgenticRagOrchestratorService,
+      CitationVerifierService,
+      EntityGraphIndexService,
       PrivateVectorIndexService,
       ProjectEvidenceIndexService,
       KnowledgeIngestActivityService,
@@ -64,6 +69,19 @@ export class RagModule {
         providers.push(GatewayRagEmbeddingProvider, {
           provide: RAG_EMBEDDING_PROVIDER_TOKEN,
           useExisting: GatewayRagEmbeddingProvider,
+        });
+      }
+      providers.push(GatewayRagIntelligenceProvider);
+      if (!options.queryRewriteProvider) {
+        providers.push({
+          provide: RAG_QUERY_REWRITE_PROVIDER_TOKEN,
+          useExisting: GatewayRagIntelligenceProvider,
+        });
+      }
+      if (!options.semanticRerankProvider) {
+        providers.push({
+          provide: RAG_SEMANTIC_RERANK_PROVIDER_TOKEN,
+          useExisting: GatewayRagIntelligenceProvider,
         });
       }
     }
@@ -116,6 +134,8 @@ export class RagModule {
       RrfRerankerService,
       SemanticRerankerService,
       AgenticRagOrchestratorService,
+      CitationVerifierService,
+      EntityGraphIndexService,
       PrivateVectorIndexService,
       ProjectEvidenceIndexService,
       KnowledgeIngestActivityService,
@@ -123,7 +143,10 @@ export class RagModule {
     ];
 
     if (options.gatewayModule) {
-      exportsList.push(PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN);
+      exportsList.push(
+        PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
+        GatewayRagIntelligenceProvider,
+      );
     }
     if (options.embeddingProvider || options.gatewayModule) {
       exportsList.push(RAG_EMBEDDING_PROVIDER_TOKEN);

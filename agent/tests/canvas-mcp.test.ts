@@ -29,7 +29,9 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
 
   it('injects deterministic operation_id, emits onCanvasSceneApplied, rebases snake_case expected_revision, and resets conflict on canvas_inspect', async () => {
     const appliedEvents: CanvasSceneAppliedEvent[] = [];
-    const createExec = jest.fn(async (input: Record<string, unknown>) => ({
+    const createExec = jest.fn<
+      (input: Record<string, unknown>, context?: unknown) => Promise<unknown>
+    >(async (input) => ({
       isError: false,
       content: [
         {
@@ -55,7 +57,10 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
     }));
     const patchExec = jest
       .fn<
-        (input: Record<string, unknown>) => Promise<{
+        (
+          input: Record<string, unknown>,
+          context?: unknown,
+        ) => Promise<{
           isError: boolean;
           content: Array<{ type: string; text: string }>;
         }>
@@ -84,7 +89,9 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
           },
         ],
       });
-    const inspectExec = jest.fn(async () => ({
+    const inspectExec = jest.fn<
+      (input?: unknown, context?: unknown) => Promise<unknown>
+    >(async () => ({
       isError: false,
       content: [
         {
@@ -203,7 +210,14 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
 
   it('persists, reads, and deletes staged episode knowledge via RedisKnowledgeStagingStore with TTL', async () => {
     const backing = new Map<string, string>();
-    const setMock = jest.fn(async (key: string, value: string) => {
+    const setMock = jest.fn<
+      (
+        key: string,
+        value: string,
+        mode?: string,
+        ttl?: number,
+      ) => Promise<string>
+    >(async (key, value) => {
       backing.set(key, value);
       return 'OK';
     });

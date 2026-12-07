@@ -462,9 +462,13 @@ export class ContextMemoryRepository {
     return { deleted: result.count > 0, id: input.id };
   }
 
-  async getLatestContextManifest(
-    sessionId: string,
-  ): Promise<{ projectMemoryVersion?: string } | undefined> {
+  async getLatestContextManifest(sessionId: string): Promise<
+    | {
+        projectMemoryVersion?: string;
+        projectEvidenceVersion?: string;
+      }
+    | undefined
+  > {
     const row = await this.db.contextManifest.findFirst({
       where: { sessionId },
       orderBy: { createdAt: 'desc' },
@@ -479,7 +483,99 @@ export class ContextMemoryRepository {
       manifestObj.projectMemoryVersion.trim().length > 0
         ? manifestObj.projectMemoryVersion.trim()
         : undefined;
-    return version ? { projectMemoryVersion: version } : {};
+    const evidenceVersion =
+      typeof manifestObj.projectEvidenceVersion === 'string' &&
+      manifestObj.projectEvidenceVersion.trim().length > 0
+        ? manifestObj.projectEvidenceVersion.trim()
+        : undefined;
+    return {
+      ...(version ? { projectMemoryVersion: version } : {}),
+      ...(evidenceVersion ? { projectEvidenceVersion: evidenceVersion } : {}),
+    };
+  }
+
+  /**
+   * Lifecycle retention cleanup (`DR-MEM-02` / `OPEN-MEM-02`): physically removes
+   * invalidated summaries and expired manifests older than `olderThanDays` (default 180).
+   */
+  async purgeExpiredMemoryRecords(
+    olderThanDays = 180,
+  ): Promise<{ deletedSummaries: number; deletedManifests: number }> {
+    const cutoff = new Date(
+      Date.now() - Math.max(1, olderThanDays) * 86_400_000,
+    );
+    const [summaries, manifests] = await Promise.all([
+      this.db.contextSummary.deleteMany({
+        where: {
+          invalidatedAt: { not: null, lt: cutoff },
+        },
+      }),
+      this.db.contextManifest.deleteMany({
+        where: {
+          createdAt: { lt: cutoff },
+        },
+      }),
+    ]);
+    return {
+      deletedSummaries: summaries.count,
+      deletedManifests: manifests.count,
+    };
+  }
+
+  /**
+   * Offboarding / member-removal memory purge: soft-deletes preferences and
+   * invalidates summaries for an actor (globally or within a single project),
+   * returning vector IDs for Milvus `agent_memory_index` cleanup.
+   */
+  async purgeActorMemory(input: {
+    actorId: string;
+    orgId: string;
+    projectId?: string;
+  }): Promise<{
+    deletedPreferenceIds: string[];
+    invalidatedSummaryIds: string[];
+  }> {
+    const now = new Date();
+    const prefWhere = {
+      actorId: input.actorId,
+      orgId: input.orgId,
+      deletedAt: null,
+      ...(input.projectId
+        ? { scope: 'project', projectId: input.projectId }
+        : {}),
+    };
+    const sumWhere = {
+      actorId: input.actorId,
+      invalidatedAt: null,
+      ...(input.projectId ? { projectId: input.projectId } : {}),
+    };
+    const [prefs, sums] = await Promise.all([
+      this.db.userPreference.findMany({
+        where: prefWhere,
+        select: { id: true },
+      }),
+      this.db.contextSummary.findMany({
+        where: sumWhere,
+        select: { id: true },
+      }),
+    ]);
+    const deletedPreferenceIds = prefs.map((p) => p.id);
+    const invalidatedSummaryIds = sums.map((s) => s.id);
+    await Promise.all([
+      deletedPreferenceIds.length > 0
+        ? this.db.userPreference.updateMany({
+            where: { id: { in: deletedPreferenceIds }, deletedAt: null },
+            data: { deletedAt: now, updatedAt: now },
+          })
+        : Promise.resolve(),
+      invalidatedSummaryIds.length > 0
+        ? this.db.contextSummary.updateMany({
+            where: { id: { in: invalidatedSummaryIds }, invalidatedAt: null },
+            data: { invalidatedAt: now },
+          })
+        : Promise.resolve(),
+    ]);
+    return { deletedPreferenceIds, invalidatedSummaryIds };
   }
 
   async recordContextManifest(

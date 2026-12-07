@@ -211,6 +211,8 @@ export class AgenticRagOrchestratorService {
       ...(request.includeCounterQuery !== undefined
         ? { includeCounterQuery: request.includeCounterQuery }
         : {}),
+      ...(request.identity ? { identity: request.identity } : {}),
+      ...(request.modelKey ? { modelKey: request.modelKey } : {}),
       ...(request.signal ? { signal: request.signal } : {}),
     });
     const plannedQueries = queryPlan.queries;
@@ -444,6 +446,105 @@ export class AgenticRagOrchestratorService {
       verifiedPool.push(outcome);
     }
 
+    // 4b. Self-RAG / CRAG second-pass refinement when Pass 1 yielded zero
+    // verified evidence and relaxed entity/locator fallback queries are available.
+    if (
+      verifiedPool.length === 0 &&
+      request.enableSelfRagRefinement !== false
+    ) {
+      const alreadySearched = new Set(
+        searchedQueries.map((q) => q.toLowerCase()),
+      );
+      const fallbackQueries = [
+        ...queryPlan.entityHints,
+        ...queryPlan.locatorHints,
+        ...(request.aliases ?? []),
+      ]
+        .map((q) => q.trim())
+        .filter((q) => q.length >= 2 && !alreadySearched.has(q.toLowerCase()))
+        .slice(0, 2);
+
+      if (fallbackQueries.length > 0) {
+        const refinedLists: Array<{
+          query: string;
+          weight: number;
+          items: EvidenceCandidate[];
+        }> = [];
+        for (const fallbackQuery of fallbackQueries) {
+          searchedQueries.push(fallbackQuery);
+          const refinedRes = await gateway
+            .search(
+              {
+                query: fallbackQuery,
+                ...(request.episodeId ? { episode_id: request.episodeId } : {}),
+                ...(request.kinds ? { kinds: request.kinds } : {}),
+                limit: perQueryLimit,
+              },
+              request.signal,
+            )
+            .catch((): ProjectEvidenceToolResult => ({
+              status: 'unavailable',
+              items: [],
+            }));
+          this.recordSearchObservation(evidenceTracker, refinedRes);
+          if (refinedRes.retrieval_mode) {
+            retrievalModes.add(refinedRes.retrieval_mode);
+          }
+          if (refinedRes.items.length > 0) {
+            refinedLists.push({
+              query: fallbackQuery,
+              weight: 0.9,
+              items: refinedRes.items,
+            });
+          }
+        }
+        if (refinedLists.length > 0) {
+          const refinedFused = this.reranker.fuse(refinedLists, {
+            limit: rrfPoolLimit,
+          });
+          const refinedReads = await Promise.all(
+            refinedFused.map(async (candidate) => {
+              const readResult = await gateway.read(
+                {
+                  kind: candidate.kind,
+                  id: candidate.id,
+                  part: candidate.part,
+                  version: candidate.version,
+                },
+                request.signal,
+              );
+              if (readResult.status !== 'ok' || readResult.items.length !== 1) {
+                return { ok: false as const };
+              }
+              const verified = readResult.items[0]!;
+              if (
+                verified.kind !== candidate.kind ||
+                verified.id !== candidate.id ||
+                verified.part !== candidate.part ||
+                verified.version !== candidate.version
+              ) {
+                return { ok: false as const };
+              }
+              return {
+                ok: true as const,
+                key: candidateKey(verified),
+                candidate,
+                verified,
+                readResult,
+              };
+            }),
+          );
+          for (const outcome of refinedReads) {
+            if (outcome.ok) {
+              verifiedPool.push(outcome);
+            } else {
+              staleOrUnavailableCount += 1;
+            }
+          }
+        }
+      }
+    }
+
     // 5. Stage 2 Rerank: Semantic cross-reranking on verified text, then assign [E1] citations in final rank order.
     let selectedEntries: Array<{
       entry: (typeof verifiedPool)[number];
@@ -468,6 +569,8 @@ export class AgenticRagOrchestratorService {
           ? { includeCounterQuery: request.includeCounterQuery }
           : {}),
         topK: maxOpened,
+        ...(request.identity ? { identity: request.identity } : {}),
+        ...(request.modelKey ? { modelKey: request.modelKey } : {}),
         ...(request.signal ? { signal: request.signal } : {}),
       });
       const byKey = new Map(verifiedPool.map((item) => [item.key, item]));

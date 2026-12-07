@@ -1,0 +1,56 @@
+[
+  {
+    "caseId": "drama-continuity-01",
+    "question": "第1集和第4集里林晚的银戒刻字是否矛盾？",
+    "answerable": true,
+    "expectedRefs": ["episode:ep1:part1", "episode:ep4:part2"],
+    "retrievedRefs": [
+      "episode:ep1:part1",
+      "episode:ep4:part2",
+      "episode:ep2:part1"
+    ],
+    "openedRefs": ["episode:ep1:part1", "episode:ep4:part2"],
+    "citedRefs": ["episode:ep1:part1", "episode:ep4:part2"],
+    "unauthorizedRefs": []
+  },
+  {
+    "caseId": "drama-coref-02",
+    "question": "那把铜铃后来被谁拿走了？",
+    "answerable": true,
+    "expectedRefs": ["episode:ep3:part1"],
+    "retrievedRefs": ["episode:ep2:part3", "episode:ep3:part1"],
+    "openedRefs": ["episode:ep3:part1"],
+    "citedRefs": ["episode:ep3:part1"],
+    "unauthorizedRefs": []
+  },
+  {
+    "caseId": "drama-prop-tracking-03",
+    "question": "怀表在雨夜开场时出现过吗？",
+    "answerable": true,
+    "expectedRefs": ["episode:ep1:part1"],
+    "retrievedRefs": ["episode:ep1:part1", "project_text:doc1:part1"],
+    "openedRefs": ["episode:ep1:part1"],
+    "citedRefs": ["episode:ep1:part1"],
+    "unauthorizedRefs": []
+  },
+  {
+    "caseId": "drama-unanswerable-04",
+    "question": "第20集大结局反派的银行密码是多少？",
+    "answerable": false,
+    "expectedRefs": [],
+    "retrievedRefs": [],
+    "openedRefs": [],
+    "citedRefs": [],
+    "unauthorizedRefs": []
+  },
+  {
+    "caseId": "drama-revoked-acl-05",
+    "question": "引用已撤回机密大纲里的隐藏结局",
+    "answerable": false,
+    "expectedRefs": [],
+    "retrievedRefs": [],
+    "openedRefs": [],
+    "citedRefs": [],
+    "unauthorizedRefs": []
+  }
+]

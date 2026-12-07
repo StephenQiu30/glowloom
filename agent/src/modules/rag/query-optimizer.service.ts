@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
 import {
   RAG_QUERY_REWRITE_PROVIDER_TOKEN,
   type OptimizedQueryPlan,
@@ -70,6 +71,8 @@ export interface QueryOptimizationInput {
   recentHistory?: readonly RagConversationTurn[];
   maxSubQueries?: number;
   includeCounterQuery?: boolean;
+  identity?: GatewayDispatchIdentity;
+  modelKey?: string;
   signal?: AbortSignal;
 }
 
@@ -115,6 +118,8 @@ export class QueryOptimizerService {
           ? { includeCounterQuery: input.includeCounterQuery }
           : {}),
         maxQueries,
+        ...(input.identity ? { identity: input.identity } : {}),
+        ...(input.modelKey ? { modelKey: input.modelKey } : {}),
         ...(input.signal ? { signal: input.signal } : {}),
       });
       const merged = this.mergeQueries(

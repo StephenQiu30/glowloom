@@ -2,7 +2,10 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -171,6 +174,32 @@ func (b *Boundary) ActiveProjectMemory(ctx context.Context, projectID uuid.UUID)
 		return nil, "", err
 	}
 	return items, workspacepg.ProjectMemoryVersion(items), nil
+}
+
+// ActiveProjectEvidenceVersion computes a deterministic version hash over currently
+// authorized project evidence sources so Agent can invalidate stale session summaries
+// whenever documents, scripts, or project decisions change.
+func (b *Boundary) ActiveProjectEvidenceVersion(ctx context.Context, projectID uuid.UUID) (string, error) {
+	var rows []struct {
+		Kind            string
+		ID              string
+		Revision        int64
+		IdentityVersion string
+	}
+	if err := b.db.WithContext(ctx).Raw(
+		`SELECT DISTINCT kind, id::text AS id, revision, identity_version FROM workspace.current_project_evidence WHERE project_id = ? ORDER BY kind, id, revision, identity_version`,
+		projectID,
+	).Scan(&rows).Error; err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+	h := sha256.New()
+	for _, r := range rows {
+		_, _ = fmt.Fprintf(h, "%s:%s:%d:%s\n", r.Kind, r.ID, r.Revision, r.IdentityVersion)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // AtomicTool executes a business tool in the transaction that owns its receipt.

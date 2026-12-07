@@ -51,10 +51,11 @@ type PublicHandler struct {
 	controls          app.ControlStatusReader
 	inputs            app.ConversationInputFreezer
 	storyboardTargets func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) ([]app.StoryboardTarget, error)
-	history           app.ConversationHistoryReader
-	unresolved        app.UnresolvedConversationReader
-	projectMemory     func(context.Context, uuid.UUID) (any, string, error)
-	concurrent        chan struct{}
+	history                app.ConversationHistoryReader
+	unresolved             app.UnresolvedConversationReader
+	projectMemory          func(context.Context, uuid.UUID) (any, string, error)
+	projectEvidenceVersion func(context.Context, uuid.UUID) (string, error)
+	concurrent             chan struct{}
 }
 
 // NewPublicHandler injects business authority, project access and the runtime client.
@@ -89,6 +90,12 @@ func (h *PublicHandler) WithShotFields(decide func(context.Context, domain.Autho
 // WithProjectMemory injects an authorized project memory reader for L3 authority constraints.
 func (h *PublicHandler) WithProjectMemory(read func(context.Context, uuid.UUID) (any, string, error)) *PublicHandler {
 	h.projectMemory = read
+	return h
+}
+
+// WithProjectEvidenceVersion injects a reader for the project's current evidence snapshot hash.
+func (h *PublicHandler) WithProjectEvidenceVersion(read func(context.Context, uuid.UUID) (string, error)) *PublicHandler {
+	h.projectEvidenceVersion = read
 	return h
 }
 
@@ -739,6 +746,14 @@ func (h *PublicHandler) Start(c *gin.Context) {
 			if version != "" {
 				body.Manifest["project_memory_version"] = version
 			}
+		}
+	}
+	if h.projectEvidenceVersion != nil {
+		if evVersion, evErr := h.projectEvidenceVersion(c.Request.Context(), scope.ProjectID); evErr == nil && evVersion != "" {
+			if body.Manifest == nil {
+				body.Manifest = map[string]any{}
+			}
+			body.Manifest["project_evidence_version"] = evVersion
 		}
 	}
 	if in.RetryOfRunID != nil {

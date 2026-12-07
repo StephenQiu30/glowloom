@@ -27,6 +27,8 @@ import type {
 } from './modules/gateway/gateway.types.js';
 import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.service.js';
 import { AgenticRagOrchestratorService } from './modules/rag/agentic-rag-orchestrator.service.js';
+import { BusinessKnowledgeCommitBridge } from './modules/rag/business-knowledge-commit.adapter.js';
+import { GatewayRagIntelligenceProvider } from './modules/rag/gateway-rag-intelligence.provider.js';
 import type { RagModuleOptions } from './modules/rag/rag.module.js';
 import { DbSkillProvider } from './modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
@@ -275,6 +277,7 @@ export async function bootstrapAgentProcess(
       },
       skills,
       dynamicSkills,
+      prompts,
       logger,
       leaseMs: config.leaseMs,
       recoveryPollMs: config.recoveryPollMs,
@@ -586,6 +589,13 @@ export async function bootstrapAgentProcess(
       rag: {
         ...(config.milvus ? { milvus: config.milvus } : {}),
         ...(knowledgeStagingStore ? { knowledgeStagingStore } : {}),
+        ...(businessGrpc
+          ? {
+              knowledgeCommitBridge: new BusinessKnowledgeCommitBridge(
+                businessGrpc,
+              ),
+            }
+          : {}),
       },
       configureApplication: (nestApp) => {
         if (typeof nestApp.get !== 'function') return;
@@ -604,6 +614,16 @@ export async function bootstrapAgentProcess(
             new ContextMemoryRepository(dbBundle.db),
             nestApp.get(PrivateVectorIndexService),
           );
+        }
+        try {
+          const ragIntelligence = nestApp.get(GatewayRagIntelligenceProvider, {
+            strict: false,
+          });
+          if (ragIntelligence) {
+            session.attachRagIntelligence(ragIntelligence);
+          }
+        } catch {
+          // GatewayRagIntelligenceProvider is only registered when GatewayModule is active.
         }
         if (!businessGrpc) return;
         const business = businessGrpc;

@@ -42,6 +42,9 @@ import {
   AgenticRagOrchestratorService,
   createMcpProjectEvidenceGateway,
 } from '../rag/agentic-rag-orchestrator.service.js';
+import { CitationVerifierService } from '../rag/citation-verifier.service.js';
+import type { GatewayRagIntelligenceProvider } from '../rag/gateway-rag-intelligence.provider.js';
+import type { PromptRegistry } from '../../infrastructure/observability/langfuse.service.js';
 import type { PrivateVectorIndexService } from '../rag/private-vector-index.service.js';
 import type {
   MemoryIndexDocument,
@@ -134,6 +137,7 @@ export interface SessionServiceOptions {
   mcpRegistryFile?: string;
   skills: SkillRegistry;
   dynamicSkills?: DynamicSkillRegistryService;
+  prompts?: PromptRegistry;
   deliveryRegistry?: DeliveryRegistryService;
   reasoningPolicy?: ReasoningPolicyService;
   reasoningSanitizer?: ReasoningSanitizerService;
@@ -172,13 +176,19 @@ export class SessionService implements AgentApplication {
   private readonly toolPolicy: ToolPolicyService;
   private readonly mcpSessionManager: McpSessionManagerService;
   private readonly mcpServices: McpServiceRegistry;
+  private readonly citationVerifier = new CitationVerifierService();
   private projectEvidenceRag: ProjectEvidenceRagRuntime | undefined;
+  private ragIntelligence: GatewayRagIntelligenceProvider | undefined;
   private contextMemory: ContextMemoryRepository | undefined;
   private privateVectorIndex: PrivateVectorIndexService | undefined;
   private readonly indexedSkillCatalogDigests = new Set<string>();
 
   attachProjectEvidenceRag(runtime: ProjectEvidenceRagRuntime): void {
     this.projectEvidenceRag = runtime;
+  }
+
+  attachRagIntelligence(provider: GatewayRagIntelligenceProvider): void {
+    this.ragIntelligence = provider;
   }
 
   attachContextMemory(
@@ -409,8 +419,24 @@ export class SessionService implements AgentApplication {
     return session;
   }
 
-  updateSession(input: UpdateSessionInput): Promise<SessionView> {
-    return this.options.store.updateSession(input);
+  async updateSession(input: UpdateSessionInput): Promise<SessionView> {
+    const updated = await this.options.store.updateSession(input);
+    if (input.archived === true && this.contextMemory) {
+      const orgId = input.identity.orgId ?? input.identity.actorId;
+      void this.contextMemory
+        .invalidateSessionSummaries(input.sessionId)
+        .then((invalidatedIds) => {
+          if (invalidatedIds.length > 0 && this.privateVectorIndex) {
+            return this.privateVectorIndex.deleteMemory({
+              orgId,
+              ids: invalidatedIds.map((id) => `sum:${id}`),
+            });
+          }
+          return undefined;
+        })
+        .catch(() => undefined);
+    }
+    return updated;
   }
 
   async startRun(input: StartRunInput): Promise<Record<string, unknown>> {
@@ -727,6 +753,39 @@ export class SessionService implements AgentApplication {
         .catch(() => undefined);
     }
     return result;
+  }
+
+  async purgeActorMemory(input: {
+    actorId: string;
+    orgId: string;
+    projectId?: string;
+  }): Promise<{ deletedPreferences: number; invalidatedSummaries: number }> {
+    if (!this.contextMemory) {
+      return { deletedPreferences: 0, invalidatedSummaries: 0 };
+    }
+    const purged = await this.contextMemory.purgeActorMemory(input);
+    const vectorIds = [
+      ...purged.deletedPreferenceIds.map((id) => `pref:${id}`),
+      ...purged.invalidatedSummaryIds.map((id) => `sum:${id}`),
+    ];
+    if (vectorIds.length > 0 && this.privateVectorIndex) {
+      await this.privateVectorIndex
+        .deleteMemory({ orgId: input.orgId, ids: vectorIds })
+        .catch(() => undefined);
+    }
+    return {
+      deletedPreferences: purged.deletedPreferenceIds.length,
+      invalidatedSummaries: purged.invalidatedSummaryIds.length,
+    };
+  }
+
+  async purgeExpiredMemoryRecords(
+    olderThanDays = 180,
+  ): Promise<{ deletedSummaries: number; deletedManifests: number }> {
+    if (!this.contextMemory) {
+      return { deletedSummaries: 0, deletedManifests: 0 };
+    }
+    return this.contextMemory.purgeExpiredMemoryRecords(olderThanDays);
   }
 
   async getRun(identity: Identity, runId: string): Promise<RunView> {
@@ -1723,7 +1782,7 @@ export class SessionService implements AgentApplication {
         action: 'saved' | 'deleted';
         preference: UserPreferenceView;
       }> = [];
-      if (this.contextMemory && !domain && !explicitlySelected) {
+      if (this.contextMemory && !domain) {
         modelTools.remember_user_preference = {
           description:
             '仅在创作者明确表达长期持久偏好（例如“以后都按……”“记住我喜欢……”“后续回复统一……”）时调用，用于保存个人偏好（不会修改团队项目约定）。一次性临时要求请勿调用。',
@@ -1955,6 +2014,95 @@ export class SessionService implements AgentApplication {
         input.input,
         input.manifest,
       );
+      if (projectRagEnabled && projectEvidenceGateway && projectRagRuntime) {
+        modelTools.search_and_verify_project_knowledge = {
+          description:
+            '高阶 Agentic RAG 检索工具：自动执行查询改写、多路并发召回、RRF 融合、语义精排与版本锁定回源，返回带 [E1] 编号的已授权原文证据与缺口说明。在首轮上下文证据不足或需追查反证时调用。',
+          inputSchema: z.object({
+            query: z
+              .string()
+              .trim()
+              .min(1)
+              .max(200)
+              .describe('要检索的问题或实体线索'),
+            episode_id: z.string().uuid().optional(),
+            include_counter_query: z.boolean().optional(),
+            max_sources: z.number().int().min(1).max(8).optional(),
+          }),
+          mcp: {
+            _meta: {
+              roles: [
+                'producer',
+                'scriptwriter',
+                'asset_director',
+                'production',
+                'continuity_reviewer',
+              ],
+              effect: 'read' as const,
+            },
+          },
+          execute: async (rawArgs: unknown) => {
+            const parsed = z
+              .object({
+                query: z.string().trim().min(1).max(200),
+                episode_id: z.string().uuid().optional(),
+                include_counter_query: z.boolean().optional(),
+                max_sources: z.number().int().min(1).max(8).optional(),
+              })
+              .parse(rawArgs);
+            const ragOut = await projectRagRuntime.orchestrator.retrieve(
+              projectEvidenceGateway,
+              {
+                question: parsed.query,
+                ...(parsed.episode_id ? { episodeId: parsed.episode_id } : {}),
+                maxSubQueries: 3,
+                perQueryLimit: 6,
+                maxOpenedSources: parsed.max_sources ?? 4,
+                ...(parsed.include_counter_query !== undefined
+                  ? { includeCounterQuery: parsed.include_counter_query }
+                  : {}),
+                identity: mcpIdentity,
+                ...(modelKey ? { modelKey } : {}),
+                ...(projectEvidenceIndexContext
+                  ? {
+                      projectEvidenceIndex: {
+                        context: projectEvidenceIndexContext,
+                        validateCandidates:
+                          projectRagRuntime.validateCandidates,
+                        requestId: runIdentifier(runId, 'project:rag:tool'),
+                        idempotencyKeyPrefix: runIdentifier(
+                          runId,
+                          'project:rag:tool:query',
+                        ),
+                      },
+                    }
+                  : {}),
+                signal: controller.signal,
+              },
+              evidence,
+            );
+            return {
+              evidence: ragOut.evidence.map((e) => ({
+                citation: e.citation,
+                title: e.title,
+                version: e.version.slice(0, 8),
+                excerpt: e.excerpt,
+              })),
+              gaps: ragOut.gaps,
+              searched_queries: ragOut.searchedQueries,
+            };
+          },
+        };
+      }
+      const runTracer = this.options.prompts?.startRunTrace({
+        runId,
+        sessionId: input.sessionId,
+        actorId: input.identity.actorId,
+        ...(input.identity.orgId ? { orgId: input.identity.orgId } : {}),
+        projectId: input.identity.projectId,
+        goal: input.goal,
+        ...(modelKey ? { modelKey } : {}),
+      });
       let lastCompactionRecommended = false;
       let lastIncludedEvidenceCitations: string[] = [];
 
@@ -1970,6 +2118,7 @@ export class SessionService implements AgentApplication {
         const ragQuestion = input.goal.trim() || goal;
         const isEvidenceReview =
           domain?.contract.output.type === 'evidence-review';
+        const preRetrieveStart = new Date();
 
         const [ragResult, memoryContext] = await Promise.all([
           projectRagEnabled && projectEvidenceGateway && projectRagRuntime
@@ -1986,6 +2135,8 @@ export class SessionService implements AgentApplication {
                     perQueryLimit: 6,
                     maxOpenedSources: isEvidenceReview ? 6 : 4,
                     includeCounterQuery: isEvidenceReview,
+                    identity: mcpIdentity,
+                    ...(modelKey ? { modelKey } : {}),
                     ...(projectEvidenceIndexContext
                       ? {
                           projectEvidenceIndex: {
@@ -2021,6 +2172,19 @@ export class SessionService implements AgentApplication {
             projectMemorySnapshot,
           ),
         ]);
+        const preRetrieveEnd = new Date();
+        runTracer?.recordSpan('context.rag_and_memory', {
+          startTime: preRetrieveStart,
+          endTime: preRetrieveEnd,
+          output: {
+            ragEvidenceCount: ragResult?.evidence.length ?? 0,
+            ragStrategy: ragResult?.queryPlan?.strategy ?? 'none',
+            ragGaps: ragResult?.gaps.length ?? 0,
+            l1Summaries: memoryContext.summaries.length,
+            l2Preferences: memoryContext.preferences.length,
+            l2CrossSession: memoryContext.crossSessionMemories.length,
+          },
+        });
 
         const baseInstructions = draftTarget
           ? draftInstructions(draftKinds)
@@ -2066,6 +2230,9 @@ export class SessionService implements AgentApplication {
           ...(projectMemorySnapshot.version
             ? { projectMemoryVersion: projectMemorySnapshot.version }
             : {}),
+          ...(projectMemorySnapshot.evidenceVersion
+            ? { projectEvidenceVersion: projectMemorySnapshot.evidenceVersion }
+            : {}),
           ...(ragResult ? { evidence: ragResult.evidence } : {}),
           ...(memoryContext.preferences.length > 0
             ? {
@@ -2102,6 +2269,9 @@ export class SessionService implements AgentApplication {
           ...(projectMemorySnapshot.version
             ? { projectMemoryVersion: projectMemorySnapshot.version }
             : {}),
+          ...(projectMemorySnapshot.evidenceVersion
+            ? { projectEvidenceVersion: projectMemorySnapshot.evidenceVersion }
+            : {}),
           ...(ragResult ? { evidence: ragResult.evidence } : {}),
           ...(memoryContext.preferences.length > 0
             ? {
@@ -2132,6 +2302,10 @@ export class SessionService implements AgentApplication {
             context.manifest.compactionRecommended &&
             rawHistory.length >= 6
           ) {
+            const summarize = this.buildSessionSummarizer(
+              mcpIdentity,
+              modelKey ?? 'default',
+            );
             void this.contextCompactor
               .compactSessionIfNeeded({
                 sessionId: input.sessionId,
@@ -2143,6 +2317,7 @@ export class SessionService implements AgentApplication {
                 evidenceRefs: context.manifest.includedEvidenceCitations,
                 compactionRecommended: true,
                 repository: this.contextMemory,
+                ...(summarize ? { summarize } : {}),
               })
               .then((compacted) =>
                 this.syncCompactionVectors(mcpIdentity, compacted),
@@ -2430,6 +2605,29 @@ export class SessionService implements AgentApplication {
           assistantText += '\n\n未收到可写入画布的结构化草稿。';
         }
       }
+      if (!domain && !field && assistantText.trim().length > 0) {
+        const citationCheck = this.citationVerifier.verifyAndClean(
+          assistantText,
+          evidence.sources.map((src) => src.key),
+        );
+        if (citationCheck.hasFabrications) {
+          this.options.logger.warn(
+            {
+              runId,
+              fabricatedCitations: citationCheck.fabricatedCitations,
+              verifiedCitations: citationCheck.verifiedCitations,
+            },
+            'Stripped fabricated [E*] citations from free-text assistant reply',
+          );
+          assistantText = citationCheck.text;
+        }
+      }
+      runTracer?.finish({
+        status: 'completed',
+        evidenceCount: evidence.sources.length,
+        memoryUpdateCount: memoryUpdates.length,
+        hasCanvasScene: Boolean(persistedCanvasScene),
+      });
       await this.publishEvents(
         await this.options.store.transitionRun(
           runId,
@@ -2525,12 +2723,32 @@ export class SessionService implements AgentApplication {
     }
   }
 
+  private buildSessionSummarizer(
+    identity: {
+      actorId: string;
+      orgId: string;
+      scopeId: string;
+      projectId: string;
+    },
+    modelKey: string,
+  ): ((transcript: string) => Promise<string>) | undefined {
+    const provider = this.ragIntelligence;
+    if (!provider || !modelKey || modelKey === 'default') return undefined;
+    return (transcript) =>
+      provider.summarizeSessionTranscript({
+        identity,
+        modelKey,
+        transcript,
+      });
+  }
+
   private extractProjectMemorySnapshot(
     rawInput: Record<string, unknown> | undefined,
     rawManifest: Record<string, unknown>,
   ): {
     constraints: string[];
     version?: string;
+    evidenceVersion?: string;
     invalidationRequested: boolean;
   } {
     const sourceMemory = rawInput?.project_memory ?? rawManifest.project_memory;
@@ -2539,6 +2757,14 @@ export class SessionService implements AgentApplication {
     const version =
       typeof rawVersion === 'string' && rawVersion.trim().length > 0
         ? rawVersion.trim()
+        : undefined;
+    const rawEvidenceVersion =
+      rawInput?.project_evidence_version ??
+      rawManifest.project_evidence_version;
+    const evidenceVersion =
+      typeof rawEvidenceVersion === 'string' &&
+      rawEvidenceVersion.trim().length > 0
+        ? rawEvidenceVersion.trim()
         : undefined;
     const invalidationRequested =
       rawInput?.project_evidence_changed === true ||
@@ -2573,6 +2799,7 @@ export class SessionService implements AgentApplication {
     return {
       constraints,
       ...(version ? { version } : {}),
+      ...(evidenceVersion ? { evidenceVersion } : {}),
       invalidationRequested,
     };
   }
@@ -2653,6 +2880,7 @@ export class SessionService implements AgentApplication {
     projectMemorySnapshot?: {
       constraints: string[];
       version?: string;
+      evidenceVersion?: string;
       invalidationRequested: boolean;
     },
   ): Promise<{
@@ -2680,15 +2908,21 @@ export class SessionService implements AgentApplication {
         projectMemorySnapshot?.invalidationRequested === true;
       if (
         !shouldInvalidate &&
-        projectMemorySnapshot?.version &&
+        (projectMemorySnapshot?.version ||
+          projectMemorySnapshot?.evidenceVersion) &&
         typeof this.contextMemory.getLatestContextManifest === 'function'
       ) {
         const latest = await this.contextMemory
           .getLatestContextManifest(sessionId)
           .catch(() => undefined);
         if (
-          latest?.projectMemoryVersion &&
-          latest.projectMemoryVersion !== projectMemorySnapshot.version
+          (latest?.projectMemoryVersion &&
+            projectMemorySnapshot.version &&
+            latest.projectMemoryVersion !== projectMemorySnapshot.version) ||
+          (latest?.projectEvidenceVersion &&
+            projectMemorySnapshot.evidenceVersion &&
+            latest.projectEvidenceVersion !==
+              projectMemorySnapshot.evidenceVersion)
         ) {
           shouldInvalidate = true;
         }
@@ -2928,6 +3162,10 @@ export class SessionService implements AgentApplication {
           .conversationHistory(params.runId)
           .catch(() => []);
         if (history.length >= 6 || params.compactionRecommended) {
+          const summarize = this.buildSessionSummarizer(
+            params.identity,
+            params.modelKey,
+          );
           const compacted = await this.contextCompactor.compactSessionIfNeeded({
             sessionId: params.sessionId,
             actorId: params.identity.actorId,
@@ -2942,6 +3180,7 @@ export class SessionService implements AgentApplication {
               ? { compactionRecommended: true }
               : {}),
             repository: this.contextMemory,
+            ...(summarize ? { summarize } : {}),
           });
           if (compacted.compacted) {
             await this.syncCompactionVectors(params.identity, compacted);

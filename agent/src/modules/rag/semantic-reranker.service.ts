@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
 import {
   RAG_SEMANTIC_RERANK_PROVIDER_TOKEN,
   type RagSemanticRerankProvider,
@@ -46,6 +47,8 @@ export interface SemanticRerankRequest {
   locatorHints?: readonly string[];
   includeCounterQuery?: boolean;
   topK?: number;
+  identity?: GatewayDispatchIdentity;
+  modelKey?: string;
   signal?: AbortSignal;
 }
 
@@ -88,6 +91,8 @@ export class SemanticRerankerService {
           query: input.query,
           documents: docs,
           topK,
+          ...(input.identity ? { identity: input.identity } : {}),
+          ...(input.modelKey ? { modelKey: input.modelKey } : {}),
           ...(input.signal ? { signal: input.signal } : {}),
         });
         if (providerScores.length > 0) {

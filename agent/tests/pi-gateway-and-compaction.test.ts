@@ -142,7 +142,9 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     const streamFn = gatewayStream(model, 5_000, { streaming: false });
     const stream = await streamFn(
       piModel(model),
-      { messages: [{ role: 'user', content: 'hi', timestamp: 1 }] },
+      {
+        messages: [{ role: 'user', content: 'hi', timestamp: 1 }],
+      } as Parameters<typeof streamFn>[1],
       {},
     );
     const final = await stream.result();

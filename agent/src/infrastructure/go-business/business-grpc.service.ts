@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import type {
+  CallReceiptResponse,
+  ExecuteBusinessToolRequest,
   ProjectEvidenceIndexContextRequest,
   ProjectEvidenceIndexContextResponse,
   ProjectEvidenceEmbeddingPlanRequest,
@@ -153,6 +155,15 @@ interface RawBusinessClient extends grpc.Client {
     callback: (
       err: grpc.ServiceError | null,
       response?: SettleDispatchResponse,
+    ) => void,
+  ): void;
+  ExecuteBusinessTool(
+    request: ExecuteBusinessToolRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: CallReceiptResponse,
     ) => void,
   ): void;
   ResolveProjectEvidenceEmbeddingPlan(
@@ -459,6 +470,37 @@ export class BusinessGrpcClient {
             response ?? {
               settlement_status: 'reconciliation_required',
               receipt_id: '',
+            },
+          );
+        },
+      );
+    });
+  }
+
+  executeBusinessTool(
+    request: ExecuteBusinessToolRequest,
+  ): Promise<CallReceiptResponse> {
+    return new Promise((resolve, reject) => {
+      const metadata = buildBusinessGrpcMetadata(this.businessToken);
+      const deadline = new Date(Date.now() + this.timeoutMs);
+      this.client.ExecuteBusinessTool(
+        request,
+        metadata,
+        { deadline },
+        (err, response) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(
+            response ?? {
+              found: false,
+              root_run_id: request.grant?.root_run_id ?? '',
+              submission_id: request.grant?.submission_id ?? '',
+              name: request.tool_name,
+              kind: 'business_tool',
+              status: 'failed',
+              result_json: Buffer.alloc(0),
             },
           );
         },
