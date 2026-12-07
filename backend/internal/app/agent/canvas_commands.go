@@ -116,7 +116,7 @@ func (b *Boundary) executeCanvasCommands(ctx context.Context, in domain.CallInpu
 	}
 	// All expensive Node computation is complete. This lock encloses the current
 	// grant check, formal Yjs acceptance and original business call receipt.
-	return b.Store.ExecuteAtomicTool(ctx, "canvas_commands", in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+	receipt, err := b.Store.ExecuteAtomicTool(ctx, "canvas_commands", in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
 		target, err := canvasTargetScope(ctx, tx, s)
 		if err != nil {
 			return domain.CallResult{}, err
@@ -128,4 +128,8 @@ func (b *Boundary) executeCanvasCommands(ctx context.Context, in domain.CallInpu
 		result, err := json.Marshal(map[string]any{"status": receipt.Status, "code": receipt.Code, "canvas_id": requested.CanvasID, "revision": receipt.ContentRevision, "commit_seq": receipt.CommitSeq, "epoch": receipt.Epoch, "graph_hash": receipt.GraphHash, "update_id": receipt.UpdateID})
 		return domain.CallResult{Status: "completed", Result: result}, err
 	})
+	if err == nil && receipt.Status == domain.CallStatusCompleted && b.canvasNotify != nil {
+		b.canvasNotify(requested.CanvasID)
+	}
+	return receipt, err
 }

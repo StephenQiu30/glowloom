@@ -451,12 +451,24 @@ export function createScopedPiProducer(
           [
             instructions,
             scopedExtra,
-            options.currentCanvasId &&
             available.some(
-              (tool) => tool.name.replace(/^glowloom_/, '') === 'canvas_get',
+              (tool) =>
+                tool.name === 'canvas_create_scene' ||
+                tool.name === 'canvas_inspect',
             )
-              ? `当前会话画布 canvas_id=${options.currentCanvasId}。画布内容与修订以 canvas_get 的授权回执为准。`
-              : undefined,
+              ? [
+                  options.currentCanvasId
+                    ? `当前会话画布 canvas_id=${options.currentCanvasId}。`
+                    : '当前项目已接入画布 MCP（省略 canvas_id 时自动定位当前会话或项目主画布）。',
+                  '当创作者要求在画布上创建、整理或展示内容时，先按需调用 canvas_read_guide 与 canvas_inspect，再调用 canvas_create_scene / canvas_patch_nodes 直接落画布（写入后自动实时同步前端，无需等待人工确认）；若返回校验 errors 请立即修正重调；涉及图片/视频/音频节点必须先调 media_list 获取项目正式 media_asset_id。',
+                ].join('')
+              : options.currentCanvasId &&
+                  available.some(
+                    (tool) =>
+                      tool.name.replace(/^glowloom_/, '') === 'canvas_get',
+                  )
+                ? `当前会话画布 canvas_id=${options.currentCanvasId}。画布内容与修订以 canvas_get 的授权回执为准。`
+                : undefined,
             available.some(
               (tool) =>
                 tool.name.replace(/^glowloom_/, '') === 'read_project_evidence',

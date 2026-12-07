@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { RunIdentityHeaders } from '../gateway/business-gateway.provider.js';
 import {
   createBusinessMcpClient,
+  createCanvasMcpClient,
   type BusinessMcpConfig,
   type McpExecutableTool,
   type OfficialMcpClient,
@@ -14,8 +15,8 @@ export interface ActiveMcpSession {
 
 /**
  * Manages official `@modelcontextprotocol/sdk` Streamable HTTP sessions
- * connecting Agent to Go internal MCP (Canvas manipulation, Project Evidence,
- * Business Operations) with guaranteed cleanup.
+ * connecting Agent to Go internal Business MCP (`/internal/agent-mcp`) and
+ * dedicated Canvas MCP (`/internal/canvas-mcp`) with guaranteed cleanup.
  */
 @Injectable()
 export class McpSessionManagerService {
@@ -23,7 +24,48 @@ export class McpSessionManagerService {
     config: BusinessMcpConfig,
     identity: RunIdentityHeaders,
   ): Promise<ActiveMcpSession> {
-    const client: OfficialMcpClient = createBusinessMcpClient(config, identity);
+    const businessClient: OfficialMcpClient = createBusinessMcpClient(
+      config,
+      identity,
+    );
+    const canvasClient: OfficialMcpClient | undefined =
+      config.enableCanvasMcp === false
+        ? undefined
+        : createCanvasMcpClient(config, identity);
+
+    try {
+      const [businessTools, canvasTools] = await Promise.all([
+        businessClient.listTools(),
+        canvasClient
+          ? canvasClient.listTools().catch(async () => {
+              await canvasClient.disconnect().catch(() => undefined);
+              return {} as Record<string, McpExecutableTool>;
+            })
+          : Promise.resolve({} as Record<string, McpExecutableTool>),
+      ]);
+      return {
+        tools: { ...businessTools, ...canvasTools },
+        close: async () => {
+          await Promise.allSettled([
+            businessClient.disconnect(),
+            ...(canvasClient ? [canvasClient.disconnect()] : []),
+          ]);
+        },
+      };
+    } catch (error: unknown) {
+      await Promise.allSettled([
+        businessClient.disconnect(),
+        ...(canvasClient ? [canvasClient.disconnect()] : []),
+      ]);
+      throw error;
+    }
+  }
+
+  async openCanvasSession(
+    config: BusinessMcpConfig,
+    identity: RunIdentityHeaders,
+  ): Promise<ActiveMcpSession> {
+    const client: OfficialMcpClient = createCanvasMcpClient(config, identity);
     try {
       const tools = await client.listTools();
       return {

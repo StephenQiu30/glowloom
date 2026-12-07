@@ -7,6 +7,9 @@ const DEFAULT_WAIT_SLICE_MS = 25_000;
 const DEFAULT_MAX_WAIT_MS = 120_000;
 
 export const REBASABLE_CANVAS_WRITES = new Set([
+  'canvas_create_scene',
+  'canvas_patch_nodes',
+  'canvas_commands',
   'canvas_upsert_storyboard_nodes',
   'canvas_node_update',
   'canvas_node_move',
@@ -15,7 +18,16 @@ export const REBASABLE_CANVAS_WRITES = new Set([
   'canvas_node_configure',
 ]);
 
-const NON_REBASABLE_CANVAS_WRITES = new Set(['canvas_document_commit']);
+const NON_REBASABLE_CANVAS_WRITES = new Set([
+  'canvas_document_commit',
+  'canvas_delete_elements',
+]);
+
+const IDEMPOTENT_CANVAS_MCP_WRITES = new Set([
+  'canvas_create_scene',
+  'canvas_patch_nodes',
+  'canvas_delete_elements',
+]);
 
 const BILLABLE_TOOLS = new Set([
   'media_submit_image',
@@ -68,12 +80,24 @@ export interface TaskProgressUpdate {
   status: 'running' | 'completed' | 'failed' | 'yielded_pending';
 }
 
+export interface CanvasSceneAppliedEvent {
+  canvasId: string;
+  focusNodeId?: string;
+  createdNodeIds: string[];
+  createdCount: number;
+  revision?: number;
+  bounds?: Record<string, unknown>;
+}
+
 export interface CanvasBridgeOptions {
   runId: string;
   reserveToolStep?: (toolName: string) => Promise<BudgetReservation>;
   observeResult?: (toolName: string, result: unknown) => unknown;
   onToolFailure?: (name: string) => Promise<void>;
   onTaskProgress?: (update: TaskProgressUpdate) => Promise<void> | void;
+  onCanvasSceneApplied?: (
+    event: CanvasSceneAppliedEvent,
+  ) => Promise<void> | void;
   maxTaskWaitMs?: number;
   waitSliceMs?: number;
   signal?: AbortSignal;
@@ -200,7 +224,12 @@ export function projectCanvasReadView(
     const node = asRecord(item);
     return {
       id: typeof node?.id === 'string' ? node.id : `node_${idx}`,
-      type: typeof node?.type === 'string' ? node.type : 'unknown',
+      type:
+        typeof node?.node_type === 'string'
+          ? node.node_type
+          : typeof node?.type === 'string'
+            ? node.type
+            : 'unknown',
       title: typeof node?.title === 'string' ? node.title.slice(0, 80) : '',
     };
   });
@@ -480,6 +509,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
     const originalExecute = tool.execute.bind(tool);
     const isCanvasRead =
       canon === 'canvas_read_graph' || canon === 'canvas_get';
+    const isCanvasInspect = canon === 'canvas_inspect';
     const isCanvasWrite =
       REBASABLE_CANVAS_WRITES.has(canon) ||
       NON_REBASABLE_CANVAS_WRITES.has(canon);
@@ -504,27 +534,36 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
 
         let effectiveInput = { ...input };
 
-        if (
-          REBASABLE_CANVAS_WRITES.has(canon) &&
-          knownRevision !== undefined &&
-          typeof effectiveInput.expectedRevision === 'number' &&
-          effectiveInput.expectedRevision < knownRevision
-        ) {
-          effectiveInput.expectedRevision = knownRevision;
+        if (REBASABLE_CANVAS_WRITES.has(canon) && knownRevision !== undefined) {
+          if (
+            typeof effectiveInput.expectedRevision === 'number' &&
+            effectiveInput.expectedRevision < knownRevision
+          ) {
+            effectiveInput.expectedRevision = knownRevision;
+          }
+          if (
+            typeof effectiveInput.expected_revision === 'number' &&
+            effectiveInput.expected_revision < knownRevision
+          ) {
+            effectiveInput.expected_revision = knownRevision;
+          }
         }
 
         if (
-          isBillable &&
+          (isBillable || IDEMPOTENT_CANVAS_MCP_WRITES.has(canon)) &&
           typeof effectiveInput.operationId !== 'string' &&
           typeof effectiveInput.operation_id !== 'string'
         ) {
+          const opId = deterministicOperationId(
+            options.runId,
+            canon,
+            effectiveInput,
+          );
           effectiveInput = {
             ...effectiveInput,
-            operationId: deterministicOperationId(
-              options.runId,
-              canon,
-              effectiveInput,
-            ),
+            ...(IDEMPOTENT_CANVAS_MCP_WRITES.has(canon)
+              ? { operation_id: opId }
+              : { operationId: opId }),
           };
         }
 
@@ -539,8 +578,25 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           throw error;
         }
 
-        const data = isCanvasRead ? canvasReadData(result) : result;
-        if ((isCanvasRead && !data) || asRecord(result)?.isError === true)
+        const isResultError = asRecord(result)?.isError === true;
+        if (isCanvasWrite && isResultError) {
+          const contentArr = asRecord(result)?.content;
+          const firstText = Array.isArray(contentArr)
+            ? asRecord(contentArr[0])?.text
+            : undefined;
+          if (
+            typeof firstText === 'string' &&
+            /canvas_context_changed|stale_revision|revision_mismatch/i.test(
+              firstText,
+            )
+          ) {
+            externalConflict = true;
+          }
+        }
+
+        const parsedReceipt = canvasReadData(result);
+        const data = isCanvasRead ? parsedReceipt : result;
+        if ((isCanvasRead && !data) || isResultError)
           await options.onToolFailure?.(canon);
         if (isCanvasRead && !data)
           return {
@@ -552,12 +608,49 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
               },
             ],
           };
-        const nextRevision = extractRevision(data);
+        const nextRevision =
+          extractRevision(parsedReceipt) ?? extractRevision(data);
         if (nextRevision !== undefined) knownRevision = nextRevision;
+
+        if (isCanvasInspect && parsedReceipt) {
+          externalConflict = false;
+        }
 
         if (isCanvasRead) {
           externalConflict = false;
           return projectCanvasReadView(data);
+        }
+
+        if (
+          canon === 'canvas_create_scene' &&
+          !isResultError &&
+          parsedReceipt &&
+          typeof parsedReceipt.canvas_id === 'string'
+        ) {
+          const createdNodes = Array.isArray(parsedReceipt.created_nodes)
+            ? parsedReceipt.created_nodes
+                .map((item) => asRecord(item)?.node_id)
+                .filter((id): id is string => typeof id === 'string')
+            : [];
+          const focusNodeId =
+            typeof parsedReceipt.focus_node_id === 'string' &&
+            parsedReceipt.focus_node_id !==
+              '00000000-0000-0000-0000-000000000000'
+              ? parsedReceipt.focus_node_id
+              : createdNodes[0];
+          const createdCount =
+            typeof parsedReceipt.created_count === 'number'
+              ? parsedReceipt.created_count
+              : createdNodes.length;
+          const bounds = asRecord(parsedReceipt.bounds);
+          await options.onCanvasSceneApplied?.({
+            canvasId: parsedReceipt.canvas_id,
+            ...(focusNodeId ? { focusNodeId } : {}),
+            createdNodeIds: createdNodes,
+            createdCount,
+            ...(nextRevision !== undefined ? { revision: nextRevision } : {}),
+            ...(bounds ? { bounds } : {}),
+          });
         }
 
         if (isBillable) {

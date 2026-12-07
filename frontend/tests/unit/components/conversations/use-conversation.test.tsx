@@ -1833,3 +1833,73 @@ it("applies ephemeral SSE streaming events without advancing Last-Event-ID and c
   );
   unmount();
 });
+
+it("notifies onCanvasSceneApplied automatically when canvas.scene.applied arrives over SSE", async () => {
+  const runningSnapshot = {
+    ...snapshot,
+    snapshot_cursor: "1:1",
+    state: { status: "running", execution_revision: 1 },
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "画布自动同步",
+    execution_revision: 1,
+    run: runningSnapshot,
+  });
+  let emit: ((event: import("@/lib/request").ServerEvent) => void) | undefined;
+  calls.events.mockImplementationOnce(
+    (
+      _params: unknown,
+      options: {
+        adapter: (event: import("@/lib/request").ServerEvent) => void;
+      },
+    ) => {
+      emit = options.adapter;
+      return new Promise(() => {});
+    },
+  );
+  const onCanvasSceneApplied = mockFn();
+
+  const { result, unmount } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+      onCanvasSceneApplied,
+    }),
+  );
+  await waitFor(() => expect(emit).toBeDefined());
+
+  act(() => {
+    emit!({
+      id: `ephemeral:${rid}:10`,
+      event: "canvas.scene.applied",
+      data: {
+        root_run_id: rid,
+        canvas_id: "00000000-0000-4000-8000-000000000099",
+        focus_node_id: "00000000-0000-4000-8000-000000000101",
+        created_node_ids: [
+          "00000000-0000-4000-8000-000000000101",
+          "00000000-0000-4000-8000-000000000102",
+        ],
+        created_count: 2,
+      },
+    });
+  });
+
+  await waitFor(() =>
+    expect(onCanvasSceneApplied).toHaveBeenCalledWith({
+      canvasId: "00000000-0000-4000-8000-000000000099",
+      focusNodeId: "00000000-0000-4000-8000-000000000101",
+      createdNodeIds: [
+        "00000000-0000-4000-8000-000000000101",
+        "00000000-0000-4000-8000-000000000102",
+      ],
+      createdCount: 2,
+    }),
+  );
+  expect(result.current.runMap[rid]?.lastCanvasScene?.createdCount).toBe(2);
+  unmount();
+});

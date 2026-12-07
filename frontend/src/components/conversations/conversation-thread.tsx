@@ -493,6 +493,16 @@ export function ConversationThread({
                             </Button>
                           </div>
                         )}
+                        {run.lastCanvasScene &&
+                          run.lastCanvasScene.createdCount > 0 && (
+                            <p
+                              role="status"
+                              className="text-xs text-muted-foreground"
+                            >
+                              已自动同步 {run.lastCanvasScene.createdCount}{" "}
+                              个节点到画布
+                            </p>
+                          )}
                         <ShotFieldProposal
                           snapshot={s}
                           projectID={projectID}

@@ -293,6 +293,9 @@ function ProjectWorkspace({
   const conversationMemory = useConversationContext();
   const scriptViewport = useRef<HTMLDivElement>(null);
   const [conversationTitle, setConversationTitle] = useState<string>();
+  const [autoFocusCanvasNodeID, setAutoFocusCanvasNodeID] = useState<
+    string | undefined
+  >(undefined);
   const isMobile = useIsMobile();
   const [studioInput] = useState(recovered);
   const briefID = useRef(initialBrief);
@@ -758,6 +761,14 @@ function ProjectWorkspace({
                 compactEntry
                 panelSettings
                 onSessionTitleChange={setConversationTitle}
+                onCanvasSceneApplied={(scene) => {
+                  if (
+                    scene.canvasId === project.data?.canvas_id &&
+                    scene.focusNodeId
+                  ) {
+                    setAutoFocusCanvasNodeID(scene.focusNodeId);
+                  }
+                }}
                 panelEmptyMessage="和短剧助手聊聊创作想法"
                 canvasSelection={canvasSelection}
                 canvasMentions={
@@ -837,7 +848,7 @@ function ProjectWorkspace({
           canvasID={project.data.canvas_id}
           actorID={actorID}
           scopeID={scopeID}
-          initialNodeID={nodeID}
+          initialNodeID={autoFocusCanvasNodeID ?? nodeID}
           dramaView={canvasMode}
           onBusyChange={setCanvasBusy}
           onCanvasMentionsChange={setCanvasMentions}

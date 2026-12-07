@@ -358,6 +358,38 @@ export function mergeMessages(
       compareCursor(a.sequence, b.sequence) || a.part_index - b.part_index,
   );
 }
+export interface ConversationCanvasSceneSync {
+  canvasId: string;
+  focusNodeId?: string;
+  createdNodeIds: string[];
+  createdCount: number;
+}
+export function readCanvasSceneApplied(
+  data: Record<string, unknown>,
+): ConversationCanvasSceneSync | undefined {
+  if (typeof data.canvas_id !== "string" || !data.canvas_id) return undefined;
+  const createdNodeIds = Array.isArray(data.created_node_ids)
+    ? data.created_node_ids.filter(
+        (id): id is string => typeof id === "string" && id.length > 0,
+      )
+    : [];
+  const focusNodeId =
+    typeof data.focus_node_id === "string" && data.focus_node_id
+      ? data.focus_node_id
+      : createdNodeIds[0];
+  const createdCount =
+    typeof data.created_count === "number" &&
+    Number.isSafeInteger(data.created_count) &&
+    data.created_count >= 0
+      ? data.created_count
+      : createdNodeIds.length;
+  return {
+    canvasId: data.canvas_id,
+    ...(focusNodeId ? { focusNodeId } : {}),
+    createdNodeIds,
+    createdCount,
+  };
+}
 export interface ConversationStreamingTool {
   id: string;
   name: string;
@@ -470,6 +502,7 @@ export interface ConversationRun {
   messages: API.PublicMessage[];
   older?: { before: string; through: string };
   streaming?: ConversationStreamingState;
+  lastCanvasScene?: ConversationCanvasSceneSync;
 }
 export function evidenceHidden(snapshot: API.RunSnapshot) {
   return (
@@ -522,6 +555,9 @@ export function mergeRun(
     messages: mergeMessages(current?.messages ?? [], page.items),
     ...(older ? { older } : {}),
     ...(keepStreaming ? { streaming: keepStreaming } : {}),
+    ...(current?.lastCanvasScene
+      ? { lastCanvasScene: current.lastCanvasScene }
+      : {}),
   };
 }
 export function readMessageParts(

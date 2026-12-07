@@ -81,17 +81,23 @@ export class ToolPolicyService {
           return false;
         }
         const canonical = name.replace(/^glowloom_/, '');
+        const bareCanvas = name.replace(/^canvas_/, '');
         if (
           stageAllowed &&
           !stageAllowed.has(name) &&
-          !stageAllowed.has(canonical)
+          !stageAllowed.has(canonical) &&
+          !stageAllowed.has(bareCanvas)
         ) {
           return false;
         }
         if (!declared) {
           return ctx.allowUnlistedReadTools ?? true;
         }
-        return declared.has(name) || declared.has(canonical);
+        return (
+          declared.has(name) ||
+          declared.has(canonical) ||
+          declared.has(bareCanvas)
+        );
       }),
     );
   }

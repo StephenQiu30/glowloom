@@ -5,6 +5,8 @@ import type { RunIdentityHeaders } from './run-identity.types.js';
 
 export interface BusinessMcpConfig {
   businessOrigin: string;
+  canvasMcpOrigin?: string;
+  enableCanvasMcp?: boolean;
   businessToken: string;
   timeoutMs?: number;
 }
@@ -144,6 +146,43 @@ export function createBusinessMcpClient(
   config: BusinessMcpConfig,
   identity: RunIdentityHeaders,
 ): OfficialMcpClient {
+  const headers = buildMcpIdentityHeaders(config, identity);
+
+  return new OfficialMcpClient({
+    id: `glowloom-business-mcp-${identity.runId ?? identity.projectId}`,
+    timeout: config.timeoutMs ?? 15_000,
+    servers: {
+      glowloom: {
+        url: new URL(`${config.businessOrigin}/internal/agent-mcp`),
+        requestInit: { headers },
+      },
+    },
+  });
+}
+
+export function createCanvasMcpClient(
+  config: BusinessMcpConfig,
+  identity: RunIdentityHeaders,
+): OfficialMcpClient {
+  const headers = buildMcpIdentityHeaders(config, identity);
+  const origin = config.canvasMcpOrigin ?? config.businessOrigin;
+
+  return new OfficialMcpClient({
+    id: `glowloom-canvas-mcp-${identity.runId ?? identity.projectId}`,
+    timeout: config.timeoutMs ?? 15_000,
+    servers: {
+      canvas: {
+        url: new URL(`${origin}/internal/canvas-mcp`),
+        requestInit: { headers },
+      },
+    },
+  });
+}
+
+function buildMcpIdentityHeaders(
+  config: BusinessMcpConfig,
+  identity: RunIdentityHeaders,
+): Record<string, string> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${config.businessToken}`,
     'X-Agent-Audience': 'agent-business',
@@ -158,15 +197,5 @@ export function createBusinessMcpClient(
   if (identity.traceparent) {
     headers.traceparent = identity.traceparent;
   }
-
-  return new OfficialMcpClient({
-    id: `glowloom-business-mcp-${identity.runId ?? identity.projectId}`,
-    timeout: config.timeoutMs ?? 15_000,
-    servers: {
-      glowloom: {
-        url: new URL(`${config.businessOrigin}/internal/agent-mcp`),
-        requestInit: { headers },
-      },
-    },
-  });
+  return headers;
 }

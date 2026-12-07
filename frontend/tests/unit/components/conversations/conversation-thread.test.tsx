@@ -561,3 +561,19 @@ it("renders live streaming reasoning, active tool label, and streaming assistant
   expect(screen.getByText("正在比对人物小传与当前场次")).toBeTruthy();
   expect(screen.getByText("这里是正在生成的回复内容")).toBeTruthy();
 });
+
+it("displays automatic canvas sync summary when lastCanvasScene is present", () => {
+  const c = controller();
+  c.runMap.old!.snapshot = {
+    ...c.runMap.old!.snapshot,
+    state: { ...c.runMap.old!.snapshot.state, status: "completed" },
+  };
+  c.runMap.old!.lastCanvasScene = {
+    canvasId: "00000000-0000-4000-8000-000000000099",
+    focusNodeId: "00000000-0000-4000-8000-000000000101",
+    createdNodeIds: ["00000000-0000-4000-8000-000000000101"],
+    createdCount: 4,
+  };
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText("已自动同步 4 个节点到画布")).toBeTruthy();
+});

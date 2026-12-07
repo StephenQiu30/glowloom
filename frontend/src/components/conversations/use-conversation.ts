@@ -51,11 +51,13 @@ import {
   evidenceHidden,
   mergeMessages,
   mergeRun,
+  readCanvasSceneApplied,
   readMessageParts,
   skillManifest,
   terminalStatuses,
   isApprovalOutcomeUnknown,
   canRegenerateConversationRun,
+  type ConversationCanvasSceneSync,
   type ConversationRun,
 } from "./conversation-state";
 import { useConversationEvents } from "./use-conversation-events";
@@ -146,6 +148,7 @@ export interface ConversationOptions {
   goalContract?: API.GoalContract;
   onDraftChange?: (draft: PromptDraft) => void;
   onAccepted?: (sessionID: string, canvasID?: string) => void;
+  onCanvasSceneApplied?: (scene: ConversationCanvasSceneSync) => void;
 }
 export type ConversationController = ReturnType<typeof useConversation>;
 type Summary = API.RunPage["items"][number];
@@ -294,7 +297,12 @@ export function useConversation({
   goalContract,
   onDraftChange,
   onAccepted,
+  onCanvasSceneApplied,
 }: ConversationOptions) {
+  const onCanvasSceneAppliedRef = useRef(onCanvasSceneApplied);
+  useEffect(() => {
+    onCanvasSceneAppliedRef.current = onCanvasSceneApplied;
+  }, [onCanvasSceneApplied]);
   const memory = useConversationContext();
   const draftKey = `${independent ? "" : projectID}/${sessionID ?? (canvasID ? `canvas/${canvasID}/new` : createCanvas ? "canvas/new" : "new")}`;
   const identity = `${ownerKey}/${projectID}/${draftKey}`;
@@ -941,6 +949,20 @@ export function useConversation({
             runs: {
               ...old.runs,
               [id]: nextRun,
+            },
+          };
+        }
+        if (event.event === "canvas.scene.applied") {
+          const applied = readCanvasSceneApplied(
+            data as Record<string, unknown>,
+          );
+          if (!applied) return old;
+          queueMicrotask(() => onCanvasSceneAppliedRef.current?.(applied));
+          return {
+            ...old,
+            runs: {
+              ...old.runs,
+              [id]: { ...run, lastCanvasScene: applied },
             },
           };
         }

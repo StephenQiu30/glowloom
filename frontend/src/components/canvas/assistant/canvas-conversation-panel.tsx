@@ -51,6 +51,7 @@ export function CanvasConversationPanel({
   onWidthChange,
   onClose,
   onOpenLegacy,
+  onCanvasSceneApplied,
 }: CanvasConversationScope & {
   initialSession?: string;
   selection?: import("@/components/conversations/use-conversation").CanvasSelection;
@@ -64,6 +65,9 @@ export function CanvasConversationPanel({
   onWidthChange: (width: number) => void;
   onClose: () => void;
   onOpenLegacy: () => void;
+  onCanvasSceneApplied?: (
+    scene: import("@/components/conversations/conversation-state").ConversationCanvasSceneSync,
+  ) => void;
 }) {
   const [edit, setEdit] = useState<{
     selection: typeof selection;
@@ -337,6 +341,7 @@ export function CanvasConversationPanel({
               headerActions={selectionControls}
               onSessionTitleChange={setSessionTitle}
               onAccepted={(id) => setSession(id)}
+              onCanvasSceneApplied={onCanvasSceneApplied}
               ownerKey={`${actorID}/${scopeID}`}
               projectID={projectID}
               canvasID={canvasID}

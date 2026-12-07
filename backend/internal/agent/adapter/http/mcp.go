@@ -319,9 +319,7 @@ func (h *BusinessHandler) registerBuiltInHarnessMCPTools(server *mcp.Server) {
 	}
 }
 
-// registerMCP mounts the official MCP Streamable HTTP endpoint (POST/GET/DELETE) for @mastra/mcp.
-func (h *BusinessHandler) registerMCP(router *gin.Engine) {
-	server := h.newOfficialMCPServer()
+func (h *BusinessHandler) mcpStreamableGinHandler(server *mcp.Server) gin.HandlerFunc {
 	streamableHandler := mcp.NewStreamableHTTPHandler(
 		func(_ *http.Request) *mcp.Server { return server },
 		&mcp.StreamableHTTPOptions{
@@ -331,7 +329,7 @@ func (h *BusinessHandler) registerMCP(router *gin.Engine) {
 		},
 	)
 
-	handle := func(c *gin.Context) {
+	return func(c *gin.Context) {
 		if len(h.token) < 32 ||
 			subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+h.token)) != 1 ||
 			c.GetHeader("X-Agent-Audience") != "agent-business" {
@@ -361,8 +359,125 @@ func (h *BusinessHandler) registerMCP(router *gin.Engine) {
 		reqWithCtx := c.Request.WithContext(context.WithValue(c.Request.Context(), mcpIdentityKey{}, caller))
 		streamableHandler.ServeHTTP(c.Writer, reqWithCtx)
 	}
+}
 
+func (h *BusinessHandler) newCanvasMCPServer() *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{
+		Name:    "glowloom-canvas-mcp",
+		Version: "1.0.0",
+	}, nil)
+
+	for _, t := range h.canvasTools {
+		tool := t
+		schema := tool.Descriptor.Parameters
+		if len(schema) == 0 {
+			schema = json.RawMessage(`{"type":"object","properties":{}}`)
+		}
+		annotations := annotationsForTool(tool.Descriptor)
+		if tool.Descriptor.Name == "delete_elements" {
+			annotations.DestructiveHint = boolPtr(true)
+		}
+		mcpTool := &mcp.Tool{
+			Name:        tool.Descriptor.Name,
+			Description: tool.Descriptor.Description,
+			InputSchema: schema,
+			Annotations: annotations,
+			Meta: mcp.Meta{
+				"effect":                 tool.Descriptor.Effect,
+				"roles":                  tool.Descriptor.Roles,
+				"billable":               false,
+				"requiresOptimisticLock": tool.Descriptor.Effect == "write",
+			},
+		}
+		server.AddTool(mcpTool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			caller, _ := ctx.Value(mcpIdentityKey{}).(mcpCallerIdentity)
+			if !caller.valid {
+				return &mcp.CallToolResult{
+					IsError: true,
+					Content: []mcp.Content{
+						&mcp.TextContent{Text: "missing or invalid glowloom identity headers"},
+					},
+				}, nil
+			}
+			args := req.Params.Arguments
+			if len(args) == 0 {
+				args = json.RawMessage(`{}`)
+			}
+			callID := resolveMCPCallID(args)
+			var result domain.CallResult
+			var execErr error
+			switch {
+			case h.atomicCanvasTool != nil:
+				var grant domain.Grant
+				if tool.Descriptor.Name != "read_guide" {
+					var err error
+					_, grant, err = h.executionGrant(ctx, caller.runID, caller.scope)
+					if err != nil {
+						return nil, err
+					}
+				}
+				in := domain.CallInput{
+					Grant: grant,
+					Input: args,
+					Call: domain.CallIdentity{
+						TaskID:          caller.runID.String(),
+						CallID:          callID.String(),
+						CheckpointID:    grant.SubmissionID.String(),
+						Attempt:         1,
+						ContractVersion: tool.Descriptor.ContractVersion,
+						InputHash:       domain.Hash(args),
+					},
+				}
+				receipt, err := h.atomicCanvasTool(ctx, tool.Descriptor.Name, in)
+				result, execErr = receipt.CallResult, err
+			case tool.Execute != nil:
+				result, execErr = tool.Execute(ctx, caller.scope, callID, args)
+			default:
+				return nil, errors.New("canvas mcp executor unavailable")
+			}
+			if execErr != nil {
+				return &mcp.CallToolResult{
+					IsError: true,
+					Content: []mcp.Content{
+						&mcp.TextContent{Text: execErr.Error()},
+					},
+				}, nil
+			}
+			if result.Status != domain.CallStatusCompleted && len(result.Result) > 0 {
+				return &mcp.CallToolResult{
+					IsError: true,
+					Content: []mcp.Content{
+						&mcp.TextContent{Text: string(result.Result)},
+					},
+				}, nil
+			}
+			payload, _ := json.Marshal(result)
+			return &mcp.CallToolResult{
+				IsError: result.Status != domain.CallStatusCompleted,
+				Content: []mcp.Content{
+					&mcp.TextContent{Text: string(payload)},
+				},
+			}, nil
+		})
+	}
+	return server
+}
+
+// registerMCP mounts the official MCP Streamable HTTP endpoint (POST/GET/DELETE) for business tools.
+func (h *BusinessHandler) registerMCP(router *gin.Engine) {
+	handle := h.mcpStreamableGinHandler(h.newOfficialMCPServer())
 	router.POST("/internal/agent-mcp", handle)
 	router.GET("/internal/agent-mcp", handle)
 	router.DELETE("/internal/agent-mcp", handle)
+}
+
+// registerCanvasMCP mounts the dedicated Streamable HTTP Canvas MCP server at /internal/canvas-mcp.
+func (h *BusinessHandler) registerCanvasMCP(router *gin.Engine) {
+	if len(h.canvasTools) == 0 {
+		return
+	}
+	handle := h.mcpStreamableGinHandler(h.newCanvasMCPServer())
+	router.POST("/internal/canvas-mcp", handle)
+	router.GET("/internal/canvas-mcp", handle)
+	router.DELETE("/internal/canvas-mcp", handle)
 }

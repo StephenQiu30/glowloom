@@ -244,7 +244,11 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 
 // BusinessHandler constructs the internal service-authenticated business handler.
 func (b *Boundary) BusinessHandler(token string) *agenthttp.BusinessHandler {
-	return agenthttp.NewBusinessHandler(b.Store, b.Capabilities, token).WithAtomicTools(b.AtomicTool).WithSkills(b.Store).WithInputSources(b.ConversationSources())
+	handler := agenthttp.NewBusinessHandler(b.Store, b.Capabilities, token).WithAtomicTools(b.AtomicTool).WithSkills(b.Store).WithInputSources(b.ConversationSources())
+	if tools := b.CanvasMCPTools(); len(tools) > 0 {
+		handler.WithCanvasMCP(tools, b.AtomicCanvasTool)
+	}
+	return handler
 }
 
 // CheckCanvas checks current access to the scoped canvas.

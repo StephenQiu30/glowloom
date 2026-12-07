@@ -466,6 +466,14 @@ function CollaborativeEditor({
     return () => onCanvasMentionsChange?.(undefined);
   }, [canvasMentions, onCanvasMentionsChange]);
   const [timelineID, setTimelineID] = useState(initialNodeID);
+  const [sceneFocus, setSceneFocus] = useState<{
+    base?: string;
+    nodeID?: string;
+  }>({});
+  const effectiveInitialNodeID =
+    sceneFocus.base === initialNodeID
+      ? (sceneFocus.nodeID ?? initialNodeID)
+      : initialNodeID;
   useEffect(() => {
     onBusyChange?.(view.unsafeToLeave);
     return () => onBusyChange?.(false);
@@ -609,7 +617,7 @@ function CollaborativeEditor({
                   : undefined,
               getDocumentEpoch: client.getDocumentEpoch,
               initialState: graph,
-              initialNodeID,
+              initialNodeID: effectiveInitialNodeID,
               viewStateKey: canvasViewKey(
                 actorID,
                 scopeID,
@@ -819,6 +827,14 @@ function CollaborativeEditor({
             width={conversationWidth}
             onWidthChange={setConversationWidth}
             onClose={closeConversation}
+            onCanvasSceneApplied={(scene) => {
+              if (scene.canvasId === canvasID && scene.focusNodeId) {
+                setSceneFocus({
+                  base: initialNodeID,
+                  nodeID: scene.focusNodeId,
+                });
+              }
+            }}
             onOpenLegacy={() => {
               setConversation("closed");
               setLegacyOpen(true);

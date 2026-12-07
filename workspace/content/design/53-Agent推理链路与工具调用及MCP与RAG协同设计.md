@@ -221,7 +221,7 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \text{StageAllowed} \cap \text{McpDiscovered} \cap \text{HitlGuard}$$
 
 1. **RoleAllowed**：由 `ToolPolicyService` 统一维护角色能力矩阵（例如 `continuity_reviewer` 严格只读，无法接触任何写画布或计费生成工具）。
-2. **SkillDeclared & StageAllowed**：若激活的 Skill 声明了 `glowloom.tools` 白名单或流程阶段限定工具集，仅放行交集工具（自动兼容 `glowloom_` 命名空间前缀归一化）；`glowloom.tools_optional` 标记为可选依赖，不可用时允许降级并在提示词中显式声明证据缺口。
+2. **SkillDeclared & StageAllowed**：若激活的 Skill 声明了 `glowloom.tools` 白名单或流程阶段限定工具集，仅放行交集工具（自动兼容 `glowloom_` 与 `canvas_` 命名空间前缀归一化）；`glowloom.tools_optional` 标记为可选依赖，不可用时允许降级并在提示词中显式声明证据缺口。
 3. **McpDiscovered & 读写并发分级**：仅放行本次运行通过 Schema 校验的工具；只读工具（`effect === 'read'`）在 Pi 内标注 `executionMode: 'parallel'` 支持并发取证，写工具（`effect === 'write'`）与 `delegate_*` 专家委派严格保持 `executionMode: 'sequential'`。
 4. **HitlGuard、钩子拦截与多专家隔离**：计费工具（`effect === 'billable'`）与确认工具禁止模型直调；通过 Pi 原生 `beforeToolCall` / `afterToolCall` 钩子实施 Run 级 `maxToolSteps` 硬顶拦截、禁止专家递归委派，并对超 `24 KiB` 工具返回做安全截断且保留 `structuredContent`。主 Agent 专属输出格式指令（`producerInstructions`）与共享项目上下文（`sharedInstructions`）隔离传参，子专家拥有独立 `maxExpertSteps` 子配额与精简历史窗口，总步数受 `maxTotalTurns` 硬顶保护。
 
@@ -239,11 +239,18 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 
 ### 4.4 官方 MCP 服务与双向强类型 gRPC 通信架构
 
-#### 4.4.1 官方 MCP 会话管理（`McpModule`）
+#### 4.4.1 官方 MCP 会话管理与独立 Canvas MCP 服务（`McpModule`）
 
-- **客户端实现**：`agent/src/business/mcp-client.ts`（基于 `@modelcontextprotocol/sdk` 的 `Client` + `StreamableHTTPClientTransport`）与 `agent/src/modules/mcp/mcp-session.manager.ts`（`McpSessionManagerService`）。
-- **身份与隔离**：每次运行打开独立的 Go 内部 MCP 会话，通过受权头透传 `actorId`、`orgId`、`scopeId`、`projectId`、`runId`、`traceparent` 与 `BusinessToken`，由 Go 内部 MCP 服务（`backend/internal/agent/adapter/http/mcp.go`）在每次工具调用前复核项目权限与画布修订号。
-- **外部 MCP 白名单**：通过 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 配置并由 `McpServiceRegistry` 在运行受理时固定绑定摘要；外部 MCP 严格限制为只读（`effect === 'read'`），单步执行施加显式超时并在运行 `finally` 阶段保证断开所有内部与外部 MCP 客户端。
+- **双内部 MCP 客户端实现**：`agent/src/infrastructure/go-business/mcp-business.client.ts`（基于 `@modelcontextprotocol/sdk` 的 `Client` + `StreamableHTTPClientTransport`）与 `agent/src/modules/mcp/mcp-session.service.ts`（`McpSessionManagerService`），每次运行统一管理两个内部 Streamable HTTP MCP 会话，并在运行 `finally` 阶段保证断开所有连接：
+  - **业务 MCP（`serverId = "glowloom"` → Go `/internal/agent-mcp`）**：承载项目证据取证、剧本/主体/媒体资产查询、模型目录与计费提案等业务工具。
+  - **独立画布 MCP（`serverId = "canvas"` → Go `/internal/canvas-mcp`）**：将无限画布注册为标准声明式 MCP Server（借鉴 `drawcast.me` 的渐进式指南、紧凑场景 DSL 与强校验自修复闭环），向 Agent 暴露 5 个高内聚工具：
+    - `canvas_read_guide`（`read`）：按 topic（`quickstart`/`nodes`/`layout`/`grouping`/`edges`/`media`）按需返回紧凑指南，避免膨胀 System Prompt；
+    - `canvas_inspect`（`read`）：返回修订基线、`bounds` 外接框、节点索引（完整保留 `node_type`）与按 `node_ids` 下钻详情；省略 `canvas_id` 时自动定位当前会话或短剧工作室项目主画布（`project.initial_canvas_id`）；
+    - `canvas_create_scene`（`write`）：接收短 `ref`、`kind`（`group`/`text`/`sticky_note`/`image`/`video`/`audio`，不含已退役的 `storyboard` 历史概念）、`parent_ref`、`edges` 与自动布局策略（`auto_right`/`auto_below`/`origin` + `grid`/`flow_horizontal`/`flow_vertical`/`manual`），由 Go 编译器预校验引用、6 色便签规范、项目媒体归属与禁连便签等规则后编译为闭集 `[]canvasdomain.Operation`；校验失败时返回结构化 `{ errors, warnings }` 供模型自修复重调；
+    - `canvas_patch_nodes` / `canvas_delete_elements`（`write`）：基于显式 `expected_revision` 增量更新或删除节点与连线。
+- **全自动同步与零手动确认**：画布创建/修改/删除均属非计费协作编辑，通过 Go `PrepareCommands(Node Yjs) -> CommitCommands(PG) -> b.canvasNotify(canvasID)` 原子落库并实时推送前端 Yjs WebSocket（同步补齐底层 `canvas_commands` 的 `b.canvasNotify`），无需创作者手动刷新或弹窗确认；Agent 侧 `canvas-bridge.client.ts` 自动注入确定性 `operation_id`、处理 `expected_revision` 冲突熔断并在 `canvas_create_scene` 成功后通过 SSE 发出 `canvas.scene.applied`，驱动前端同画布页及短剧工作室主画布自动平滑 `focusNode` 定位新建区域。
+- **身份与隔离**：所有内部 MCP 调用通过受权头透传 `actorId`、`orgId`、`scopeId`、`projectId`、`runId`、`traceparent` 与 `BusinessToken`，由 Go 侧（`backend/internal/agent/adapter/http/mcp.go` + `backend/internal/app/agent/canvas_mcp.go`）在每次工具调用前复核项目权限、资产归属与画布修订号；普通画布对话与短剧工作室对话全量注入 `currentCanvasId`。
+- **外部 MCP 白名单**：通过 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 配置并由 `McpServiceRegistry` 在运行受理时固定绑定摘要；外部未知 MCP 默认严格限制为只读（`effect === 'read'`），单步执行施加显式超时。
 
 #### 4.4.2 双向强类型 gRPC 与出站 HTTP 边界
 

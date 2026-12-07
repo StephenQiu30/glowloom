@@ -1300,13 +1300,17 @@ export class SessionService implements AgentApplication {
             missing_tools: missing,
           });
       }
-      const currentCanvasId =
-        domain?.contract.scope === 'current-project' &&
-        Object.keys(scopedTools).some(
-          (name) => name.replace(/^glowloom_/, '') === 'canvas_get',
-        )
-          ? await this.options.store.canvasIdForRun(runId)
-          : undefined;
+      const hasCanvasMcpTools = Object.keys(scopedTools).some((name) => {
+        const canon = name.replace(/^glowloom_/, '');
+        return (
+          canon === 'canvas_get' ||
+          canon === 'canvas_inspect' ||
+          canon === 'canvas_create_scene'
+        );
+      });
+      const currentCanvasId = hasCanvasMcpTools
+        ? await this.options.store.canvasIdForRun(runId)
+        : undefined;
       const evidence = new RunEvidence();
       const projectRagRuntime = this.projectEvidenceRag;
       const rawProjectEvidenceGateway = createMcpProjectEvidenceGateway(
@@ -1337,6 +1341,22 @@ export class SessionService implements AgentApplication {
         !selectionRequired &&
         input.manifest.project_evidence === undefined,
       );
+      let streamEventCounter = 0;
+      const publishEphemeralEvent = (
+        event: string,
+        data: Record<string, unknown>,
+      ) => {
+        streamEventCounter += 1;
+        void this.options.eventBus
+          .publish({
+            id: `ephemeral:${runId}:${streamEventCounter}`,
+            seq: 0,
+            runId,
+            event,
+            data: { root_run_id: runId, ...data },
+          })
+          .catch(() => undefined);
+      };
       const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
         observeResult: (name, result) => evidence.observe(name, result),
         runId,
@@ -1391,6 +1411,20 @@ export class SessionService implements AgentApplication {
           await this.emitDurableEvent(runId, 'task.progress', {
             root_run_id: runId,
             ...progress,
+          });
+        },
+        onCanvasSceneApplied: (sceneEvent) => {
+          publishEphemeralEvent('canvas.scene.applied', {
+            canvas_id: sceneEvent.canvasId,
+            ...(sceneEvent.focusNodeId
+              ? { focus_node_id: sceneEvent.focusNodeId }
+              : {}),
+            created_node_ids: sceneEvent.createdNodeIds,
+            created_count: sceneEvent.createdCount,
+            ...(sceneEvent.revision !== undefined
+              ? { revision: sceneEvent.revision }
+              : {}),
+            ...(sceneEvent.bounds ? { bounds: sceneEvent.bounds } : {}),
           });
         },
       });
@@ -1599,22 +1633,6 @@ export class SessionService implements AgentApplication {
       };
       let recordedAppliedSkills = false;
       const collectedReasoningParts: string[] = [];
-      let streamEventCounter = 0;
-      const publishEphemeralEvent = (
-        event: string,
-        data: Record<string, unknown>,
-      ) => {
-        streamEventCounter += 1;
-        void this.options.eventBus
-          .publish({
-            id: `ephemeral:${runId}:${streamEventCounter}`,
-            seq: 0,
-            runId,
-            event,
-            data: { root_run_id: runId, ...data },
-          })
-          .catch(() => undefined);
-      };
       const handlePiRuntimeEvent = (event: PiRuntimeEvent) => {
         if (event.type === 'reasoning.start') {
           publishEphemeralEvent('assistant.reasoning.start', {

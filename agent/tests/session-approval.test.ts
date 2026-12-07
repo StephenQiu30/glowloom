@@ -35,6 +35,10 @@ jest.unstable_mockModule(
       }),
       disconnect: async () => {},
     }),
+    createCanvasMcpClient: () => ({
+      listTools: async () => ({}),
+      disconnect: async () => {},
+    }),
   }),
 );
 
