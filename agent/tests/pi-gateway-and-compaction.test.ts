@@ -454,7 +454,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       repository,
     });
 
-    expect(sessionResult).toEqual({ compacted: true, summaryId: 'sum-uuid-1' });
+    expect(sessionResult).toMatchObject({
+      compacted: true,
+      summaryId: 'sum-uuid-1',
+      invalidatedSummaryIds: [],
+    });
     expect(saveContextSummary).toHaveBeenCalledTimes(1);
   });
 

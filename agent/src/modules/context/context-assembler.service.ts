@@ -9,14 +9,28 @@ import {
 
 const EVIDENCE_HEADER = '已授权项目证据：\n';
 const SUMMARY_HEADER = '历史区间摘要：\n';
+const CROSS_SESSION_HEADER =
+  '同项目近期会话参考记忆（仅供连续性参考，若与当前指令、项目约定或最新证据冲突请以高优先级为准）：\n';
+const CONFLICT_PRECEDENCE_RULE =
+  '记忆与约束裁决优先级（冲突时严格从高到低服从）：1.当前用户显式指令 > 2.项目共享约定（Layer 4） > 3.已授权项目证据 [E1] > 4.创作者显式偏好（项目级 > 全局） > 5.当前会话上下文（最近轮次 > 区间摘要） > 6.同项目近期会话参考记忆。严禁擅自修改或无视项目共享约定。';
 const TRUNCATION_SUFFIX = '…[已截断]';
 const MIN_TRUNCATED_EXCERPT_TOKENS = 24;
+const MAX_CROSS_SESSION_TOKENS = 1200;
+const CROSS_SESSION_BUDGET_RATIO = 0.08;
 
 export interface ContextSummarySlice {
   id: string;
   fromSeq: number;
   throughSeq: number;
   summaryText: string;
+}
+
+export interface CrossSessionMemorySlice {
+  id: string;
+  sessionId: string;
+  summaryText: string;
+  score: number;
+  createdAt?: string;
 }
 
 export interface ContextEvidenceSnippet {
@@ -36,9 +50,12 @@ export interface ContextAssemblyInput {
   currentGoal: string;
   selectionSnapshot?: string;
   confirmedConstraints?: readonly string[];
+  projectMemoryVersion?: string;
   evidence?: readonly ContextEvidenceSnippet[];
   preferences?: readonly string[];
+  preferenceKeys?: readonly string[];
   summaries?: readonly ContextSummarySlice[];
+  crossSessionMemories?: readonly CrossSessionMemorySlice[];
   recentHistory?: readonly PublicHistoryTurn[];
 }
 
@@ -49,9 +66,13 @@ export interface ContextManifest {
   estimatedInputTokens: number;
   compactionRecommended: boolean;
   includedSummaryIds: string[];
+  includedCrossSessionMemoryIds: string[];
+  includedPreferenceKeys: string[];
+  projectMemoryVersion?: string;
   includedEvidenceCitations: string[];
   droppedHistoryCount: number;
   droppedEvidenceCount: number;
+  droppedCrossSessionCount: number;
 }
 
 export interface AssembledContext {
@@ -62,15 +83,17 @@ export interface AssembledContext {
 }
 
 /**
- * 8-layer priority Context Assembler per Design 48 §7.6.1:
+ * 8-layer priority Context Assembler + L2-B Cross-Session Memory slot
+ * per Design 48 §7.6.1 & Design 55 §3–§4:
  * 1. System & role instructions
  * 2. Active Skill instructions & progressive discovery inventory
  * 3. Current user request & canvas selection
- * 4. Confirmed task constraints (non-droppable)
+ * 4. Confirmed project/task constraints (L3 Project Memory — non-droppable)
  * 5. Authorized project evidence [E1]
- * 6. Persistent user/project preferences
- * 7. Interval compaction summaries
- * 8. Recent full conversation turns (with cross-turn reasoning stripped)
+ * 6. Persistent user/project preferences (L2-A, project > actor)
+ * 7. Current session interval compaction summaries (L1)
+ * 8. Recent full conversation turns (L1, cross-turn reasoning stripped)
+ * 9. Cross-session episodic memory (L2-B, capped at min(8%, 1200 tokens), never displaces L5/L8)
  */
 @Injectable()
 export class ContextAssemblerService {
@@ -82,15 +105,22 @@ export class ContextAssemblerService {
   assemble(input: ContextAssemblyInput): AssembledContext {
     const budget = this.tokenBudget.plan(input.budget);
 
+    const hasMemoryLayers = Boolean(
+      input.confirmedConstraints?.length ||
+      input.preferences?.length ||
+      input.crossSessionMemories?.length,
+    );
+
     const systemSections = [
       input.systemInstructions.trim(),
       input.activeSkillInstructions?.trim(),
       input.skillInventoryText?.trim(),
+      hasMemoryLayers ? CONFLICT_PRECEDENCE_RULE : undefined,
       input.confirmedConstraints?.length
         ? `已确认约束（必须遵守）：\n${input.confirmedConstraints.map((c) => `- ${c}`).join('\n')}`
         : undefined,
       input.preferences?.length
-        ? `创作者显式偏好：\n${input.preferences.map((p) => `- ${p}`).join('\n')}`
+        ? `创作者显式偏好（如与项目约定冲突请服从项目约定）：\n${input.preferences.map((p) => `- ${p}`).join('\n')}`
         : undefined,
     ].filter((s): s is string => Boolean(s && s.length > 0));
 
@@ -148,7 +178,7 @@ export class ContextAssemblerService {
       }
     }
 
-    // Layer 7: Interval summaries (account for section header and seq prefix).
+    // Layer 7: Current session interval summaries (account for header and seq prefix).
     const includedSummaries: ContextSummarySlice[] = [];
     const summaryHeaderCost = this.tokenBudget.estimateTokens(SUMMARY_HEADER);
     for (const summary of input.summaries ?? []) {
@@ -183,6 +213,35 @@ export class ContextAssemblerService {
     }
     const history = keptReversed.reverse();
 
+    // L2-B Cross-session episodic memory: strictly capped at min(8% window, 1200 tokens)
+    // and allocated only from remaining budget so it never displaces [E1] or recent turns.
+    const includedCrossSession: CrossSessionMemorySlice[] = [];
+    let droppedCrossSessionCount = 0;
+    const crossSessionCap = Math.min(
+      Math.floor(budget.availableInputTokens * CROSS_SESSION_BUDGET_RATIO),
+      MAX_CROSS_SESSION_TOKENS,
+    );
+    let crossSessionUsed = 0;
+    const crossHeaderCost =
+      this.tokenBudget.estimateTokens(CROSS_SESSION_HEADER);
+    for (const mem of input.crossSessionMemories ?? []) {
+      const headerOverhead =
+        includedCrossSession.length === 0 ? crossHeaderCost : 0;
+      const dateTag = mem.createdAt ? `${mem.createdAt.slice(0, 10)} ` : '';
+      const rendered = `- (${dateTag}历史会话) ${mem.summaryText}`;
+      const cost = headerOverhead + this.tokenBudget.estimateTokens(rendered);
+      if (
+        crossSessionUsed + cost <= crossSessionCap &&
+        usedTokens + cost <= budget.availableInputTokens
+      ) {
+        includedCrossSession.push(mem);
+        crossSessionUsed += cost;
+        usedTokens += cost;
+      } else {
+        droppedCrossSessionCount += 1;
+      }
+    }
+
     const extraSystemParts: string[] = [systemBase];
     if (includedEvidence.length > 0) {
       extraSystemParts.push(
@@ -201,24 +260,44 @@ export class ContextAssemblerService {
           .join('\n')}`,
       );
     }
+    if (includedCrossSession.length > 0) {
+      extraSystemParts.push(
+        `${CROSS_SESSION_HEADER}${includedCrossSession
+          .map((m) => {
+            const dateTag = m.createdAt ? `${m.createdAt.slice(0, 10)} ` : '';
+            return `- (${dateTag}历史会话) ${m.summaryText}`;
+          })
+          .join('\n')}`,
+      );
+    }
+
+    const manifest: ContextManifest = {
+      runId: input.runId,
+      modelKey: input.modelKey,
+      budget,
+      estimatedInputTokens: usedTokens,
+      compactionRecommended:
+        usedTokens >= budget.compactionThresholdTokens ||
+        droppedHistoryCount > 0,
+      includedSummaryIds: includedSummaries.map((s) => s.id),
+      includedCrossSessionMemoryIds: includedCrossSession.map((m) => m.id),
+      includedPreferenceKeys: input.preferenceKeys
+        ? [...input.preferenceKeys]
+        : [],
+      ...(input.projectMemoryVersion
+        ? { projectMemoryVersion: input.projectMemoryVersion }
+        : {}),
+      includedEvidenceCitations: includedEvidence.map((e) => e.citation),
+      droppedHistoryCount,
+      droppedEvidenceCount,
+      droppedCrossSessionCount,
+    };
 
     return {
       systemPrompt: extraSystemParts.filter(Boolean).join('\n\n'),
       history,
       userPrompt,
-      manifest: {
-        runId: input.runId,
-        modelKey: input.modelKey,
-        budget,
-        estimatedInputTokens: usedTokens,
-        compactionRecommended:
-          usedTokens >= budget.compactionThresholdTokens ||
-          droppedHistoryCount > 0,
-        includedSummaryIds: includedSummaries.map((s) => s.id),
-        includedEvidenceCitations: includedEvidence.map((e) => e.citation),
-        droppedHistoryCount,
-        droppedEvidenceCount,
-      },
+      manifest,
     };
   }
 }

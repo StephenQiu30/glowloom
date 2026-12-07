@@ -1,12 +1,118 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+import { AgentError } from '../../common/errors/agent.errors.js';
 import type { ContextManifest } from './context-assembler.service.js';
 import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
 
+export const MAX_ACTOR_PREFERENCES = 50;
+export const MAX_PROJECT_PREFERENCES = 30;
+export const MAX_PREF_KEY_LENGTH = 64;
+export const MAX_PREF_VALUE_LENGTH = 500;
+
+export interface StructuredSummaryJson {
+  schemaVersion: 1;
+  text: string;
+  goals?: string[];
+  decisions?: string[];
+  openQuestions?: string[];
+  canvasRefs?: string[];
+  evidenceCitations?: string[];
+  shortSessionSnapshot?: boolean;
+  rolledUp?: boolean;
+}
+
+export interface ActiveSummaryRecord {
+  id: string;
+  sessionId: string;
+  fromSeq: number;
+  throughSeq: number;
+  summaryText: string;
+  hasDecisions: boolean;
+  shortSessionSnapshot: boolean;
+  createdAt: Date;
+  evidenceRefs: unknown[];
+}
+
+export interface UserPreferenceRecord {
+  id: string;
+  actorId: string;
+  orgId: string;
+  projectId?: string;
+  scope: 'actor' | 'project';
+  key: string;
+  value: string;
+  sourceRunId?: string;
+  updatedAt: Date;
+}
+
+function parseSummaryJson(json: unknown): {
+  summaryText: string;
+  hasDecisions: boolean;
+  shortSessionSnapshot: boolean;
+} {
+  if (typeof json === 'string') {
+    return {
+      summaryText: json.trim(),
+      hasDecisions: false,
+      shortSessionSnapshot: false,
+    };
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    return {
+      summaryText: '',
+      hasDecisions: false,
+      shortSessionSnapshot: false,
+    };
+  }
+  const record = json as Record<string, unknown>;
+  let summaryText = '';
+  if (typeof record.text === 'string') {
+    summaryText = record.text;
+  } else if (typeof record.summary === 'string') {
+    summaryText = record.summary;
+  } else {
+    summaryText = JSON.stringify(record);
+  }
+  const decisions = Array.isArray(record.decisions)
+    ? record.decisions.filter(
+        (item): item is string =>
+          typeof item === 'string' && item.trim().length > 0,
+      )
+    : [];
+  const shortSessionSnapshot = record.shortSessionSnapshot === true;
+  return {
+    summaryText: summaryText.trim(),
+    hasDecisions: decisions.length > 0,
+    shortSessionSnapshot,
+  };
+}
+
 /**
- * Prisma 7 repository for Context Engineering tables (`agent.context_summaries`,
- * `agent.user_preferences`, `agent.context_manifests`). Zero runtime DDL.
+ * Resolves effective creator preferences where `project` scope overrides
+ * `actor` scope for the same key (Design 55 §3 & §4.3.1).
+ */
+export function resolveEffectivePreferences(
+  records: readonly UserPreferenceRecord[],
+): UserPreferenceRecord[] {
+  const byKey = new Map<string, UserPreferenceRecord>();
+  for (const record of records) {
+    if (record.scope === 'actor') {
+      byKey.set(record.key.toLowerCase(), record);
+    }
+  }
+  for (const record of records) {
+    if (record.scope === 'project') {
+      byKey.set(record.key.toLowerCase(), record);
+    }
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * Prisma 7 repository for Context Engineering & Long-Term Memory tables
+ * (`agent.context_summaries`, `agent.user_preferences`, `agent.context_manifests`).
+ * Zero runtime DDL (Design 55 `DEC-MEM-02`).
  */
 @Injectable()
 export class ContextMemoryRepository {
@@ -49,14 +155,7 @@ export class ContextMemoryRepository {
   async listActiveSummaries(
     sessionId: string,
     limit = 8,
-  ): Promise<
-    Array<{
-      id: string;
-      fromSeq: number;
-      throughSeq: number;
-      summaryText: string;
-    }>
-  > {
+  ): Promise<ActiveSummaryRecord[]> {
     const rows = await this.db.contextSummary.findMany({
       where: {
         sessionId,
@@ -66,69 +165,141 @@ export class ContextMemoryRepository {
       take: Math.max(1, Math.min(32, limit)),
       select: {
         id: true,
+        sessionId: true,
         fromSeq: true,
         throughSeq: true,
         summaryJson: true,
+        evidenceRefs: true,
+        createdAt: true,
       },
     });
 
     return rows
       .reverse()
       .map((row) => {
-        const json = row.summaryJson;
-        let summaryText = '';
-        if (typeof json === 'string') {
-          summaryText = json;
-        } else if (json && typeof json === 'object' && !Array.isArray(json)) {
-          const record = json as Record<string, unknown>;
-          if (typeof record.text === 'string') {
-            summaryText = record.text;
-          } else if (typeof record.summary === 'string') {
-            summaryText = record.summary;
-          } else {
-            summaryText = JSON.stringify(record);
-          }
-        }
+        const parsed = parseSummaryJson(row.summaryJson);
         return {
           id: row.id,
+          sessionId: row.sessionId,
           fromSeq: Number(row.fromSeq),
           throughSeq: Number(row.throughSeq),
-          summaryText: summaryText.trim(),
+          summaryText: parsed.summaryText,
+          hasDecisions: parsed.hasDecisions,
+          shortSessionSnapshot: parsed.shortSessionSnapshot,
+          createdAt: row.createdAt,
+          evidenceRefs: Array.isArray(row.evidenceRefs) ? row.evidenceRefs : [],
         };
       })
       .filter((row) => row.summaryText.length > 0);
   }
 
-  async invalidateSessionSummaries(sessionId: string): Promise<void> {
-    await this.db.contextSummary.updateMany({
+  /**
+   * L2-B cross-session episodic memory whitelist query (Design 55 §4.3.2).
+   * Strictly scoped to `(actorId, projectId)` excluding the active `sessionId`.
+   */
+  async listProjectCrossSessionSummaries(input: {
+    actorId: string;
+    projectId: string;
+    excludeSessionId: string;
+    limit?: number;
+  }): Promise<ActiveSummaryRecord[]> {
+    const rows = await this.db.contextSummary.findMany({
+      where: {
+        actorId: input.actorId,
+        projectId: input.projectId,
+        sessionId: { not: input.excludeSessionId },
+        invalidatedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: Math.max(1, Math.min(48, input.limit ?? 24)),
+      select: {
+        id: true,
+        sessionId: true,
+        fromSeq: true,
+        throughSeq: true,
+        summaryJson: true,
+        evidenceRefs: true,
+        createdAt: true,
+      },
+    });
+
+    return rows
+      .map((row) => {
+        const parsed = parseSummaryJson(row.summaryJson);
+        return {
+          id: row.id,
+          sessionId: row.sessionId,
+          fromSeq: Number(row.fromSeq),
+          throughSeq: Number(row.throughSeq),
+          summaryText: parsed.summaryText,
+          hasDecisions: parsed.hasDecisions,
+          shortSessionSnapshot: parsed.shortSessionSnapshot,
+          createdAt: row.createdAt,
+          evidenceRefs: Array.isArray(row.evidenceRefs) ? row.evidenceRefs : [],
+        };
+      })
+      .filter((row) => row.summaryText.length > 0);
+  }
+
+  async invalidateSessionSummaries(sessionId: string): Promise<string[]> {
+    const active = await this.db.contextSummary.findMany({
       where: {
         sessionId,
+        invalidatedAt: null,
+      },
+      select: { id: true },
+    });
+    if (active.length === 0) return [];
+    const ids = active.map((row) => row.id);
+    await this.db.contextSummary.updateMany({
+      where: {
+        id: { in: ids },
         invalidatedAt: null,
       },
       data: {
         invalidatedAt: new Date(),
       },
     });
+    return ids;
+  }
+
+  async invalidateSummaryIds(ids: readonly string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const uniqueIds = [...new Set(ids)];
+    await this.db.contextSummary.updateMany({
+      where: {
+        id: { in: uniqueIds },
+        invalidatedAt: null,
+      },
+      data: {
+        invalidatedAt: new Date(),
+      },
+    });
+    return uniqueIds;
   }
 
   async listActivePreferences(input: {
     actorId: string;
     orgId: string;
     projectId?: string;
-  }): Promise<
-    Array<{ scope: 'actor' | 'project'; key: string; value: string }>
-  > {
+  }): Promise<UserPreferenceRecord[]> {
     const rows = await this.db.userPreference.findMany({
       where: {
         actorId: input.actorId,
         orgId: input.orgId,
         deletedAt: null,
       },
+      orderBy: { updatedAt: 'desc' },
       select: {
+        id: true,
+        actorId: true,
+        orgId: true,
+        projectId: true,
         scope: true,
         prefKey: true,
         prefValue: true,
-        projectId: true,
+        sourceRunId: true,
+        updatedAt: true,
       },
     });
 
@@ -141,10 +312,174 @@ export class ContextMemoryRepository {
             row.projectId === input.projectId),
       )
       .map((row) => ({
+        id: row.id,
+        actorId: row.actorId,
+        orgId: row.orgId,
+        ...(row.projectId ? { projectId: row.projectId } : {}),
         scope: row.scope as 'actor' | 'project',
         key: row.prefKey,
         value: row.prefValue,
+        ...(row.sourceRunId ? { sourceRunId: row.sourceRunId } : {}),
+        updatedAt: row.updatedAt,
       }));
+  }
+
+  async upsertPreference(input: {
+    actorId: string;
+    orgId: string;
+    projectId?: string;
+    scope: 'actor' | 'project';
+    key: string;
+    value: string;
+    sourceRunId?: string;
+  }): Promise<UserPreferenceRecord> {
+    const key = input.key.trim();
+    const value = input.value.trim();
+    if (!key || Array.from(key).length > MAX_PREF_KEY_LENGTH) {
+      throw new AgentError(
+        'invalid_request',
+        `Preference key must be 1..${MAX_PREF_KEY_LENGTH} characters`,
+        400,
+      );
+    }
+    if (!value || Array.from(value).length > MAX_PREF_VALUE_LENGTH) {
+      throw new AgentError(
+        'invalid_request',
+        `Preference value must be 1..${MAX_PREF_VALUE_LENGTH} characters`,
+        400,
+      );
+    }
+    const targetProjectId =
+      input.scope === 'project' ? input.projectId?.trim() : undefined;
+    if (input.scope === 'project' && !targetProjectId) {
+      throw new AgentError(
+        'invalid_request',
+        'projectId is required for project-scoped preference',
+        400,
+      );
+    }
+
+    const existing = await this.db.userPreference.findFirst({
+      where: {
+        actorId: input.actorId,
+        orgId: input.orgId,
+        scope: input.scope,
+        projectId: targetProjectId ?? null,
+        prefKey: key,
+        deletedAt: null,
+      },
+    });
+
+    const now = new Date();
+    if (existing) {
+      const updated = await this.db.userPreference.update({
+        where: { id: existing.id },
+        data: {
+          prefValue: value,
+          sourceRunId: input.sourceRunId ?? existing.sourceRunId,
+          updatedAt: now,
+        },
+      });
+      return {
+        id: updated.id,
+        actorId: updated.actorId,
+        orgId: updated.orgId,
+        ...(updated.projectId ? { projectId: updated.projectId } : {}),
+        scope: updated.scope as 'actor' | 'project',
+        key: updated.prefKey,
+        value: updated.prefValue,
+        ...(updated.sourceRunId ? { sourceRunId: updated.sourceRunId } : {}),
+        updatedAt: updated.updatedAt,
+      };
+    }
+
+    const activeCount = await this.db.userPreference.count({
+      where: {
+        actorId: input.actorId,
+        orgId: input.orgId,
+        scope: input.scope,
+        projectId: targetProjectId ?? null,
+        deletedAt: null,
+      },
+    });
+    const limit =
+      input.scope === 'project'
+        ? MAX_PROJECT_PREFERENCES
+        : MAX_ACTOR_PREFERENCES;
+    if (activeCount >= limit) {
+      throw new AgentError(
+        'preference_limit_exceeded',
+        input.scope === 'project'
+          ? `项目个人偏好已达上限（${MAX_PROJECT_PREFERENCES} 条），请先删除旧偏好。`
+          : `全局个人偏好已达上限（${MAX_ACTOR_PREFERENCES} 条），请先删除旧偏好。`,
+        409,
+      );
+    }
+
+    const created = await this.db.userPreference.create({
+      data: {
+        id: randomUUID(),
+        actorId: input.actorId,
+        orgId: input.orgId,
+        projectId: targetProjectId ?? null,
+        scope: input.scope,
+        prefKey: key,
+        prefValue: value,
+        sourceRunId: input.sourceRunId ?? null,
+        updatedAt: now,
+      },
+    });
+    return {
+      id: created.id,
+      actorId: created.actorId,
+      orgId: created.orgId,
+      ...(created.projectId ? { projectId: created.projectId } : {}),
+      scope: created.scope as 'actor' | 'project',
+      key: created.prefKey,
+      value: created.prefValue,
+      ...(created.sourceRunId ? { sourceRunId: created.sourceRunId } : {}),
+      updatedAt: created.updatedAt,
+    };
+  }
+
+  async softDeletePreference(input: {
+    id: string;
+    actorId: string;
+    orgId: string;
+  }): Promise<{ deleted: boolean; id: string }> {
+    const result = await this.db.userPreference.updateMany({
+      where: {
+        id: input.id,
+        actorId: input.actorId,
+        orgId: input.orgId,
+        deletedAt: null,
+      },
+      data: {
+        deletedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    return { deleted: result.count > 0, id: input.id };
+  }
+
+  async getLatestContextManifest(
+    sessionId: string,
+  ): Promise<{ projectMemoryVersion?: string } | undefined> {
+    const row = await this.db.contextManifest.findFirst({
+      where: { sessionId },
+      orderBy: { createdAt: 'desc' },
+      select: { manifest: true },
+    });
+    if (!row || !row.manifest || typeof row.manifest !== 'object') {
+      return undefined;
+    }
+    const manifestObj = row.manifest as Record<string, unknown>;
+    const version =
+      typeof manifestObj.projectMemoryVersion === 'string' &&
+      manifestObj.projectMemoryVersion.trim().length > 0
+        ? manifestObj.projectMemoryVersion.trim()
+        : undefined;
+    return version ? { projectMemoryVersion: version } : {};
   }
 
   async recordContextManifest(

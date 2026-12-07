@@ -497,12 +497,66 @@ export function applyStreamingEvent(
       return undefined;
   }
 }
+export interface ConversationMemoryUpdate {
+  action: "saved" | "deleted";
+  preference: {
+    id: string;
+    scope: "actor" | "project";
+    pref_key: string;
+    pref_value: string;
+  };
+}
+
+export function readMemoryUpdate(
+  value: unknown,
+): ConversationMemoryUpdate | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return undefined;
+  const raw = value as Record<string, unknown>;
+  const action =
+    raw.action === "saved" || raw.action === "deleted" ? raw.action : undefined;
+  const pref = raw.preference;
+  if (!action || !pref || typeof pref !== "object" || Array.isArray(pref))
+    return undefined;
+  const p = pref as Record<string, unknown>;
+  if (
+    typeof p.id !== "string" ||
+    !p.id ||
+    (p.scope !== "actor" && p.scope !== "project") ||
+    typeof p.pref_key !== "string" ||
+    !p.pref_key ||
+    typeof p.pref_value !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    action,
+    preference: {
+      id: p.id,
+      scope: p.scope,
+      pref_key: p.pref_key,
+      pref_value: p.pref_value,
+    },
+  };
+}
+
+export function readMemoryUpdates(value: unknown): ConversationMemoryUpdate[] {
+  if (!Array.isArray(value)) return [];
+  const out: ConversationMemoryUpdate[] = [];
+  for (const item of value) {
+    const parsed = readMemoryUpdate(item);
+    if (parsed) out.push(parsed);
+  }
+  return out;
+}
+
 export interface ConversationRun {
   snapshot: API.RunSnapshot;
   messages: API.PublicMessage[];
   older?: { before: string; through: string };
   streaming?: ConversationStreamingState;
   lastCanvasScene?: ConversationCanvasSceneSync;
+  memoryUpdates?: ConversationMemoryUpdate[];
 }
 export function evidenceHidden(snapshot: API.RunSnapshot) {
   return (
@@ -557,6 +611,9 @@ export function mergeRun(
     ...(keepStreaming ? { streaming: keepStreaming } : {}),
     ...(current?.lastCanvasScene
       ? { lastCanvasScene: current.lastCanvasScene }
+      : {}),
+    ...(current?.memoryUpdates?.length
+      ? { memoryUpdates: current.memoryUpdates }
       : {}),
   };
 }

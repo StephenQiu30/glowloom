@@ -53,6 +53,7 @@ type PublicHandler struct {
 	storyboardTargets func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) ([]app.StoryboardTarget, error)
 	history           app.ConversationHistoryReader
 	unresolved        app.UnresolvedConversationReader
+	projectMemory     func(context.Context, uuid.UUID) (any, string, error)
 	concurrent        chan struct{}
 }
 
@@ -82,6 +83,12 @@ func (h *PublicHandler) WithShotVideo(prepare func(context.Context, domain.Autho
 // WithShotFields installs the user-facing single-field decision owner.
 func (h *PublicHandler) WithShotFields(decide func(context.Context, domain.Authority, uuid.UUID, string) (app.ShotFieldDecision, error)) *PublicHandler {
 	h.shotField = decide
+	return h
+}
+
+// WithProjectMemory injects an authorized project memory reader for L3 authority constraints.
+func (h *PublicHandler) WithProjectMemory(read func(context.Context, uuid.UUID) (any, string, error)) *PublicHandler {
+	h.projectMemory = read
 	return h
 }
 
@@ -121,6 +128,9 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g.GET("/projects/:pid/agent/sessions/:sid/submissions/:requestId", h.Submission)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/messages", h.Messages)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/messages/:messageId", h.Message)
+	g.GET("/projects/:pid/agent/memory/preferences", h.ListMemoryPreferences)
+	g.PUT("/projects/:pid/agent/memory/preferences", h.UpsertMemoryPreference)
+	g.DELETE("/projects/:pid/agent/memory/preferences/:prefId", h.DeleteMemoryPreference)
 }
 func (h *PublicHandler) scope(c *gin.Context, write bool) (domain.Scope, bool) {
 	pid, ok := httpapi.PathUUID(c, "pid")
@@ -185,6 +195,14 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 			return
 		}
 		params["messageId"] = value
+	}
+	if value := c.Param("prefId"); value != "" {
+		parsed, err := uuid.Parse(value)
+		if err != nil {
+			send(c, nil, domain.ErrInvalid)
+			return
+		}
+		params["prefId"] = parsed.String()
 	}
 	query := scopeQuery(scope)
 	for _, key := range []string{"limit", "cursor", "before", "through"} {
@@ -712,6 +730,17 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		send(c, nil, domain.ErrInvalid)
 		return
 	}
+	if h.projectMemory != nil {
+		if items, version, memErr := h.projectMemory(c.Request.Context(), scope.ProjectID); memErr == nil {
+			if body.Manifest == nil {
+				body.Manifest = map[string]any{}
+			}
+			body.Manifest["project_memory"] = items
+			if version != "" {
+				body.Manifest["project_memory_version"] = version
+			}
+		}
+	}
 	if in.RetryOfRunID != nil {
 		value := in.RetryOfRunID.String()
 		body.RetryOfRunId = &value
@@ -975,4 +1004,97 @@ func (h *PublicHandler) Events(c *gin.Context) {
 		frame.Reset()
 		frameIsEphemeral = false
 	}
+}
+
+// AgentMemoryPreference represents a caller-owned personal or project Agent preference.
+type AgentMemoryPreference struct {
+	ID          string `json:"id"`
+	Scope       string `json:"scope"`
+	ProjectID   string `json:"project_id,omitempty"`
+	PrefKey     string `json:"pref_key"`
+	PrefValue   string `json:"pref_value"`
+	SourceRunID string `json:"source_run_id,omitempty"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+// AgentMemoryPreferencesResponse lists global and project-scoped personal preferences.
+type AgentMemoryPreferencesResponse struct {
+	ActorPreferences   []AgentMemoryPreference `json:"actor_preferences"`
+	ProjectPreferences []AgentMemoryPreference `json:"project_preferences"`
+}
+
+// UpsertMemoryPreferenceResponse returns the created or updated personal preference.
+type UpsertMemoryPreferenceResponse struct {
+	Preference AgentMemoryPreference `json:"preference"`
+}
+
+// DeleteMemoryPreferenceResponse confirms soft deletion of a personal preference.
+type DeleteMemoryPreferenceResponse struct {
+	Deleted bool   `json:"deleted"`
+	ID      string `json:"id"`
+}
+
+// ListMemoryPreferences lists the caller's global and project-scoped personal Agent preferences.
+// @Summary 读取个人记忆与偏好列表
+// @ID listAgentMemoryPreferences
+// @Tags Agent
+// @Produce json
+// @Param pid path string true "项目UUID"
+// @Success 200 {object} AgentMemoryPreferencesResponse
+// @Router /api/projects/{pid}/agent/memory/preferences [get]
+func (h *PublicHandler) ListMemoryPreferences(c *gin.Context) {
+	scope, ok := h.scope(c, false)
+	if !ok {
+		return
+	}
+	h.proxy(c, "listAgentMemoryPreferences", scope, nil)
+}
+
+// UpsertMemoryPreference creates or updates a caller-owned personal Agent preference.
+// @Summary 新增或更新个人偏好
+// @ID upsertAgentMemoryPreference
+// @Tags Agent
+// @Accept json
+// @Produce json
+// @Param pid path string true "项目UUID"
+// @Param body body runtimeclient.UpsertMemoryPreferenceRequest true "偏好内容"
+// @Success 200 {object} UpsertMemoryPreferenceResponse
+// @Router /api/projects/{pid}/agent/memory/preferences [put]
+func (h *PublicHandler) UpsertMemoryPreference(c *gin.Context) {
+	scope, ok := h.scope(c, false)
+	if !ok {
+		return
+	}
+	var in runtimeclient.UpsertMemoryPreferenceRequest
+	if !httpapi.Decode(c, &in) {
+		return
+	}
+	in.Scope = strings.TrimSpace(in.Scope)
+	in.PrefKey = strings.TrimSpace(in.PrefKey)
+	in.PrefValue = strings.TrimSpace(in.PrefValue)
+	if (in.Scope != "actor" && in.Scope != "project") || in.PrefKey == "" || utf8.RuneCountInString(in.PrefKey) > 64 || in.PrefValue == "" || utf8.RuneCountInString(in.PrefValue) > 500 {
+		send(c, nil, domain.ErrInvalid)
+		return
+	}
+	h.proxy(c, "upsertAgentMemoryPreference", scope, in)
+}
+
+// DeleteMemoryPreference soft-deletes a caller-owned personal Agent preference.
+// @Summary 删除（遗忘）个人偏好
+// @ID deleteAgentMemoryPreference
+// @Tags Agent
+// @Produce json
+// @Param pid path string true "项目UUID"
+// @Param prefId path string true "偏好UUID"
+// @Success 200 {object} DeleteMemoryPreferenceResponse
+// @Router /api/projects/{pid}/agent/memory/preferences/{prefId} [delete]
+func (h *PublicHandler) DeleteMemoryPreference(c *gin.Context) {
+	scope, ok := h.scope(c, false)
+	if !ok {
+		return
+	}
+	if _, ok := httpapi.PathUUID(c, "prefId"); !ok {
+		return
+	}
+	h.proxy(c, "deleteAgentMemoryPreference", scope, nil)
 }

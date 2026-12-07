@@ -108,6 +108,62 @@ export async function assembleAgentEpisodeTimeline(
   );
 }
 
+/** 读取个人记忆与偏好列表 GET /api/projects/${param0}/agent/memory/preferences */
+export async function listAgentMemoryPreferences(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAgentMemoryPreferencesParams,
+  options?: RequestOptions,
+) {
+  const { pid: param0, ...queryParams } = params;
+  return request<API.AgentMemoryPreferencesResponse>(
+    `/api/projects/${param0}/agent/memory/preferences`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 新增或更新个人偏好 PUT /api/projects/${param0}/agent/memory/preferences */
+export async function upsertAgentMemoryPreference(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.upsertAgentMemoryPreferenceParams,
+  body: API.UpsertMemoryPreferenceRequest,
+  options?: RequestOptions,
+) {
+  const { pid: param0, ...queryParams } = params;
+  return request<API.UpsertMemoryPreferenceResponse>(
+    `/api/projects/${param0}/agent/memory/preferences`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 删除（遗忘）个人偏好 DELETE /api/projects/${param0}/agent/memory/preferences/${param1} */
+export async function deleteAgentMemoryPreference(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.deleteAgentMemoryPreferenceParams,
+  options?: RequestOptions,
+) {
+  const { pid: param0, prefId: param1, ...queryParams } = params;
+  return request<API.DeleteMemoryPreferenceResponse>(
+    `/api/projects/${param0}/agent/memory/preferences/${param1}`,
+    {
+      method: "DELETE",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
 /** 当前项目我的 Agent 会话 GET /api/projects/${param0}/agent/sessions */
 export async function listAgentSessions(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

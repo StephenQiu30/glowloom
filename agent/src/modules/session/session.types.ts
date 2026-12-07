@@ -107,6 +107,23 @@ export interface ApplyDecisionInput {
   payload: Record<string, unknown>;
 }
 
+export interface UserPreferenceView {
+  id: string;
+  scope: 'actor' | 'project';
+  project_id?: string;
+  pref_key: string;
+  pref_value: string;
+  source_run_id?: string;
+  updated_at: string;
+}
+
+export interface UpsertUserPreferenceInput {
+  scope: 'actor' | 'project';
+  pref_key: string;
+  pref_value: string;
+  source_run_id?: string;
+}
+
 export interface AgentApplication {
   ready(): Promise<boolean>;
   listBuiltinSkills(projectId?: string): Promise<BuiltinSkill[]>;
@@ -161,6 +178,18 @@ export interface AgentApplication {
     runId: string,
     handler: (event: RunEvent) => void,
   ): () => void;
+  listUserPreferences(identity: Identity): Promise<{
+    actor_preferences: UserPreferenceView[];
+    project_preferences: UserPreferenceView[];
+  }>;
+  upsertUserPreference(
+    identity: Identity,
+    input: UpsertUserPreferenceInput,
+  ): Promise<{ preference: UserPreferenceView }>;
+  deleteUserPreference(
+    identity: Identity,
+    preferenceId: string,
+  ): Promise<{ deleted: boolean; id: string }>;
   startRecovery(): void;
   stopRecovery(): Promise<void>;
 }

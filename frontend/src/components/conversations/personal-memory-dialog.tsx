@@ -1,0 +1,338 @@
+"use client";
+
+import { useId, useRef, useState } from "react";
+import useSWR from "swr";
+import {
+  deleteAgentMemoryPreference,
+  listAgentMemoryPreferences,
+  upsertAgentMemoryPreference,
+} from "@/api/agent";
+
+type AgentPreferenceScope = "actor" | "project";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { readErrorMessage } from "@/lib/read-error";
+
+const STARTER_EXAMPLES: ReadonlyArray<{
+  scope: AgentPreferenceScope;
+  key: string;
+  value: string;
+}> = [
+  {
+    scope: "actor",
+    key: "输出风格",
+    value: "先给结论再展开要点，控制篇幅简洁",
+  },
+  {
+    scope: "project",
+    key: "分镜节奏",
+    value: "默认按 9:16 竖屏强钩子节奏拆镜",
+  },
+  { scope: "project", key: "对白风格", value: "短句为主，减少解释性说教" },
+];
+
+export function PersonalMemoryDialog({
+  projectID,
+  onClose,
+  onOpenProjectMemory,
+}: {
+  projectID: string;
+  onClose: () => void;
+  onOpenProjectMemory?: () => void;
+}) {
+  const fieldID = useId();
+  const [scope, setScope] = useState<AgentPreferenceScope>("project");
+  const [prefKey, setPrefKey] = useState("");
+  const [prefValue, setPrefValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState("");
+  const busy = useRef(false);
+
+  const { data, error, mutate } = useSWR(
+    ["agent-memory-preferences", projectID],
+    ([, pid]) => listAgentMemoryPreferences({ pid }),
+  );
+
+  const trimmedKey = prefKey.trim();
+  const trimmedValue = prefValue.trim();
+  const keyLen = Array.from(trimmedKey).length;
+  const valueLen = Array.from(trimmedValue).length;
+  const canSubmit =
+    !error && keyLen >= 1 && keyLen <= 64 && valueLen >= 1 && valueLen <= 500;
+
+  const projectPrefs = data?.project_preferences ?? [];
+  const actorPrefs = data?.actor_preferences ?? [];
+  const totalCount = projectPrefs.length + actorPrefs.length;
+
+  async function handleSave() {
+    if (busy.current || !canSubmit) return;
+    busy.current = true;
+    setSaving(true);
+    setFeedback("");
+    try {
+      await upsertAgentMemoryPreference(
+        { pid: projectID },
+        {
+          scope,
+          pref_key: trimmedKey,
+          pref_value: trimmedValue,
+        },
+      );
+      setPrefKey("");
+      setPrefValue("");
+      setFeedback("已保存个人偏好，将在下一轮对话中生效。");
+      void mutate();
+    } catch (cause) {
+      setFeedback(readErrorMessage(cause));
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(item: API.AgentMemoryPreference) {
+    if (busy.current || !item.id) return;
+    busy.current = true;
+    setDeletingId(item.id);
+    setFeedback("");
+    try {
+      await deleteAgentMemoryPreference({ pid: projectID, prefId: item.id });
+      setFeedback(`已遗忘偏好「${item.pref_key ?? ""}」。`);
+      void mutate();
+    } catch (cause) {
+      setFeedback(readErrorMessage(cause));
+    } finally {
+      busy.current = false;
+      setDeletingId(null);
+    }
+  }
+
+  function handleEdit(item: API.AgentMemoryPreference) {
+    setScope(item.scope === "actor" ? "actor" : "project");
+    setPrefKey(item.pref_key ?? "");
+    setPrefValue(item.pref_value ?? "");
+    setFeedback("");
+  }
+
+  function renderList(
+    title: string,
+    hint: string,
+    items: API.AgentMemoryPreference[],
+  ) {
+    return (
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">{title}</h3>
+          <span className="text-xs text-muted-foreground">{hint}</span>
+        </div>
+        {items.length === 0 ? (
+          <p className="text-xs text-muted-foreground">暂无条目</p>
+        ) : (
+          <ul className="divide-y rounded-lg border px-3">
+            {items.map((item) => (
+              <li key={item.id} className="space-y-1 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">{item.pref_key}</span>
+                  <div className="flex gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving || deletingId === item.id}
+                      onClick={() => handleEdit(item)}
+                    >
+                      编辑
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={saving || deletingId === item.id}
+                      onClick={() => void handleDelete(item)}
+                    >
+                      {deletingId === item.id ? "遗忘中…" : "遗忘"}
+                    </Button>
+                  </div>
+                </div>
+                <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+                  {item.pref_value}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy.current) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>个人记忆与偏好</DialogTitle>
+          <DialogDescription>
+            仅对你自己可见。同名偏好以「本项目个人偏好」覆盖「全局偏好」；若与团队「项目记忆」冲突，始终以团队项目约定为准。
+          </DialogDescription>
+        </DialogHeader>
+
+        {onOpenProjectMemory && (
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            <span>需要团队成员共同遵守的创作红线，请维护在项目记忆中。</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenProjectMemory}
+            >
+              打开项目记忆
+            </Button>
+          </div>
+        )}
+
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {readErrorMessage(error)}
+          </p>
+        ) : !data ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            正在读取个人偏好…
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {renderList(
+              "本项目个人偏好",
+              `${projectPrefs.length}/30 · 仅当前项目生效`,
+              projectPrefs,
+            )}
+            {renderList(
+              "全局个人偏好",
+              `${actorPrefs.length}/50 · 跨项目生效`,
+              actorPrefs,
+            )}
+            {totalCount === 0 && (
+              <div className="space-y-2 rounded-lg border border-dashed p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  快速填入示例偏好：
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {STARTER_EXAMPLES.map((example) => (
+                    <Button
+                      key={example.key}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setScope(example.scope);
+                        setPrefKey(example.key);
+                        setPrefValue(example.value);
+                      }}
+                    >
+                      {example.key}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!error && (
+          <form
+            className="space-y-3 border-t pt-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleSave();
+            }}
+          >
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={scope === "project" ? "default" : "outline"}
+                disabled={saving}
+                onClick={() => setScope("project")}
+              >
+                仅当前项目
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={scope === "actor" ? "default" : "outline"}
+                disabled={saving}
+                onClick={() => setScope("actor")}
+              >
+                全局生效
+              </Button>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={fieldID + "-key"}>偏好主题（1–64 字）</Label>
+              <Input
+                id={fieldID + "-key"}
+                value={prefKey}
+                maxLength={64}
+                placeholder="例如：输出风格、分镜比例、对白节奏"
+                disabled={saving}
+                onChange={(event) => setPrefKey(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={fieldID + "-value"}>偏好内容（1–500 字）</Label>
+              <Textarea
+                id={fieldID + "-value"}
+                value={prefValue}
+                maxLength={500}
+                placeholder="例如：优先用表格输出分镜景别与时长，并给出节奏说明"
+                disabled={saving}
+                onChange={(event) => setPrefValue(event.target.value)}
+              />
+            </div>
+            {valueLen > 500 && (
+              <p role="status" className="text-xs text-destructive">
+                请将偏好内容控制在 500 字以内。
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={!canSubmit || saving}>
+                {saving ? "保存中…" : "保存偏好"}
+              </Button>
+              {(prefKey || prefValue) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => {
+                    setPrefKey("");
+                    setPrefValue("");
+                  }}
+                >
+                  清空
+                </Button>
+              )}
+            </div>
+          </form>
+        )}
+
+        {feedback && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {feedback}
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

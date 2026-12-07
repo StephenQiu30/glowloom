@@ -1,7 +1,17 @@
 import { mediaPlanningContext } from './media-planning.helper.js';
-import { ContextAssemblerService } from '../context/context-assembler.service.js';
-import { ContextCompactorService } from '../context/context-compactor.service.js';
-import type { ContextMemoryRepository } from '../context/context-memory.repository.js';
+import {
+  ContextAssemblerService,
+  type CrossSessionMemorySlice,
+} from '../context/context-assembler.service.js';
+import {
+  ContextCompactorService,
+  ensureSha256Hex,
+} from '../context/context-compactor.service.js';
+import {
+  resolveEffectivePreferences,
+  type ContextMemoryRepository,
+  type UserPreferenceRecord,
+} from '../context/context-memory.repository.js';
 import { TokenBudgetService } from '../context/token-budget.service.js';
 import { DeliveryRegistryService } from '../delivery/delivery-registry.service.js';
 import {
@@ -107,6 +117,8 @@ import type {
   SessionView,
   StartRunInput,
   UpdateSessionInput,
+  UpsertUserPreferenceInput,
+  UserPreferenceView,
 } from './session.types.js';
 
 export interface SessionServiceOptions {
@@ -601,6 +613,120 @@ export class SessionService implements AgentApplication {
     limit?: number,
   ): Promise<{ items: Array<Record<string, unknown>>; next_cursor?: string }> {
     return this.options.store.listRuns(identity, sessionId, limit);
+  }
+
+  private toPreferenceView(record: UserPreferenceRecord): UserPreferenceView {
+    return {
+      id: record.id,
+      scope: record.scope,
+      ...(record.projectId ? { project_id: record.projectId } : {}),
+      pref_key: record.key,
+      pref_value: record.value,
+      ...(record.sourceRunId ? { source_run_id: record.sourceRunId } : {}),
+      updated_at: record.updatedAt.toISOString(),
+    };
+  }
+
+  async listUserPreferences(identity: Identity): Promise<{
+    actor_preferences: UserPreferenceView[];
+    project_preferences: UserPreferenceView[];
+  }> {
+    if (!this.contextMemory) {
+      return { actor_preferences: [], project_preferences: [] };
+    }
+    const orgId = identity.orgId ?? identity.actorId;
+    const records = await this.contextMemory.listActivePreferences({
+      actorId: identity.actorId,
+      orgId,
+      projectId: identity.projectId,
+    });
+    return {
+      actor_preferences: records
+        .filter((r) => r.scope === 'actor')
+        .map((r) => this.toPreferenceView(r)),
+      project_preferences: records
+        .filter((r) => r.scope === 'project')
+        .map((r) => this.toPreferenceView(r)),
+    };
+  }
+
+  async upsertUserPreference(
+    identity: Identity,
+    input: UpsertUserPreferenceInput,
+  ): Promise<{ preference: UserPreferenceView }> {
+    if (!this.contextMemory) {
+      throw new AgentError(
+        'internal_error',
+        'Context memory repository is unavailable',
+        503,
+      );
+    }
+    const orgId = identity.orgId ?? identity.actorId;
+    const sanitizedValue = this.reasoningSanitizer.redactForUi(
+      input.pref_value.trim(),
+    );
+    const saved = await this.contextMemory.upsertPreference({
+      actorId: identity.actorId,
+      orgId,
+      ...(input.scope === 'project' ? { projectId: identity.projectId } : {}),
+      scope: input.scope,
+      key: input.pref_key,
+      value: sanitizedValue,
+      ...(input.source_run_id ? { sourceRunId: input.source_run_id } : {}),
+    });
+    if (this.privateVectorIndex) {
+      void this.privateVectorIndex
+        .indexMemory({
+          identity: {
+            actorId: identity.actorId,
+            orgId,
+            scopeId: identity.scopeId ?? identity.projectId,
+            projectId: identity.projectId,
+          },
+          embeddingVersion: 'v1',
+          documents: [
+            {
+              id: `pref:${saved.id}`,
+              orgId,
+              actorId: identity.actorId,
+              ...(saved.projectId ? { projectId: saved.projectId } : {}),
+              kind: 'preference',
+              text: `${saved.key}: ${saved.value}`,
+              createdAt: saved.updatedAt,
+            },
+          ],
+        })
+        .catch(() => undefined);
+    }
+    return { preference: this.toPreferenceView(saved) };
+  }
+
+  async deleteUserPreference(
+    identity: Identity,
+    preferenceId: string,
+  ): Promise<{ deleted: boolean; id: string }> {
+    if (!this.contextMemory) {
+      throw new AgentError(
+        'internal_error',
+        'Context memory repository is unavailable',
+        503,
+      );
+    }
+    const orgId = identity.orgId ?? identity.actorId;
+    const result = await this.contextMemory.softDeletePreference({
+      id: preferenceId,
+      actorId: identity.actorId,
+      orgId,
+    });
+    if (result.deleted && this.privateVectorIndex) {
+      void this.privateVectorIndex
+        .deleteMemory({
+          orgId,
+          ids: [`pref:${preferenceId}`],
+        })
+        .catch(() => undefined);
+    }
+    return result;
   }
 
   async getRun(identity: Identity, runId: string): Promise<RunView> {
@@ -1593,6 +1719,122 @@ export class SessionService implements AgentApplication {
           ? packages.flatMap((pkg) => pkg.allowedTools)
           : undefined,
       );
+      const memoryUpdates: Array<{
+        action: 'saved' | 'deleted';
+        preference: UserPreferenceView;
+      }> = [];
+      if (this.contextMemory && !domain && !explicitlySelected) {
+        modelTools.remember_user_preference = {
+          description:
+            '仅在创作者明确表达长期持久偏好（例如“以后都按……”“记住我喜欢……”“后续回复统一……”）时调用，用于保存个人偏好（不会修改团队项目约定）。一次性临时要求请勿调用。',
+          inputSchema: z.object({
+            scope: z
+              .enum(['project', 'actor'])
+              .default('project')
+              .describe(
+                'project 表示仅对当前项目生效的个人偏好；actor 表示跨项目全局偏好',
+              ),
+            pref_key: z
+              .string()
+              .trim()
+              .min(1)
+              .max(64)
+              .describe('简短偏好主题键，例如 分镜比例、输出风格、对白节奏'),
+            pref_value: z
+              .string()
+              .trim()
+              .min(1)
+              .max(500)
+              .describe('偏好具体内容，禁止包含大段剧本原文或敏感凭据'),
+          }),
+          mcp: {
+            _meta: {
+              roles: ['producer'],
+              effect: 'write' as const,
+            },
+          },
+          execute: async (rawArgs: unknown) => {
+            const parsed = z
+              .object({
+                scope: z.enum(['project', 'actor']).default('project'),
+                pref_key: z.string().trim().min(1).max(64),
+                pref_value: z.string().trim().min(1).max(500),
+              })
+              .parse(rawArgs);
+            const { preference } = await this.upsertUserPreference(
+              input.identity,
+              {
+                scope: parsed.scope,
+                pref_key: parsed.pref_key,
+                pref_value: parsed.pref_value,
+                source_run_id: runId,
+              },
+            );
+            const update = { action: 'saved' as const, preference };
+            memoryUpdates.push(update);
+            publishEphemeralEvent('memory.preference.updated', update);
+            return { status: 'saved', preference };
+          },
+        };
+        modelTools.forget_user_preference = {
+          description:
+            '当创作者明确要求忘掉或删除之前保存的某条个人偏好时调用。',
+          inputSchema: z.object({
+            pref_key: z
+              .string()
+              .trim()
+              .min(1)
+              .max(64)
+              .describe('要删除的偏好主题键'),
+            scope: z
+              .enum(['project', 'actor'])
+              .optional()
+              .describe('可选，限定删除全局或当前项目偏好；省略则匹配全部'),
+          }),
+          mcp: {
+            _meta: {
+              roles: ['producer'],
+              effect: 'write' as const,
+            },
+          },
+          execute: async (rawArgs: unknown) => {
+            const parsed = z
+              .object({
+                pref_key: z.string().trim().min(1).max(64),
+                scope: z.enum(['project', 'actor']).optional(),
+              })
+              .parse(rawArgs);
+            const listed = await this.listUserPreferences(input.identity);
+            const candidates = [
+              ...(parsed.scope !== 'actor' ? listed.project_preferences : []),
+              ...(parsed.scope !== 'project' ? listed.actor_preferences : []),
+            ].filter(
+              (item) =>
+                item.pref_key.toLowerCase() === parsed.pref_key.toLowerCase(),
+            );
+            const deletedItems: UserPreferenceView[] = [];
+            for (const candidate of candidates) {
+              const res = await this.deleteUserPreference(
+                input.identity,
+                candidate.id,
+              );
+              if (res.deleted) {
+                deletedItems.push(candidate);
+                const update = {
+                  action: 'deleted' as const,
+                  preference: candidate,
+                };
+                memoryUpdates.push(update);
+                publishEphemeralEvent('memory.preference.updated', update);
+              }
+            }
+            return {
+              status: deletedItems.length > 0 ? 'deleted' : 'not_found',
+              deleted: deletedItems,
+            };
+          },
+        };
+      }
       const mediaPlanning = mediaPlanningContext(
         input.manifest.media_preferences,
         Object.keys(modelTools),
@@ -1709,6 +1951,13 @@ export class SessionService implements AgentApplication {
         }
       };
 
+      const projectMemorySnapshot = this.extractProjectMemorySnapshot(
+        input.input,
+        input.manifest,
+      );
+      let lastCompactionRecommended = false;
+      let lastIncludedEvidenceCitations: string[] = [];
+
       const generateText = async (goal: string) => {
         const rawHistory = domain
           ? []
@@ -1769,6 +2018,7 @@ export class SessionService implements AgentApplication {
             mcpIdentity,
             ragQuestion,
             controller.signal,
+            projectMemorySnapshot,
           ),
         ]);
 
@@ -1810,12 +2060,24 @@ export class SessionService implements AgentApplication {
             ? { activeSkillInstructions: skillInstructions }
             : {}),
           currentGoal: goal,
+          ...(projectMemorySnapshot.constraints.length > 0
+            ? { confirmedConstraints: projectMemorySnapshot.constraints }
+            : {}),
+          ...(projectMemorySnapshot.version
+            ? { projectMemoryVersion: projectMemorySnapshot.version }
+            : {}),
           ...(ragResult ? { evidence: ragResult.evidence } : {}),
           ...(memoryContext.preferences.length > 0
-            ? { preferences: memoryContext.preferences }
+            ? {
+                preferences: memoryContext.preferences,
+                preferenceKeys: memoryContext.preferenceKeys,
+              }
             : {}),
           ...(memoryContext.summaries.length > 0
             ? { summaries: memoryContext.summaries }
+            : {}),
+          ...(memoryContext.crossSessionMemories.length > 0
+            ? { crossSessionMemories: memoryContext.crossSessionMemories }
             : {}),
           recentHistory,
         });
@@ -1834,15 +2096,30 @@ export class SessionService implements AgentApplication {
             ? { activeSkillInstructions: skillInstructions }
             : {}),
           currentGoal: goal,
+          ...(projectMemorySnapshot.constraints.length > 0
+            ? { confirmedConstraints: projectMemorySnapshot.constraints }
+            : {}),
+          ...(projectMemorySnapshot.version
+            ? { projectMemoryVersion: projectMemorySnapshot.version }
+            : {}),
           ...(ragResult ? { evidence: ragResult.evidence } : {}),
           ...(memoryContext.preferences.length > 0
-            ? { preferences: memoryContext.preferences }
+            ? {
+                preferences: memoryContext.preferences,
+                preferenceKeys: memoryContext.preferenceKeys,
+              }
             : {}),
           ...(memoryContext.summaries.length > 0
             ? { summaries: memoryContext.summaries }
             : {}),
+          ...(memoryContext.crossSessionMemories.length > 0
+            ? { crossSessionMemories: memoryContext.crossSessionMemories }
+            : {}),
           recentHistory,
         });
+        lastCompactionRecommended = context.manifest.compactionRecommended;
+        lastIncludedEvidenceCitations =
+          context.manifest.includedEvidenceCitations;
         if (this.contextMemory) {
           void this.contextMemory
             .recordContextManifest(
@@ -1861,11 +2138,15 @@ export class SessionService implements AgentApplication {
                 actorId: mcpIdentity.actorId,
                 projectId: mcpIdentity.projectId,
                 modelKey: modelKey ?? 'default',
-                promptDigest: prompts.producer.digest,
+                promptDigest: ensureSha256Hex(prompts.producer.digest),
                 history: rawHistory,
                 evidenceRefs: context.manifest.includedEvidenceCitations,
+                compactionRecommended: true,
                 repository: this.contextMemory,
               })
+              .then((compacted) =>
+                this.syncCompactionVectors(mcpIdentity, compacted),
+              )
               .catch(() => undefined);
           }
         }
@@ -2162,6 +2443,9 @@ export class SessionService implements AgentApplication {
             ...(persistedCanvasScene
               ? { canvas_scene: persistedCanvasScene }
               : {}),
+            ...(memoryUpdates.length > 0
+              ? { memory_updates: memoryUpdates }
+              : {}),
             ...(proposal
               ? { shot_field_proposal: proposal }
               : delivery
@@ -2190,6 +2474,9 @@ export class SessionService implements AgentApplication {
         goal: input.goal,
         assistantText,
         evidenceSources: evidence.sources,
+        evidenceCitations: lastIncludedEvidenceCitations,
+        compactionRecommended: lastCompactionRecommended,
+        promptDigest: ensureSha256Hex(prompts.producer.digest),
         modelKey: modelKey ?? 'default',
         skills: packages,
       });
@@ -2238,6 +2525,120 @@ export class SessionService implements AgentApplication {
     }
   }
 
+  private extractProjectMemorySnapshot(
+    rawInput: Record<string, unknown> | undefined,
+    rawManifest: Record<string, unknown>,
+  ): {
+    constraints: string[];
+    version?: string;
+    invalidationRequested: boolean;
+  } {
+    const sourceMemory = rawInput?.project_memory ?? rawManifest.project_memory;
+    const rawVersion =
+      rawInput?.project_memory_version ?? rawManifest.project_memory_version;
+    const version =
+      typeof rawVersion === 'string' && rawVersion.trim().length > 0
+        ? rawVersion.trim()
+        : undefined;
+    const invalidationRequested =
+      rawInput?.project_evidence_changed === true ||
+      rawInput?.project_memory_changed === true ||
+      rawManifest.project_evidence_changed === true ||
+      rawManifest.project_memory_changed === true;
+
+    const constraints: string[] = [];
+    if (Array.isArray(sourceMemory)) {
+      for (const item of sourceMemory) {
+        if (typeof item === 'string' && item.trim()) {
+          constraints.push(item.trim());
+        } else if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const obj = item as Record<string, unknown>;
+          const key = typeof obj.key === 'string' ? obj.key.trim() : '';
+          const statement =
+            typeof obj.statement === 'string' ? obj.statement.trim() : '';
+          if (statement) {
+            const shotPrefix =
+              typeof obj.shot_id === 'string' && obj.shot_id.trim()
+                ? '镜头约定'
+                : '项目约定';
+            constraints.push(
+              key
+                ? `${shotPrefix} [${key}]：${statement}`
+                : `${shotPrefix}：${statement}`,
+            );
+          }
+        }
+      }
+    }
+    return {
+      constraints,
+      ...(version ? { version } : {}),
+      invalidationRequested,
+    };
+  }
+
+  private async syncCompactionVectors(
+    identity: {
+      actorId: string;
+      orgId: string;
+      scopeId: string;
+      projectId: string;
+    },
+    result: {
+      summaryId?: string;
+      summaryText?: string;
+      hasDecisions?: boolean;
+      rolledUpSummaryId?: string;
+      rolledUpSummaryText?: string;
+      invalidatedSummaryIds: string[];
+    },
+  ): Promise<void> {
+    if (!this.privateVectorIndex) return;
+    const docsToIndex: MemoryIndexDocument[] = [];
+    const now = new Date();
+    if (result.summaryId && result.summaryText) {
+      docsToIndex.push({
+        id: `sum:${result.summaryId}`,
+        orgId: identity.orgId,
+        actorId: identity.actorId,
+        projectId: identity.projectId,
+        kind: 'summary',
+        text: result.summaryText,
+        createdAt: now,
+        ...(result.hasDecisions ? { hasDecisions: true } : {}),
+      });
+    }
+    if (result.rolledUpSummaryId && result.rolledUpSummaryText) {
+      docsToIndex.push({
+        id: `sum:${result.rolledUpSummaryId}`,
+        orgId: identity.orgId,
+        actorId: identity.actorId,
+        projectId: identity.projectId,
+        kind: 'summary',
+        text: result.rolledUpSummaryText,
+        createdAt: now,
+        hasDecisions: true,
+      });
+    }
+    if (docsToIndex.length > 0) {
+      await this.privateVectorIndex
+        .indexMemory({
+          identity,
+          embeddingVersion: 'v1',
+          documents: docsToIndex,
+        })
+        .catch(() => undefined);
+    }
+    if (result.invalidatedSummaryIds.length > 0) {
+      await this.privateVectorIndex
+        .deleteMemory({
+          orgId: identity.orgId,
+          ids: result.invalidatedSummaryIds.map((id) => `sum:${id}`),
+        })
+        .catch(() => undefined);
+    }
+  }
+
   private async loadContextMemory(
     sessionId: string,
     identity: {
@@ -2249,54 +2650,117 @@ export class SessionService implements AgentApplication {
     },
     query: string,
     signal: AbortSignal,
+    projectMemorySnapshot?: {
+      constraints: string[];
+      version?: string;
+      invalidationRequested: boolean;
+    },
   ): Promise<{
     preferences: string[];
+    preferenceKeys: string[];
     summaries: Array<{
       id: string;
       fromSeq: number;
       throughSeq: number;
       summaryText: string;
     }>;
+    crossSessionMemories: CrossSessionMemorySlice[];
   }> {
     if (!this.contextMemory) {
-      return { preferences: [], summaries: [] };
+      return {
+        preferences: [],
+        preferenceKeys: [],
+        summaries: [],
+        crossSessionMemories: [],
+      };
     }
     try {
-      const [rawPreferences, rawSummaries] = await Promise.all([
-        this.contextMemory.listActivePreferences({
-          actorId: identity.actorId,
-          orgId: identity.orgId,
-          projectId: identity.projectId,
-        }),
-        this.contextMemory.listActiveSummaries(sessionId, 8),
-      ]);
+      // Check for project evidence / project memory invalidation signals or version drift.
+      let shouldInvalidate =
+        projectMemorySnapshot?.invalidationRequested === true;
+      if (
+        !shouldInvalidate &&
+        projectMemorySnapshot?.version &&
+        typeof this.contextMemory.getLatestContextManifest === 'function'
+      ) {
+        const latest = await this.contextMemory
+          .getLatestContextManifest(sessionId)
+          .catch(() => undefined);
+        if (
+          latest?.projectMemoryVersion &&
+          latest.projectMemoryVersion !== projectMemorySnapshot.version
+        ) {
+          shouldInvalidate = true;
+        }
+      }
+      if (shouldInvalidate) {
+        const invalidatedIds = await this.contextMemory
+          .invalidateSessionSummaries(sessionId)
+          .catch(() => []);
+        if (invalidatedIds.length > 0 && this.privateVectorIndex) {
+          void this.privateVectorIndex
+            .deleteMemory({
+              orgId: identity.orgId,
+              ids: invalidatedIds.map((id) => `sum:${id}`),
+            })
+            .catch(() => undefined);
+        }
+      }
 
-      let preferences = rawPreferences.map((p) => `${p.key}: ${p.value}`);
-      let summaries = rawSummaries;
+      const [rawPreferences, rawSummaries, crossSessionRaw] = await Promise.all(
+        [
+          this.contextMemory.listActivePreferences({
+            actorId: identity.actorId,
+            orgId: identity.orgId,
+            projectId: identity.projectId,
+          }),
+          this.contextMemory.listActiveSummaries(sessionId, 8),
+          typeof this.contextMemory.listProjectCrossSessionSummaries ===
+          'function'
+            ? this.contextMemory
+                .listProjectCrossSessionSummaries({
+                  actorId: identity.actorId,
+                  projectId: identity.projectId,
+                  excludeSessionId: sessionId,
+                  limit: 24,
+                })
+                .catch(() => [])
+            : Promise.resolve([]),
+        ],
+      );
+
+      // Resolve project > actor precedence for same preference key.
+      const effectivePrefs = resolveEffectivePreferences(rawPreferences);
+      let selectedPrefRecords = effectivePrefs;
+      // Exclude short-session snapshots from current session L1 to avoid duplicating recentHistory.
+      let summaries = rawSummaries.filter((sum) => !sum.shortSessionSnapshot);
 
       // When private vector index is configured and there are many memory entries,
       // prioritize query-relevant entries via Agent's private memory collection.
       if (
         this.privateVectorIndex &&
         query.trim().length > 0 &&
-        rawPreferences.length + rawSummaries.length > 8
+        effectivePrefs.length + summaries.length > 8
       ) {
         const memoryDocs: MemoryIndexDocument[] = [
-          ...rawPreferences.map((pref, idx) => ({
-            id: `pref:${idx}`,
+          ...effectivePrefs.map((pref) => ({
+            id: `pref:${pref.id}`,
             orgId: identity.orgId,
             actorId: identity.actorId,
-            projectId: identity.projectId,
+            ...(pref.projectId ? { projectId: pref.projectId } : {}),
             kind: 'preference' as const,
             text: `${pref.key}: ${pref.value}`,
+            createdAt: pref.updatedAt,
           })),
-          ...rawSummaries.map((sum) => ({
+          ...summaries.map((sum) => ({
             id: `sum:${sum.id}`,
             orgId: identity.orgId,
             actorId: identity.actorId,
             projectId: identity.projectId,
             kind: 'summary' as const,
             text: sum.summaryText,
+            createdAt: sum.createdAt,
+            hasDecisions: sum.hasDecisions,
           })),
         ];
         const hits = await this.privateVectorIndex
@@ -2311,25 +2775,118 @@ export class SessionService implements AgentApplication {
           .catch(() => []);
         if (hits.length > 0) {
           const hitIds = new Set(hits.map((h) => h.id));
-          const selectedPrefs = rawPreferences
-            .filter((_, idx) => hitIds.has(`pref:${idx}`))
-            .map((p) => `${p.key}: ${p.value}`);
-          const selectedSums = rawSummaries.filter((sum) =>
+          const filteredPrefs = effectivePrefs.filter((p) =>
+            hitIds.has(`pref:${p.id}`),
+          );
+          const filteredSums = summaries.filter((sum) =>
             hitIds.has(`sum:${sum.id}`),
           );
-          if (selectedPrefs.length > 0) preferences = selectedPrefs;
-          if (selectedSums.length > 0) summaries = selectedSums;
+          if (filteredPrefs.length > 0) selectedPrefRecords = filteredPrefs;
+          if (filteredSums.length > 0) summaries = filteredSums;
         }
       }
 
-      return { preferences, summaries };
+      // L2-B Cross-Session Episodic Memory: hybrid vector/lexical + recency decay + decision weight.
+      let crossSessionMemories: CrossSessionMemorySlice[] = [];
+      if (crossSessionRaw.length > 0 && query.trim().length > 0) {
+        const crossById = new Map(
+          crossSessionRaw.map((item) => [`sum:${item.id}`, item]),
+        );
+        const crossDocs: MemoryIndexDocument[] = crossSessionRaw.map(
+          (item) => ({
+            id: `sum:${item.id}`,
+            orgId: identity.orgId,
+            actorId: identity.actorId,
+            projectId: identity.projectId,
+            kind: 'summary',
+            text: item.summaryText,
+            createdAt: item.createdAt,
+            hasDecisions: item.hasDecisions,
+          }),
+        );
+        if (this.privateVectorIndex) {
+          const crossHits = await this.privateVectorIndex
+            .searchMemory({
+              identity,
+              query,
+              embeddingVersion: 'v1',
+              fallbackDocs: crossDocs,
+              limit: 3,
+              rankWithDecay: true,
+              signal,
+            })
+            .catch(() => []);
+          crossSessionMemories = crossHits
+            .filter((hit) => hit.score >= 0.25)
+            .map((hit): CrossSessionMemorySlice | undefined => {
+              const rec = crossById.get(hit.id);
+              if (!rec) return undefined;
+              return {
+                id: rec.id,
+                sessionId: rec.sessionId,
+                summaryText: rec.summaryText,
+                score: hit.score,
+                createdAt: rec.createdAt.toISOString(),
+              };
+            })
+            .filter(
+              (item): item is CrossSessionMemorySlice => item !== undefined,
+            );
+        } else {
+          // Deterministic recency fallback when PrivateVectorIndexService is not injected.
+          const nowMs = Date.now();
+          crossSessionMemories = crossSessionRaw
+            .map((rec) => {
+              const deltaDays = Math.max(
+                0,
+                (nowMs - rec.createdAt.getTime()) / 86_400_000,
+              );
+              const score = Number(
+                (
+                  0.25 * Math.exp(-deltaDays / 30) +
+                  0.1 * (rec.hasDecisions ? 1 : 0)
+                ).toFixed(4),
+              );
+              return {
+                id: rec.id,
+                sessionId: rec.sessionId,
+                summaryText: rec.summaryText,
+                score,
+                createdAt: rec.createdAt.toISOString(),
+              };
+            })
+            .filter((item) => item.score >= 0.25)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 3);
+        }
+      }
+
+      return {
+        preferences: selectedPrefRecords.map(
+          (p) =>
+            `[${p.scope === 'project' ? '项目个人偏好' : '全局偏好'}] ${p.key}: ${p.value}`,
+        ),
+        preferenceKeys: selectedPrefRecords.map((p) => `${p.scope}:${p.key}`),
+        summaries: summaries.map((s) => ({
+          id: s.id,
+          fromSeq: s.fromSeq,
+          throughSeq: s.throughSeq,
+          summaryText: s.summaryText,
+        })),
+        crossSessionMemories,
+      };
     } catch {
       signal.throwIfAborted();
       this.options.logger.warn(
         { sessionId, code: 'context_memory_load_unavailable' },
         'Context memory could not be loaded; continuing without persisted memory',
       );
-      return { preferences: [], summaries: [] };
+      return {
+        preferences: [],
+        preferenceKeys: [],
+        summaries: [],
+        crossSessionMemories: [],
+      };
     }
   }
 
@@ -2345,6 +2902,9 @@ export class SessionService implements AgentApplication {
     goal: string;
     assistantText: string;
     evidenceSources: unknown[];
+    evidenceCitations?: readonly string[];
+    compactionRecommended?: boolean;
+    promptDigest: string;
     modelKey: string;
     skills: ReadonlyArray<{
       name: string;
@@ -2357,47 +2917,82 @@ export class SessionService implements AgentApplication {
   }): Promise<void> {
     if (!this.contextMemory && !this.privateVectorIndex) return;
     try {
-      const cleanGoal = params.goal.trim().slice(0, 240);
-      const cleanReply = params.assistantText.trim().slice(0, 600);
+      const cleanGoal = this.reasoningSanitizer
+        .redactForUi(params.goal.trim())
+        .slice(0, 240);
+      const cleanReply = this.reasoningSanitizer
+        .redactForUi(params.assistantText.trim())
+        .slice(0, 600);
       if (this.contextMemory && cleanGoal && cleanReply) {
         const history = await this.options.store
           .conversationHistory(params.runId)
           .catch(() => []);
-        if (history.length >= 2) {
-          const summaryText = `用户诉求：${cleanGoal}\n助手结论：${cleanReply}`;
-          const inputDigest = createHash('sha256')
-            .update(`${params.sessionId}:${params.runId}:${summaryText}`)
-            .digest('hex');
+        if (history.length >= 6 || params.compactionRecommended) {
+          const compacted = await this.contextCompactor.compactSessionIfNeeded({
+            sessionId: params.sessionId,
+            actorId: params.identity.actorId,
+            projectId: params.identity.projectId,
+            modelKey: params.modelKey,
+            promptDigest: ensureSha256Hex(params.promptDigest),
+            history,
+            ...(params.evidenceCitations?.length
+              ? { evidenceRefs: params.evidenceCitations }
+              : {}),
+            ...(params.compactionRecommended
+              ? { compactionRecommended: true }
+              : {}),
+            repository: this.contextMemory,
+          });
+          if (compacted.compacted) {
+            await this.syncCompactionVectors(params.identity, compacted);
+          }
+        } else if (history.length >= 2) {
+          // Maintain a single compact snapshot for short sessions (2..5 turns) so
+          // cross-session L2-B recall works immediately in new sessions without
+          // duplicating recent turns inside the active session's L1 prompt.
+          const existing = await this.contextMemory
+            .listActiveSummaries(params.sessionId, 8)
+            .catch(() => []);
+          const priorSnapshots = existing.filter((s) => s.shortSessionSnapshot);
+          const structured =
+            this.contextCompactor.deterministicExtractStructuredSummary(
+              history,
+              params.evidenceCitations,
+            );
+          structured.shortSessionSnapshot = true;
+          const summaryText =
+            structured.text ||
+            `用户诉求：${cleanGoal}\n助手结论：${cleanReply}`;
+          structured.text = summaryText;
+          const inputDigest = ensureSha256Hex(
+            `${params.sessionId}:${params.runId}:${summaryText}`,
+          );
+          const promptDigest = ensureSha256Hex(params.promptDigest);
           const summaryId = await this.contextMemory.saveContextSummary({
             sessionId: params.sessionId,
             actorId: params.identity.actorId,
             projectId: params.identity.projectId,
-            fromSeq: Math.max(1, history.length - 1),
+            fromSeq: 1,
             throughSeq: history.length,
             inputDigest,
-            summaryJson: { text: summaryText, runId: params.runId },
+            summaryJson: structured as unknown as Record<string, unknown>,
             evidenceRefs: params.evidenceSources,
             modelKey: params.modelKey,
-            promptDigest: inputDigest.slice(0, 16),
+            promptDigest,
           });
-          if (this.privateVectorIndex) {
-            await this.privateVectorIndex
-              .indexMemory({
-                identity: params.identity,
-                embeddingVersion: 'v1',
-                documents: [
-                  {
-                    id: `sum:${summaryId}`,
-                    orgId: params.identity.orgId,
-                    actorId: params.identity.actorId,
-                    projectId: params.identity.projectId,
-                    kind: 'summary',
-                    text: summaryText,
-                  },
-                ],
-              })
-              .catch(() => undefined);
-          }
+          const invalidatedIds =
+            priorSnapshots.length > 0 &&
+            typeof this.contextMemory.invalidateSummaryIds === 'function'
+              ? await this.contextMemory.invalidateSummaryIds(
+                  priorSnapshots.map((s) => s.id),
+                )
+              : [];
+          await this.syncCompactionVectors(params.identity, {
+            summaryId,
+            summaryText,
+            hasDecisions: Boolean(structured.decisions?.length),
+            invalidatedSummaryIds: invalidatedIds,
+          });
         }
       }
 

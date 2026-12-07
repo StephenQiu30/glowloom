@@ -36,6 +36,9 @@ const (
 	AgentRuntime_CheckHealth_FullMethodName                   = "/glowloom.agent.AgentRuntime/CheckHealth"
 	AgentRuntime_RunProjectEvidenceIndexPage_FullMethodName   = "/glowloom.agent.AgentRuntime/RunProjectEvidenceIndexPage"
 	AgentRuntime_CleanupProjectEvidenceVectors_FullMethodName = "/glowloom.agent.AgentRuntime/CleanupProjectEvidenceVectors"
+	AgentRuntime_ListUserPreferences_FullMethodName           = "/glowloom.agent.AgentRuntime/ListUserPreferences"
+	AgentRuntime_UpsertUserPreference_FullMethodName          = "/glowloom.agent.AgentRuntime/UpsertUserPreference"
+	AgentRuntime_DeleteUserPreference_FullMethodName          = "/glowloom.agent.AgentRuntime/DeleteUserPreference"
 )
 
 // AgentRuntimeClient is the client API for AgentRuntime service.
@@ -61,6 +64,9 @@ type AgentRuntimeClient interface {
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
 	RunProjectEvidenceIndexPage(ctx context.Context, in *ProjectEvidenceIndexLease, opts ...grpc.CallOption) (*ProjectEvidenceIndexPageResult, error)
 	CleanupProjectEvidenceVectors(ctx context.Context, in *CleanupProjectEvidenceVectorsRequest, opts ...grpc.CallOption) (*CleanupProjectEvidenceVectorsResponse, error)
+	ListUserPreferences(ctx context.Context, in *ListUserPreferencesRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error)
+	UpsertUserPreference(ctx context.Context, in *UpsertUserPreferenceRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error)
+	DeleteUserPreference(ctx context.Context, in *DeleteUserPreferenceRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error)
 }
 
 type agentRuntimeClient struct {
@@ -250,6 +256,36 @@ func (c *agentRuntimeClient) CleanupProjectEvidenceVectors(ctx context.Context, 
 	return out, nil
 }
 
+func (c *agentRuntimeClient) ListUserPreferences(ctx context.Context, in *ListUserPreferencesRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MemoryPayloadResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_ListUserPreferences_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentRuntimeClient) UpsertUserPreference(ctx context.Context, in *UpsertUserPreferenceRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MemoryPayloadResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_UpsertUserPreference_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentRuntimeClient) DeleteUserPreference(ctx context.Context, in *DeleteUserPreferenceRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MemoryPayloadResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_DeleteUserPreference_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentRuntimeServer is the server API for AgentRuntime service.
 // All implementations must embed UnimplementedAgentRuntimeServer
 // for forward compatibility.
@@ -273,6 +309,9 @@ type AgentRuntimeServer interface {
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
 	RunProjectEvidenceIndexPage(context.Context, *ProjectEvidenceIndexLease) (*ProjectEvidenceIndexPageResult, error)
 	CleanupProjectEvidenceVectors(context.Context, *CleanupProjectEvidenceVectorsRequest) (*CleanupProjectEvidenceVectorsResponse, error)
+	ListUserPreferences(context.Context, *ListUserPreferencesRequest) (*MemoryPayloadResponse, error)
+	UpsertUserPreference(context.Context, *UpsertUserPreferenceRequest) (*MemoryPayloadResponse, error)
+	DeleteUserPreference(context.Context, *DeleteUserPreferenceRequest) (*MemoryPayloadResponse, error)
 	mustEmbedUnimplementedAgentRuntimeServer()
 }
 
@@ -333,6 +372,15 @@ func (UnimplementedAgentRuntimeServer) RunProjectEvidenceIndexPage(context.Conte
 }
 func (UnimplementedAgentRuntimeServer) CleanupProjectEvidenceVectors(context.Context, *CleanupProjectEvidenceVectorsRequest) (*CleanupProjectEvidenceVectorsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CleanupProjectEvidenceVectors not implemented")
+}
+func (UnimplementedAgentRuntimeServer) ListUserPreferences(context.Context, *ListUserPreferencesRequest) (*MemoryPayloadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListUserPreferences not implemented")
+}
+func (UnimplementedAgentRuntimeServer) UpsertUserPreference(context.Context, *UpsertUserPreferenceRequest) (*MemoryPayloadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpsertUserPreference not implemented")
+}
+func (UnimplementedAgentRuntimeServer) DeleteUserPreference(context.Context, *DeleteUserPreferenceRequest) (*MemoryPayloadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteUserPreference not implemented")
 }
 func (UnimplementedAgentRuntimeServer) mustEmbedUnimplementedAgentRuntimeServer() {}
 func (UnimplementedAgentRuntimeServer) testEmbeddedByValue()                      {}
@@ -654,6 +702,60 @@ func _AgentRuntime_CleanupProjectEvidenceVectors_Handler(srv interface{}, ctx co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentRuntime_ListUserPreferences_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListUserPreferencesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).ListUserPreferences(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_ListUserPreferences_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).ListUserPreferences(ctx, req.(*ListUserPreferencesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentRuntime_UpsertUserPreference_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpsertUserPreferenceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).UpsertUserPreference(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_UpsertUserPreference_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).UpsertUserPreference(ctx, req.(*UpsertUserPreferenceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentRuntime_DeleteUserPreference_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteUserPreferenceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).DeleteUserPreference(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_DeleteUserPreference_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).DeleteUserPreference(ctx, req.(*DeleteUserPreferenceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentRuntime_ServiceDesc is the grpc.ServiceDesc for AgentRuntime service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -724,6 +826,18 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CleanupProjectEvidenceVectors",
 			Handler:    _AgentRuntime_CleanupProjectEvidenceVectors_Handler,
+		},
+		{
+			MethodName: "ListUserPreferences",
+			Handler:    _AgentRuntime_ListUserPreferences_Handler,
+		},
+		{
+			MethodName: "UpsertUserPreference",
+			Handler:    _AgentRuntime_UpsertUserPreference_Handler,
+		},
+		{
+			MethodName: "DeleteUserPreference",
+			Handler:    _AgentRuntime_DeleteUserPreference_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -7,6 +7,7 @@ export type AgentErrorCode =
   | 'revision_conflict'
   | 'idempotency_conflict'
   | 'run_already_active'
+  | 'preference_limit_exceeded'
   | 'invalid_cursor'
   | 'shutting_down'
   | 'no_healthy_channel'
@@ -41,6 +42,7 @@ function defaultStatusForCode(code: AgentErrorCode): number {
     case 'revision_conflict':
     case 'idempotency_conflict':
     case 'run_already_active':
+    case 'preference_limit_exceeded':
       return 409;
     case 'shutting_down':
     case 'no_healthy_channel':

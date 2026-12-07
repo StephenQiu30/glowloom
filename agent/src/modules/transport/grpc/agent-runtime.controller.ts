@@ -25,6 +25,7 @@ import {
   type CleanupProjectEvidenceVectorsRequest,
   type CleanupProjectEvidenceVectorsResponse,
   type DecisionPayloadResponse,
+  type DeleteUserPreferenceRequest,
   type GetCurrentSubmissionRequest,
   type GetMessageRequest,
   type GetRunRequest,
@@ -39,6 +40,8 @@ import {
   type ListMessagesRequest,
   type ListRunsRequest,
   type ListSessionsRequest,
+  type ListUserPreferencesRequest,
+  type MemoryPayloadResponse,
   type MessagePayloadResponse,
   type RunEventFrame,
   type RunPayloadResponse,
@@ -46,6 +49,7 @@ import {
   type StartRunRequest,
   type StreamRunEventsRequest,
   type UpdateSessionRequest,
+  type UpsertUserPreferenceRequest,
 } from '../../../generated/proto/glowloom/agent/runtime.js';
 import { getTraceContext } from '../../../infrastructure/observability/trace-context.store.js';
 import { AgentError } from '../../../common/errors/agent.errors.js';
@@ -531,6 +535,66 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
       });
     }
     return {};
+  }
+
+  @UseGuards(ServiceAuthGuard)
+  async listUserPreferences(
+    request: ListUserPreferencesRequest,
+  ): Promise<MemoryPayloadResponse> {
+    return runPayloadUnary(async () => {
+      const result = await this.service.listUserPreferences(
+        parseIdentity(request.identity),
+      );
+      return toPayloadResponse(200, result);
+    });
+  }
+
+  @UseGuards(ServiceAuthGuard)
+  async upsertUserPreference(
+    request: UpsertUserPreferenceRequest,
+  ): Promise<MemoryPayloadResponse> {
+    return runPayloadUnary(async () => {
+      const scope =
+        request.scope === 'actor' || request.scope === 'project'
+          ? request.scope
+          : undefined;
+      if (!scope) {
+        throw new AgentError(
+          'invalid_request',
+          'scope must be actor or project',
+          400,
+        );
+      }
+      const result = await this.service.upsertUserPreference(
+        parseIdentity(request.identity),
+        {
+          scope,
+          pref_key: request.pref_key,
+          pref_value: request.pref_value,
+          ...(request.source_run_id
+            ? { source_run_id: request.source_run_id }
+            : {}),
+        },
+      );
+      return toPayloadResponse(200, result);
+    });
+  }
+
+  @UseGuards(ServiceAuthGuard)
+  async deleteUserPreference(
+    request: DeleteUserPreferenceRequest,
+  ): Promise<MemoryPayloadResponse> {
+    return runPayloadUnary(async () => {
+      const preferenceId = request.preference_id?.trim() ?? '';
+      if (!z.uuid().safeParse(preferenceId).success) {
+        throw new AgentError('invalid_request', 'Invalid preference_id', 400);
+      }
+      const result = await this.service.deleteUserPreference(
+        parseIdentity(request.identity),
+        preferenceId,
+      );
+      return toPayloadResponse(200, result);
+    });
   }
 
   async checkHealth(): Promise<HealthResponse> {

@@ -26,6 +26,10 @@ service AgentRuntime {
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
   rpc RunProjectEvidenceIndexPage(ProjectEvidenceIndexLease) returns (ProjectEvidenceIndexPageResult);
   rpc CleanupProjectEvidenceVectors(CleanupProjectEvidenceVectorsRequest) returns (CleanupProjectEvidenceVectorsResponse);
+
+  rpc ListUserPreferences(ListUserPreferencesRequest) returns (MemoryPayloadResponse);
+  rpc UpsertUserPreference(UpsertUserPreferenceRequest) returns (MemoryPayloadResponse);
+  rpc DeleteUserPreference(DeleteUserPreferenceRequest) returns (MemoryPayloadResponse);
 }
 
 // AgentBusiness exposes Go monolith authorization, budget, usage settlement,
@@ -754,4 +758,26 @@ message GatewayMediaChunk {
   string request_id = 2;
   uint32 http_status = 3;
   string content_type = 4;
+}
+
+message ListUserPreferencesRequest {
+  Identity identity = 1;
+}
+
+message UpsertUserPreferenceRequest {
+  Identity identity = 1;
+  string scope = 2;
+  string pref_key = 3;
+  string pref_value = 4;
+  string source_run_id = 5;
+}
+
+message DeleteUserPreferenceRequest {
+  Identity identity = 1;
+  string preference_id = 2;
+}
+
+message MemoryPayloadResponse {
+  int32 status_code = 1;
+  bytes payload_json = 2;
 }

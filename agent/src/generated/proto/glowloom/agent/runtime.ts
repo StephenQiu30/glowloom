@@ -711,6 +711,28 @@ export interface GatewayMediaChunk {
   content_type: string;
 }
 
+export interface ListUserPreferencesRequest {
+  identity?: Identity | undefined;
+}
+
+export interface UpsertUserPreferenceRequest {
+  identity?: Identity | undefined;
+  scope: string;
+  pref_key: string;
+  pref_value: string;
+  source_run_id: string;
+}
+
+export interface DeleteUserPreferenceRequest {
+  identity?: Identity | undefined;
+  preference_id: string;
+}
+
+export interface MemoryPayloadResponse {
+  status_code: number;
+  payload_json: Uint8Array;
+}
+
 export const GLOWLOOM_AGENT_PACKAGE_NAME = "glowloom.agent";
 
 /** AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC. */
@@ -755,6 +777,12 @@ export interface AgentRuntimeClient {
     request: CleanupProjectEvidenceVectorsRequest,
     metadata?: Metadata,
   ): Observable<CleanupProjectEvidenceVectorsResponse>;
+
+  listUserPreferences(request: ListUserPreferencesRequest, metadata?: Metadata): Observable<MemoryPayloadResponse>;
+
+  upsertUserPreference(request: UpsertUserPreferenceRequest, metadata?: Metadata): Observable<MemoryPayloadResponse>;
+
+  deleteUserPreference(request: DeleteUserPreferenceRequest, metadata?: Metadata): Observable<MemoryPayloadResponse>;
 }
 
 /** AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC. */
@@ -847,6 +875,21 @@ export interface AgentRuntimeController {
     | Promise<CleanupProjectEvidenceVectorsResponse>
     | Observable<CleanupProjectEvidenceVectorsResponse>
     | CleanupProjectEvidenceVectorsResponse;
+
+  listUserPreferences(
+    request: ListUserPreferencesRequest,
+    metadata?: Metadata,
+  ): Promise<MemoryPayloadResponse> | Observable<MemoryPayloadResponse> | MemoryPayloadResponse;
+
+  upsertUserPreference(
+    request: UpsertUserPreferenceRequest,
+    metadata?: Metadata,
+  ): Promise<MemoryPayloadResponse> | Observable<MemoryPayloadResponse> | MemoryPayloadResponse;
+
+  deleteUserPreference(
+    request: DeleteUserPreferenceRequest,
+    metadata?: Metadata,
+  ): Promise<MemoryPayloadResponse> | Observable<MemoryPayloadResponse> | MemoryPayloadResponse;
 }
 
 export function AgentRuntimeControllerMethods() {
@@ -869,6 +912,9 @@ export function AgentRuntimeControllerMethods() {
       "checkHealth",
       "runProjectEvidenceIndexPage",
       "cleanupProjectEvidenceVectors",
+      "listUserPreferences",
+      "upsertUserPreference",
+      "deleteUserPreference",
     ];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);

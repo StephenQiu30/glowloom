@@ -81,6 +81,21 @@ declare namespace API {
     expected_split_revision?: number;
   };
 
+  type AgentMemoryPreference = {
+    id?: string;
+    pref_key?: string;
+    pref_value?: string;
+    project_id?: string;
+    scope?: string;
+    source_run_id?: string;
+    updated_at?: string;
+  };
+
+  type AgentMemoryPreferencesResponse = {
+    actor_preferences?: AgentMemoryPreference[];
+    project_preferences?: AgentMemoryPreference[];
+  };
+
   type AgentState = {
     adopted?: Record<string, any>[];
     authorization_revision?: number;
@@ -1697,6 +1712,13 @@ declare namespace API {
     tool_used?: number;
   };
 
+  type deleteAgentMemoryPreferenceParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 偏好UUID */
+    prefId: string;
+  };
+
   type deleteBibleEntryParams = {
     /** Project UUID */
     pid: string;
@@ -1735,6 +1757,11 @@ declare namespace API {
 
   type DeleteDTO = {
     expected_revision?: string;
+  };
+
+  type DeleteMemoryPreferenceResponse = {
+    deleted?: boolean;
+    id?: string;
   };
 
   type deletePlatformNotificationParams = {
@@ -3749,6 +3776,11 @@ declare namespace API {
     page?: number;
     /** 每页数量 */
     limit?: number;
+  };
+
+  type listAgentMemoryPreferencesParams = {
+    /** 项目UUID */
+    pid: string;
   };
 
   type listAgentMessagesParams = {
@@ -7991,6 +8023,22 @@ declare namespace API {
   type UploadResult = {
     asset?: AssetSummary;
     duplicate_of?: string;
+  };
+
+  type upsertAgentMemoryPreferenceParams = {
+    /** 项目UUID */
+    pid: string;
+  };
+
+  type UpsertMemoryPreferenceRequest = {
+    pref_key?: string;
+    pref_value?: string;
+    scope?: string;
+    source_run_id?: string;
+  };
+
+  type UpsertMemoryPreferenceResponse = {
+    preference?: AgentMemoryPreference;
   };
 
   type Usage = {

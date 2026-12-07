@@ -50,6 +50,9 @@ function createStubApplication(): AgentApplication {
     applyDecision: notUsed,
     listRunEventsAfter: notUsed,
     subscribeRunEvents: notUsed,
+    listUserPreferences: notUsed,
+    upsertUserPreference: notUsed,
+    deleteUserPreference: notUsed,
     startRecovery: () => undefined,
     stopRecovery: async () => undefined,
   };

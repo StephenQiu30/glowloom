@@ -164,6 +164,15 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 	return b
 }
 
+// ActiveProjectMemory reads currently confirmed L3 project constraints and version hash.
+func (b *Boundary) ActiveProjectMemory(ctx context.Context, projectID uuid.UUID) (any, string, error) {
+	items, err := workspacepg.ReadActiveProjectMemories(b.db.WithContext(ctx), projectID)
+	if err != nil {
+		return nil, "", err
+	}
+	return items, workspacepg.ProjectMemoryVersion(items), nil
+}
+
 // AtomicTool executes a business tool in the transaction that owns its receipt.
 func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
 	if name == episodePlanTool {

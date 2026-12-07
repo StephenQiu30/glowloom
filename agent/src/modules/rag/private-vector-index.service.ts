@@ -33,6 +33,37 @@ function tokenizeLexical(text: string): Set<string> {
   return tokens;
 }
 
+function normalizeVectorSimilarity(distance: number): number {
+  if (!Number.isFinite(distance)) return 0;
+  // Support both cosine similarity in [0, 1] and positive distance scores.
+  if (distance >= 0 && distance <= 1) return distance;
+  if (distance > 1) return 1 / (1 + distance);
+  return 0;
+}
+
+function recencyDecayScore(
+  createdAt: Date | string | undefined,
+  nowMs: number,
+): number {
+  if (!createdAt) return 0.5;
+  const parsedMs =
+    createdAt instanceof Date ? createdAt.getTime() : Date.parse(createdAt);
+  if (!Number.isFinite(parsedMs)) return 0.5;
+  const deltaDays = Math.max(0, (nowMs - parsedMs) / 86_400_000);
+  return Math.exp(-deltaDays / 30);
+}
+
+function computeMemoryHybridScore(
+  similarity: number,
+  doc: MemoryIndexDocument,
+  nowMs: number,
+): number {
+  const sim = Math.max(0, Math.min(1, similarity));
+  const recency = recencyDecayScore(doc.createdAt, nowMs);
+  const decisionBonus = doc.hasDecisions ? 1 : 0;
+  return Number((0.65 * sim + 0.25 * recency + 0.1 * decisionBonus).toFixed(4));
+}
+
 function lexicalSimilarity(query: string, documentText: string): number {
   const qTokens = tokenizeLexical(query);
   if (qTokens.size === 0) return 0;
@@ -226,8 +257,12 @@ export class PrivateVectorIndexService {
     limit?: number;
     modelKey?: string;
     signal?: AbortSignal;
+    rankWithDecay?: boolean;
+    now?: Date;
   }): Promise<PrivateVectorSearchHit<MemoryIndexDocument>[]> {
     const limit = Math.max(1, Math.min(20, input.limit ?? 5));
+    const rankWithDecay = input.rankWithDecay === true;
+    const nowMs = (input.now ?? new Date()).getTime();
     // Enforce actor & org tenant isolation on fallback corpus before any scoring.
     const authorizedDocs = input.fallbackDocs.filter(
       (doc) =>
@@ -254,21 +289,31 @@ export class PrivateVectorIndexService {
             actorId: input.identity.actorId,
             embeddingVersion: input.embeddingVersion,
             vector: queryVector,
-            limit,
+            limit: Math.max(limit * 3, 12),
             outputFields: ['id', 'kind', 'project_id'],
           });
           const resolved: PrivateVectorSearchHit<MemoryIndexDocument>[] = [];
           for (const hit of hits) {
             const doc = byId.get(hit.id);
             if (!doc) continue;
+            const score = rankWithDecay
+              ? computeMemoryHybridScore(
+                  normalizeVectorSimilarity(hit.distance),
+                  doc,
+                  nowMs,
+                )
+              : hit.distance;
             resolved.push({
               id: doc.id,
-              score: hit.distance,
+              score,
               mode: 'vector',
               metadata: doc,
             });
           }
           if (resolved.length > 0) {
+            if (rankWithDecay) {
+              resolved.sort((a, b) => b.score - a.score);
+            }
             return resolved.slice(0, limit);
           }
         }
@@ -278,12 +323,26 @@ export class PrivateVectorIndexService {
     }
 
     return authorizedDocs
-      .map((doc) => ({
-        id: doc.id,
-        score: lexicalSimilarity(input.query, doc.text),
-        mode: 'lexical_fallback' as const,
-        metadata: doc,
-      }))
+      .map((doc) => {
+        const lex = lexicalSimilarity(input.query, doc.text);
+        if (lex <= 0) {
+          return {
+            id: doc.id,
+            score: 0,
+            mode: 'lexical_fallback' as const,
+            metadata: doc,
+          };
+        }
+        const score = rankWithDecay
+          ? computeMemoryHybridScore(Math.min(1, lex), doc, nowMs)
+          : lex;
+        return {
+          id: doc.id,
+          score,
+          mode: 'lexical_fallback' as const,
+          metadata: doc,
+        };
+      })
       .filter((hit) => hit.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);

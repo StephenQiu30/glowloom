@@ -49,12 +49,15 @@ import {
   canRegenerateConversationRun,
   operationBatchCandidateKind,
   readCanvasSceneApplied,
+  readMemoryUpdates,
   readOperationBatch,
   readShotDeliveryProposal,
   runBuiltinSkillLabels,
   shotDeliveryCandidateKind,
   type ConversationCanvasSceneSync,
 } from "./conversation-state";
+import { deleteAgentMemoryPreference } from "@/api/agent";
+import { readErrorMessage } from "@/lib/read-error";
 import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
 import { projectSource, type ProjectSource } from "./project-citation";
@@ -94,6 +97,7 @@ export function ConversationThread({
   replyAction,
   displayInput,
   onDraftProjectMemory,
+  onOpenPersonalMemory,
   useReplyLabel = "作为剧本草稿",
 }: {
   conversation: ConversationController;
@@ -107,9 +111,33 @@ export function ConversationThread({
   replyAction?: (text: string, input?: API.AuthorizedInput) => React.ReactNode;
   displayInput?: (text: string) => string;
   onDraftProjectMemory?: (text: string) => void;
+  onOpenPersonalMemory?: () => void;
   useReplyLabel?: string;
 }) {
   const [notice, setNotice] = useState("");
+  const [revokingPrefIds, setRevokingPrefIds] = useState<
+    Record<string, "pending" | "revoked">
+  >({});
+  async function revokePreference(prefId: string) {
+    if (
+      revokingPrefIds[prefId] === "pending" ||
+      revokingPrefIds[prefId] === "revoked"
+    ) {
+      return;
+    }
+    setRevokingPrefIds((prev) => ({ ...prev, [prefId]: "pending" }));
+    try {
+      await deleteAgentMemoryPreference({ pid: projectID, prefId });
+      setRevokingPrefIds((prev) => ({ ...prev, [prefId]: "revoked" }));
+    } catch (cause) {
+      setNotice(readErrorMessage(cause));
+      setRevokingPrefIds((prev) => {
+        const next = { ...prev };
+        delete next[prefId];
+        return next;
+      });
+    }
+  }
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller className="flex-1">
@@ -269,6 +297,14 @@ export function ConversationThread({
               const persistedScenePayload = s.events?.findLast(
                 (e) => e.event_type === "run.completed",
               )?.payload.canvas_scene;
+              const persistedMemoryUpdates = readMemoryUpdates(
+                s.events?.findLast((e) => e.event_type === "run.completed")
+                  ?.payload.memory_updates,
+              );
+              const memoryUpdates =
+                run.memoryUpdates && run.memoryUpdates.length > 0
+                  ? run.memoryUpdates
+                  : persistedMemoryUpdates;
               const canvasScene =
                 run.lastCanvasScene ??
                 (persistedScenePayload &&
@@ -526,6 +562,58 @@ export function ConversationThread({
                                 在画布中查看
                               </Button>
                             )}
+                          </div>
+                        )}
+                        {memoryUpdates.length > 0 && (
+                          <div className="space-y-1">
+                            {memoryUpdates.map((item) => {
+                              const revokeState =
+                                revokingPrefIds[item.preference.id];
+                              const scopeLabel =
+                                item.preference.scope === "project"
+                                  ? "本项目个人偏好"
+                                  : "全局个人偏好";
+                              return (
+                                <div
+                                  key={`${item.action}:${item.preference.id}`}
+                                  role="status"
+                                  className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+                                >
+                                  <span>
+                                    {item.action === "deleted" ||
+                                    revokeState === "revoked"
+                                      ? `已遗忘偏好：${item.preference.pref_key}`
+                                      : `已记住${scopeLabel}：${item.preference.pref_key} — ${item.preference.pref_value}`}
+                                  </span>
+                                  {item.action === "saved" &&
+                                    revokeState !== "revoked" && (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={revokeState === "pending"}
+                                        onClick={() =>
+                                          void revokePreference(
+                                            item.preference.id,
+                                          )
+                                        }
+                                      >
+                                        {revokeState === "pending"
+                                          ? "撤销中…"
+                                          : "撤销"}
+                                      </Button>
+                                    )}
+                                  {onOpenPersonalMemory && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={onOpenPersonalMemory}
+                                    >
+                                      管理偏好
+                                    </Button>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                         <ShotFieldProposal

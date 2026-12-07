@@ -230,6 +230,23 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         content: 'ok',
       };
     },
+    async listUserPreferences() {
+      return { actor_preferences: [], project_preferences: [] };
+    },
+    async upsertUserPreference(_id, input) {
+      return {
+        preference: {
+          id: '33333333-3333-4333-8333-333333333333',
+          scope: input.scope,
+          pref_key: input.pref_key,
+          pref_value: input.pref_value,
+          updated_at: new Date().toISOString(),
+        },
+      };
+    },
+    async deleteUserPreference(_id, preferenceId) {
+      return { deleted: true, id: preferenceId };
+    },
     async applyDecision(input) {
       return { decision_id: input.decisionId, applied: true };
     },

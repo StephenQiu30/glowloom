@@ -52,6 +52,7 @@ import {
   mergeMessages,
   mergeRun,
   readCanvasSceneApplied,
+  readMemoryUpdate,
   readMessageParts,
   skillManifest,
   terminalStatuses,
@@ -963,6 +964,28 @@ export function useConversation({
             runs: {
               ...old.runs,
               [id]: { ...run, lastCanvasScene: applied },
+            },
+          };
+        }
+        if (event.event === "memory.preference.updated") {
+          const updated = readMemoryUpdate(data);
+          if (!updated) return old;
+          const prev = run.memoryUpdates ?? [];
+          const next = [
+            ...prev.filter(
+              (item) =>
+                !(
+                  item.preference.id === updated.preference.id &&
+                  item.action === updated.action
+                ),
+            ),
+            updated,
+          ];
+          return {
+            ...old,
+            runs: {
+              ...old.runs,
+              [id]: { ...run, memoryUpdates: next },
             },
           };
         }

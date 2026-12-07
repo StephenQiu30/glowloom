@@ -298,6 +298,8 @@ export interface MemoryIndexDocument {
   projectId?: string;
   kind: 'summary' | 'preference';
   text: string;
+  createdAt?: Date | string;
+  hasDecisions?: boolean;
 }
 
 export interface PrivateVectorSearchHit<TMeta = Record<string, unknown>> {

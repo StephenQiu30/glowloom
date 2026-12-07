@@ -22,6 +22,14 @@ import (
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
+// UpsertMemoryPreferenceRequest carries a creator preference mutation to Agent.
+type UpsertMemoryPreferenceRequest struct {
+	Scope       string `json:"scope"`
+	PrefKey     string `json:"pref_key"`
+	PrefValue   string `json:"pref_value"`
+	SourceRunID string `json:"source_run_id,omitempty"`
+}
+
 const maxAgentGRPCBytes = 8 << 20
 
 type grpcTransport struct {
@@ -358,6 +366,42 @@ func (g *grpcTransport) request(ctx context.Context, operation string, params ma
 			AuthorizationRevision: in.AuthorizationRevision,
 			Action:                string(in.Action),
 			PayloadJson:           payloadRaw,
+		})
+		if callErr != nil {
+			return nil, fmt.Errorf("agent gRPC %s: %w", operation, callErr)
+		}
+		return jsonResponse(resp.GetStatusCode(), resp.GetPayloadJson()), nil
+
+	case "listAgentMemoryPreferences":
+		resp, callErr := client.ListUserPreferences(outCtx, &agentpb.ListUserPreferencesRequest{
+			Identity: id,
+		})
+		if callErr != nil {
+			return nil, fmt.Errorf("agent gRPC %s: %w", operation, callErr)
+		}
+		return jsonResponse(resp.GetStatusCode(), resp.GetPayloadJson()), nil
+
+	case "upsertAgentMemoryPreference":
+		in, ok := body.(UpsertMemoryPreferenceRequest)
+		if !ok {
+			return nil, fmt.Errorf("invalid Agent request body for %s", operation)
+		}
+		resp, callErr := client.UpsertUserPreference(outCtx, &agentpb.UpsertUserPreferenceRequest{
+			Identity:    id,
+			Scope:       in.Scope,
+			PrefKey:     in.PrefKey,
+			PrefValue:   in.PrefValue,
+			SourceRunId: in.SourceRunID,
+		})
+		if callErr != nil {
+			return nil, fmt.Errorf("agent gRPC %s: %w", operation, callErr)
+		}
+		return jsonResponse(resp.GetStatusCode(), resp.GetPayloadJson()), nil
+
+	case "deleteAgentMemoryPreference":
+		resp, callErr := client.DeleteUserPreference(outCtx, &agentpb.DeleteUserPreferenceRequest{
+			Identity:     id,
+			PreferenceId: params["prefId"],
 		})
 		if callErr != nil {
 			return nil, fmt.Errorf("agent gRPC %s: %w", operation, callErr)

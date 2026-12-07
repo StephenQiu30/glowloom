@@ -42,6 +42,7 @@ import { Input } from "@/components/ui/input";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { Button } from "@/components/ui/button";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
+import { PersonalMemoryDialog } from "./personal-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
 
 const ProjectKnowledgeDialog = dynamic(() =>
@@ -146,6 +147,7 @@ export function ConversationWorkspace({
   } | null>(null);
   const openMemory = (statement: string) =>
     setMemory({ project: options.projectID, statement });
+  const [personalMemoryOpen, setPersonalMemoryOpen] = useState(false);
   const [knowledge, setKnowledge] = useState<{
     identity: string;
     initial?: ProjectSource;
@@ -174,8 +176,22 @@ export function ConversationWorkspace({
         项目记忆
       </Button>
     ) : null;
+  const personalMemoryAction =
+    readable && options.projectID && !independent ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        data-size="toolbar"
+        aria-label="个人偏好"
+        title="个人记忆与偏好（仅自己可见）"
+        onClick={() => setPersonalMemoryOpen(true)}
+      >
+        个人偏好
+      </Button>
+    ) : null;
   const projectActions = readable ? (
     <>
+      {personalMemoryAction}
       {memoryAction}
       <Button
         variant="ghost"
@@ -411,6 +427,9 @@ export function ConversationWorkspace({
               : undefined
           }
           onDraftProjectMemory={memoryAction ? openMemory : undefined}
+          onOpenPersonalMemory={
+            personalMemoryAction ? () => setPersonalMemoryOpen(true) : undefined
+          }
           useReplyLabel={useReplyLabel}
         />
       ) : welcome ? (
@@ -637,6 +656,20 @@ export function ConversationWorkspace({
           projectID={memory.project}
           initialStatement={memory.statement}
           onClose={() => setMemory(null)}
+        />
+      )}
+      {readable && personalMemoryOpen && options.projectID && (
+        <PersonalMemoryDialog
+          projectID={options.projectID}
+          onClose={() => setPersonalMemoryOpen(false)}
+          onOpenProjectMemory={
+            memoryAction
+              ? () => {
+                  setPersonalMemoryOpen(false);
+                  openMemory("");
+                }
+              : undefined
+          }
         />
       )}
     </div>
