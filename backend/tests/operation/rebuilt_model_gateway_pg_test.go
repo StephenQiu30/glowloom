@@ -169,6 +169,9 @@ func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
 				if scenario == "pool_pinned" {
 					require.Equal(t, routes[0].ID, d.Route.ID)
 				}
+				if scenario == "max_tokens_exceeded" {
+					require.Contains(t, string(d.Call.Raw), `"max_tokens":32768`)
+				}
 				if scenario == "identity_revoked_after_send" {
 					require.NoError(t, database.Exec(`UPDATE identity."user" SET status='disabled' WHERE id=?`, a.ID).Error)
 				}
@@ -190,7 +193,7 @@ func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
 			})}
 			result, err := runtime.AgentModel(t.Context(), scope, id, raw, maximum)
 			require.NoError(t, err)
-			rejected := []string{"memory_changed", "evidence_changed", "evidence_implicit_changed", "budget_rejected", "grant_revoked", "wrong_release", "params_tampered", "model_tampered", "tokens_tampered", "identity_revoked_before_send", "skill_disabled_before_dispatch", "thinking_explicit", "max_tokens_exceeded", "credential_invalid"}
+			rejected := []string{"memory_changed", "evidence_changed", "evidence_implicit_changed", "budget_rejected", "grant_revoked", "wrong_release", "params_tampered", "model_tampered", "tokens_tampered", "identity_revoked_before_send", "skill_disabled_before_dispatch", "thinking_explicit", "credential_invalid"}
 			if slices.Contains(rejected, scenario) {
 				require.Equal(t, agent.CallStatusFailed, result.Status)
 				if scenario == "memory_changed" {

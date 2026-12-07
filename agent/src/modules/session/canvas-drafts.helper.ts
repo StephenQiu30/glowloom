@@ -10,11 +10,13 @@ import {
 } from '../skill/skill-draft-result.parser.js';
 export { parseDraftResult };
 
-// Legacy fixture skills still rely on static draft kinds; builtin production
-// skills declare `glowloom.delivery: "canvas-cards"` in SKILL.md instead.
+// Builtin canvas-draft skills bound to private canvas sessions declare their
+// allowed draft card kinds here; sessions without a bound canvas skip draft
+// parsing and deliver ordinary markdown responses.
 const skills = new Map<string, readonly z.infer<typeof kinds>[]>([
   ['episode-script-analysis', ['script']],
   ['chapter-asset-extraction', ['character', 'scene', 'prop']],
+  ['short-drama-storyboard', ['shot']],
 ]);
 export function selectedDraftKinds(
   manifest: Record<string, unknown>,

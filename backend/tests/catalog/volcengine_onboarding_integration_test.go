@@ -177,7 +177,12 @@ func TestVolcengineWholeCatalogAndSpeechOnboardingUseRealStores(t *testing.T) {
 			availableModels := quickModels
 			// These published candidates require an unsupported image token
 			// meter; activation does not make them selectable.
-			unsupportedImages := map[string]bool{"gpt-image-2.5-sunburst": true, "gpt-image-2.5-flare": true}
+			unsupportedImages := map[string]bool{
+				"gpt-image-2.5-sunburst": true,
+				"gpt-image-2.5-flare":    true,
+				"gpt-image-2.6-sunburst": true,
+				"gpt-image-2.6-flare":    true,
+			}
 			for _, candidate := range preset.ModelCatalog.Models {
 				if unsupportedImages[candidate.ProviderModelID] {
 					availableModels--

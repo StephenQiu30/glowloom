@@ -461,7 +461,7 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     expect(guidance).toContain('media_inputs');
     expect(guidance).toContain('image2video');
 
-    // Legacy selectedDraftKinds no longer hijacks short-drama-storyboard.
+    // Builtin storyboard skill keeps 'shot' draft kind when pinned to a private canvas.
     const fakeDigest = 'a'.repeat(64);
     const draftKinds = selectedDraftKinds(
       {
@@ -481,7 +481,7 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
         },
       ],
     );
-    expect(draftKinds.size).toBe(0);
+    expect([...draftKinds]).toEqual(['shot']);
   });
 });
 
