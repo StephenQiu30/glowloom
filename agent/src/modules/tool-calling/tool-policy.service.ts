@@ -1,16 +1,66 @@
 import { Injectable } from '@nestjs/common';
-import { allowsRole } from '../pi/pi-producer.service.js';
+import { z } from 'zod';
 import type { SkillRole } from '../skill/skill.types.js';
+
+export type ToolEffect = 'read' | 'write' | 'billable';
+
+// Go publishes both department roles and the named short-drama roles in MCP tool metadata.
+const goRoles: Record<SkillRole, readonly string[]> = {
+  producer: ['producer'],
+  scriptwriter: ['scriptwriter', 'script'],
+  asset_director: ['asset_director', 'art'],
+  production: ['production', 'storyboard', 'shot', 'voice', 'edit'],
+  continuity_reviewer: ['continuity_reviewer', 'qa'],
+};
+
+const toolPolicySchema = z.object({
+  mcp: z.object({
+    _meta: z.object({
+      roles: z.array(z.string()).optional(),
+      effect: z.enum(['read', 'write', 'billable']),
+    }),
+  }),
+});
+
+const mediaConfirmationTools = new Set([
+  'operation_confirm',
+  'operation_batch_confirm',
+]);
+
+export function resolveToolEffect(resource: unknown): ToolEffect | undefined {
+  const parsed = toolPolicySchema.safeParse(resource);
+  return parsed.success ? parsed.data.mcp._meta.effect : undefined;
+}
+
+export function allowsRole(
+  name: string,
+  resource: unknown,
+  role: SkillRole,
+): boolean {
+  const parsed = toolPolicySchema.safeParse(resource);
+  if (!parsed.success) return false;
+  const { roles, effect } = parsed.data.mcp._meta;
+  const canonical = name.replace(/^glowloom_/, '');
+  // Temporal owns paid submission. Preparation skills scope their own tools.
+  if (effect === 'billable' || mediaConfirmationTools.has(canonical)) {
+    return false;
+  }
+  // Go also exposes role-less read-only harness helpers to the supervising producer.
+  if (!roles?.length) return role === 'producer' && effect === 'read';
+  if (role === 'continuity_reviewer' && effect !== 'read') return false;
+  return roles.some((declared) => goRoles[role].includes(declared));
+}
 
 export interface ToolAccessContext {
   role: SkillRole;
   declaredTools?: readonly string[];
+  stageAllowedTools?: readonly string[];
   allowUnlistedReadTools?: boolean;
 }
 
 /**
  * Enforces the 4-way tool intersection policy:
- * Role permission ∩ Skill declaration ∩ MCP discovery ∩ Non-billable HITL guard.
+ * Role permission ∩ Skill declaration ∩ Stage allowlist ∩ MCP discovery ∩ Non-billable HITL guard.
  */
 @Injectable()
 export class ToolPolicyService {
@@ -21,16 +71,26 @@ export class ToolPolicyService {
     const declared = ctx.declaredTools?.length
       ? new Set(ctx.declaredTools)
       : undefined;
+    const stageAllowed = ctx.stageAllowedTools?.length
+      ? new Set(ctx.stageAllowedTools)
+      : undefined;
 
     return Object.fromEntries(
       Object.entries(discoveredTools).filter(([name, resource]) => {
         if (!allowsRole(name, resource, ctx.role)) {
           return false;
         }
+        const canonical = name.replace(/^glowloom_/, '');
+        if (
+          stageAllowed &&
+          !stageAllowed.has(name) &&
+          !stageAllowed.has(canonical)
+        ) {
+          return false;
+        }
         if (!declared) {
           return ctx.allowUnlistedReadTools ?? true;
         }
-        const canonical = name.replace(/^glowloom_/, '');
         return declared.has(name) || declared.has(canonical);
       }),
     );

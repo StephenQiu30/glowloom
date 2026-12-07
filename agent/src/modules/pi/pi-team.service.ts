@@ -1,4 +1,10 @@
 import type { DomainExpert } from '../skill/skill-domains.loader.js';
+import type { GatewayOrchestratorService } from '../gateway/gateway-orchestrator.service.js';
+import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
+import {
+  createOrchestratorStreamFn,
+  piModelFromKey,
+} from './pi-gateway.adapter.js';
 import {
   createScopedPiProducer,
   type ScopedPiProducer,
@@ -27,6 +33,8 @@ import type {
   PipelineRegistry,
   DynamicStageExecutor,
 } from '../orchestration/pipelines/pipeline-engine.service.js';
+import type { ContextCompactorService } from '../context/context-compactor.service.js';
+import type { ToolPolicyService } from '../tool-calling/tool-policy.service.js';
 
 export interface AgentTeamOptions {
   gatewayConfig: GatewayProviderConfig;
@@ -34,10 +42,19 @@ export interface AgentTeamOptions {
   skills: SkillRegistry;
   pipelines: PipelineRegistry;
   pipelineStageExecutor?: DynamicStageExecutor;
+  toolPolicy?: ToolPolicyService;
+  contextCompactor?: ContextCompactorService;
   defaultModelFactory?: (
     identity: RunIdentityHeaders,
     options?: CreateGatewayModelOptions | string,
   ) => ReturnType<typeof createGatewayModel>;
+}
+
+export interface ScopedProducerExtraOptions {
+  producerInstructions?: string;
+  sharedInstructions?: string;
+  reasoningEffort?: ReasoningEffort;
+  reasoningBudgetTokens?: number;
 }
 
 export class CanvasNodeExecutionError extends Error {
@@ -51,6 +68,7 @@ export class CanvasNodeExecutionError extends Error {
 
 export interface AgentTeam {
   snapshotPrompts(): Promise<PromptSnapshot>;
+  attachGatewayOrchestrator?(orchestrator: GatewayOrchestratorService): void;
   runCanvasWorkflow(
     runId: string,
     graph: CanvasWorkflow,
@@ -65,10 +83,13 @@ export interface AgentTeam {
     workspace?: SkillWorkspace,
     stageOnly?: boolean,
     experts?: readonly DomainExpert[],
+    scopedExtra?: ScopedProducerExtraOptions,
   ): Promise<ScopedPiProducer>;
 }
 
 export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
+  let gatewayOrchestrator: GatewayOrchestratorService | undefined;
+
   const modelFactory =
     options.defaultModelFactory ??
     ((
@@ -78,6 +99,9 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
 
   return {
     snapshotPrompts: () => options.prompts.snapshot(),
+    attachGatewayOrchestrator(orchestrator: GatewayOrchestratorService) {
+      gatewayOrchestrator = orchestrator;
+    },
     async runCanvasWorkflow(runId, graph, execute, signal) {
       const workflow = createCanvasWorkflow(graph, execute);
       const run = await workflow.createRun({ runId });
@@ -114,14 +138,76 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
       workspace?: SkillWorkspace,
       stageOnly?: boolean,
       experts?: readonly DomainExpert[],
+      scopedExtra?: ScopedProducerExtraOptions,
     ): Promise<ScopedPiProducer> {
+      const normalizedModelOptions: CreateGatewayModelOptions =
+        typeof modelOptions === 'string'
+          ? { modelKey: modelOptions }
+          : (modelOptions ?? {});
+      const modelKey =
+        normalizedModelOptions.modelKey ?? options.gatewayConfig.defaultModel;
+      const useOrchestrator = Boolean(
+        gatewayOrchestrator &&
+        !options.defaultModelFactory &&
+        process.env.GLOWLOOM_PI_USE_ORCHESTRATOR !== 'false',
+      );
+      const orchestrator = gatewayOrchestrator;
+
       return createScopedPiProducer({
         model: modelFactory(identity, modelOptions),
         prompts,
         extraInstructions,
+        ...(scopedExtra?.producerInstructions !== undefined
+          ? { producerInstructions: scopedExtra.producerInstructions }
+          : {}),
+        ...(scopedExtra?.sharedInstructions !== undefined
+          ? { sharedInstructions: scopedExtra.sharedInstructions }
+          : {}),
         workspace,
         stageOnly,
         experts,
+        ...(options.toolPolicy ? { toolPolicy: options.toolPolicy } : {}),
+        ...(options.contextCompactor
+          ? { contextCompactor: options.contextCompactor }
+          : {}),
+        ...(useOrchestrator && orchestrator
+          ? {
+              customStreamFactory: ({ stepMs, streaming }) => ({
+                descriptor: piModelFromKey(modelKey),
+                streamFn: createOrchestratorStreamFn(orchestrator, {
+                  identity: {
+                    actorId: identity.actorId,
+                    orgId: identity.orgId,
+                    scopeId: identity.scopeId,
+                    projectId: identity.projectId,
+                    ...(identity.sessionId
+                      ? { sessionId: identity.sessionId }
+                      : {}),
+                    ...(identity.runId ? { runId: identity.runId } : {}),
+                  },
+                  modelKey,
+                  runId: identity.runId ?? 'ephemeral',
+                  stepMs,
+                  ...(streaming !== undefined ? { streaming } : {}),
+                  ...(scopedExtra?.reasoningEffort
+                    ? { reasoningEffort: scopedExtra.reasoningEffort }
+                    : {}),
+                  ...(scopedExtra?.reasoningBudgetTokens !== undefined
+                    ? {
+                        reasoningBudgetTokens:
+                          scopedExtra.reasoningBudgetTokens,
+                      }
+                    : {}),
+                  ...(normalizedModelOptions.reserveModelRequest
+                    ? {
+                        reserveModelRequest:
+                          normalizedModelOptions.reserveModelRequest,
+                      }
+                    : {}),
+                }),
+              }),
+            }
+          : {}),
       });
     },
   };

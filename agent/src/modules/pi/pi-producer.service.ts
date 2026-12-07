@@ -3,10 +3,18 @@ import {
   createSkillTools,
   type SkillWorkspace,
 } from '../skill/skill-definition.loader.js';
-import { runAgentLoop, type AgentTool } from '@earendil-works/pi-agent-core';
+import {
+  runAgentLoop,
+  type AgentEvent,
+  type AgentTool,
+  type StreamFn,
+} from '@earendil-works/pi-agent-core';
 import {
   createInitialSystemMessage,
+  type AssistantMessage,
+  type JsonValue,
   type Message,
+  type Model,
 } from '@earendil-works/pi-ai';
 import { asSchema } from 'ai';
 import { z } from 'zod';
@@ -14,82 +22,159 @@ import {
   promptByRole,
   type PromptSnapshot,
 } from '../../infrastructure/observability/langfuse.service.js';
+import { ContextCompactorService } from '../context/context-compactor.service.js';
+import { TokenBudgetService } from '../context/token-budget.service.js';
+import {
+  ToolPolicyService,
+  allowsRole,
+  resolveToolEffect,
+} from '../tool-calling/tool-policy.service.js';
 import {
   assistantMessage,
   gatewayStream,
   piModel,
   type GatewayModel,
+  type GatewayProviderOptions,
 } from './pi-stream.adapter.js';
 
-interface ScopedPiOptions {
+export { allowsRole };
+
+const MAX_TOOL_RESULT_CHARS = 24_000;
+const EXPERT_HISTORY_WINDOW_TURNS = 4;
+
+export type PiRuntimeEvent =
+  | {
+      type: 'reasoning.start';
+      role: AgentRole;
+      delegationId?: string;
+    }
+  | {
+      type: 'reasoning.delta';
+      role: AgentRole;
+      delta: string;
+      delegationId?: string;
+    }
+  | {
+      type: 'reasoning.end';
+      role: AgentRole;
+      delegationId?: string;
+    }
+  | {
+      type: 'text.delta';
+      role: AgentRole;
+      delta: string;
+      delegationId?: string;
+    }
+  | {
+      type: 'tool.start';
+      role: AgentRole;
+      toolCallId: string;
+      toolName: string;
+      delegationId?: string;
+    }
+  | {
+      type: 'tool.end';
+      role: AgentRole;
+      toolCallId: string;
+      toolName: string;
+      isError: boolean;
+      durationMs?: number;
+      delegationId?: string;
+    }
+  | {
+      type: 'delegation.start';
+      expertId: string;
+      role: AgentRole;
+      delegationId: string;
+    }
+  | {
+      type: 'delegation.end';
+      expertId: string;
+      role: AgentRole;
+      delegationId: string;
+      durationMs: number;
+      isError: boolean;
+    };
+
+export interface ScopedPiStreamFactoryInput {
+  stepMs: number;
+  chunkMs?: number;
+  streaming?: boolean;
+  providerOptions?: GatewayProviderOptions;
+}
+
+export interface ScopedPiOptions {
   model: GatewayModel;
   prompts: PromptSnapshot;
+  /** Legacy combined extra instructions (used when split producer/shared instructions are omitted). */
   extraInstructions: string | undefined;
+  /** Producer-only instructions (output schema / delivery contract) isolated from delegated experts. */
+  producerInstructions?: string | undefined;
+  /** Shared instructions (authorized evidence, constraints, gaps) visible to both producer and experts. */
+  sharedInstructions?: string | undefined;
   workspace: SkillWorkspace | undefined;
   stageOnly: boolean | undefined;
   experts?: readonly DomainExpert[] | undefined;
+  toolPolicy?: ToolPolicyService | undefined;
+  contextCompactor?: ContextCompactorService | undefined;
+  customStreamFactory?:
+    | ((input: ScopedPiStreamFactoryInput) => {
+        descriptor: Model<'glowloom-gateway'>;
+        streamFn: StreamFn;
+      })
+    | undefined;
 }
 
-interface GenerateOptions {
+export interface GenerateOptions {
   currentCanvasId?: string;
   history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
   maxSteps: number;
+  maxTotalTurns?: number;
+  maxExpertSteps?: number;
+  maxToolSteps?: number;
+  maxInputTokens?: number;
+  streaming?: boolean;
+  declaredTools?: readonly string[];
+  stageAllowedTools?: readonly string[];
   abortSignal: AbortSignal;
   modelSettings?: Record<string, unknown>;
   toolsets?: Record<string, Record<string, unknown>>;
   onSkillActivated?: (name: string) => Promise<void>;
+  onEvent?: (event: PiRuntimeEvent) => void;
+}
+
+export interface GenerateResult {
+  text: string;
+  reasoning?: string;
+  truncated?: boolean;
+  toolCallCount?: number;
+  turnsUsed?: number;
 }
 
 export interface ScopedPiProducer {
-  generate(goal: string, options: GenerateOptions): Promise<{ text: string }>;
+  generate(goal: string, options: GenerateOptions): Promise<GenerateResult>;
 }
 
-const settingsSchema = z.object({
-  timeout: z.object({ stepMs: z.number().int().positive() }).optional(),
-});
-const delegation = z.object({ task: z.string().trim().min(1) }).strict();
+const settingsSchema = z
+  .object({
+    timeout: z
+      .object({
+        stepMs: z.number().int().positive().optional(),
+        chunkMs: z.number().int().positive().optional(),
+      })
+      .optional(),
+    streaming: z.boolean().optional(),
+  })
+  .passthrough();
+
+const delegationSchema = z
+  .object({
+    task: z.string().trim().min(1),
+    context: z.string().trim().optional(),
+  })
+  .strict();
 
 type AgentRole = keyof typeof promptByRole;
-
-// Go publishes both department roles and the named short-drama roles in MCP tool metadata.
-const goRoles: Record<AgentRole, readonly string[]> = {
-  producer: ['producer'],
-  scriptwriter: ['scriptwriter', 'script'],
-  asset_director: ['asset_director', 'art'],
-  production: ['production', 'storyboard', 'shot', 'voice', 'edit'],
-  continuity_reviewer: ['continuity_reviewer', 'qa'],
-};
-const toolPolicy = z.object({
-  mcp: z.object({
-    _meta: z.object({
-      roles: z.array(z.string()).optional(),
-      effect: z.enum(['read', 'write', 'billable']),
-    }),
-  }),
-});
-
-const mediaConfirmationTools = new Set([
-  'operation_confirm',
-  'operation_batch_confirm',
-]);
-
-export function allowsRole(
-  name: string,
-  resource: unknown,
-  role: AgentRole,
-): boolean {
-  const parsed = toolPolicy.safeParse(resource);
-  if (!parsed.success) return false;
-  const { roles, effect } = parsed.data.mcp._meta;
-  const canonical = name.replace(/^glowloom_/, '');
-  // Temporal owns paid submission. Preparation skills scope their own tools.
-  if (effect === 'billable' || mediaConfirmationTools.has(canonical))
-    return false;
-  // Go also exposes role-less read-only harness helpers to the supervising producer.
-  if (!roles?.length) return role === 'producer' && effect === 'read';
-  if (role === 'continuity_reviewer' && effect !== 'read') return false;
-  return roles.some((declared) => goRoles[role].includes(declared));
-}
 
 interface ExecutableTool {
   description?: string;
@@ -101,6 +186,36 @@ interface ExecutableTool {
   ): Promise<unknown>;
 }
 
+function truncateToolText(text: string, toolName: string): string {
+  if (text.length <= MAX_TOOL_RESULT_CHARS) return text;
+  const headChars = Math.floor(MAX_TOOL_RESULT_CHARS * 0.78);
+  const tailChars = Math.floor(MAX_TOOL_RESULT_CHARS * 0.14);
+  const head = text.slice(0, headChars).trimEnd();
+  const tail = text.slice(-tailChars).trimStart();
+  return `${head}\n\n...[工具 ${toolName} 输出共 ${text.length} 字符，已安全截断中间部分；如需更多请缩小查询范围或分页读取]...\n\n${tail}`;
+}
+
+function extractProviderOptions(
+  modelSettings: Record<string, unknown> | undefined,
+): GatewayProviderOptions | undefined {
+  if (!modelSettings) return undefined;
+  const options: Record<string, unknown> = {};
+  for (const key of [
+    'anthropic',
+    'openai',
+    'google',
+    'openaiCompatible',
+  ] as const) {
+    const value = modelSettings[key];
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      options[key] = value;
+    }
+  }
+  return Object.keys(options).length > 0
+    ? (options as GatewayProviderOptions)
+    : undefined;
+}
+
 async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
   const tools: AgentTool[] = [];
   for (const [name, resource] of Object.entries(toolset)) {
@@ -109,35 +224,51 @@ async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
       typeof resource !== 'object' ||
       !('execute' in resource) ||
       typeof resource.execute !== 'function'
-    )
+    ) {
       continue;
-    if (!('inputSchema' in resource) || !resource.inputSchema)
+    }
+    if (!('inputSchema' in resource) || !resource.inputSchema) {
       throw new Error(`Missing schema for ${name}`);
+    }
     const tool = resource as ExecutableTool;
     const parameters = await asSchema(tool.inputSchema).jsonSchema;
+    const effect = resolveToolEffect(resource);
+    const executionMode = effect === 'read' ? 'parallel' : 'sequential';
+
     tools.push({
       name,
       label: name,
       description: tool.description ?? name,
       parameters,
+      executionMode,
       async execute(id, input, signal) {
         signal?.throwIfAborted();
-        if (tool.requireApproval)
+        if (tool.requireApproval) {
           throw new Error('This tool requires a creator approval');
+        }
         const result = await tool.execute(input, {
           toolCallId: id,
           ...(signal ? { abortSignal: signal } : {}),
         });
-        const text =
+        const rawText =
           typeof result === 'string' ? result : (JSON.stringify(result) ?? '');
+        const text = truncateToolText(rawText, name);
         const isError =
           !!result &&
           typeof result === 'object' &&
           'isError' in result &&
           result.isError === true;
+        const structuredContent =
+          result &&
+          typeof result === 'object' &&
+          'structuredContent' in result &&
+          result.structuredContent !== undefined
+            ? (result.structuredContent as JsonValue)
+            : undefined;
         return {
           content: [{ type: 'text', text }],
-          details: undefined,
+          details: structuredContent,
+          ...(structuredContent !== undefined ? { structuredContent } : {}),
           isError,
         };
       },
@@ -146,60 +277,180 @@ async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
   return tools;
 }
 
+function collectAssistantText(messages: readonly Message[]): string {
+  const last = messages.findLast((message) => message.role === 'assistant');
+  if (!last) return '';
+  return last.content
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join('');
+}
+
+function collectReasoning(messages: readonly Message[]): string {
+  const chunks: string[] = [];
+  for (const message of messages) {
+    if (message.role !== 'assistant') continue;
+    for (const part of message.content) {
+      if (part.type === 'thinking' && part.thinking.trim().length > 0) {
+        chunks.push(part.thinking.trim());
+      }
+    }
+  }
+  return chunks.join('\n\n');
+}
+
 export function createScopedPiProducer(
   runtime: ScopedPiOptions,
 ): ScopedPiProducer {
+  const toolPolicy = runtime.toolPolicy ?? new ToolPolicyService();
+  const contextCompactor =
+    runtime.contextCompactor ??
+    new ContextCompactorService(new TokenBudgetService());
+
   return {
     async generate(goal, options) {
       options.abortSignal.throwIfAborted();
-      const maxSteps = z.number().int().positive().parse(options.maxSteps);
-      let turns = 0;
-      const stepMs =
-        settingsSchema.parse(options.modelSettings ?? {}).timeout?.stepMs ??
-        120_000;
-      const descriptor = piModel(runtime.model);
-      const streamFn = gatewayStream(runtime.model, stepMs);
+      const maxProducerSteps = z
+        .number()
+        .int()
+        .positive()
+        .parse(options.maxSteps);
+      const maxTotalTurns = Math.max(
+        maxProducerSteps,
+        options.maxTotalTurns ?? maxProducerSteps,
+      );
+      const maxExpertSteps = Math.max(
+        1,
+        Math.min(options.maxExpertSteps ?? 6, maxTotalTurns),
+      );
+      const maxToolSteps = Math.max(1, options.maxToolSteps ?? 32);
+
+      let totalTurns = 0;
+      let totalToolCalls = 0;
+
+      const parsedSettings = settingsSchema.parse(options.modelSettings ?? {});
+      const stepMs = parsedSettings.timeout?.stepMs ?? 120_000;
+      const chunkMs = parsedSettings.timeout?.chunkMs;
+      const streaming = options.streaming ?? parsedSettings.streaming ?? false;
+      const providerOptions = extractProviderOptions(options.modelSettings);
+
+      const { descriptor, streamFn } = runtime.customStreamFactory
+        ? runtime.customStreamFactory({
+            stepMs,
+            ...(chunkMs !== undefined ? { chunkMs } : {}),
+            streaming,
+            ...(providerOptions ? { providerOptions } : {}),
+          })
+        : {
+            descriptor: piModel(runtime.model),
+            streamFn: gatewayStream(runtime.model, stepMs, {
+              streaming,
+              ...(chunkMs !== undefined ? { chunkMs } : {}),
+              ...(providerOptions ? { providerOptions } : {}),
+            }),
+          };
+
       const workspaceSkills = runtime.workspace?.skills;
       const skillList = (await workspaceSkills?.list()) ?? [];
       const inventory = skillList
         .map((skill) => `- ${skill.name}: ${skill.description}`)
         .join('\n');
-      const businessTools = Object.values(options.toolsets ?? {}).flatMap(
-        (set) => Object.entries(set),
-      );
+
+      const mergedBusinessTools: Record<string, unknown> = {};
+      for (const toolset of Object.values(options.toolsets ?? {})) {
+        for (const [name, resource] of Object.entries(toolset)) {
+          mergedBusinessTools[name] = resource;
+        }
+      }
+
       const resources =
         workspaceSkills && skillList.length
           ? await piTools(
               createSkillTools(workspaceSkills, options.onSkillActivated),
             )
           : [];
+
       async function toolsForRole(role: AgentRole) {
-        const scoped = Object.fromEntries(
-          businessTools.filter(([name, resource]) =>
-            allowsRole(name, resource, role),
-          ),
-        );
+        const scoped = toolPolicy.filterTools(mergedBusinessTools, {
+          role,
+          ...(options.declaredTools
+            ? { declaredTools: options.declaredTools }
+            : {}),
+          ...(options.stageAllowedTools
+            ? { stageAllowedTools: options.stageAllowedTools }
+            : {}),
+        });
         return [...(await piTools(scoped)), ...resources];
       }
-      const history = (options.history ?? []).map((item): Message => {
-        if (item.role === 'user')
-          return { role: 'user', content: item.content, timestamp: 0 };
-        const message = assistantMessage(descriptor);
-        message.content.push({ type: 'text', text: item.content });
-        return message;
-      });
 
-      async function run(
-        instructions: string,
-        task: string,
-        available: AgentTool[],
-        signal: AbortSignal,
-        previous: Message[] = [],
-      ): Promise<string> {
+      const toPiHistory = (
+        turns: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+      ): Message[] =>
+        turns.map((item): Message => {
+          if (item.role === 'user') {
+            return { role: 'user', content: item.content, timestamp: 0 };
+          }
+          const message = assistantMessage(descriptor);
+          message.content.push({ type: 'text', text: item.content });
+          return message;
+        });
+
+      const fullHistory = toPiHistory(options.history ?? []);
+      const expertHistory = toPiHistory(
+        (options.history ?? []).slice(-(EXPERT_HISTORY_WINDOW_TURNS * 2)),
+      );
+
+      const emitRuntimeEvent = (event: PiRuntimeEvent) => {
+        try {
+          options.onEvent?.(event);
+        } catch {
+          // Observer failures must never abort the reasoning loop.
+        }
+      };
+
+      const hasSplitInstructions =
+        runtime.producerInstructions !== undefined ||
+        runtime.sharedInstructions !== undefined;
+
+      async function runLoop(params: {
+        role: AgentRole;
+        instructions: string;
+        task: string;
+        available: AgentTool[];
+        signal: AbortSignal;
+        previous: Message[];
+        localMaxSteps: number;
+        delegationId?: string;
+        allowLengthContinuation?: boolean;
+      }): Promise<{
+        text: string;
+        reasoning: string;
+        truncated: boolean;
+      }> {
+        const {
+          role,
+          instructions,
+          task,
+          available,
+          signal,
+          previous,
+          localMaxSteps,
+          delegationId,
+          allowLengthContinuation,
+        } = params;
+
+        const scopedExtra = hasSplitInstructions
+          ? [
+              role === 'producer' ? runtime.producerInstructions : undefined,
+              runtime.sharedInstructions,
+            ]
+              .filter(Boolean)
+              .join('\n\n')
+          : runtime.extraInstructions;
+
         const system = createInitialSystemMessage(
           [
             instructions,
-            runtime.extraInstructions,
+            scopedExtra,
             options.currentCanvasId &&
             available.some(
               (tool) => tool.name.replace(/^glowloom_/, '') === 'canvas_get',
@@ -218,47 +469,266 @@ export function createScopedPiProducer(
             .join('\n\n'),
           available,
         );
-        const messages = await runAgentLoop(
-          [{ role: 'user', content: task, timestamp: Date.now() }],
-          {
-            messages: system ? [system, ...previous] : previous,
-            tools: available,
-          },
-          {
-            model: descriptor,
-            convertToLlm: (messages) => messages,
-            toolExecution: 'sequential',
-            prepareRequest() {
-              signal.throwIfAborted();
-              if (++turns > maxSteps)
-                throw new Error('Pi agent exhausted its turn limit');
+
+        let localTurns = 0;
+        let reasoningOpen = false;
+        const reasoningSegments: string[] = [];
+
+        const handleLoopEvent = (event: AgentEvent) => {
+          if (event.type === 'message_update') {
+            const sub = event.assistantMessageEvent;
+            if (sub.type === 'thinking_delta' && sub.delta) {
+              if (!reasoningOpen) {
+                reasoningOpen = true;
+                emitRuntimeEvent({
+                  type: 'reasoning.start',
+                  role,
+                  ...(delegationId ? { delegationId } : {}),
+                });
+              }
+              emitRuntimeEvent({
+                type: 'reasoning.delta',
+                role,
+                delta: sub.delta,
+                ...(delegationId ? { delegationId } : {}),
+              });
+            } else if (sub.type === 'text_delta' && sub.delta) {
+              if (reasoningOpen) {
+                reasoningOpen = false;
+                emitRuntimeEvent({
+                  type: 'reasoning.end',
+                  role,
+                  ...(delegationId ? { delegationId } : {}),
+                });
+              }
+              emitRuntimeEvent({
+                type: 'text.delta',
+                role,
+                delta: sub.delta,
+                ...(delegationId ? { delegationId } : {}),
+              });
+            }
+          } else if (event.type === 'message_end') {
+            if (event.message.role === 'assistant') {
+              const msg = event.message as AssistantMessage;
+              // Emit non-streaming reasoning once at message end so UI receives it even when streaming=false.
+              if (!streaming) {
+                const msgReasoning = msg.content
+                  .flatMap((part) =>
+                    part.type === 'thinking' && part.thinking.trim()
+                      ? [part.thinking]
+                      : [],
+                  )
+                  .join('\n');
+                if (msgReasoning) {
+                  emitRuntimeEvent({
+                    type: 'reasoning.start',
+                    role,
+                    ...(delegationId ? { delegationId } : {}),
+                  });
+                  emitRuntimeEvent({
+                    type: 'reasoning.delta',
+                    role,
+                    delta: msgReasoning,
+                    ...(delegationId ? { delegationId } : {}),
+                  });
+                  emitRuntimeEvent({
+                    type: 'reasoning.end',
+                    role,
+                    ...(delegationId ? { delegationId } : {}),
+                  });
+                }
+              } else if (reasoningOpen) {
+                reasoningOpen = false;
+                emitRuntimeEvent({
+                  type: 'reasoning.end',
+                  role,
+                  ...(delegationId ? { delegationId } : {}),
+                });
+              }
+            }
+          } else if (event.type === 'tool_execution_start') {
+            emitRuntimeEvent({
+              type: 'tool.start',
+              role,
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              ...(delegationId ? { delegationId } : {}),
+            });
+          } else if (event.type === 'tool_execution_end') {
+            emitRuntimeEvent({
+              type: 'tool.end',
+              role,
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              isError: event.isError,
+              ...(event.durationMs !== undefined
+                ? { durationMs: event.durationMs }
+                : {}),
+              ...(delegationId ? { delegationId } : {}),
+            });
+          }
+        };
+
+        const runOnePass = async (
+          promptsForPass: Message[],
+          seedMessages: Message[],
+        ) =>
+          runAgentLoop(
+            promptsForPass,
+            {
+              messages: seedMessages,
+              tools: available,
             },
-          },
-          () => {},
-          signal,
-          streamFn,
+            {
+              model: descriptor,
+              convertToLlm: (messages) => {
+                if (options.maxInputTokens && options.maxInputTokens > 0) {
+                  return contextCompactor.compactInLoopMessages(
+                    messages,
+                    options.maxInputTokens,
+                  ).messages;
+                }
+                return messages;
+              },
+              toolExecution: 'parallel',
+              prepareRequest() {
+                signal.throwIfAborted();
+                if (totalTurns + 1 > maxTotalTurns) {
+                  throw new Error('Pi agent exhausted its turn limit');
+                }
+                if (localTurns + 1 > localMaxSteps) {
+                  throw new Error(
+                    role === 'producer'
+                      ? 'Pi agent exhausted its turn limit'
+                      : `Pi expert ${role} exhausted its step budget`,
+                  );
+                }
+                totalTurns += 1;
+                localTurns += 1;
+              },
+              async beforeToolCall(ctx) {
+                signal.throwIfAborted();
+                if (totalToolCalls + 1 > maxToolSteps) {
+                  return {
+                    block: true,
+                    reason:
+                      '已达到本轮工具调用次数上限，请基于现有授权证据直接给出结论并说明缺口。',
+                    terminate: true,
+                  };
+                }
+                // Secondary guard: experts may never invoke nested delegations.
+                if (
+                  role !== 'producer' &&
+                  ctx.toolCall.name.startsWith('delegate_')
+                ) {
+                  return {
+                    block: true,
+                    reason: '领域专家不允许再次委派其他专家。',
+                  };
+                }
+                totalToolCalls += 1;
+                return undefined;
+              },
+              async afterToolCall(ctx) {
+                const rawText = ctx.result.content
+                  .map((part) => (part.type === 'text' ? part.text : ''))
+                  .join('\n');
+                const bounded = truncateToolText(rawText, ctx.toolCall.name);
+                if (bounded !== rawText) {
+                  return {
+                    content: [{ type: 'text' as const, text: bounded }],
+                  };
+                }
+                return undefined;
+              },
+            },
+            handleLoopEvent,
+            signal,
+            streamFn,
+          );
+
+        const initialMessages = system ? [system, ...previous] : previous;
+        const firstPass = await runOnePass(
+          [{ role: 'user', content: task, timestamp: Date.now() }],
+          initialMessages,
         );
         signal.throwIfAborted();
-        const last = messages.findLast(
+
+        const firstReasoning = collectReasoning(firstPass);
+        if (firstReasoning) reasoningSegments.push(firstReasoning);
+
+        const last = firstPass.findLast(
           (message) => message.role === 'assistant',
         );
-        if (!last || last.stopReason !== 'stop')
-          throw new Error(
-            last?.errorMessage ??
-              `Incomplete Pi response: ${last?.stopReason ?? 'missing'}`,
-          );
-        const text = last.content
-          .flatMap((part) => (part.type === 'text' ? [part.text] : []))
-          .join('');
-        if (!text.trim()) throw new Error('Pi agent produced no text');
-        return text;
+        if (!last) {
+          throw new Error('Incomplete Pi response: missing');
+        }
+
+        if (last.stopReason === 'stop') {
+          const text = collectAssistantText(firstPass);
+          if (!text.trim()) throw new Error('Pi agent produced no text');
+          return {
+            text,
+            reasoning: reasoningSegments.join('\n\n'),
+            truncated: false,
+          };
+        }
+
+        if (last.stopReason === 'length') {
+          const partialText = collectAssistantText(firstPass);
+          if (
+            allowLengthContinuation &&
+            partialText.trim().length > 0 &&
+            totalTurns < maxTotalTurns &&
+            localTurns < localMaxSteps
+          ) {
+            const continuation = await runOnePass(
+              [
+                {
+                  role: 'user',
+                  content:
+                    '刚才输出因长度上限中断，请直接从断点继续完成剩余部分，不要重复前文。',
+                  timestamp: Date.now(),
+                },
+              ],
+              [...initialMessages, ...firstPass],
+            );
+            signal.throwIfAborted();
+            const contReasoning = collectReasoning(continuation);
+            if (contReasoning) reasoningSegments.push(contReasoning);
+            const contLast = continuation.findLast(
+              (message) => message.role === 'assistant',
+            );
+            const contText = collectAssistantText(continuation);
+            const combined = [partialText, contText].filter(Boolean).join('');
+            if (combined.trim().length > 0) {
+              return {
+                text: combined,
+                reasoning: reasoningSegments.join('\n\n'),
+                truncated: contLast?.stopReason === 'length',
+              };
+            }
+          }
+          if (partialText.trim().length > 0) {
+            return {
+              text: partialText,
+              reasoning: reasoningSegments.join('\n\n'),
+              truncated: true,
+            };
+          }
+        }
+
+        throw new Error(
+          last.errorMessage ?? `Incomplete Pi response: ${last.stopReason}`,
+        );
       }
 
       const experts: AgentTool[] = runtime.stageOnly
         ? []
         : (
             runtime.experts ??
-            (Object.keys(goRoles) as AgentRole[])
+            (Object.keys(promptByRole) as AgentRole[])
               .filter((role) => role !== 'producer')
               .map((role) => ({ id: role, role, instructions: '' }))
           ).map(({ id, role, instructions }) => ({
@@ -266,33 +736,85 @@ export function createScopedPiProducer(
             label: id,
             description:
               instructions || `将任务委派给 ${role} 专家，返回其意见。`,
-            parameters: z.toJSONSchema(delegation),
-            async execute(_id, args, signal) {
-              const text = await run(
-                [runtime.prompts[promptByRole[role]].text, instructions]
-                  .filter(Boolean)
-                  .join('\n\n'),
-                delegation.parse(args).task,
-                await toolsForRole(role),
-                signal
-                  ? AbortSignal.any([signal, options.abortSignal])
-                  : options.abortSignal,
-                history,
-              );
-              return {
-                content: [{ type: 'text', text }],
-                details: undefined,
-              };
+            parameters: z.toJSONSchema(delegationSchema),
+            executionMode: 'sequential',
+            async execute(toolCallId, args, signal) {
+              const startedAt = Date.now();
+              const parsed = delegationSchema.parse(args);
+              emitRuntimeEvent({
+                type: 'delegation.start',
+                expertId: id,
+                role,
+                delegationId: toolCallId,
+              });
+              const taskPrompt = parsed.context
+                ? `补充上下文：\n${parsed.context}\n\n委派任务：\n${parsed.task}`
+                : parsed.task;
+              try {
+                const outcome = await runLoop({
+                  role,
+                  instructions: [
+                    runtime.prompts[promptByRole[role]].text,
+                    instructions,
+                  ]
+                    .filter(Boolean)
+                    .join('\n\n'),
+                  task: taskPrompt,
+                  available: await toolsForRole(role),
+                  signal: signal
+                    ? AbortSignal.any([signal, options.abortSignal])
+                    : options.abortSignal,
+                  previous: expertHistory,
+                  localMaxSteps: maxExpertSteps,
+                  delegationId: toolCallId,
+                  allowLengthContinuation: false,
+                });
+                emitRuntimeEvent({
+                  type: 'delegation.end',
+                  expertId: id,
+                  role,
+                  delegationId: toolCallId,
+                  durationMs: Date.now() - startedAt,
+                  isError: false,
+                });
+                return {
+                  content: [{ type: 'text', text: outcome.text }],
+                  details: {
+                    expertId: id,
+                    role,
+                    truncated: outcome.truncated,
+                  },
+                };
+              } catch (error: unknown) {
+                emitRuntimeEvent({
+                  type: 'delegation.end',
+                  expertId: id,
+                  role,
+                  delegationId: toolCallId,
+                  durationMs: Date.now() - startedAt,
+                  isError: true,
+                });
+                throw error;
+              }
             },
           }));
-      const text = await run(
-        runtime.stageOnly ? '' : runtime.prompts.producer.text,
-        goal,
-        [...(await toolsForRole('producer')), ...experts],
-        options.abortSignal,
-        history,
-      );
-      return { text };
+
+      const outcome = await runLoop({
+        role: 'producer',
+        instructions: runtime.stageOnly ? '' : runtime.prompts.producer.text,
+        task: goal,
+        available: [...(await toolsForRole('producer')), ...experts],
+        signal: options.abortSignal,
+        previous: fullHistory,
+        localMaxSteps: maxProducerSteps,
+        allowLengthContinuation: true,
+      });
+
+      return {
+        text: outcome.text,
+        ...(outcome.reasoning ? { reasoning: outcome.reasoning } : {}),
+        ...(outcome.truncated ? { truncated: true } : {}),
+      };
     },
   };
 }

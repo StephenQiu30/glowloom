@@ -51,6 +51,10 @@ import { ProjectEvidenceIndexService } from './modules/rag/project-evidence-inde
 import { KnowledgeIngestActivityService } from './modules/rag/knowledge-ingest-activity.service.js';
 import { PrivateVectorIndexService } from './modules/rag/private-vector-index.service.js';
 import { ContextMemoryRepository } from './modules/context/context-memory.repository.js';
+import { ContextCompactorService } from './modules/context/context-compactor.service.js';
+import { TokenBudgetService } from './modules/context/token-budget.service.js';
+import { GatewayOrchestratorService } from './modules/gateway/gateway-orchestrator.service.js';
+import { ToolPolicyService } from './modules/tool-calling/tool-policy.service.js';
 import type { KnowledgeIngestActivities } from './modules/orchestration/temporal/temporal.contracts.js';
 import type { CleanupProjectEvidence } from './modules/transport/grpc/agent-runtime.controller.js';
 
@@ -235,6 +239,8 @@ export async function bootstrapAgentProcess(
       prompts,
       skills,
       pipelines,
+      toolPolicy: new ToolPolicyService(),
+      contextCompactor: new ContextCompactorService(new TokenBudgetService()),
     });
 
     if (config.temporal) {
@@ -577,6 +583,11 @@ export async function bootstrapAgentProcess(
         liveKnowledgeIngest = nestApp.get(KnowledgeIngestActivityService);
         if (indexActivities)
           liveProjectIndex = nestApp.get(ProjectEvidenceIndexService);
+        if (businessGrpc) {
+          agentTeam.attachGatewayOrchestrator?.(
+            nestApp.get(GatewayOrchestratorService),
+          );
+        }
         if (!service) return;
         const session = service;
         if (dbBundle) {

@@ -95,6 +95,7 @@ interface RunTransitionOptions {
   errorCode?: string | null;
   expectedErrorCode?: string;
   assistantText?: string;
+  reasoningText?: string;
   appliedDecisionId?: string;
 }
 
@@ -1431,17 +1432,22 @@ export class SessionStore {
     }
 
     const events: RunEvent[] = [];
-    if (options.assistantText !== undefined) {
-      const message = await insertMessage(
-        trx,
-        runId,
-        'assistant',
-        options.assistantText,
+    const messageParts: PublicMessageView[] = [];
+    if (options.reasoningText && options.reasoningText.trim().length > 0) {
+      messageParts.push(
+        await insertMessage(trx, runId, 'reasoning', options.reasoningText),
       );
+    }
+    if (options.assistantText !== undefined) {
+      messageParts.push(
+        await insertMessage(trx, runId, 'assistant', options.assistantText),
+      );
+    }
+    if (messageParts.length > 0) {
       events.push(
         await insertEvent(trx, runId, 'message.completed', {
           root_run_id: runId,
-          message_parts: [message],
+          message_parts: messageParts,
         }),
       );
     }

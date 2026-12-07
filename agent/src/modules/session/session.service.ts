@@ -1,5 +1,6 @@
 import { mediaPlanningContext } from './media-planning.helper.js';
 import { ContextAssemblerService } from '../context/context-assembler.service.js';
+import { ContextCompactorService } from '../context/context-compactor.service.js';
 import type { ContextMemoryRepository } from '../context/context-memory.repository.js';
 import { TokenBudgetService } from '../context/token-budget.service.js';
 import { DeliveryRegistryService } from '../delivery/delivery-registry.service.js';
@@ -8,6 +9,7 @@ import {
   type ActiveMcpSession,
 } from '../mcp/mcp-session.service.js';
 import { canvasWorkflowSchema } from '../orchestration/pipelines/canvas-delivery.workflow.js';
+import type { PiRuntimeEvent } from '../pi/pi-producer.service.js';
 import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
 import { ReasoningSanitizerService } from '../reasoning/reasoning-sanitizer.service.js';
 import { FsSkillProvider } from '../skill/providers/fs-skill.provider.js';
@@ -153,6 +155,7 @@ export class SessionService implements AgentApplication {
   private readonly reasoningSanitizer: ReasoningSanitizerService;
   private readonly tokenBudget: TokenBudgetService;
   private readonly contextAssembler: ContextAssemblerService;
+  private readonly contextCompactor: ContextCompactorService;
   private readonly toolPolicy: ToolPolicyService;
   private readonly mcpSessionManager: McpSessionManagerService;
   private readonly mcpServices: McpServiceRegistry;
@@ -195,6 +198,7 @@ export class SessionService implements AgentApplication {
     this.contextAssembler =
       options.contextAssembler ??
       new ContextAssemblerService(this.tokenBudget, this.reasoningSanitizer);
+    this.contextCompactor = new ContextCompactorService(this.tokenBudget);
     this.toolPolicy = options.toolPolicy ?? new ToolPolicyService();
     this.mcpSessionManager =
       options.mcpSessionManager ?? new McpSessionManagerService();
@@ -1595,6 +1599,94 @@ export class SessionService implements AgentApplication {
         if (skill) await recordSkill('skill.activated', skill.digest);
       };
       let recordedAppliedSkills = false;
+      const collectedReasoningParts: string[] = [];
+      let streamEventCounter = 0;
+      const publishEphemeralEvent = (
+        event: string,
+        data: Record<string, unknown>,
+      ) => {
+        streamEventCounter += 1;
+        void this.options.eventBus
+          .publish({
+            id: `ephemeral:${runId}:${streamEventCounter}`,
+            seq: 0,
+            runId,
+            event,
+            data: { root_run_id: runId, ...data },
+          })
+          .catch(() => undefined);
+      };
+      const handlePiRuntimeEvent = (event: PiRuntimeEvent) => {
+        if (event.type === 'reasoning.start') {
+          publishEphemeralEvent('assistant.reasoning.start', {
+            role: event.role,
+            ...(event.delegationId
+              ? { delegation_id: event.delegationId }
+              : {}),
+          });
+        } else if (event.type === 'reasoning.delta') {
+          const redacted = this.reasoningSanitizer.redactForUi(event.delta);
+          if (redacted) {
+            publishEphemeralEvent('assistant.reasoning.delta', {
+              role: event.role,
+              delta: redacted,
+              ...(event.delegationId
+                ? { delegation_id: event.delegationId }
+                : {}),
+            });
+          }
+        } else if (event.type === 'reasoning.end') {
+          publishEphemeralEvent('assistant.reasoning.end', {
+            role: event.role,
+            ...(event.delegationId
+              ? { delegation_id: event.delegationId }
+              : {}),
+          });
+        } else if (event.type === 'text.delta') {
+          if (event.role === 'producer') {
+            publishEphemeralEvent('assistant.text.delta', {
+              delta: event.delta,
+            });
+          }
+        } else if (event.type === 'tool.start') {
+          publishEphemeralEvent('tool.started', {
+            role: event.role,
+            tool_call_id: event.toolCallId,
+            tool_name: event.toolName,
+            ...(event.delegationId
+              ? { delegation_id: event.delegationId }
+              : {}),
+          });
+        } else if (event.type === 'tool.end') {
+          publishEphemeralEvent('tool.completed', {
+            role: event.role,
+            tool_call_id: event.toolCallId,
+            tool_name: event.toolName,
+            is_error: event.isError,
+            ...(event.durationMs !== undefined
+              ? { duration_ms: event.durationMs }
+              : {}),
+            ...(event.delegationId
+              ? { delegation_id: event.delegationId }
+              : {}),
+          });
+        } else if (event.type === 'delegation.start') {
+          publishEphemeralEvent('delegation.started', {
+            expert_id: event.expertId,
+            role: event.role,
+            delegation_id: event.delegationId,
+          });
+        } else if (event.type === 'delegation.end') {
+          publishEphemeralEvent('delegation.completed', {
+            expert_id: event.expertId,
+            role: event.role,
+            delegation_id: event.delegationId,
+            duration_ms: event.durationMs,
+            is_error: event.isError,
+          });
+        }
+      };
+
       const generateText = async (goal: string) => {
         const rawHistory = domain
           ? []
@@ -1681,6 +1773,28 @@ export class SessionService implements AgentApplication {
           protocol: modelProtocol ?? 'openai-compatible',
           effort: reasoningEffort,
         });
+        const sharedContext = this.contextAssembler.assemble({
+          runId,
+          modelKey: modelKey ?? 'default',
+          budget: {
+            contextWindow: this.tokenBudget.resolveContextWindow(modelKey),
+            reservedOutputTokens: 8_192,
+            reasoningBudgetTokens: resolvedReasoning.budgetTokens,
+          },
+          systemInstructions: retrievalGaps,
+          ...(skillInstructions
+            ? { activeSkillInstructions: skillInstructions }
+            : {}),
+          currentGoal: goal,
+          ...(ragResult ? { evidence: ragResult.evidence } : {}),
+          ...(memoryContext.preferences.length > 0
+            ? { preferences: memoryContext.preferences }
+            : {}),
+          ...(memoryContext.summaries.length > 0
+            ? { summaries: memoryContext.summaries }
+            : {}),
+          recentHistory,
+        });
         const context = this.contextAssembler.assemble({
           runId,
           modelKey: modelKey ?? 'default',
@@ -1713,6 +1827,23 @@ export class SessionService implements AgentApplication {
               context.manifest,
             )
             .catch(() => undefined);
+          if (
+            context.manifest.compactionRecommended &&
+            rawHistory.length >= 6
+          ) {
+            void this.contextCompactor
+              .compactSessionIfNeeded({
+                sessionId: input.sessionId,
+                actorId: mcpIdentity.actorId,
+                projectId: mcpIdentity.projectId,
+                modelKey: modelKey ?? 'default',
+                promptDigest: prompts.producer.digest,
+                history: rawHistory,
+                evidenceRefs: context.manifest.includedEvidenceCitations,
+                repository: this.contextMemory,
+              })
+              .catch(() => undefined);
+          }
         }
         const producer = await this.options.agentTeam.createScopedProducer(
           identity,
@@ -1722,30 +1853,47 @@ export class SessionService implements AgentApplication {
           workspace,
           false,
           domain?.contract.experts ?? (input.retryOfRunId ? undefined : []),
+          {
+            producerInstructions: baseInstructions,
+            sharedInstructions: sharedContext.systemPrompt,
+            reasoningEffort,
+            reasoningBudgetTokens: resolvedReasoning.budgetTokens,
+          },
         );
         if (explicitlySelected && !recordedAppliedSkills) {
           recordedAppliedSkills = true;
           for (const skill of packages)
             await recordSkill('skill.applied', skill.digest);
         }
-        return (
-          (
-            await producer.generate(context.userPrompt, {
-              onSkillActivated,
-              ...(currentCanvasId ? { currentCanvasId } : {}),
-              maxSteps: 8,
-              history: context.history,
-              abortSignal: controller.signal,
-              modelSettings: {
-                timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
-                ...resolvedReasoning.providerOptions,
-              } as Record<string, unknown>,
-              toolsets: {
-                glowloom: modelTools,
-              },
-            })
-          ).text ?? ''
-        );
+        const generated = await producer.generate(context.userPrompt, {
+          onSkillActivated,
+          onEvent: handlePiRuntimeEvent,
+          ...(currentCanvasId ? { currentCanvasId } : {}),
+          maxSteps: 8,
+          maxTotalTurns: 20,
+          maxExpertSteps: 6,
+          maxToolSteps: 32,
+          maxInputTokens: context.manifest.budget.availableInputTokens,
+          streaming: process.env.GLOWLOOM_PI_STREAMING === 'true',
+          history: context.history,
+          abortSignal: controller.signal,
+          modelSettings: {
+            timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
+            ...resolvedReasoning.providerOptions,
+          } as Record<string, unknown>,
+          toolsets: {
+            glowloom: modelTools,
+          },
+        });
+        if (generated.reasoning) {
+          const redactedReasoning = this.reasoningSanitizer.redactForUi(
+            generated.reasoning,
+          );
+          if (redactedReasoning) {
+            collectedReasoningParts.push(redactedReasoning);
+          }
+        }
+        return generated.text ?? '';
       };
       if (input.manifest.script_episode !== undefined) {
         const supportsShotCards =
@@ -1781,6 +1929,11 @@ export class SessionService implements AgentApplication {
           (text) => {
             unconfirmedDraft = text;
           },
+          (reason) =>
+            this.options.logger.warn(
+              { runId, reason },
+              'Storyboard canvas write not acknowledged',
+            ),
         );
         await this.publishEvents(
           await this.options.store.transitionRun(
@@ -1990,7 +2143,12 @@ export class SessionService implements AgentApplication {
                   ? { missing_tools: missing }
                   : {}),
           },
-          { assistantText },
+          {
+            assistantText,
+            ...(collectedReasoningParts.length > 0
+              ? { reasoningText: collectedReasoningParts.join('\n\n') }
+              : {}),
+          },
         ),
       );
     } catch (cause: unknown) {

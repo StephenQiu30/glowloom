@@ -689,7 +689,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
         }
       }
 
-      expect(events).toEqual(['thinking_delta', 'text_delta', 'done']);
+      expect(events).toEqual(['start', 'thinking_delta', 'text_delta', 'done']);
       expect(finalText).toBe('Final answer');
     });
   });
