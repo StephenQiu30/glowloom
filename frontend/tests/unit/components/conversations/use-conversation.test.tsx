@@ -1669,3 +1669,43 @@ it("sends plain text during a pending or failed skill catalog but retains pinned
   await waitFor(() => expect(result.current.canSend).toBe(true));
   expect(result.current.skillCatalogError).toBe(false);
 });
+
+it("restores earlier turns without selecting them or submitting a new request", async () => {
+  const older = "00000000-0000-4000-8000-000000000089";
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "连续追问",
+    execution_revision: 4,
+    run: snapshot,
+  });
+  calls.history.mockResolvedValue({
+    items: [
+      { root_run_id: older, accepted_revision: 1 },
+      { root_run_id: rid, accepted_revision: 3 },
+    ],
+  });
+  calls.run.mockResolvedValue({
+    ...snapshot,
+    root_run_id: older,
+    goal: "上一轮问题",
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() =>
+    expect(result.current.runMap[older]?.snapshot.goal).toBe("上一轮问题"),
+  );
+  expect(result.current.activeRunID).toBe(rid);
+  expect(result.current.summaries.map((x) => x.root_run_id)).toEqual([
+    older,
+    rid,
+  ]);
+  expect(calls.run).toHaveBeenCalledTimes(1);
+  expect(calls.start).not.toHaveBeenCalled();
+});

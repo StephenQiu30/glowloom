@@ -142,7 +142,7 @@ it("anchors each user turn and keeps assistant actions with their reply", () => 
     turns[0]?.querySelector(
       '[data-slot="message"][data-align="end"] [data-slot="bubble-content"]',
     )?.textContent,
-  ).toContain("参考创作");
+  ).toContain("未记录输入文字");
   expect(
     turns[1]?.querySelector('[data-slot="message"][data-align="start"]')
       ?.textContent,

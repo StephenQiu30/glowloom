@@ -6,7 +6,13 @@ import { SceneTimelineAction } from "./scene-timeline-action";
 import { ShotVideoAction } from "./shot-video-action";
 import { ShotFieldProposal } from "./shot-field-proposal";
 import { Fragment, useState } from "react";
-import { Copy, Quote, RefreshCw } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
+import { Ellipsis, Copy, Quote, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Message,
@@ -115,17 +121,23 @@ export function ConversationThread({
                   <MessageScrollerItem
                     messageId={summary.root_run_id}
                     key={summary.root_run_id}
-                    className="rounded-xl border p-4"
                   >
-                    <p className="mb-2 truncate text-sm">
-                      {summary.input_excerpt || "参考创作"}
-                    </p>
-                    <Button
-                      variant="outline"
-                      onClick={() => void c.loadRun(summary.root_run_id)}
-                    >
-                      查看此轮对话
-                    </Button>
+                    {c.failedHistory?.includes(summary.root_run_id) ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void c.loadRun(summary.root_run_id)}
+                      >
+                        <RefreshCw /> 重新读取这轮对话
+                      </Button>
+                    ) : (
+                      <span
+                        role="status"
+                        className="text-sm text-muted-foreground motion-safe:animate-pulse"
+                      >
+                        正在读取对话…
+                      </span>
+                    )}
                   </MessageScrollerItem>
                 );
               const s = run.snapshot,
@@ -284,7 +296,9 @@ export function ConversationThread({
                               {s.input
                                 ? (displayInput?.(s.input.plain_text) ??
                                     s.input.plain_text) ||
-                                  "参考创作"
+                                  (s.input.media_pins?.length
+                                    ? "已添加参考素材"
+                                    : "未记录输入文字")
                                 : s.goal}
                             </p>
                             {s.input?.references_unavailable ? (
@@ -492,7 +506,8 @@ export function ConversationThread({
                               {index === messages.length - 1 && retryAction}
                               {state.status === "completed" &&
                                 replyAction?.(message.text, s.input)}
-                              {onDraftProjectMemory &&
+                              {!drama &&
+                                onDraftProjectMemory &&
                                 state.status === "completed" &&
                                 message.text.trim() && (
                                   <Button
@@ -505,7 +520,8 @@ export function ConversationThread({
                                     草拟项目约定
                                   </Button>
                                 )}
-                              {onUseReply &&
+                              {!drama &&
+                                onUseReply &&
                                 state.status === "completed" &&
                                 message.text.trim() && (
                                   <Button
@@ -521,6 +537,7 @@ export function ConversationThread({
                                 size="sm"
                                 className="pointer-coarse:min-h-11"
                                 aria-label="复制回复"
+                                title="复制回复"
                                 onClick={() => {
                                   void navigator.clipboard
                                     .writeText(message.text)
@@ -532,18 +549,56 @@ export function ConversationThread({
                                 }}
                               >
                                 <Copy className="size-3.5" />
-                                复制
+                                {!drama && "复制"}
                               </Button>
                               <Button
+                                title="引用"
+                                aria-label="引用"
                                 variant="ghost"
                                 size="sm"
                                 onClick={() =>
                                   void c.quoteMessage(s.root_run_id, message.id)
                                 }
                               >
-                                <Quote data-icon="inline-start" />
-                                引用
+                                <Quote className="size-3.5" />
+                                {!drama && "引用"}
                               </Button>
+                              {drama &&
+                              state.status === "completed" &&
+                              message.text.trim() &&
+                              (onDraftProjectMemory || onUseReply) ? (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      aria-label="更多回复操作"
+                                    >
+                                      <Ellipsis />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="start">
+                                    {onUseReply && (
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          onUseReply(message.text)
+                                        }
+                                      >
+                                        {useReplyLabel}
+                                      </DropdownMenuItem>
+                                    )}
+                                    {onDraftProjectMemory && (
+                                      <DropdownMenuItem
+                                        onSelect={() =>
+                                          onDraftProjectMemory(message.text)
+                                        }
+                                      >
+                                        草拟项目约定
+                                      </DropdownMenuItem>
+                                    )}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              ) : null}
                             </MessageFooter>
                           </article>
                         ))}

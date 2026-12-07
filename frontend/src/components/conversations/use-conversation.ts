@@ -164,6 +164,7 @@ interface View {
   identity: string;
   session: API.SessionView | null;
   sessionID: string | null;
+  failedHistory: string[];
   summaries: Summary[];
   runs: Record<string, ConversationRun>;
   models: API.ModelResponse[];
@@ -205,6 +206,7 @@ function initialView(identity: string, sessionID?: string): View {
     identity,
     sessionID: sessionID ?? null,
     session: null,
+    failedHistory: [],
     summaries: [],
     runs: {},
     models: [],
@@ -628,9 +630,36 @@ export function useConversation({
     },
     [patch],
   );
+  const restoreTurn = useEffectEvent(async (id: string) => {
+    const scope = signal.current;
+    try {
+      await loadRun(id);
+    } catch {
+      if (scope === signal.current && !scope?.aborted)
+        patch((old) =>
+          old.failedHistory.includes(id)
+            ? old
+            : { ...old, failedHistory: [...old.failedHistory, id] },
+        );
+    }
+  });
+  const missingTurns =
+    enabled && !state.denied && state.historyStatus === "ready"
+      ? state.summaries
+          .map((item) => item.root_run_id)
+          .reverse()
+          .filter((id) => !state.runs[id] && !state.failedHistory.includes(id))
+          .slice(0, 3)
+          .join(",")
+      : "";
+  useEffect(() => {
+    if (missingTurns)
+      for (const id of missingTurns.split(",")) void restoreTurn(id);
+  }, [missingTurns, identity, refreshKey]);
   async function loadRun(runID: string) {
     const session = sid.current;
     if (!session) throw new Error("session_required");
+    const scope = signal.current;
     const key = `${identity}/${runID}`;
     const existing = runRequests.current.get(key);
     if (existing) return existing;
@@ -639,7 +668,8 @@ export function useConversation({
       { signal: signal.current ?? undefined },
     )
       .then((value) => {
-        if (current()) applyRun(value);
+        if (current() && scope === signal.current && sid.current === session)
+          applyRun(value);
         return value;
       })
       .finally(() => runRequests.current.delete(key));
@@ -695,6 +725,7 @@ export function useConversation({
             historyStatus: "unavailable",
             error: message(error),
             denied: true,
+            failedHistory: [],
             summaries: [],
             runs: {},
             session: null,
@@ -1673,6 +1704,7 @@ export function useConversation({
     runs: state.summaries
       .map((item) => state.runs[item.root_run_id])
       .filter((item): item is ConversationRun => !!item),
+    failedHistory: state.failedHistory,
     runMap: state.runs,
     activeRunID: state.activeRunID,
     active: !!active,
@@ -1698,6 +1730,7 @@ export function useConversation({
       patch((old) => ({
         ...old,
         runs: {},
+        failedHistory: [],
         summaries: [],
         historyStatus: "loading",
       }));
