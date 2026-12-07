@@ -207,22 +207,18 @@ export async function bootstrapAgentProcess(
     }
 
     const dynamicSkills = new DynamicSkillRegistryService({
-      ...(!dbProvider || config.skillLocalOverride
-        ? {
-            localProvider: new FsSkillProvider(
-              config.skillDirectories.slice(0, 1),
-              'builtin',
-              skillParser,
-              logger,
-            ),
-            mountedProvider: new FsSkillProvider(
-              config.skillDirectories.slice(1),
-              'mounted',
-              skillParser,
-              logger,
-            ),
-          }
-        : {}),
+      localProvider: new FsSkillProvider(
+        config.skillDirectories.slice(0, 1),
+        'builtin',
+        skillParser,
+        logger,
+      ),
+      mountedProvider: new FsSkillProvider(
+        config.skillDirectories.slice(1),
+        'mounted',
+        skillParser,
+        logger,
+      ),
       ...(dbProvider ? { dbProvider } : {}),
       localOverride: config.skillLocalOverride,
     });
@@ -277,6 +273,7 @@ export async function bootstrapAgentProcess(
       },
       skills,
       dynamicSkills,
+      pipelines,
       prompts,
       logger,
       leaseMs: config.leaseMs,

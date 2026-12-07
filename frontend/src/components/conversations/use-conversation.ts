@@ -474,12 +474,10 @@ export function useConversation({
           ? "正在读取制作能力"
           : "此项目无法使用所选制作能力，请重新读取。",
       };
-    if (!settings.skills.length && (selectedNodes || generationKind))
+    if (!settings.skills.length && selectedNodes)
       return {
         allowed: false,
-        reason: selectedNodes
-          ? "请选择适用于当前画布选区的技能。"
-          : "请选择适用于当前创作类型的技能。",
+        reason: "请选择适用于当前画布选区的技能。",
       };
     return canSubmitConversation({
       draft,

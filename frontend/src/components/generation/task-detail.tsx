@@ -270,8 +270,17 @@ function ScopedTaskDetail({
         output.moderation_status === "passed" &&
         !output.text,
     );
+  const readRatio = (params?: Record<string, unknown>) =>
+    typeof params?.aspect_ratio === "string"
+      ? params.aspect_ratio
+      : typeof params?.ratio === "string"
+        ? params.ratio
+        : undefined;
   const ratio =
-    task?.params?.aspect_ratio ?? task?.editor_draft?.params?.aspect_ratio;
+    readRatio(task?.params as Record<string, unknown> | undefined) ??
+    readRatio(
+      task?.editor_draft?.params as Record<string, unknown> | undefined,
+    );
   const mediaKind = task?.capability?.split(".")[0];
   const visual = mediaKind === "image" || mediaKind === "video";
   const outputs =

@@ -102,7 +102,7 @@ func (input quoteInput) gatewayItem(ctx context.Context, tx *gorm.DB, s domain.S
 	if input.Source != nil && s.CanvasID != nil && input.Source.CanvasID != *s.CanvasID {
 		return item, domain.ErrNotFound
 	}
-	item = operationhttp.QuoteItemRequest{ModelKey: input.ModelKey, Capability: input.Capability, Mode: input.Mode, Prompt: input.Prompt, Params: input.Params, OutputCount: input.OutputCount, Source: input.Source, ForceRegenerate: true}
+	item = operationhttp.QuoteItemRequest{ModelKey: input.ModelKey, Capability: input.Capability, Mode: input.Mode, Prompt: input.Prompt, Params: input.Params, OutputCount: input.OutputCount, MediaInputs: input.MediaInputs, Source: input.Source, ForceRegenerate: true}
 	if prefs == nil {
 		return item, nil
 	}

@@ -102,5 +102,8 @@ export function dynamicSkillToDomainSnapshot(
     },
     digest: pkg.digest,
     allowPartial: optionalTools.size > 0,
+    ...(runtime.reasoningEffort
+      ? { reasoningEffort: runtime.reasoningEffort }
+      : {}),
   };
 }

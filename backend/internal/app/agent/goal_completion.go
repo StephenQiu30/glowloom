@@ -102,7 +102,7 @@ func productionOperationsSnapshot(ctx context.Context, tx *gorm.DB, g domain.Gra
 		if err != nil {
 			return nil, businessError(err)
 		}
-		if g.Scope.CanvasID != nil && (task.Source == nil || task.Source.CanvasID != *g.Scope.CanvasID) {
+		if g.Scope.CanvasID != nil && task.Source != nil && task.Source.CanvasID != *g.Scope.CanvasID {
 			return nil, domain.ErrNotFound
 		}
 		result = append(result, map[string]any{"operation_id": task.ID, "status": task.Status})

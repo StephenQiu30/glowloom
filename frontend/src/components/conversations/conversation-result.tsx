@@ -19,17 +19,22 @@ export function ConversationResults({
   projectID,
   messages = [],
   operationID,
+  operationIDs = [],
+  onAdopt,
   onReuse,
 }: {
   projectID: string;
   messages?: API.PublicMessage[];
   operationID?: string;
+  operationIDs?: string[];
+  onAdopt?: (id: string, kind: string) => Promise<void> | void;
   onReuse?: (draft: PromptDraft) => void;
 }) {
   const ids = [
     ...new Set([
       ...messages.filter((p) => p.kind === "operation").map((p) => p.content),
       ...(operationID ? [operationID] : []),
+      ...operationIDs,
     ]),
   ].filter((id) => uuid.test(id));
   return (
@@ -46,6 +51,7 @@ export function ConversationResults({
             presentation="asset"
             resultActions
             projectID={projectID}
+            {...(onAdopt ? { onAdopt } : {})}
             onReuse={
               onReuse
                 ? (task) => {

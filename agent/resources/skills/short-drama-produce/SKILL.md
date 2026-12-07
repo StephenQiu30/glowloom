@@ -4,7 +4,14 @@ description: 在创作者明确确认后，单条或按批调用已配置接口�
 license: MIT
 ---
 
-在织光中使用项目提供的素材与对话上下文，按需用 skill_read 读取包内参考资料。文件名、命令和供应商示例说明上游工作方式。当前宿主以对话交付创作结果，实际生成由用户在画布节点采用并确认。
+在织光（Glowloom）平台运行时中，**禁止尝试执行本地 Shell/Python 脚本（如 `production_tool.py`）**，而是直接通过平台授权的 MCP 工具完成图片/视频生成与人工审批闭环：
+
+1. **查询模型与参数**：先调用 `catalog_models`（按 `capability: "video.generate"` 或 `"image.generate"` 与所需 `mode`）获取当前项目真实可用模型、模式（`text2video`、`image2video`、`omni_reference`、`text2image`、`image2image`）及支持的参数与角色要求。
+2. **核对参考素材**：图生视频、首尾帧生视频或参考图生图时，先用 `media_list` / `subject_list` / `subject_get` / `canvas_inspect` 获取当前项目已归档的真实 `media_asset_id`（及可选 `subject_binding_id`），填入 `media_inputs: [{ role, media_asset_id, subject_binding_id? }]`（例如 `first_frame`、`last_frame`、`reference_image`、`subject`）。严禁伪造 UUID。
+3. **建立冻结报价**：单条生成调用 `operation_quote`，多镜/多资产批量生成调用 `operation_batch_quote`。报价成功仅代表取得估价，不会扣费。
+4. **提交人工审批**：拿到真实报价 `operation_id` 或 `batch_id` 后，调用 `operation_propose` 或 `operation_batch_propose` 挂起等待创作者在页面点击批准。创作者确认后由系统异步入队并在对话内实时展示进度与成片播放。
+
+下文保留的上游工作流文档与参考协议（可用 `skill_read` 按需查阅）仅用于理解分批拆单、参考分工与成片衔接规范，实际调用一律以织光 MCP 工具为准。
 
 # 确认后生产
 

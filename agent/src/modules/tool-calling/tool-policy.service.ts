@@ -25,6 +25,9 @@ const toolPolicySchema = z.object({
 const mediaConfirmationTools = new Set([
   'operation_confirm',
   'operation_batch_confirm',
+  // Shot delivery approval is not yet wired into Temporal HITL; block until integrated.
+  'shot_delivery_propose',
+  'shot_delivery_create',
 ]);
 
 export function resolveToolEffect(resource: unknown): ToolEffect | undefined {

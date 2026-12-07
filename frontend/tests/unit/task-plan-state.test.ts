@@ -2,6 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import {
   applyPlanStepUpdate,
   mergeRun,
+  readCompletedOperationIds,
   readIntentClassified,
   readTaskPlan,
   type ConversationRun,
@@ -143,5 +144,35 @@ describe("conversation task plan & intent state", () => {
 
     expect(merged.intent).toEqual(current.intent);
     expect(merged.taskPlan).toEqual(current.taskPlan);
+  });
+
+  it("extracts confirmed single and batch operation IDs from run.completed payload", () => {
+    const op1 = "11111111-1111-4111-8111-111111111111";
+    const op2 = "22222222-2222-4222-8222-222222222222";
+    const op3 = "33333333-3333-4333-8333-333333333333";
+
+    expect(
+      readCompletedOperationIds({
+        decision_id: "dec-1",
+        operation_id: op1,
+        reservation_id: op1,
+      }),
+    ).toEqual([op1]);
+
+    expect(
+      readCompletedOperationIds({
+        decision_id: "dec-2",
+        batch_id: "batch-1",
+        confirmed_count: 2,
+        items: [
+          { operation_id: op2, reservation_id: op2 },
+          { operation_id: op3, reservation_id: op3 },
+          { operation_id: op2, reservation_id: op2 },
+          { operation_id: "invalid-id" },
+        ],
+      }),
+    ).toEqual([op2, op3]);
+
+    expect(readCompletedOperationIds(undefined)).toEqual([]);
   });
 });

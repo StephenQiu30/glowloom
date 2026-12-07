@@ -134,6 +134,7 @@ export interface GenerateOptions {
   maxToolSteps?: number;
   maxInputTokens?: number;
   streaming?: boolean;
+  includeSkillInventory?: boolean;
   declaredTools?: readonly string[];
   stageAllowedTools?: readonly string[];
   abortSignal: AbortSignal;
@@ -351,9 +352,12 @@ export function createScopedPiProducer(
 
       const workspaceSkills = runtime.workspace?.skills;
       const skillList = (await workspaceSkills?.list()) ?? [];
-      const inventory = skillList
-        .map((skill) => `- ${skill.name}: ${skill.description}`)
-        .join('\n');
+      const inventory =
+        options.includeSkillInventory === false
+          ? ''
+          : skillList
+              .map((skill) => `- ${skill.name}: ${skill.description}`)
+              .join('\n');
 
       const mergedBusinessTools: Record<string, unknown> = {};
       for (const toolset of Object.values(options.toolsets ?? {})) {

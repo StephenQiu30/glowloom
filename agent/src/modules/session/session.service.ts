@@ -41,7 +41,11 @@ import {
 import { SkillParserService } from '../skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from '../skill/skill-registry.service.js';
 import { ToolOrchestratorService } from '../tool-calling/tool-orchestrator.service.js';
-import { ToolPolicyService } from '../tool-calling/tool-policy.service.js';
+import {
+  resolveToolEffect,
+  ToolPolicyService,
+} from '../tool-calling/tool-policy.service.js';
+import type { PipelineRegistry } from '../orchestration/pipelines/pipeline-engine.service.js';
 import type { MCPClient } from '../../infrastructure/go-business/mcp-business.client.js';
 import { McpServiceRegistry } from '../mcp/mcp-registry.loader.js';
 import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
@@ -69,6 +73,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   checkDomainSelection,
+  domainApprovalTools,
   domainSelectionSchema,
   domainToolInputSchema,
   domainToolName,
@@ -81,7 +86,10 @@ import {
 } from '../skill/skill-domains.loader.js';
 import { loadPrivateSkills } from '../skill/providers/run-skills.resolver.js';
 import { resolveBuiltinSkills } from '../skill/skill-catalog.service.js';
-import { wrapMcpToolsetWithHarness } from '../../infrastructure/go-business/canvas-bridge.client.js';
+import {
+  isBillableTool,
+  wrapMcpToolsetWithHarness,
+} from '../../infrastructure/go-business/canvas-bridge.client.js';
 import type { BusinessMcpConfig } from '../../infrastructure/go-business/mcp-business.client.js';
 import type { GatewayProtocol } from '../gateway/business-gateway.provider.js';
 import {
@@ -149,6 +157,7 @@ export interface SessionServiceOptions {
   mcpRegistryFile?: string;
   skills: SkillRegistry;
   dynamicSkills?: DynamicSkillRegistryService;
+  pipelines?: PipelineRegistry;
   prompts?: PromptRegistry;
   deliveryRegistry?: DeliveryRegistryService;
   reasoningPolicy?: ReasoningPolicyService;
@@ -358,11 +367,22 @@ export class SessionService implements AgentApplication {
       });
     try {
       for (const tool of domain.contract.tools) {
-        const advertised = session?.tools['glowloom_' + tool.name];
+        const advertised =
+          session?.tools[tool.name] ?? session?.tools['glowloom_' + tool.name];
         if (advertised) {
           tool.inputSchema = domainToolInputSchema.parse(
             await advertised.inputSchema.jsonSchema,
           );
+          const advertisedEffect = resolveToolEffect(advertised);
+          if (
+            advertisedEffect === 'write' &&
+            !domain.contract.studioPhrases?.length &&
+            (!tool.server || tool.server === 'glowloom') &&
+            !isBillableTool(tool.name) &&
+            !domainApprovalTools.has(tool.name)
+          ) {
+            tool.effect = 'write';
+          }
         }
       }
     } finally {
@@ -1639,16 +1659,20 @@ export class SessionService implements AgentApplication {
       const projectEvidenceGateway = projectRagEnabled
         ? createMcpProjectEvidenceGateway(rawTools, `session-${runId}`)
         : undefined;
+      let approvalHandedOff = false;
       const toolsFor = (allowlist?: string[]) => {
-        const allowed = allowlist
-          ? filterToolsByAllowlist(rawTools, allowlist)
-          : rawTools;
+        const allowed =
+          allowlist && allowlist.length > 0
+            ? filterToolsByAllowlist(rawTools, allowlist)
+            : rawTools;
         return Object.fromEntries(
           Object.entries(allowed).flatMap(([name, tool]) => {
             const canonical = name.replace(/^glowloom_/, '');
             if (
               canonical === 'operation_confirm' ||
-              canonical === 'operation_batch_confirm'
+              canonical === 'operation_batch_confirm' ||
+              canonical === 'shot_delivery_propose' ||
+              canonical === 'shot_delivery_create'
             )
               return [];
             if (
@@ -1688,6 +1712,7 @@ export class SessionService implements AgentApplication {
                       target,
                       expected_canvas_revision,
                     );
+                    approvalHandedOff = true;
                     controller.abort();
                     await this.publishEvents([event]);
                     await this.dispatchTemporal({
@@ -1791,10 +1816,12 @@ export class SessionService implements AgentApplication {
       }
       if (domain?.contract.studioPhrases && studio?.episode_id)
         userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
-      const modelTools = toolsFor(
+      const declaredAllowedTools =
         explicitlySelected && !domain
           ? packages.flatMap((pkg) => pkg.allowedTools)
-          : undefined,
+          : [];
+      const modelTools = toolsFor(
+        declaredAllowedTools.length > 0 ? declaredAllowedTools : undefined,
       );
       const memoryUpdates: Array<{
         action: 'saved' | 'deleted';
@@ -2142,6 +2169,32 @@ export class SessionService implements AgentApplication {
           domain?.contract.output.type === 'evidence-review';
         const preRetrieveStart = new Date();
 
+        const discoveredSkills = !explicitlySelected
+          ? await this.dynamicSkills
+              .discover(input.identity.projectId)
+              .catch(() => [])
+          : [];
+        const routerSkillCandidates =
+          discoveredSkills.length > 0
+            ? discoveredSkills.map((pkg) => ({
+                skillId: pkg.name,
+                name: pkg.name,
+                title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
+                description: pkg.description,
+                version: pkg.runtime.version,
+                deliveryKind: pkg.runtime.deliveryKind,
+                ...(pkg.runtime.studioPhrases.length > 0
+                  ? { triggers: pkg.runtime.studioPhrases }
+                  : {}),
+              }))
+            : packages.map((pkg) => ({
+                skillId: pkg.name,
+                name: pkg.name,
+                title: pkg.catalogTitle ?? pkg.name,
+                description: pkg.description,
+                version: pkg.digest.slice(0, 12),
+              }));
+
         // L1 Two-tier Intent Recognition & Complexity Routing (Design 56 §4.1).
         const intentRouter = new IntentRouterService(
           this.gatewayOrchestrator,
@@ -2160,18 +2213,15 @@ export class SessionService implements AgentApplication {
                 hasSelectionContext: Boolean(
                   selected || hasCanvasReferences || source,
                 ),
+                hasMediaPins:
+                  Array.isArray(input.input?.media_pins) &&
+                  input.input.media_pins.length > 0,
                 hasRecentHistory: rawHistory.length > 0,
                 recentHistory: rawHistory.slice(-4).map((t) => ({
                   role: t.role,
                   content: t.content,
                 })),
-                availableSkills: packages.map((pkg) => ({
-                  skillId: pkg.name,
-                  name: pkg.name,
-                  title: pkg.catalogTitle ?? pkg.name,
-                  description: pkg.description,
-                  version: pkg.digest.slice(0, 12),
-                })),
+                availableSkills: routerSkillCandidates,
                 identity: mcpIdentity,
                 ...(modelKey ? { modelKey } : {}),
                 signal: controller.signal,
@@ -2295,15 +2345,42 @@ export class SessionService implements AgentApplication {
         ]
           .filter(Boolean)
           .join('\n\n');
-        const reasoningEffort = isEvidenceReview
-          ? 'high'
-          : domain?.contract.output.type === 'canvas-cards'
-            ? 'medium'
-            : 'low';
+        const reasoningEffort =
+          domain?.reasoningEffort ??
+          (isEvidenceReview
+            ? 'high'
+            : domain?.contract.output.type === 'canvas-cards'
+              ? 'medium'
+              : 'low');
         const resolvedReasoning = this.reasoningPolicy.resolve({
           protocol: modelProtocol ?? 'openai-compatible',
           effort: reasoningEffort,
         });
+        const budgetedSkillInventoryText =
+          !explicitlySelected &&
+          intentClassification?.complexity !== 'direct' &&
+          routerSkillCandidates.length > 0
+            ? (() => {
+                const recommendedSet = new Set(
+                  intentClassification?.recommendedSkills ?? [],
+                );
+                const ordered = [
+                  ...routerSkillCandidates.filter((s) =>
+                    recommendedSet.has(s.name),
+                  ),
+                  ...routerSkillCandidates.filter(
+                    (s) => !recommendedSet.has(s.name),
+                  ),
+                ].slice(0, 16);
+                return [
+                  '可用的固定版本 Skill（需要详细方法时按需调用 skill_activate / skill_read）：',
+                  ...ordered.map(
+                    (s) =>
+                      `- ${s.name}: ${s.description.replace(/\s+/g, ' ').slice(0, 120)}`,
+                  ),
+                ].join('\n');
+              })()
+            : undefined;
         const sharedContext = this.contextAssembler.assemble({
           runId,
           modelKey: modelKey ?? 'default',
@@ -2315,6 +2392,9 @@ export class SessionService implements AgentApplication {
           systemInstructions: retrievalGaps,
           ...(skillInstructions
             ? { activeSkillInstructions: skillInstructions }
+            : {}),
+          ...(budgetedSkillInventoryText
+            ? { skillInventoryText: budgetedSkillInventoryText }
             : {}),
           currentGoal: goal,
           ...(projectMemorySnapshot.constraints.length > 0
@@ -2354,6 +2434,9 @@ export class SessionService implements AgentApplication {
             .join('\n\n'),
           ...(skillInstructions
             ? { activeSkillInstructions: skillInstructions }
+            : {}),
+          ...(budgetedSkillInventoryText
+            ? { skillInventoryText: budgetedSkillInventoryText }
             : {}),
           currentGoal: goal,
           ...(projectMemorySnapshot.constraints.length > 0
@@ -2432,7 +2515,8 @@ export class SessionService implements AgentApplication {
         if (orchestrationAudit) {
           context.manifest.orchestration = orchestrationAudit;
         }
-        if (this.contextMemory) {
+        const persistContextAudit = () => {
+          if (!this.contextMemory) return;
           void this.contextMemory
             .recordContextManifest(
               input.sessionId,
@@ -2440,6 +2524,8 @@ export class SessionService implements AgentApplication {
               context.manifest,
             )
             .catch(() => undefined);
+        };
+        if (this.contextMemory) {
           if (
             context.manifest.compactionRecommended &&
             rawHistory.length >= 6
@@ -2488,21 +2574,43 @@ export class SessionService implements AgentApplication {
             await recordSkill('skill.applied', skill.digest);
         }
 
-        // L3 Plan-and-Execute DAG Orchestration for composite multi-domain tasks (Design 56 §4.3).
+        const staticPipelineId =
+          typeof input.manifest.pipeline_id === 'string'
+            ? input.manifest.pipeline_id.trim()
+            : '';
+        const staticPipeline = staticPipelineId
+          ? this.options.pipelines?.get(staticPipelineId)
+          : undefined;
+
+        // L3 Plan-and-Execute DAG Orchestration for composite multi-domain tasks or static pipelines (Design 56 §4.3 / Design 57 §4.3).
         if (
-          intentClassification?.complexity === 'planned_dag' &&
+          (intentClassification?.complexity === 'planned_dag' ||
+            Boolean(staticPipeline)) &&
           !domain &&
           !draftTarget &&
           !field
         ) {
+          const effectiveIntent: IntentClassification =
+            intentClassification ?? {
+              primaryDomain: 'composite_workflow',
+              secondaryDomains: [],
+              complexity: 'planned_dag',
+              confidence: 1,
+              source: 'explicit',
+              recommendedSkills: [],
+              needsClarification: false,
+              missingSlots: [],
+              rationale: `static_pipeline:${staticPipelineId}`,
+            };
           const taskPlanner = new TaskPlannerService(this.gatewayOrchestrator);
           const taskOrchestrator = new TaskOrchestratorService(taskPlanner);
           const plan = await taskPlanner.buildPlan({
             goal: ragQuestion,
-            intent: intentClassification,
+            intent: effectiveIntent,
             availableToolNames: Object.keys(modelTools),
             confirmedConstraints: projectMemorySnapshot.constraints,
             mode: orchestratorMode,
+            ...(staticPipeline ? { staticPipeline } : {}),
             identity: mcpIdentity,
             ...(modelKey ? { modelKey } : {}),
             signal: controller.signal,
@@ -2573,41 +2681,62 @@ export class SessionService implements AgentApplication {
               runStep: async ({ step, upstreamSummaries, signal }) => {
                 const stepPruned = this.toolOrchestrator.pruneToolsForIntent(
                   fullSupervisedTools,
-                  intentClassification,
+                  effectiveIntent,
                   step.allowedTools,
                 );
                 const upstreamText = upstreamSummaries.length
                   ? `\n\n上游已完成步骤结论（供衔接参考）：\n${upstreamSummaries.map((u) => `- [${u.stepId} ${u.title}] ${u.summary}`).join('\n')}`
                   : '';
                 const stepPrompt = `当前执行计划步骤 [${step.stepId}] ${step.title}（角色：${step.role}）。\n步骤目标：${step.goal}${upstreamText}`;
-                const stepGen = await producer.generate(stepPrompt, {
-                  onSkillActivated,
-                  onEvent: handlePiRuntimeEvent,
-                  ...(currentCanvasId ? { currentCanvasId } : {}),
-                  maxSteps: 4,
-                  maxTotalTurns: 8,
-                  maxExpertSteps: 4,
-                  maxToolSteps: 12,
-                  maxInputTokens: context.manifest.budget.availableInputTokens,
-                  streaming: false,
-                  history: context.history.slice(-4),
-                  abortSignal: signal,
-                  modelSettings: {
-                    timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
-                    ...resolvedReasoning.providerOptions,
-                  } as Record<string, unknown>,
-                  toolsets: {
-                    glowloom: stepPruned.tools,
-                  },
-                });
-                if (stepGen.reasoning) {
-                  const redactedStepReasoning =
-                    this.reasoningSanitizer.redactForUi(stepGen.reasoning);
-                  if (redactedStepReasoning) {
-                    collectedReasoningParts.push(redactedStepReasoning);
+                try {
+                  const stepGen = await producer.generate(stepPrompt, {
+                    onSkillActivated,
+                    onEvent: handlePiRuntimeEvent,
+                    ...(currentCanvasId ? { currentCanvasId } : {}),
+                    includeSkillInventory: false,
+                    maxSteps: 4,
+                    maxTotalTurns: 8,
+                    maxExpertSteps: 4,
+                    maxToolSteps: 12,
+                    maxInputTokens:
+                      context.manifest.budget.availableInputTokens,
+                    streaming: false,
+                    history: context.history.slice(-4),
+                    abortSignal: signal,
+                    modelSettings: {
+                      timeout: {
+                        stepMs: stepTimeoutMs,
+                        chunkMs: chunkTimeoutMs,
+                      },
+                      ...resolvedReasoning.providerOptions,
+                    } as Record<string, unknown>,
+                    toolsets: {
+                      glowloom: stepPruned.tools,
+                    },
+                  });
+                  if (stepGen.reasoning) {
+                    const redactedStepReasoning =
+                      this.reasoningSanitizer.redactForUi(stepGen.reasoning);
+                    if (redactedStepReasoning) {
+                      collectedReasoningParts.push(redactedStepReasoning);
+                    }
                   }
+                  if (approvalHandedOff) {
+                    return {
+                      text: '已提交生成报价提案，等待创作者确认。',
+                      waitingApproval: true,
+                    };
+                  }
+                  return { text: stepGen.text ?? '' };
+                } catch (stepError: unknown) {
+                  if (approvalHandedOff) {
+                    return {
+                      text: '已提交生成报价提案，等待创作者确认。',
+                      waitingApproval: true,
+                    };
+                  }
+                  throw stepError;
                 }
-                return { text: stepGen.text ?? '' };
               },
             });
 
@@ -2616,6 +2745,10 @@ export class SessionService implements AgentApplication {
               orchestrationAudit.taskPlanId = dagResult.plan.planId;
               orchestrationAudit.planStepCount = dagResult.plan.steps.length;
               orchestrationAudit.replanCount = dagResult.plan.replanCount;
+            }
+            if (dagResult.status === 'waiting_approval' || approvalHandedOff) {
+              persistContextAudit();
+              return '';
             }
             const combinedDraft = dagResult.stepOutputs
               .map((o) => `### ${o.title}\n\n${o.text.trim()}`)
@@ -2636,6 +2769,7 @@ export class SessionService implements AgentApplication {
             if (orchestrationAudit) {
               orchestrationAudit.criticAdjusted = checked.adjusted;
             }
+            persistContextAudit();
             return checked.text;
           }
         }
@@ -2644,6 +2778,7 @@ export class SessionService implements AgentApplication {
           onSkillActivated,
           onEvent: handlePiRuntimeEvent,
           ...(currentCanvasId ? { currentCanvasId } : {}),
+          includeSkillInventory: false,
           maxSteps: 8,
           maxTotalTurns: 20,
           maxExpertSteps: 6,
@@ -2668,6 +2803,7 @@ export class SessionService implements AgentApplication {
             collectedReasoningParts.push(redactedReasoning);
           }
         }
+        persistContextAudit();
         return generated.text ?? '';
       };
       if (input.manifest.script_episode !== undefined) {
@@ -2784,6 +2920,10 @@ export class SessionService implements AgentApplication {
             controller.signal,
           )
         : await generateText(userGoal);
+
+      if (approvalHandedOff) {
+        return;
+      }
 
       if (domain) {
         await authorize();
@@ -3582,39 +3722,74 @@ export class SessionService implements AgentApplication {
         }
       }
 
-      if (this.privateVectorIndex && params.skills.length > 0) {
-        const catalogDigest = createHash('sha256')
-          .update(
-            `${params.identity.orgId}:${params.skills
-              .map((s) => `${s.name}@${s.version ?? '1.0.0'}:${s.digest}`)
-              .sort()
-              .join('|')}`,
-          )
-          .digest('hex');
-        if (!this.indexedSkillCatalogDigests.has(catalogDigest)) {
-          this.indexedSkillCatalogDigests.add(catalogDigest);
-          if (this.indexedSkillCatalogDigests.size > 256) {
-            const first = this.indexedSkillCatalogDigests.values().next().value;
-            if (first) this.indexedSkillCatalogDigests.delete(first);
-          }
-          await this.privateVectorIndex
-            .indexSkills({
-              identity: params.identity,
-              embeddingVersion: 'v1',
-              skills: params.skills.map((skill) => ({
+      if (this.privateVectorIndex) {
+        const fullCatalog = await this.dynamicSkills
+          .discover(params.identity.projectId)
+          .catch(() => []);
+        const skillsToIndex =
+          fullCatalog.length > 0
+            ? fullCatalog.map((skill) => ({
+                skillId: skill.name,
+                name: skill.name,
+                title: skill.runtime.title ?? skill.catalogTitle ?? skill.name,
+                description: skill.description,
+                version: skill.runtime.version,
+                deliveryKind: skill.runtime.deliveryKind,
+                digest: skill.digest,
+                ...(skill.runtime.studioPhrases.length > 0
+                  ? { triggers: skill.runtime.studioPhrases }
+                  : {}),
+              }))
+            : params.skills.map((skill) => ({
                 skillId: skill.name,
                 name: skill.name,
                 title: skill.catalogTitle ?? skill.name,
                 description: skill.description,
                 version: skill.version ?? '1.0.0',
+                digest: skill.digest,
                 ...(skill.deliveryKind
                   ? { deliveryKind: skill.deliveryKind }
                   : {}),
-              })),
-            })
-            .catch(() => {
-              this.indexedSkillCatalogDigests.delete(catalogDigest);
-            });
+              }));
+        if (skillsToIndex.length > 0) {
+          const catalogDigest = createHash('sha256')
+            .update(
+              `${params.identity.orgId}:${skillsToIndex
+                .map((s) => `${s.name}@${s.version}:${s.digest}`)
+                .sort()
+                .join('|')}`,
+            )
+            .digest('hex');
+          if (!this.indexedSkillCatalogDigests.has(catalogDigest)) {
+            this.indexedSkillCatalogDigests.add(catalogDigest);
+            if (this.indexedSkillCatalogDigests.size > 256) {
+              const first = this.indexedSkillCatalogDigests
+                .values()
+                .next().value;
+              if (first) this.indexedSkillCatalogDigests.delete(first);
+            }
+            await this.privateVectorIndex
+              .indexSkills({
+                identity: params.identity,
+                embeddingVersion: 'v1',
+                skills: skillsToIndex.map((item) => ({
+                  skillId: item.skillId,
+                  name: item.name,
+                  title: item.title,
+                  description: item.description,
+                  version: item.version,
+                  ...(item.deliveryKind
+                    ? { deliveryKind: item.deliveryKind }
+                    : {}),
+                  ...('triggers' in item && Array.isArray(item.triggers)
+                    ? { triggers: item.triggers as readonly string[] }
+                    : {}),
+                })),
+              })
+              .catch(() => {
+                this.indexedSkillCatalogDigests.delete(catalogDigest);
+              });
+          }
         }
       }
     } catch {

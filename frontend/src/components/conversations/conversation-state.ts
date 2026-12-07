@@ -740,6 +740,32 @@ export function applyPlanStepUpdate(
   };
 }
 
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function readCompletedOperationIds(payload: unknown): string[] {
+  if (!record(payload)) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: unknown) => {
+    if (
+      typeof value === "string" &&
+      uuidPattern.test(value) &&
+      !seen.has(value)
+    ) {
+      seen.add(value);
+      ids.push(value);
+    }
+  };
+  add(payload.operation_id);
+  if (Array.isArray(payload.items)) {
+    for (const item of payload.items) {
+      if (record(item)) add(item.operation_id);
+    }
+  }
+  return ids;
+}
+
 export interface ConversationRun {
   snapshot: API.RunSnapshot;
   messages: API.PublicMessage[];

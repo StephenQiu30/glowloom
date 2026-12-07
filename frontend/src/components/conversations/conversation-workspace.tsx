@@ -67,6 +67,7 @@ export function ConversationWorkspace({
   onUseReply,
   onOpenEpisode,
   onOpenCanvasScene,
+  onAdoptResult,
   onEpisodeProgress,
   replyAction,
   textReference,
@@ -94,6 +95,7 @@ export function ConversationWorkspace({
   onUseReply?: (text: string) => void;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
+  onAdoptResult?: (id: string, kind: string) => Promise<void> | void;
   onEpisodeProgress?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => ReactNode;
   textReference?: DraftTextReference;
@@ -415,6 +417,7 @@ export function ConversationWorkspace({
           onUseReply={onUseReply}
           onOpenEpisode={onOpenEpisode}
           onOpenCanvasScene={onOpenCanvasScene}
+          onAdoptResult={onAdoptResult}
           onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
           displayInput={

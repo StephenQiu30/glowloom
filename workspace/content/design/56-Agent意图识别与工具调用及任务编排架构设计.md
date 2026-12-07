@@ -1,7 +1,7 @@
 # Agent 意图识别与工具调用及任务编排架构设计
 
 > **状态**：2026-12-07 · 架构设计评审稿（待评审通过后立项实施）。
-> **关联文档**：[需求38 · Agent 意图识别与工具调用及任务编排需求](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [PRD39 · Agent 意图识别与工具调用及任务编排](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计49 · 短剧领域 Agent 与六阶段工作流](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](55-Agent短期记忆与长期记忆架构设计.md)
+> **关联文档**：[需求38 · Agent 意图识别与工具调用及任务编排需求](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [PRD39 · Agent 意图识别与工具调用及任务编排](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [设计57 · Agent 模式视频媒体生产闭环与 Skill 运行时治理](57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计49 · 短剧领域 Agent 与六阶段工作流](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](55-Agent短期记忆与长期记忆架构设计.md)
 
 本设计承接[需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)的全部软件需求规格（`FR-ORCH-01`～`08`、`NFR-ORCH-01`～`04`、`DR-ORCH-01`、`IR-ORCH-01`），作为[设计53 §4.3](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#43-tool-calling-安全治理策略矩阵与-hitl-审批)的专项深化，建立织光（Glowloom）创作 Agent 的 **四段式统一编排控制环**：**两级意图路由（`IntentRouterService`） → 意图驱动工具编排与监督器（`ToolOrchestratorService`） → Plan-and-Execute DAG 任务编排引擎（`TaskOrchestratorService`） → 交付前约束自检与流式可视审计（`CriticGate` + Live Plan UI）**。
 

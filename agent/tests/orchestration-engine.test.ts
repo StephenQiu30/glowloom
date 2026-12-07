@@ -11,6 +11,9 @@ import {
   ToolOrchestratorService,
   classifyToolError,
 } from '../src/modules/tool-calling/tool-orchestrator.service.js';
+import { ToolPolicyService } from '../src/modules/tool-calling/tool-policy.service.js';
+import { mediaPlanningContext } from '../src/modules/session/media-planning.helper.js';
+import { selectedDraftKinds } from '../src/modules/session/canvas-drafts.helper.js';
 import type {
   GatewayTextGenerator,
   IntentClassification,
@@ -194,6 +197,23 @@ describe('IntentRouterService (Design 56 §4.1)', () => {
       'script-polish',
     ]);
   });
+
+  it('routes natural Chinese video & image-to-video phrasing to media_generation (Design 57)', async () => {
+    const router = new IntentRouterService();
+
+    const shotVideo = await router.classify({
+      goal: '帮我把镜头1生成5秒视频，镜头缓慢推近',
+    });
+    expect(shotVideo.primaryDomain).toBe('media_generation');
+    expect(shotVideo.complexity).toBe('tool_loop');
+
+    const i2v = await router.classify({
+      goal: '用这张首尾帧图生视频，做成一段动态视频',
+      hasMediaPins: true,
+    });
+    expect(i2v.primaryDomain).toBe('media_generation');
+    expect(i2v.complexity).toBe('tool_loop');
+  });
 });
 
 describe('ToolOrchestratorService (Design 56 §4.2)', () => {
@@ -322,6 +342,123 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     expect(classifyToolError(new Error('revision_conflict'))).toBe(
       'conflict_error',
     );
+  });
+
+  it('retains catalog_models, operation_task, canvas_inspect, and script_workspace in real MCP matrix & blocks shot_delivery (Design 57)', () => {
+    const allMcpTools = {
+      glowloom_catalog_models: makeTool('read', async () => ({})),
+      glowloom_operation_quote: makeTool('write', async () => ({})),
+      glowloom_operation_propose: makeTool('write', async () => ({})),
+      glowloom_operation_batch_quote: makeTool('write', async () => ({})),
+      glowloom_operation_batch_propose: makeTool('write', async () => ({})),
+      glowloom_operation_confirm: makeTool('write', async () => ({})),
+      glowloom_operation_task: makeTool('read', async () => ({})),
+      glowloom_media_list: makeTool('read', async () => ({})),
+      glowloom_media_export_create: makeTool('write', async () => ({})),
+      glowloom_script_workspace: makeTool('read', async () => ({})),
+      glowloom_script_sources: makeTool('read', async () => ({})),
+      glowloom_bible_change: makeTool('write', async () => ({})),
+      glowloom_shot_delivery_propose: makeTool('write', async () => ({})),
+      glowloom_shot_delivery_create: makeTool('write', async () => ({})),
+      canvas_inspect: makeTool('read', async () => ({})),
+    };
+
+    const mediaIntent: IntentClassification = {
+      primaryDomain: 'media_generation',
+      secondaryDomains: [],
+      complexity: 'tool_loop',
+      confidence: 0.9,
+      source: 'rule',
+      recommendedSkills: [],
+      needsClarification: false,
+      missingSlots: [],
+      rationale: 'media',
+    };
+    const mediaPruned = orchestrator.pruneToolsForIntent(
+      allMcpTools,
+      mediaIntent,
+    );
+    expect(Object.keys(mediaPruned.tools)).toEqual(
+      expect.arrayContaining([
+        'glowloom_catalog_models',
+        'glowloom_operation_quote',
+        'glowloom_operation_propose',
+        'glowloom_operation_batch_quote',
+        'glowloom_operation_batch_propose',
+        'glowloom_operation_task',
+        'glowloom_media_list',
+        'glowloom_media_export_create',
+        'canvas_inspect',
+      ]),
+    );
+
+    const researchIntent: IntentClassification = {
+      ...mediaIntent,
+      primaryDomain: 'knowledge_research',
+    };
+    const researchPruned = orchestrator.pruneToolsForIntent(
+      allMcpTools,
+      researchIntent,
+    );
+    expect(Object.keys(researchPruned.tools)).toEqual(
+      expect.arrayContaining([
+        'glowloom_script_workspace',
+        'glowloom_script_sources',
+        'canvas_inspect',
+      ]),
+    );
+
+    // ToolPolicyService blocks operation_confirm and unintegrated shot_delivery tools.
+    const policy = new ToolPolicyService();
+    const roleFiltered = policy.filterTools(
+      {
+        glowloom_catalog_models: {
+          mcp: { _meta: { roles: ['producer'], effect: 'read' as const } },
+        },
+        glowloom_operation_confirm: {
+          mcp: { _meta: { roles: ['producer'], effect: 'write' as const } },
+        },
+        glowloom_shot_delivery_propose: {
+          mcp: { _meta: { roles: ['producer'], effect: 'write' as const } },
+        },
+        glowloom_shot_delivery_create: {
+          mcp: { _meta: { roles: ['producer'], effect: 'write' as const } },
+        },
+      },
+      { role: 'producer' },
+    );
+    expect(Object.keys(roleFiltered)).toEqual(['glowloom_catalog_models']);
+
+    // mediaPlanningContext provides media_inputs guidance even when media_preferences is undefined.
+    const guidance = mediaPlanningContext(undefined, [
+      'glowloom_catalog_models',
+      'glowloom_operation_quote',
+    ]);
+    expect(guidance).toContain('catalog_models');
+    expect(guidance).toContain('media_inputs');
+    expect(guidance).toContain('image2video');
+
+    // Legacy selectedDraftKinds no longer hijacks short-drama-storyboard.
+    const fakeDigest = 'a'.repeat(64);
+    const draftKinds = selectedDraftKinds(
+      {
+        builtin_skills: [
+          { name: 'short-drama-storyboard', digest: fakeDigest },
+        ],
+      },
+      [
+        {
+          name: 'short-drama-storyboard',
+          description: 'storyboard',
+          instructions: 'markdown',
+          allowedTools: [],
+          digest: fakeDigest,
+          tree: { entries: {} },
+          blobs: [],
+        },
+      ],
+    );
+    expect(draftKinds.size).toBe(0);
   });
 });
 

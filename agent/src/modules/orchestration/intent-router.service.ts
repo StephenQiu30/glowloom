@@ -42,7 +42,7 @@ const DOMAIN_PATTERNS: ReadonlyArray<{
   {
     domain: 'media_generation',
     pattern:
-      /(生成图片|生图|出图|画一张|生成视频|出视频|生成配音|生成音效|生成音乐|渲染.*镜|报价|批量生成)/i,
+      /(生成.{0,12}(?:图片|图像|海报|定妆照|分镜图|视频|成片|画面|配音|音效|音乐)|(?:做|拍|出|转)(?:一段|一条|个)?[0-9一二三四五六七八九十]*秒?(?:动态)?视频|生图|出图|画一张|出视频|图生视频|文生视频|首尾帧|图生图|让.{0,10}动起来|渲染.*镜|导出成片|报价|批量生成)/i,
     weight: 0.9,
   },
   {
@@ -113,6 +113,7 @@ export interface IntentRouteInput {
   explicitSkillNames?: readonly string[];
   hasDomainContract?: boolean;
   hasSelectionContext?: boolean;
+  hasMediaPins?: boolean;
   hasRecentHistory?: boolean;
   recentHistory?: ReadonlyArray<{
     role: 'user' | 'assistant';

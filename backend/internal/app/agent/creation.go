@@ -22,6 +22,7 @@ import (
 	pgscript "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
+	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -134,13 +135,14 @@ func (r extractedResults) Prop(ctx context.Context, a bible.Actor, pid, op, outp
 }
 
 type quoteInput struct {
-	ModelKey    string                        `json:"model_key"`
-	Capability  string                        `json:"capability"`
-	Mode        string                        `json:"mode"`
-	Prompt      string                        `json:"prompt"`
-	Params      json.RawMessage               `json:"params"`
-	OutputCount int32                         `json:"output_count"`
-	Source      *operationdomain.CanvasSource `json:"source,omitempty"`
+	ModelKey    string                          `json:"model_key"`
+	Capability  string                          `json:"capability"`
+	Mode        string                          `json:"mode"`
+	Prompt      string                          `json:"prompt"`
+	Params      json.RawMessage                 `json:"params"`
+	OutputCount int32                           `json:"output_count"`
+	MediaInputs []operationhttp.QuoteMediaInput `json:"media_inputs,omitempty"`
+	Source      *operationdomain.CanvasSource   `json:"source,omitempty"`
 }
 
 func creationTools() []toolBinding {
@@ -311,7 +313,12 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	record, err := creation.Confirm(ctx, app.Principal(s), s.ProjectID, requested.OperationID, key.String())
+	confirmKey := key.String()
+	var storedConfirmKey *uuid.UUID
+	if err = tx.WithContext(ctx).Raw("SELECT confirm_key FROM ai.creation WHERE id=? AND scope_id=? AND project_id=?", requested.OperationID, s.ScopeID, s.ProjectID).Row().Scan(&storedConfirmKey); err == nil && storedConfirmKey != nil && *storedConfirmKey != uuid.Nil {
+		confirmKey = storedConfirmKey.String()
+	}
+	record, err := creation.Confirm(ctx, app.Principal(s), s.ProjectID, requested.OperationID, confirmKey)
 	if err != nil {
 		return domain.CallResult{}, err
 	}

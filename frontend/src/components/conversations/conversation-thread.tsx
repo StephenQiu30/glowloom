@@ -49,6 +49,7 @@ import {
   canRegenerateConversationRun,
   operationBatchCandidateKind,
   readCanvasSceneApplied,
+  readCompletedOperationIds,
   readIntentClassified,
   readMemoryUpdates,
   readOperationBatch,
@@ -96,6 +97,7 @@ export function ConversationThread({
   onUseReply,
   onOpenEpisode,
   onOpenCanvasScene,
+  onAdoptResult,
   onOpenSource,
   replyAction,
   displayInput,
@@ -111,6 +113,7 @@ export function ConversationThread({
   onOpenSource?: (source: ProjectSource) => void;
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
+  onAdoptResult?: (id: string, kind: string) => Promise<void> | void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => React.ReactNode;
   displayInput?: (text: string) => string;
   onDraftProjectMemory?: (text: string) => void;
@@ -312,6 +315,8 @@ export function ConversationThread({
                 run.intent ?? readIntentClassified(completedPayload?.intent);
               const taskPlan =
                 run.taskPlan ?? readTaskPlan(completedPayload?.task_plan);
+              const completedOperationIds =
+                readCompletedOperationIds(completedPayload);
               const canvasScene =
                 run.lastCanvasScene ??
                 (persistedScenePayload &&
@@ -823,6 +828,8 @@ export function ConversationThread({
                         <ConversationResults
                           projectID={projectID}
                           messages={run.messages}
+                          operationIDs={completedOperationIds}
+                          onAdopt={onAdoptResult}
                           onReuse={(draft) => c.changeDraft(draft)}
                         />
                         <ConversationProduction
@@ -930,15 +937,6 @@ export function ConversationThread({
                                 </p>
                               )
                             )}
-                            {typeof state.proposal.candidate.operation_id ===
-                            "string" ? (
-                              <ConversationResults
-                                projectID={projectID}
-                                operationID={
-                                  state.proposal.candidate.operation_id
-                                }
-                              />
-                            ) : null}
                             <div className="flex gap-2">
                               <Button
                                 disabled={

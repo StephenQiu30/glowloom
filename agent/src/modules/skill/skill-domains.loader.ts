@@ -151,6 +151,7 @@ export const domainSnapshotSchema = z.strictObject({
   contract: contractSchema,
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   allowPartial: z.boolean(),
+  reasoningEffort: z.enum(['none', 'low', 'medium', 'high']).optional(),
   studioContext: studioContext.optional(),
   mcpBindings: z
     .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/))
@@ -281,12 +282,15 @@ export function checkDomainSelection(
 }
 
 const metadata = z.object({ mcp: z.object({ _meta: z.object({ effect }) }) });
-const approvalTools = new Set([
+export const domainApprovalTools = new Set([
   'operation_propose',
   'operation_batch_propose',
   'operation_confirm',
   'operation_batch_confirm',
+  'shot_delivery_propose',
+  'shot_delivery_create',
 ]);
+const approvalTools = domainApprovalTools;
 
 export function grantsDomainTool(
   current: DomainContract,

@@ -37,6 +37,8 @@ const MEMORY_TOOL_NAMES = new Set([
 const RESEARCH_TOOL_PATTERNS = [
   /search_and_verify_project_knowledge/,
   /project_evidence/,
+  /script_workspace/,
+  /script_sources/,
   /script_.*read/,
   /episode_.*read/,
   /episode_plan/,
@@ -44,11 +46,14 @@ const RESEARCH_TOOL_PATTERNS = [
   /bible_/,
   /media_list/,
   /media_.*inspect/,
+  /canvas_inspect/,
 ];
 
 const CANVAS_TOOL_PATTERNS = [
   /^canvas_/,
   /media_list/,
+  /media_.*inspect/,
+  /subject_/,
   /search_and_verify_project_knowledge/,
   /project_evidence/,
 ];
@@ -57,21 +62,31 @@ const SCRIPT_TOOL_PATTERNS = [
   /script_/,
   /episode_/,
   /shot_/,
+  /bible_/,
+  /storyboard_/,
   /project_evidence/,
   /search_and_verify_project_knowledge/,
   /canvas_draft/,
+  /canvas_append_drafts/,
+  /canvas_inspect/,
   /append_canvas_drafts/,
   /subject_/,
 ];
 
 const MEDIA_TOOL_PATTERNS = [
+  /catalog_models/,
   /media_/,
   /subject_/,
   /operation_quote/,
   /operation_propose/,
   /operation_batch_quote/,
   /operation_batch_propose/,
-  /shot_delivery/,
+  /operation_task/,
+  /canvas_inspect/,
+  /canvas_get/,
+  /canvas_list/,
+  /canvas_commands/,
+  /script_workspace/,
   /model_/,
 ];
 
