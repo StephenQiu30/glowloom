@@ -119,7 +119,7 @@ export function DramaAssistantToolbar({
           <Button
             variant="ghost"
             size="sm"
-            className="me-auto min-w-0 justify-start"
+            className="me-auto min-w-0 flex-1 shrink justify-start overflow-hidden"
             aria-label="对话记录"
             title={title || "短剧助手"}
           >

@@ -31,6 +31,16 @@ func (b *Boundary) loadEpisodeDeliveries(ctx context.Context, scope domain.Scope
 	if q.Error != nil {
 		return q.Error
 	}
+	for i, scene := range p.Scenes {
+		session, d := basicDelivery(scope.ActorID, p.CanvasID, scene)
+		accepted, e := canvasStore(b.db).HasAcceptedYjsCommand(ctx, scope.ActorID, p.CanvasID, session, d.CommandID)
+		if e != nil {
+			return e
+		}
+		if accepted {
+			p.Scenes[i].Deliveries = append(p.Scenes[i].Deliveries, app.EpisodeDelivery{CommandID: d.CommandID, FirstNodeID: d.Nodes[0].NodeID, ShotTitles: []string{d.Nodes[0].Title, d.Nodes[1].Title, d.Nodes[2].Title}})
+		}
+	}
 	for _, row := range rows {
 		var d draftDelivery
 		if err := json.Unmarshal(row.Result, &d); err != nil {
@@ -74,7 +84,7 @@ func (b *Boundary) EpisodeTimeline(ctx context.Context, scope domain.Scope, id u
 		if ix < 0 {
 			return app.SceneTimeline{}, domain.ErrConflict
 		}
-		delivery, err := b.sceneDelivery(ctx, domain.Authority{Admission: domain.Admission{Scope: scope, RootRunID: scene.Deliveries[ix].RunID}}, p.CanvasID, choice.Commands[i])
+		delivery, err := b.reviewedDelivery(ctx, scope, scene, scene.Deliveries[ix])
 		if err != nil {
 			return app.SceneTimeline{}, err
 		}

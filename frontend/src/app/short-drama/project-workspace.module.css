@@ -84,7 +84,7 @@
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
-  padding: 2.75rem clamp(1rem, 3vw, 3rem);
+  padding: 1rem clamp(0.75rem, 2vw, 1.5rem);
 }
 .scriptDocument {
   max-width: 57.5rem;
@@ -92,23 +92,9 @@
 }
 .stagePage {
   width: 100%;
-  max-width: 58rem;
+  max-width: 80rem;
   margin-inline: auto;
-  padding: clamp(1rem, 3vw, 3rem);
-}
-.documentHeading {
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 1rem;
-  margin-bottom: 1.5rem;
-}
-.documentHeading h2 {
-  font-size: 1.5rem;
-  line-height: 2rem;
-  font-weight: 500;
-}
-.documentHeading p {
-  margin-top: 1rem;
-  color: var(--muted-foreground);
+  padding: 1rem clamp(0.75rem, 2vw, 1.5rem);
 }
 .scriptDocument [role="tabpanel"] {
   padding-block: 1rem;
@@ -144,7 +130,9 @@
   height: 100%;
   gap: 0;
   padding: 0;
-  border-radius: 1.25rem;
+  border-radius: var(--radius-xl);
+  box-shadow: none;
+  overflow: hidden;
   background: var(--studio-panel);
 }
 .assistantContent {
@@ -156,9 +144,9 @@
 }
 .assistantContent :global(.conversation-composer) {
   background: color-mix(in srgb, var(--background) 70%, var(--surface-2));
-  border-radius: 1.1875rem;
+  border-radius: var(--radius-xl);
   --creation-prompt-min-height: 3rem;
-  min-height: 10.25rem;
+  min-height: 8rem;
   justify-content: space-between;
 }
 .disclosure {
@@ -179,16 +167,16 @@
     [data-slot="conversation-prompt"]
   ) {
   scrollbar-color: auto;
-  scrollbar-width: auto;
+  scrollbar-width: thin;
   &::-webkit-scrollbar {
-    width: 1rem;
-    height: 1rem;
+    width: 0.5rem;
+    height: 0.5rem;
   }
   &::-webkit-scrollbar-track {
     background: transparent;
   }
   &::-webkit-scrollbar-thumb {
-    border: 0.3125rem solid transparent;
+    border: 0.125rem solid transparent;
     border-radius: var(--radius-full, 9999px);
     background: color-mix(in srgb, var(--foreground) 12%, transparent)
       padding-box;
@@ -233,7 +221,7 @@
   align-self: start;
   min-width: 0;
   gap: 1rem;
-  padding: clamp(1rem, 2.2vw, 1.5rem);
+  padding: 0;
 }
 
 .heading {
@@ -319,4 +307,58 @@
 .manuscript:not([readonly]) {
   border-color: var(--input);
   padding-inline: 0.75rem;
+}
+
+/* The stage already excludes the project toolbar and the announcement. */
+.workspace .content :global(.canvas-workspace) {
+  height: 100%;
+  min-height: 0;
+}
+.content:has(:global(.canvas-workspace)) {
+  overflow: hidden;
+}
+
+.mediaGrid,
+.referenceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem 0.75rem;
+  min-width: 0;
+}
+.referenceGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 0.25rem 1.5rem;
+}
+.mediaTile[data-slot="button"] {
+  height: auto;
+  padding: 0;
+  background: transparent;
+  font-weight: normal;
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  text-align: start;
+  border-radius: var(--radius-lg);
+}
+.mediaCover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 16/9;
+  background: var(--studio-panel);
+  color: var(--muted-foreground);
+  border-radius: var(--radius-lg);
+}
+.mediaTile:is(:hover, :focus-visible) .mediaCover {
+  outline: 1px solid var(--ring);
+  outline-offset: 2px;
+}
+.stagePage :global(.product-page-bar) {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+.stagePage :global(.product-page-tools) {
+  flex-wrap: wrap;
 }

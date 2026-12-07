@@ -480,6 +480,7 @@ export function ConversationWorkspace({
       c.unresolved.length > 0 ? (
         <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,880px)] empty:hidden">
           <FeedbackNotice
+            inline={Boolean(panel)}
             key={`${identity}/${c.phase === "unknown" ? "unknown" : c.error || c.connection}`}
             message={
               c.phase === "unknown"

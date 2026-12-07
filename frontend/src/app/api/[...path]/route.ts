@@ -514,6 +514,16 @@ const editorCatalogRoutes: typeof identityRoutes = [
     query: [],
   },
   {
+    pattern: `projects/${identityUUID}/agent/episodes/${identityUUID}/production`,
+    methods: ["GET", "PUT"],
+    query: [],
+  },
+  {
+    pattern: `projects/${identityUUID}/agent/episodes/${identityUUID}/(takes|timeline|storyboard)`,
+    methods: ["POST"],
+    query: [],
+  },
+  {
     pattern: `projects/${identityUUID}/agent/sessions`,
     methods: ["GET", "POST"],
     query: ["limit", "cursor"],
@@ -955,6 +965,11 @@ async function forward(request: Request, resource: string, requestID?: string) {
       pattern: `projects/${identityUUID}/episodes/split/(confirm|resplit)`,
       methods: ["POST"],
       query: [],
+    },
+    {
+      pattern: `projects/${identityUUID}/script-versions/${identityUUID}/source-text`,
+      methods: ["GET"],
+      query: ["from", "to"],
     },
     {
       pattern: `projects/${identityUUID}/script-versions/${identityUUID}/adopt`,

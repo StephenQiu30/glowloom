@@ -110,6 +110,30 @@ const starters = [
     "创意生成剧本",
     "请将我提供的创意扩写为分集剧本，包含场景、人物动作与对白。",
   ],
+  [
+    "都市男频短剧创意",
+    "围绕一名陷入职业危机的普通人，设计三次靠专业能力扭转局势的选择。",
+  ],
+  [
+    "小说改编",
+    "保留小说主线和人物动机，把内心独白转为动作和对白，标注每集悬念。",
+  ],
+  [
+    "东方神话志怪短剧创意",
+    "为一件民间器物设计一条超自然规则，写出违背规则的代价。",
+  ],
+  [
+    "种田赶海短剧创意",
+    "围绕渔村一场意外收获，设计经营困境、邻里冲突和第一集反转。",
+  ],
+  [
+    "古装爱情短剧创意",
+    "以一场被迫合作展开古装爱情故事，让男女主角各自隐藏一个秘密。",
+  ],
+  [
+    "末世规则短剧创意",
+    "设定一条每天变化的生存规则，让主角从第一集的异常中找到线索。",
+  ],
 ] as const;
 
 const commerceStarters = [
@@ -200,6 +224,27 @@ export function StudioComposer({
       ? commerceSlots.flatMap(({ label }) => commerceMedia[label] ?? [])
       : references;
     const shared = {
+      ...(commerce || values.market || values.ratio || values.episodes
+        ? {
+            settings: {
+              market: values.market,
+              ratio: values.ratio,
+              episodes: values.episodes ? Number(values.episodes) : undefined,
+              ...(commerce
+                ? {
+                    commerce: true,
+                    slots: Object.fromEntries(
+                      commerceSlots.flatMap(({ label }) =>
+                        commerceMedia[label]
+                          ? [[commerceMedia[label]!.id, label]]
+                          : [],
+                      ),
+                    ),
+                  }
+                : {}),
+            },
+          }
+        : {}),
       ...(media.length ? { references: media } : {}),
       ...(stylePreset ? { stylePreset } : {}),
     };
@@ -214,7 +259,7 @@ export function StudioComposer({
     }
     setReferenceError("");
     if (
-      mode === "create" &&
+      (mode === "create" || uploading) &&
       owner &&
       !chooseSkill &&
       !stylePreset &&
@@ -658,10 +703,13 @@ export function StudioComposer({
                           data-icon="inline-start"
                           aria-hidden="true"
                         />
-                        <span className="max-w-24 truncate">
-                          {values.episodes
-                            ? `集数：${values.episodes}`
-                            : "生成设置"}
+                        <span className="max-w-48 truncate">
+                          {[
+                            values.market,
+                            values.episodes && `${values.episodes} 集`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "生成设置"}
                         </span>
                       </Button>
                     </PopoverTrigger>
@@ -700,6 +748,28 @@ export function StudioComposer({
                             update("episodes", event.target.value)
                           }
                         />
+                        <div
+                          className="flex flex-wrap gap-1"
+                          role="group"
+                          aria-label="常用集数"
+                        >
+                          {[1, 5, 10, 30, 60, 80, 100].map((n) => (
+                            <Button
+                              key={n}
+                              type="button"
+                              variant={
+                                values.episodes === String(n)
+                                  ? "secondary"
+                                  : "ghost"
+                              }
+                              aria-pressed={values.episodes === String(n)}
+                              size="sm"
+                              onClick={() => update("episodes", String(n))}
+                            >
+                              {n} 集
+                            </Button>
+                          ))}
+                        </div>
                         {invalidEpisodes && (
                           <FieldError>请输入大于零的整数。</FieldError>
                         )}
@@ -859,7 +929,7 @@ export function StudioComposer({
           className={styles.recommendations}
         >
           <OverflowNavigation label="推荐创作提示词" overlay>
-            <div className="flex justify-center gap-2">
+            <div className="flex w-max min-w-full justify-center gap-2">
               {recommendations.map(([label, starter]) => (
                 <Button
                   key={label}

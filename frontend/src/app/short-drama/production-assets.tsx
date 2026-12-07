@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContentState } from "@/components/layout/content-state";
 import { Item, ItemGroup, ItemTitle } from "@/components/ui/item";
 
+import { AudioLines, FileText } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
@@ -26,7 +27,8 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageBar } from "@/components/layout/page-toolbar";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 const kinds = [
@@ -114,37 +116,40 @@ export function ProductionAssets({
 
   return (
     <section className={styles.surface}>
-      <header className={styles.sectionHeader}>
-        <h2 className={styles.heading}>制作资产库</h2>
-        <div className="flex flex-wrap gap-2">
-          {writable && (
-            <Button variant="outline" onClick={() => setUpload(true)}>
-              上传项目素材
-            </Button>
-          )}
-          <Button variant="outline" asChild>
-            <Link href={canvas}>在画布使用素材</Link>
-          </Button>
-        </div>
-      </header>
+      <h2 className="sr-only">制作资产库</h2>
       <Tabs
         value={tab}
         onValueChange={(value) => {
           if (!write.locked) onTabChange(value as ProductionAssetTab);
         }}
       >
-        <OverflowNavigation label="制作资产分类">
-          <TabsList variant="pill" aria-label="制作资产分类">
-            <TabsTrigger value="media" disabled={write.locked}>
-              项目素材
-            </TabsTrigger>
-            {kinds.map(({ id, label }) => (
-              <TabsTrigger key={id} value={id} disabled={write.locked}>
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </OverflowNavigation>
+        <PageBar
+          inline
+          label="资产操作"
+          filters={
+            <OverflowNavigation label="制作资产分类">
+              <TabsList variant="pill" aria-label="制作资产分类">
+                <TabsTrigger value="media" disabled={write.locked}>
+                  项目素材
+                </TabsTrigger>
+                {kinds.map(({ id, label }) => (
+                  <TabsTrigger key={id} value={id} disabled={write.locked}>
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </OverflowNavigation>
+          }
+        >
+          <div className="flex flex-wrap gap-2">
+            {writable && (
+              <Button onClick={() => setUpload(true)}>上传项目素材</Button>
+            )}
+            <Button variant="ghost" asChild>
+              <Link href={canvas}>在画布使用素材</Link>
+            </Button>
+          </div>
+        </PageBar>
         <TabsContent value="media">
           {media.error && (
             <Alert role="alert">
@@ -164,48 +169,84 @@ export function ProductionAssets({
           {media.data && !media.data.items?.length && (
             <ContentState title="暂无项目素材" />
           )}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {media.data?.items?.map(
-              (asset) =>
-                isProjectID(asset.id) &&
-                asset.project_id === projectID && (
-                  <Card key={asset.id} size="sm">
-                    <CardHeader>
-                      <CardTitle className="truncate" title={asset.file_name}>
-                        {asset.file_name ?? "未命名素材"}
-                      </CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        {asset.kind}
-                      </p>
-                      {["image", "video", "audio"].includes(
-                        asset.kind ?? "",
-                      ) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            setPreview(
-                              preview === asset.id ? undefined : asset.id,
-                            )
-                          }
-                        >
-                          {preview === asset.id ? "关闭预览" : "预览"}
-                        </Button>
+          <div className={styles.mediaGrid}>
+            {media.data?.items?.map((asset) => {
+              const id = asset.id;
+              if (!isProjectID(id) || asset.project_id !== projectID)
+                return null;
+              const kind = asset.kind;
+              const label =
+                kind === "video"
+                  ? "视频"
+                  : kind === "image"
+                    ? "图片"
+                    : kind === "audio"
+                      ? "音频"
+                      : "文件";
+              const name =
+                asset.file_name?.trim() || `${label} · ${id.slice(0, 8)}`;
+              const playable = label !== "文件";
+              return (
+                <div key={id} className="min-w-0">
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    className={styles.mediaTile}
+                    aria-label={`预览 ${name}`}
+                    title={name}
+                    disabled={!playable}
+                    onClick={() => setPreview(id)}
+                  >
+                    <span className={styles.mediaCover}>
+                      {kind === "audio" ? (
+                        <AudioLines aria-hidden />
+                      ) : active && tab === "media" && playable ? (
+                        <ProjectMediaPreview
+                          projectID={projectID}
+                          id={id}
+                          kind={kind}
+                          revision={asset.revision}
+                          compact
+                          interactive={false}
+                        />
+                      ) : (
+                        <FileText aria-hidden />
                       )}
-                      {preview === asset.id && (
-                        <div className="aspect-video">
+                    </span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex-1 truncate">{name}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {asset.duration_ms
+                          ? `${(asset.duration_ms / 1000).toFixed(1)} 秒`
+                          : label}
+                      </span>
+                    </span>
+                  </Button>
+                  {preview === id && (
+                    <Dialog
+                      open
+                      onOpenChange={(open) => {
+                        if (!open) setPreview(undefined);
+                      }}
+                    >
+                      <DialogContent className="sm:max-w-3xl">
+                        <DialogTitle className="truncate pr-8">
+                          {name}
+                        </DialogTitle>
+                        <div className="aspect-video max-h-[70dvh]">
                           <ProjectMediaPreview
                             projectID={projectID}
-                            id={asset.id}
-                            kind={asset.kind}
+                            id={id}
+                            kind={kind}
                             large
                           />
                         </div>
-                      )}
-                    </CardHeader>
-                  </Card>
-                ),
-            )}
+                      </DialogContent>
+                    </Dialog>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <ListPagination
             mode="cursor"

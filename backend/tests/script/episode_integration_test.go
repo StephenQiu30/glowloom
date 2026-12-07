@@ -185,3 +185,21 @@ func TestScriptReviewPGAuditZeroRowAndCrossFamilyKeysRollback(t *testing.T) {
 		t.Fatal("zero-row project touched", count, err)
 	}
 }
+
+func TestStudioSingleScriptOffersTwoEpisodesBeforeConfirmation(t *testing.T) {
+	db, owner := scriptTestDB(t)
+	actor, pid := scriptActorProject(t, owner)
+	store := scriptStore(db)
+	svc := app.NewSourceService(store, &sourceObjects{data: make(map[string][]byte)}, time.Now)
+	_, input := sourceCommand()
+	input.ProjectID = pid
+	input.Sources[0].Document.Content[0].Content[0].Text = "序言\n第1集 归航\n码头。\n第2集 灯亮\n灯塔。"
+	saved, err := svc.Write(t.Context(), scriptActor(actor), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := store.Episodes(t.Context(), scriptActor(actor), pid, saved.VersionID)
+	if err != nil || view.Candidate.Origin != domain.SplitSetOriginRules || view.Candidate.Preface == nil || len(view.Candidate.Boundaries) != 2 || len(view.Episodes) != 0 || view.Candidate.Boundaries[1].Title != "第2集 灯亮" {
+		t.Fatalf("expected unconfirmed episodes: %+v %v", view, err)
+	}
+}

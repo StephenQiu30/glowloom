@@ -1011,7 +1011,9 @@ function EditorWorkspace({
   async function loadDrafts() {
     await run(async () => {
       const page = await listPromptDrafts({ pid: projectID });
-      setDrafts(page.items ?? []);
+      setDrafts(
+        (page.items ?? []).filter((d) => !d.draft?.params?.studio_v1_0),
+      );
       setDraftCursor(page.next_cursor);
       setDraftsLoaded(true);
     });
@@ -2091,7 +2093,12 @@ function EditorWorkspace({
                     pid: projectID,
                     cursor: draftCursor,
                   });
-                  setDrafts((v) => [...v, ...(page.items ?? [])]);
+                  setDrafts((v) => [
+                    ...v,
+                    ...(page.items ?? []).filter(
+                      (d) => !d.draft?.params?.studio_v1_0,
+                    ),
+                  ]);
                   setDraftCursor(page.next_cursor);
                 })
               }

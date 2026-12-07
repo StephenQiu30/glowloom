@@ -527,22 +527,24 @@ function CollaborativeEditor({
       );
     return (
       <div className="canvas-workspace flex h-full min-h-0 flex-col">
-        {timelines.length > 1 && (
-          <NativeSelect
-            aria-label="切换剪辑工程"
-            className="m-2 w-fit max-w-full bg-background text-sm"
-            value={active.id}
-            onChange={(e) => setTimelineID(e.target.value)}
-          >
-            {timelines.map((node) => (
-              <NativeSelectOption key={node.id} value={node.id}>
-                {node.title}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        )}
         <div className="min-h-0 flex-1">
           <CanvasTimelineWorkspace
+            projectSelector={
+              timelines.length > 1 && (
+                <NativeSelect
+                  aria-label="切换剪辑工程"
+                  className="w-fit max-w-full bg-background text-sm"
+                  value={active.id}
+                  onChange={(e) => setTimelineID(e.target.value)}
+                >
+                  {timelines.map((node) => (
+                    <NativeSelectOption key={node.id} value={node.id}>
+                      {node.title}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )
+            }
             client={client}
             projectID={projectID}
             canvasID={canvasID}

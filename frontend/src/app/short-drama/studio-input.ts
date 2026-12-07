@@ -8,6 +8,20 @@ export const redrawMarkets = [
 ] as const;
 
 type StudioReferences = {
+  settings?: {
+    commerce?: boolean;
+    slots?: Record<string, string>;
+    episodes?: number;
+    market?: string;
+    ratio?: string;
+  };
+  needsFile?: boolean;
+  pins?: {
+    id: string;
+    revision: number;
+    asset_id: string;
+    asset_revision: number;
+  }[];
   references?: PersonalReferenceItem[];
   stylePreset?: Readonly<StyleDetail>;
 };
@@ -42,6 +56,7 @@ export function studioStyleText(style?: Readonly<StyleDetail>) {
 
 export function studioReferenceItems(input?: StudioInput) {
   const refs = [
+    ...(input?.pins ?? []),
     ...(input?.references ?? []).map((item) => ({
       id: item.id,
       revision: item.revision,

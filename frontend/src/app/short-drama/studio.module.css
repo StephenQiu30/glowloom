@@ -1,5 +1,5 @@
 .atmosphere > svg {
-  opacity: 0.8;
+  opacity: 0.45;
 }
 
 .entry > h1 {
@@ -20,7 +20,7 @@
 }
 
 .composer[data-slot="card"] {
-  background: linear-gradient(var(--card), var(--surface-3));
+  background: var(--card);
 }
 
 .composer > [data-slot="card-footer"] {
@@ -166,4 +166,50 @@
 }
 .workspace [data-slot="tabs"]:has(> [data-at-header]) {
   min-block-size: var(--category-scrollport-height);
+}
+
+.creation {
+  inline-size: min(100%, 63.5rem);
+  align-self: center;
+}
+.creation > :global(.product-page-bar) {
+  flex-wrap: nowrap;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.creation :global(.product-page-tools) {
+  flex: 0 0 max(20%, 5.25rem);
+}
+.creation [data-slot="tabs-list"] {
+  width: 100%;
+  gap: 0;
+}
+.creation [role="tab"],
+.creation :global(.product-page-tools) > button {
+  flex: 1 0 5.25rem;
+  min-width: 0;
+  height: 2.375rem;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding-inline: 0.5rem;
+  color: var(--muted-foreground);
+}
+.creation [role="tab"][aria-selected="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: none;
+}
+.creation [role="tab"]:focus-visible,
+.creation :global(.product-page-tools) > button:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -3px;
+}
+@container (max-width: 32rem) {
+  .creation [role="tab"] svg,
+  .creation :global(.product-page-tools) > button svg {
+    display: none;
+  }
 }

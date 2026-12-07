@@ -194,7 +194,10 @@ function TimelineExportSession({
   const bindExportAnchor = useCallback((node: HTMLDivElement | null) => {
     if (node)
       setNoticeContainer(
-        node.closest<HTMLElement>('[data-slot="dialog-content"]') ??
+        node.closest<HTMLElement>(
+          ".canvas-timeline:not(.timeline-compact) > .timeline-header",
+        ) ??
+          node.closest<HTMLElement>('[data-slot="dialog-content"]') ??
           document.body,
       );
   }, []);
@@ -756,7 +759,11 @@ function TimelineExportSession({
           <section
             aria-label="时间线导出通知"
             data-canvas-shortcuts-ignore
-            className="fixed top-8 left-1/2 z-[100] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-xl bg-secondary px-4 py-2.5 text-xs text-white shadow-lg"
+            className={
+              noticeContainer.matches(".timeline-header")
+                ? "timeline-export-status flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground"
+                : "fixed right-4 bottom-4 z-50 flex max-w-[calc(100vw-32px)] flex-wrap items-center gap-3 rounded-xl bg-secondary px-4 py-2.5 text-xs text-secondary-foreground shadow-lg"
+            }
             onPointerDown={(event) => event.stopPropagation()}
           >
             {(running || busy || delivery === "working") && (
@@ -796,26 +803,31 @@ function TimelineExportSession({
                 重试导出
               </Button>
             )}
-            {job?.status === "succeeded" && delivery !== "working" && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => {
-                  if (job) void deliver(job, true);
-                }}
-              >
-                {job.output_kind === "jianying"
-                  ? delivery === "native"
-                    ? "再次打开剪映"
-                    : "打开剪映专业版"
-                  : delivery === "failed"
-                    ? "重试交付"
-                    : job.settings?.destination === "canvas"
-                      ? "添加到画布"
-                      : "下载到本地"}
-              </Button>
-            )}
+            {job?.status === "succeeded" &&
+              job.settings?.destination === "canvas" &&
+              !onAddToCanvas && <span>打开时间线后可添加到画布</span>}
+            {job?.status === "succeeded" &&
+              delivery !== "working" &&
+              (job.settings?.destination !== "canvas" || onAddToCanvas) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    if (job) void deliver(job, true);
+                  }}
+                >
+                  {job.output_kind === "jianying"
+                    ? delivery === "native"
+                      ? "再次打开剪映"
+                      : "打开剪映专业版"
+                    : delivery === "failed"
+                      ? "重试交付"
+                      : job.settings?.destination === "canvas"
+                        ? "添加到画布"
+                        : "下载到本地"}
+                </Button>
+              )}
             {job?.output_kind === "jianying" &&
               job.status === "succeeded" &&
               (delivery === "native" || delivery === "failed") && (

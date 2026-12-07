@@ -326,7 +326,7 @@ func (s *SourceService) prepareWrite(ctx context.Context, actor Actor, input Sou
 		versionNo = base.Version.VersionNo + 1
 	}
 	plan.Version = domain.ScriptVersion{ID: versionID, OrgID: actor.OrgID, ProjectID: input.ProjectID, VersionNo: versionNo, SourceIDs: ids, Spans: composed.Spans, Text: text, Rich: rich, ContentHash: composed.ContentHash, DocumentSHA256: composed.DocumentSHA256, SourceManifestSHA256: domain.ContentSHA(manifest), CharCount: composed.CharCount, CreatedAt: now}
-	plan.Candidate = domain.SplitSet{ID: uuid.NewSHA1(versionID, []byte("source-candidates")), VersionID: versionID, OrgID: actor.OrgID, ProjectID: input.ProjectID, Kind: domain.SplitSetKindCandidate, Origin: domain.SplitSetOriginSources, Boundaries: composed.Candidates, CreatedAt: now}
+	plan.Candidate = initialEpisodeCandidates(plan.Version, records, composed)
 	objects = append(objects, objectBytes{text, []byte(composed.Text)}, objectBytes{rich, composed.RichJSON})
 	for _, object := range objects {
 		plan.Objects = append(plan.Objects, object.fact)
@@ -359,4 +359,18 @@ func makeSource(project uuid.UUID, actor Actor, id, lineage uuid.UUID, previous 
 	}
 	record := domain.SourceRecord{ID: id, OrgID: actor.OrgID, ProjectID: project, LineageID: lineage, PreviousID: previous, Revision: revision, Origin: origin, Kind: input.Kind, Title: input.Title, Status: input.Status, RightsActorID: actor.ID, RightsConfirmedAt: now, Original: frozenObject(project, id, "original", mime, original), Rich: frozenObject(project, id, "rich.json", "application/json", canonical), ContentHash: domain.ContentSHA([]byte(plain)), CharCount: utf8.RuneCountInString(plain), Provenance: input.Provenance, CreatedAt: now}
 	return record, sourceDocument(record, doc), []objectBytes{{record.Original, original}, {record.Rich, canonical}}, nil
+}
+
+// A single document can contain several episodes. Preserve explicit per-source
+// boundaries for multi-file imports and never auto-confirm an inferred split.
+func initialEpisodeCandidates(v domain.ScriptVersion, records []domain.SourceRecord, composed domain.ComposedVersion) domain.SplitSet {
+	set := domain.SplitSet{ID: uuid.NewSHA1(v.ID, []byte("source-candidates")), VersionID: v.ID, OrgID: v.OrgID, ProjectID: v.ProjectID, Kind: domain.SplitSetKindCandidate, Origin: domain.SplitSetOriginSources, Boundaries: composed.Candidates, CreatedAt: v.CreatedAt}
+	if len(records) == 1 && records[0].Kind != domain.SourceKindEpisode {
+		if split, err := domain.RulesSplit(composed.Text); err == nil && len(split.Episodes) > 1 {
+			set.Origin = domain.SplitSetOriginRules
+			set.Boundaries = split.Episodes
+			set.Preface = split.Preface
+		}
+	}
+	return set
 }

@@ -108,7 +108,7 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 	if json.Unmarshal(docs[0].Document, &model) != nil || model.Validate() != nil || input.ReleaseID != "" && input.ReleaseID != model.ID.String() {
 		return agentFailure("model_unavailable"), nil
 	}
-	native, err := input.native(model.Protocol)
+	native, err := input.forRelease(model)
 	if err != nil {
 		return agentFailure("invalid_model_request"), nil
 	}
@@ -185,6 +185,26 @@ type agentInput struct {
 		Parameters  json.RawMessage `json:"parameters"`
 	} `json:"tools"`
 	Params map[string]json.RawMessage `json:"params"`
+}
+
+// The grant and the published release both impose upper bounds. Keep the
+// signed request intact for authorization and only narrow the provider copy.
+func (in agentInput) forRelease(model domain.Model) (json.RawMessage, error) {
+	in.MaxTokens = min(in.MaxTokens, int(model.MaxOutput))
+	if !model.Tools {
+		// Never discard a prior tool exchange when the target cannot represent it.
+		for _, raw := range in.Messages {
+			var msg struct {
+				Role  string          `json:"role"`
+				Calls json.RawMessage `json:"tool_calls"`
+			}
+			if json.Unmarshal(raw, &msg) != nil || msg.Role == "tool" || len(msg.Calls) > 0 {
+				return nil, domain.ErrInvalid
+			}
+		}
+		in.Tools = nil
+	}
+	return in.native(model.Protocol)
 }
 
 func (in agentInput) native(protocol string) (json.RawMessage, error) {

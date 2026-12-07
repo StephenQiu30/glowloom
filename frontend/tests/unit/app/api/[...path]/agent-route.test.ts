@@ -16,6 +16,12 @@ const context = (path: string) => ({
 afterEach(() => restoreGlobals());
 
 it.each([
+  ["GET", `${base}/episodes/${id}/production`, ""],
+  ["PUT", `${base}/episodes/${id}/production`, ""],
+  ["POST", `${base}/episodes/${id}/storyboard`, ""],
+  ["GET", `projects/${id}/script-versions/${id}/source-text`, "from=0&to=75"],
+  ["POST", `${base}/episodes/${id}/takes`, ""],
+  ["POST", `${base}/episodes/${id}/timeline`, ""],
   ["GET", `${base}/sessions`, "limit=20&cursor=next"],
   ["POST", `${base}/sessions`, ""],
   [
@@ -58,13 +64,12 @@ it.each([
           "Content-Type": "application/json",
           ...(method === "POST" ? { "Idempotency-Key": id } : {}),
         },
-        ...(method === "POST" ? { body: '{"test":"input"}' } : {}),
+        ...(method !== "GET" ? { body: '{"test":"input"}' } : {}),
       },
     );
-    const response = await (method === "GET" ? GET : POST)(
-      request,
-      context(path),
-    );
+    const response = await (
+      method === "GET" ? GET : method === "PUT" ? PUT : POST
+    )(request, context(path));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ accepted: true });
     const [url, init] = fetcher.mock.calls[0] as [URL, RequestInit];

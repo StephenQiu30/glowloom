@@ -36,8 +36,14 @@ export function serviceGraph(
   )
     throw new Error("画布身份或协议不匹配，已停止编辑");
   revision(dto.revision);
-  validateHistoricalSnapshot(dto);
-  const nodes = dto.nodes.map((node): CanvasNodeData => {
+  // Older Yjs timelines omitted both dimensions. Keep the shared snapshot immutable.
+  const projected = dto.nodes.map((node) =>
+    node.node_type === "timeline" && node.width == null && node.height == null
+      ? { ...node, width: 640, height: 360 }
+      : node,
+  );
+  validateHistoricalSnapshot({ ...dto, nodes: projected });
+  const nodes = projected.map((node): CanvasNodeData => {
     const composer = node.config?.composer as PromptDraft | undefined;
     if (composer) validatePromptDraft(composer);
     const nodeType =

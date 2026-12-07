@@ -16,6 +16,7 @@ type SceneTimeline struct {
 
 // SceneTimelineShot reports the current media binding for one ordered shot.
 type SceneTimelineShot struct {
+	Prompt     string     `json:"prompt,omitempty"`
 	NodeID     uuid.UUID  `json:"node_id"`
 	Title      string     `json:"title"`
 	Status     string     `json:"status"`

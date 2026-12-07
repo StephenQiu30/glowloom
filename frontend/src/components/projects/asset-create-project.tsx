@@ -20,23 +20,26 @@ import { readErrorMessage } from "@/lib/read-error";
 export function AssetCreateProject({
   kind,
   template,
+  studio,
   onClose,
   onLock,
   destination,
 }: {
   kind: "canvas" | "short_drama";
+  studio?: API.StudioBrief;
   template?: { key: string; name: string };
   onClose: () => void;
   onLock: (locked: boolean) => void;
   destination?: (
     projectID: string,
     canvasID: string,
+    draftID?: string,
   ) => string | Promise<string>;
 }) {
   const router = useRouter();
   const [operation] = useState(() => ({
     key: crypto.randomUUID(),
-    body: { kind, template_key: template?.key },
+    body: { kind, template_key: template?.key, ...(studio ? { studio } : {}) },
   }));
   const [pending, setPending] = useState(true);
   const [uncertain, setUncertain] = useState(true);
@@ -58,6 +61,7 @@ export function AssetCreateProject({
         headers: { "Idempotency-Key": operation.key },
       });
       if (
+        (studio && !isProjectID(result.studio_draft_id)) ||
         !isProjectID(result.id) ||
         !isProjectID(result.project_id) ||
         typeof result.name !== "string" ||
@@ -74,8 +78,11 @@ export function AssetCreateProject({
         throw new RequestError("invalid_receipt");
       if (controller.signal.aborted) return;
       const href =
-        (await destination?.(result.project_id, result.id)) ??
-        `/canvas?project_id=${result.project_id}&canvas_id=${result.id}`;
+        (await destination?.(
+          result.project_id,
+          result.id,
+          result.studio_draft_id,
+        )) ?? `/canvas?project_id=${result.project_id}&canvas_id=${result.id}`;
       if (controller.signal.aborted) return;
       onLock(false);
       onClose();

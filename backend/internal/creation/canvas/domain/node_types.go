@@ -26,3 +26,9 @@ const (
 	NodeActionGenerate = "generate"
 	RefTypeMediaAsset  = "media_asset"
 )
+
+// TimelineSize supplies the initial canvas footprint for assembled timelines.
+func TimelineSize() (*float64, *float64) {
+	w, h := 640.0, 360.0
+	return &w, &h
+}

@@ -262,6 +262,7 @@ declare namespace API {
   type AssetCreationInput = {
     kind?: "canvas" | "short_drama";
     name?: string;
+    studio?: StudioBrief;
     template_key?: string;
   };
 
@@ -1101,6 +1102,7 @@ declare namespace API {
     project_id?: string;
     project_revision?: number;
     revision?: string;
+    studio_draft_id?: string;
     template_key?: string;
   };
 
@@ -1122,6 +1124,13 @@ declare namespace API {
     style_subtype?: string;
     style_type?: string;
     update_time?: string;
+  };
+
+  type createEpisodeStoryboardParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 分集UUID */
+    eid: string;
   };
 
   type createFreeQuoteParams = {
@@ -6625,6 +6634,7 @@ declare namespace API {
     asset_id?: string;
     duration_ms?: number;
     node_id?: string;
+    prompt?: string;
     revision?: number;
     sha256?: string;
     status?: string;
@@ -7114,6 +7124,11 @@ declare namespace API {
     shots?: StoryboardShot[];
   };
 
+  type StoryboardRequest = {
+    continuity: string;
+    scene: number;
+  };
+
   type StoryboardShot = {
     action?: string;
     adopted?: StoryboardTake;
@@ -7139,6 +7154,28 @@ declare namespace API {
     ordinal: number;
     shot_id: string;
     shot_revision: number;
+  };
+
+  type StudioBrief = {
+    choose_skill?: boolean;
+    episodes?: number;
+    market?: string;
+    mode?: string;
+    needs_file?: boolean;
+    pins?: StudioPin[];
+    ratio?: string;
+    style?: string;
+    style_id?: string;
+    style_revision?: number;
+    text?: string;
+  };
+
+  type StudioPin = {
+    asset_id?: string;
+    asset_revision?: number;
+    id?: string;
+    revision?: number;
+    slot?: string;
   };
 
   type StyleLibraryChangeResult = {

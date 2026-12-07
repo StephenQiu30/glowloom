@@ -5,16 +5,25 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import {
+  createEpisodeStoryboard,
   getAgentEpisodeProduction,
   setAgentEpisodeProduction,
   assembleAgentEpisodeTimeline,
   adoptAgentEpisodeTake,
 } from "@/api/agent";
 import { ContentState } from "@/components/layout/content-state";
+import { PageBar } from "@/components/layout/page-toolbar";
 import styles from "./project-workspace.module.css";
+import type { Project } from "@/components/projects/project";
+import { ShotGeneration } from "./shot-generation";
 import { EpisodeTakePicker } from "./episode-take-picker";
-import { listBibleEntries } from "@/api/bible";
-import { confirmScriptEpisodeSplit, listScriptEpisodes } from "@/api/script";
+import { EpisodeBreakdown } from "./episode-breakdown";
+import { assetLabels, projectDefinitions } from "./script-assets";
+import {
+  resplitScriptEpisodes,
+  confirmScriptEpisodeSplit,
+  listScriptEpisodes,
+} from "@/api/script";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { isProjectID } from "@/components/projects/project";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -43,9 +52,11 @@ const TimelineExport = dynamic(() =>
 );
 
 type Props = {
+  project: Project;
   selectedEpisode?: string;
   onSelectEpisode: (episode: string) => void;
-  onOpenTimeline: (id: string) => void;
+  onOpenCanvas: (episode: string) => void;
+  onOpenTimeline: (id: string, episode: string) => void;
   onOpenScript: () => void;
   onOpenSession: (sessionID: string) => void;
   onOpenAssets: () => void;
@@ -110,20 +121,24 @@ export function EpisodeProduction(props: Props) {
   const id = episodes.some((e) => e.id === selectedEpisode)
     ? selectedEpisode
     : episodes[0]?.id;
-  function confirm() {
+  function review(byHeading = false) {
     const candidate = current.candidate;
     if (!candidate?.id || !candidate.boundaries?.length) return;
     const key = crypto.randomUUID();
     void write.submit(async ({ signal }) => {
-      await confirmScriptEpisodeSplit(
+      const submit = byHeading
+        ? resplitScriptEpisodes
+        : confirmScriptEpisodeSplit;
+      await submit(
         { pid: projectID },
         {
           expected_revision: head.revision,
           version_id: version,
           expected_split_revision: current.head?.split_revision,
           candidate_set_id: candidate.id,
-          boundaries: candidate.boundaries,
-          preface: candidate.preface,
+          ...(byHeading
+            ? {}
+            : { boundaries: candidate.boundaries, preface: candidate.preface }),
         },
         { signal, headers: { "Idempotency-Key": key } },
       );
@@ -132,7 +147,7 @@ export function EpisodeProduction(props: Props) {
   }
   return (
     <section className={styles.surface} aria-label="分集视频">
-      <h2 className={styles.heading}>分集视频</h2>
+      <h2 className="sr-only">分集视频</h2>
       {!id && !current.candidate?.boundaries?.length ? (
         <ContentState
           title="暂无可确认的分集"
@@ -155,6 +170,23 @@ export function EpisodeProduction(props: Props) {
               </Item>
             ))}
           </ItemGroup>
+          {current.candidate?.origin !== "rules" && (
+            <Button
+              className="w-fit"
+              variant="outline"
+              disabled={!props.writable || write.locked}
+              onClick={() => review(true)}
+            >
+              按正文集标题重新识别
+            </Button>
+          )}
+          {current.candidate?.warnings?.includes(
+            "episode_heading_not_found",
+          ) && (
+            <p role="status">
+              未找到独立的集标题，请核对正文中“第1集”等标题是否单独成行。
+            </p>
+          )}
           <Button
             className="w-fit"
             disabled={
@@ -162,31 +194,46 @@ export function EpisodeProduction(props: Props) {
               write.locked ||
               !current.candidate?.boundaries?.length
             }
-            onClick={confirm}
+            onClick={() => review()}
           >
             确认分集
           </Button>
         </>
       ) : (
         <>
-          <Label>
-            分集{" "}
-            <NativeSelect
-              value={id}
+          <PageBar
+            inline
+            label="分集操作"
+            filters={
+              <Label>
+                分集{" "}
+                <NativeSelect
+                  value={id}
+                  disabled={sceneLocked || write.locked}
+                  onChange={(e) => onSelectEpisode(e.target.value)}
+                >
+                  {episodes.map((e) => (
+                    <NativeSelectOption key={e.id} value={e.id}>
+                      {e.title}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Label>
+            }
+          >
+            <Button
+              variant="ghost"
               disabled={sceneLocked || write.locked}
-              onChange={(e) => onSelectEpisode(e.target.value)}
+              onClick={() => props.onOpenCanvas(id)}
             >
-              {episodes.map((e) => (
-                <NativeSelectOption key={e.id} value={e.id}>
-                  {e.title}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Label>
+              打开项目画布
+            </Button>
+          </PageBar>
           <EpisodeWorkspace
             key={id}
             {...props}
             episode={id}
+            currentEpisode={episodes.find((e) => e.id === id)!}
             onLock={setSceneLocked}
           />
         </>
@@ -216,6 +263,8 @@ function EpisodeWorkspace({
   projectID,
   canvasID,
   episode,
+  currentEpisode,
+  project,
   writable,
   onPrepare,
   onEpisode,
@@ -223,7 +272,7 @@ function EpisodeWorkspace({
   onOpenTimeline,
   onOpenAssets,
   onOpenSession,
-}: Props & { episode: string }) {
+}: Props & { episode: string; currentEpisode: API.Episode }) {
   const params = { pid: projectID, eid: episode };
   const plan = useSWR(
     [owner, projectID, episode, "episode-production"],
@@ -240,9 +289,9 @@ function EpisodeWorkspace({
   );
   const assets = useSWR([owner, projectID, "episode-definitions"], async () => {
     const groups = await Promise.all(
-      (["character", "prop"] as const).map(async (kind) => {
-        const page = await listBibleEntries({ pid: projectID, kind });
-        return (page.entries ?? []).flatMap((e) =>
+      (["character", "location", "prop"] as const).map(async (kind) => {
+        const entries = await projectDefinitions(projectID, kind);
+        return entries.flatMap((e) =>
           e.head?.project_id === projectID &&
           isProjectID(e.head.id) &&
           isProjectID(e.head.confirmed_version_id)
@@ -353,8 +402,24 @@ function EpisodeWorkspace({
   }
   return (
     <div className="grid gap-4">
+      {writable && (
+        <EpisodeBreakdown
+          episode={currentEpisode}
+          owner={owner}
+          write={write}
+          onSaved={async (added) => {
+            await assets.mutate();
+            setSelected([
+              ...refs,
+              ...added.filter(
+                (a) => !refs.some((r) => r.entry_id === a.entry_id),
+              ),
+            ]);
+          }}
+        />
+      )}
       <FieldSet className="grid gap-2" disabled={!writable || write.locked}>
-        <FieldLegend className="font-medium">跨场角色与道具</FieldLegend>
+        <FieldLegend className="font-medium">跨场角色、场景与道具</FieldLegend>
         {data.needs_review && (
           <Alert>
             <AlertDescription>
@@ -362,70 +427,74 @@ function EpisodeWorkspace({
             </AlertDescription>
           </Alert>
         )}
-        {assets.data.map((ref) => (
-          <div key={ref.entry_id}>
-            <Label>
-              <Checkbox
-                checked={refs.some(
-                  (x) =>
-                    x.entry_id === ref.entry_id &&
-                    x.version_id === ref.version_id,
-                )}
-                onCheckedChange={(checked) =>
-                  setSelected([
-                    ...refs.filter((x) => x.entry_id !== ref.entry_id),
-                    ...(checked === true ? [ref] : []),
-                  ])
-                }
-              />{" "}
-              {ref.kind === "character" ? "角色" : "道具"} · {ref.name}
-            </Label>
-            {refs.some((x) => x.entry_id === ref.entry_id) && (
-              <>
-                <EpisodeTakePicker
-                  title={ref.name ?? ""}
-                  kind="image"
-                  owner={owner}
-                  projectID={projectID}
-                  disabled={!writable || write.locked}
-                  onAdopt={(image_id, image_revision) =>
-                    setSelected(
-                      refs.map((x) =>
-                        x.entry_id === ref.entry_id
-                          ? { ...x, image_id, image_revision }
-                          : x,
-                      ),
-                    )
+        <div className={styles.referenceGrid}>
+          {assets.data.map((ref) => (
+            <div
+              className="flex min-h-8 flex-wrap items-center justify-between gap-2"
+              key={ref.entry_id}
+            >
+              <Label>
+                <Checkbox
+                  checked={refs.some(
+                    (x) =>
+                      x.entry_id === ref.entry_id &&
+                      x.version_id === ref.version_id,
+                  )}
+                  onCheckedChange={(checked) =>
+                    setSelected([
+                      ...refs.filter((x) => x.entry_id !== ref.entry_id),
+                      ...(checked === true ? [ref] : []),
+                    ])
                   }
-                />
-                {refs.find((x) => x.entry_id === ref.entry_id)?.image_id && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
+                />{" "}
+                {assetLabels[ref.kind]} · {ref.name}
+              </Label>
+              {refs.some((x) => x.entry_id === ref.entry_id) && (
+                <>
+                  <EpisodeTakePicker
+                    title={ref.name ?? ""}
+                    kind="image"
+                    owner={owner}
+                    projectID={projectID}
+                    disabled={!writable || write.locked}
+                    onAdopt={(image_id, image_revision) =>
                       setSelected(
                         refs.map((x) =>
                           x.entry_id === ref.entry_id
-                            ? {
-                                ...x,
-                                image_id: undefined,
-                                image_revision: undefined,
-                              }
+                            ? { ...x, image_id, image_revision }
                             : x,
                         ),
                       )
                     }
-                  >
-                    移除参考图
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        ))}
-
+                  />
+                  {refs.find((x) => x.entry_id === ref.entry_id)?.image_id && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setSelected(
+                          refs.map((x) =>
+                            x.entry_id === ref.entry_id
+                              ? {
+                                  ...x,
+                                  image_id: undefined,
+                                  image_revision: undefined,
+                                }
+                              : x,
+                          ),
+                        )
+                      }
+                    >
+                      移除参考图
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
         {data.definitions?.map((d) => (
-          <p className="text-sm" key={d.entry_id}>
+          <p className="text-xs text-muted-foreground" key={d.entry_id}>
             已采用 · {d.name}
             {d.description && ` · ${d.description}`}
           </p>
@@ -446,28 +515,64 @@ function EpisodeWorkspace({
           className="w-fit"
           onClick={onOpenAssets}
         >
-          查看角色与道具
+          查看制作资产库
         </Button>
       )}
-      <Button
-        className="w-fit"
-        disabled={
-          !writable || write.locked || !data.continuity || storyboardComplete
-        }
-        onClick={() => {
-          if (data.continuity)
-            onEpisode(data.title ?? "本集", {
-              episode_id: episode,
-              continuity: data.continuity,
-            });
-        }}
-      >
-        {storyboardComplete
-          ? "整集分镜已完成"
-          : data.scenes?.some((s) => s.deliveries?.length)
-            ? "继续整集分镜"
-            : "制作整集分镜"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+        <Button
+          className="w-fit"
+          disabled={
+            !writable ||
+            write.locked ||
+            !!selected ||
+            !data.continuity ||
+            storyboardComplete
+          }
+          onClick={() => {
+            if (data.continuity)
+              onEpisode(data.title ?? "本集", {
+                episode_id: episode,
+                continuity: data.continuity,
+              });
+          }}
+        >
+          {storyboardComplete
+            ? "整集分镜已完成"
+            : data.scenes?.some((s) => s.deliveries?.length)
+              ? "继续整集分镜"
+              : "制作整集分镜"}
+        </Button>
+        {writable && !storyboardComplete && (
+          <Button
+            variant="outline"
+            className="w-fit"
+            disabled={write.locked || !data.continuity || !!selected}
+            onClick={() => {
+              const continuity = data.continuity!;
+              void write.submit(async ({ signal }) => {
+                for (const [scene, row] of (data.scenes ?? []).entries()) {
+                  if (row.deliveries?.length) continue;
+                  const updated = await createEpisodeStoryboard(
+                    params,
+                    { continuity, scene },
+                    { signal },
+                  );
+                  if (
+                    updated.episode_id !== episode ||
+                    updated.continuity !== continuity ||
+                    !updated.scenes?.[scene]?.deliveries?.length
+                  )
+                    throw new RequestError("invalid_receipt");
+                  await plan.mutate(updated, false);
+                }
+              });
+            }}
+          >
+            按剧本生成基础分镜 · 每场三镜
+          </Button>
+        )}
+      </div>
+      {selected && <p role="status">请先采用本集设定，再继续制作。</p>}
       <ItemGroup>
         {data.scenes?.map((scene, i) => {
           const src = scene.source;
@@ -485,12 +590,21 @@ function EpisodeWorkspace({
                 <ItemTitle>
                   第 {i + 1} 场 · {scene.title}
                 </ItemTitle>
+                {delivery?.shot_titles?.length ? (
+                  <p className="text-sm text-muted-foreground">
+                    {delivery.shot_titles.join(" / ")}
+                  </p>
+                ) : null}
                 <ItemActions className="flex-wrap">
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={
-                      !writable || write.locked || !data.continuity || !src
+                      !writable ||
+                      write.locked ||
+                      !!selected ||
+                      !data.continuity ||
+                      !src
                     }
                     onClick={() => {
                       if (
@@ -583,6 +697,7 @@ function EpisodeWorkspace({
             !writable ||
             write.locked ||
             !data.continuity ||
+            !!selected ||
             !commands.every(Boolean)
           }
           onClick={() => assemble()}
@@ -594,61 +709,82 @@ function EpisodeWorkspace({
         <section className="grid min-w-0 gap-3" aria-label="整集素材与时间线">
           <h3 className={styles.heading}>整集素材与时间线</h3>
           <ItemGroup>
-            {preview.shots?.map((s, i) => (
-              <Item size="sm" role="listitem" variant="muted" key={s.node_id}>
-                <ItemContent>
-                  <ItemTitle>
-                    第 {Math.floor(i / 3) + 1} 场 · {s.title} ·{" "}
-                    {s.status === "ready"
-                      ? "已采用"
-                      : s.status === "stale_asset"
-                        ? "素材已换版"
-                        : "待采用视频"}
-                  </ItemTitle>
-                </ItemContent>
-                {writable && s.node_id && (
-                  <EpisodeTakePicker
-                    projectID={projectID}
-                    owner={owner}
-                    disabled={write.locked}
-                    title={s.title ?? ""}
-                    onAdopt={(asset, revision) => {
-                      const node = s.node_id;
-                      const continuity = data.continuity;
-                      if (!node || !continuity) return;
-                      void write.submit(async ({ signal }) => {
-                        await adoptAgentEpisodeTake(
-                          params,
-                          {
-                            continuity,
-                            command_id: commands[Math.floor(i / 3)]!,
-                            node_id: node,
-                            asset_id: asset,
-                            revision,
-                            previous_asset_id: s.asset_id,
-                            previous_revision: s.revision,
-                          },
-                          { signal },
-                        );
-                        const value = await assembleAgentEpisodeTimeline(
-                          params,
-                          { continuity, commands },
-                          { signal },
-                        );
-                        setReview({ commands: fingerprint, value });
-                      });
-                    }}
-                  />
-                )}
-              </Item>
-            ))}
+            {preview.shots?.map((s, i) => {
+              const adoptTake = (asset: string, revision: number) => {
+                const node = s.node_id;
+                const continuity = data.continuity;
+                if (!node || !continuity) return;
+                void write.submit(async ({ signal }) => {
+                  await adoptAgentEpisodeTake(
+                    params,
+                    {
+                      continuity,
+                      command_id: commands[Math.floor(i / 3)]!,
+                      node_id: node,
+                      asset_id: asset,
+                      revision,
+                      previous_asset_id: s.asset_id,
+                      previous_revision: s.revision,
+                    },
+                    { signal },
+                  );
+                  const value = await assembleAgentEpisodeTimeline(
+                    params,
+                    { continuity, commands },
+                    { signal },
+                  );
+                  setReview({ commands: fingerprint, value });
+                });
+              };
+              return (
+                <Item size="sm" role="listitem" variant="muted" key={s.node_id}>
+                  <ItemContent>
+                    <ItemTitle>
+                      第 {Math.floor(i / 3) + 1} 场 · {s.title} ·{" "}
+                      {s.status === "ready"
+                        ? "已采用 · " + (s.duration_ms ?? 0) / 1000 + " 秒"
+                        : s.status === "stale_asset"
+                          ? "素材已换版"
+                          : "待采用视频"}
+                    </ItemTitle>
+                  </ItemContent>
+                  {writable && s.node_id && (
+                    <>
+                      {s.prompt && (
+                        <ShotGeneration
+                          project={project}
+                          title={s.title ?? "分镜"}
+                          prompt={[
+                            s.prompt,
+                            ...(data.definitions ?? []).map((d) =>
+                              [d.name, d.description]
+                                .filter(Boolean)
+                                .join(" · "),
+                            ),
+                          ].join("\n")}
+                          disabled={write.locked || !!selected}
+                          onAdopt={adoptTake}
+                        />
+                      )}
+                      <EpisodeTakePicker
+                        projectID={projectID}
+                        owner={owner}
+                        disabled={write.locked || !!selected}
+                        title={s.title ?? ""}
+                        onAdopt={adoptTake}
+                      />
+                    </>
+                  )}
+                </Item>
+              );
+            })}
           </ItemGroup>
           {preview.timeline_node_id ? (
             <>
               <div className={styles.sectionHeader}>
                 <Button asChild variant="outline">
                   <Link
-                    href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "edit", node: preview.timeline_node_id })}`}
+                    href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "edit", episode, node: preview.timeline_node_id })}`}
                     onClick={(event) => {
                       if (
                         event.metaKey ||
@@ -659,7 +795,7 @@ function EpisodeWorkspace({
                         return;
                       event.preventDefault();
                       if (!write.locked)
-                        onOpenTimeline(preview.timeline_node_id!);
+                        onOpenTimeline(preview.timeline_node_id!, episode);
                     }}
                   >
                     打开整集时间线

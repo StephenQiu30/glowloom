@@ -11,7 +11,32 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
+// CreateEpisodeStoryboard materializes an editable, deterministic three-shot plan.
+// @Summary 从已采用剧本生成本场基础分镜
+// @ID createEpisodeStoryboard
+// @Tags Agent
+// @Accept json
+// @Produce json
+// @Param pid path string true "项目UUID"
+// @Param eid path string true "分集UUID"
+// @Param body body app.StoryboardRequest true "已核对的场次"
+// @Success 200 {object} app.EpisodeProduction
+// @Router /api/projects/{pid}/agent/episodes/{eid}/storyboard [post]
+func (h *PublicHandler) CreateEpisodeStoryboard(c *gin.Context) {
+	s, id, ok := h.episodeAccess(c, true)
+	if !ok {
+		return
+	}
+	var input app.StoryboardRequest
+	if !decodeConversation(c, &input) {
+		return
+	}
+	result, err := h.episode.CreateEpisodeStoryboard(c.Request.Context(), s, id, input)
+	send(c, result, err)
+}
+
 type episodeActions interface {
+	CreateEpisodeStoryboard(context.Context, domain.Scope, uuid.UUID, app.StoryboardRequest) (app.EpisodeProduction, error)
 	AdoptEpisodeTake(context.Context, domain.Scope, uuid.UUID, app.EpisodeTakeChoice) (app.SceneTimelineShot, error)
 	EpisodeProduction(context.Context, domain.Scope, uuid.UUID, *app.EpisodeSettings) (app.EpisodeProduction, error)
 	EpisodeTimeline(context.Context, domain.Scope, uuid.UUID, app.EpisodeAssembly) (app.SceneTimeline, error)

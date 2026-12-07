@@ -62,18 +62,18 @@
 .timeline-preview-area,
 .timeline-editor {
   background: var(--canvas-text-editor);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   position: relative;
   min-width: 0;
   min-height: 0;
-  box-shadow: inset 0 0 0 1px var(--canvas-tool-border);
+  box-shadow: none;
 }
 .timeline-assets {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 16px;
+  padding: 10px;
 }
 .timeline-assets-resize {
   position: absolute;
@@ -563,11 +563,11 @@
   min-height: 40px;
 }
 .timeline-assets [data-slot="tabs-list"] {
-  height: 36px;
+  height: 32px;
 }
 .timeline-assets [data-slot="tabs-trigger"] {
-  height: 36px;
-  padding: 8px 16px;
+  height: 32px;
+  padding-inline: 10px;
 }
 .timeline-add-audio {
   opacity: 0;
@@ -661,4 +661,67 @@
 .timeline-compact:has(.timeline-clip) .timeline-playhead,
 .timeline-compact:has(.timeline-clip) .timeline-playhead-slider {
   visibility: visible;
+}
+
+.canvas-timeline:not(.timeline-compact) > .timeline-header {
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  row-gap: 4px;
+}
+.timeline-header > .timeline-export-status {
+  order: 1;
+  margin-inline-start: 4px;
+}
+.canvas-timeline:not(.timeline-compact) {
+  container-type: inline-size;
+}
+.timeline-upper {
+  position: relative;
+}
+.timeline-assets {
+  max-width: min(60%, max(16rem, 100% - 24rem));
+}
+.timeline-preview-area {
+  container-type: inline-size;
+}
+@container (width < 29rem) {
+  .timeline-player {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px;
+    padding-inline: 4px;
+  }
+  .timeline-player-center,
+  .timeline-player-options {
+    position: static;
+    transform: none;
+    gap: 2px;
+  }
+}
+@container (width < 40rem) {
+  .timeline-upper[data-assets-open] .timeline-assets {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    max-width: 100%;
+    --timeline-assets-width: 100%;
+    padding-right: 2.5rem;
+  }
+  .timeline-upper[data-assets-open] .timeline-preview-area,
+  .timeline-assets-resize {
+    display: none;
+  }
+  .timeline-assets .timeline-assets-collapse {
+    top: 0.625rem;
+    right: 0.25rem;
+    transform: none;
+  }
+  .timeline-header > .timeline-export-status {
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .timeline-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
 }

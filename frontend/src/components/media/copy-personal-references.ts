@@ -185,6 +185,7 @@ function delay(signal: AbortSignal) {
 export async function executePersonalReferenceCopy(
   command: PersonalReferenceCopy,
   signal: AbortSignal,
+  onReceipt?: (id: string) => void,
 ): Promise<API.AssetSummary[]> {
   active(command, signal);
   const options = { signal };
@@ -198,6 +199,7 @@ export async function executePersonalReferenceCopy(
     active(command, signal);
     const job = requireJob(value, command);
     command.job = job;
+    onReceipt?.(job.id!);
     if (job.status === "succeeded") {
       await requireSourcePins(command.pins, signal);
       active(command, signal);

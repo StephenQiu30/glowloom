@@ -11,6 +11,7 @@ import {
   type StudioInput,
 } from "./studio-input";
 import { freezeStudioCopy } from "./studio-handoff";
+import { isProjectID } from "@/components/projects/project";
 import { mediaError } from "@/components/media/library";
 
 export function useStudioReferenceCopy(
@@ -47,9 +48,31 @@ export function useStudioReferenceCopy(
             c.signal,
           ),
         );
+        // A reload resumes the original transfer. A lost first response may
+        // conflict on revision, but must never start a second copy.
+        const url = new URL(window.location.href);
+        const brief = url.searchParams.get("brief");
+        const transfer = url.searchParams.get("transfer");
+        if (isProjectID(brief)) {
+          command.current = { ...command.current, key: brief };
+          if (isProjectID(transfer) && !command.current.job)
+            command.current.job = { id: transfer, revision: 0 };
+        }
         const result = await executePersonalReferenceCopy(
           command.current,
           c.signal,
+          (id) => {
+            const current = new URL(window.location.href);
+            if (
+              !brief ||
+              current.searchParams.get("brief") !== brief ||
+              current.searchParams.get("transfer") === id ||
+              c.signal.aborted
+            )
+              return;
+            current.searchParams.set("transfer", id);
+            window.history.replaceState(null, "", current);
+          },
         );
         if (!c.signal.aborted) {
           copied(result);

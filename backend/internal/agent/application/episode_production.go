@@ -65,6 +65,12 @@ type EpisodeSettings struct {
 	References       []EpisodeReference `json:"references"`
 }
 
+// StoryboardRequest targets a reviewed scene, using its zero-based index.
+type StoryboardRequest struct {
+	Continuity string `json:"continuity" binding:"required"`
+	Scene      *int   `json:"scene" binding:"required"`
+}
+
 // EpisodeAssembly selects one delivery per scene and optionally commits the reviewed cut.
 type EpisodeAssembly struct {
 	Continuity string      `json:"continuity" binding:"required"`

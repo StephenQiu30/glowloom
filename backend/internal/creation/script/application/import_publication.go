@@ -134,7 +134,7 @@ func (s *SourceService) WriteFiles(ctx context.Context, actor Actor, in SourceCo
 		number = base.Version.VersionNo + 1
 	}
 	plan.Version = domain.ScriptVersion{ID: versionID, OrgID: actor.OrgID, ProjectID: in.ProjectID, VersionNo: number, SourceIDs: ids, Spans: composed.Spans, Text: text, Rich: rich, ContentHash: composed.ContentHash, DocumentSHA256: composed.DocumentSHA256, SourceManifestSHA256: domain.ContentSHA(manifest), CharCount: utf8.RuneCountInString(composed.Text), CreatedAt: at}
-	plan.Candidate = domain.SplitSet{ID: uuid.NewSHA1(versionID, []byte("source-candidates")), VersionID: versionID, OrgID: actor.OrgID, ProjectID: in.ProjectID, Kind: domain.SplitSetKindCandidate, Origin: domain.SplitSetOriginSources, Boundaries: composed.Candidates, CreatedAt: at}
+	plan.Candidate = initialEpisodeCandidates(plan.Version, records, composed)
 	objects = append(objects, objectBytes{text, []byte(composed.Text)}, objectBytes{rich, composed.RichJSON})
 	for _, object := range objects {
 		plan.Objects = append(plan.Objects, object.fact)

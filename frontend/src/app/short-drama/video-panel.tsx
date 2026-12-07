@@ -234,7 +234,8 @@ export function VideoPanel({
                 </NativeSelectOption>
                 {choices.map((asset) => (
                   <NativeSelectOption key={asset.id} value={asset.id}>
-                    {asset.file_name ?? "项目视频"}
+                    {asset.file_name?.trim() ||
+                      `项目视频 · ${asset.id?.slice(0, 8)}`}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>

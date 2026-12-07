@@ -131,6 +131,7 @@ function TimelineSnapIcon() {
   );
 }
 type Props = {
+  projectSelector?: ReactNode;
   client: CanvasYjsLiveSession;
   nodeID: string;
   canvasID: string;
@@ -212,6 +213,7 @@ export function CanvasTimelineWorkspace(props: Props) {
   );
 }
 function TimelineWorkspace({
+  projectSelector,
   client,
   nodeID,
   canvasID,
@@ -733,8 +735,8 @@ function TimelineWorkspace({
   const importedAssets = timeline.imported_assets.map((assetID) => ({
     assetID,
     title:
-      media[assetID]?.asset.file_name ??
-      timeline.clips.find((c) => c.asset_id === assetID)?.title ??
+      media[assetID]?.asset.file_name?.trim() ||
+      timeline.clips.find((c) => c.asset_id === assetID)?.title ||
       "素材加载中",
     kind:
       media[assetID]?.asset.kind ??
@@ -1076,6 +1078,8 @@ function TimelineWorkspace({
               </span>
             </div>
           </>
+        ) : projectSelector ? (
+          <div className="max-w-[55%] min-w-0 truncate">{projectSelector}</div>
         ) : (
           <h2 className="ml-1.5 text-sm">时间线</h2>
         )}
@@ -1125,8 +1129,8 @@ function TimelineWorkspace({
       {error && <FeedbackToast message={error} />}
       {Object.entries(mediaFailures).map(([assetID, message]) => {
         const title =
-          media[assetID]?.asset.file_name ??
-          timeline.clips.find((clip) => clip.asset_id === assetID)?.title ??
+          media[assetID]?.asset.file_name?.trim() ||
+          timeline.clips.find((clip) => clip.asset_id === assetID)?.title ||
           "素材";
         return (
           <Alert role="alert" key={assetID}>
@@ -1185,27 +1189,45 @@ function TimelineWorkspace({
       )}
       <div
         className="timeline-upper"
+        data-assets-open={(!compact && showAssets) || undefined}
         aria-hidden={compact || undefined}
         inert={compact}
       >
         {!compact && showAssets && (
           <aside
             className="timeline-assets"
-            style={{ width: assetWidth }}
+            style={{ width: `var(--timeline-assets-width, ${assetWidth}px)` }}
             onDragOver={(e) => {
               if (!readOnly) e.preventDefault();
             }}
             onDrop={(event) => receiveDrop(event)}
           >
-            <Tabs value={assetSource} onValueChange={setAssetSource}>
-              <TabsList>
-                <TabsTrigger value="imported">已导入资产</TabsTrigger>
-                <TabsTrigger value="canvas">画布资产</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <div className="flex min-w-0 items-center justify-between gap-1">
+              <Tabs
+                className="min-w-0 overflow-x-auto"
+                value={assetSource}
+                onValueChange={setAssetSource}
+              >
+                <TabsList variant="pill" aria-label="素材来源">
+                  <TabsTrigger value="imported">已导入资产</TabsTrigger>
+                  <TabsTrigger value="canvas">画布资产</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              {importer(
+                <Button
+                  variant="ghost"
+                  size="sm"
+
+                  disabled={readOnly || busy}
+                >
+                  <Plus />
+                  导入
+                </Button>,
+              )}
+            </div>
             <div className="flex items-center justify-between gap-1">
               <Tabs value={filter} onValueChange={setFilter}>
-                <TabsList aria-label="轨道分组">
+                <TabsList variant="pill" aria-label="轨道分组">
                   {[
                     ["all", "全部"],
                     ["image", "图片"],
@@ -1222,17 +1244,6 @@ function TimelineWorkspace({
                   ))}
                 </TabsList>
               </Tabs>
-              {importer(
-                <Button
-                  variant="outline"
-                  size="sm"
-
-                  disabled={readOnly || busy}
-                >
-                  <Plus />
-                  导入
-                </Button>,
-              )}
             </div>
             <div className="timeline-asset-items">
               {visibleAssets.map((item) => (

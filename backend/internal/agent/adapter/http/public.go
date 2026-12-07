@@ -98,6 +98,7 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	})
 	g.GET("/projects/:pid/agent/episodes/:eid/production", h.GetEpisodeProduction)
 	g.PUT("/projects/:pid/agent/episodes/:eid/production", h.SetEpisodeProduction)
+	g.POST("/projects/:pid/agent/episodes/:eid/storyboard", h.CreateEpisodeStoryboard)
 	g.POST("/projects/:pid/agent/episodes/:eid/takes", h.AdoptEpisodeTake)
 	g.POST("/projects/:pid/agent/episodes/:eid/timeline", h.AssembleEpisodeTimeline)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/scene-timeline", h.GetSceneTimeline)

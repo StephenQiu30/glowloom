@@ -57,15 +57,13 @@ function isPlainDocument(doc?: API.RichDocument) {
   );
 }
 
-function documentFromText(
-  text: string,
-  paragraphBreak = "\n",
-): API.RichDocument {
+// The script service joins paragraphs with two line breaks.
+function documentFromText(text: string): API.RichDocument {
   return {
     type: "doc",
     content: text
       .replace(/\r\n?/g, "\n")
-      .split(paragraphBreak)
+      .split("\n\n")
       .map((line) => ({
         type: "paragraph",
         ...(line ? { content: [{ type: "text", text: line }] } : {}),
@@ -322,7 +320,7 @@ export function ScriptPanel({
           base_version_id: edit.version,
           expected_revision: edit.revision,
           // Published plain text separates paragraph nodes with two newlines.
-          document: documentFromText(edit.text, "\n\n"),
+          document: documentFromText(edit.text),
           source_kind: edit.source.source_kind,
           status: edit.source.status,
           title: edit.source.title,

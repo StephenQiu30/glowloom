@@ -42,6 +42,28 @@ export async function setAgentEpisodeProduction(
   );
 }
 
+/** 从已采用剧本生成本场基础分镜 POST /api/projects/${param0}/agent/episodes/${param1}/storyboard */
+export async function createEpisodeStoryboard(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.createEpisodeStoryboardParams,
+  body: API.StoryboardRequest,
+  options?: RequestOptions,
+) {
+  const { pid: param0, eid: param1, ...queryParams } = params;
+  return request<API.EpisodeProduction>(
+    `/api/projects/${param0}/agent/episodes/${param1}/storyboard`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 为本集分镜采用项目视频 POST /api/projects/${param0}/agent/episodes/${param1}/takes */
 export async function adoptAgentEpisodeTake(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

@@ -8,6 +8,8 @@ export default async function Page({
 }: {
   params: Promise<{ projectID: string }>;
   searchParams: Promise<{
+    view?: string;
+    brief?: string;
     node?: string;
     episode?: string;
     version?: string;
@@ -24,6 +26,8 @@ export default async function Page({
   const [
     { projectID },
     {
+      view,
+      brief,
       tab,
       node,
       episode,
@@ -37,7 +41,8 @@ export default async function Page({
       video_draft,
     },
   ] = await Promise.all([params, searchParams]);
-  if (!isProjectID(projectID)) notFound();
+  if ((brief !== undefined && !isProjectID(brief)) || !isProjectID(projectID))
+    notFound();
   if (
     (video_asset !== undefined && !isProjectID(video_asset)) ||
     (video_draft !== undefined && !isProjectID(video_draft))
@@ -72,6 +77,8 @@ export default async function Page({
   return (
     <DramaProject
       projectID={projectID}
+      initialCanvasView={view === "canvas"}
+      initialBrief={brief}
       initialEpisode={isProjectID(episode) ? episode : undefined}
       initialExcerpt={pin}
       initialVideo={initialVideo}

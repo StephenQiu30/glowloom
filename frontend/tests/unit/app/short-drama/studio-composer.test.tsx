@@ -116,6 +116,7 @@ it("电商简报连同开场钩子和目标市场交给同一短剧项目", asyn
   fireEvent.click(screen.getByRole("button", { name: "开始电商短剧" }));
   expect(start).toHaveBeenCalledWith({
     kind: "create",
+    settings: { commerce: true, market: "海外", slots: {} },
     prompt:
       "请创作电商短剧。\n帮我介绍这款耳机\n开场钩子：末班车来了\n目标市场：海外",
   });
@@ -135,4 +136,49 @@ it("进入项目选择技能时保留当前草稿", async () => {
     prompt: "隔壁电影散场了",
     chooseSkill: true,
   });
+});
+
+it("切换集数预设同时更新摘要、数字输入和结构化建项设置", async () => {
+  const start = mockFn();
+  render(<StudioComposer mode="create" disabled={false} onStart={start} />);
+  paste(await screen.findByRole("textbox", { name: "剧本创作要求" }), "灯塔");
+  fireEvent.click(screen.getByRole("button", { name: "生成设置" }));
+  fireEvent.click(screen.getByRole("button", { name: "10 集" }));
+  expect(
+    (screen.getByRole("spinbutton", { name: "计划集数" }) as HTMLInputElement)
+      .value,
+  ).toBe("10");
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "生成设置" }).textContent,
+    ).toContain("10 集"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "开始创作" }));
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({
+      settings: expect.objectContaining({ episodes: 10 }),
+      prompt: expect.stringContaining("计划集数：10"),
+    }),
+  );
+});
+
+it("已登录用户导入无风格剧本时先确认，再原样交付一次", async () => {
+  const onStart = mockFn();
+  render(
+    <StudioComposer
+      mode="upload"
+      owner={{ actorId: "actor", scopeId: "scope" }}
+      disabled={false}
+      onStart={onStart}
+    />,
+  );
+  paste(await screen.findByRole("textbox", { name: "剧本文本" }), "第1集 归航");
+  fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
+  expect(onStart).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "继续生成" }));
+  expect(onStart).toHaveBeenCalledTimes(1);
+  expect(onStart).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "upload", text: "第1集 归航" }),
+  );
 });

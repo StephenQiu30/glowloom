@@ -193,6 +193,14 @@ func sceneShotBindings(ctx context.Context, store *pgcanvas.Store, scope domain.
 		if nodes[item.NodeID].NodeType != graph.NodeTypeText {
 			continue
 		}
+		source := nodes[item.NodeID]
+		if source.Config.Composer != nil {
+			if text, err := source.TextInput(); err == nil {
+				shot.Prompt = text.PlainText
+			}
+		} else if source.Config.Text != nil {
+			shot.Prompt = *source.Config.Text
+		}
 		shot.Status = "missing_video"
 		cmd, videoID := shotVideoIDs(item.NodeID)
 		video := nodes[videoID]
@@ -300,6 +308,12 @@ func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) 
 	}
 	timeline.Snapping = true
 	timeline.Tracks = []graph.TimelineTrack{{ID: track, Kind: "video", Label: label, Visible: true}}
+	if scene.EpisodeTitle != "" {
+		timeline.Tracks = append(timeline.Tracks,
+			graph.TimelineTrack{ID: uuid.NewSHA1(id, []byte("dialogue-track")), Kind: "audio", Label: "对白", Visible: true},
+			graph.TimelineTrack{ID: uuid.NewSHA1(id, []byte("music-track")), Kind: "audio", Label: "配乐", Visible: true},
+			graph.TimelineTrack{ID: uuid.NewSHA1(id, []byte("subtitle-track")), Kind: "subtitle", Label: "字幕", Visible: true})
+	}
 	var start int64
 	for _, shot := range scene.Shots {
 		duration := shot.DurationMS
@@ -307,6 +321,11 @@ func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) 
 			ID: uuid.NewSHA1(id, shot.NodeID[:]), TrackID: track, Kind: "video", Title: shot.Title,
 			AssetID: shot.AssetID, AssetSHA256: shot.SHA256, StartMS: start, DurationMS: duration, SourceDurationMS: &duration, Volume: 1,
 		})
+		if scene.EpisodeTitle != "" {
+			if clip, ok := episodeCaption(shot, uuid.NewSHA1(id, []byte("subtitle-track")), start); ok {
+				timeline.Clips = append(timeline.Clips, clip)
+			}
+		}
 		start += duration
 	}
 	if err := timeline.Validate(); err != nil {
@@ -316,7 +335,9 @@ func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) 
 	if scene.EpisodeTitle == "" {
 		title = []rune(titlePrefix + scene.Shots[0].Title)
 	}
+	w, h := graph.TimelineSize()
 	return graph.Node{
+		Width: w, Height: h,
 		ID: id, Title: string(title[:min(len(title), 128)]), NodeType: graph.NodeTypeTimeline, NodeAction: graph.NodeActionTool,
 		X: first.X, Y: first.Y + 560, Config: graph.NodeConfig{Timeline: &timeline},
 	}, nil

@@ -33,12 +33,13 @@ func readEpisodeHead(ctx context.Context, db *gorm.DB, scope domain.Scope, id uu
 	var h episodeHead
 	q := `SELECT e.script_version_id,p.initial_canvas_id,e.title,e.span_start,e.span_end,e.confirmed_structure_id,v.source_spans
  FROM script.episode e JOIN workspace.project p ON p.id=e.project_id AND p.org_id=e.org_id
+ JOIN canvas.document d ON d.id=p.initial_canvas_id AND d.project_id=p.id AND NOT d.is_delete
  JOIN script.project_state s ON s.project_id=p.id AND (s.adopted_version_id=e.script_version_id OR (s.adopted_version_id IS NULL AND s.draft_version_id=e.script_version_id))
  JOIN script.version_head vh ON vh.version_id=e.script_version_id AND vh.confirmed_split_set_id=e.split_set_id
  JOIN script.script_version v ON v.id=e.script_version_id AND v.project_id=p.id
  WHERE e.id=? AND e.project_id=? AND e.org_id=? AND NOT e.is_delete AND NOT p.is_delete AND p.initial_canvas_id IS NOT NULL`
 	if lock {
-		q += " FOR SHARE OF e,p,s,vh"
+		q += " FOR SHARE OF e,p,s,vh,d"
 	}
 	err := db.WithContext(ctx).Raw(q, id, scope.ProjectID, scope.OrgID).Row().Scan(&h.VersionID, &h.CanvasID, &h.Title, &h.Start, &h.End, &h.StructureID, &h.Spans)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -126,6 +127,8 @@ func freezeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, ref
 			table = "character"
 		case "prop":
 			table = "prop"
+		case "location":
+			table = "location"
 		default:
 			return nil, domain.ErrInvalid
 		}
@@ -162,7 +165,7 @@ func freezeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, ref
 			d.Name = c.Name
 			d.Description = joinDescription(description)
 		} else {
-			var p bible.PropContent
+			var p struct{ Name, Description, Prompt string }
 			if err = json.Unmarshal(raw, &p); err != nil {
 				return nil, err
 			}
@@ -315,6 +318,8 @@ func continuityText(defs []app.EpisodeDefinition) string {
 		kind := "角色"
 		if def.Kind == "prop" {
 			kind = "道具"
+		} else if def.Kind == "location" {
+			kind = "场景"
 		}
 		lines = append(lines, strings.TrimSpace(kind+" · "+def.Name+" "+def.Description))
 	}
@@ -358,6 +363,8 @@ func checkEpisodeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scop
 			table = "character"
 		case "prop":
 			table = "prop"
+		case "location":
+			table = "location"
 		default:
 			return domain.ErrInvalid
 		}

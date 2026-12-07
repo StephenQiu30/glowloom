@@ -31,10 +31,7 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 	id := *target.CanvasID
 	// Retried runs receive the original command ID; only a receipt from this
 	// authorized run may identify a node as a shot.
-	var original struct {
-		CommandID uuid.UUID
-		Source    []byte
-	}
+	var original shotOrigin
 	read := b.db.WithContext(ctx).Raw(`SELECT (r.result->>'command_id')::uuid AS command_id, r.result->'source' AS source
 		FROM agent_business.call_receipt r
 		WHERE r.root_run_id=? AND r.name='canvas_append_drafts' AND r.status='completed'
@@ -47,6 +44,17 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 	if read.RowsAffected != 1 || original.CommandID == uuid.Nil {
 		return result, domain.ErrNotFound
 	}
+	return b.prepareDeliveredVideo(ctx, target, node, original)
+}
+
+type shotOrigin struct {
+	CommandID uuid.UUID
+	Source    []byte
+}
+
+func (b *Boundary) prepareDeliveredVideo(ctx context.Context, target domain.Scope, node uuid.UUID, original shotOrigin) (app.ShotVideoDraft, error) {
+	var result app.ShotVideoDraft
+	id := *target.CanvasID
 	shot := draftShotID(node)
 	command, videoID := shotVideoIDs(node)
 	result = app.ShotVideoDraft{
@@ -98,7 +106,7 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 				return result, e
 			}
 			if pin.EpisodeID != nil {
-				defs, e := episodeDefinitions(ctx, b.db, a.Scope, pin, false)
+				defs, e := episodeDefinitions(ctx, b.db, target, pin, false)
 				if e != nil {
 					return result, e
 				}

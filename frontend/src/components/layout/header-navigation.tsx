@@ -83,7 +83,7 @@ export function HeaderLinks({
           key={id}
           href={href}
           scroll={local ? false : undefined}
-          className="workspace-tab inline-flex items-center justify-center gap-2 border border-transparent whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="workspace-tab inline-flex items-center justify-center gap-2 border border-transparent whitespace-nowrap focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
           aria-label={title}
           aria-current={id === active ? "page" : undefined}
         >

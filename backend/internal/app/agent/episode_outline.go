@@ -11,7 +11,7 @@ import (
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 )
 
-var sceneHeading = regexp.MustCompile(`(?i)^(?:第\s*[0-9一二三四五六七八九十百零〇两]+\s*场|场景\s*[0-9一二三四五六七八九十百]+|scene\s+[0-9]+|(?:INT\.?/EXT|INT|EXT)\.)(?:[\s:：.、—-]|$)`)
+var sceneHeading = regexp.MustCompile(`(?i)^(?:内景|外景|第\s*[0-9一二三四五六七八九十百零〇两]+\s*场|场景\s*[0-9一二三四五六七八九十百]+|scene\s+[0-9]+|(?:INT\.?/EXT|INT|EXT)\.)(?:[\s:：.、—-]|$)`)
 
 // Coordinates in the episode and confirmed structure index canonical Unicode scalars.
 // The single-scene Agent takes source-local coordinates; composition separators

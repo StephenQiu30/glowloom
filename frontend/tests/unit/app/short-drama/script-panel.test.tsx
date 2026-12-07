@@ -89,10 +89,9 @@ it("粘贴剧本受理结果未知时重放原内容与幂等键", async () => {
     rights_confirmed: true,
     document: {
       content: [
-        { type: "paragraph", content: [{ type: "text", text: "第1集" }] },
         {
           type: "paragraph",
-          content: [{ type: "text", text: "镜头一：窗外有雪。" }],
+          content: [{ type: "text", text: "第1集\n镜头一：窗外有雪。" }],
         },
       ],
     },

@@ -67,7 +67,8 @@ export function EpisodeTakePicker({
           <NativeSelectOption value="">请选择</NativeSelectOption>
           {valid?.map((a) => (
             <NativeSelectOption key={a.id} value={a.id}>
-              {a.file_name}
+              {a.file_name?.trim() || `项目${label} · ${a.id?.slice(0, 8)}`}
+              {a.duration_ms ? ` · ${a.duration_ms / 1000} 秒` : ""}
             </NativeSelectOption>
           ))}
         </NativeSelect>

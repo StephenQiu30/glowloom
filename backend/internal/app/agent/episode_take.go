@@ -37,14 +37,23 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 				continue
 			}
 			a := domain.Authority{Admission: domain.Admission{Scope: scope, RootRunID: delivery.RunID}}
-			original, err = b.sceneDelivery(ctx, a, production.CanvasID, in.CommandID)
+			original, err = b.reviewedDelivery(ctx, scope, scene, delivery)
 			if err != nil {
 				return empty, err
 			}
 			if original.Source == nil || !sameScene(*original.Source, scene.Source) || !slices.ContainsFunc(original.Nodes, func(n draftNodeReceipt) bool { return n.NodeID == in.NodeID }) {
 				return empty, domain.ErrNotFound
 			}
-			if _, err = b.PrepareShotVideo(ctx, a, in.NodeID); err != nil {
+			if delivery.RunID == uuid.Nil {
+				raw, e := json.Marshal(original.Source)
+				if e != nil {
+					return empty, e
+				}
+				_, err = b.prepareDeliveredVideo(ctx, scope, in.NodeID, shotOrigin{CommandID: original.CommandID, Source: raw})
+			} else {
+				_, err = b.PrepareShotVideo(ctx, a, in.NodeID)
+			}
+			if err != nil {
 				return empty, err
 			}
 		}

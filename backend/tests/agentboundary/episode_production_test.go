@@ -244,7 +244,9 @@ func openEpisodeStudio(t *testing.T) episodeStudio {
 	return s
 }
 
-func TestStudioEpisodeExport(t *testing.T) {
+func TestStudioEpisodeExport(t *testing.T) { testEpisodeExport(t, false) }
+func TestBasicEpisodeExport(t *testing.T)  { testEpisodeExport(t, true) }
+func testEpisodeExport(t *testing.T, basic bool) {
 	s := openEpisodeStudio(t)
 	project := s.public.URL + "/api/projects/" + s.project.String()
 	client := s.public.Client()
@@ -272,45 +274,59 @@ func TestStudioEpisodeExport(t *testing.T) {
 	decode(t, get(ep+"/production"), &plan)
 	require.Len(t, plan.Scenes, 2)
 	require.Empty(t, plan.Continuity)
+	var place bible.Receipt
+	decode(t, post("/bible/location", map[string]any{"expected_revision": 0, "location": map[string]string{"name": "站台", "description": "雨中车站"}}), &place)
+	decode(t, post("/bible/location/"+place.EntryID.String()+"/confirm", map[string]any{"expected_revision": place.Revision}), &place)
+	refs = append(refs, app.EpisodeReference{Kind: "location", EntryID: place.EntryID, VersionID: place.VersionID})
 	settings := app.EpisodeSettings{References: refs}
 	decode(t, requestJSON(t, client, "PUT", project+ep+"/production", settings, nil, 200), &plan)
 	require.NotEmpty(t, plan.Continuity)
-	require.Len(t, plan.Definitions, 2)
-	var skills []domain.SkillVersion
-	decode(t, get("/agent/skills"), &skills)
-	var hash string
-	for _, sk := range skills {
-		if sk.BuiltinName == "drama-scene-shots" {
-			hash = sk.ResourceHash
+	require.Len(t, plan.Definitions, 3)
+	if basic {
+		requestJSON(t, client, "POST", project+ep+"/storyboard", map[string]any{"scene": 0, "continuity": "stale"}, nil, 409)
+		for i := range plan.Scenes {
+			for range 2 {
+				decode(t, post(ep+"/storyboard", map[string]any{"scene": i, "continuity": plan.Continuity}), &plan)
+				require.Len(t, plan.Scenes[i].Deliveries, 1)
+			}
 		}
-	}
-	require.NotEmpty(t, hash)
-	s.interrupt.Store(true)
-	runEpisode := func(want string) runtimeclient.AcceptedRun {
-		var session runtimeclient.SessionView
-		decode(t, requestJSON(t, client, "POST", project+"/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": "整集分镜", "canvas_id": s.canvas}, nil, 201), &session)
-		url := project + "/agent/sessions/" + session.Id + "/runs"
-		var run runtimeclient.AcceptedRun
-		decode(t, requestJSON(t, client, "POST", url, map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": s.canvas, "input": boundaryDraft("制作整集分镜"), "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{{"name": "drama-scene-shots", "digest": hash}}, "script_episode": map[string]any{"episode_id": plan.EpisodeID, "continuity": plan.Continuity}}}, nil, 202), &run)
-		waitState(t, client, url+"/"+run.RootRunId, want)
-		return run
-	}
-	first := runEpisode("failed")
-	decode(t, get(ep+"/production"), &plan)
-	require.Len(t, plan.Scenes[0].Deliveries, 1, "first scene survives a failed second scene")
-	require.Equal(t, first.RootRunId, plan.Scenes[0].Deliveries[0].RunID.String())
-	require.Empty(t, plan.Scenes[1].Deliveries)
-	second := runEpisode("completed")
-	runEpisode("completed")
-	require.EqualValues(t, 1, s.calls[0].Load())
-	require.EqualValues(t, 2, s.calls[1].Load())
+	} else {
+		var skills []domain.SkillVersion
+		decode(t, get("/agent/skills"), &skills)
+		var hash string
+		for _, sk := range skills {
+			if sk.BuiltinName == "drama-scene-shots" {
+				hash = sk.ResourceHash
+			}
+		}
+		require.NotEmpty(t, hash)
+		s.interrupt.Store(true)
+		runEpisode := func(want string) runtimeclient.AcceptedRun {
+			var session runtimeclient.SessionView
+			decode(t, requestJSON(t, client, "POST", project+"/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": "整集分镜", "canvas_id": s.canvas}, nil, 201), &session)
+			url := project + "/agent/sessions/" + session.Id + "/runs"
+			var run runtimeclient.AcceptedRun
+			decode(t, requestJSON(t, client, "POST", url, map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": s.canvas, "input": boundaryDraft("制作整集分镜"), "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{{"name": "drama-scene-shots", "digest": hash}}, "script_episode": map[string]any{"episode_id": plan.EpisodeID, "continuity": plan.Continuity}}}, nil, 202), &run)
+			waitState(t, client, url+"/"+run.RootRunId, want)
+			return run
+		}
+		first := runEpisode("failed")
+		decode(t, get(ep+"/production"), &plan)
+		require.Len(t, plan.Scenes[0].Deliveries, 1, "first scene survives a failed second scene")
+		require.Equal(t, first.RootRunId, plan.Scenes[0].Deliveries[0].RunID.String())
+		require.Empty(t, plan.Scenes[1].Deliveries)
+		second := runEpisode("completed")
+		runEpisode("completed")
+		require.EqualValues(t, 1, s.calls[0].Load())
+		require.EqualValues(t, 2, s.calls[1].Load())
 
-	decode(t, get(ep+"/production"), &plan)
-	for _, sc := range plan.Scenes {
-		require.Len(t, sc.Deliveries, 1)
+		decode(t, get(ep+"/production"), &plan)
+		for _, sc := range plan.Scenes {
+			require.Len(t, sc.Deliveries, 1)
+		}
+		require.Equal(t, second.RootRunId, plan.Scenes[1].Deliveries[0].RunID.String())
+		require.Equal(t, first.RootRunId, plan.Scenes[0].Deliveries[0].RunID.String())
 	}
-	require.Equal(t, second.RootRunId, plan.Scenes[1].Deliveries[0].RunID.String())
-	require.Equal(t, first.RootRunId, plan.Scenes[0].Deliveries[0].RunID.String())
 	choice := app.EpisodeAssembly{Continuity: plan.Continuity, Commands: []uuid.UUID{plan.Scenes[0].Deliveries[0].CommandID, plan.Scenes[1].Deliveries[0].CommandID}}
 	var preview app.SceneTimeline
 	decode(t, post(ep+"/timeline", choice), &preview)
@@ -325,6 +341,7 @@ func TestStudioEpisodeExport(t *testing.T) {
 		post(ep+"/takes", take)
 		var draft string
 		require.NoError(t, s.admin.Raw("SELECT config::text FROM canvas.node WHERE document_id=? AND node_type='video' AND title LIKE ? LIMIT 1", s.canvas, "%"+shot.Title+"%").Row().Scan(&draft))
+		require.Contains(t, draft, "雨中车站")
 		require.Contains(t, draft, "靛蓝风衣")
 		require.Contains(t, draft, "铜扣红箱")
 		for _, id := range s.images {

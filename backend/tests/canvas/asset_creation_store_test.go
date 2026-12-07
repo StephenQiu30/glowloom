@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
@@ -248,5 +250,52 @@ func TestCanvasAssetCreationPersistsDirectorTemplateIdempotently(t *testing.T) {
 	var executions int64
 	if err := db.Raw("SELECT count(*) FROM operation.operation WHERE project_id = ?", created.ProjectID).Scan(&executions).Error; err != nil || executions != 0 {
 		t.Fatal("director template started generation", executions, err)
+	}
+}
+
+func TestStudioBriefAtomicReplay(t *testing.T) {
+	db := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
+	actor, _ := seedCanvasActor(t, db)
+	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, canvaswire.AssetCreationAuthority))
+	key := uuid.New()
+	input := application.AssetCreationInput{Kind: "short_drama", Studio: &application.StudioBrief{Mode: "create", Text: "第1集\n海边", Episodes: 2}}
+	got, err := creator.Create(t.Context(), actor, key, input)
+	if err != nil || got.StudioDraftID == nil {
+		t.Fatalf("create: %v %v", got, err)
+	}
+	replay, err := creator.Create(t.Context(), actor, key, input)
+	if err != nil || !reflect.DeepEqual(replay, got) {
+		t.Fatalf("replay: %v %v", replay, err)
+	}
+	var count int
+	if err := db.Raw(`SELECT count(*) FROM workspace.prompt_draft d JOIN workspace.project p ON p.id=d.project_id JOIN canvas.document c ON c.id=p.initial_canvas_id AND c.project_id=p.id WHERE d.actor_id=? AND d.project_id=? AND d.id=? AND c.id=? AND c.kind='short_drama' AND d.draft->'document'->'content'->1->'content'->0->>'text'='海边'`, actor.ID, got.ProjectID, *got.StudioDraftID, got.ID).Scan(&count).Error; err != nil || count != 1 {
+		t.Fatalf("draft: %d %v", count, err)
+	}
+	other, _ := seedCanvasActor(t, db)
+	drafts := promptwire.ProvideDraftStore(db, nil)
+	if _, err := drafts.ReadDraft(t.Context(), promptwire.ActorFromPrincipal(other), got.ProjectID, *got.StudioDraftID); err == nil {
+		t.Fatal("cross-owner draft read")
+	}
+	if _, err := drafts.ReadDraft(t.Context(), promptwire.ActorFromPrincipal(actor), got.ProjectID, *got.StudioDraftID); err != nil {
+		t.Fatalf("owner recovery: %v", err)
+	}
+	input.Studio.Text = "改稿"
+	if _, err = creator.Create(t.Context(), actor, key, input); !errors.Is(err, application.ErrIdempotencyConflict) {
+		t.Fatalf("conflict: %v", err)
+	}
+	input.Studio = &application.StudioBrief{Mode: "upload", Text: strings.Repeat("剧", 100000)}
+	if _, err = creator.Create(t.Context(), actor, uuid.New(), input); err != nil {
+		t.Fatalf("long script: %v", err)
+	}
+	input.Studio.Text += "多"
+	if _, err = creator.Create(t.Context(), actor, uuid.New(), input); err == nil {
+		t.Fatal("long script limit")
+	}
+	if err := db.Raw("SELECT count(*) FROM canvas.asset_creation_receipt WHERE actor_id=?", actor.ID).Scan(&count).Error; err != nil || count != 2 {
+		t.Fatalf("rollback: %d %v", count, err)
+	}
+	input.Kind = "canvas"
+	if _, err = creator.Create(t.Context(), actor, uuid.New(), input); err == nil {
+		t.Fatal("accepted studio input on ordinary canvas")
 	}
 }

@@ -462,3 +462,19 @@ it("preserves typed stack/background, nested membership and group metadata throu
     serviceDocumentFromEditor(changed, serviceGraph(changed, canvas, project)),
   ).toEqual(changed);
 });
+
+it("opens legacy assembled timelines without mutating Yjs or accepting partial sizes", () => {
+  const dto = document();
+  const item = dto.nodes![0];
+  item.node_type = "timeline";
+  item.node_action = "tool";
+  delete item.width;
+  delete item.height;
+  expect(serviceGraph(dto, canvas, project).nodes[0]).toMatchObject({
+    width: 640,
+    height: 360,
+  });
+  expect(item.width).toBeUndefined();
+  item.height = 100;
+  expect(() => serviceGraph(dto, canvas, project)).toThrow("画布节点身份或尺寸无效");
+});

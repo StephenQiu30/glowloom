@@ -27,6 +27,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { StudioHighlights } from "./studio-highlights";
 import styles from "./studio.module.css";
 import type { StudioInput, StudioMode } from "./studio-input";
+import { studioBrief } from "./studio-brief";
 import { persistStudioInput } from "./studio-handoff";
 
 const modes = [
@@ -94,7 +95,7 @@ function StudioWorkspace() {
         <Tabs
           value={mode}
           onValueChange={setMode}
-          className="@container min-w-0 gap-0"
+          className={`@container min-w-0 gap-0 ${styles.creation}`}
         >
           <PageBar
             inline
@@ -204,14 +205,15 @@ function StudioWorkspace() {
       {creating && (
         <AssetCreateProject
           kind="short_drama"
+          studio={creating === "canvas" ? undefined : studioBrief(creating)}
           onClose={() => setCreating(null)}
           onLock={setLocked}
           destination={
             creating === "canvas" || !owner
               ? (projectID) => `/short-drama/${projectID}`
-              : async (projectID) => {
+              : async (projectID, _canvasID, draftID) => {
                   await persistStudioInput(owner, projectID, creating);
-                  return `/short-drama/${projectID}?tab=${projectTabs[creating.kind]}`;
+                  return `/short-drama/${projectID}?tab=${projectTabs[creating.kind]}&brief=${draftID}`;
                 }
           }
         />

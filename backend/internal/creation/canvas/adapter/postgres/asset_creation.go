@@ -137,6 +137,13 @@ func (s *AssetCreationStore) CreateAsset(ctx context.Context, actor identity.Pri
 			return err
 		}
 		result = application.CreatedAssetCanvas{ID: project.CanvasID, ProjectID: project.ProjectID, Name: input.Name, Kind: input.Kind, Collection: "current", Revision: 1, ProjectRevision: 1, TemplateKey: input.TemplateKey, IsTemplate: false}
+		if input.Studio != nil {
+			draftID, err := access.SaveStudioDraft(ctx, actor, project.ProjectID, key, *input.Studio)
+			if err != nil {
+				return err
+			}
+			result.StudioDraftID = &draftID
+		}
 		response, err := json.Marshal(result)
 		if err != nil {
 			return err

@@ -130,7 +130,7 @@ export function DramaWorkspaceLayout({
             />
             <Dialog>
               <Card id={assistantID} size="sm" className={styles.assistant}>
-                <CardHeader className="flex h-14 shrink-0 items-center gap-1 px-3">
+                <CardHeader className="flex h-13 min-w-0 shrink-0 items-center gap-1 px-2">
                   {assistantToolbar}
                   <CollapsibleTrigger asChild>
                     <IconAction
