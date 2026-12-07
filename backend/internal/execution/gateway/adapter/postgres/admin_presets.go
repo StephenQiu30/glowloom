@@ -91,6 +91,8 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
    FROM catalog.model_price_preset ep WHERE p.origin='builtin' AND p.slug='volcengine-ark'
    AND v.payload->'config'->>'base_url'=? AND ep.adapter_key=v.payload->'config'->>'adapter_key' AND ep.provider_model_id=?
  ) m ON true
+ LEFT JOIN catalog.starter_model starter ON starter.adapter_key=m.payload->>'adapter_key'
+ AND starter.provider_model_id=m.payload->>'provider_model_id' AND p.origin='builtin'
  LEFT JOIN catalog.model_price_preset price ON price.adapter_key=m.payload->>'adapter_key'
  AND price.provider_model_id=m.payload->>'provider_model_id'
  LEFT JOIN LATERAL (
@@ -126,7 +128,7 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
  AND m.payload->>'requires_model_selection'='false'
  AND (m.payload->>'capability'<>'audio.generate' OR m.payload->>'adapter_key'='volcengine_speech')
  AND (?='' OR v.id::text || '/' || m.model_key=?)
- ORDER BY p.slug,m.ordinal,m.model_key`, forAccount, domain.EmbeddingCapability, domain.EmbeddingBaseURL, domain.EmbeddingModel, key, key).Scan(&rows).Error
+ ORDER BY starter.ordinal NULLS LAST,p.slug,m.ordinal,m.model_key`, forAccount, domain.EmbeddingCapability, domain.EmbeddingBaseURL, domain.EmbeddingModel, key, key).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

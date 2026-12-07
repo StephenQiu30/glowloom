@@ -762,6 +762,9 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
 	require.Len(t, result.Presets, 86)
+	for index, upstream := range []string{"deepseek-flash", "deepseek-v4-pro", "gpt-6-luna", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "doubao-seedance-2-0-mini-260615"} {
+		require.Equal(t, upstream, result.Presets[index].Upstream)
+	}
 	var generationPresets []preset
 	supplierRates := map[string]preset{}
 	for _, row := range result.Presets {

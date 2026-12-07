@@ -22,6 +22,16 @@ CREATE TABLE catalog.model_price_preset (
 );
 GRANT SELECT ON catalog.model_price_preset TO glowloom_app;
 
+-- Starter selections reference public catalogues only. Credentials are provisioned separately.
+CREATE TABLE catalog.starter_model (
+    adapter_key text NOT NULL,
+    provider_model_id text NOT NULL,
+    ordinal integer NOT NULL UNIQUE CHECK (ordinal > 0),
+    PRIMARY KEY (adapter_key, provider_model_id),
+    FOREIGN KEY (adapter_key, provider_model_id) REFERENCES catalog.model_price_preset
+);
+GRANT SELECT ON catalog.starter_model TO glowloom_app;
+
 -- Dated public conversion references for seeding new CNY-denominated quotes.
 -- Each issued model price freezes its selected rate independently.
 CREATE TABLE catalog.currency_conversion_reference (
@@ -82,6 +92,11 @@ CREATE TABLE catalog.model_preset (
     CHECK (payload->>'key'=model_key AND length(model_key) BETWEEN 1 AND 64),
     CHECK (content_hash=encode(sha256(convert_to(payload::text,'UTF8')),'hex'))
 );
+-- Distinct versions retain their snapshots. Dynamic selectors have no fixed upstream ID.
+CREATE UNIQUE INDEX model_preset_upstream_capability
+    ON catalog.model_preset (preset_version_id, (payload->>'adapter_key'),
+        (payload->>'provider_model_id'), (payload->>'capability'))
+    WHERE nullif(payload->>'provider_model_id','') IS NOT NULL;
 CREATE FUNCTION catalog.guard_model_preset() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP='UPDATE' AND NEW IS NOT DISTINCT FROM OLD THEN RETURN NEW; END IF;
