@@ -21,6 +21,9 @@ import { InputGroupText } from "@/components/ui/input-group";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { TopAtmosphere } from "@/components/layout/top-atmosphere";
 import { StudioComposerCard, StudioEntry } from "./studio-entry";
+import { MarketingShowcase, MarketingTools } from "./marketing-showcase";
+import marketingStyles from "./marketing.module.css";
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { StudioPrompt } from "./studio-prompt";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
@@ -79,18 +82,6 @@ const marketingSources = [
   { label: "商品", icon: ShoppingBag },
   { label: "角色", icon: UserRound },
 ] as const;
-const marketingTools = [
-  "视频复刻",
-  "商品替换",
-  "商品摄影",
-  "商品广告",
-  "图片多尺寸",
-  "视频改画幅",
-  "图片翻译",
-  "广告海报复刻",
-  "妆造焕新",
-  "图片复刻",
-];
 function Parameter({
   label,
   value,
@@ -151,6 +142,9 @@ function StudioWorkspace({
   const styleTrigger = useRef<HTMLButtonElement>(null);
   const editor = useRef<ComposerSession>(null);
   const [style, setStyle] = useState("");
+  const [preview, setPreview] = useState<
+    (typeof marketingTemplates)[number] | null
+  >(null);
   const [styleOpen, setStyleOpen] = useState(false);
   const [source, setSource] = useState<string | null>(null);
   const [references, setReferences] = useState<
@@ -176,20 +170,28 @@ function StudioWorkspace({
   return (
     <PageLayout screen={marketing ? "marketing-studio" : "motion-studio"}>
       <TopAtmosphere scrollFade />
-      <div className="flex w-full min-w-0 flex-col gap-8 pb-8 md:gap-10">
+      <div
+        className={
+          marketing
+            ? marketingStyles.page
+            : "flex w-full min-w-0 flex-col gap-8 pb-8 md:gap-10"
+        }
+      >
+        {marketing && <MarketingShowcase />}
         <StudioEntry
+          className={marketing ? marketingStyles.entry : undefined}
           id={`${promptID}-title`}
           title={marketing ? "聊聊你的营销创意" : "聊聊你的动效创意"}
         >
           <StudioComposerCard
-            className="bg-linear-to-br from-(--home-composer-shade) to-(--home-composer-light)"
+            className={
+              marketing
+                ? marketingStyles.composer
+                : "bg-linear-to-br from-(--home-composer-shade) to-(--home-composer-light)"
+            }
             media={
               <div
-                className={
-                  marketing
-                    ? "grid grid-cols-3 gap-2 @2xl:h-46 @2xl:auto-rows-fr @2xl:grid-cols-1"
-                    : undefined
-                }
+                className={marketing ? marketingStyles.references : undefined}
               >
                 <Button
                   ref={styleTrigger}
@@ -200,9 +202,21 @@ function StudioWorkspace({
                   onClick={() => setStyleOpen(true)}
                   aria-label={style ? `选择参考风格：${style}` : "选择参考风格"}
                 >
-                  <Paintbrush aria-hidden="true" />
-                  <span className="max-w-full truncate">
-                    {style || "参考风格"}
+                  {marketing ? (
+                    <>
+                      <ReferenceCover
+                        image={
+                          styles.find((item) => item.title === style)?.image ??
+                          "amber-perfume"
+                        }
+                      />
+                      <span className="absolute inset-0 bg-linear-to-t from-black/80 to-transparent" />
+                    </>
+                  ) : (
+                    <Paintbrush aria-hidden="true" />
+                  )}
+                  <span className="relative max-w-full truncate">
+                    {style || (marketing ? "通用" : "参考风格")}
                   </span>
                 </Button>
                 {marketing &&
@@ -235,6 +249,11 @@ function StudioWorkspace({
                   className="min-w-0 flex-wrap"
                   aria-label="创作参数"
                 >
+                  {marketing && (
+                    <span className="px-2 text-xs font-medium text-sky-500">
+                      视频生成
+                    </span>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
@@ -260,16 +279,18 @@ function StudioWorkspace({
                   <InputGroupText id={`${promptID}-availability`}>
                     生成暂未开放
                   </InputGroupText>
-                  <Button
-                    type="button"
-                    size="icon"
-                    className="size-10 rounded-full"
-                    disabled
-                    aria-label="生成"
-                    aria-describedby={`${promptID}-availability`}
-                  >
-                    <ArrowUp aria-hidden="true" />
-                  </Button>
+                  {!marketing && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      className="size-10 rounded-full"
+                      disabled
+                      aria-label="生成"
+                      aria-describedby={`${promptID}-availability`}
+                    >
+                      <ArrowUp aria-hidden="true" />
+                    </Button>
+                  )}
                 </Toolbar>
                 {Object.entries(references).length > 0 && (
                   <Toolbar
@@ -318,49 +339,73 @@ function StudioWorkspace({
                 marketing ? "描述想创作的营销视频" : "描述你想制作的动效"
               }
             />
+            {marketing && (
+              <Button
+                type="button"
+                disabled
+                aria-label="生成"
+                aria-describedby={`${promptID}-availability`}
+                className={marketingStyles.generate}
+              >
+                生成
+              </Button>
+            )}
           </StudioComposerCard>
         </StudioEntry>
+        {marketing && <MarketingTools onSelect={setTool} />}
         <section aria-labelledby={`${promptID}-templates`} className="min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className={
+              marketing
+                ? "sr-only"
+                : "flex flex-wrap items-center justify-between gap-2"
+            }
+          >
             <h2
               id={`${promptID}-templates`}
               className="text-section font-medium"
             >
               {marketing ? "创作模板" : "参考风格"}
             </h2>
-            <Button asChild variant="ghost" size="sm">
-              <Link
-                href={
-                  marketing ? "/assets?view=marketing" : "/assets?view=motion"
-                }
-              >
-                查看资产{" "}
-                <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
-              </Link>
-            </Button>
+            {!marketing && (
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/assets?view=motion">
+                  查看资产{" "}
+                  <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
+                </Link>
+              </Button>
+            )}
           </div>
           <Tabs
             value={category}
             onValueChange={setCategory}
             className="min-w-0"
           >
-            <TabsList
-              variant="pill"
-              aria-label={marketing ? "营销模板分类" : "参考风格分类"}
-            >
-              {categories.map((value) => (
-                <TabsTrigger
-                  key={value}
-                  value={value}
-                  className="min-h-9 flex-none max-md:min-h-11"
-                >
-                  {value}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            <OverflowNavigation label="模板分类">
+              <TabsList
+                variant="pill"
+                aria-label={marketing ? "营销模板分类" : "参考风格分类"}
+              >
+                {categories.map((value) => (
+                  <TabsTrigger
+                    key={value}
+                    value={value}
+                    className="min-h-9 flex-none max-md:min-h-11"
+                  >
+                    {value}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </OverflowNavigation>
             <TabsContent value={category}>
               {visibleStyles.length ? (
-                <div className="grid grid-cols-3 gap-4 max-md:grid-cols-2 max-md:gap-3 @max-[42rem]/product-content:grid-cols-2 @max-[42rem]/product-content:gap-3">
+                <div
+                  className={
+                    marketing
+                      ? marketingStyles.templates
+                      : "grid grid-cols-3 gap-4 max-md:grid-cols-2 max-md:gap-3 @max-[42rem]/product-content:grid-cols-2 @max-[42rem]/product-content:gap-3"
+                  }
+                >
                   {visibleStyles.map((item) => (
                     <Button
                       variant="ghost"
@@ -371,6 +416,10 @@ function StudioWorkspace({
                       type="button"
                       className="group/card h-auto min-w-0 flex-col items-stretch justify-start gap-0 overflow-hidden rounded-(--radius-panel) bg-card p-0 text-start font-normal"
                       onClick={() => {
+                        if (marketing) {
+                          setPreview(item);
+                          return;
+                        }
                         setStyle(item.title);
                         editor.current?.editor.commands.focus(undefined, {
                           scrollIntoView: false,
@@ -399,31 +448,32 @@ function StudioWorkspace({
             </TabsContent>
           </Tabs>
         </section>
-        {marketing && (
-          <section aria-labelledby={`${promptID}-tools`}>
-            <h2
-              id={`${promptID}-tools`}
-              className="mb-3 text-section font-medium"
-            >
-              营销工具
-            </h2>
-            <Toolbar className="flex-wrap">
-              {marketingTools.map((title) => (
-                <Button
-                  key={title}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full px-3"
-                  onClick={() => setTool(title)}
-                >
-                  {title}
-                </Button>
-              ))}
-            </Toolbar>
-          </section>
-        )}
       </div>
+      <Dialog
+        open={!!preview}
+        onOpenChange={(open) => {
+          if (!open) setPreview(null);
+        }}
+      >
+        {preview && (
+          <DialogContent>
+            <DialogTitle>{preview.title}</DialogTitle>
+            <DialogDescription>{preview.category}</DialogDescription>
+            <div className="relative aspect-video overflow-hidden rounded-xl">
+              <ReferenceCover image={preview.image} />
+            </div>
+            <Button
+              onClick={() => {
+                setStyle(preview.title);
+                setPreview(null);
+                styleTrigger.current?.scrollIntoView?.({ block: "center" });
+              }}
+            >
+              应用风格
+            </Button>
+          </DialogContent>
+        )}
+      </Dialog>
       <Dialog open={styleOpen} onOpenChange={setStyleOpen}>
         <DialogContent
           className="sm:max-w-3xl"

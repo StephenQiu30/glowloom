@@ -100,3 +100,13 @@ it("营销保留商品及角色入口、空模板状态和未开放的工具提�
     ),
   ).toBeTruthy();
 });
+
+it("营销模板先预览，确认后才切换参考风格", () => {
+  render(<StudioPage kind="marketing" />);
+  fireEvent.click(screen.getByRole("button", { name: "香氛广告" }));
+  const preview = screen.getByRole("dialog", { name: "香氛广告" });
+  fireEvent.click(within(preview).getByRole("button", { name: "应用风格" }));
+  expect(
+    screen.getByRole("button", { name: "选择参考风格：香氛广告" }),
+  ).toBeTruthy();
+});
