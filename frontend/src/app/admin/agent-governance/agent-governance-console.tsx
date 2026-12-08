@@ -298,8 +298,12 @@ export function AgentGovernanceConsole() {
       setSelectedDatasetId(created.id);
       toast.success(`已创建动态评测集 ${created.name}`);
       await refreshAll();
-    } catch {
-      toast.error("创建评测集失败（请检查 slug 格式为小写字母/数字/短横线）");
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : "创建评测集失败，请检查权限、服务连接或 slug 格式（小写字母/数字/短横线）";
+      toast.error(msg);
     }
   };
 
@@ -887,18 +891,28 @@ export function AgentGovernanceConsole() {
                     value={newCaseTitle}
                     onChange={(e) => setNewCaseTitle(e.target.value)}
                   />
-                  <Textarea
-                    rows={2}
-                    placeholder='输入对象，例如 {"goal":"生成一张分镜"}'
-                    value={newCaseInput}
-                    onChange={(e) => setNewCaseInput(e.target.value)}
-                  />
-                  <Textarea
-                    rows={2}
-                    placeholder='期望对象，例如 {"primaryDomain":"media_generation"}'
-                    value={newCaseExpectations}
-                    onChange={(e) => setNewCaseExpectations(e.target.value)}
-                  />
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">
+                      输入载荷 Input (JSON)
+                    </Label>
+                    <Textarea
+                      rows={2}
+                      placeholder='输入对象，例如 {"goal":"生成一张分镜"}'
+                      value={newCaseInput}
+                      onChange={(e) => setNewCaseInput(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">
+                      期望结果 Expectations (JSON)
+                    </Label>
+                    <Textarea
+                      rows={2}
+                      placeholder='期望对象，例如 {"primaryDomain":"media_generation"}'
+                      value={newCaseExpectations}
+                      onChange={(e) => setNewCaseExpectations(e.target.value)}
+                    />
+                  </div>
                   <Button
                     size="sm"
                     variant="secondary"

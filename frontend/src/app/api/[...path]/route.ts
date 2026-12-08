@@ -821,6 +821,101 @@ const editorCatalogRoutes: typeof identityRoutes = [
     methods: ["GET"],
     query: [],
   },
+  {
+    pattern: "platform/agent-governance/knowledge/projects",
+    methods: ["GET"],
+    query: ["limit"],
+  },
+  {
+    pattern: "platform/agent-governance/knowledge/audits",
+    methods: ["GET"],
+    query: ["projectId", "status", "limit"],
+  },
+  {
+    pattern: "platform/agent-governance/knowledge/audit-preview",
+    methods: ["POST"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/memory/overview",
+    methods: ["GET"],
+    query: ["projectId"],
+  },
+  {
+    pattern: "platform/agent-governance/evals/graders",
+    methods: ["GET"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/evals/datasets",
+    methods: ["GET", "POST"],
+    query: ["domain"],
+  },
+  {
+    pattern: `platform/agent-governance/evals/datasets/${identityUUID}/cases`,
+    methods: ["GET"],
+    query: ["includeDisabled"],
+  },
+  {
+    pattern: "platform/agent-governance/evals/cases",
+    methods: ["POST"],
+    query: [],
+  },
+  {
+    pattern: `platform/agent-governance/evals/cases/${identityUUID}`,
+    methods: ["PATCH"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/evals/suites",
+    methods: ["GET", "POST"],
+    query: ["datasetId"],
+  },
+  {
+    pattern: `platform/agent-governance/evals/suites/${identityUUID}`,
+    methods: ["PATCH"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/evals/suites/[A-Za-z0-9_-]+/run",
+    methods: ["POST"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/evals/runs",
+    methods: ["GET"],
+    query: ["suiteId", "limit"],
+  },
+  {
+    pattern: `platform/agent-governance/evals/runs/${identityUUID}`,
+    methods: ["GET"],
+    query: [],
+  },
+  {
+    pattern: `platform/agent-governance/evals/capture-run/${identityUUID}`,
+    methods: ["POST"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/hitl/metrics",
+    methods: ["GET"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/hitl/interrupts",
+    methods: ["GET"],
+    query: ["status", "kind", "sessionId", "limit"],
+  },
+  {
+    pattern: `platform/agent-governance/hitl/interrupts/${identityUUID}/respond`,
+    methods: ["POST"],
+    query: [],
+  },
+  {
+    pattern: "platform/agent-governance/hitl/policies",
+    methods: ["GET", "PUT"],
+    query: ["scopeType", "scopeId"],
+  },
 ];
 
 // The browser cannot choose an upstream host or use this slice as a general proxy.
