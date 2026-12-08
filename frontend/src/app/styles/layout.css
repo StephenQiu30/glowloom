@@ -724,14 +724,17 @@
 }
 .product-page-bar:has(> .product-page-filters:not(:empty)) {
   flex-wrap: nowrap;
-  align-items: flex-start;
   overflow-x: auto;
   scrollbar-width: thin;
 
   & > .product-page-filters {
     display: flex;
     flex: 1 0 auto;
+    align-items: center;
     gap: var(--product-toolbar-gap);
+  }
+  & > .product-page-tools {
+    max-inline-size: none;
   }
   & :is(.product-page-tools, .product-page-action-group) {
     flex-wrap: nowrap;

@@ -48,12 +48,10 @@ export function MemberDirectory({
   team,
   reload,
   onAction,
-  pageTools = false,
   actions,
 }: {
   team: API.TeamView;
   reload: number;
-  pageTools?: boolean;
   actions?: ReactNode;
   onAction: (a: ConfirmAction) => void;
 }) {
@@ -80,7 +78,6 @@ export function MemberDirectory({
     reset();
     setCriteria(next);
   }
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
   const actor = useOptionalSession();
@@ -318,20 +315,12 @@ export function MemberDirectory({
       onApply={(fields) => applyCriteria({ ...fields, search: appliedSearch })}
     />
   );
-  const directoryTools = (
-    <DirectoryTools
-      key={`${team.id}:${JSON.stringify(filter)}`}
-      teamID={team.id}
-      filter={filter}
-      reload={reload}
-    />
-  );
   return (
     <section className="grid min-w-0 gap-3">
       <h2 className="sr-only">团队成员</h2>
       <PageActionToolbar
         label="成员目录工具"
-        local={!pageTools}
+        local
         filters={
           <>
             {searchForm}
@@ -339,27 +328,22 @@ export function MemberDirectory({
           </>
         }
       >
-        {admin &&
-          (pageTools ? (
-            <PageToolPanel
-              label="导出成员"
-              icon={Download}
-              inlineWithoutHeader={false}
-            >
-              {directoryTools}
-            </PageToolPanel>
-          ) : (
-            <IconAction
-              icon={Download}
-              label="导出成员"
-              variant={toolsOpen ? "secondary" : "outline"}
-              aria-expanded={toolsOpen}
-              onClick={() => setToolsOpen(!toolsOpen)}
+        {admin && (
+          <PageToolPanel
+            label="导出成员"
+            icon={Download}
+            inlineWithoutHeader={false}
+          >
+            <DirectoryTools
+              key={`${team.id}:${JSON.stringify(filter)}`}
+              teamID={team.id}
+              filter={filter}
+              reload={reload}
             />
-          ))}
-        {pageTools && actions}
+          </PageToolPanel>
+        )}
+        {actions}
       </PageActionToolbar>
-      {!pageTools && toolsOpen && admin && directoryTools}
       {error ? (
         <ContentState
           className="min-h-40"

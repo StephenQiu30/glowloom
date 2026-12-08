@@ -100,12 +100,17 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   selected = spaces[0];
   rerender(<TeamsManagement />);
   await screen.findByRole("cell", { name: /灯光师/ });
-  const tools = screen.getByLabelText("团队页面工具");
+  const tools = screen.getByRole("group", { name: "成员目录工具" });
   const queries = screen.getByRole("group", { name: "列表查询" });
-  expect(
-    within(queries).getByRole("searchbox", { name: "搜索团队成员" }),
-  ).toBeDefined();
+  const search = within(queries).getByRole("searchbox", {
+    name: "搜索团队成员",
+  });
   const invite = within(tools).getByRole("button", { name: "邀请成员" });
+  const exportMembers = within(tools).getByRole("button", { name: "导出成员" });
+  const toolbar = search.closest(".product-page-bar");
+  expect(toolbar).not.toBeNull();
+  expect(invite.closest(".product-page-bar")).toBe(toolbar);
+  expect(exportMembers.closest(".product-page-bar")).toBe(toolbar);
   const settings = screen.getByRole("button", { name: "团队设置" });
   expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
   expect(screen.getByRole("tab", { name: "用量分析" })).toBeDefined();

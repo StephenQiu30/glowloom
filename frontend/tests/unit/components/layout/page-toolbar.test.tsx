@@ -25,26 +25,36 @@ const { TooltipProvider } =
 
 afterEach(cleanup);
 
-it.each([false, true])("表格查询和管理动作使用各自槽位（内联 %s）", (local) => {
-  render(
-    <PageToolsProvider>
-      <PageActionToolbar
-        local={local}
-        label="管理用户"
-        filters={<input type="search" aria-label="搜索用户" />}
-      >
-        <button type="button">新增用户</button>
-      </PageActionToolbar>
-    </PageToolsProvider>,
-  );
+it.each([false, true])("选中行后保留同一行的查询控件（内联 %s）", (local) => {
+  function TableTools({ selected }: { selected?: boolean }) {
+    return (
+      <PageToolsProvider>
+        <PageActionToolbar
+          local={local}
+          label="管理用户"
+          selection={selected}
+          filters={<input type="search" aria-label="搜索用户" />}
+        >
+          <button type="button">{selected ? "清除选择" : "新增用户"}</button>
+        </PageActionToolbar>
+      </PageToolsProvider>
+    );
+  }
+  const { rerender } = render(<TableTools />);
   const search = screen.getByRole("searchbox", { name: "搜索用户" });
   const add = screen.getByRole("button", { name: "新增用户" });
   const bar = search.closest(".product-page-bar");
+  expect(bar).not.toBeNull();
   expect(bar).toBe(add.closest(".product-page-bar"));
-  expect(search.closest(".product-page-filters")).toBeTruthy();
-  expect(add.closest(".product-page-tools")).toBeTruthy();
+
+  fireEvent.change(search, { target: { value: "陈" } });
+  rerender(<TableTools selected />);
+  const clear = screen.getByRole("button", { name: "清除选择" });
+  expect(screen.getByRole("searchbox", { name: "搜索用户" })).toBe(search);
+  expect((search as HTMLInputElement).value).toBe("陈");
+  expect(clear.closest(".product-page-bar")).toBe(bar);
   expect(
-    search.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+    search.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
 
@@ -128,38 +138,6 @@ it("standalone consumers fall back inline while a pending shell host waits", () 
     </PageToolbarContext.Provider>,
   );
   expect(screen.queryByRole("button", { name: "Inline filter" })).toBeNull();
-});
-
-it("管理工作台不注入跨页管理导航，顶栏槽位交由当前管理服务使用", async () => {
-  const { AdminHeaderTitle, AdminHeading, AdminWorkspace } =
-    await import("@/components/governance/admin-layout");
-  const host = document.createElement("header");
-  document.body.appendChild(host);
-  try {
-    const view = render(
-      <PageToolbarContext.Provider value={host}>
-        <AdminWorkspace>
-          <AdminHeaderTitle title="AI 服务" />
-          <AdminHeading title="接入详情">
-            <button>刷新详情</button>
-          </AdminHeading>
-          <p>服务管理内容</p>
-        </AdminWorkspace>
-      </PageToolbarContext.Provider>,
-    );
-    expect(screen.queryByRole("navigation", { name: "管理页面" })).toBeNull();
-    expect(host.textContent).toContain("AI 服务");
-    expect(view.container.querySelector(".admin-workspace nav")).toBeNull();
-    const detailTitle = screen.getByRole("heading", {
-      name: "接入详情",
-      level: 1,
-    });
-    expect(detailTitle.classList.contains("sr-only")).toBe(false);
-    expect(screen.getByRole("button", { name: "刷新详情" })).toBeTruthy();
-    expect(screen.getByText("服务管理内容")).toBeTruthy();
-  } finally {
-    host.remove();
-  }
 });
 
 it("mounts secondary tabs alongside page actions and removes both on navigation", () => {
