@@ -46,6 +46,7 @@ type ProjectUpdateRequest struct {
 	ExpectedRevision    *int64     `json:"expected_revision" binding:"required"`
 	Name                *string    `json:"name,omitempty" minLength:"1" maxLength:"50"`
 	Description         *string    `json:"description,omitempty"`
+	AspectRatio         *string    `json:"aspect_ratio,omitempty" enums:"9:16,16:9,21:9,3:4,4:3,1:1"`
 	StylePresetID       *uuid.UUID `json:"style_preset_id,omitempty"`
 	AllowOverseasModels *bool      `json:"allow_overseas_models,omitempty"`
 }
@@ -131,7 +132,7 @@ func (h *ProjectLifecycleHandler) Update(c *gin.Context) {
 		httpapi.WriteProblem(c, 422, "invalid_request", nil)
 		return
 	}
-	h.change(c, "patch", application.UpdateProjectInput{SetCover: body.SetCover, CoverAssetID: body.CoverAssetID, ExpectedRevision: *body.ExpectedRevision, Name: body.Name, Description: body.Description, StylePresetID: body.StylePresetID, AllowOverseasModels: body.AllowOverseasModels})
+	h.change(c, "patch", application.UpdateProjectInput{SetCover: body.SetCover, CoverAssetID: body.CoverAssetID, ExpectedRevision: *body.ExpectedRevision, Name: body.Name, Description: body.Description, AspectRatio: body.AspectRatio, StylePresetID: body.StylePresetID, AllowOverseasModels: body.AllowOverseasModels})
 }
 
 // Archive makes a project read only after owning modules prove no inflight work.

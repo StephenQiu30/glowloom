@@ -43,16 +43,16 @@ func TestProjectLifecycleHTTPClosedReadPatchAndRecovery(t *testing.T) {
 		t.Fatalf("detail status=%d body=%s", read.Code, read.Body.String())
 	}
 	key := uuid.NewString()
-	patch := []byte(`{"expected_revision":1,"name":"新名称","description":"私有创作","allow_overseas_models":true}`)
+	patch := []byte(`{"expected_revision":1,"name":"新名称","aspect_ratio":"21:9","description":"私有创作","allow_overseas_models":true}`)
 	first := projectHTTPRequest(ctx, router, http.MethodPatch, path, key, patch)
-	if first.Code != 200 || json.Unmarshal(first.Body.Bytes(), &detail) != nil || detail.Name != "新名称" || detail.Revision != 2 {
+	if first.Code != 200 || json.Unmarshal(first.Body.Bytes(), &detail) != nil || detail.Name != "新名称" || detail.AspectRatio != "21:9" || detail.Revision != 2 {
 		t.Fatalf("patch status=%d body=%s", first.Code, first.Body.String())
 	}
 	replay := projectHTTPRequest(ctx, lifecycleHTTPRouter(db, actor), http.MethodPatch, path, key, patch)
 	if replay.Code != 200 || !bytes.Equal(first.Body.Bytes(), replay.Body.Bytes()) {
 		t.Fatal("HTTP persistent first response changed", replay.Code)
 	}
-	for _, body := range []string{`{"expected_revision":2,"status":"archived"}`, `{"expected_revision":2,"aspect_ratio":"9:16"}`, `{"expected_revision":null,"name":"invalid"}`, `{"expected_revision":2,"name":"bad\u0000name"}`, `{"expected_revision":2}`} {
+	for _, body := range []string{`{"expected_revision":2,"status":"archived"}`, `{"expected_revision":2,"aspect_ratio":"7:0"}`, `{"expected_revision":null,"name":"invalid"}`, `{"expected_revision":2,"name":"bad\u0000name"}`, `{"expected_revision":2}`} {
 		bad := projectHTTPRequest(ctx, router, http.MethodPatch, path, uuid.NewString(), []byte(body))
 		if bad.Code != 422 {
 			t.Fatalf("unclosed patch status=%d body=%s", bad.Code, bad.Body.String())

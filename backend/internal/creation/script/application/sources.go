@@ -51,6 +51,7 @@ type SourceInput struct {
 
 // SourceCommand is a whole atomic editor command, including the complete reorder set.
 type SourceCommand struct {
+	AppendEpisode    bool                `json:"append_episode,omitempty"`
 	ProjectID        uuid.UUID           `json:"project_id"`
 	Key              uuid.UUID           `json:"key"`
 	RequestID        uuid.UUID           `json:"request_id"`
@@ -72,13 +73,14 @@ type SourceChange struct {
 
 // SourceReceipt is the permanent original result, not a regenerated current head.
 type SourceReceipt struct {
-	ScriptRevision  int64          `json:"script_revision"`
-	ProjectRevision int64          `json:"project_revision"`
-	VersionID       uuid.UUID      `json:"version_id"`
-	SplitSetID      uuid.UUID      `json:"split_set_id"`
-	Mappings        []SourceChange `json:"source_mappings"`
-	Changed         bool           `json:"changed"`
-	Duplicate       bool           `json:"duplicate"`
+	AppendedEpisodeID *uuid.UUID     `json:"appended_episode_id,omitempty"`
+	ScriptRevision    int64          `json:"script_revision"`
+	ProjectRevision   int64          `json:"project_revision"`
+	VersionID         uuid.UUID      `json:"version_id"`
+	SplitSetID        uuid.UUID      `json:"split_set_id"`
+	Mappings          []SourceChange `json:"source_mappings"`
+	Changed           bool           `json:"changed"`
+	Duplicate         bool           `json:"duplicate"`
 }
 
 // SourceBase contains immutable facts only; rich bodies remain private objects.

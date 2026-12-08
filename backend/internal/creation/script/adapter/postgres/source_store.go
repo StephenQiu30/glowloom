@@ -181,7 +181,31 @@ func validatePlan(actor application.Actor, p application.WritePlan) error {
 	return nil
 }
 
+// A source replacement affects every overlapping episode in that version.
+func checkAssetLocks(tx *gorm.DB, p application.WritePlan) error {
+	c := p.Command
+	if c.BaseVersionID == nil || (c.Action != domain.SourceActionUpdate && c.Action != domain.SourceActionDelete && c.Action != domain.SourceActionReorder) {
+		return nil
+	}
+	eps, err := readEpisodes(tx, p.OrgID, c.ProjectID, *c.BaseVersionID, false)
+	if err != nil {
+		return err
+	}
+	var locked bool
+	err = tx.Raw(`SELECT EXISTS (SELECT 1 FROM script.episode e JOIN agent_business.episode_production prod ON prod.episode_id=e.id JOIN script.script_version v ON v.id=e.script_version_id CROSS JOIN LATERAL jsonb_array_elements(v.source_spans) s WHERE e.org_id=? AND e.project_id=? AND e.id IN ? AND NOT e.is_delete AND jsonb_array_length(prod.definitions)>0 AND (?::uuid IS NULL OR (s->>'source_lineage_id')::uuid=?::uuid) AND (s->>'start')::int<e.span_end AND (s->>'end')::int>e.span_start)`, p.OrgID, c.ProjectID, episodeIDs(eps), c.LineageID, c.LineageID).Row().Scan(&locked)
+	if err != nil {
+		return err
+	}
+	if locked {
+		return application.ErrConflict
+	}
+	return nil
+}
+
 func checkHead(state domain.ProjectState, p application.WritePlan) error {
+	if p.Command.AppendEpisode && state.AdoptedVersionID != nil && (state.DraftVersionID == nil || *state.AdoptedVersionID != *state.DraftVersionID) {
+		return application.ErrConflict
+	}
 	if state.Revision != p.Command.ExpectedRevision {
 		return application.ErrConflict
 	}
@@ -216,6 +240,9 @@ func (s *SourceStore) BeginWrite(ctx context.Context, actor application.Actor, p
 		}
 		state, err := readState(tx, actor.OrgID, p.Command.ProjectID, true)
 		if err != nil {
+			return err
+		}
+		if err := checkAssetLocks(tx, p); err != nil {
 			return err
 		}
 		if err := checkHead(state, p); err != nil {
@@ -327,6 +354,9 @@ func (s *SourceStore) FinishWrite(ctx context.Context, actor application.Actor, 
 		if err != nil {
 			return err
 		}
+		if err := checkAssetLocks(tx, p); err != nil {
+			return err
+		}
 		if err := checkHead(state, p); err != nil {
 			return err
 		}
@@ -360,6 +390,17 @@ func (s *SourceStore) FinishWrite(ctx context.Context, actor application.Actor, 
 		if err := insertVersion(tx, p.Version, p.Candidate); err != nil {
 			return err
 		}
+		var appended *uuid.UUID
+		changes := map[string]any{"revision": state.Revision + 1, "draft_version_id": p.Version.ID, "updated_at": p.CreatedAt}
+		if p.Command.AppendEpisode {
+			appended, err = appendEpisode(tx, p)
+			if err != nil {
+				return err
+			}
+			if state.AdoptedVersionID != nil {
+				changes["adopted_version_id"] = p.Version.ID
+			}
+		}
 		if state.Revision == 0 {
 			projectState := scriptProjectStateRow{ProjectID: p.Command.ProjectID, OrgID: actor.OrgID, Revision: 1, DraftVersionID: &p.Version.ID, UpdatedAt: p.CreatedAt}
 			if err := exactlyOne(tx.Create(&projectState)); err != nil {
@@ -367,7 +408,7 @@ func (s *SourceStore) FinishWrite(ctx context.Context, actor application.Actor, 
 			}
 		} else {
 			updated := tx.Model(&scriptProjectStateRow{}).Where("project_id = ? AND org_id = ? AND revision = ?", p.Command.ProjectID, actor.OrgID, state.Revision).
-				Updates(map[string]any{"revision": state.Revision + 1, "draft_version_id": p.Version.ID, "updated_at": p.CreatedAt})
+				Updates(changes)
 			if err := exactlyOne(updated); err != nil {
 				return err
 			}
@@ -376,7 +417,7 @@ func (s *SourceStore) FinishWrite(ctx context.Context, actor application.Actor, 
 		if err != nil {
 			return err
 		}
-		result = application.SourceReceipt{ScriptRevision: state.Revision + 1, ProjectRevision: projectRevision, VersionID: p.Version.ID, SplitSetID: p.Candidate.ID, Mappings: p.Mappings, Changed: true}
+		result = application.SourceReceipt{ScriptRevision: state.Revision + 1, ProjectRevision: projectRevision, VersionID: p.Version.ID, SplitSetID: p.Candidate.ID, Mappings: p.Mappings, AppendedEpisodeID: appended, Changed: true}
 		response, err := json.Marshal(result)
 		if err != nil {
 			return err

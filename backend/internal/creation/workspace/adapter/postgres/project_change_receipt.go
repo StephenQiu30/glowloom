@@ -41,7 +41,7 @@ func decodeProjectChangeReceipt(raw []byte, actor identityapp.Principal, input a
 		if p.Status != "active" || p.IsDelete ||
 			(input.Patch.Name != nil && p.Name != strings.TrimSpace(*input.Patch.Name)) ||
 			(input.Patch.Description != nil && p.Description != *input.Patch.Description) ||
-			(input.Patch.StylePresetID != nil && p.StylePresetID != *input.Patch.StylePresetID) ||
+			(input.Patch.AspectRatio != nil && p.AspectRatio != *input.Patch.AspectRatio) || (input.Patch.StylePresetID != nil && p.StylePresetID != *input.Patch.StylePresetID) ||
 			(input.Patch.AllowOverseasModels != nil && p.AllowOverseasModels != *input.Patch.AllowOverseasModels) ||
 			(input.Patch.SetCover && !application.SameProjectCover(input.Patch.CoverAssetID, p.CoverAssetID)) {
 			return workspacesource.ErrProjectDependencyUnavailable

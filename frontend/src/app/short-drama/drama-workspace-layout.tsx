@@ -28,6 +28,7 @@ const maxAssistantWidth = 600;
 const minStageWidth = 300;
 
 export function DramaWorkspaceLayout({
+  settings,
   navigation,
   projectToolbar,
   assistantToolbar,
@@ -40,6 +41,7 @@ export function DramaWorkspaceLayout({
   scopeID,
   locked,
 }: {
+  settings?: ReactNode;
   navigation: ReactNode;
   projectToolbar: ReactNode;
   assistantToolbar: ReactNode;
@@ -91,12 +93,13 @@ export function DramaWorkspaceLayout({
           <header className={styles.projectHeader}>
             {projectToolbar}
             <DramaAccountToolbar
+              settings={settings}
               scopeID={scopeID}
               locked={locked}
               compact={
                 mobile ||
                 (editorWidth !== undefined &&
-                  editorWidth - (open ? dockWidth : 0) < 520)
+                  editorWidth - (open ? dockWidth : 0) < 760)
               }
             />
           </header>

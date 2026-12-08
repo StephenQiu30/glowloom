@@ -53,7 +53,7 @@ func (i ProjectChangeInput) Validate() error {
 	if p.ProjectID == uuid.Nil || p.ExpectedRevision < 1 || p.ExpectedRevision >= math.MaxInt32 || i.IdempotencyKey == uuid.Nil || err != nil || requestID == uuid.Nil || requestID.String() != p.RequestID {
 		return ErrInvalidProjectChange
 	}
-	hasPatch := p.Name != nil || p.Description != nil || p.StylePresetID != nil || p.AllowOverseasModels != nil || p.SetCover || p.CoverAssetID != nil
+	hasPatch := p.AspectRatio != nil || p.Name != nil || p.Description != nil || p.StylePresetID != nil || p.AllowOverseasModels != nil || p.SetCover || p.CoverAssetID != nil
 	switch i.Action {
 	case "patch":
 		if !hasPatch || !validProjectPatch(p) {
@@ -156,6 +156,13 @@ func validProjectSnapshot(s ProjectSnapshot, actor identityapp.Principal, id uui
 }
 
 func validProjectPatch(input UpdateProjectInput) bool {
+	if input.AspectRatio != nil {
+		switch *input.AspectRatio {
+		case "9:16", "16:9", "21:9", "3:4", "4:3", "1:1":
+		default:
+			return false
+		}
+	}
 	if (!input.SetCover && input.CoverAssetID != nil) || (input.CoverAssetID != nil && *input.CoverAssetID == uuid.Nil) {
 		return false
 	}
@@ -182,6 +189,9 @@ func applyProjectPatch(before domain.Project, input UpdateProjectInput) domain.P
 	}
 	if input.Description != nil {
 		after.Description = *input.Description
+	}
+	if input.AspectRatio != nil {
+		after.AspectRatio = *input.AspectRatio
 	}
 	if input.StylePresetID != nil {
 		after.StylePresetID = *input.StylePresetID

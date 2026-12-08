@@ -68,7 +68,7 @@ func (p *Project) Validate() error {
 	name := strings.TrimSpace(p.Name)
 	if p.ID == uuid.Nil || p.OrgID == uuid.Nil || name == "" ||
 		!utf8.ValidString(p.Name) || utf8.RuneCountInString(p.Name) > 50 ||
-		(p.AspectRatio != "9:16" && p.AspectRatio != "16:9" && p.AspectRatio != "1:1") ||
+		(p.AspectRatio != "9:16" && p.AspectRatio != "16:9" && p.AspectRatio != "1:1" && p.AspectRatio != "3:4" && p.AspectRatio != "4:3" && p.AspectRatio != "21:9") ||
 		p.Resolution != "1080p" ||
 		(p.Status != ProjectStatusActive && p.Status != ProjectStatusArchived && p.Status != ProjectStatusCopying) ||
 		p.Revision < 1 || p.Revision > math.MaxInt32 ||

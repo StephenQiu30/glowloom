@@ -20,6 +20,7 @@ const api = (() => ({
   list: mockFn(),
   sources: mockFn(),
   source: mockFn(),
+  episodeText: mockFn(),
 }))();
 
 jest.doMock("@/api/script", () => ({
@@ -29,12 +30,15 @@ jest.doMock("@/api/script", () => ({
   listScriptFileImports: api.list,
   listScriptSources: api.sources,
   getScriptSource: api.source,
+  getScriptVersionSourceText: api.episodeText,
 }));
 
 jest.doMock("@/api/media", () => ({ uploadMediaAsset: api.upload }));
 
 const { ScriptPanel } =
   require("@/app/short-drama/script-panel") as typeof import("@/app/short-drama/script-panel");
+const { ScriptEpisodeReader } =
+  require("@/app/short-drama/script-episode-reader") as typeof import("@/app/short-drama/script-episode-reader");
 const { RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 
@@ -63,6 +67,60 @@ function setup() {
   );
   return refresh;
 }
+
+it("只读取展开分集的规范区间，拒绝其他版本的正文回执", async () => {
+  const episodes = [
+    { id: "episode-one", title: "第1集 归航", span_start: 0, span_end: 21 },
+    { id: "episode-two", title: "第2集 灯亮", span_start: 21, span_end: 42 },
+  ];
+  const second = {
+    script_version_id: resource,
+    span_start: 21,
+    span_end: 42,
+  };
+  api.episodeText
+    .mockResolvedValueOnce({
+      script_version_id: resource,
+      span_start: 0,
+      span_end: 21,
+      text: "第1集 归航\n外景 码头 黄昏",
+    })
+    .mockResolvedValueOnce({
+      ...second,
+      script_version_id: project,
+      text: "旧版本正文",
+    })
+    .mockResolvedValueOnce({ ...second, text: "内景 灯塔 夜" });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ScriptEpisodeReader
+        episodes={episodes}
+        owner="test-owner"
+        projectID={project}
+        version={resource}
+      />
+    </SWRConfig>,
+  );
+  await screen.findByText("外景 码头 黄昏");
+  expect(api.episodeText.mock.calls).toEqual([
+    [{ pid: project, vid: resource, from: 0, to: 21 }],
+    [{ pid: project, vid: resource, from: 21, to: 42 }],
+  ]);
+  await screen.findByRole("alert");
+  expect(screen.queryByText("旧版本正文")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  await screen.findByText("内景 灯塔 夜");
+  fireEvent.click(screen.getByRole("button", { name: /收起全部/ }));
+  expect(screen.queryByText("内景 灯塔 夜")).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: "第2集 灯亮" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(api.episodeText.mock.calls[2]).toEqual([
+    { pid: project, vid: resource, from: 21, to: 42 },
+  ]);
+});
 
 it("粘贴剧本受理结果未知时重放原内容与幂等键", async () => {
   const refresh = setup();

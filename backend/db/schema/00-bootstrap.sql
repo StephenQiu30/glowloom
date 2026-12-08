@@ -369,9 +369,8 @@ CREATE FUNCTION workspace.protect_project_update() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-  IF NEW.aspect_ratio IS DISTINCT FROM OLD.aspect_ratio
-     OR NEW.style_type IS DISTINCT FROM OLD.style_type THEN
-    RAISE EXCEPTION 'project aspect_ratio and style_type are immutable';
+  IF NEW.style_type IS DISTINCT FROM OLD.style_type THEN
+    RAISE EXCEPTION 'project style_type is immutable';
   END IF;
   NEW.update_time := now();
   RETURN NEW;

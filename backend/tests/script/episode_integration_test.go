@@ -63,6 +63,59 @@ func TestScriptEpisodesPGWholeConfirmationHistoryRetainsIdentityAndPreface(t *te
 	if err := db.Exec(`UPDATE script.split_confirmation SET revision=99 WHERE project_id=?`, pid).Error; err == nil {
 		t.Fatal("runtime can rewrite confirmations")
 	}
+	lockedID := first.Episodes[0].ID
+	if err := owner.Exec(`INSERT INTO agent_business.episode_production(episode_id,revision,continuity,definitions,scenes) VALUES (?,1,repeat('a',64),'[{}]','[]')`, lockedID).Error; err != nil {
+		t.Fatal(err)
+	}
+	locked, err := store.Episodes(t.Context(), scriptActor(actor), pid, saved.VersionID)
+	if err != nil || len(locked.LockedEpisodeIDs) != 1 || locked.LockedEpisodeIDs[0] != lockedID {
+		t.Fatal("episode asset lock", locked.LockedEpisodeIDs, err)
+	}
+	update := input
+	update.Key, update.RequestID = uuid.New(), uuid.New()
+	update.Action = "update"
+	update.ExpectedRevision = second.ScriptRevision
+	update.BaseVersionID = &saved.VersionID
+	update.LineageID = &saved.Mappings[0].LineageID
+	update.Sources = input.Sources[:1]
+	update.Sources[0].Document.Content[0].Content[0].Text = "改写"
+	if _, err := sourceService.Write(t.Context(), scriptActor(actor), update); !errors.Is(err, app.ErrConflict) {
+		t.Fatal("locked episode write", err)
+	}
+
+	add := input
+	add.Action = "create"
+	add.AppendEpisode = true
+	add.Sources = input.Sources[1:]
+	add.ExpectedRevision = second.ScriptRevision
+	add.BaseVersionID = &saved.VersionID
+	for n := 3; n <= 4; n++ {
+		add.Key, add.RequestID = uuid.New(), uuid.New()
+		receipt, err := sourceService.Write(t.Context(), scriptActor(actor), add)
+		if err != nil || receipt.AppendedEpisodeID == nil {
+			t.Fatal("append", err)
+		}
+		again, err := sourceService.Write(t.Context(), scriptActor(actor), add)
+		if err != nil || again.AppendedEpisodeID == nil || *again.AppendedEpisodeID != *receipt.AppendedEpisodeID {
+			t.Fatal("append replay", err)
+		}
+		current, err := store.Episodes(t.Context(), scriptActor(actor), pid, receipt.VersionID)
+		if err != nil || len(current.Episodes) != n || current.Episodes[n-1].ID != *receipt.AppendedEpisodeID || current.Episodes[0].ID != lockedID || current.Episodes[1].ID != first.Episodes[1].ID || len(current.LockedEpisodeIDs) != 1 || current.LockedEpisodeIDs[0] != lockedID {
+			t.Fatal("retained episodes and locks", err)
+		}
+		add.ExpectedRevision = receipt.ScriptRevision
+		add.BaseVersionID = &receipt.VersionID
+	}
+	update.Key, update.RequestID = uuid.New(), uuid.New()
+	update.ExpectedRevision, update.BaseVersionID = add.ExpectedRevision, add.BaseVersionID
+	if _, err := sourceService.Write(t.Context(), scriptActor(actor), update); !errors.Is(err, app.ErrConflict) {
+		t.Fatal("retained asset lock", err)
+	}
+	old, err := store.Episodes(t.Context(), scriptActor(actor), pid, saved.VersionID)
+	if err != nil || len(old.Episodes) != 2 || old.Episodes[1].End != first.Episodes[1].End {
+		t.Fatal("original version changed", err)
+	}
+
 }
 
 func TestScriptStructuresPGImmutableCandidatesConfirmAndMissingImpactFence(t *testing.T) {

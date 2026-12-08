@@ -192,6 +192,7 @@ const CanvasConversationPanel = dynamic(
 );
 
 type ProjectCanvasOptions = {
+  takeLibraryCreation?: import("../canvas-editor/types/canvas-document-integration").CanvasDocumentIntegration["takeLibraryCreation"];
   dramaView?: "canvas" | "edit";
   collaborationSlot?: HTMLElement | null;
   onOpenProjectAgent?: (selection?: CanvasSelection) => void;
@@ -240,6 +241,7 @@ function CollaborativeEditor({
   scopeID,
   initialAgentSession,
   initialNodeID,
+  takeLibraryCreation,
   sourceConversationHref,
   dramaView,
   collaborationSlot,
@@ -721,6 +723,10 @@ function CollaborativeEditor({
               getWriteBase: client.getWriteBase,
               initialState: graph,
               initialNodeID: effectiveInitialNodeID,
+              takeLibraryCreation:
+                view.connected && view.writable && !view.migration
+                  ? takeLibraryCreation
+                  : undefined,
               viewStateKey: canvasViewKey(
                 actorID,
                 scopeID,

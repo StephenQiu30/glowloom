@@ -3,7 +3,9 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import useSWR from "swr";
+import { AddEpisode, generateScripts } from "./episode-actions";
+import { ListChecks } from "lucide-react";
+import useSWR, { useSWRConfig } from "swr";
 import {
   createEpisodeStoryboard,
   getAgentEpisodeProduction,
@@ -25,15 +27,9 @@ import {
 } from "@/api/script";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { isProjectID } from "@/components/projects/project";
-import { Clapperboard, Film, LayoutGrid, RefreshCw } from "lucide-react";
+import { Clapperboard, Film, Play, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "cn";
 import {
@@ -87,6 +83,56 @@ export function EpisodeProduction(props: Props) {
     () => listScriptEpisodes({ pid: projectID, version_id: version! }),
   );
   const { selectedEpisode, onSelectEpisode, onLock } = props;
+  const { mutate } = useSWRConfig();
+  const [batch, setBatch] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [initialReview, setInitialReview] = useState<{
+    commands: string;
+    value: API.SceneTimeline;
+  }>();
+  const available = useSWR(
+    batch
+      ? [
+          owner,
+          projectID,
+          version,
+          "batch-episodes",
+          splits.data?.head?.split_revision,
+        ]
+      : null,
+    async () => {
+      const ids: string[] = [];
+      for (const ep of splits.data?.episodes ?? []) {
+        if (!ep.id || ep.is_delete || ep.project_id !== projectID) continue;
+        const plan = await getAgentEpisodeProduction({
+          pid: projectID,
+          eid: ep.id,
+        });
+        if (
+          plan.episode_id === ep.id &&
+          plan.canvas_id === props.canvasID &&
+          !plan.needs_review &&
+          plan.scenes?.length &&
+          plan.scenes.every((s) => !s.deliveries?.length)
+        )
+          ids.push(ep.id);
+      }
+      return ids;
+    },
+  );
+  const eligible = available.data ?? [];
+  const selected = eligible.filter((id) => chosen.includes(id));
+  function generate(ids: string[]) {
+    void write.submit(async ({ signal }) => {
+      await generateScripts(projectID, ids, signal, (id, data) =>
+        mutate([owner, projectID, id, "episode-production"], data, false),
+      );
+      setBatch(false);
+      setChosen([]);
+      void available.mutate();
+    });
+  }
+  const [editing, setEditing] = useState(false);
   const [sceneLocked, setSceneLocked] = useState(false);
   const write = useScriptWrite();
   useEffect(() => {
@@ -161,7 +207,60 @@ export function EpisodeProduction(props: Props) {
             {episodes.length > 0 && "共 " + episodes.length + " 集"}
           </p>
         </div>
+        {!editing && props.writable && episodes.length > 0 && (
+          <div className="flex items-center gap-2 self-end">
+            {!batch && (
+              <AddEpisode
+                pid={projectID}
+                episodes={episodes}
+                head={head}
+                write={write}
+                done={async (id) => {
+                  await props.onChange();
+                  onSelectEpisode(id);
+                }}
+              />
+            )}
+            <Button
+              variant="secondary"
+              disabled={write.locked}
+              onClick={() => {
+                setChosen([]);
+                setBatch(!batch);
+              }}
+            >
+              {!batch && <ListChecks data-icon="inline-start" />}
+              {batch ? "取消" : "批量"}
+            </Button>
+            {batch && (
+              <Button
+                variant="secondary"
+                disabled={write.locked || !eligible.length}
+                onClick={() =>
+                  setChosen(selected.length === eligible.length ? [] : eligible)
+                }
+              >
+                {selected.length && selected.length === eligible.length
+                  ? "取消全选"
+                  : "全选"}
+              </Button>
+            )}
+            {batch && selected.length > 0 && (
+              <Button
+                disabled={write.locked}
+                onClick={() => generate(selected)}
+              >
+                批量生成脚本
+              </Button>
+            )}
+          </div>
+        )}
       </header>
+      {batch && !available.isLoading && !eligible.length && (
+        <p role="status">
+          {available.error ? "读取分集失败" : "暂无待生成脚本的分集"}
+        </p>
+      )}
       {!id && !current.candidate?.boundaries?.length ? (
         <ContentState
           title="暂无可确认的分集"
@@ -215,70 +314,233 @@ export function EpisodeProduction(props: Props) {
         </>
       ) : (
         <>
-          <div
-            className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-3"
-            aria-label="分集列表"
-          >
-            {episodes.map((episode, index) => {
-              const episodeID = episode.id!;
-              const isActive = episodeID === id;
-              const title = episode.title || "第 " + (index + 1) + " 集";
-              return (
-                <Card
-                  key={episodeID}
+          {!editing ? (
+            <div
+              className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-3"
+              aria-label="分集列表"
+            >
+              {episodes.map((episode, index) => (
+                <EpisodeCard
+                  key={episode.id}
+                  owner={owner}
+                  projectID={projectID}
+                  canvasID={props.canvasID}
+                  episodeID={episode.id!}
+                  title={episode.title || `第 ${index + 1} 集`}
+                  disabled={sceneLocked || write.locked}
+                  onEdit={() => {
+                    onSelectEpisode(episode.id!);
+                    setEditing(true);
+                  }}
+                  batch={batch}
+                  writable={props.writable}
+                  eligible={eligible.includes(episode.id!)}
+                  checked={selected.includes(episode.id!)}
+                  toggle={() =>
+                    setChosen((prev) =>
+                      prev.includes(episode.id!)
+                        ? prev.filter((i) => i !== episode.id)
+                        : [...prev, episode.id!],
+                    )
+                  }
+                  generate={() => generate([episode.id!])}
+                  compose={(plan) => {
+                    const eid = episode.id!;
+                    const commands = plan.scenes!.map((s) =>
+                      s.deliveries?.length === 1
+                        ? (s.deliveries[0].command_id ?? "")
+                        : "",
+                    );
+                    if (!commands.every(Boolean) || !plan.continuity) {
+                      onSelectEpisode(eid);
+                      setEditing(true);
+                      return;
+                    }
+                    const continuity = plan.continuity;
+                    void write.submit(async ({ signal }) => {
+                      const value = await assembleAgentEpisodeTimeline(
+                        { pid: projectID, eid },
+                        { commands, continuity },
+                        { signal },
+                      );
+                      if (
+                        value.canvas_id !== props.canvasID ||
+                        value.shots?.length !== commands.length * 3
+                      )
+                        throw new RequestError("invalid_receipt");
+                      setInitialReview({
+                        commands: JSON.stringify([continuity, commands]),
+                        value,
+                      });
+                      onSelectEpisode(eid);
+                      setEditing(true);
+                    });
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="ghost"
                   size="sm"
-                  className={cn("transition-colors", isActive && "ring-ring")}
+                  disabled={sceneLocked || write.locked}
+                  onClick={() => {
+                    setEditing(false);
+                    setInitialReview(undefined);
+                  }}
                 >
-                  <CardHeader className="min-w-0 items-center">
-                    <CardTitle>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="h-auto max-w-full min-w-0 justify-start gap-3 px-1 text-left"
-                        aria-pressed={isActive}
-                        disabled={sceneLocked || write.locked}
-                        onClick={() => onSelectEpisode(episodeID)}
-                      >
-                        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted">
-                          <Film />
-                        </span>
-                        <span className="min-w-0 truncate">{title}</span>
-                      </Button>
-                    </CardTitle>
-                    {isActive && (
-                      <CardAction>
-                        <Badge variant="secondary">当前集</Badge>
-                      </CardAction>
-                    )}
-                  </CardHeader>
-                  {isActive && (
-                    <CardContent className="flex justify-end">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={sceneLocked || write.locked}
-                        onClick={() => props.onOpenCanvas(episodeID)}
-                      >
-                        <LayoutGrid data-icon="inline-start" />
-                        打开项目画布
-                      </Button>
-                    </CardContent>
-                  )}
-                </Card>
-              );
-            })}
-          </div>
-          <EpisodeWorkspace
-            key={id}
-            {...props}
-            episode={id}
-            currentEpisode={activeEpisode!}
-            onLock={setSceneLocked}
-          />
+                  返回分集列表
+                </Button>
+                <h3>{activeEpisode?.title}</h3>
+              </div>
+              <EpisodeWorkspace
+                key={id}
+                {...props}
+                episode={id}
+                initialReview={initialReview}
+                currentEpisode={activeEpisode!}
+                onLock={setSceneLocked}
+              />
+            </>
+          )}
         </>
       )}
       <WriteError write={write} />
     </section>
+  );
+}
+
+function EpisodeCard({
+  owner,
+  projectID,
+  canvasID,
+  episodeID,
+  title,
+  disabled,
+  onEdit,
+  batch,
+  eligible,
+  checked,
+  toggle,
+  generate,
+  compose,
+  writable,
+}: {
+  owner: string;
+  projectID: string;
+  canvasID: string;
+  episodeID: string;
+  title: string;
+  disabled: boolean;
+  onEdit: () => void;
+  batch: boolean;
+  eligible: boolean;
+  checked: boolean;
+  toggle: () => void;
+  generate: () => void;
+  compose: (plan: API.EpisodeProduction) => void;
+  writable: boolean;
+}) {
+  const { data, error } = useSWR(
+    [owner, projectID, episodeID, "episode-production"],
+    async () => {
+      const plan = await getAgentEpisodeProduction({
+        pid: projectID,
+        eid: episodeID,
+      });
+      if (
+        plan.episode_id !== episodeID ||
+        plan.canvas_id !== canvasID ||
+        !plan.scenes?.length
+      )
+        throw new RequestError("invalid_receipt");
+      return plan;
+    },
+  );
+  const ready =
+    data?.scenes?.filter((scene) => scene.deliveries?.length).length ?? 0;
+  const count = (kind: string) =>
+    data?.definitions?.filter((d) => d.kind === kind).length ?? 0;
+  return (
+    <Card size="sm" className="min-w-0 border-0 shadow-none">
+      <CardContent className="flex min-w-0 gap-4">
+        <Button
+          variant="secondary"
+          className="h-32 w-24 shrink-0"
+          aria-label={`打开${title}`}
+          disabled={disabled || (batch && !eligible)}
+          onClick={batch ? toggle : onEdit}
+        >
+          <Play />
+        </Button>
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+          <Badge variant="secondary">
+            {error
+              ? "读取失败"
+              : !data
+                ? "读取中"
+                : ready === data.scenes?.length
+                  ? "分镜已完成"
+                  : ready
+                    ? "制作中"
+                    : "待生成"}
+          </Badge>
+          <CardTitle className="max-w-full truncate">{title}</CardTitle>
+          {data && (
+            <p className="text-xs text-muted-foreground">
+              角色 {count("character")} · 场景 {count("location")} · 分镜{" "}
+              {ready}/{data.scenes?.length}
+            </p>
+          )}
+          <div className="mt-auto flex flex-wrap justify-end gap-2 self-end">
+            {batch ? (
+              eligible && (
+                <Label>
+                  <Checkbox
+                    aria-label={title}
+                    checked={checked}
+                    onCheckedChange={toggle}
+                    disabled={disabled}
+                  />
+                  {title}
+                </Label>
+              )
+            ) : (
+              <>
+                {!ready && writable && (
+                  <Button
+                    size="sm"
+                    disabled={disabled || !data || data.needs_review}
+                    onClick={generate}
+                  >
+                    生成脚本
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={onEdit}
+                >
+                  编辑
+                </Button>
+                {data && ready > 0 && ready === data.scenes?.length && (
+                  <Button
+                    size="sm"
+                    disabled={disabled || !writable}
+                    onClick={() => compose(data)}
+                  >
+                    合成全集
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -298,6 +560,7 @@ function WriteError({ write }: { write: ReturnType<typeof useScriptWrite> }) {
 }
 
 function EpisodeWorkspace({
+  initialReview,
   owner,
   projectID,
   canvasID,
@@ -311,7 +574,11 @@ function EpisodeWorkspace({
   onOpenTimeline,
   onOpenAssets,
   onOpenSession,
-}: Props & { episode: string; currentEpisode: API.Episode }) {
+}: Props & {
+  initialReview?: { commands: string; value: API.SceneTimeline };
+  episode: string;
+  currentEpisode: API.Episode;
+}) {
   const params = { pid: projectID, eid: episode };
   const plan = useSWR(
     [owner, projectID, episode, "episode-production"],
@@ -350,10 +617,13 @@ function EpisodeWorkspace({
   });
   const [selected, setSelected] = useState<API.EpisodeReference[]>();
   const [choices, setChoices] = useState<Record<number, string>>({});
-  const [review, setReview] = useState<{
-    commands: string;
-    value: API.SceneTimeline;
-  }>();
+  const [review, setReview] = useState<
+    | {
+        commands: string;
+        value: API.SceneTimeline;
+      }
+    | undefined
+  >(initialReview);
   const write = useScriptWrite();
   useEffect(() => {
     onLock(write.locked);
@@ -440,7 +710,7 @@ function EpisodeWorkspace({
     });
   }
   return (
-    <div className="grid gap-5">
+    <div className="flex flex-col gap-5">
       <Card className="rounded-2xl border-0 bg-card shadow-none">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-4">
           <div className="flex items-center gap-2.5">
@@ -812,7 +1082,7 @@ function EpisodeWorkspace({
       </Card>
       {preview && (
         <Card
-          className="rounded-2xl border-0 bg-card shadow-none"
+          className="-order-1 rounded-2xl border-0 bg-card shadow-none"
           aria-label="整集素材与时间线"
         >
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-4">

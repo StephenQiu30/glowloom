@@ -6,7 +6,7 @@ import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FieldError } from "@/components/ui/field";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
 import { ChevronRight, Ellipsis, FileText, FolderClosed } from "lucide-react";
@@ -117,7 +117,12 @@ export function ScriptPanel({
   generatedText,
   initialInput,
   onConsumed,
-  onOpenEpisodes,
+  episodeReader,
+  actionsTarget,
+  navigationLocked = false,
+  lockedEpisodes = [],
+  previewSource,
+  onPreviewSource,
   sourceDirectory,
   cardSkills = [],
   onPrepareCards,
@@ -137,7 +142,12 @@ export function ScriptPanel({
   onLock: (locked: boolean) => void;
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
-  onOpenEpisodes?: () => void;
+  episodeReader?: ReactNode;
+  actionsTarget?: HTMLDivElement | null;
+  navigationLocked?: boolean;
+  lockedEpisodes?: API.Episode[];
+  previewSource?: string;
+  onPreviewSource?: (title?: string) => void;
   sourceDirectory?: HTMLUListElement | null;
   onPrepareCards?: (
     method: string,
@@ -154,6 +164,7 @@ export function ScriptPanel({
   const [rights, setRights] = useState(false);
   const [chosenSource, setSelected] = useState(initialExcerpt?.lineage_id);
   const [showImport, setShowImport] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
   const [edit, setEdit] = useState<{
     source: API.SourceDetail;
     version: string;
@@ -168,6 +179,7 @@ export function ScriptPanel({
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const [excerptError, setExcerptError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const focusImportAfterMenu = useRef(false);
   useEffect(() => {
     onLock(write.locked);
     return () => onLock(false);
@@ -201,6 +213,12 @@ export function ScriptPanel({
     () => getScriptSource({ ...sourceParams, lineage: selected! }),
   );
   const sourceDetail = detail.data;
+  const span = sourceDetail?.source_span;
+  const assetLocked = lockedEpisodes.some(
+    (e) =>
+      (e.span_start ?? 0) < (span?.end ?? Infinity) &&
+      (e.span_end ?? Infinity) > (span?.start ?? 0),
+  );
   useEffect(() => {
     const el = sourceInput.current;
     if (
@@ -327,6 +345,7 @@ export function ScriptPanel({
     if (
       !edit ||
       !writable ||
+      assetLocked ||
       !edit.rights ||
       !isProjectID(edit.source.source_lineage_id) ||
       !edit.text.trim() ||
@@ -399,11 +418,64 @@ export function ScriptPanel({
     return isProjectID(id) ? [{ id, title: source.title || "未命名来源" }] : [];
   });
   const sourceSelectionLocked = !!edit || write.locked;
+  const readingEpisodes = Boolean(
+    episodeReader && !showOriginal && !previewSource && !showImport,
+  );
+  const canToggleImport = writable && !initialInput && !generatedText;
+  const scriptActions = active &&
+    headVersion &&
+    (canToggleImport || episodeReader) && (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="secondary"
+            size="icon-lg"
+
+            aria-label="更多剧本操作"
+            disabled={sourceSelectionLocked || navigationLocked}
+          >
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(event) => {
+            if (focusImportAfterMenu.current && fileInput.current) {
+              focusImportAfterMenu.current = false;
+              event.preventDefault();
+              fileInput.current.focus();
+            }
+          }}
+        >
+          <DropdownMenuGroup>
+            {canToggleImport && (
+              <DropdownMenuItem
+                onSelect={() => {
+                  focusImportAfterMenu.current = !showImport;
+
+                  setShowImport(!showImport);
+                }}
+              >
+                {showImport ? "收起导入" : "导入剧本"}
+              </DropdownMenuItem>
+            )}
+            {episodeReader && (
+              <DropdownMenuItem
+                onSelect={() => setShowOriginal(readingEpisodes)}
+              >
+                {readingEpisodes ? "查看原稿" : "查看分集正文"}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
   return (
     <div
       className={styles.scriptGrid}
       data-has-script={!!headVersion || undefined}
     >
+      {actionsTarget && createPortal(scriptActions, actionsTarget)}
       {writable && (
         <form
           hidden={
@@ -523,42 +595,12 @@ export function ScriptPanel({
           </Button>
         </form>
       )}
-      <section className={styles.surface}>
-        <div className={styles.sectionHeader}>
-          <h2 className={styles.heading}>{onlySource?.title ?? "剧本来源"}</h2>
-          {headVersion &&
-            ((writable && !initialInput && !generatedText) ||
-              onOpenEpisodes) && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="更多剧本操作"
-                    disabled={write.locked || !!edit}
-                  >
-                    <Ellipsis />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuGroup>
-                    {writable && !initialInput && !generatedText && (
-                      <DropdownMenuItem
-                        onSelect={() => setShowImport(!showImport)}
-                      >
-                        {showImport ? "收起导入" : "导入剧本"}
-                      </DropdownMenuItem>
-                    )}
-                    {onOpenEpisodes && (
-                      <DropdownMenuItem onSelect={onOpenEpisodes}>
-                        查看分集
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-        </div>
+      {active && readingEpisodes && episodeReader}
+      <section className={styles.surface} hidden={readingEpisodes}>
+        {!previewSource && (
+          <h3 className={styles.heading}>{onlySource?.title ?? "剧本来源"}</h3>
+        )}
+        {actionsTarget === undefined && scriptActions}
         {initialExcerpt && (
           <p className="text-sm text-muted-foreground">
             正在查看此次制作引用的剧本版本。
@@ -590,25 +632,30 @@ export function ScriptPanel({
                 <CollapsibleTrigger asChild>
                   <SidebarMenuButton>
                     <FolderClosed />
-                    <span>剧本来源</span>
+                    <span>上传的素材</span>
                     <ChevronRight className="ml-auto group-data-[state=open]/menu-button:rotate-90" />
                   </SidebarMenuButton>
                 </CollapsibleTrigger>
                 <CollapsibleContent asChild>
-                  <SidebarMenuSub aria-label="剧本来源">
+                  <SidebarMenuSub aria-label="上传的素材">
                     {sourceRows.map(({ id, title }) => (
                       <SidebarMenuSubItem key={id}>
                         <SidebarMenuSubButton
                           asChild
-                          isActive={selected === id}
+                          isActive={!!previewSource && selected === id}
                           className="w-full justify-start font-normal"
                         >
                           <Button
                             type="button"
                             variant="ghost"
-                            aria-pressed={selected === id}
+                            aria-pressed={!!previewSource && selected === id}
                             disabled={sourceSelectionLocked}
-                            onClick={() => setSelected(id)}
+                            onClick={() => {
+                              setSelected(id);
+                              setShowOriginal(false);
+                              setShowImport(false);
+                              onPreviewSource?.(title);
+                            }}
                           >
                             <FileText />
                             <span>{title}</span>
@@ -680,7 +727,7 @@ export function ScriptPanel({
           <div className="grid gap-2">
             <Textarea
               ref={sourceInput}
-              readOnly={!edit || !writable}
+              readOnly={!edit || !writable || assetLocked}
               disabled={write.pending}
               onChange={(event) => {
                 if (edit) setEdit({ ...edit, text: event.target.value });
@@ -691,7 +738,9 @@ export function ScriptPanel({
               className={styles.manuscript}
               value={edit?.text ?? sourceDetail.plain_text ?? ""}
             />
-            {writable &&
+            {!previewSource &&
+              !assetLocked &&
+              writable &&
               !initialExcerpt &&
               version &&
               sourceDetail.source_lineage_id === selected &&
@@ -754,7 +803,8 @@ export function ScriptPanel({
                 )
               ))}
             {excerptError && <FieldError>{excerptError}</FieldError>}
-            {writable &&
+            {!previewSource &&
+              writable &&
               !edit &&
               onPrepareCards &&
               cardSkills.length > 0 &&

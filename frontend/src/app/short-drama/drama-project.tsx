@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import useSWR, { useSWRConfig } from "swr";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listAgentSkills } from "@/api/agent";
-import { readPromptDraft, listPromptDrafts } from "@/api/promptEditor";
+import { AssetTree } from "./asset-tree";
+import { listCanvases } from "@/api/canvases";
+import { readPromptDraft } from "@/api/promptEditor";
 import { readStudioBrief } from "./studio-brief";
 import { isProjectID } from "@/components/projects/project";
 import { getProject } from "@/api/projects";
@@ -19,15 +21,13 @@ import {
   SquarePlay,
   Clapperboard,
   PanelRightOpen,
-  List,
-  LayoutDashboard,
-  ChevronRight,
+  LayoutGrid,
+  Frame,
 } from "lucide-react";
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import { useConversationContext } from "@/components/conversations/conversation-context";
 import { DramaWorkspaceLayout } from "./drama-workspace-layout";
 import { DramaAssistantToolbar } from "./drama-assistant-toolbar";
-import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content";
 import { BrandMark } from "@/components/brand/brand";
 import { useIsMobile } from "@/hooks/use-mobile";
 import styles from "./project-workspace.module.css";
@@ -45,16 +45,8 @@ import {
   SidebarMenu,
   SidebarMenuItem,
   SidebarMenuButton,
-  SidebarMenuAction,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
-  SidebarMenuSubButton,
 } from "@/components/ui/sidebar";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
@@ -67,8 +59,9 @@ import {
 
 import { RequestError } from "@/lib/request";
 import { EpisodeProduction } from "./episode-production";
-import { PageBar } from "@/components/layout/page-toolbar";
+import { DramaSettings } from "./drama-settings";
 import { ScriptPanel } from "./script-panel";
+import { ScriptEpisodeReader } from "./script-episode-reader";
 import { ProductionAssets, type ProductionAssetTab } from "./production-assets";
 import { VideoPanel } from "./video-panel";
 import {
@@ -84,11 +77,7 @@ import type {
 } from "@/components/conversations/use-conversation";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { findCanvasConversation } from "@/components/canvas/assistant/canvas-conversation";
-import {
-  scriptSections,
-  scriptResult,
-  type ScriptSection,
-} from "./script-result";
+import { scriptResult } from "./script-result";
 import { createStudioDraft } from "./studio-draft";
 import { useStudioReferenceCopy } from "./use-studio-reference-copy";
 
@@ -243,46 +232,6 @@ function RecoverProject(props: ProjectProps) {
   return <ProjectWorkspace {...props} recovered={local ?? result.data} />;
 }
 
-function ResumeBrief({
-  owner,
-  projectID,
-}: {
-  owner: string;
-  projectID: string;
-}) {
-  const brief = useSWR(
-    [owner, projectID, "original-brief"],
-    async () => {
-      let cursor: string | undefined;
-      do {
-        const page = await listPromptDrafts({ pid: projectID, cursor });
-        const item = page.items?.find(
-          (s) => s.revision === 1 && s.draft?.params?.studio_v1_0,
-        );
-        if (item && isProjectID(item.draft_id)) {
-          const input = readStudioBrief(item);
-          const tab =
-            input.kind === "create"
-              ? "create"
-              : input.kind === "upload"
-                ? "script"
-                : "video";
-          return `/short-drama/${projectID}?tab=${tab}&brief=${item.draft_id}`;
-        }
-        if (!page.next_cursor || page.next_cursor === cursor) break;
-        cursor = page.next_cursor;
-      } while (cursor);
-      return null;
-    },
-    { revalidateOnFocus: false, shouldRetryOnError: false },
-  );
-  return brief.data ? (
-    <Button variant="ghost" size="sm" asChild>
-      <Link href={brief.data}>恢复建项输入</Link>
-    </Button>
-  ) : null;
-}
-
 function ProjectWorkspace({
   recovered,
   initialBrief,
@@ -306,6 +255,15 @@ function ProjectWorkspace({
     },
     [mutate, owner, projectID],
   );
+  const pendingCreation = useRef<
+    | import("@/components/canvas-editor/types/canvas-document-integration").LibraryCreation
+    | undefined
+  >(undefined);
+  const takeLibraryCreation = useCallback(() => {
+    const request = pendingCreation.current;
+    pendingCreation.current = undefined;
+    return request;
+  }, []);
   const content = useRef<HTMLDivElement>(null);
   const conversationMemory = useConversationContext();
   const scriptViewport = useRef<HTMLDivElement>(null);
@@ -360,11 +318,9 @@ function ProjectWorkspace({
   const [assetView, setAssetView] = useState<"canvas" | "list">(
     initialNode || initialCanvasView ? "canvas" : "list",
   );
-  const [selectedSection, setScriptSection] = useState<
-    ScriptSection | undefined
-  >(studioInput?.kind === "upload" || initialExcerpt ? "剧本正文" : undefined);
-  function openScriptSection(section: ScriptSection) {
-    setScriptSection(section);
+  const [previewSource, setPreviewSource] = useState<string>();
+  function openScript() {
+    setPreviewSource(undefined);
     scriptViewport.current?.scrollTo({ top: 0 });
   }
   const [assistantOverride, setAssistantOpen] = useState<boolean | undefined>(
@@ -376,7 +332,7 @@ function ProjectWorkspace({
   const [collaborationSlot, setCollaborationSlot] =
     useState<HTMLDivElement | null>(null);
   const [canvasBusy, setCanvasBusy] = useState(false);
-  const [assetTab, setAssetTab] = useState<ProductionAssetTab>("media");
+  const [assetTab, setAssetTab] = useState<ProductionAssetTab>("character");
   const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
   const [sessionID, setSessionID] = useState(
     initialTab === "video" ? undefined : initialSession,
@@ -398,6 +354,9 @@ function ProjectWorkspace({
   const [showDirectory, setShowDirectory] = useState(true);
   const [sourceDirectory, setSourceDirectory] =
     useState<HTMLUListElement | null>(null);
+  const [scriptActions, setScriptActions] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [nodeID, setNodeID] = useState(initialNode);
   const [newConversation, setNewConversation] = useState(false);
   const [scriptLocked, setScriptLocked] = useState(false);
@@ -426,7 +385,17 @@ function ProjectWorkspace({
       return { ...value, description: detail.description };
     },
   );
-  const mainCanvasID = project.data?.canvas_id;
+  const [pickedCanvas, pickCanvas] = useState<string>();
+  const canvases = useSWR(
+    stage === "assets" ? [owner, projectID, "drama-canvases"] : null,
+    () => listCanvases({ pid: projectID }),
+  );
+  const choices = (canvases.data?.items ?? []).filter(
+    (c) => c.project_id === projectID && isProjectID(c.id),
+  );
+  const mainCanvasID =
+    (stage === "assets" && choices.find((c) => c.id === pickedCanvas)?.id) ||
+    project.data?.canvas_id;
   const existingSession = useSWR(
     !sessionID &&
       !newConversation &&
@@ -462,8 +431,10 @@ function ProjectWorkspace({
     delivery_kind_includes: "shot",
   };
 
+  const needsOutline =
+    stage === "script" || (stage === "assets" && assetView === "list");
   const script = useSWR(
-    (stage === "script" || stage === "episodes") && !accessDenied(project.error)
+    (needsOutline || stage === "episodes") && !accessDenied(project.error)
       ? [owner, projectID, "script-workspace"]
       : null,
     async () => {
@@ -480,11 +451,8 @@ function ProjectWorkspace({
   );
   const scriptVersion =
     script.data?.adopted_version_id ?? script.data?.draft_version_id;
-  const scriptSection =
-    selectedSection ??
-    (scriptVersion || result["剧本正文"] ? "剧本正文" : "故事设定");
   const outline = useSWR(
-    stage === "script" && scriptVersion && !script.error && !project.error
+    needsOutline && scriptVersion && !script.error && !project.error
       ? [owner, projectID, scriptVersion, "episode-split"]
       : null,
     () => listScriptEpisodes({ pid: projectID, version_id: scriptVersion! }),
@@ -497,9 +465,14 @@ function ProjectWorkspace({
         row.project_id === projectID &&
         row.split_set_id === outline.data?.head?.confirmed_split_set_id,
     ) ?? [];
-  const outlineRows = episodes.length
-    ? episodes
-    : (outline.data?.candidate?.boundaries ?? []);
+  const canReadEpisodes =
+    !initialExcerpt &&
+    studioInput?.kind !== "upload" &&
+    !generated &&
+    !outline.error &&
+    scriptVersion ===
+      (script.data?.draft_version_id ?? script.data?.adopted_version_id) &&
+    episodes.length > 0;
   const [draft, setDraft] = useState(() => createStudioDraft(studioInput));
   const referenceCopy = useStudioReferenceCopy(
     studioInput,
@@ -651,13 +624,13 @@ function ProjectWorkspace({
           </SidebarHeader>
           <SidebarContent>
             <TooltipProvider>
-              <SidebarMenu className="items-center gap-1">
+              <SidebarMenu className="items-center gap-3">
                 {stages.map(([value, label, Icon]) => (
                   <SidebarMenuItem key={value}>
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <SidebarMenuButton
-                          className="size-12 justify-center rounded-xl max-md:size-10"
+                          className="size-10 justify-center rounded-lg"
                           data-project-stage={value}
                           aria-label={label}
                           aria-current={stage === value ? "step" : undefined}
@@ -677,40 +650,78 @@ function ProjectWorkspace({
           </SidebarContent>
         </Sidebar>
       }
+      settings={
+        stage !== "edit" && (
+          <DramaSettings
+            project={project.data}
+            owner={{ actorId: actorID, scopeId: scopeID }}
+            disabled={!canWrite || locked}
+            refresh={() => project.mutate()}
+          />
+        )
+      }
       projectToolbar={
         <>
           <h1 title={project.data.name}>{project.data.name}</h1>
-          {!studioInput && stage === "assets" && !locked && (
-            <ResumeBrief owner={owner} projectID={projectID} />
-          )}
           {studioInput?.needsFile && (
             <span role="status">本机文件未上传，请重新选择</span>
           )}
           {stage === "assets" && (
-            <ToggleGroup
-              type="single"
-              value={assetView}
-              aria-label="资产视图"
-              size="sm"
-              disabled={locked}
-              onValueChange={(value) => {
-                if (value === "list" || value === "canvas") {
-                  setAssetView(value);
-                  const url = new URL(window.location.href);
-                  url.searchParams.set("view", value);
-                  window.history.replaceState(null, "", url);
-                }
-              }}
-            >
-              <ToggleGroupItem value="list">
-                <List data-icon="inline-start" />
-                列表
-              </ToggleGroupItem>
-              <ToggleGroupItem value="canvas">
-                <LayoutDashboard data-icon="inline-start" />
-                画布
-              </ToggleGroupItem>
-            </ToggleGroup>
+            <div className="flex min-w-0 items-center rounded-lg border p-0.5">
+              <ToggleGroup
+                type="single"
+                value={assetView}
+                aria-label="资产视图"
+                size="sm"
+                disabled={locked}
+                onValueChange={(value) => {
+                  if (value === "list" || value === "canvas") {
+                    pendingCreation.current = undefined;
+                    setAssetView(value);
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("view", value);
+                    window.history.replaceState(null, "", url);
+                  }
+                }}
+              >
+                <ToggleGroupItem value="list">
+                  <LayoutGrid data-icon="inline-start" />
+                  列表
+                </ToggleGroupItem>
+                <ToggleGroupItem value="canvas">
+                  <Frame data-icon="inline-start" />
+                  画布
+                </ToggleGroupItem>
+              </ToggleGroup>
+              {mainCanvasID && (
+                <OptionSelect
+                  label="切换画布"
+                  className="h-7 max-w-32 rounded-none border-0 border-l bg-transparent px-2 text-muted-foreground shadow-none dark:bg-transparent"
+                  disabled={locked}
+                  value={mainCanvasID}
+                  options={(choices.length
+                    ? choices
+                    : [{ id: mainCanvasID, name: "未命名画布" }]
+                  ).map((c) => ({
+                    value: c.id!,
+                    label: c.name || "未命名画布",
+                  }))}
+                  onValueChange={(value) => {
+                    pickCanvas(value);
+                    setNodeID(undefined);
+                    setAutoFocusCanvasNodeID(undefined);
+                    setCanvasMentions(undefined);
+                    setCanvasSelection(undefined);
+                    setAssetView("canvas");
+                    setSessionID(undefined);
+                    const url = new URL(window.location.href);
+                    url.searchParams.set("view", "canvas");
+                    url.searchParams.delete("node");
+                    window.history.replaceState(null, "", url);
+                  }}
+                />
+              )}
+            </div>
           )}
           {stage === "edit" && (
             <OptionSelect
@@ -798,25 +809,25 @@ function ProjectWorkspace({
                 onCanvasSceneApplied={(scene) => {
                   if (
                     scene.canvasId === project.data?.canvas_id &&
-                    scene.focusNodeId
+                    isProjectID(scene.focusNodeId)
                   ) {
                     setAutoFocusCanvasNodeID(scene.focusNodeId);
                   }
                 }}
                 onOpenCanvasScene={(scene) => {
-                  if (scene.focusNodeId) {
-                    setAutoFocusCanvasNodeID(scene.focusNodeId);
-                  }
-                  if (!canvasMode) {
-                    setAssetView("canvas");
-                    openStage(
-                      "assets",
-                      `/short-drama/${projectID}?${new URLSearchParams({
-                        tab: "assets",
-                        view: "canvas",
-                      })}`,
-                    );
-                  }
+                  if (scene.canvasId !== project.data?.canvas_id) return;
+                  const focus = isProjectID(scene.focusNodeId)
+                    ? scene.focusNodeId
+                    : undefined;
+                  const query = new URLSearchParams({
+                    tab: "assets",
+                    view: "canvas",
+                  });
+                  if (focus) query.set("node", focus);
+                  if (openedEpisode) query.set("episode", openedEpisode);
+                  setAutoFocusCanvasNodeID(focus);
+                  setAssetView("canvas");
+                  openStage("assets", `/short-drama/${projectID}?${query}`);
                 }}
                 panelEmptyMessage="和短剧助手聊聊创作想法"
                 canvasSelection={canvasSelection}
@@ -832,7 +843,7 @@ function ProjectWorkspace({
                 canvasID={
                   linkedSession && sessionID === linkedSession
                     ? undefined
-                    : (project.data.canvas_id ?? undefined)
+                    : (mainCanvasID ?? undefined)
                 }
                 writable={canWrite}
                 enabled={
@@ -862,10 +873,10 @@ function ProjectWorkspace({
                         ? setResultText
                         : undefined
                     }
-                    onOpen={(name) => {
+                    onOpen={() => {
                       setResultText(text);
                       setShowScriptEditor(false);
-                      openScriptSection(name);
+                      openScript();
                       selectTab("script");
                       if (isMobile) setAssistantOpen(false);
                     }}
@@ -877,7 +888,7 @@ function ProjectWorkspace({
                         setResultText(text);
                         setGenerated(scriptResult(text)["剧本正文"] ?? text);
                         setShowScriptEditor(true);
-                        openScriptSection("剧本正文");
+                        openScript();
                         if (isMobile) setAssistantOpen(false);
                         selectTab("script");
                       }
@@ -890,23 +901,41 @@ function ProjectWorkspace({
       }
     >
       {" "}
-      {canvasMode && project.data.canvas_id && (
-        <ProjectCanvas
-          key={nodeID ?? projectID}
-          projectID={projectID}
-          canvasID={project.data.canvas_id}
-          actorID={actorID}
-          scopeID={scopeID}
-          initialNodeID={autoFocusCanvasNodeID ?? nodeID}
-          dramaView={canvasMode}
-          collaborationSlot={collaborationSlot}
-          onBusyChange={setCanvasBusy}
-          onCanvasMentionsChange={setCanvasMentions}
-          onOpenProjectAgent={(selection) => {
-            setCanvasSelection(selection);
-            setAssistantOpen(true);
-          }}
-        />
+      {canvasMode && mainCanvasID && (
+        <>
+          {canvasMode === "canvas" && (
+            <AssetTree
+              locked={locked}
+              context={
+                canvasMentions?.canvasID === mainCanvasID
+                  ? canvasMentions
+                  : undefined
+              }
+              focus={(id) => setAutoFocusCanvasNodeID(id)}
+            />
+          )}
+          <ProjectCanvas
+            key={mainCanvasID + (nodeID ?? "")}
+            projectID={projectID}
+            canvasID={mainCanvasID}
+            actorID={actorID}
+            scopeID={scopeID}
+            initialNodeID={
+              canvasMode === "edit" ? nodeID : (autoFocusCanvasNodeID ?? nodeID)
+            }
+            dramaView={canvasMode}
+            takeLibraryCreation={
+              canvasMode === "canvas" ? takeLibraryCreation : undefined
+            }
+            collaborationSlot={collaborationSlot}
+            onBusyChange={setCanvasBusy}
+            onCanvasMentionsChange={setCanvasMentions}
+            onOpenProjectAgent={(selection) => {
+              setCanvasSelection(selection);
+              setAssistantOpen(true);
+            }}
+          />
+        </>
       )}
       <div hidden={stage !== "script"} className={styles.scriptWorkspace}>
         <Sidebar
@@ -929,59 +958,16 @@ function ProjectWorkspace({
           </SidebarHeader>
           <SidebarContent>
             <SidebarMenu>
-              <Collapsible asChild defaultOpen>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    isActive={scriptSection === "剧本正文"}
-                    disabled={locked}
-                    onClick={() => openScriptSection("剧本正文")}
-                  >
-                    <BookOpen />
-                    <span>剧本</span>
-                  </SidebarMenuButton>
-                  {episodes.length > 0 && (
-                    <>
-                      <CollapsibleTrigger asChild>
-                        <SidebarMenuAction
-                          aria-label="分集目录"
-                          className="data-[state=open]:rotate-90"
-                        >
-                          <ChevronRight />
-                        </SidebarMenuAction>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent asChild>
-                        <SidebarMenuSub aria-label="分集">
-                          {episodes.map((episode) => (
-                            <SidebarMenuSubItem key={episode.id}>
-                              <SidebarMenuSubButton
-                                asChild
-                                className="w-full justify-start font-normal"
-                              >
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  disabled={locked}
-                                  onClick={() => {
-                                    setOpenedEpisode(episode.id);
-                                    openStage(
-                                      "episodes",
-                                      `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: episode.id })}`,
-                                    );
-                                  }}
-                                >
-                                  <span>
-                                    {episode.title || `第 ${episode.seq_no} 集`}
-                                  </span>
-                                </Button>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
-                          ))}
-                        </SidebarMenuSub>
-                      </CollapsibleContent>
-                    </>
-                  )}
-                </SidebarMenuItem>
-              </Collapsible>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={!previewSource}
+                  disabled={locked}
+                  onClick={openScript}
+                >
+                  <BookOpen />
+                  <span>剧本</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
             </SidebarMenu>
             {showDirectory && <SidebarMenu ref={setSourceDirectory} />}
           </SidebarContent>
@@ -999,84 +985,26 @@ function ProjectWorkspace({
               </Button>
             )}
             <header className={styles.documentHeading}>
-              <h2>剧本</h2>
-              {result["剧本正文"] ? (
-                <p>剧本累积生成{Array.from(result["剧本正文"]).length}字</p>
-              ) : episodes.length > 0 ? (
-                <p>共 {episodes.length} 集</p>
-              ) : null}
+              <h2>{previewSource || "剧本"}</h2>
+              {!previewSource && result["剧本正文"] && (
+                <p>本次生成 {Array.from(result["剧本正文"]).length} 字</p>
+              )}
             </header>
-            <Separator className="my-5" />
-            <Tabs
-              value={scriptSection}
-              onValueChange={(value) =>
-                openScriptSection(value as ScriptSection)
-              }
-            >
-              <PageBar
-                inline
-                label="剧本信息"
-                filters={
-                  <TabsList variant="pill" aria-label="剧本内容">
-                    {scriptSections.map((name) => (
-                      <TabsTrigger key={name} value={name} disabled={locked}>
-                        {name}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                }
-              ></PageBar>
-              <TabsContent value="故事设定">
-                {result["故事设定"] || project.data.description ? (
-                  <MarkdownContent
-                    className={styles.prose}
-                    value={result["故事设定"] || project.data.description || ""}
-                  />
-                ) : (
-                  <p className={styles.quiet}>
-                    在{isMobile ? "" : "右侧"}助手中开始对话，生成剧本。
-                  </p>
-                )}
-              </TabsContent>
-              <TabsContent value="分集大纲">
-                {result["分集大纲"] ? (
-                  <MarkdownContent
-                    className={styles.prose}
-                    value={result["分集大纲"]}
-                  />
-                ) : script.error || outline.error ? (
-                  <ContentState
-                    state="error"
-                    title="无法读取分集大纲"
-                    actions={
-                      <Button
-                        onClick={() => {
-                          void script.mutate();
-                          void outline.mutate();
-                        }}
-                      >
-                        重试
-                      </Button>
-                    }
-                  />
-                ) : script.isLoading || outline.isLoading ? (
-                  <ContentState state="loading" title="正在读取分集大纲" />
-                ) : outlineRows.length ? (
-                  <ol className={styles.outline}>
-                    {outlineRows.map((row) => (
-                      <li key={row.seq_no ?? row.title}>{row.title}</li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p className={styles.quiet}>暂无分集大纲</p>
-                )}
-              </TabsContent>
-              <TabsContent
-                value="剧本正文"
-                forceMount
-                hidden={scriptSection !== "剧本正文"}
+            <Separator className="my-6" />
+            <Tabs value="剧本正文">
+              <div
+                className="flex items-center justify-between"
+                hidden={!!previewSource}
               >
-                {result["剧本正文"] && !showScriptEditor && (
+                <TabsList variant="pill" aria-label="剧本工作流">
+                  <TabsTrigger value="剧本正文">剧本正文</TabsTrigger>
+                </TabsList>
+                {(!result["剧本正文"] || showScriptEditor) && (
+                  <div ref={setScriptActions} />
+                )}
+              </div>
+              <TabsContent value="剧本正文">
+                {result["剧本正文"] && !showScriptEditor && !previewSource && (
                   <>
                     <Textarea
                       aria-label="生成的剧本正文"
@@ -1097,7 +1025,11 @@ function ProjectWorkspace({
                     )}
                   </>
                 )}
-                <div hidden={!!result["剧本正文"] && !showScriptEditor}>
+                <div
+                  hidden={
+                    !!result["剧本正文"] && !showScriptEditor && !previewSource
+                  }
+                >
                   {scriptDenied || (script.error && !script.data) ? (
                     <ContentState
                       state="error"
@@ -1110,10 +1042,11 @@ function ProjectWorkspace({
                     />
                   ) : script.data ? (
                     <ScriptPanel
+                      lockedEpisodes={episodes.filter((e) =>
+                        outline.data?.locked_episode_ids?.includes(e.id),
+                      )}
                       initialExcerpt={initialExcerpt}
-                      active={
-                        stage === "script" && scriptSection === "剧本正文"
-                      }
+                      active={stage === "script"}
                       projectID={projectID}
                       owner={owner}
                       head={script.data}
@@ -1122,8 +1055,26 @@ function ProjectWorkspace({
                       initialInput={
                         studioInput?.kind === "upload" ? studioInput : undefined
                       }
-                      onOpenEpisodes={() => selectTab("episodes")}
+                      episodeReader={
+                        canReadEpisodes && scriptVersion ? (
+                          <ScriptEpisodeReader
+                            lockedIDs={outline.data?.locked_episode_ids}
+                            key={scriptVersion}
+                            episodes={episodes}
+                            owner={owner}
+                            projectID={projectID}
+                            version={scriptVersion}
+                          />
+                        ) : undefined
+                      }
+                      actionsTarget={scriptActions}
+                      navigationLocked={locked}
                       sourceDirectory={sourceDirectory}
+                      previewSource={previewSource}
+                      onPreviewSource={(title) => {
+                        setPreviewSource(title);
+                        scriptViewport.current?.scrollTo({ top: 0 });
+                      }}
                       cardSkills={cardSkills}
                       onPrepareCards={
                         canWrite && project.data.canvas_id
@@ -1187,6 +1138,8 @@ function ProjectWorkspace({
               onOpenCanvas={(episode) => {
                 setOpenedEpisode(episode);
                 setNodeID(undefined);
+                setAutoFocusCanvasNodeID(undefined);
+                pickCanvas(undefined);
                 setAssetView("canvas");
                 openStage(
                   "assets",
@@ -1202,7 +1155,7 @@ function ProjectWorkspace({
                 );
               }}
               onOpenScript={() => {
-                openScriptSection("剧本正文");
+                openScript();
                 selectTab("script");
               }}
               onOpenAssets={() => {
@@ -1242,8 +1195,43 @@ function ProjectWorkspace({
         className={styles.libraryPage}
       >
         <ProductionAssets
+          actorID={actorID}
+          scopeID={scopeID}
+          canvasID={mainCanvasID ?? undefined}
+          episodes={episodes}
+          onCanvas={(id, request) => {
+            pendingCreation.current = request;
+            setNodeID(id);
+            setAutoFocusCanvasNodeID(id);
+            setAssetView("canvas");
+            const url = new URL(window.location.href);
+            url.searchParams.set("view", "canvas");
+            if (id) url.searchParams.set("node", id);
+            else url.searchParams.delete("node");
+            window.history.replaceState(null, "", url);
+          }}
+          onGenerate={(prompt) => {
+            setDraft((current) => ({
+              ...current,
+              document: {
+                ...current.document,
+                content: [
+                  ...current.document.content.filter((p) => p.content?.length),
+                  {
+                    type: "paragraph",
+                    content: [{ type: "text", text: prompt }],
+                  },
+                ],
+              },
+            }));
+            setMethod(undefined);
+            setEpisodeTask(undefined);
+            setExcerpt(undefined);
+            setChooseSkill(false);
+            setAssistantOpen(true);
+          }}
           onScript={() => {
-            openScriptSection("剧本正文");
+            openScript();
             selectTab("script");
           }}
           onEpisodes={() => selectTab("episodes")}
@@ -1298,30 +1286,19 @@ function ScriptResultLinks({
   onAvailable,
 }: {
   text: string;
-  onOpen: (section: ScriptSection) => void;
+  onOpen: () => void;
   onAvailable?: (text: string) => void;
 }) {
   const result = scriptResult(text);
-  const hasSections = scriptSections.some((name) => result[name]);
+  const body = result["剧本正文"];
   useEffect(() => {
-    if (hasSections) onAvailable?.(text);
-  }, [hasSections, onAvailable, text]);
-  return (
-    <>
-      {scriptSections
-        .filter((name) => result[name])
-        .map((name) => (
-          <Button
-            key={name}
-            size="sm"
-            variant="link"
-            onClick={() => onOpen(name)}
-          >
-            {name}
-          </Button>
-        ))}
-    </>
-  );
+    if (body) onAvailable?.(text);
+  }, [body, onAvailable, text]);
+  return body ? (
+    <Button size="sm" variant="link" onClick={onOpen}>
+      剧本正文
+    </Button>
+  ) : null;
 }
 
 const noProjectChange = () => {};

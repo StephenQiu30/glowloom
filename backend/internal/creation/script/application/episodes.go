@@ -19,10 +19,11 @@ type VersionHead struct {
 
 // EpisodeView separates proposed boundaries from formal episode identities.
 type EpisodeView struct {
-	VersionID uuid.UUID        `json:"version_id"`
-	Head      VersionHead      `json:"head"`
-	Candidate domain.SplitSet  `json:"candidate"`
-	Episodes  []domain.Episode `json:"episodes"`
+	LockedEpisodeIDs []uuid.UUID      `json:"locked_episode_ids,omitempty"`
+	VersionID        uuid.UUID        `json:"version_id"`
+	Head             VersionHead      `json:"head"`
+	Candidate        domain.SplitSet  `json:"candidate"`
+	Episodes         []domain.Episode `json:"episodes"`
 }
 
 // SplitCommand binds every reviewed boundary to both script and split CAS.

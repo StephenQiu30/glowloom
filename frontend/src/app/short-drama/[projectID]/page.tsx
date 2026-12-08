@@ -82,7 +82,7 @@ export default async function Page({
       initialEpisode={isProjectID(episode) ? episode : undefined}
       initialExcerpt={pin}
       initialVideo={initialVideo}
-      initialNode={isProjectID(node) ? node : undefined}
+      initialNode={view !== "list" && isProjectID(node) ? node : undefined}
       initialTab={
         tab === "create"
           ? "create"

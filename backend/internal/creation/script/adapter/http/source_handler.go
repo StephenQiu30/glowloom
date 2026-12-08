@@ -45,6 +45,7 @@ func (h *SourceHandler) Register(g *gin.RouterGroup) {
 
 // SourceWriteRequest has explicit CAS and one complete rich or legacy HTML source.
 type SourceWriteRequest struct {
+	AppendEpisode    bool                    `json:"append_episode,omitempty"`
 	ExpectedRevision *int64                  `json:"expected_revision"`
 	BaseVersionID    *uuid.UUID              `json:"base_version_id,omitempty"`
 	RightsConfirmed  bool                    `json:"rights_confirmed"`
@@ -356,6 +357,7 @@ func (h *SourceHandler) writeOne(c *gin.Context, action domain.SourceAction) {
 		return
 	}
 	input.RightsConfirmed = request.RightsConfirmed
+	input.AppendEpisode = request.AppendEpisode
 	input.Sources = []application.SourceInput{source}
 	result, err := h.service.Write(c.Request.Context(), actor, input)
 	if err != nil {

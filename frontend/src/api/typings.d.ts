@@ -2607,6 +2607,7 @@ declare namespace API {
     candidate?: SplitSet;
     episodes?: Episode[];
     head?: VersionHead;
+    locked_episode_ids?: string[];
     version_id?: string;
   };
 
@@ -6040,6 +6041,7 @@ declare namespace API {
 
   type ProjectUpdateRequest = {
     allow_overseas_models?: boolean;
+    aspect_ratio?: "9:16" | "16:9" | "21:9" | "3:4" | "4:3" | "1:1";
     cover_asset_id?: string | null;
     description?: string;
     expected_revision: number;
@@ -7351,6 +7353,7 @@ declare namespace API {
   };
 
   type SourceReceipt = {
+    appended_episode_id?: string;
     changed?: boolean;
     duplicate?: boolean;
     project_revision?: number;
@@ -7437,6 +7440,7 @@ declare namespace API {
   };
 
   type SourceWriteRequest = {
+    append_episode?: boolean;
     base_version_id?: string;
     document?: RichDocument;
     expected_revision?: number;

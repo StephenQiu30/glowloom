@@ -31,6 +31,7 @@
     "cn": "^0.4.0",
     "copy-to-clipboard": "^4.0.2",
     "dayjs": "^1.11.23",
+    "fflate": "0.8.3",
     "file-saver": "^2.0.5",
     "geist": "1.8.1",
     "lucide-react": "^1.48.0",

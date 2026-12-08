@@ -6538,16 +6538,21 @@ function InfiniteCanvasPage({
   );
 
   const handleAssetInsert = useCallback(
-    (asset: InsertAssetPayload, keepPickerOpen = false) => {
+    (
+      asset: InsertAssetPayload,
+      keepPickerOpen = false,
+      targetPosition?: Position,
+    ) => {
       if (integrationRef.current?.frozen) {
         if (asset.kind === "subject") throw new Error("画布当前不可编辑");
         return;
       }
       const view = viewportRef.current;
-      const position = assetInsertPosition.current ?? {
-        x: (size.width / 2 - view.x) / view.k,
-        y: (size.height / 2 - view.y) / view.k,
-      };
+      const position = targetPosition ??
+        assetInsertPosition.current ?? {
+          x: (size.width / 2 - view.x) / view.k,
+          y: (size.height / 2 - view.y) / view.k,
+        };
       if (asset.kind === "subject") {
         if (assetTarget) throw new Error("主体不能替换媒体节点");
         const node = setSubjectConfig(
@@ -6636,6 +6641,74 @@ function InfiniteCanvasPage({
       showImageInfo,
     ],
   );
+
+  const takeLibraryCreation = documentIntegration?.takeLibraryCreation;
+  useEffect(() => {
+    if (!takeLibraryCreation || frozen || !size.width || !size.height) return;
+    const request = takeLibraryCreation();
+    if (!request) return;
+    if (request.type === "subject" && request.entryID) {
+      // One canvas node per library entry, linked by its stable ID even after renaming.
+      const id = request.entryID;
+      if (!nodesStateRef.current.some((n) => n.id === id)) {
+        const base = createCanvasNode("subject", getCanvasCenter());
+        const subject =
+          request.media?.kind === "subject" ? request.media.subject : undefined;
+        const node = setSubjectConfig(
+          {
+            ...base,
+            id,
+            title: request.title || base.title,
+            serviceData: { ...base.serviceData, id },
+          },
+          {
+            version: 1,
+            ...(subject
+              ? { subject_id: subject.id, version_id: subject.version_id }
+              : {}),
+            ...(request.primary
+              ? {
+                  local: {
+                    description: "",
+                    references: [],
+                    primary: request.primary,
+                  },
+                }
+              : {}),
+          },
+        );
+        if (!setNodes((previous) => [...previous, node])) {
+          message.warning("画布当前不可编辑");
+          return;
+        }
+      }
+      setSelectedNodeIds(new Set([id]));
+      setSelectedConnectionId(null);
+      return;
+    }
+    if (request.mediaBatch?.length) {
+      const center = getCanvasCenter();
+      request.mediaBatch.forEach((asset, index) => {
+        handleAssetInsert(asset, false, {
+          x: center.x + (index % 3) * 420,
+          y: center.y + Math.floor(index / 3) * 360,
+        });
+      });
+      return;
+    }
+    if (request.media) handleAssetInsert(request.media);
+    else createNode(request.type);
+  }, [
+    takeLibraryCreation,
+    getCanvasCenter,
+    message,
+    frozen,
+    size.width,
+    size.height,
+    createNode,
+    handleAssetInsert,
+    setNodes,
+  ]);
 
   // Memoize every callback and render function passed to CanvasNode.
   // CanvasNode uses React.memo, but new prop references would invalidate it on every render and rerender every node

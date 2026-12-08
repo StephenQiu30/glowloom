@@ -24,6 +24,9 @@ type objectBytes struct {
 
 // ValidateSourceCommand validates a complete atomic editor command before intent or I/O.
 func ValidateSourceCommand(input SourceCommand) error {
+	if input.AppendEpisode && (input.Action != domain.SourceActionCreate || input.BaseVersionID == nil || len(input.Sources) != 1 || input.Sources[0].Kind != domain.SourceKindEpisode) {
+		return domain.ErrInvalidSource
+	}
 	if input.ProjectID == uuid.Nil || input.Key == uuid.Nil || input.RequestID == uuid.Nil || input.ExpectedRevision < 0 || input.BaseVersionID != nil && *input.BaseVersionID == uuid.Nil {
 		return domain.ErrInvalidSource
 	}

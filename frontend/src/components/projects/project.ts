@@ -21,6 +21,7 @@ export type Project = {
   canvas_id: string | null;
   name: string;
   aspect_ratio: string;
+  style_preset_id?: string | null;
   style_key: string | null;
   revision: number;
   update_time: string;
@@ -37,7 +38,9 @@ export function requireProject(value: unknown, requireCanvas = false): Project {
     typeof p.name !== "string" ||
     !Array.from(p.name).some((point) => !isNameSpace(point.codePointAt(0)!)) ||
     Array.from(p.name).length > 50 ||
-    !["9:16", "16:9", "1:1"].includes(p.aspect_ratio ?? "") ||
+    !["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"].includes(
+      p.aspect_ratio ?? "",
+    ) ||
     !(
       p.style_key === null ||
       (typeof p.style_key === "string" &&

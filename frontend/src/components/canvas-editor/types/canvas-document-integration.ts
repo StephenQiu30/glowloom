@@ -16,7 +16,16 @@ export type BeginCanvasImageDerivation = (
 
 export type CanvasWriteBaseline = { epoch: string; commitSeq: string };
 
+export type LibraryCreation = {
+  entryID?: string;
+  mediaBatch?: readonly import("../../canvas/runtime/components/assets/picker/asset-picker-modal").InsertAssetPayload[];
+  type: string;
+  title?: string;
+  primary?: import("../subject/subject-node-state").CanvasSubjectMedia;
+  media?: import("../../canvas/runtime/components/assets/picker/asset-picker-modal").InsertAssetPayload;
+};
 export type CanvasDocumentIntegration = {
+  takeLibraryCreation?: () => LibraryCreation | undefined;
   initialNodeID?: string;
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
   presenceOverlay?: (

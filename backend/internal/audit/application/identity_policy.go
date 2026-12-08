@@ -28,7 +28,7 @@ func NewRecordedActionParser() *Parser {
 	fields["price.published"] = []string{"version_id", "version_no", "unit", "currency", "effective_from", "revision"}
 	fields["project.created"] = []string{"aspect_ratio", "style_type", "style_key", "style_subtype", "style_preset_id", "status", "revision"}
 	fields["canvas.saved"] = []string{"revision", "node_count"}
-	fields["project.updated"] = []string{"revision", "style_preset_id", "allow_overseas_models", "name_changed", "description_changed", "cover_changed"}
+	fields["project.updated"] = []string{"revision", "aspect_ratio", "style_preset_id", "allow_overseas_models", "name_changed", "description_changed", "cover_changed"}
 	for _, action := range []string{"project.archived", "project.unarchived", "project.deleted", "project.restored"} {
 		fields[action] = []string{"revision", "status", "is_delete", "archived_at", "delete_time", "purge_after"}
 	}

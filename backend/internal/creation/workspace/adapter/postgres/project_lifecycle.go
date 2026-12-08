@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -197,6 +198,17 @@ func (s *Store) ApplyProjectChange(ctx context.Context, actor identityapp.Princi
 		if err != nil {
 			return err
 		}
+		if id := input.Patch.StylePresetID; id != nil && *id != uuid.Nil && *id != current.Project.StylePresetID {
+			// Library presets are visual overrides independent of the creation style type.
+			if _, err := readLibraryStyle(tx, actor, *id, false, false); err != nil {
+				if !errors.Is(err, ErrStylePresetNotFound) {
+					return err
+				}
+				if err := requireUsablePreset(tx, after, actor.ScopeID); err != nil {
+					return err
+				}
+			}
+		}
 		if input.Patch.SetCover {
 			if err := s.requireProjectCover(ctx, tx, actor, after); err != nil {
 				return err
@@ -206,16 +218,11 @@ func (s *Store) ApplyProjectChange(ctx context.Context, actor identityapp.Princi
 			saved = current
 			return recordProjectChange(tx, actor, input, fingerprint, saved)
 		}
-		if input.Action == "patch" {
-			if err := requireUsablePreset(tx, after, actor.ScopeID); err != nil {
-				return err
-			}
-		}
 		var preset any
 		if after.StylePresetID != uuid.Nil {
 			preset = after.StylePresetID
 		}
-		write := tx.Exec(`UPDATE workspace.project SET name=?,description=?,style_preset_id=?,cover_asset_id=?,allow_overseas_models=?,status=?,is_delete=?,archived_at=?,delete_time=?,purge_after=?,revision=? WHERE id=? AND org_id=? AND revision=?`, after.Name, after.Description, preset, after.CoverAssetID, after.AllowOverseasModels, after.Status, after.IsDelete, after.ArchivedAt, after.DeleteTime, after.PurgeAfter, after.Revision, after.ID, actor.OrgID, current.Project.Revision)
+		write := tx.Exec(`UPDATE workspace.project SET aspect_ratio=?,name=?,description=?,style_preset_id=?,cover_asset_id=?,allow_overseas_models=?,status=?,is_delete=?,archived_at=?,delete_time=?,purge_after=?,revision=? WHERE id=? AND org_id=? AND revision=?`, after.AspectRatio, after.Name, after.Description, preset, after.CoverAssetID, after.AllowOverseasModels, after.Status, after.IsDelete, after.ArchivedAt, after.DeleteTime, after.PurgeAfter, after.Revision, after.ID, actor.OrgID, current.Project.Revision)
 		if write.Error != nil {
 			return fmt.Errorf("persist project lifecycle: %w", write.Error)
 		}
@@ -262,8 +269,9 @@ func projectChangeFingerprint(actor identityapp.Principal, input application.Pro
 		Name, Description *string
 		Preset            *uuid.UUID
 		Overseas          *bool
+		Ratio             *string            `json:"Ratio,omitempty"`
 		Cover             *projectCoverPatch `json:"Cover,omitempty"`
-	}{"project.lifecycle.v1", actor.OrgID, p.ProjectID, input.Action, p.ExpectedRevision, p.Name, p.Description, p.StylePresetID, p.AllowOverseasModels, cover})
+	}{"project.lifecycle.v1", actor.OrgID, p.ProjectID, input.Action, p.ExpectedRevision, p.Name, p.Description, p.StylePresetID, p.AllowOverseasModels, p.AspectRatio, cover})
 	if err != nil {
 		return "", fmt.Errorf("encode project change fingerprint: %w", err)
 	}

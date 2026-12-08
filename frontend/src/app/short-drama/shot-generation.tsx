@@ -1,5 +1,8 @@
 "use client";
 
+import useSWR from "swr";
+import { readStyle } from "@/components/styles/style-api";
+import { studioStyleText } from "./studio-input";
 import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
@@ -54,6 +57,12 @@ export function ShotGeneration({
   onAdopt: (id: string, revision: number) => Promise<boolean>;
 }) {
   const [kind, setKind] = useState<ShotMediaKind>();
+  const style = useSWR(
+    project.style_preset_id
+      ? [project.id, "shot-style", project.style_preset_id]
+      : null,
+    () => readStyle(project.style_preset_id!),
+  );
   const [job, setJob] = useState<ShotGenerationJob>({});
   const currentJob = useRef<ShotGenerationJob>({});
   const [busy, setBusy] = useState(false);
@@ -128,7 +137,19 @@ export function ShotGeneration({
               onOperationReady={(operationID, draftID) =>
                 remember(kind, { operationID, draftID })
               }
-              seed={{ project, capability: kind, creationType: kind, prompt }}
+              seed={{
+                project,
+                capability: kind,
+                creationType: kind,
+                prompt: [prompt, studioStyleText(style.data)]
+                  .filter(Boolean)
+                  .join("\n"),
+                draft: {
+                  aspect_ratio: project.aspect_ratio,
+                  candidate_count: 1,
+                  negative_prompt: style.data?.negative_prompt ?? "",
+                },
+              }}
               onLock={setBusy}
               onCloseGuard={(fn) => {
                 guard.current = fn;

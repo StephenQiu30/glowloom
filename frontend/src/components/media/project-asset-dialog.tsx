@@ -96,6 +96,7 @@ export function ProjectAssetDialog({
   ownerSignal,
   onUnifiedSubject,
   browseSources = false,
+  dramaLibrary = false,
   reference = false,
   allowDocumentSelection = false,
   allowedKinds,
@@ -124,6 +125,7 @@ export function ProjectAssetDialog({
   dialogTitle?: string;
   onUnifiedSubject?: (subject: UnifiedSubject) => void | Promise<void>;
   browseSources?: boolean;
+  dramaLibrary?: boolean;
 }) {
   const sessionIdentity = useOptionalSession();
   const space = useSpace();
@@ -140,6 +142,7 @@ export function ProjectAssetDialog({
   const confirmLock = useRef(false);
   const confirmRequest = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => confirmRequest.current?.abort(), [projectID]);
+  const [dramaSource, setDramaSource] = useState(false);
   const showSubjects = !!onUnifiedSubject || browseSources;
   const [selectedTab, setTab] = useState<"assets" | "subjects" | "canvases">(
     initialTab,
@@ -198,8 +201,22 @@ export function ProjectAssetDialog({
             </DialogTitle>
           </DialogHeader>
           <Tabs
-            value={tab}
+            value={dramaSource ? "drama" : tab}
             onValueChange={(value) => {
+              if (dramaLibrary) {
+                setSelected([]);
+                setUnifiedSubject(null);
+                setDramaSource(value === "drama");
+                setFilter({
+                  ...defaultProjectPickerFilter,
+                  origin: value === "drama" ? "generated" : "",
+                });
+                setQuery("");
+                if (value === "drama") {
+                  setTab("assets");
+                  return;
+                }
+              }
               if (
                 value === "assets" ||
                 value === "subjects" ||
@@ -210,14 +227,39 @@ export function ProjectAssetDialog({
             className="min-h-0 min-w-0 flex-1"
             inert={confirming}
           >
-            <TabsList>
-              <TabsTrigger value="assets">资产</TabsTrigger>
+            <TabsList aria-label="素材来源">
+              <TabsTrigger value="assets">
+                {dramaLibrary ? "素材" : "资产"}
+              </TabsTrigger>
+
               {showSubjects && <TabsTrigger value="subjects">主体</TabsTrigger>}
+              {dramaLibrary && (
+                <TabsTrigger value="drama">短剧素材</TabsTrigger>
+              )}
               {browseSources && (
                 <TabsTrigger value="canvases">画布</TabsTrigger>
               )}
             </TabsList>
-            <TabsContent value="assets" className="flex min-h-0 flex-col gap-4">
+            <TabsContent
+              value={dramaSource ? "drama" : "assets"}
+              className="flex min-h-0 flex-col gap-4"
+            >
+              {dramaSource && (
+                <Tabs
+                  value={filter.origin}
+                  onValueChange={(v) => {
+                    if (v === "upload" || v === "generated") {
+                      setFilter({ ...filter, origin: v });
+                      setSelected([]);
+                    }
+                  }}
+                >
+                  <TabsList aria-label="来源">
+                    <TabsTrigger value="generated">AI 生成</TabsTrigger>
+                    <TabsTrigger value="upload">我上传的</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              )}
               <div className="canvas-material-filters flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <ToggleGroup
@@ -266,8 +308,8 @@ export function ProjectAssetDialog({
                       <Search />
                     </InputGroupAddon>
                     <InputGroupInput
-                      aria-label="搜索项目素材"
-                      placeholder="搜索项目素材"
+                      aria-label={dramaLibrary ? "搜索素材" : "搜索项目素材"}
+                      placeholder={dramaLibrary ? "搜索" : "搜索项目素材"}
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                     />
@@ -281,11 +323,13 @@ export function ProjectAssetDialog({
                       </Button>
                     )}
                   </InputGroup>
-                  <ProjectPickerFilters
-                    kind={kind}
-                    value={filter}
-                    onChange={setFilter}
-                  />
+                  {!dramaSource && (
+                    <ProjectPickerFilters
+                      kind={kind}
+                      value={filter}
+                      onChange={setFilter}
+                    />
+                  )}
                 </div>
               </div>
               <MaterialList
@@ -355,7 +399,9 @@ export function ProjectAssetDialog({
               aria-live="polite"
             >
               {tab === "assets"
-                ? `已选择 ${selected.length} 个素材（最多 ${limit} 个）`
+                ? dramaLibrary
+                  ? `已选择 ${selected.length} 个素材`
+                  : `已选择 ${selected.length} 个素材（最多 ${limit} 个）`
                 : tab === "canvases"
                   ? "整张画布暂不可添加"
                   : unifiedSubject
@@ -527,7 +573,9 @@ export function ProjectAssetDialog({
                     : (confirmLabel ?? "添加到画布")
                   : tab === "canvases"
                     ? "暂不可添加"
-                    : "添加主体"}
+                    : dramaLibrary
+                      ? "确认"
+                      : "添加主体"}
             </Button>
           </DialogFooter>
         </DialogContent>

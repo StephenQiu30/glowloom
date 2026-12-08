@@ -37,6 +37,7 @@ type UpdateProjectInput struct {
 	ExpectedRevision    int64
 	Name                *string
 	Description         *string
+	AspectRatio         *string
 	StylePresetID       *uuid.UUID
 	AllowOverseasModels *bool
 	RequestID           string
@@ -65,7 +66,7 @@ func (c *UpdateProjectCommand) Execute(ctx context.Context, actor identityapp.Pr
 	requestID, err := uuid.Parse(input.RequestID)
 	if input.ProjectID == uuid.Nil || input.ExpectedRevision < 1 || input.ExpectedRevision >= math.MaxInt32 ||
 		err != nil || requestID == uuid.Nil || requestID.String() != input.RequestID ||
-		(input.Name == nil && input.Description == nil && input.StylePresetID == nil && input.AllowOverseasModels == nil && !input.SetCover) {
+		(input.AspectRatio == nil && input.Name == nil && input.Description == nil && input.StylePresetID == nil && input.AllowOverseasModels == nil && !input.SetCover) {
 		return UpdatedProject{}, ErrInvalidUpdateProject
 	}
 	if !validProjectPatch(input) {
@@ -115,7 +116,7 @@ func (c *UpdateProjectCommand) Execute(ctx context.Context, actor identityapp.Pr
 }
 
 func sameProjectSettings(left, right domain.Project) bool {
-	return left.Name == right.Name && left.Description == right.Description &&
+	return left.AspectRatio == right.AspectRatio && left.Name == right.Name && left.Description == right.Description &&
 		left.StylePresetID == right.StylePresetID &&
 		left.AllowOverseasModels == right.AllowOverseasModels && SameProjectCover(left.CoverAssetID, right.CoverAssetID)
 }
@@ -139,6 +140,9 @@ func projectSettingsResult(project domain.Project) UpdatedProject {
 func projectUpdateSummaries(before, after domain.Project) (map[string]any, map[string]any) {
 	old := map[string]any{"revision": before.Revision}
 	afterSummary := map[string]any{"revision": after.Revision}
+	if before.AspectRatio != after.AspectRatio {
+		old["aspect_ratio"], afterSummary["aspect_ratio"] = before.AspectRatio, after.AspectRatio
+	}
 	if before.StylePresetID != after.StylePresetID {
 		var oldID, newID any
 		if before.StylePresetID != uuid.Nil {

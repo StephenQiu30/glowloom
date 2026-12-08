@@ -31,7 +31,7 @@ func (s *Store) UpdateProjectWithEvents(ctx context.Context, actor identityapp.P
 	}
 	if before.Validate() != nil || after.Validate() != nil ||
 		before.ID != after.ID || before.OrgID != actor.OrgID || after.OrgID != actor.OrgID ||
-		before.AspectRatio != after.AspectRatio || before.StyleType != after.StyleType ||
+		before.StyleType != after.StyleType ||
 		before.StyleSubtype != after.StyleSubtype || before.Resolution != after.Resolution ||
 		before.Status != "active" || after.Status != "active" || before.IsDelete || after.IsDelete ||
 		before.ArchivedAt != nil || after.ArchivedAt != nil ||
@@ -82,11 +82,11 @@ func (s *Store) UpdateProjectWithEvents(ctx context.Context, actor identityapp.P
 		}
 		result = tx.Exec(`
 			UPDATE workspace.project
-			SET name = ?, description = ?, style_preset_id = ?::uuid, cover_asset_id = ?::uuid,
+			SET aspect_ratio = ?, name = ?, description = ?, style_preset_id = ?::uuid, cover_asset_id = ?::uuid,
 			    allow_overseas_models = ?, revision = revision + 1
 			WHERE id = ?::uuid AND org_id = ?::uuid AND revision = ?
 			  AND status = 'active' AND NOT is_delete
-		`, after.Name, after.Description, presetID, after.CoverAssetID, after.AllowOverseasModels,
+		`, after.AspectRatio, after.Name, after.Description, presetID, after.CoverAssetID, after.AllowOverseasModels,
 			after.ID.String(), actor.OrgID.String(), before.Revision)
 		if result.Error != nil {
 			return fmt.Errorf("update project settings: %w", result.Error)
@@ -121,7 +121,7 @@ func (s *Store) UpdateProjectWithEvents(ctx context.Context, actor identityapp.P
 }
 
 func sameStoredProjectSettings(left, right domain.Project) bool {
-	return left.Name == right.Name && left.Description == right.Description &&
+	return left.AspectRatio == right.AspectRatio && left.Name == right.Name && left.Description == right.Description &&
 		left.StylePresetID == right.StylePresetID &&
 		left.AllowOverseasModels == right.AllowOverseasModels && application.SameProjectCover(left.CoverAssetID, right.CoverAssetID)
 }
@@ -188,6 +188,9 @@ func validProjectRequestID(raw string) bool {
 func expectedProjectUpdateSummaries(before, after domain.Project) (map[string]any, map[string]any) {
 	old := map[string]any{"revision": before.Revision}
 	afterSummary := map[string]any{"revision": after.Revision}
+	if before.AspectRatio != after.AspectRatio {
+		old["aspect_ratio"], afterSummary["aspect_ratio"] = before.AspectRatio, after.AspectRatio
+	}
 	if before.StylePresetID != after.StylePresetID {
 		var oldID, newID any
 		if before.StylePresetID != uuid.Nil {

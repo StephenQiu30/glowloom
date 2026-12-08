@@ -34,10 +34,12 @@ func readEpisodeHead(ctx context.Context, db *gorm.DB, scope domain.Scope, id uu
 	q := `SELECT e.script_version_id,p.initial_canvas_id,e.title,e.span_start,e.span_end,e.confirmed_structure_id,v.source_spans
  FROM script.episode e JOIN workspace.project p ON p.id=e.project_id AND p.org_id=e.org_id
  JOIN canvas.document d ON d.id=p.initial_canvas_id AND d.project_id=p.id AND NOT d.is_delete
- JOIN script.project_state s ON s.project_id=p.id AND (s.adopted_version_id=e.script_version_id OR (s.adopted_version_id IS NULL AND s.draft_version_id=e.script_version_id))
- JOIN script.version_head vh ON vh.version_id=e.script_version_id AND vh.confirmed_split_set_id=e.split_set_id
+ JOIN script.project_state s ON s.project_id=p.id
+ JOIN script.version_head vh ON vh.version_id=COALESCE(s.adopted_version_id,s.draft_version_id) AND vh.confirmed_split_set_id IS NOT NULL
  JOIN script.script_version v ON v.id=e.script_version_id AND v.project_id=p.id
- WHERE e.id=? AND e.project_id=? AND e.org_id=? AND NOT e.is_delete AND NOT p.is_delete AND p.initial_canvas_id IS NOT NULL`
+ WHERE e.id=? AND e.project_id=? AND e.org_id=? AND NOT e.is_delete AND NOT p.is_delete AND p.initial_canvas_id IS NOT NULL
+ AND ((e.script_version_id=vh.version_id AND vh.confirmed_split_set_id=e.split_set_id) OR
+ (SELECT sc.episodes FROM script.split_confirmation sc WHERE sc.org_id=e.org_id AND sc.project_id=e.project_id AND sc.version_id=vh.version_id AND sc.formal_set_id=vh.confirmed_split_set_id ORDER BY sc.revision DESC LIMIT 1) @> jsonb_build_array(jsonb_build_object('id',e.id)))`
 	if lock {
 		q += " FOR SHARE OF e,p,s,vh,d"
 	}

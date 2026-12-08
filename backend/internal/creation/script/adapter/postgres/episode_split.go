@@ -32,7 +32,7 @@ func (s *SourceStore) Episodes(ctx context.Context, actor application.Actor, pro
 			return err
 		}
 		result = application.EpisodeView{VersionID: version, Head: head, Candidate: candidate, Episodes: episodes}
-		return nil
+		return tx.Raw(`SELECT e.id FROM script.episode e JOIN agent_business.episode_production p ON p.episode_id=e.id WHERE e.org_id=? AND e.project_id=? AND e.id IN ? AND NOT e.is_delete AND jsonb_array_length(p.definitions)>0`, actor.OrgID, project, episodeIDs(episodes)).Scan(&result.LockedEpisodeIDs).Error
 	})
 	return result, err
 }
@@ -246,6 +246,13 @@ func (s *SourceStore) ConfirmSplit(ctx context.Context, actor application.Actor,
 		}
 		affected := make([]application.AffectedEpisode, 0)
 		for _, episode := range changed {
+			var original scriptEpisodeRow
+			if err := tx.Select("script_version_id").Where("id=?", episode.ID).Take(&original).Error; err != nil {
+				return err
+			}
+			if original.VersionID != input.VersionID {
+				continue
+			}
 			if episode.ConfirmedStructureID != nil {
 				affected = append(affected, application.AffectedEpisode{EpisodeID: episode.ID, ConfirmedStructureID: *episode.ConfirmedStructureID, Reason: "boundary_changed"})
 			}
@@ -264,6 +271,13 @@ func (s *SourceStore) ConfirmSplit(ctx context.Context, actor application.Actor,
 		}
 		// Release the unique active sequence before inserting any changed head.
 		for _, episode := range changed {
+			var original scriptEpisodeRow
+			if err := tx.Select("script_version_id").Where("id=?", episode.ID).Take(&original).Error; err != nil {
+				return err
+			}
+			if original.VersionID != input.VersionID {
+				continue
+			}
 			if err := exactlyOne(tx.Model(&scriptEpisodeRow{}).Where("id = ? AND org_id = ? AND project_id = ? AND revision = ? AND is_delete = ?", episode.ID, actor.OrgID, input.ProjectID, episode.Revision, false).Updates(map[string]any{"is_delete": true, "revision": episode.Revision + 1})); err != nil {
 				return err
 			}
@@ -296,6 +310,13 @@ func (s *SourceStore) ConfirmSplit(ctx context.Context, actor application.Actor,
 			result.Mappings = append(result.Mappings, application.EpisodeMapping{EpisodeID: &id, InheritStatus: domain.EpisodeInheritStatusNotInherited})
 		}
 		for _, episode := range changed {
+			var original scriptEpisodeRow
+			if err := tx.Select("script_version_id").Where("id=?", episode.ID).Take(&original).Error; err != nil {
+				return err
+			}
+			if original.VersionID != input.VersionID {
+				continue
+			}
 			result.Mappings = append(result.Mappings, application.EpisodeMapping{PreviousID: &episode.ID, InheritStatus: domain.EpisodeInheritStatusInvalidated})
 		}
 		confirmationID := uuid.NewSHA1(input.Key, []byte("confirmation/"+actor.ID.String()+"/"+input.ProjectID.String()))

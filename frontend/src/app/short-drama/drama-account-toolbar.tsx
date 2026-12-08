@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,10 +22,12 @@ import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import styles from "./project-workspace.module.css";
 
 export function DramaAccountToolbar({
+  settings,
   scopeID,
   compact,
   locked,
 }: {
+  settings?: ReactNode;
   scopeID: string;
   compact: boolean;
   locked: boolean;
@@ -45,6 +48,7 @@ export function DramaAccountToolbar({
         className={styles.accountToolbar}
         aria-label="项目账号操作"
       >
+        {settings}{" "}
         {!compact && (
           <ToolbarGroup separated aria-label="积分和会员">
             {[
@@ -145,7 +149,7 @@ export function DramaAccountToolbar({
           className="sm:max-w-sm"
           onCloseAutoFocus={(event) => {
             const trigger = actions.current?.querySelector<HTMLButtonElement>(
-              '[aria-haspopup="menu"]',
+              '[aria-label="账号菜单"]',
             );
             if (trigger) {
               event.preventDefault();
