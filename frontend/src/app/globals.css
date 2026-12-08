@@ -128,14 +128,14 @@
   --canvas-assistant-subtle: #999999;
   --canvas-assistant-resize: #666666;
   --canvas-presence-online: #16a34a;
-  --canvas-presence-0: light-dark(#2857a7, #8eb9ff);
-  --canvas-presence-1: light-dark(#8c2976, #f1a2dc);
-  --canvas-presence-2: light-dark(#24685a, #69d4bd);
-  --canvas-presence-3: light-dark(#9a480d, #f6ad75);
-  --canvas-presence-4: light-dark(#5642aa, #b6a6ff);
-  --canvas-presence-5: light-dark(#972f47, #ff9cb1);
-  --canvas-presence-6: light-dark(#20677a, #78d0e5);
-  --canvas-presence-7: light-dark(#725c15, #ead37e);
+  --canvas-presence-0: #2857a7;
+  --canvas-presence-1: #8c2976;
+  --canvas-presence-2: #24685a;
+  --canvas-presence-3: #9a480d;
+  --canvas-presence-4: #5642aa;
+  --canvas-presence-5: #972f47;
+  --canvas-presence-6: #20677a;
+  --canvas-presence-7: #725c15;
   /* Formal canvas tool surfaces share source colors across timeline and director. */
   --canvas-director-background: #171717;
   --canvas-tool-foreground: #eee;
@@ -241,6 +241,14 @@
 }
 
 .dark {
+  --canvas-presence-0: #8eb9ff;
+  --canvas-presence-1: #f1a2dc;
+  --canvas-presence-2: #69d4bd;
+  --canvas-presence-3: #f6ad75;
+  --canvas-presence-4: #b6a6ff;
+  --canvas-presence-5: #ff9cb1;
+  --canvas-presence-6: #78d0e5;
+  --canvas-presence-7: #ead37e;
   --home-switch-track: color-mix(
     in srgb,
     var(--surface-4) 90%,

@@ -1,6 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import {
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from "react";
 import { MousePointer2 } from "lucide-react";
 import {
   activityPriority,
@@ -18,6 +23,115 @@ type ParticipantContext = NonNullable<
   ReturnType<typeof useCanvasParticipantContext>
 >;
 type Bounds = { left: number; top: number; right: number; bottom: number };
+type Cursor = {
+  peer: YjsPeer;
+  point: { x: number; y: number };
+  anchored?: boolean;
+};
+
+const labelWidth = 240;
+const labelHeight = 22;
+const tagGap = 4;
+const pointerWidth = 16;
+const labelRow = 24;
+const clamp = (value: number, min: number, max: number) =>
+  Math.max(min, Math.min(value, max));
+
+type ChromeInsets = { top: number; bottom: number };
+
+function useCursorChrome(layer: HTMLDivElement | null) {
+  const [insets, setInsets] = useState<ChromeInsets>({ top: 0, bottom: 0 });
+  useLayoutEffect(() => {
+    const viewport = layer?.closest("[data-canvas-viewport]");
+    const controls = viewport?.parentElement?.querySelector(
+      "[data-canvas-controls]",
+    );
+    const header = controls?.querySelector("header");
+    const footer = controls?.querySelector("footer");
+    if (!viewport || !header || !footer) return;
+
+    const measure = () => {
+      const rect = viewport.getBoundingClientRect();
+      const top = Math.max(0, header.getBoundingClientRect().bottom - rect.top);
+      const bottom = Math.max(
+        0,
+        rect.bottom - footer.getBoundingClientRect().top,
+      );
+      setInsets((current) =>
+        current.top === top && current.bottom === bottom
+          ? current
+          : { top, bottom },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of [viewport, header, footer]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [layer]);
+  return insets;
+}
+
+function layoutCursorLabels(
+  cursors: Cursor[],
+  bounds: Bounds,
+  zoom: number,
+  chrome: ChromeInsets,
+) {
+  const width = (bounds.right - bounds.left) * zoom;
+  const height = (bounds.bottom - bounds.top) * zoom;
+  const maxWidth = Math.min(labelWidth, Math.max(1, width - tagGap * 2));
+  const hasClearRow =
+    height - chrome.top - chrome.bottom >= labelHeight + tagGap * 2;
+  const minTop = tagGap + (hasClearRow ? chrome.top : 0);
+  const maxTop =
+    height - labelHeight - tagGap - (hasClearRow ? chrome.bottom : 0);
+  const placed: { x: number; y: number }[] = [];
+  // Fixed reading-size boxes keep layout predictable when participant names
+  // arrive asynchronously. Let active editors choose the nearest rows first.
+  return cursors
+    .sort(
+      (a, b) =>
+        activityPriority(b.peer) - activityPriority(a.peer) ||
+        a.peer.clientId.localeCompare(b.peer.clientId),
+    )
+    .map(({ peer, point, anchored }) => {
+      const x = (point.x - bounds.left) * zoom;
+      const y = (point.y - bounds.top) * zoom;
+      const onLeft =
+        x + pointerWidth + tagGap + maxWidth > width - tagGap && x >= width / 2;
+      const left = clamp(
+        onLeft ? x - tagGap - maxWidth : x + pointerWidth + tagGap,
+        tagGap,
+        width - maxWidth - tagGap,
+      );
+      const preferred = clamp(y, minTop, maxTop);
+      let top = preferred;
+      for (let row = 0; row <= 12; row++) {
+        const step = Math.ceil(row / 2) * labelRow * (row % 2 ? 1 : -1);
+        const candidate = preferred + step;
+        if (candidate < minTop || candidate > maxTop) continue;
+        if (
+          !placed.some(
+            (box) =>
+              Math.abs(box.x - left) < maxWidth + tagGap &&
+              Math.abs(box.y - candidate) < labelRow,
+          )
+        ) {
+          top = candidate;
+          break;
+        }
+      }
+      placed.push({ x: left, y: top });
+      const labelPosition: CSSProperties = {
+        position: "absolute",
+        left: left - x + (onLeft ? maxWidth : 0),
+        top: top - y,
+        maxWidth,
+        transform: onLeft ? "translateX(-100%)" : undefined,
+      };
+      return { peer, point, labelPosition, anchored };
+    });
+}
 
 const activityLabels: Record<CanvasActivity["kind"], string> = {
   select: "已选中",
@@ -46,26 +160,28 @@ function PointerLabel({
   context,
   color,
   nodes,
+  labelPosition,
 }: {
   peer: YjsPeer;
   context: ParticipantContext;
   color: string;
   nodes: ReadonlyMap<string, CanvasNodeData>;
+  labelPosition?: CSSProperties;
 }) {
   const { name } = useCanvasParticipant(peer.actorId, context, false);
   const action = activityCaption(peer.activity, nodes);
   return (
     <div
       data-canvas-collaborator-pointer
-      className="flex w-max items-start gap-1 text-xs"
+      className="relative flex w-max items-start gap-1 text-xs"
     >
       <MousePointer2
         className="size-4 shrink-0 drop-shadow-sm"
         style={{ color, fill: color }}
       />
       <span
-        className="max-w-60 truncate rounded border border-s-2 border-border bg-popover px-1.5 py-0.5 text-popover-foreground shadow-sm"
-        style={{ borderInlineStartColor: color }}
+        className="w-max max-w-60 truncate rounded border border-s-2 border-border bg-popover px-1.5 py-0.5 leading-4 text-popover-foreground shadow-sm"
+        style={{ borderInlineStartColor: color, ...labelPosition }}
       >
         {action ? `${name} · ${action}` : name}
       </span>
@@ -106,13 +222,17 @@ export function YjsPresence({
   scopeID,
   nodes,
   bounds,
+  zoom = 1,
 }: {
   client: CanvasYjsLiveSession;
   actorID: string;
   scopeID: string;
   nodes: ReadonlyMap<string, CanvasNodeData>;
   bounds: Bounds;
+  zoom?: number;
 }) {
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const chrome = useCursorChrome(layer);
   const peers = useSyncExternalStore(
     client.subscribePresence,
     client.getPresence,
@@ -122,7 +242,7 @@ export function YjsPresence({
   if (!context) return null;
 
   const color = pointerColors(context);
-  const cursors = peers.flatMap((peer) => {
+  const cursors = peers.flatMap<Cursor>((peer) => {
     const point = peer.cursor;
     return point &&
       point.x >= bounds.left &&
@@ -134,7 +254,6 @@ export function YjsPresence({
   });
   const visibleClients = new Set(cursors.map(({ peer }) => peer.clientId));
   const outlines = new Map<string, YjsPeer>();
-  const anchors = new Map<string, YjsPeer[]>();
   const prioritized = [...context.activityByUser.values()].sort(
     (a, b) =>
       activityPriority(b) - activityPriority(a) ||
@@ -151,14 +270,21 @@ export function YjsPresence({
     }
     const first = targets[0];
     if (first && !visibleClients.has(peer.clientId)) {
-      const others = anchors.get(first);
-      if (others) others.push(peer);
-      else anchors.set(first, [peer]);
+      const { position } = nodes.get(first)!;
+      cursors.push({
+        peer,
+        anchored: true,
+        point: {
+          x: clamp(position.x, bounds.left, bounds.right - pointerWidth / zoom),
+          y: clamp(position.y, bounds.top, bounds.bottom - pointerWidth / zoom),
+        },
+      });
     }
   }
 
   return (
     <div
+      ref={setLayer}
       className="pointer-events-none absolute inset-0 z-[70]"
       aria-hidden="true"
     >
@@ -184,48 +310,31 @@ export function YjsPresence({
           />
         );
       })}
-      {[...anchors].map(([id, group]) => {
-        const { position } = nodes.get(id)!;
-        return (
+      {layoutCursorLabels(cursors, bounds, zoom, chrome).map(
+        ({ peer, point, labelPosition, anchored }) => (
           <div
-            key={id}
-            className="absolute flex origin-top-left flex-col items-start gap-1 p-1"
+            key={peer.clientId}
+            className={
+              anchored
+                ? "absolute origin-top-left"
+                : "absolute origin-top-left motion-safe:transition-[left,top] motion-safe:duration-100 motion-safe:ease-linear"
+            }
             style={{
-              left: Math.max(position.x, bounds.left),
-              top: Math.max(position.y, bounds.top),
+              left: point.x,
+              top: point.y,
               scale: "var(--canvas-presence-screen-scale, 1)",
             }}
           >
-            {group.map((peer) => (
-              <PointerLabel
-                key={peer.clientId}
-                peer={peer}
-                color={color(peer.actorId)}
-                context={context}
-                nodes={nodes}
-              />
-            ))}
+            <PointerLabel
+              peer={peer}
+              color={color(peer.actorId)}
+              context={context}
+              nodes={nodes}
+              labelPosition={labelPosition}
+            />
           </div>
-        );
-      })}
-      {cursors.map(({ peer, point }) => (
-        <div
-          key={peer.clientId}
-          className="absolute origin-top-left motion-safe:transition-[left,top] motion-safe:duration-100 motion-safe:ease-linear"
-          style={{
-            left: point.x,
-            top: point.y,
-            scale: "var(--canvas-presence-screen-scale, 1)",
-          }}
-        >
-          <PointerLabel
-            peer={peer}
-            color={color(peer.actorId)}
-            context={context}
-            nodes={nodes}
-          />
-        </div>
-      ))}
+        ),
+      )}
     </div>
   );
 }

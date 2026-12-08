@@ -1976,20 +1976,28 @@ function InfiniteCanvasPage({
     [screenToCanvas, backgroundMode, showImageInfo, documentIntegration],
   );
 
-  const viewBounds = useMemo(() => {
-    const padding = 280;
+  const viewportBounds = useMemo(() => {
     const rect = containerRef.current?.getBoundingClientRect();
     const width = rect?.width || size.width;
     const height = rect?.height || size.height;
-    const left = -viewport.x / viewport.k - padding;
-    const top = -viewport.y / viewport.k - padding;
+    const left = -viewport.x / viewport.k;
+    const top = -viewport.y / viewport.k;
     return {
       left,
       top,
-      right: left + width / viewport.k + padding * 2,
-      bottom: top + height / viewport.k + padding * 2,
+      right: left + width / viewport.k,
+      bottom: top + height / viewport.k,
     };
   }, [size.height, size.width, viewport.k, viewport.x, viewport.y]);
+  const viewBounds = useMemo(
+    () => ({
+      left: viewportBounds.left - 280,
+      top: viewportBounds.top - 280,
+      right: viewportBounds.right + 280,
+      bottom: viewportBounds.bottom + 280,
+    }),
+    [viewportBounds],
+  );
 
   const nodeById = useMemo(
     () => new Map(nodes.map((node) => [node.id, node])),
@@ -7097,7 +7105,7 @@ function InfiniteCanvasPage({
           onContextMenu={preventCanvasContextMenu}
           onDrop={handleDrop}
         >
-          {documentIntegration?.presenceOverlay?.(viewBounds)}
+          {documentIntegration?.presenceOverlay?.(viewportBounds, viewport.k)}
           <svg
             data-canvas-drag-guides
             aria-hidden="true"

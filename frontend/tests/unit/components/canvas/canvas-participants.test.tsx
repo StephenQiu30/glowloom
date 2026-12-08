@@ -506,3 +506,68 @@ it("动作与目标只在画布指针显示，指针离开后跟随可见节点�
   });
   expect(screen.queryByText(caption)).toBeNull();
 });
+
+it("keeps coincident cursor labels separated and clear of the viewport toolbar", async () => {
+  const cursor = { x: 198, y: 148 };
+  peers = [
+    { ...peer("b", "b-1"), writable: true, cursor },
+    { ...peer("c", "c-1"), writable: true, cursor },
+  ];
+  mocks.list.mockResolvedValue({
+    items: ["b", "c"].map((id) => ({
+      user_id: id,
+      display_name: `协作者${id}`,
+      avatar_asset_id: "",
+    })),
+  });
+  const rects = jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === "HEADER") return new DOMRect(0, 0, 400, 60);
+      if (this.tagName === "FOOTER") return new DOMRect(0, 244, 400, 56);
+      return new DOMRect(0, 0, 400, 300);
+    });
+  try {
+    render(
+      <section>
+        <div data-canvas-viewport>
+          <YjsPresence
+            client={client}
+            actorID="a"
+            scopeID="scope"
+            nodes={new Map()}
+            bounds={{ left: 0, top: 0, right: 200, bottom: 150 }}
+            zoom={2}
+          />
+        </div>
+        <div data-canvas-controls>
+          <header />
+          <footer />
+        </div>
+      </section>,
+    );
+    const first = await screen.findByText("协作者b");
+    const second = await screen.findByText("协作者c");
+    expect(first.style.left).toBe("-4px");
+    expect(second.style.left).toBe("-4px");
+    expect(first.style.transform).toBe("translateX(-100%)");
+
+    expect(
+      Math.abs(
+        Number.parseFloat(first.style.top) -
+          Number.parseFloat(second.style.top),
+      ),
+    ).toBeGreaterThanOrEqual(24);
+    for (const label of [first, second]) {
+      expect(
+        cursor.y * 2 + Number.parseFloat(label.style.top) + 22,
+      ).toBeLessThanOrEqual(240);
+      expect(
+        label.closest("[data-canvas-collaborator-pointer]")?.parentElement
+          ?.style.left,
+      ).toBe("198px");
+    }
+  } finally {
+    rects.mockRestore();
+  }
+});

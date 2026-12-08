@@ -19,12 +19,10 @@ export type CanvasWriteBaseline = { epoch: string; commitSeq: string };
 export type CanvasDocumentIntegration = {
   initialNodeID?: string;
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
-  presenceOverlay?: (bounds: {
-    left: number;
-    top: number;
-    right: number;
-    bottom: number;
-  }) => ReactNode;
+  presenceOverlay?: (
+    bounds: { left: number; top: number; right: number; bottom: number },
+    zoom: number,
+  ) => ReactNode;
   onOpenAssistant?: (nodeIDs: string[]) => void;
   assistantOpen?: boolean;
   onTransferSelection?: (

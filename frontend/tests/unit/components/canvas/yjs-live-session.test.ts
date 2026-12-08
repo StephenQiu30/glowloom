@@ -344,6 +344,53 @@ it.each(["title", "position", "deleted"] as const)(
   },
 );
 
+it("keeps a rejected edit visible while its seat is unavailable and resumes it when writable", async () => {
+  const { client, actorID, sockets, state } = setup();
+  const socket = sockets[0];
+  const submitted = () =>
+    socket.sent.filter((packet) => packet.type === "yjs_submit");
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  client.rename("等待席位的修改");
+  await retryAssertion(() => expect(submitted()).toHaveLength(1));
+  socket.receive({
+    type: "yjs_ack",
+    op_id: submitted()[0].op_id,
+    yjs_receipt: { status: "rejected", code: "FIELD_CONFLICT" },
+  });
+  await retryAssertion(() =>
+    expect(socket.sent.some((packet) => packet.type === "sync")).toBe(true),
+  );
+  socket.receive({
+    type: "yjs_snapshot",
+    actor_id: actorID,
+    yjs_state: {
+      ...state,
+      document: {
+        ...state.document,
+        permissions: { read: true, write: false },
+      },
+    },
+  });
+  await retryAssertion(() =>
+    expect(client.getSnapshot().recovery).toHaveLength(1),
+  );
+  expect(client.getSnapshot().recovery[0].fields[0].after.value).toBe(
+    "等待席位的修改",
+  );
+  expect(client.getSnapshot().unsafeToLeave).toBe(true);
+  expect(client.getSnapshot().writable).toBe(false);
+  expect(submitted()).toHaveLength(1);
+
+  socket.receive({
+    type: "heartbeat",
+    actor_id: actorID,
+    permissions: { read: true, write: true },
+  });
+  await retryAssertion(() => expect(submitted()).toHaveLength(2));
+  expect(submitted()[1].op_id).not.toBe(submitted()[0].op_id);
+  expect(client.getSnapshot().recovery).toHaveLength(0);
+});
+
 it("keeps the page editable and preserves the draft after three background retries", async () => {
   const { client, actorID, sockets, state } = setup();
   const socket = sockets[0];

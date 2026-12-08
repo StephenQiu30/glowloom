@@ -1295,19 +1295,22 @@ export class CanvasYjsLiveSession {
       if (!finished) this.schedule();
     });
   };
-  private backgroundFields(source: DraftSource, session: Session) {
-    if (
-      source.scope.epoch !== session.confirmed.epoch ||
-      !source.sealed.originalRejected ||
-      !backgroundConflictCodes.has(source.sealed.reason) ||
-      (source.lastAttempt &&
-        !backgroundConflictCodes.has(source.lastAttempt.sealed.reason)) ||
-      (this.backgroundRecoveryAttempts.get(source.id) ?? 0) >=
-        backgroundRecoveryLimit
-    )
-      return [];
-    const fields = recoveryFields(source, session.snapshot);
-    return fields.every(canReapplyInBackground) ? fields : [];
+  private canResumeBackground(
+    source: DraftSource,
+    session: Session,
+    fields: RecoveryField[],
+  ) {
+    return (
+      source.scope.epoch === session.confirmed.epoch &&
+      source.sealed.originalRejected === true &&
+      backgroundConflictCodes.has(source.sealed.reason) &&
+      (!source.lastAttempt ||
+        backgroundConflictCodes.has(source.lastAttempt.sealed.reason)) &&
+      (this.backgroundRecoveryAttempts.get(source.id) ?? 0) <
+        backgroundRecoveryLimit &&
+      fields.length > 0 &&
+      fields.every(canReapplyInBackground)
+    );
   }
 
   private async prepareBackgroundRecovery(session: Session) {
@@ -1330,9 +1333,11 @@ export class CanvasYjsLiveSession {
     const next = session.recoverySources
       .map((source) => ({
         source,
-        fields: this.backgroundFields(source, session),
+        fields: recoveryFields(source, session.snapshot),
       }))
-      .find(({ fields }) => fields.length);
+      .find(({ source, fields }) =>
+        this.canResumeBackground(source, session, fields),
+      );
     if (!next) return;
 
     const id = next.source.id;
@@ -1364,19 +1369,28 @@ export class CanvasYjsLiveSession {
         )
       : this.view.inputDrafts;
     const activeRecoveryID = session?.recoverySelection?.sourceId;
+    const waitingForWrite = this.online && !this.permitted;
+    let backgroundPending = false;
     const recovery =
-      session?.recoverySources
-        .filter(
-          (source) =>
-            source.id !== activeRecoveryID &&
-            !this.backgroundFields(source, session).length,
-        )
-        .map((source) => ({
-          sourceId: source.id,
-          reason: source.lastAttempt?.sealed.reason ?? source.sealed.reason,
-          fields: recoveryFields(source, session.snapshot),
-        }))
-        .filter((source) => source.fields.length) ?? [];
+      session?.recoverySources.flatMap((source) => {
+        if (source.id === activeRecoveryID) return [];
+        const fields = recoveryFields(source, session.snapshot);
+        if (!fields.length) return [];
+        if (
+          !waitingForWrite &&
+          this.canResumeBackground(source, session, fields)
+        ) {
+          backgroundPending = true;
+          return [];
+        }
+        return [
+          {
+            sourceId: source.id,
+            reason: source.lastAttempt?.sealed.reason ?? source.sealed.reason,
+            fields,
+          },
+        ];
+      }) ?? [];
     const hasLocalMedia =
       this.draft?.nodes.some((node) => {
         const source = localSource(node);
@@ -1387,6 +1401,8 @@ export class CanvasYjsLiveSession {
         (session.status !== "CLEAN" ||
           !!session.inFlight ||
           !!session.sealed)) ||
+      backgroundPending ||
+      !!activeRecoveryID ||
       hasLocalMedia ||
       this.uploads.size > 0 ||
       this.uploadErrors.size > 0 ||

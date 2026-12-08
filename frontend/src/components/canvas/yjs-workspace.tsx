@@ -808,13 +808,14 @@ function CollaborativeEditor({
               ),
               onCursor: client.setCursor,
               onActivity: client.setActivity,
-              presenceOverlay: (bounds) => (
+              presenceOverlay: (bounds, zoom) => (
                 <YjsPresence
                   client={client}
                   actorID={actorID}
                   scopeID={scopeID}
                   nodes={nodesByID}
                   bounds={bounds}
+                  zoom={zoom}
                 />
               ),
               undo: {
