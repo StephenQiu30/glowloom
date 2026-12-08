@@ -1,4 +1,7 @@
 "use client";
+
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { ProductInlineSearch } from "@/components/layout/product-inline-search";
 import {
   DEFAULT_PAGE_SIZE,
   appendPageItems,
@@ -108,7 +111,6 @@ function Library({
   filter,
   onFilter,
   onLock,
-  onClearSearch,
   onBack,
   panel,
   refreshKey,
@@ -116,7 +118,6 @@ function Library({
   filter: Filter;
   onFilter: (filter: Filter) => void;
   onLock: (locked: boolean) => void;
-  onClearSearch: () => void;
   onBack?: () => void;
   panel?: ComponentProps<typeof LibraryToolbar>["panel"];
   refreshKey?: number;
@@ -500,27 +501,6 @@ function Library({
           />
         ) : (
           <>
-            {filter.search && (
-              <Item
-                className="flex-nowrap p-0"
-                role="group"
-                aria-label="当前搜索条件"
-              >
-                <ItemContent className="min-w-0 break-all">
-                  搜索：{filter.search}
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    variant="ghost"
-                    disabled={locked}
-                    onClick={onClearSearch}
-                  >
-                    <X data-icon="inline-start" />
-                    清除搜索
-                  </Button>
-                </ItemActions>
-              </Item>
-            )}
             {writeError && (
               <FeedbackToast
                 message={writeError}
@@ -1075,13 +1055,15 @@ export function ReferenceLibrary({
           : undefined
       }
       refreshKey={refreshKey}
-      onClearSearch={clearSearch}
     />
   );
   if (embedded)
     return <div className="canvas-reference-library">{library}</div>;
   return (
-    <PageLayout screen="assets" search={pageSearch}>
+    <PageLayout screen="assets" hideSearch>
+      <PageActionToolbar
+        filters={<ProductInlineSearch search={pageSearch} />}
+      />
       {library}
     </PageLayout>
   );

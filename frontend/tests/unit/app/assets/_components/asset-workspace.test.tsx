@@ -29,7 +29,6 @@ const state = (() => ({
   templates: mockFn(),
   push: mockFn(),
   login: mockFn(),
-  search: null as null | { onSearch: (value: string) => void },
   pickProject: null as null | ((value: { id: string }) => void),
 }))();
 
@@ -77,17 +76,10 @@ jest.doMock("@/api/media", () => ({
 }));
 
 jest.doMock("@/components/layout/page-layout", () => ({
-  PageLayout: ({
-    children,
-    search,
-  }: {
-    children: ReactNode;
-    search: typeof state.search;
-  }) => {
+  PageLayout: ({ children }: { children: ReactNode }) => {
     const [target, setTarget] = useState<HTMLElement | null>(null);
     const [actions, setActions] = useState<HTMLElement | null>(null);
     const [, setPresentation] = useState<PageActionsRegistration | null>(null);
-    state.search = search;
     return (
       <TooltipProvider>
         <PageToolbarContext.Provider value={target}>
@@ -387,7 +379,10 @@ it("切换媒体和搜索时重新服务端筛选，不继续使用旧游标", a
       expect.anything(),
     ),
   );
-  act(() => state.search?.onSearch("海边"));
+  fireEvent.click(screen.getByRole("button", { name: "搜索本人生成历史" }));
+  const search = screen.getByRole("textbox", { name: "搜索本人生成历史" });
+  fireEvent.change(search, { target: { value: "海边" } });
+  fireEvent.keyDown(search, { key: "Enter" });
   await waitFor(() =>
     expect(state.history).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -1594,7 +1589,7 @@ it("默认画布只在网格提供新建和模板，不在工具栏叠加辅助�
       .map((b) => b.getAttribute("aria-label")),
   ).toEqual(["批量操作"]);
   fireEvent.click(screen.getByRole("button", { name: "批量操作" }));
-  expect(state.search).toMatchObject({ disabled: true });
+  expect(screen.queryByRole("button", { name: "搜索画布" })).toBeNull();
   expect(
     within(screen.getByLabelText("画布操作"))
       .getAllByRole("button")

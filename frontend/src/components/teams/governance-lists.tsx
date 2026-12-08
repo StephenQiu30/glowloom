@@ -1,4 +1,6 @@
 "use client";
+
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { cn } from "cn";
 import styles from "@/components/teams/team-controls.module.css";
 import { teamRoleLabel, teamStatusLabel } from "./team-labels";
@@ -322,7 +324,7 @@ export function GovernanceLists({
     <div className={cn("grid min-w-0 gap-8", styles.controls)}>
       {isInvitations ? (
         <section className="grid min-w-0 gap-3">
-          <div className="flex justify-end">{inviteFilter}</div>
+          <PageActionToolbar local filters={inviteFilter} />
           {canManage && !invitationEnabled ? (
             <p className="text-sm text-muted-foreground">团队邀请已关闭。</p>
           ) : null}
@@ -377,7 +379,7 @@ export function GovernanceLists({
         </section>
       ) : (
         <section className="grid min-w-0 gap-3">
-          <div className="flex justify-end">{proposalFilter}</div>
+          <PageActionToolbar local filters={proposalFilter} />
           {proposalError ? (
             <ContentState
               className="min-h-40"

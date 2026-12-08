@@ -262,54 +262,61 @@ export function TaskUsage(selection: Selection) {
   return (
     <section className="grid min-w-0 grid-cols-1 gap-4" aria-label="任务用量">
       {teamID && (
-        <PageActionToolbar label="任务用量操作" local>
-          <PageToolPanel
-            label="筛选任务"
-            active={Boolean(
-              criteria.search || criteria.kind || criteria.from || criteria.to,
-            )}
-            inlineWithoutHeader={false}
-          >
-            {(close) => (
-              <form
-                className="grid gap-4"
-                aria-label="筛选任务"
-                onSubmit={(event) => {
-                  apply(event);
-                  close();
-                }}
-              >
-                <div className="insights-field-grid">
-                  <Field className="min-w-0">
-                    <FieldLabel htmlFor={`${id}-from`}>开始日期</FieldLabel>
-                    <Input
-                      id={`${id}-from`}
-                      type="date"
-                      name="from"
-                      defaultValue={criteria.from || report?.from}
-                    />
-                  </Field>
-                  <Field className="min-w-0">
-                    <FieldLabel htmlFor={`${id}-to`}>结束日期</FieldLabel>
-                    <Input
-                      id={`${id}-to`}
-                      type="date"
-                      name="to"
-                      defaultValue={criteria.to || report?.to}
-                    />
-                  </Field>
-                </div>
-                <TaskUsageFilterFields
-                  search={criteria.search}
-                  kind={criteria.kind}
-                />
-                <Button type="submit" className="justify-self-end">
-                  筛选
-                </Button>
-              </form>
-            )}
-          </PageToolPanel>
-        </PageActionToolbar>
+        <PageActionToolbar
+          label="任务用量操作"
+          local
+          filters={
+            <PageToolPanel
+              label="筛选任务"
+              active={Boolean(
+                criteria.search ||
+                criteria.kind ||
+                criteria.from ||
+                criteria.to,
+              )}
+              inlineWithoutHeader={false}
+            >
+              {(close) => (
+                <form
+                  className="grid gap-4"
+                  aria-label="筛选任务"
+                  onSubmit={(event) => {
+                    apply(event);
+                    close();
+                  }}
+                >
+                  <div className="insights-field-grid">
+                    <Field className="min-w-0">
+                      <FieldLabel htmlFor={`${id}-from`}>开始日期</FieldLabel>
+                      <Input
+                        id={`${id}-from`}
+                        type="date"
+                        name="from"
+                        defaultValue={criteria.from || report?.from}
+                      />
+                    </Field>
+                    <Field className="min-w-0">
+                      <FieldLabel htmlFor={`${id}-to`}>结束日期</FieldLabel>
+                      <Input
+                        id={`${id}-to`}
+                        type="date"
+                        name="to"
+                        defaultValue={criteria.to || report?.to}
+                      />
+                    </Field>
+                  </div>
+                  <TaskUsageFilterFields
+                    search={criteria.search}
+                    kind={criteria.kind}
+                  />
+                  <Button type="submit" className="justify-self-end">
+                    筛选
+                  </Button>
+                </form>
+              )}
+            </PageToolPanel>
+          }
+        />
       )}
       {read.error || read.data?.description ? (
         <ContentState

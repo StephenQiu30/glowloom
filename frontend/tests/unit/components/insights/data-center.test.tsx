@@ -153,7 +153,7 @@ it("任务执行默认展示有效产出，Skill 使用单表查询，撤销财�
     </div>
   );
   const view = render(
-    <TasksAnalyticsPanel report={report} href={href} toolbar={toolbar} />,
+    <TasksAnalyticsPanel report={report} href={href} actions={toolbar} />,
   );
   const tabs = screen.getByRole("tablist", { name: "任务执行分析" });
   expect(tabs.getAttribute("data-variant")).toBe("pill");

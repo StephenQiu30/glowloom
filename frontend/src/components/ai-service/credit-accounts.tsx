@@ -10,7 +10,6 @@ import { formatCredits } from "@/components/billing/wallet-presentation";
 import { Loading, Panel, ReadState } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +21,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
@@ -85,25 +83,20 @@ export function CreditAccounts({
 
   return (
     <>
-      <PageActionToolbar label="积分管理操作">
-        {!denied && (
-          <PageToolPanel
-            label="筛选用户积分"
-            active={Boolean(query) || days !== defaultPeriod}
-            inlineWithoutHeader={false}
-          >
-            {(close) => (
-              <CreditAccountFilters
-                filter={filter}
-                onApply={(next) => {
-                  setFilter(next);
-                  setPage(1);
-                  close();
-                }}
-              />
-            )}
-          </PageToolPanel>
-        )}
+      <PageActionToolbar
+        label="积分管理操作"
+        filters={
+          !denied && (
+            <CreditAccountFilters
+              filter={filter}
+              onApply={(next) => {
+                setFilter(next);
+                setPage(1);
+              }}
+            />
+          )
+        }
+      >
         {actions}
       </PageActionToolbar>
       <Panel
@@ -257,47 +250,39 @@ function CreditAccountFilters({
 
   return (
     <form
+      className="flex items-center gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         onApply({ query: query.trim(), days });
       }}
     >
-      <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="credit-account-search">
-            搜索用户积分账户
-          </FieldLabel>
-          <Input
-            id="credit-account-search"
-            placeholder="姓名、邮箱或用户编号"
-            maxLength={100}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </Field>
-        <Field>
-          <FieldLabel asChild>
-            <span id="credit-account-period">积分消耗时段</span>
-          </FieldLabel>
-          <ToggleGroup
-            type="single"
-            value={String(days)}
-            aria-labelledby="credit-account-period"
-            onValueChange={(value) => {
-              if (value) setDays(Number(value));
-            }}
-          >
-            {periods.map((value) => (
-              <ToggleGroupItem key={value} value={String(value)}>
-                近 {value} 天
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </Field>
-        <Button type="submit" className="self-end">
-          查询
-        </Button>
-      </FieldGroup>
+      <Input
+        className="w-44 sm:w-52"
+        type="search"
+        autoComplete="off"
+        aria-label="搜索用户积分账户"
+        placeholder="姓名、邮箱或用户编号"
+        maxLength={100}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      <ToggleGroup
+        type="single"
+        value={String(days)}
+        aria-label="积分消耗时段"
+        onValueChange={(value) => {
+          if (value) setDays(Number(value));
+        }}
+      >
+        {periods.map((value) => (
+          <ToggleGroupItem key={value} value={String(value)}>
+            近 {value} 天
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <Button type="submit" variant="outline">
+        查询
+      </Button>
     </form>
   );
 }

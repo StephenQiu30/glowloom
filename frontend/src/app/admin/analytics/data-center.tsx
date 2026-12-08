@@ -531,7 +531,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
     else router.push(url);
   };
   const actions = (
-    <ButtonGroup className="ml-auto" aria-label="数据操作">
+    <ButtonGroup aria-label="数据操作">
       <IconAction
         label="刷新数据"
         variant="outline"
@@ -576,38 +576,39 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
     !!r &&
     !r.suppressed &&
     !(drill && r.authority?.details);
-  const reportToolbar = needsDataCenterReport ? (
-    <PageActionToolbar label="数据中心工具栏" local={hasTaskTabRow}>
-      {!read.pending && !r?.suppressed && (
-        <PageToolPanel label="数据筛选">
-          {(close) => (
-            <Filters
-              key={JSON.stringify(r?.criteria)}
-              r={r}
-              href={href}
-              onApply={close}
-              usage={
-                showingUsage
-                  ? { ...usageFilters, onApply: setUsageFilters }
-                  : undefined
-              }
-              showTrend={
-                (activeView === "overview" || activeView === "tasks") &&
-                !drill &&
-                !showingUsage
-              }
-              showBreakdown={
-                !drill &&
-                !showingUsage &&
-                (activeView === "overview" || activeView === "tasks")
-              }
-            />
-          )}
-        </PageToolPanel>
+  const reportFilters = !read.pending && !r?.suppressed && (
+    <PageToolPanel label="数据筛选">
+      {(close) => (
+        <Filters
+          key={JSON.stringify(r?.criteria)}
+          r={r}
+          href={href}
+          onApply={close}
+          usage={
+            showingUsage
+              ? { ...usageFilters, onApply: setUsageFilters }
+              : undefined
+          }
+          showTrend={
+            (activeView === "overview" || activeView === "tasks") &&
+            !drill &&
+            !showingUsage
+          }
+          showBreakdown={
+            !drill &&
+            !showingUsage &&
+            (activeView === "overview" || activeView === "tasks")
+          }
+        />
       )}
-      {actions}
-    </PageActionToolbar>
-  ) : null;
+    </PageToolPanel>
+  );
+  const reportToolbar =
+    needsDataCenterReport && !hasTaskTabRow ? (
+      <PageActionToolbar label="数据中心工具栏" filters={reportFilters}>
+        {actions}
+      </PageActionToolbar>
+    ) : null;
   return (
     <PageLayout screen="platform/analytics" hideSearch>
       <div className="flex min-w-0 flex-col gap-4 [&_[data-slot=card]]:shadow-none">
@@ -635,7 +636,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
           }))}
         />
         <h1 className="sr-only">{views[activeView]}</h1>
-        {!hasTaskTabRow && reportToolbar}
+        {reportToolbar}
         {activeView === "credits" ? (
           <CreditsAnalyticsPanel actorID={actorID} />
         ) : activeView === "api" ? (
@@ -686,7 +687,8 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
                 report={r}
                 href={href}
                 tab={taskTab}
-                toolbar={reportToolbar}
+                filters={reportFilters}
+                actions={actions}
                 onTabChange={setTaskTab}
                 usageFilters={usageFilters}
               />

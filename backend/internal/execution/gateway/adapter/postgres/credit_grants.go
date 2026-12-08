@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
@@ -12,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 const creditGrantSelect = `SELECT o.id,o.scope_id,o.source_key AS key,o.credits,o.reason,o.proposer_id,
@@ -290,7 +290,8 @@ func (s *Store) CreditOrders(ctx context.Context, state, search string, page, li
 	if page < 1 || page > 1000000 || limit < 1 || limit > 100 || utf8.RuneCountInString(search) > 120 {
 		return out, domain.ErrInvalid
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := platformdb.ReadSnapshot(ctx, s.db, func(tx *gorm.DB) error {
+		out = CreditOrderPage{Items: []domain.CreditGrantOrder{}, States: []CreditOrderCount{}}
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
@@ -313,6 +314,6 @@ func (s *Store) CreditOrders(ctx context.Context, state, search string, page, li
 			args = append(args, state)
 		}
 		return tx.Raw("SELECT *"+q+" ORDER BY (state='pending') DESC,created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...).Scan(&out.Items).Error
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	})
 	return out, err
 }

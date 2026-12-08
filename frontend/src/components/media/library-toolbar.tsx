@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  PageActionToolbar,
-  PageFilterTabs,
-} from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
-import { ToolbarGroup } from "@/components/ui/toolbar";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -18,7 +13,6 @@ import {
   ListChecks,
   Upload,
 } from "lucide-react";
-import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import {
   CanvasToolbarButton,
@@ -163,12 +157,14 @@ export function LibraryToolbar({
           >
             仅显示收藏
           </DropdownMenuCheckboxItem>
-          <DropdownMenuCheckboxItem
-            checked={filter.recent}
-            onCheckedChange={(recent) => onFilter({ ...filter, recent })}
-          >
-            最近 30 天
-          </DropdownMenuCheckboxItem>
+          {panel && (
+            <DropdownMenuCheckboxItem
+              checked={filter.recent}
+              onCheckedChange={(recent) => onFilter({ ...filter, recent })}
+            >
+              最近 30 天
+            </DropdownMenuCheckboxItem>
+          )}
           <DropdownMenuCheckboxItem
             checked={filter.trash}
             onCheckedChange={(trash) =>
@@ -196,23 +192,15 @@ export function LibraryToolbar({
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
-        <DropdownMenuGroup
-          className={panel ? undefined : "library-mobile-menu-actions"}
-        >
-          <DropdownMenuLabel>管理素材</DropdownMenuLabel>
-          {!panel && (
-            <DropdownMenuItem onSelect={onBatch}>
-              <CheckSquare />
-              {batch ? "取消选择" : "批量操作"}
-            </DropdownMenuItem>
-          )}
-          {!batch && (
+        {panel && !batch && (
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>管理素材</DropdownMenuLabel>
             <DropdownMenuItem disabled={!canCreateFolder} onSelect={onFolder}>
               <FolderPlus />
               新建文件夹
             </DropdownMenuItem>
-          )}
-        </DropdownMenuGroup>
+          </DropdownMenuGroup>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -251,7 +239,69 @@ export function LibraryToolbar({
     );
   return (
     <>
-      <PageHeader title="参考素材">
+      <PageHeader title="参考素材" />
+      <PageActionToolbar
+        label="参考素材工具栏"
+        selection={batch}
+        filters={
+          <>
+            {onBack ? (
+              <Button
+                size="sm"
+                data-size="toolbar"
+                variant="ghost"
+                disabled={locked}
+                onClick={onBack}
+              >
+                返回资产
+              </Button>
+            ) : (
+              <Button size="sm" data-size="toolbar" variant="ghost" asChild>
+                <Link href="/assets">返回资产</Link>
+              </Button>
+            )}
+            {!batch && (
+              <CollectionFilterBar aria-label="参考素材筛选">
+                <ToggleGroup
+                  data-density="toolbar"
+                  spacing={1}
+                  type="single"
+                  value={filter.kind}
+                  onValueChange={(kind) => {
+                    if (kind) onFilter({ ...filter, kind });
+                  }}
+                  aria-label="素材类型"
+                >
+                  {mediaKinds.map((kind) => (
+                    <ToggleGroupItem
+                      key={kind.id}
+                      value={kind.id}
+                      disabled={inactive}
+                    >
+                      {kind.label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                {filterMenu}
+                <Button
+                  variant="outline"
+                  data-variant="filter"
+                  data-active={filter.recent || undefined}
+                  size="sm"
+                  data-size="toolbar"
+                  disabled={inactive}
+                  aria-pressed={filter.recent}
+                  onClick={() =>
+                    onFilter({ ...filter, recent: !filter.recent })
+                  }
+                >
+                  最近30天
+                </Button>
+              </CollectionFilterBar>
+            )}
+          </>
+        }
+      >
         {batch ? (
           batchActions
         ) : (
@@ -260,19 +310,17 @@ export function LibraryToolbar({
               variant="ghost"
               size="sm"
               data-size="toolbar"
-              className="library-desktop-action"
               disabled={inactive}
               onClick={onBatch}
               aria-pressed={batch}
             >
               <CheckSquare data-icon="inline-start" />
-              {batch ? "取消选择" : "批量操作"}
+              批量操作
             </Button>
             <Button
               variant="ghost"
               size="sm"
               data-size="toolbar"
-              className="library-folder-action"
               disabled={inactive || !canCreateFolder}
               onClick={onFolder}
             >
@@ -292,102 +340,6 @@ export function LibraryToolbar({
             </Button>
           </>
         )}
-      </PageHeader>
-      <PageFilterTabs>
-        {onBack ? (
-          <Button
-            size="sm"
-            data-size="toolbar"
-            variant="ghost"
-            disabled={locked}
-            onClick={onBack}
-          >
-            返回资产
-          </Button>
-        ) : (
-          <Button size="sm" data-size="toolbar" variant="ghost" asChild>
-            <Link href="/assets">返回资产</Link>
-          </Button>
-        )}
-      </PageFilterTabs>
-      <PageActionToolbar label="参考素材工具栏">
-        <PageToolPanel label="参考素材筛选">
-          <CollectionFilterBar aria-label="参考素材筛选" className="w-full">
-            <ToggleGroup
-              data-density="toolbar"
-              spacing={1}
-              type="single"
-              value={filter.kind}
-              onValueChange={(kind) => {
-                if (kind) onFilter({ ...filter, kind });
-              }}
-              aria-label="素材类型"
-            >
-              {mediaKinds.map((kind) => (
-                <ToggleGroupItem
-                  key={kind.id}
-                  value={kind.id}
-                  disabled={inactive}
-                >
-                  {kind.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <Separator orientation="vertical" className="max-md:hidden" />
-            <ToolbarGroup appearance="plain">
-              {filterMenu}
-              <Button
-                variant="outline"
-                data-variant="filter"
-                data-active={filter.recent || undefined}
-                size="sm"
-                data-size="toolbar"
-                className="library-desktop-filter"
-                disabled={inactive}
-                aria-pressed={filter.recent}
-                onClick={() => onFilter({ ...filter, recent: !filter.recent })}
-              >
-                最近30天
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    data-variant="filter"
-                    size="sm"
-                    data-size="toolbar"
-                    className="library-desktop-filter"
-                    disabled={inactive}
-                    aria-label="素材排序"
-                  >
-                    {orders.find((o) => o.value === filter.order)?.label}
-                    <ChevronDown data-icon="inline-end" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="start"
-                  className="collection-filter-menu"
-                >
-                  <DropdownMenuGroup>
-                    <DropdownMenuRadioGroup
-                      value={filter.order}
-                      onValueChange={(order) => onFilter({ ...filter, order })}
-                    >
-                      {orders.map((order) => (
-                        <DropdownMenuRadioItem
-                          key={order.value}
-                          value={order.value}
-                        >
-                          {order.label}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </ToolbarGroup>
-          </CollectionFilterBar>
-        </PageToolPanel>
       </PageActionToolbar>
     </>
   );

@@ -150,7 +150,7 @@ it("应用和重置高级筛选保留搜索，允许只设加入时间的下限"
   });
   render(<MemberDirectory team={team} reload={0} onAction={mockFn()} />);
   await screen.findByText("Other");
-  fireEvent.change(screen.getByRole("textbox", { name: "搜索团队成员" }), {
+  fireEvent.change(screen.getByRole("searchbox", { name: "搜索团队成员" }), {
     target: { value: "Other" },
   });
   fireEvent.click(screen.getByRole("button", { name: "查询成员" }));

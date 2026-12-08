@@ -3,10 +3,8 @@ import {
   PageActionToolbar,
   PageFilterTabs,
 } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { pageBusinessMemory } from "@/lib/page-business-memory";
 
-import { FilterToolbar } from "@/components/canvas/runtime/components/layout/workspace/filter-toolbar";
 import { PageHeader } from "@/components/layout/page-header";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -350,48 +348,7 @@ export function PersonalProjects({
       className="project-resources flex flex-1 flex-col gap-6"
       aria-label={parent ? "项目内容" : "项目空间"}
     >
-      <PageHeader title={parent?.title ?? "项目空间"}>
-        <div className="flex flex-wrap items-center gap-2">
-          {parent && identity && (
-            <ProjectMetadataActions
-              compact
-              project={parent}
-              onChanged={onChanged ?? (() => {})}
-            />
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                ref={newButton}
-                disabled={!identity || canvasActions.active}
-              >
-                新建
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuGroup>
-                <DropdownMenuItem
-                  onSelect={createProject}
-                  disabled={parent ? !parent.canCreateChild : false}
-                >
-                  新建项目
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={createCanvas}>
-                  新建画布
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/assets">上传素材</Link>
-                </DropdownMenuItem>
-                {parent && (
-                  <DropdownMenuItem onSelect={() => openCanvas("attach")}>
-                    添加已有画布
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </PageHeader>
+      <PageHeader title={parent?.title ?? "项目空间"} />
       <Tabs
         value={kind}
         onValueChange={(value) => {
@@ -408,11 +365,14 @@ export function PersonalProjects({
           </TabsList>
         </PageFilterTabs>
         <TabsContent value={kind} className="flex flex-1 flex-col gap-5">
-          <PageActionToolbar label="项目工具栏">
-            <PageToolPanel label="项目筛选">
-              <FilterToolbar aria-label="项目筛选">
+          <PageActionToolbar
+            label="项目工具栏"
+            filters={
+              <>
                 <Input
-                  className="min-w-0"
+                  className="w-44 sm:w-52"
+                  type="search"
+                  autoComplete="off"
                   aria-label="搜索名称"
                   placeholder="搜索名称…"
                   maxLength={100}
@@ -439,11 +399,14 @@ export function PersonalProjects({
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-              </FilterToolbar>
-            </PageToolPanel>
-          </PageActionToolbar>
-          <div className="project-resource-selection" aria-label="内容批量管理">
-            <div className="project-resource-selection-info">
+              </>
+            }
+          >
+            <div
+              className="flex items-center gap-2"
+              role="group"
+              aria-label="内容批量管理"
+            >
               <Field orientation="horizontal" className="min-h-10 w-auto">
                 <Checkbox
                   ref={selectPage}
@@ -483,9 +446,7 @@ export function PersonalProjects({
               >
                 {selected.length > 0 ? `已选 ${selected.length} 项` : null}
               </span>
-            </div>
-            {selected.length > 0 && (
-              <PageActionToolbar label="项目批量操作" selection>
+              {selected.length > 0 ? (
                 <>
                   <Button
                     variant="ghost"
@@ -520,9 +481,52 @@ export function PersonalProjects({
                     删除选中
                   </Button>
                 </>
-              </PageActionToolbar>
-            )}
-          </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  {parent && identity && (
+                    <ProjectMetadataActions
+                      compact
+                      project={parent}
+                      onChanged={onChanged ?? (() => {})}
+                    />
+                  )}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        ref={newButton}
+                        disabled={!identity || canvasActions.active}
+                      >
+                        新建
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem
+                          onSelect={createProject}
+                          disabled={parent ? !parent.canCreateChild : false}
+                        >
+                          新建项目
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={createCanvas}>
+                          新建画布
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                          <Link href="/assets">上传素材</Link>
+                        </DropdownMenuItem>
+                        {parent && (
+                          <DropdownMenuItem
+                            onSelect={() => openCanvas("attach")}
+                          >
+                            添加已有画布
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )}
+            </div>
+          </PageActionToolbar>
           {failed && (
             <div role="status" className="flex items-center gap-3 text-sm">
               <p>

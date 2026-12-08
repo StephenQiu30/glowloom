@@ -27,7 +27,6 @@ import { Button } from "@/components/ui/button";
 import { Download, Ellipsis, Search } from "lucide-react";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
-import { Toolbar } from "@/components/ui/toolbar";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   InputGroup,
@@ -277,19 +276,20 @@ export function MemberDirectory({
         ) : null,
     });
   }
-  const searchForm = (close?: () => void) => (
+  const searchForm = (
     <form
-      className="min-w-0 grow basis-52 sm:max-w-sm"
+      className="w-44 sm:w-52"
       role="search"
       aria-label="搜索团队成员"
       onSubmit={(event) => {
         event.preventDefault();
         applyCriteria({ ...facetFilters, search: search.trim() });
-        close?.();
       }}
     >
       <InputGroup className="h-10 max-md:h-11">
         <InputGroupInput
+          type="search"
+          autoComplete="off"
           aria-label="搜索团队成员"
           placeholder={
             team.role === "team_admin" ? "搜索显示名或邮箱" : "搜索显示名"
@@ -329,18 +329,18 @@ export function MemberDirectory({
   return (
     <section className="grid min-w-0 gap-3">
       <h2 className="sr-only">团队成员</h2>
-      {pageTools ? (
-        <PageActionToolbar label="成员目录工具">
-          <PageToolPanel
-            label="搜索成员"
-            icon={Search}
-            active={Boolean(appliedSearch)}
-            inlineWithoutHeader={false}
-          >
+      <PageActionToolbar
+        label="成员目录工具"
+        local={!pageTools}
+        filters={
+          <>
             {searchForm}
-          </PageToolPanel>
-          {filterPanel}
-          {admin && (
+            {filterPanel}
+          </>
+        }
+      >
+        {admin &&
+          (pageTools ? (
             <PageToolPanel
               label="导出成员"
               icon={Download}
@@ -348,29 +348,18 @@ export function MemberDirectory({
             >
               {directoryTools}
             </PageToolPanel>
-          )}
-          {actions}
-        </PageActionToolbar>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            {searchForm()}
-            <Toolbar role="group" aria-label="成员目录工具">
-              {filterPanel}
-              {admin && (
-                <IconAction
-                  icon={Download}
-                  label="导出成员"
-                  variant={toolsOpen ? "secondary" : "outline"}
-                  aria-expanded={toolsOpen}
-                  onClick={() => setToolsOpen(!toolsOpen)}
-                />
-              )}
-            </Toolbar>
-          </div>
-          {toolsOpen && admin && directoryTools}
-        </>
-      )}
+          ) : (
+            <IconAction
+              icon={Download}
+              label="导出成员"
+              variant={toolsOpen ? "secondary" : "outline"}
+              aria-expanded={toolsOpen}
+              onClick={() => setToolsOpen(!toolsOpen)}
+            />
+          ))}
+        {pageTools && actions}
+      </PageActionToolbar>
+      {!pageTools && toolsOpen && admin && directoryTools}
       {error ? (
         <ContentState
           className="min-h-40"

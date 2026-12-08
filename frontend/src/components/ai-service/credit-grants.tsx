@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { DataTable } from "@/components/layout/data-table";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { toast } from "@/components/feedback/notification";
 import { ListPagination } from "@/components/layout/list-pagination";
@@ -113,42 +114,48 @@ export function CreditGrants({
 
   return (
     <>
-      <form
-        className="flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setPage(1);
-          setQuery(draft.trim());
-        }}
-      >
-        <Input
-          ref={search}
-          aria-label="搜索发放单"
-          placeholder="受款空间、发放单号或凭据"
-          maxLength={120}
-          value={draft}
-          className="max-w-xs"
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <Button type="submit" variant="outline">
-          查询
-        </Button>
-        <NativeSelect
-          aria-label="发放单状态"
-          value={state}
-          onChange={(e) => {
-            setState(e.target.value);
-            setPage(1);
-          }}
-        >
-          <NativeSelectOption value="">全部状态</NativeSelectOption>
-          {Object.entries(creditOrderStates).map(([k, label]) => (
-            <NativeSelectOption value={k} key={k}>
-              {label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </form>
+      <PageActionToolbar
+        filters={
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPage(1);
+              setQuery(draft.trim());
+            }}
+          >
+            <Input
+              ref={search}
+              type="search"
+              autoComplete="off"
+              aria-label="搜索发放单"
+              placeholder="受款空间、发放单号或凭据"
+              maxLength={120}
+              value={draft}
+              className="w-44 sm:w-52"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <NativeSelect
+              aria-label="发放单状态"
+              value={state}
+              onChange={(e) => {
+                setState(e.target.value);
+                setPage(1);
+              }}
+            >
+              <NativeSelectOption value="">全部状态</NativeSelectOption>
+              {Object.entries(creditOrderStates).map(([k, label]) => (
+                <NativeSelectOption value={k} key={k}>
+                  {label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <Button type="submit" variant="outline">
+              查询
+            </Button>
+          </form>
+        }
+      />
       {error ? (
         <ReadState
           error={

@@ -143,25 +143,59 @@ export function PageFilterTabs({ children }: { children: ReactNode }) {
 
 export function PageActionToolbar({
   children,
+  filters,
   label = "页面操作",
   selection = false,
   local = false,
 }: {
-  children: ReactNode;
+  children?: ReactNode;
+  filters?: ReactNode;
   label?: string;
   selection?: boolean;
   local?: boolean;
 }) {
+  const host = useContext(PageActionsContext);
+  const queryControls = filters ? (
+    <Toolbar
+      role="group"
+      aria-label="列表查询"
+      data-table-filters=""
+      className="max-md:[&_[data-slot=input]]:min-h-11 max-md:[&_[data-slot=select-trigger]]:min-h-11"
+    >
+      {filters}
+    </Toolbar>
+  ) : null;
+  const actions = children ? (
+    <Toolbar
+      role="group"
+      aria-label={label}
+      className="product-page-action-group"
+      data-toolbar-selection={selection || undefined}
+    >
+      {children}
+    </Toolbar>
+  ) : null;
+  if (local || !host) {
+    return queryControls ? (
+      <PageBar inline filters={queryControls}>
+        {actions}
+      </PageBar>
+    ) : (
+      actions
+    );
+  }
   return (
-    <PageToolbar portal={!local} slot="actions">
-      <Toolbar
-        role="group"
-        aria-label={label}
-        className="product-page-action-group"
-        data-toolbar-selection={selection || undefined}
-      >
-        {children}
-      </Toolbar>
-    </PageToolbar>
+    <>
+      {queryControls && (
+        <PageToolbar portal slot="filters">
+          {queryControls}
+        </PageToolbar>
+      )}
+      {actions && (
+        <PageToolbar portal slot="actions">
+          {actions}
+        </PageToolbar>
+      )}
+    </>
   );
 }

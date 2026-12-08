@@ -452,30 +452,34 @@ export function ChannelCatalog({
           account={account}
         />
       </PageFilterTabs>
-      <PageActionToolbar label="渠道操作">{toolbarActions}</PageActionToolbar>
-      {accounts.length > 1 && (
-        <PageActionToolbar label="渠道筛选">
-          <Select
-            value={account}
-            onValueChange={(id) => {
-              window.location.hash = `channel-${id}`;
-            }}
-          >
-            <SelectTrigger aria-label="选择渠道账号">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {accounts.map((id) => (
-                  <SelectItem value={id} key={id}>
-                    {accountName(id)}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </PageActionToolbar>
-      )}
+      <PageActionToolbar
+        label="渠道操作"
+        filters={
+          accounts.length > 1 && (
+            <Select
+              value={account}
+              onValueChange={(id) => {
+                window.location.hash = `channel-${id}`;
+              }}
+            >
+              <SelectTrigger aria-label="选择渠道账号">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {accounts.map((id) => (
+                    <SelectItem value={id} key={id}>
+                      {accountName(id)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          )
+        }
+      >
+        {toolbarActions}
+      </PageActionToolbar>
       <section
         key={`${account}:${current}`}
         id={`channel-${account}`}

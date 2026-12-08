@@ -3,6 +3,7 @@ package aigateway
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,10 +28,11 @@ import (
 // Authority rechecks the live session and Creation scope in the consumer transaction.
 func Authority(ctx context.Context, tx *gorm.DB, actor identity.Principal, scope, project uuid.UUID, admin bool) error {
 	if admin {
-		if err := identitypg.NewStore(tx).CheckPlatformSession(ctx, actor, time.Now); err != nil {
+		err := identitypg.NewStore(tx).CheckPlatformSession(ctx, actor, time.Now)
+		if errors.Is(err, identity.ErrSessionInvalid) || errors.Is(err, identity.ErrForbidden) {
 			return domain.ErrForbidden
 		}
-		return nil
+		return err
 	}
 	if _, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, scope, true); err != nil {
 		return domain.ErrForbidden

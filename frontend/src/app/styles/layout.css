@@ -722,6 +722,21 @@
 .product-page-filters:empty {
   display: none;
 }
+.product-page-bar:has(> .product-page-filters:not(:empty)) {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  overflow-x: auto;
+  scrollbar-width: thin;
+
+  & > .product-page-filters {
+    display: flex;
+    flex: 1 0 auto;
+    gap: var(--product-toolbar-gap);
+  }
+  & :is(.product-page-tools, .product-page-action-group) {
+    flex-wrap: nowrap;
+  }
+}
 .product-page-tools,
 .product-page-action-group {
   display: flex;
@@ -736,7 +751,10 @@
   flex: none;
   margin-inline-start: auto;
 }
-.product-page-bar:has([data-toolbar-selection]) > .product-page-tools {
+.product-page-bar:has([data-toolbar-selection]):not(
+    :has(> .product-page-filters:not(:empty))
+  )
+  > .product-page-tools {
   flex: 1 1 100%;
 }
 .product-page-tools-slot {

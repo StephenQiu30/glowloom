@@ -104,9 +104,6 @@
   .library-primary-actions > [data-slot="button"] {
     min-height: 44px;
   }
-  .library-desktop-action,
-  .library-folder-action,
-  .library-desktop-filter,
   .library-secondary-actions,
   .library-upload-label {
     display: none;
@@ -132,13 +129,7 @@
     min-width: 80px;
   }
 }
-.library-mobile-menu-actions {
-  display: none;
-}
 @media (max-width: 767px) {
-  .library-mobile-menu-actions {
-    display: block;
-  }
   .library-filter-menu [role^="menuitem"] {
     min-height: 44px;
   }

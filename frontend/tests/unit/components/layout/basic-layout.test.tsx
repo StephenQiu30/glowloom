@@ -768,10 +768,11 @@ it("asset header options stay stable under the shared login context", async () =
   const main = screen.getByRole("main");
   const tools = within(main).getByRole("group", { name: "页面工具" });
   const batch = within(tools).getByRole("button", { name: "批量操作" });
-  expect(within(tools).getAllByRole("button")).toHaveLength(2);
-  expect(within(main).getByLabelText("资产筛选")).toBeTruthy();
+  expect(within(tools).getAllByRole("button")).toHaveLength(1);
+  const filters = within(main).getByRole("group", { name: "列表查询" });
+  expect(within(filters).getByLabelText("资产筛选")).toBeTruthy();
   expect(
-    within(tools).getByRole("button", { name: "搜索本人生成历史" }),
+    within(filters).getByRole("button", { name: "搜索本人生成历史" }),
   ).toBeTruthy();
   fireEvent.click(batch);
   const cancel = screen.getByRole("button", { name: "取消选择" });
@@ -785,7 +786,7 @@ it("asset header options stay stable under the shared login context", async () =
   expect(
     tools.querySelector(".product-page-tools-slot")?.contains(restored),
   ).toBeTruthy();
-  const search = within(tools).getByRole("button", {
+  const search = within(main).getByRole("button", {
     name: "搜索本人生成历史",
   });
   expect(

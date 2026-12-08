@@ -180,59 +180,63 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
   );
 
   const toolbar = (
-    <PageActionToolbar label="积分分析工具栏">
-      <PageToolPanel
-        label="筛选条件"
-        active={Boolean(scope || (year && year !== data?.year))}
-      >
-        {(close) => (
-          <FieldGroup className="grid gap-4">
-            <Field>
-              <FieldLabel>空间范围</FieldLabel>
-              <CreditRecipientPicker
-                value={scope}
-                disabled={false}
-                onSelect={(next) => {
-                  setScope(next);
-                  if (next) close();
-                }}
-              />
-              {scope && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="mt-1 justify-self-start"
-                  onClick={() => {
-                    setScope(undefined);
+    <PageActionToolbar
+      label="积分分析工具栏"
+      filters={
+        <PageToolPanel
+          label="筛选条件"
+          active={Boolean(scope || (year && year !== data?.year))}
+        >
+          {(close) => (
+            <FieldGroup className="grid gap-4">
+              <Field>
+                <FieldLabel>空间范围</FieldLabel>
+                <CreditRecipientPicker
+                  value={scope}
+                  disabled={false}
+                  onSelect={(next) => {
+                    setScope(next);
+                    if (next) close();
+                  }}
+                />
+                {scope && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mt-1 justify-self-start"
+                    onClick={() => {
+                      setScope(undefined);
+                      close();
+                    }}
+                  >
+                    恢复全部空间
+                  </Button>
+                )}
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="dc-credit-year">统计年份</FieldLabel>
+                <NativeSelect
+                  id="dc-credit-year"
+                  aria-label="选择统计年份"
+                  value={String(year || data?.year || currentYearNum)}
+                  onChange={(e) => {
+                    setYear(Number(e.currentTarget.value));
                     close();
                   }}
                 >
-                  恢复全部空间
-                </Button>
-              )}
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="dc-credit-year">统计年份</FieldLabel>
-              <NativeSelect
-                id="dc-credit-year"
-                aria-label="选择统计年份"
-                value={String(year || data?.year || currentYearNum)}
-                onChange={(e) => {
-                  setYear(Number(e.currentTarget.value));
-                  close();
-                }}
-              >
-                {yearOptions.map((y) => (
-                  <NativeSelectOption key={y} value={String(y)}>
-                    {y} 年
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-          </FieldGroup>
-        )}
-      </PageToolPanel>
-      <ButtonGroup className="ml-auto" aria-label="积分数据操作">
+                  {yearOptions.map((y) => (
+                    <NativeSelectOption key={y} value={String(y)}>
+                      {y} 年
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </Field>
+            </FieldGroup>
+          )}
+        </PageToolPanel>
+      }
+    >
+      <ButtonGroup aria-label="积分数据操作">
         <IconAction
           label="刷新积分分析"
           variant="outline"

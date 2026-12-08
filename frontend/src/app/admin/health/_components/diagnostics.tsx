@@ -4,7 +4,7 @@ import {
   type DataTableColumn,
 } from "@/components/layout/data-table";
 import dynamic from "next/dynamic";
-import { PageActionToolbar, PageBar } from "@/components/layout/page-toolbar";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
@@ -420,17 +420,17 @@ export function DiagnosticsPanel({
   const [query, setQuery] = useState<Record<string, string>>({});
   const [tab, setTab] = useState("overview");
   const [revision, setRevision] = useState(0);
+  const filters = (
+    <TableFilters fields={fields} maxDays={7} onApply={setQuery} />
+  );
   const controls = (
-    <>
-      <TableFilters fields={fields} maxDays={7} onApply={setQuery} />
-      <SelectionToolbar>
-        <IconAction
-          label="刷新"
-          icon={RefreshCw}
-          onClick={() => setRevision((n) => n + 1)}
-        />
-      </SelectionToolbar>
-    </>
+    <SelectionToolbar>
+      <IconAction
+        label="刷新"
+        icon={RefreshCw}
+        onClick={() => setRevision((n) => n + 1)}
+      />
+    </SelectionToolbar>
   );
   return (
     <Tabs value={tab} onValueChange={setTab} className="admin-page">
@@ -442,23 +442,26 @@ export function DiagnosticsPanel({
               <TabsTrigger value="logs">日志</TabsTrigger>
             </TabsList>
           </HeaderNavigation>
-          <PageActionToolbar label="运行诊断工具栏">
+          <PageActionToolbar label="运行诊断工具栏" filters={filters}>
             {controls}
           </PageActionToolbar>
         </>
       ) : (
-        <PageBar
-          inline
+        <PageActionToolbar
+          local
           label="运行诊断工具栏"
           filters={
-            <TabsList variant="pill" aria-label="运行诊断视图">
-              <TabsTrigger value="overview">概览</TabsTrigger>
-              <TabsTrigger value="logs">诊断日志</TabsTrigger>
-            </TabsList>
+            <>
+              <TabsList variant="pill" aria-label="运行诊断视图">
+                <TabsTrigger value="overview">概览</TabsTrigger>
+                <TabsTrigger value="logs">诊断日志</TabsTrigger>
+              </TabsList>
+              {filters}
+            </>
           }
         >
           {controls}
-        </PageBar>
+        </PageActionToolbar>
       )}
       <TabsContent value="overview">
         <div className="flex flex-col gap-5">

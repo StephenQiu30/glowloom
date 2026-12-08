@@ -4,7 +4,6 @@ import {
   type DataTableColumn,
 } from "@/components/layout/data-table";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import dynamic from "next/dynamic";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
@@ -143,22 +142,24 @@ export function AnnouncementList() {
       <div className="admin-page">
         <AdminHeaderTitle title="通知管理" />
         <h1 className="sr-only">通知管理</h1>
-        <PageActionToolbar label="通知管理工具栏">
-          <PageToolPanel label="通知搜索" icon={Search}>
-            {(close) => (
+        <PageActionToolbar
+          label="通知管理工具栏"
+          filters={
+            <>
               <form
                 aria-label="通知筛选"
-                className="flex flex-wrap items-end gap-2"
+                className="flex items-center gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
                   setKeyword(query.trim());
                   setCursors([undefined]);
-                  close();
                 }}
               >
                 <Input
-                  className="sm:w-60"
+                  className="w-44 sm:w-52"
                   ref={searchInput}
+                  type="search"
+                  autoComplete="off"
                   aria-label="搜索通知"
                   placeholder="搜索通知标题"
                   value={query}
@@ -177,38 +178,40 @@ export function AnnouncementList() {
                 </FieldGroup>
                 <IconAction type="submit" label="搜索通知标题" icon={Search} />
               </form>
-            )}
-          </PageToolPanel>
-          <ButtonGroup aria-label="筛选操作">
-            <IconAction
-              label="筛选"
-              variant="outline"
-              icon={SlidersHorizontal}
-              onClick={() => {
-                setDraft(filters);
-                setFilterOpen(true);
-              }}
-            />
-            {keyword ||
-            Object.entries(filters).some(
-              ([key, value]) =>
-                value !== initialFilters[key as keyof typeof initialFilters],
-            ) ? (
-              <IconAction
-                label="重置筛选"
-                variant="outline"
-                icon={FunnelX}
-                onClick={() => {
-                  setFilters(initialFilters);
-                  setKeyword("");
-                  setQuery("");
-                  setCursors([undefined]);
-                }}
-              />
-            ) : null}
-          </ButtonGroup>
+              <ButtonGroup aria-label="筛选操作">
+                <IconAction
+                  label="筛选"
+                  variant="outline"
+                  icon={SlidersHorizontal}
+                  onClick={() => {
+                    setDraft(filters);
+                    setFilterOpen(true);
+                  }}
+                />
+                {query ||
+                keyword ||
+                Object.entries(filters).some(
+                  ([key, value]) =>
+                    value !==
+                    initialFilters[key as keyof typeof initialFilters],
+                ) ? (
+                  <IconAction
+                    label="重置筛选"
+                    variant="outline"
+                    icon={FunnelX}
+                    onClick={() => {
+                      setFilters(initialFilters);
+                      setKeyword("");
+                      setQuery("");
+                      setCursors([undefined]);
+                    }}
+                  />
+                ) : null}
+              </ButtonGroup>
+            </>
+          }
+        >
           <SelectionToolbar>
-            {" "}
             {isPlatformAdmin(actor.platform_role) && (
               <IconAction
                 label="新建通知"
@@ -352,14 +355,6 @@ export function AnnouncementList() {
             </SheetHeader>
             <FieldGroup className="px-4">
               <NotificationSelect
-                label="发布状态"
-                value={draft.status}
-                onChange={(value) =>
-                  setDraft((current) => ({ ...current, status: value }))
-                }
-                options={announcementStates}
-              />
-              <NotificationSelect
                 label="展示位置"
                 value={draft.placement}
                 onChange={(value) =>
@@ -392,14 +387,11 @@ export function AnnouncementList() {
             </FieldGroup>
             <SheetFooter>
               <Button
-                variant="outline"
-                onClick={() => setDraft(initialFilters)}
-              >
-                重置筛选
-              </Button>
-              <Button
                 onClick={() => {
-                  setFilters(draft);
+                  setFilters((current) => ({
+                    ...draft,
+                    status: current.status,
+                  }));
                   setCursors([undefined]);
                   setFilterOpen(false);
                 }}

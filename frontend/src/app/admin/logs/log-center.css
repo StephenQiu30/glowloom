@@ -5,17 +5,12 @@
   gap: 1rem;
   min-width: 0;
 }
-.lc-search,
 .lc-actions,
 .lc-facts {
   display: flex;
   align-items: center;
   gap: 0.65rem;
   flex-wrap: wrap;
-}
-.lc-search input {
-  flex: 1;
-  min-width: 12rem;
 }
 .lc-workspace small,
 .lc-workspace time,
@@ -59,9 +54,6 @@
 @media (max-width: 680px) {
   .lc-source small {
     width: 100%;
-  }
-  .lc-search input {
-    min-width: 0;
   }
   .lc-issue {
     align-items: flex-start;

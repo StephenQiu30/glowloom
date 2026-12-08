@@ -1,5 +1,5 @@
 "use client";
-import { Toolbar } from "@/components/ui/toolbar";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -767,6 +767,7 @@ export function Finance({ r }: { r: Report; href?: Href }) {
   );
 }
 export function Catalog({ r, href }: { r: Report; href: Href }) {
+  const [catalogTab, setCatalogTab] = useState("sources");
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [domain, setDomain] = useState("all");
@@ -816,139 +817,146 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
 
   return (
     <Panel title="数据目录">
-      <Tabs defaultValue="sources">
-        <TabsList variant="pill" aria-label="目录内容">
-          <TabsTrigger value="sources">业务对象</TabsTrigger>
-          <TabsTrigger value="metrics">指标口径</TabsTrigger>
-        </TabsList>
+      <Tabs value={catalogTab} onValueChange={setCatalogTab}>
+        <PageActionToolbar
+          local
+          filters={
+            <>
+              <TabsList variant="pill" aria-label="目录内容">
+                <TabsTrigger value="sources">业务对象</TabsTrigger>
+                <TabsTrigger value="metrics">指标口径</TabsTrigger>
+              </TabsList>
+              {catalogTab === "sources" && (
+                <>
+                  <Input
+                    id="catalog-search"
+                    aria-label="搜索对象、指标或来源"
+                    type="search"
+                    autoComplete="off"
+                    className="w-52"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.currentTarget.value);
+                      resetPage();
+                    }}
+                    placeholder="搜索对象、域或来源，如 ai.request"
+                  />
+                  <Select
+                    value={domain}
+                    onValueChange={(value) => {
+                      setDomain(value);
+                      resetPage();
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="按业务域筛选"
+                      className="max-w-full min-w-32"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="all">全部业务域</SelectItem>
+                        {domains.map((item) => (
+                          <SelectItem key={item} value={item}>
+                            {item}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={owner}
+                    onValueChange={(value) => {
+                      setOwner(value);
+                      resetPage();
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="按责任方筛选"
+                      className="max-w-full min-w-28"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="all">全部责任方</SelectItem>
+                        {owners.map((item) => (
+                          <SelectItem key={item} value={item}>
+                            {item}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={status}
+                    onValueChange={(value) => {
+                      setStatus(value);
+                      resetPage();
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="按接入与记录筛选"
+                      className="max-w-full min-w-28"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="all">全部状态</SelectItem>
+                        <SelectItem value="active">有本期记录</SelectItem>
+                        <SelectItem value="zero">本期 0 条</SelectItem>
+                        <SelectItem value="unavailable">未接入</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <IconAction
+                    variant="outline"
+                    icon={FunnelX}
+                    label="重置筛选"
+                    disabled={!hasFilters}
+                    onClick={resetFilters}
+                  />
+                  {r.authority?.details && (
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const value = new FormData(e.currentTarget).get("id");
+                        if (value)
+                          router.push(
+                            href({
+                              metric: "all",
+                              lookup: String(value).trim(),
+                              period: "current",
+                              record: undefined,
+                              drill: 1,
+                              page: 0,
+                              day: undefined,
+                              group: undefined,
+                            }),
+                          );
+                      }}
+                    >
+                      <Input
+                        name="id"
+                        aria-label="按完整业务编号定位"
+                        className="w-44 max-w-full"
+                        placeholder="按业务编号定位"
+                        required
+                      />
+                      <Button type="submit" variant="outline">
+                        定位
+                      </Button>
+                    </form>
+                  )}
+                </>
+              )}
+            </>
+          }
+        />
         <TabsContent value="sources">
-          <Toolbar
-            role="search"
-            aria-label="业务对象目录筛选"
-            className="mb-4 flex-wrap"
-          >
-            <Input
-              id="catalog-search"
-              aria-label="搜索对象、指标或来源"
-              className="w-full sm:w-56"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.currentTarget.value);
-                resetPage();
-              }}
-              placeholder="搜索对象、域或来源，如 ai.request"
-            />
-            <Select
-              value={domain}
-              onValueChange={(value) => {
-                setDomain(value);
-                resetPage();
-              }}
-            >
-              <SelectTrigger
-                aria-label="按业务域筛选"
-                className="max-w-full min-w-32"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="all">全部业务域</SelectItem>
-                  {domains.map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {item}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Select
-              value={owner}
-              onValueChange={(value) => {
-                setOwner(value);
-                resetPage();
-              }}
-            >
-              <SelectTrigger
-                aria-label="按责任方筛选"
-                className="max-w-full min-w-28"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="all">全部责任方</SelectItem>
-                  {owners.map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {item}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <Select
-              value={status}
-              onValueChange={(value) => {
-                setStatus(value);
-                resetPage();
-              }}
-            >
-              <SelectTrigger
-                aria-label="按接入与记录筛选"
-                className="max-w-full min-w-28"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="all">全部状态</SelectItem>
-                  <SelectItem value="active">有本期记录</SelectItem>
-                  <SelectItem value="zero">本期 0 条</SelectItem>
-                  <SelectItem value="unavailable">未接入</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            <IconAction
-              variant="outline"
-              icon={FunnelX}
-              label="重置筛选"
-              disabled={!hasFilters}
-              onClick={resetFilters}
-            />
-            {r.authority?.details && (
-              <form
-                className="flex flex-wrap items-center gap-2 sm:ml-auto"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const value = new FormData(e.currentTarget).get("id");
-                  if (value)
-                    router.push(
-                      href({
-                        metric: "all",
-                        lookup: String(value).trim(),
-                        period: "current",
-                        record: undefined,
-                        drill: 1,
-                        page: 0,
-                        day: undefined,
-                        group: undefined,
-                      }),
-                    );
-                }}
-              >
-                <Input
-                  name="id"
-                  aria-label="按完整业务编号定位"
-                  className="w-44 max-w-full"
-                  placeholder="按业务编号定位"
-                  required
-                />
-                <Button type="submit" variant="outline">
-                  定位
-                </Button>
-              </form>
-            )}
-          </Toolbar>
           <ReportTable
             paginated
             heads={[
@@ -1165,87 +1173,92 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
         </ButtonGroup>
       }
     >
-      <Toolbar className="mb-4 flex-wrap">
-        <form
-          className="flex flex-wrap items-center gap-2"
-          action={href({})}
-          onSubmit={(e) => {
-            e.preventDefault();
-            router.push(
-              href({
-                lookup: lookup.trim(),
-                drill: 1,
-                page: 0,
-                day: undefined,
-                group: undefined,
-                record: undefined,
-              }),
-            );
-          }}
-        >
-          <Input
-            aria-label="查找业务编号"
-            className="w-56 max-w-full"
-            value={lookup}
-            onChange={(e) => setLookup(e.target.value)}
-            placeholder="任务、项目或凭据编号"
-          />
-          <Button type="submit" variant="outline">
-            查找
-          </Button>
-        </form>
-        {receiptKinds.length > 0 && (
-          <Select value={kindFilter} onValueChange={setKindFilter}>
-            <SelectTrigger
-              aria-label="按凭据对象筛选"
-              className="max-w-full min-w-28"
+      <PageActionToolbar
+        local
+        filters={
+          <>
+            <form
+              className="flex items-center gap-2"
+              action={href({})}
+              onSubmit={(e) => {
+                e.preventDefault();
+                router.push(
+                  href({
+                    lookup: lookup.trim(),
+                    drill: 1,
+                    page: 0,
+                    day: undefined,
+                    group: undefined,
+                    record: undefined,
+                  }),
+                );
+              }}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="all">全部对象</SelectItem>
-                {receiptKinds.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {name(item)}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        )}
-        {receiptStatuses.length > 0 && (
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger
-              aria-label="按凭据状态筛选"
-              className="max-w-full min-w-28"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="all">全部状态</SelectItem>
-                {receiptStatuses.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {item}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        )}
-        {(kindFilter !== "all" || statusFilter !== "all") && (
-          <IconAction
-            variant="outline"
-            icon={FunnelX}
-            label="重置筛选"
-            onClick={() => {
-              setKindFilter("all");
-              setStatusFilter("all");
-            }}
-          />
-        )}
-      </Toolbar>
+              <Input
+                aria-label="查找业务编号"
+                className="w-56 max-w-full"
+                value={lookup}
+                onChange={(e) => setLookup(e.target.value)}
+                placeholder="任务、项目或凭据编号"
+              />
+              <Button type="submit" variant="outline">
+                查找
+              </Button>
+            </form>
+            {receiptKinds.length > 0 && (
+              <Select value={kindFilter} onValueChange={setKindFilter}>
+                <SelectTrigger
+                  aria-label="按凭据对象筛选"
+                  className="max-w-full min-w-28"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="all">全部对象</SelectItem>
+                    {receiptKinds.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {name(item)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            )}
+            {receiptStatuses.length > 0 && (
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger
+                  aria-label="按凭据状态筛选"
+                  className="max-w-full min-w-28"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="all">全部状态</SelectItem>
+                    {receiptStatuses.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {item}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            )}
+            {(kindFilter !== "all" || statusFilter !== "all") && (
+              <IconAction
+                variant="outline"
+                icon={FunnelX}
+                label="重置筛选"
+                onClick={() => {
+                  setKindFilter("all");
+                  setStatusFilter("all");
+                }}
+              />
+            )}
+          </>
+        }
+      />
 
       <ReportTable
         paginated

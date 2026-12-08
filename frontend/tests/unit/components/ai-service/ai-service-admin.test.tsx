@@ -997,18 +997,14 @@ it("从账务工具栏应用用户和时段筛选，并在管理权限失效后�
   render(<AiServiceAdmin entry="billing" />);
   await screen.findByRole("table", { name: "用户积分账户" });
   const toolbar = screen.getByRole("group", { name: "积分管理操作" });
-  fireEvent.click(
-    within(toolbar).getByRole("button", { name: "筛选用户积分" }),
-  );
-  const filter = screen.getByRole("dialog", { name: "筛选用户积分" });
+  const filter = screen.getByRole("group", { name: "列表查询" });
   fireEvent.change(
-    within(filter).getByRole("textbox", { name: "搜索用户积分账户" }),
+    within(filter).getByRole("searchbox", { name: "搜索用户积分账户" }),
     { target: { value: " 测试用户 " } },
   );
   fireEvent.click(within(filter).getByRole("radio", { name: "近 7 天" }));
   fireEvent.click(within(filter).getByRole("button", { name: "查询" }));
   await screen.findByRole("columnheader", { name: "近 7 天实际消耗" });
-  expect(screen.queryByRole("dialog", { name: "筛选用户积分" })).toBeNull();
   expect(send).toHaveBeenLastCalledWith(
     "/api/ai/admin/credits/accounts",
     expect.objectContaining({
@@ -1020,7 +1016,7 @@ it("从账务工具栏应用用户和时段筛选，并在管理权限失效后�
   fireEvent.click(within(toolbar).getByRole("button", { name: "刷新账务" }));
   await screen.findByText("无权读取此范围");
   expect(
-    within(toolbar).queryByRole("button", { name: "筛选用户积分" }),
+    screen.queryByRole("searchbox", { name: "搜索用户积分账户" }),
   ).toBeNull();
   expect(
     within(toolbar).getByRole("button", { name: "赠送积分" }),
@@ -1675,7 +1671,8 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   selectAbility("全部");
   expect(await screen.findByText("Video model")).toBeTruthy();
   expect(within(table).getByText("Image model")).toBeTruthy();
-  const search = within(toolbar).getByRole("searchbox", {
+  const filters = screen.getByRole("group", { name: "列表查询" });
+  const search = within(filters).getByRole("searchbox", {
     name: "搜索模型或渠道",
   });
   fireEvent.change(search, { target: { value: "  VIDEO-UPSTREAM " } });

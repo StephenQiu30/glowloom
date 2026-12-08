@@ -118,6 +118,7 @@ function UserAdministration() {
   const [order, setOrder] = useState<string>(defaultFilters.order);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
+  const [filterError, setFilterError] = useState("");
   const [retry, setRetry] = useState(0);
   const [detail, setDetail] = useState<API.PlatformUserDetailView | null>(null);
   const [forbidden, setForbidden] = useState(false);
@@ -163,6 +164,7 @@ function UserAdministration() {
   }
   function applyFilters(next: API.DirectoryExportFilter) {
     resetPage();
+    setFilterError("");
     setError("");
     setPending(true);
     setPage(null);
@@ -313,283 +315,247 @@ function UserAdministration() {
     <div className="admin-page user-directory">
       <AdminHeaderTitle title="用户管理" />
       <h1 className="sr-only">用户管理</h1>
-      <PageActionToolbar label="用户目录操作">
-        <PageToolPanel label="用户筛选" triggerRef={registerFallbackTrigger}>
-          {(close) => (
-            <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
-              <form
-                id={`${filterId}-form`}
-                tabIndex={-1}
-                aria-label="用户筛选"
-                className="user-directory-filters flex min-w-0 flex-col gap-3 [&[hidden]]:hidden"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (locked) return;
-                  if (from && to && new Date(from) >= new Date(to)) {
-                    setError("结束时间必须晚于开始时间。");
-                    return;
+      <PageActionToolbar
+        label="用户目录操作"
+        filters={
+          <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
+            <form
+              id={`${filterId}-form`}
+              ref={registerFallbackTrigger}
+              tabIndex={-1}
+              aria-label="用户筛选"
+              className="flex min-w-0 flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (locked) return;
+                if (from && to && new Date(from) >= new Date(to)) {
+                  setFilterError("结束时间必须晚于开始时间。");
+                  return;
+                }
+                applyFilters({
+                  search: query.trim(),
+                  status,
+                  platform_role: role,
+                  order,
+                  ...(verified ? { verified: verified === "true" } : {}),
+                  ...(from ? { from: new Date(from).toISOString() } : {}),
+                  ...(to ? { to: new Date(to).toISOString() } : {}),
+                });
+              }}
+            >
+              <Toolbar>
+                <Input
+                  className="w-44 sm:w-52"
+                  type="search"
+                  autoComplete="off"
+                  disabled={locked}
+                  aria-label="搜索用户邮箱或显示名"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="邮箱或显示名"
+                  maxLength={100}
+                />
+                <Select
+                  disabled={locked}
+                  value={status || "all"}
+                  onValueChange={(value) =>
+                    setStatus(value === "all" ? "" : value)
                   }
-                  applyFilters({
-                    search: query.trim(),
-                    status,
-                    platform_role: role,
-                    order,
-                    ...(verified ? { verified: verified === "true" } : {}),
-                    ...(from ? { from: new Date(from).toISOString() } : {}),
-                    ...(to ? { to: new Date(to).toISOString() } : {}),
-                  });
-                  close();
-                }}
-              >
-                <Toolbar className="flex-wrap max-md:flex-col max-md:items-stretch">
-                  <Field className="w-full sm:w-56 xl:w-60">
-                    <FieldLabel
-                      htmlFor={`${filterId}-search`}
-                      className="md:sr-only"
-                    >
-                      邮箱或显示名
-                    </FieldLabel>
-                    <Input
-                      id={`${filterId}-search`}
-                      disabled={locked}
-                      aria-label="搜索用户邮箱或显示名"
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="邮箱或显示名"
-                      maxLength={100}
+                >
+                  <SelectTrigger aria-label="用户状态筛选">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="all">全部状态</SelectItem>
+                      <SelectItem value="active">启用</SelectItem>
+                      <SelectItem value="disabled">禁用</SelectItem>
+                      <SelectItem value="deleted">已注销</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <Select
+                  disabled={locked}
+                  value={role || "all"}
+                  onValueChange={(value) =>
+                    setRole(value === "all" ? "" : value)
+                  }
+                >
+                  <SelectTrigger aria-label="平台角色筛选">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="all">全部角色</SelectItem>
+                      <SelectItem value="creator">创作者</SelectItem>
+                      <SelectItem value={PLATFORM_ADMIN_ROLE}>
+                        平台管理员
+                      </SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <ButtonGroup aria-label="筛选操作">
+                  <CollapsibleTrigger asChild>
+                    <IconAction
+                      icon={SlidersHorizontal}
+                      label={`${advanced ? "收起更多筛选" : "更多筛选"}${!advanced && appliedAdvancedCount ? `（${appliedAdvancedCount}）` : ""}`}
+                      variant={
+                        advanced || appliedAdvancedCount
+                          ? "secondary"
+                          : "outline"
+                      }
                     />
-                  </Field>
-                  <div
-                    className="max-md:grid max-md:grid-cols-2 max-md:gap-2 md:contents max-md:[&_>_p]:col-span-full max-md:[&_[data-slot=select-trigger]]:w-full max-md:[&_[data-slot=select-trigger]]:min-w-0"
-                    role="group"
-                    aria-labelledby={`${filterId}-account`}
-                  >
-                    <p
-                      id={`${filterId}-account`}
-                      className="text-sm md:sr-only"
-                    >
-                      状态和角色
-                    </p>
+                  </CollapsibleTrigger>
+                  <IconAction
+                    type="submit"
+                    disabled={locked}
+                    icon={Search}
+                    label="查询"
+                  />
+                  <IconAction
+                    type="button"
+                    variant="outline"
+                    disabled={locked}
+                    onClick={() => {
+                      setQuery(defaultFilters.search);
+                      setStatus(defaultFilters.status);
+                      setRole(defaultFilters.platform_role);
+                      setVerified("");
+                      setFrom("");
+                      setTo("");
+                      setOrder(defaultFilters.order);
+                      applyFilters({ ...defaultFilters });
+                    }}
+                    icon={FunnelX}
+                    label="重置筛选"
+                  />
+                </ButtonGroup>
+              </Toolbar>
+              {filterError && <p role="alert">{filterError}</p>}
+              <CollapsibleContent className="flex flex-col gap-3">
+                <Separator />
+                <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <Field>
+                    <FieldLabel htmlFor={`${filterId}-verified`}>
+                      邮箱验证
+                    </FieldLabel>
                     <Select
                       disabled={locked}
-                      value={status || "all"}
+                      value={verified || "all"}
                       onValueChange={(value) =>
-                        setStatus(value === "all" ? "" : value)
+                        setVerified(value === "all" ? "" : value)
                       }
                     >
                       <SelectTrigger
-                        aria-label="用户状态筛选"
-                        className="max-w-full min-w-28"
+                        id={`${filterId}-verified`}
+                        className="w-full"
                       >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          <SelectItem value="all">全部状态</SelectItem>
-                          <SelectItem value="active">启用</SelectItem>
-                          <SelectItem value="disabled">禁用</SelectItem>
-                          <SelectItem value="deleted">已注销</SelectItem>
+                          <SelectItem value="all">全部验证状态</SelectItem>
+                          <SelectItem value="true">邮箱已验证</SelectItem>
+                          <SelectItem value="false">邮箱未验证</SelectItem>
                         </SelectGroup>
                       </SelectContent>
                     </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${filterId}-from`}>
+                      注册时间起
+                    </FieldLabel>
+                    <Input
+                      id={`${filterId}-from`}
+                      disabled={locked}
+                      className="min-w-0"
+                      type="datetime-local"
+                      value={from}
+                      onChange={(e) => setFrom(e.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${filterId}-to`}>
+                      注册时间止（不含）
+                    </FieldLabel>
+                    <Input
+                      id={`${filterId}-to`}
+                      disabled={locked}
+                      className="min-w-0"
+                      type="datetime-local"
+                      value={to}
+                      onChange={(e) => setTo(e.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${filterId}-order`}>
+                      注册时间排序
+                    </FieldLabel>
                     <Select
                       disabled={locked}
-                      value={role || "all"}
-                      onValueChange={(value) =>
-                        setRole(value === "all" ? "" : value)
-                      }
+                      value={order}
+                      onValueChange={setOrder}
                     >
                       <SelectTrigger
-                        aria-label="平台角色筛选"
-                        className="max-w-full min-w-36"
+                        id={`${filterId}-order`}
+                        className="w-full"
                       >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          <SelectItem value="all">全部角色</SelectItem>
-                          <SelectItem value="creator">创作者</SelectItem>
-                          <SelectItem value={PLATFORM_ADMIN_ROLE}>
-                            平台管理员
+                          <SelectItem value="created_desc">
+                            最新注册优先
+                          </SelectItem>
+                          <SelectItem value="created_asc">
+                            最早注册优先
                           </SelectItem>
                         </SelectGroup>
                       </SelectContent>
                     </Select>
-                  </div>
-
-                  <ButtonGroup
-                    className="max-md:[&>button[type=submit]]:ms-auto"
-                    aria-label="筛选操作"
-                  >
-                    <IconAction
-                      type="button"
-                      variant="outline"
-                      disabled={locked}
-                      onClick={() => {
-                        setQuery(defaultFilters.search);
-                        setStatus(defaultFilters.status);
-                        setRole(defaultFilters.platform_role);
-                        setVerified("");
-                        setFrom("");
-                        setTo("");
-                        setOrder(defaultFilters.order);
-                        applyFilters({ ...defaultFilters });
-                      }}
-                      icon={FunnelX}
-                      label="重置筛选"
-                    />
-                    <CollapsibleTrigger asChild>
-                      <IconAction
-                        icon={SlidersHorizontal}
-                        label={`${advanced ? "收起更多筛选" : "更多筛选"}${!advanced && appliedAdvancedCount ? `（${appliedAdvancedCount}）` : ""}`}
-                        variant={
-                          advanced || appliedAdvancedCount
-                            ? "secondary"
-                            : "outline"
-                        }
-                      />
-                    </CollapsibleTrigger>
-                    <IconAction
-                      type="submit"
-                      disabled={locked}
-                      icon={Search}
-                      label="查询"
-                    />
-                  </ButtonGroup>
-                </Toolbar>
-                {error === "结束时间必须晚于开始时间。" && (
-                  <p role="alert">{error}</p>
-                )}
-                <CollapsibleContent className="flex flex-col gap-3">
-                  <Separator />
-                  <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <Field>
-                      <FieldLabel htmlFor={`${filterId}-verified`}>
-                        邮箱验证
-                      </FieldLabel>
-                      <Select
-                        disabled={locked}
-                        value={verified || "all"}
-                        onValueChange={(value) =>
-                          setVerified(value === "all" ? "" : value)
-                        }
-                      >
-                        <SelectTrigger
-                          id={`${filterId}-verified`}
-                          className="w-full"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="all">全部验证状态</SelectItem>
-                            <SelectItem value="true">邮箱已验证</SelectItem>
-                            <SelectItem value="false">邮箱未验证</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${filterId}-from`}>
-                        注册时间起
-                      </FieldLabel>
-                      <Input
-                        id={`${filterId}-from`}
-                        disabled={locked}
-                        className="min-w-0"
-                        type="datetime-local"
-                        value={from}
-                        onChange={(e) => setFrom(e.target.value)}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${filterId}-to`}>
-                        注册时间止（不含）
-                      </FieldLabel>
-                      <Input
-                        id={`${filterId}-to`}
-                        disabled={locked}
-                        className="min-w-0"
-                        type="datetime-local"
-                        value={to}
-                        onChange={(e) => setTo(e.target.value)}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor={`${filterId}-order`}>
-                        注册时间排序
-                      </FieldLabel>
-                      <Select
-                        disabled={locked}
-                        value={order}
-                        onValueChange={setOrder}
-                      >
-                        <SelectTrigger
-                          id={`${filterId}-order`}
-                          className="w-full"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="created_desc">
-                              最新注册优先
-                            </SelectItem>
-                            <SelectItem value="created_asc">
-                              最早注册优先
-                            </SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-                </CollapsibleContent>
-              </form>
-            </Collapsible>
-          )}
-        </PageToolPanel>
-        <IconAction
-          type="button"
-          variant="outline"
-          disabled={refreshDisabled}
-          onClick={refresh}
-          icon={RefreshCw}
-          label="刷新"
-        />
-        <ColumnMenu
-          columns={[
-            { id: "role", label: "平台角色" },
-            { id: "created", label: "注册日期" },
-          ]}
-          visibility={visibleColumns}
-          onChange={setVisibility}
-        />
+                  </Field>
+                </div>
+              </CollapsibleContent>
+            </form>
+          </Collapsible>
+        }
+      >
         <SelectionToolbar>
-          {" "}
-          <div
-            className="ml-auto flex flex-wrap gap-2"
-            role="group"
-            aria-label="账号目录操作"
-          >
-            <IconAction
-              type="button"
-              variant="outline"
-              disabled={forbidden}
-              aria-expanded={toolsOpen}
-              onClick={() => setToolsOpen((v) => !v)}
-              icon={ChartColumn}
-              label="统计与导出"
-            />
-            {!forbidden && (
-              <PageToolPanel
-                icon={UserPlus}
-                label="账号邀请与平台授权"
-                inlineWithoutHeader={false}
-              >
-                <AccountGovernanceLists reload={retry} onAction={setAction} />
-              </PageToolPanel>
-            )}
-          </div>
+          <ColumnMenu
+            columns={[
+              { id: "role", label: "平台角色" },
+              { id: "created", label: "注册日期" },
+            ]}
+            visibility={visibleColumns}
+            onChange={setVisibility}
+          />
+          <IconAction
+            type="button"
+            variant="outline"
+            disabled={refreshDisabled}
+            onClick={refresh}
+            icon={RefreshCw}
+            label="刷新"
+          />
+
+          <IconAction
+            type="button"
+            variant="outline"
+            disabled={forbidden}
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen((v) => !v)}
+            icon={ChartColumn}
+            label="统计与导出"
+          />
+          {!forbidden && (
+            <PageToolPanel
+              icon={UserPlus}
+              label="账号邀请与平台授权"
+              inlineWithoutHeader={false}
+            >
+              <AccountGovernanceLists reload={retry} onAction={setAction} />
+            </PageToolPanel>
+          )}
         </SelectionToolbar>
       </PageActionToolbar>
       {error ? (

@@ -186,7 +186,7 @@ it.each(["保存草稿", "发布"])(
         <AnnouncementList />
       </SWRConfig>,
     );
-    const search = screen.getByRole("textbox", { name: "搜索通知" });
+    const search = screen.getByRole("searchbox", { name: "搜索通知" });
     fireEvent.change(search, { target: { value: "维护" } });
     fireEvent.click(screen.getByRole("button", { name: "搜索通知标题" }));
     fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
@@ -240,6 +240,6 @@ it("通知移出筛选结果后将焦点还给搜索框", async () => {
   const dialog = await screen.findByRole("dialog", { name: "编辑通知" });
   fireEvent.click(within(dialog).getByRole("button", { name: "发布" }));
   await screen.findByText("没有符合条件的通知");
-  const search = screen.getByRole("textbox", { name: "搜索通知" });
+  const search = screen.getByRole("searchbox", { name: "搜索通知" });
   await waitFor(() => expect(document.activeElement).toBe(search));
 });

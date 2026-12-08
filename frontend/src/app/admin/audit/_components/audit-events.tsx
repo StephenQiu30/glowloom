@@ -4,7 +4,6 @@ import {
   type DataTableColumn,
 } from "@/components/layout/data-table";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
@@ -41,7 +40,6 @@ import { useInsightRead } from "@/components/insights/use-insight-read";
 import { timestamp, statusName } from "@/components/insights/contracts";
 const fields: FilterField[] = [
   ...dateFields,
-  { key: "action", label: "操作（精确匹配）" },
   { key: "actor_id", label: "操作者 UUID" },
   { key: "target_user_id", label: "目标用户 UUID" },
   { key: "team_id", label: "团队 UUID" },
@@ -132,11 +130,12 @@ function Events() {
   );
   return (
     <section aria-label="审计日志" className="grid min-w-0 gap-4">
-      <PageActionToolbar label="审计工具栏">
-        <PageToolPanel label="审计搜索" icon={Search}>
-          {(close) => (
+      <PageActionToolbar
+        label="审计工具栏"
+        filters={
+          <>
             <form
-              className="flex min-w-0 flex-[0_1_22rem] items-center gap-2 max-sm:w-full max-sm:flex-auto"
+              className="flex items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 const next: Record<string, string> = {
@@ -145,11 +144,12 @@ function Events() {
                 };
                 if (!next.action) delete next.action;
                 applyFilters(next);
-                close();
               }}
             >
               <Input
-                className="min-w-0 flex-1"
+                className="w-44 sm:w-52"
+                type="search"
+                autoComplete="off"
                 aria-label="搜索操作代码"
                 placeholder="搜索操作代码"
                 value={draft.action ?? ""}
@@ -159,18 +159,18 @@ function Events() {
               />
               <IconAction type="submit" icon={Search} label="查询审计事件" />
             </form>
-          )}
-        </PageToolPanel>
+            <TableFilters
+              fields={fields}
+              maxDays={31}
+              draft={draft}
+              onDraftChange={setDraft}
+              applied={query}
+              onApply={applyFilters}
+            />
+          </>
+        }
+      >
         <SelectionToolbar>
-          {" "}
-          <TableFilters
-            fields={fields}
-            maxDays={31}
-            draft={draft}
-            onDraftChange={setDraft}
-            applied={query}
-            onApply={applyFilters}
-          />
           <IconAction
             label="刷新"
             icon={RefreshCw}

@@ -2,7 +2,6 @@
 import { ListPagination } from "@/components/layout/list-pagination";
 import { IconAction } from "@/components/ui/icon-action";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search, Link2, Download, RefreshCw } from "lucide-react";
@@ -266,11 +265,12 @@ function Workspace({
         <h1 className="sr-only">日志与诊断</h1>
         {!showLogTabs && <AdminHeaderTitle title="日志与诊断" />}
         {showingLogData && (
-          <PageActionToolbar label="日志服务工具栏">
-            <PageToolPanel label="日志定位" icon={Search}>
-              {(close) => (
+          <PageActionToolbar
+            label="日志服务工具栏"
+            filters={
+              <>
                 <form
-                  className="lc-search"
+                  className="flex items-center gap-2"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const id = lookup.trim();
@@ -289,22 +289,34 @@ function Workspace({
                       range.to = q.to;
                     }
                     open(id ? { ...range, lookup: id } : range);
-                    close();
                   }}
                 >
                   <Input
+                    className="w-44 sm:w-72"
+                    type="search"
+                    autoComplete="off"
                     aria-label="任务、请求、运行、尝试或追踪编号"
                     placeholder="输入任务、请求、运行、尝试或追踪编号"
                     value={lookup}
                     onChange={(e) => setLookup(e.target.value)}
                   />
-                  <Button type="submit">
-                    <Search />
-                    定位
-                  </Button>
+                  <IconAction type="submit" icon={Search} label="定位" />
                 </form>
-              )}
-            </PageToolPanel>
+                {data?.role !== "support" && (
+                  <TableFilters
+                    fields={fields}
+                    maxDays={7}
+                    onApply={(vals) =>
+                      open({
+                        ...(q.lookup ? { lookup: q.lookup } : {}),
+                        ...vals,
+                      })
+                    }
+                  />
+                )}
+              </>
+            }
+          >
             <IconAction
               label="刷新"
               icon={RefreshCw}
@@ -323,15 +335,6 @@ function Workspace({
               >
                 返回上次调查
               </Button>
-            )}
-            {data?.role !== "support" && (
-              <TableFilters
-                fields={fields}
-                maxDays={7}
-                onApply={(vals) =>
-                  open({ ...(q.lookup ? { lookup: q.lookup } : {}), ...vals })
-                }
-              />
             )}
             {data && (
               <>

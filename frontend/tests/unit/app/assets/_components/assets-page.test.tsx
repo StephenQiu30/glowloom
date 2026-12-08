@@ -15,24 +15,10 @@ import { mockFn, mockedFunction } from "../../../../test-mocks";
 const state = (() => ({
   session: null as { actor: { id: string } } | null,
   login: mockFn(),
-  search: null as {
-    onSearch: (value: string) => void;
-    onValueChange: (value: string) => void;
-    value: string;
-  } | null,
 }))();
 
 jest.doMock("@/components/layout/page-layout", () => ({
-  PageLayout: ({
-    children,
-    search,
-  }: {
-    children: ReactNode;
-    search: typeof state.search;
-  }) => {
-    state.search = search;
-    return children;
-  },
+  PageLayout: ({ children }: { children: ReactNode }) => children,
 }));
 
 jest.doMock("@/components/layout/basic-layout", () => ({
@@ -465,14 +451,16 @@ it("关闭素材预览恢复到打开它的封面按钮", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Close" }));
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
-it("手机管理菜单启动批量模式后关闭菜单", async () => {
+it("筛选菜单不再重复批量入口，右侧操作可进入批量模式", async () => {
   render(<AssetsPage />);
   await screen.findByText("这里还没有素材");
-  fireEvent.keyDown(screen.getByRole("button", { name: "筛选素材" }), {
-    key: "Enter",
-  });
-  fireEvent.click(await screen.findByRole("menuitem", { name: "批量操作" }));
+  const filter = screen.getByRole("button", { name: "筛选素材" });
+  fireEvent.keyDown(filter, { key: "Enter" });
+  const menu = await screen.findByRole("menu");
+  expect(menu.textContent).not.toContain("批量操作");
+  fireEvent.keyDown(menu, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "批量操作" }));
   expect(screen.getByRole("checkbox", { name: "选择已加载素材" })).toBeTruthy();
 });
 it("空搜索保留关键词并可直接清除且保留其他筛选", async () => {
@@ -480,15 +468,15 @@ it("空搜索保留关键词并可直接清除且保留其他筛选", async () =
   await screen.findByText("这里还没有素材");
   fireEvent.click(screen.getByRole("radio", { name: "视频" }));
   fireEvent.click(screen.getByRole("button", { name: "最近30天" }));
-  act(() => {
-    state.search?.onValueChange("无匹配素材");
-    state.search?.onSearch("无匹配素材");
-  });
+  fireEvent.click(screen.getByRole("button", { name: "搜索参考素材" }));
+  const search = screen.getByRole("textbox", { name: "搜索参考素材" });
+  fireEvent.change(search, { target: { value: "无匹配素材" } });
+  fireEvent.keyDown(search, { key: "Enter" });
   await screen.findByText("没有匹配的素材");
-  expect(screen.getByText(/无匹配素材/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "清除搜索" }));
+  expect(search).toHaveProperty("value", "无匹配素材");
+  fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
   await screen.findByText("这里还没有素材");
-  expect(state.search?.value).toBe("");
+  expect(search).toHaveProperty("value", "");
   expect(request).toHaveBeenLastCalledWith(
     "/api/media/library",
     expect.objectContaining({

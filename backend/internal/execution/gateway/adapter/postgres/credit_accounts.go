@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -11,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // CreditAccount records the owner's personal balance and actual usage.
@@ -49,7 +49,8 @@ func (s *Store) CreditAccounts(ctx context.Context, filter CreditAccountFilter) 
 		filter.Limit < 1 || filter.Limit > 100 || utf8.RuneCountInString(search) > 100 {
 		return out, domain.ErrInvalid
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := platformdb.ReadSnapshot(ctx, s.db, func(tx *gorm.DB) error {
+		out = CreditAccountPage{Items: []CreditAccount{}}
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
@@ -77,6 +78,6 @@ func (s *Store) CreditAccounts(ctx context.Context, filter CreditAccountFilter) 
 					AND e.created_at BETWEEN `+flowStart+` AND transaction_timestamp()
 			) usage ON true ORDER BY p.create_time DESC,p.user_id DESC`,
 			search, filter.Limit, (filter.Page-1)*filter.Limit, out.AsOf, filter.Days).Scan(&out.Items).Error
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	})
 	return out, err
 }

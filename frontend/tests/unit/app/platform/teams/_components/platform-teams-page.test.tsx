@@ -155,7 +155,7 @@ it("团队 Select 保留 FormData 语义，全部条件不进入 API", async () 
       }),
     ),
   );
-  fireEvent.change(screen.getByRole("textbox", { name: "搜索团队名称" }), {
+  fireEvent.change(screen.getByRole("searchbox", { name: "搜索团队名称" }), {
     target: { value: "all" },
   });
   for (const [label, option] of [

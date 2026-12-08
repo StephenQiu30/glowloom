@@ -1,4 +1,6 @@
 "use client";
+
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { DataTable } from "@/components/layout/data-table";
 
 import { useState } from "react";
@@ -90,18 +92,23 @@ export function CreditMovementList({
   );
   return (
     <Panel title="积分流水">
-      <NativeSelect
-        aria-label="筛选积分阶段"
-        value={kind}
-        onChange={(e) => setKind(e.target.value)}
-      >
-        <NativeSelectOption value="">全部阶段</NativeSelectOption>
-        {Object.entries(stages).map(([key, label]) => (
-          <NativeSelectOption key={key} value={key}>
-            {label}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+      <PageActionToolbar
+        local
+        filters={
+          <NativeSelect
+            aria-label="筛选积分阶段"
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+          >
+            <NativeSelectOption value="">全部阶段</NativeSelectOption>
+            {Object.entries(stages).map(([key, label]) => (
+              <NativeSelectOption key={key} value={key}>
+                {label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        }
+      />
       {error ? (
         <ReadState
           error={

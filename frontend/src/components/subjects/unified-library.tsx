@@ -1,5 +1,4 @@
 "use client";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "@/components/feedback/notification";
@@ -63,7 +62,10 @@ import "./unified-subjects.css";
 import { useSubjectList } from "./use-subject-list";
 import { Toolbar } from "@/components/ui/toolbar";
 import { HeaderActionButton } from "@/components/layout/header-action-button";
-import { PageToolbar } from "@/components/layout/page-toolbar";
+import {
+  PageActionToolbar,
+  PageToolbar,
+} from "@/components/layout/page-toolbar";
 const Editor = dynamic(() =>
   import("./unified-editor").then((m) => m.UnifiedSubjectEditor),
 );
@@ -356,17 +358,12 @@ function SubjectLibrary({
       className="unified-subject-library flex min-w-0 flex-col gap-5"
       aria-label="主体"
     >
-      {pageToolbar && !embedded ? (
-        <PageToolbar portal slot="actions">
-          <PageToolPanel label="主体筛选">{filterTools}</PageToolPanel>
-        </PageToolbar>
-      ) : pageToolbar && embedded && !batch ? (
-        <PageToolbar portal slot="filters">
-          {filterTools}
-        </PageToolbar>
-      ) : !batch ? (
-        filterTools
-      ) : null}
+      {(!batch || (pageToolbar && !embedded)) &&
+        (pageToolbar ? (
+          <PageActionToolbar filters={filterTools} />
+        ) : (
+          filterTools
+        ))}
 
       <PageToolbar portal={pageToolbar && (!embedded || !batch)} slot="actions">
         {batch ? (

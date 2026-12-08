@@ -14,6 +14,7 @@ const {
   PageToolbarContext,
   PageActionsContext,
   PageActionToolbar,
+  PageToolsProvider,
   PageFilterTabs,
 } =
   require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
@@ -23,6 +24,29 @@ const { TooltipProvider } =
   require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
 
 afterEach(cleanup);
+
+it.each([false, true])("表格查询和管理动作使用各自槽位（内联 %s）", (local) => {
+  render(
+    <PageToolsProvider>
+      <PageActionToolbar
+        local={local}
+        label="管理用户"
+        filters={<input type="search" aria-label="搜索用户" />}
+      >
+        <button type="button">新增用户</button>
+      </PageActionToolbar>
+    </PageToolsProvider>,
+  );
+  const search = screen.getByRole("searchbox", { name: "搜索用户" });
+  const add = screen.getByRole("button", { name: "新增用户" });
+  const bar = search.closest(".product-page-bar");
+  expect(bar).toBe(add.closest(".product-page-bar"));
+  expect(search.closest(".product-page-filters")).toBeTruthy();
+  expect(add.closest(".product-page-tools")).toBeTruthy();
+  expect(
+    search.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
 
 function Counter() {
   const [count, setCount] = useState(0);

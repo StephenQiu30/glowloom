@@ -1,14 +1,18 @@
 package aigateway_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
 func TestCreditFlowSeparatesBalancesReceiptsAndReleasedHold(t *testing.T) {
@@ -230,4 +234,53 @@ func TestCreditFlowSeparatesBalancesReceiptsAndReleasedHold(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrForbidden)
 	_, err = store.CreditOrders(ctx, "", "", 1, 20)
 	require.ErrorIs(t, err, domain.ErrForbidden)
+}
+
+// Session activity can commit after a snapshot starts and before it locks the
+// session. Restart the snapshot and recheck authority against the new version.
+func TestCreditListsRetryConcurrentSessionActivity(t *testing.T) {
+	db, _, _, actor := fixture(t, 0)
+	entrypointProject(t, db, actor)
+	entrypointSession(t, db, actor)
+	ctx := t.Context()
+
+	reads := []struct {
+		name string
+		read func(*pg.Store) error
+	}{
+		{"orders", func(store *pg.Store) error {
+			_, err := store.CreditOrders(ctx, "", actor.ScopeID.String(), 1, 20)
+			return err
+		}},
+		{"accounts", func(store *pg.Store) error {
+			_, err := store.CreditAccounts(ctx, pg.CreditAccountFilter{Search: actor.ID.String(), Days: 7, Page: 1, Limit: 20})
+			return err
+		}},
+	}
+	for _, tc := range reads {
+		t.Run(tc.name, func(t *testing.T) {
+			attempts := 0
+			store := pg.New(db, actor, func(ctx context.Context, tx *gorm.DB, principal identity.Principal, scope, project uuid.UUID, admin bool) error {
+				attempts++
+				if attempts == 1 {
+					var sessionID uuid.UUID
+					require.NoError(t, tx.Raw("SELECT id FROM identity.user_session WHERE id=?", principal.SessionID).Row().Scan(&sessionID))
+					require.NoError(t, db.WithContext(ctx).Exec("UPDATE identity.user_session SET last_active_at=clock_timestamp() WHERE id=?", sessionID).Error)
+				}
+				err := aigateway.Authority(ctx, tx, principal, scope, project, admin)
+				if attempts == 1 {
+					var conflict *pgconn.PgError
+					require.ErrorAs(t, err, &conflict)
+					require.Equal(t, "40001", conflict.Code)
+				}
+				return err
+			})
+			require.NoError(t, tc.read(store))
+			require.Equal(t, 2, attempts)
+		})
+	}
+	require.NoError(t, db.Exec("UPDATE identity.user_session SET revoked_at=clock_timestamp() WHERE id=?", actor.SessionID).Error)
+	for _, tc := range reads {
+		require.ErrorIs(t, tc.read((&aigateway.Runtime{DB: db}).Store(actor)), domain.ErrForbidden)
+	}
 }

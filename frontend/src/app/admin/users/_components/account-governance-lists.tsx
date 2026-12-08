@@ -1,10 +1,11 @@
 "use client";
+
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { FieldLabel } from "@/components/ui/field";
 import { useEffect, useState } from "react";
 import {
   accountListInvitations,
@@ -111,60 +112,70 @@ export function AccountGovernanceLists({
         </TabsList>
         {error ? <FeedbackToast message={error} /> : null}
         <TabsContent value="invitations" className="grid min-w-0 gap-4">
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              onAction({
-                title: "邀请普通账号",
-                effect:
-                  "请求成功表示邀请已创建并进入通知队列；邮件送达尚未确认。受邀者验证邮箱后需主动接受。",
-                run: (_r, signal, requestID) =>
-                  createAccountInvitation(
-                    { email: email.trim() },
-                    { signal, headers: { "Idempotency-Key": requestID } },
-                  ),
-              });
-            }}
+          <PageActionToolbar
+            local
+            label="邀请操作"
+            filters={
+              <Select
+                value={status || "all"}
+                onValueChange={(value) => {
+                  setInvites(null);
+                  setProposals(null);
+                  setInviteError("");
+                  setProposalError("");
+                  setStatus(value === "all" ? "" : value);
+                }}
+              >
+                <SelectTrigger aria-label="邀请状态" className="max-w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="all">全部状态</SelectItem>
+                    {[
+                      "pending",
+                      "accepted",
+                      "declined",
+                      "revoked",
+                      "expired",
+                    ].map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            }
           >
-            <FieldLabel className="grow">
-              受邀邮箱
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                onAction({
+                  title: "邀请普通账号",
+                  effect:
+                    "请求成功表示邀请已创建并进入通知队列；邮件送达尚未确认。受邀者验证邮箱后需主动接受。",
+                  run: (_r, signal, requestID) =>
+                    createAccountInvitation(
+                      { email: email.trim() },
+                      { signal, headers: { "Idempotency-Key": requestID } },
+                    ),
+                });
+              }}
+            >
               <Input
+                className="w-44 sm:w-52"
+                aria-label="受邀邮箱"
+                placeholder="受邀邮箱"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-            </FieldLabel>
-            {null}
-            <Button>发送邀请</Button>
-          </form>
-          <Select
-            value={status || "all"}
-            onValueChange={(value) => {
-              setInvites(null);
-              setProposals(null);
-              setInviteError("");
-              setProposalError("");
-              setStatus(value === "all" ? "" : value);
-            }}
-          >
-            <SelectTrigger aria-label="邀请状态" className="max-w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="all">全部状态</SelectItem>
-                {["pending", "accepted", "declined", "revoked", "expired"].map(
-                  (s) => (
-                    <SelectItem key={s} value={s}>
-                      {s}
-                    </SelectItem>
-                  ),
-                )}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+              <Button>发送邀请</Button>
+            </form>
+          </PageActionToolbar>
           {inviteError ? (
             <ContentState
               className="min-h-40"
@@ -262,34 +273,39 @@ export function AccountGovernanceLists({
           ) : null}
         </TabsContent>
         <TabsContent value="proposals" className="grid min-w-0 gap-4">
-          <Select
-            value={proposalStatus || "all"}
-            onValueChange={(value) => {
-              setProposals(null);
-              setProposalError("");
-              setProposalStatus(value === "all" ? "" : value);
-            }}
-          >
-            <SelectTrigger aria-label="授权提议状态" className="max-w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="all">全部提议状态</SelectItem>
-                {[
-                  "pending",
-                  "accepted",
-                  "declined",
-                  "expired",
-                  "cancelled",
-                ].map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          <PageActionToolbar
+            local
+            filters={
+              <Select
+                value={proposalStatus || "all"}
+                onValueChange={(value) => {
+                  setProposals(null);
+                  setProposalError("");
+                  setProposalStatus(value === "all" ? "" : value);
+                }}
+              >
+                <SelectTrigger aria-label="授权提议状态" className="max-w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="all">全部提议状态</SelectItem>
+                    {[
+                      "pending",
+                      "accepted",
+                      "declined",
+                      "expired",
+                      "cancelled",
+                    ].map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            }
+          />
           {proposalError ? (
             <ContentState
               className="min-h-40"

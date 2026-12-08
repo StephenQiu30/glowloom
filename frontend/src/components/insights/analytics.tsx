@@ -1,5 +1,8 @@
 "use client";
-import { PageFilterTabs } from "@/components/layout/page-toolbar";
+import {
+  PageActionToolbar,
+  PageFilterTabs,
+} from "@/components/layout/page-toolbar";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { lazy, Suspense, useState } from "react";
 import {
@@ -22,9 +25,11 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
+import { AdminHeading } from "@/components/governance/admin-layout";
+import { IconAction } from "@/components/ui/icon-action";
+import { RefreshCw } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  InsightsHeading,
   Loading,
   Metric,
   Notice,
@@ -354,7 +359,7 @@ function AnalyticsContent({ management }: { management: boolean }) {
   return (
     <PageLayout screen={management ? "platform/analytics" : "analytics"}>
       <section className="insights">
-        <InsightsHeading
+        <AdminHeading
           title={tab === "business" ? "经营分析" : "创作分析"}
           description={
             tab === "business"
@@ -363,7 +368,6 @@ function AnalyticsContent({ management }: { management: boolean }) {
                 ? "平台汇总"
                 : "我的创作"
           }
-          refresh={() => setRevision((n) => n + 1)}
         />
         <Tabs value={tab} onValueChange={setTab} className="gap-4">
           {management ? (
@@ -389,22 +393,35 @@ function AnalyticsContent({ management }: { management: boolean }) {
               </TabsList>
             </HeaderNavigation>
           )}
+          <PageActionToolbar
+            label="分析操作"
+            filters={
+              tab === "creation" && (
+                <TableFilters
+                  fields={fields}
+                  maxDays={31}
+                  defaults={{ scope: "personal" }}
+                  draft={filterDraft}
+                  onDraftChange={setFilterDraft}
+                  applied={query}
+                  onApply={(v) =>
+                    setQuery({
+                      ...v,
+                      scope: admin ? (v.scope ?? "personal") : "personal",
+                    })
+                  }
+                />
+              )
+            }
+          >
+            <IconAction
+              label="刷新"
+              icon={RefreshCw}
+              onClick={() => setRevision((n) => n + 1)}
+            />
+          </PageActionToolbar>
           <TabsContent value="creation">
             <div className="flex flex-col gap-5">
-              <TableFilters
-                fields={fields}
-                maxDays={31}
-                defaults={{ scope: "personal" }}
-                draft={filterDraft}
-                onDraftChange={setFilterDraft}
-                applied={query}
-                onApply={(v) =>
-                  setQuery({
-                    ...v,
-                    scope: admin ? (v.scope ?? "personal") : "personal",
-                  })
-                }
-              />
               <CreationView query={query} revision={revision} />
             </div>
           </TabsContent>

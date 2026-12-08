@@ -537,79 +537,83 @@ export function ApiCallsAnalyticsPanel({
   );
 
   const toolbar = !compact ? (
-    <PageActionToolbar label="接口调用工具栏">
-      <PageToolPanel
-        label="筛选条件"
-        active={Boolean(service || outcome || windowKey !== "24h")}
-      >
-        {(close) => (
-          <FieldGroup className="grid gap-4">
-            <Field>
-              <FieldLabel>统计时段</FieldLabel>
-              <ToggleGroup
-                type="single"
-                aria-label="接口统计时段"
-                value={windowKey}
-                onValueChange={(v) => {
-                  if (v && Object.hasOwn(windows, v)) {
-                    setWindowKey(v as WindowKey);
+    <PageActionToolbar
+      label="接口调用工具栏"
+      filters={
+        <PageToolPanel
+          label="筛选条件"
+          active={Boolean(service || outcome || windowKey !== "24h")}
+        >
+          {(close) => (
+            <FieldGroup className="grid gap-4">
+              <Field>
+                <FieldLabel>统计时段</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  aria-label="接口统计时段"
+                  value={windowKey}
+                  onValueChange={(v) => {
+                    if (v && Object.hasOwn(windows, v)) {
+                      setWindowKey(v as WindowKey);
+                      close();
+                    }
+                  }}
+                >
+                  {Object.entries(windows).map(([k, item]) => (
+                    <ToggleGroupItem key={k} value={k}>
+                      {item.label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="dc-api-service">服务范围</FieldLabel>
+                <NativeSelect
+                  id="dc-api-service"
+                  aria-label="按服务筛选"
+                  value={service}
+                  onChange={(e) => {
+                    setService(e.currentTarget.value);
                     close();
-                  }
-                }}
-              >
-                {Object.entries(windows).map(([k, item]) => (
-                  <ToggleGroupItem key={k} value={k}>
-                    {item.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="dc-api-service">服务范围</FieldLabel>
-              <NativeSelect
-                id="dc-api-service"
-                aria-label="按服务筛选"
-                value={service}
-                onChange={(e) => {
-                  setService(e.currentTarget.value);
-                  close();
-                }}
-              >
-                <NativeSelectOption value="">全部服务</NativeSelectOption>
-                {Object.entries(sources)
-                  .filter(([k]) =>
-                    data?.role === "auditor" ? k === "audit" : k !== "audit",
-                  )
-                  .map(([k, label]) => (
+                  }}
+                >
+                  <NativeSelectOption value="">全部服务</NativeSelectOption>
+                  {Object.entries(sources)
+                    .filter(([k]) =>
+                      data?.role === "auditor" ? k === "audit" : k !== "audit",
+                    )
+                    .map(([k, label]) => (
+                      <NativeSelectOption key={k} value={k}>
+                        {label}
+                      </NativeSelectOption>
+                    ))}
+                </NativeSelect>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="dc-api-outcome">调用结果</FieldLabel>
+                <NativeSelect
+                  id="dc-api-outcome"
+                  aria-label="按结果筛选"
+                  value={outcome}
+                  onChange={(e) => {
+                    setOutcome(e.currentTarget.value);
+                    close();
+                  }}
+                >
+                  <NativeSelectOption value="">全部结果</NativeSelectOption>
+                  {Object.entries(outcomes).map(([k, label]) => (
                     <NativeSelectOption key={k} value={k}>
                       {label}
                     </NativeSelectOption>
                   ))}
-              </NativeSelect>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="dc-api-outcome">调用结果</FieldLabel>
-              <NativeSelect
-                id="dc-api-outcome"
-                aria-label="按结果筛选"
-                value={outcome}
-                onChange={(e) => {
-                  setOutcome(e.currentTarget.value);
-                  close();
-                }}
-              >
-                <NativeSelectOption value="">全部结果</NativeSelectOption>
-                {Object.entries(outcomes).map(([k, label]) => (
-                  <NativeSelectOption key={k} value={k}>
-                    {label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-          </FieldGroup>
-        )}
-      </PageToolPanel>
-      <ButtonGroup className="ml-auto" aria-label="接口数据操作">
+                </NativeSelect>
+              </Field>
+            </FieldGroup>
+          )}
+        </PageToolPanel>
+      }
+    >
+      <ButtonGroup aria-label="接口数据操作">
         <IconAction
           label="刷新接口分析"
           variant="outline"

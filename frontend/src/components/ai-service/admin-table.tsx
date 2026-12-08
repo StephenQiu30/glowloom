@@ -1,6 +1,5 @@
 "use client";
 
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { cn } from "cn";
 import { useRef, useState, type ReactNode, type SetStateAction } from "react";
@@ -196,19 +195,23 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
 
   return (
     <ItemGroup role="group" className="min-w-0 gap-3">
-      <PageActionToolbar label={`${label}工具栏`}>
-        {externalFilterKey === undefined ? (
-          <TableFilters
-            fields={fields}
-            onApply={(next) => {
-              setFilter(next);
-              resetPage();
-              setSelectedIds(new Set());
-            }}
-          />
-        ) : filters ? (
-          <PageToolPanel label={`${label}筛选`}>{filters}</PageToolPanel>
-        ) : null}
+      <PageActionToolbar
+        label={`${label}工具栏`}
+        filters={
+          externalFilterKey === undefined ? (
+            <TableFilters
+              fields={fields}
+              onApply={(next) => {
+                setFilter(next);
+                resetPage();
+                setSelectedIds(new Set());
+              }}
+            />
+          ) : filters ? (
+            filters
+          ) : null
+        }
+      >
         {actions ||
           (toolbarActions && (
             <Toolbar
