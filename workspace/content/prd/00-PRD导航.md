@@ -43,5 +43,6 @@ PRD 维护产品目标、用户旅程、交付范围和可观察验收。每份 
 | [38-Agent短期记忆与长期记忆](38-Agent短期记忆与长期记忆.md) | [设计55](../design/55-Agent短期记忆与长期记忆架构设计.md) | Plan 待立项（待确认） |
 | [39-Agent意图识别与工具调用及任务编排](39-Agent意图识别与工具调用及任务编排.md) | [设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md) | Plan 待立项（待确认） |
 | [40-Agent模式视频媒体生产闭环与Skill运行时治理](40-Agent模式视频媒体生产闭环与Skill运行时治理.md) | [设计57](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md) | Plan 待立项（待确认） |
+| [41-Agent自治知识库、HITL交互与动态Evals后台治理](41-Agent自治知识库、HITL交互与动态Evals后台治理.md) | [设计58](../design/58-Agent自治知识库写入质量、HITL统一内核与动态Evals后台治理架构设计.md) | [Plan47](../plan/47-Agent自治知识库、HITL与动态Evals后台治理实施计划.md) |
 
 [需求导航](../requirement/00-需求导航.md) · [Plan 导航](../plan/00-Plan导航.md) · [PRD 模板](../templates/07-产品需求文档模板.md) · [文档中心](../index.mdx)
