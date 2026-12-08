@@ -20,18 +20,6 @@ import {
   previewKnowledgeAudit,
   runEvalSuite,
   upsertHitlPolicy,
-  type EvalCaseView,
-  type EvalDatasetView,
-  type EvalRunView,
-  type EvalSuiteView,
-  type HitlInterruptView,
-  type HitlMetricsView,
-  type HitlPolicyView,
-  type KnowledgeIngestionAudit,
-  type KnowledgeProjectSummary,
-  type KnowledgeSampleChunk,
-  type MemoryHealthOverview,
-  type RegisteredGraderInfo,
 } from "@/api/agentGovernance";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { useOptionalSession } from "@/components/auth/session";
@@ -95,8 +83,8 @@ export function AgentGovernanceConsole() {
   const [loading, setLoading] = useState(false);
 
   // Tab 1: Knowledge & Ingestion Quality
-  const [projects, setProjects] = useState<KnowledgeProjectSummary[]>([]);
-  const [audits, setAudits] = useState<KnowledgeIngestionAudit[]>([]);
+  const [projects, setProjects] = useState<API.KnowledgeProjectSummary[]>([]);
+  const [audits, setAudits] = useState<API.KnowledgeIngestionAudit[]>([]);
   const [previewTitle, setPreviewTitle] = useState("示例设定集.md");
   const [previewText, setPreviewText] = useState(
     "# 世界观\n\n## 主角设定\n阿渡是古董修复师，保留祖传铜铃作为信物。",
@@ -112,24 +100,24 @@ export function AgentGovernanceConsole() {
     headingCoverage: number;
     entityCount: number;
     failureCode?: string;
-    sampleChunks: KnowledgeSampleChunk[];
+    sampleChunks: API.KnowledgeSampleChunk[];
   } | null>(null);
 
   // Tab 2: Memory & Context Health
   const [memoryOverview, setMemoryOverview] =
-    useState<MemoryHealthOverview | null>(null);
+    useState<API.MemoryHealthOverview | null>(null);
 
   // Tab 3: Dynamic Evals
-  const [graders, setGraders] = useState<RegisteredGraderInfo[]>([]);
-  const [datasets, setDatasets] = useState<EvalDatasetView[]>([]);
+  const [graders, setGraders] = useState<API.RegisteredGraderInfo[]>([]);
+  const [datasets, setDatasets] = useState<API.EvalDatasetView[]>([]);
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>("");
-  const [cases, setCases] = useState<EvalCaseView[]>([]);
-  const [suites, setSuites] = useState<EvalSuiteView[]>([]);
-  const [evalRuns, setEvalRuns] = useState<EvalRunView[]>([]);
+  const [cases, setCases] = useState<API.EvalCaseView[]>([]);
+  const [suites, setSuites] = useState<API.EvalSuiteView[]>([]);
+  const [evalRuns, setEvalRuns] = useState<API.EvalRunView[]>([]);
   const [newDatasetSlug, setNewDatasetSlug] = useState("");
   const [newDatasetName, setNewDatasetName] = useState("");
   const [newDatasetDomain, setNewDatasetDomain] =
-    useState<EvalDatasetView["domain"]>("ingestion");
+    useState<API.EvalDatasetView["domain"]>("ingestion");
   const [newCaseTitle, setNewCaseTitle] = useState("");
   const [newCaseInput, setNewCaseInput] = useState('{"text":""}');
   const [newCaseExpectations, setNewCaseExpectations] = useState("{}");
@@ -141,11 +129,13 @@ export function AgentGovernanceConsole() {
   const [newSuiteThreshold, setNewSuiteThreshold] = useState("0.85");
 
   // Tab 4: HITL Interrupts & Policies
-  const [hitlMetrics, setHitlMetrics] = useState<HitlMetricsView | null>(null);
-  const [interrupts, setInterrupts] = useState<HitlInterruptView[]>([]);
-  const [policies, setPolicies] = useState<HitlPolicyView[]>([]);
+  const [hitlMetrics, setHitlMetrics] = useState<API.HitlMetricsView | null>(
+    null,
+  );
+  const [interrupts, setInterrupts] = useState<API.HitlInterruptView[]>([]);
+  const [policies, setPolicies] = useState<API.HitlPolicyView[]>([]);
   const [policyMode, setPolicyMode] =
-    useState<HitlPolicyView["mode"]>("balanced");
+    useState<API.HitlPolicyView["mode"]>("balanced");
   const [policyMinSteps, setPolicyMinSteps] = useState("3");
   const [policyTimeoutSec, setPolicyTimeoutSec] = useState("1800");
 
@@ -164,7 +154,7 @@ export function AgentGovernanceConsole() {
     ] = await Promise.all([
       listKnowledgeProjects(),
       listKnowledgeAudits({ limit: 50 }),
-      getMemoryHealthOverview(),
+      getMemoryHealthOverview({}),
       listRegisteredGraders(),
       listEvalDatasets(),
       listEvalSuites(),
@@ -257,7 +247,7 @@ export function AgentGovernanceConsole() {
       return;
     }
     let active = true;
-    void listEvalCases(selectedDatasetId)
+    void listEvalCases({ datasetId: selectedDatasetId })
       .then((res) => {
         if (active) {
           setCases(res.items ?? []);
@@ -348,7 +338,7 @@ export function AgentGovernanceConsole() {
       });
       setNewCaseTitle("");
       toast.success("已添加动态评测用例");
-      const listRes = await listEvalCases(selectedDatasetId);
+      const listRes = await listEvalCases({ datasetId: selectedDatasetId });
       setCases(listRes.items ?? []);
       await refreshAll();
     } catch {
@@ -385,7 +375,10 @@ export function AgentGovernanceConsole() {
 
   const handleRunSuite = async (suiteIdOrSlug: string) => {
     try {
-      const run = await runEvalSuite(suiteIdOrSlug);
+      const run = await runEvalSuite(
+        { idOrSlug: encodeURIComponent(suiteIdOrSlug) },
+        { triggerSource: "admin_manual" },
+      );
       toast.success(
         `评测完成：${run.status === "passed" ? "通过门禁" : "未达门禁"}`,
       );
@@ -772,7 +765,7 @@ export function AgentGovernanceConsole() {
                     <Select
                       value={newDatasetDomain}
                       onValueChange={(v) =>
-                        setNewDatasetDomain(v as EvalDatasetView["domain"])
+                        setNewDatasetDomain(v as API.EvalDatasetView["domain"])
                       }
                     >
                       <SelectTrigger className="w-full">
@@ -1064,7 +1057,7 @@ export function AgentGovernanceConsole() {
                   <Select
                     value={policyMode}
                     onValueChange={(v) =>
-                      setPolicyMode(v as HitlPolicyView["mode"])
+                      setPolicyMode(v as API.HitlPolicyView["mode"])
                     }
                   >
                     <SelectTrigger className="w-full">

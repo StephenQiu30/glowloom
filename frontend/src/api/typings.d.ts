@@ -1148,6 +1148,36 @@ declare namespace API {
     eid: string;
   };
 
+  type CreateEvalCaseInput = {
+    datasetId: string;
+    expectations: Record<string, any>;
+    input: Record<string, any>;
+    rubric?: Record<string, any>;
+    tags?: string[];
+    title: string;
+  };
+
+  type CreateEvalDatasetInput = {
+    description?: string;
+    domain: "ingestion" | "routing" | "retrieval" | "hitl" | "e2e";
+    name: string;
+    slug: string;
+  };
+
+  type CreateEvalSuiteInput = {
+    datasetId: string;
+    description?: string;
+    graders: CreateEvalSuiteInputGraders[];
+    name: string;
+    slug: string;
+    thresholds: Record<string, any>;
+  };
+
+  type CreateEvalSuiteInputGraders = {
+    id: string;
+    weight: number;
+  };
+
   type createFreeQuoteParams = {
     /** 项目UUID */
     pid: string;
@@ -2558,6 +2588,86 @@ declare namespace API {
     pid: string;
   };
 
+  type EvalCaseView = {
+    active: boolean;
+    createdAt: string;
+    datasetId: string;
+    expectations: Record<string, any>;
+    id: string;
+    input: Record<string, any>;
+    rubric: Record<string, any>;
+    sourceRunId?: string;
+    sourceType: "manual" | "captured_from_run";
+    tags: string[];
+    title: string;
+    version: number;
+  };
+
+  type EvalDatasetView = {
+    active: boolean;
+    caseCount?: number;
+    createdAt: string;
+    description: string;
+    domain: "ingestion" | "routing" | "retrieval" | "hitl" | "e2e";
+    id: string;
+    name: string;
+    slug: string;
+    updatedAt: string;
+    version: number;
+  };
+
+  type EvalRunView = {
+    createdAt: string;
+    finishedAt?: string;
+    gateResult: EvalRunViewGateResult;
+    id: string;
+    status: "queued" | "running" | "passed" | "failed" | "error";
+    suiteId: string;
+    summaryMetrics: Record<string, any>;
+    triggerSource: "admin_manual" | "ci_api" | "scheduled";
+  };
+
+  type EvalRunViewGateResult = {
+    abortReason?: string;
+    checks: EvalRunViewGateResultChecks[];
+    diff?: EvalRunViewGateResultDiff[];
+    passed: boolean;
+  };
+
+  type EvalRunViewGateResultChecks = {
+    actual: number;
+    metric: string;
+    operator: ">=" | "<=";
+    passed: boolean;
+    threshold: number;
+  };
+
+  type EvalRunViewGateResultDiff = {
+    baselineScore?: number;
+    candidateScore: number;
+    caseId: string;
+    delta: number;
+    status: "improved" | "regressed" | "unchanged" | "new";
+  };
+
+  type EvalSuiteView = {
+    active: boolean;
+    baselineRunId?: string;
+    createdAt: string;
+    datasetId: string;
+    description: string;
+    graders: EvalSuiteViewGraders[];
+    id: string;
+    name: string;
+    slug: string;
+    thresholds: Record<string, any>;
+  };
+
+  type EvalSuiteViewGraders = {
+    id: string;
+    weight: number;
+  };
+
   type ExportInput = {
     items?: ExportItem[];
   };
@@ -2985,6 +3095,11 @@ declare namespace API {
     job_id: string;
   };
 
+  type getMemoryHealthOverviewParams = {
+    /** projectId */
+    projectId?: string;
+  };
+
   type getMySecurityEventsParams = {
     /** Continuation cursor */
     cursor?: string;
@@ -3363,6 +3478,51 @@ declare namespace API {
     versions?: Version[];
   };
 
+  type HitlInterruptView = {
+    allowedActions: string[];
+    createdAt: string;
+    expiresAt: string;
+    id: string;
+    kind:
+      | "clarification"
+      | "plan_review"
+      | "action_approval"
+      | "checkpoint_handoff";
+    projectId: string;
+    resolutionAction?: string;
+    runId: string;
+    sessionId: string;
+    status: "pending" | "resolved" | "expired" | "cancelled";
+    summary: string;
+    title: string;
+  };
+
+  type HitlMetricsView = {
+    approvalRate: number;
+    avgWaitMs: number;
+    byKind: Record<string, any>;
+    byResolutionAction: Record<string, any>;
+    cancelled: number;
+    editRate: number;
+    expired: number;
+    feedbackRate: number;
+    pending: number;
+    resolved: number;
+    total: number;
+  };
+
+  type HitlPolicyView = {
+    autoApproveToolNames: string[];
+    forceInterruptToolNames: string[];
+    id: string;
+    interruptTimeoutSec: number;
+    mode: "strict" | "balanced" | "autonomous";
+    requirePlanReviewMinSteps: number;
+    scopeId: string;
+    scopeType: "global" | "project" | "session";
+    updatedAt: string;
+  };
+
   type ImageReference = {
     media?: MediaFact;
     role?: ImageRole;
@@ -3534,6 +3694,73 @@ declare namespace API {
   };
 
   type Kind = "character" | "location" | "prop";
+
+  type KnowledgeAuditWarning = {
+    chunkIndices?: number[];
+    code: string;
+    message: string;
+  };
+
+  type KnowledgeIngestionAudit = {
+    charLenP50: number;
+    charLenP95: number;
+    chunkCount: number;
+    createdAt: string;
+    duplicateChunkCount: number;
+    duplicateRatio: number;
+    durationMs: number;
+    entityCount: number;
+    failureCode?: string;
+    generation?: string;
+    headingCoverage: number;
+    id: string;
+    indexMode: "lexical" | "semantic";
+    orgId: string;
+    orphanChunkCount: number;
+    orphanChunkRatio: number;
+    parserVersion: string;
+    projectId: string;
+    reusedVectorCount: number;
+    reusedVectorRatio: number;
+    sampleChunks: KnowledgeSampleChunk[];
+    sourceId: string;
+    sourceKind: "script" | "text_document" | "canvas_note";
+    sourceTitle: string;
+    sourceVersion: string;
+    status: "passed" | "warned" | "rejected" | "failed";
+    totalChars: number;
+    warnings: KnowledgeAuditWarning[];
+  };
+
+  type KnowledgeProjectSummary = {
+    avgDuplicateRatio: number;
+    avgHeadingCoverage: number;
+    avgOrphanRatio: number;
+    avgReusedVectorRatio: number;
+    distinctSources: number;
+    failedCount: number;
+    lastAuditedAt: string;
+    latestGeneration?: string;
+    latestIndexMode: "lexical" | "semantic";
+    orgId: string;
+    passedCount: number;
+    projectId: string;
+    rejectedCount: number;
+    totalAudits: number;
+    totalChunks: number;
+    warnedCount: number;
+  };
+
+  type KnowledgeSampleChunk = {
+    contextualHeader: string;
+    endOffset: number;
+    headingPath: string[];
+    isDuplicate: boolean;
+    isOrphan: boolean;
+    part: number;
+    preview: string;
+    startOffset: number;
+  };
 
   type LabelAllocation = {
     labelKind?: string;
@@ -3915,6 +4142,68 @@ declare namespace API {
     cursor?: string;
   };
 
+  type listEvalCasesParams = {
+    /** datasetId */
+    datasetId: string;
+  };
+
+  type ListEvalCasesResult = {
+    items: EvalCaseView[];
+  };
+
+  type ListEvalDatasetsResult = {
+    items: EvalDatasetView[];
+  };
+
+  type listEvalRunsParams = {
+    /** suiteId */
+    suiteId?: string;
+    /** limit */
+    limit?: number;
+  };
+
+  type ListEvalRunsResult = {
+    items: EvalRunView[];
+  };
+
+  type ListEvalSuitesResult = {
+    items: EvalSuiteView[];
+  };
+
+  type listHitlInterruptsParams = {
+    /** status */
+    status?: string;
+    /** kind */
+    kind?: string;
+    /** limit */
+    limit?: number;
+  };
+
+  type ListHitlInterruptsResult = {
+    items: HitlInterruptView[];
+  };
+
+  type ListHitlPoliciesResult = {
+    items: HitlPolicyView[];
+  };
+
+  type listKnowledgeAuditsParams = {
+    /** projectId */
+    projectId?: string;
+    /** status */
+    status?: string;
+    /** limit */
+    limit?: number;
+  };
+
+  type ListKnowledgeAuditsResult = {
+    items: KnowledgeIngestionAudit[];
+  };
+
+  type ListKnowledgeProjectsResult = {
+    items: KnowledgeProjectSummary[];
+  };
+
   type listMediaAssetsParams = {
     /** 项目UUID */
     pid: string;
@@ -4248,6 +4537,10 @@ declare namespace API {
     cursor?: string;
   };
 
+  type ListRegisteredGradersResult = {
+    items: RegisteredGraderInfo[];
+  };
+
   type listScriptEpisodesParams = {
     /** 项目UUID */
     pid: string;
@@ -4521,6 +4814,28 @@ declare namespace API {
     | "failed"
     | "cancel_requested"
     | "cancelled";
+
+  type MemoryHealthOverview = {
+    activePreferences: number;
+    activeSummaries: number;
+    actorScopedPreferences: number;
+    compactionRecommendedCount: number;
+    invalidatedSummaries: number;
+    projectScopedPreferences: number;
+    recentManifestSamples: MemoryHealthOverviewRecentManifestSamples[];
+    recentManifests: number;
+  };
+
+  type MemoryHealthOverviewRecentManifestSamples = {
+    compactionRecommended: boolean;
+    createdAt: string;
+    estimatedInputTokens: number;
+    evidenceCitations: number;
+    modelKey: string;
+    reasoningEffort: string;
+    runId: string;
+    sessionId: string;
+  };
 
   type mergeBibleCharacterParams = {
     /** Project UUID */
@@ -5255,6 +5570,32 @@ declare namespace API {
   type previewAiModelSaleParams = {
     /** 模型 */
     id: string;
+  };
+
+  type PreviewKnowledgeAuditInput = {
+    persist?: boolean;
+    sourceKind?: "script" | "text_document" | "canvas_note";
+    sourceTitle: string;
+    text: string;
+  };
+
+  type PreviewKnowledgeAuditResult = {
+    report: PreviewKnowledgeAuditResultReport;
+  };
+
+  type PreviewKnowledgeAuditResultReport = {
+    charLenP50: number;
+    charLenP95: number;
+    chunkCount: number;
+    detectedStructure: string;
+    duplicateRatio: number;
+    entityCount: number;
+    failureCode?: string;
+    headingCoverage: number;
+    orphanChunkRatio: number;
+    sampleChunks: KnowledgeSampleChunk[];
+    status: string;
+    warnings: KnowledgeAuditWarning[];
   };
 
   type previewLibraryMediaAssetParams = {
@@ -6194,6 +6535,11 @@ declare namespace API {
     references?: ReferenceInput[];
   };
 
+  type RegisteredGraderInfo = {
+    description: string;
+    id: string;
+  };
+
   type registerProjectKnowledgeSourceParams = {
     /** 项目 UUID */
     pid: string;
@@ -6515,6 +6861,15 @@ declare namespace API {
     replaces_route_id?: string;
     route?: RouteConnection;
     verification?: string;
+  };
+
+  type RunEvalSuiteInput = {
+    triggerSource: "admin_manual";
+  };
+
+  type runEvalSuiteParams = {
+    /** idOrSlug */
+    idOrSlug: string;
   };
 
   type RunPage = {
@@ -8030,6 +8385,16 @@ declare namespace API {
   type upsertAgentMemoryPreferenceParams = {
     /** 项目UUID */
     pid: string;
+  };
+
+  type UpsertHitlPolicyInput = {
+    autoApproveToolNames: string[];
+    forceInterruptToolNames: string[];
+    interruptTimeoutSec: number;
+    mode: "strict" | "balanced" | "autonomous";
+    requirePlanReviewMinSteps: number;
+    scopeId: string;
+    scopeType: "global" | "project" | "session";
   };
 
   type UpsertMemoryPreferenceRequest = {

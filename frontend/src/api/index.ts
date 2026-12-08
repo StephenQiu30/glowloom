@@ -16,6 +16,7 @@ import * as script from "./script";
 import * as mediaDepths from "./mediaDepths";
 import * as mediaExports from "./mediaExports";
 import * as models from "./models";
+import * as agentGovernance from "./agentGovernance";
 import * as dataCenter from "./dataCenter";
 import * as diagnostics from "./diagnostics";
 import * as logCenter from "./logCenter";
@@ -46,6 +47,7 @@ export default {
   mediaDepths,
   mediaExports,
   models,
+  agentGovernance,
   dataCenter,
   diagnostics,
   logCenter,

@@ -66,8 +66,9 @@ func (c *Client) ReadImageCost(ctx context.Context, route domain.Route, id strin
 	}
 	adapter := route.Purchase.MediaTariff.Adapter
 	base := strings.TrimRight(route.BaseURL, "/")
-	if !(adapter == "vercel" && base == vercelImageOrigin+"/v1" && vercelGenerationID.MatchString(id)) &&
-		!(adapter == "openrouter" && base == "https://openrouter.ai/api/v1" && openRouterGenerationID.MatchString(id)) {
+	vercelImage := adapter == "vercel" && base == vercelImageOrigin+"/v1" && vercelGenerationID.MatchString(id)
+	openRouterImage := adapter == "openrouter" && base == "https://openrouter.ai/api/v1" && openRouterGenerationID.MatchString(id)
+	if !vercelImage && !openRouterImage {
 		return domain.Usage{}, domain.ErrUnavailable
 	}
 	secret, err := c.keys.Open(route.KeyID, route.Supplier, route.Credential, route.Ciphertext)
