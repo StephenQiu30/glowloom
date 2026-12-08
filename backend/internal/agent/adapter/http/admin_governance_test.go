@@ -64,3 +64,9 @@ func TestAdminGovernanceProxyAuthorizationAndForwarding(t *testing.T) {
 	require.Equal(t, "status=warned", gotQuery)
 	require.True(t, strings.Contains(w.Body.String(), `"items":[]`))
 }
+
+func TestNormalizeAgentHTTPOrigin(t *testing.T) {
+	require.Equal(t, "http://agent:4401", normalizeAgentHTTPOrigin("grpc://agent:4402"))
+	require.Equal(t, "https://agent.internal:4401", normalizeAgentHTTPOrigin("grpcs://agent.internal:4402/"))
+	require.Equal(t, "http://127.0.0.1:4401", normalizeAgentHTTPOrigin("http://127.0.0.1:4401/"))
+}

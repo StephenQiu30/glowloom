@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -15,6 +16,33 @@ import (
 )
 
 const maxGovernanceBodyBytes = 2 << 20 // 2 MiB
+
+func normalizeAgentHTTPOrigin(raw string) string {
+	if override := strings.TrimSpace(os.Getenv("GLOWLOOM_AGENT_HTTP_ORIGIN")); override != "" {
+		return strings.TrimRight(override, "/")
+	}
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return ""
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return trimmed
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "grpc":
+		parsed.Scheme = "http"
+		if parsed.Port() == "4402" {
+			parsed.Host = parsed.Hostname() + ":4401"
+		}
+	case "grpcs":
+		parsed.Scheme = "https"
+		if parsed.Port() == "4402" {
+			parsed.Host = parsed.Hostname() + ":4401"
+		}
+	}
+	return strings.TrimRight(parsed.String(), "/")
+}
 
 // AdminGovernanceProxy provides a minimal platform_admin-authenticated forwarder
 // from Go's `/api/platform/agent-governance/*` to Agent's autonomous governance API
@@ -30,7 +58,7 @@ type AdminGovernanceProxy struct {
 // authenticated API group.
 func RegisterAdminGovernance(group *gin.RouterGroup, agentOrigin, serviceToken string) {
 	proxy := &AdminGovernanceProxy{
-		agentOrigin:  strings.TrimRight(strings.TrimSpace(agentOrigin), "/"),
+		agentOrigin:  normalizeAgentHTTPOrigin(agentOrigin),
 		serviceToken: strings.TrimSpace(serviceToken),
 		client: &http.Client{
 			Timeout: 60 * time.Second,
