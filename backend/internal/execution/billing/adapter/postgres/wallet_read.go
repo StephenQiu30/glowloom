@@ -54,7 +54,7 @@ func (s *Store) ReadWalletWithBalance(ctx context.Context, scope uuid.UUID, hist
 		return view, balance, nil
 	}
 	const pageSize = 20
-	result := tx.Raw(`SELECT e.id,e.kind,trim_scale(e.amount_micros::numeric*0.00001)::text AS credits,
+	rows, err := tx.Raw(`SELECT e.id,e.kind,trim_scale(e.amount_micros::numeric*0.00001)::text AS credits,
 		l.source_kind AS source,coalesce(attribution.model_key,l.model_key) AS model_key,l.expires_at,e.created_at,r.operation_id
 		FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id
 		LEFT JOIN billing.reservation r ON r.id=e.reservation_id
@@ -64,9 +64,21 @@ func (s *Store) ReadWalletWithBalance(ctx context.Context, scope uuid.UUID, hist
 		WHERE e.scope_id=@scope AND (CAST(@cursor AS uuid) IS NULL OR (e.created_at,e.id)<
 		  (SELECT created_at,id FROM billing.wallet_entry WHERE id=CAST(@cursor AS uuid) AND scope_id=@scope))
 		ORDER BY e.created_at DESC,e.id DESC LIMIT @limit`,
-		map[string]any{"scope": scope, "cursor": cursor, "limit": pageSize + 1}).Scan(&view.Entries)
-	if result.Error != nil {
-		return view, balance, result.Error
+		map[string]any{"scope": scope, "cursor": cursor, "limit": pageSize + 1}).Rows()
+	if err != nil {
+		return view, balance, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var entry application.WalletEntry
+		if err := rows.Scan(&entry.ID, &entry.Kind, &entry.Credits, &entry.Source, &entry.ModelKey,
+			&entry.ExpiresAt, &entry.CreatedAt, &entry.OperationID); err != nil {
+			return view, balance, err
+		}
+		view.Entries = append(view.Entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return view, balance, err
 	}
 	if len(view.Entries) > pageSize {
 		view.Entries = view.Entries[:pageSize]

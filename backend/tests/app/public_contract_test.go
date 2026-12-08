@@ -31,6 +31,7 @@ func TestPublicRouterGeneratedSwaggerContract(t *testing.T) {
 	// or publishing the legacy Swagger endpoints.
 	parser := swag.New(swag.SetParseDependency(1), swag.ParseUsingGoList(true), swag.SetTags("!business"), swag.SetDebugger(log.New(io.Discard, "", 0)))
 	parser.ParseInternal = true
+	parser.ParseFuncBody = true
 	if err := parser.ParseAPI("../..", "internal/app/public_api.go", 100); err != nil {
 		t.Fatalf("generate source contract: %v", err)
 	}
@@ -267,6 +268,8 @@ func TestPublicSwaggerRejectsContractDrift(t *testing.T) {
 		{"internal schema path", `{"swagger":"2.0","paths":{"/internal/agent/runs":{"get":{"operationId":"internalRuns"}}}}`, map[string]struct{}{}},
 		{"internal public path", `{"swagger":"2.0","paths":{"/api/internal/runs":{"get":{"operationId":"internalRuns"}}}}`, map[string]struct{}{"GET /api/internal/runs": {}}},
 		{"provider callback", `{"swagger":"2.0","paths":{"/api/provider-callbacks/{provider_key}":{"post":{"operationId":"providerCallback"}}}}`, map[string]struct{}{"POST /api/provider-callbacks/:provider_key": {}}},
+		{"proxy without public operations", `{"swagger":"2.0","paths":{"/api/projects":{"get":{"operationId":"listProjects"}}}}`, map[string]struct{}{"GET /api/projects": {}, "GET /api/platform/agent-governance/*path": {}}},
+		{"proxy method not forwarded", `{"swagger":"2.0","paths":{"/api/platform/agent-governance/knowledge/projects":{"get":{"operationId":"listProjects"},"head":{"operationId":"checkProjects"}}}}`, map[string]struct{}{"GET /api/platform/agent-governance/*path": {}, "HEAD /api/platform/agent-governance/*path": {}}},
 		{"empty schema", `{"swagger":"2.0","paths":{}}`, map[string]struct{}{}},
 	}
 	for _, tc := range cases {
@@ -288,6 +291,20 @@ func TestPublicSwaggerNormalizesPathParameters(t *testing.T) {
 		t.Fatal(err)
 	}
 	routes := map[string]struct{}{"GET /api/projects/:pid/canvases/:id": {}, "GET /healthz": {}, "GET /swagger/doc.json": {}}
+	if err := validatePublicSwagger(schema, routes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublicSwaggerMatchesAgentGovernanceProxy(t *testing.T) {
+	var schema map[string]any
+	if err := json.Unmarshal([]byte(`{"swagger":"2.0","paths":{"/api/platform/agent-governance/evals/datasets/{id}/cases":{"get":{"operationId":"listCases"}}}}`), &schema); err != nil {
+		t.Fatal(err)
+	}
+	routes := map[string]struct{}{
+		"GET /api/platform/agent-governance/*path":  {},
+		"HEAD /api/platform/agent-governance/*path": {},
+	}
 	if err := validatePublicSwagger(schema, routes); err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +396,9 @@ func validatePublicSwagger(schema map[string]any, routes map[string]struct{}) er
 	if len(operations) == 0 {
 		return fmt.Errorf("public contract has no operations")
 	}
+	const governancePrefix = "/api/platform/agent-governance/"
 	publicRoutes := make(map[string]struct{})
+	governanceMethods := make(map[string]bool)
 	for route := range routes {
 		parts := strings.SplitN(route, " ", 2)
 		if len(parts) != 2 {
@@ -390,6 +409,15 @@ func validatePublicSwagger(schema map[string]any, routes map[string]struct{}) er
 		}
 		if !publicContractPath(parts[1]) {
 			return fmt.Errorf("non-public API route: %s", route)
+		}
+		// Gin registers all methods for the transport. The proxy forwards only
+		// business methods, and Swagger describes their concrete operations.
+		if parts[1] == governancePrefix+"*path" {
+			switch parts[0] {
+			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+				governanceMethods[parts[0]] = true
+			}
+			continue
 		}
 		segments := strings.Split(parts[1], "/")
 		for i, segment := range segments {
@@ -403,10 +431,19 @@ func validatePublicSwagger(schema map[string]any, routes map[string]struct{}) er
 			return fmt.Errorf("registered route has no Swagger operation: %s", key)
 		}
 	}
+	matchedGovernance := false
 	for operation := range operations {
 		if _, registered := publicRoutes[operation]; !registered {
+			method, path, _ := strings.Cut(operation, " ")
+			if governanceMethods[method] && strings.HasPrefix(path, governancePrefix) {
+				matchedGovernance = true
+				continue
+			}
 			return fmt.Errorf("Swagger operation has no registered route: %s", operation)
 		}
+	}
+	if len(governanceMethods) > 0 && !matchedGovernance {
+		return fmt.Errorf("Agent governance proxy has no Swagger operations")
 	}
 	return nil
 }
