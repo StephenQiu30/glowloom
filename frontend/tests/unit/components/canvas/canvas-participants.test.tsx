@@ -11,6 +11,7 @@ import { Activity, StrictMode, Suspense } from "react";
 import { mutate } from "swr";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
 import type {
+  CanvasActivity,
   CanvasYjsLiveSession,
   YjsPeer,
 } from "@/components/canvas/yjs-live-session";
@@ -52,6 +53,7 @@ const { YjsPresence } =
   require("@/components/canvas-editor/yjs-presence.tsx") as typeof import("@/components/canvas-editor/yjs-presence.tsx");
 
 let peers: YjsPeer[];
+let localActivity: CanvasActivity | null = null;
 const subscribers = new Set<() => void>();
 const client = {
   subscribePresence: (fn: () => void) => {
@@ -59,6 +61,7 @@ const client = {
     return () => subscribers.delete(fn);
   },
   getPresence: () => peers,
+  getLocalActivity: () => localActivity,
 } as unknown as CanvasYjsLiveSession;
 function peer(actorId: string, clientId: string): YjsPeer {
   return { actorId, clientId, cursor: null, updatedAt: "" };
@@ -73,7 +76,15 @@ function view(connected = true) {
     />
   );
 }
+function rosterTrigger() {
+  return screen.getByRole("button", { name: /^查看 .* 位在线参与者$/ });
+}
+async function openRoster() {
+  fireEvent.click(rosterTrigger());
+  return screen.findByRole("dialog", { name: /^在线参与者/ });
+}
 beforeEach(() => {
+  localActivity = null;
   jest.clearAllMocks();
   mocks.session = {
     actor: { id: "a", display_name: "真实甲", avatar_asset_id: "" },
@@ -101,18 +112,20 @@ it("按用户合并多个连接并保持自己在前", () => {
 });
 it("普通成员使用授权目录读取真实姓名头像，光标更新不重复取资料", async () => {
   render(view());
-  const trigger = await screen.findByRole("button", {
-    name: "查看参与者 真实乙",
-  });
-  expect(screen.getByLabelText("2 位参与者在线")).toBeTruthy();
-  expect(trigger.getAttribute("data-slot")).toBe("avatar");
+  const trigger = rosterTrigger();
+  await screen.findByTitle("真实乙");
+  expect(
+    screen.getByRole("button", { name: "查看 2 位在线参与者" }),
+  ).toBeTruthy();
+  expect(trigger.querySelector('[data-slot="avatar-group"]')).toBeTruthy();
+  expect(trigger.querySelector("button")).toBeNull();
   await waitFor(() =>
     expect(mocks.avatar).toHaveBeenCalledWith({ id: "team", uid: "b" }),
   );
   fireEvent.click(trigger);
-  const dialog = await screen.findByRole("dialog", { name: "参与者信息" });
+  const dialog = await screen.findByRole("dialog", { name: /^在线参与者/ });
   expect(within(dialog).getByText("真实乙")).toBeTruthy();
-  expect(within(dialog).getByText("在线")).toBeTruthy();
+  expect(within(dialog).getAllByText("在线")).toHaveLength(2);
   act(() => {
     peers = peers.map((p) => ({ ...p, cursor: { x: 2, y: 4 } }));
     subscribers.forEach((fn) => fn());
@@ -133,25 +146,52 @@ it("显示三人及溢出数量，点击可查看全部，离开后立即更新"
     })),
   });
   render(view());
-  await screen.findByRole("button", { name: "查看参与者 用户b" });
+  await screen.findByTitle("用户b");
   expect(screen.getByText("+2")).toBeTruthy();
-  fireEvent.click(
-    screen.getAllByRole("button", { name: "查看全部 5 位参与者" })[0],
-  );
-  const list = await screen.findByRole("dialog", { name: "在线参与者" });
+  await openRoster();
+  const list = await screen.findByRole("dialog", { name: /^在线参与者/ });
   expect(within(list).getAllByRole("listitem")).toHaveLength(5);
   act(() => {
     peers = [peer("b", "1")];
     subscribers.forEach((fn) => fn());
   });
-  expect(screen.getByLabelText("2 位参与者在线")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "查看 2 位在线参与者" }),
+  ).toBeTruthy();
   expect(screen.queryByText("+2")).toBeNull();
 });
+it("紧凑头像入口打开名单，并区分实际编辑、只读和席位", async () => {
+  peers = [{ ...peer("b", "b-1"), writable: false }];
+  localActivity = { kind: "edit", nodeIds: ["scene"] };
+  render(
+    <CanvasParticipants
+      client={client}
+      actorID="a"
+      scopeID="scope"
+      connected
+      compact
+      showSelf={false}
+      writable
+      editorCapacity={{ count: 1, limit: 8, waiting: false }}
+    />,
+  );
+  await screen.findByTitle("真实乙");
+  expect(screen.queryByTitle("真实甲")).toBeNull();
+  const roster = await openRoster();
+  expect(roster.getAttribute("data-slot")).toBe("sheet-content");
+  expect(within(roster).getByText("项目编辑席位 1 / 8")).toBeTruthy();
+  expect(within(roster).getByText("真实甲（你）")).toBeTruthy();
+  expect(within(roster).getByText("正在编辑")).toBeTruthy();
+  expect(within(roster).getByText("只读在线")).toBeTruthy();
+});
+
 it("断线不把旧参与者当作在线", async () => {
   const mounted = render(view());
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   mounted.rerender(view(false));
-  expect(screen.queryByLabelText("2 位参与者在线")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "查看 2 位在线参与者" }),
+  ).toBeNull();
   expect(screen.getByRole("status").textContent).toContain("在线状态未知");
 });
 it("目录分页查找在线用户，并且不展示邮箱或原始ID", async () => {
@@ -168,9 +208,7 @@ it("目录分页查找在线用户，并且不展示邮箱或原始ID", async ()
       ],
     });
   render(view());
-  fireEvent.click(
-    await screen.findByRole("button", { name: "查看参与者 乙分页" }),
-  );
+  await openRoster();
   expect(mocks.list).toHaveBeenLastCalledWith({
     id: "team",
     limit: 100,
@@ -182,39 +220,33 @@ it("目录分页查找在线用户，并且不展示邮箱或原始ID", async ()
 it("读取失败显示默认头像和正文重试，重试后恢复真实信息", async () => {
   mocks.list.mockRejectedValueOnce(new Error("denied"));
   render(view());
-  fireEvent.click(
-    await screen.findByRole("button", { name: "查看参与者 协作者" }),
-  );
+  await openRoster();
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toContain("暂时无法读取参与者信息");
-  fireEvent.click(within(alert).getByRole("button", { name: "重新读取" }));
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
+  await screen.findByTitle("真实乙");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("strict lifecycle and reconnect preserve the participant cache and interactive details", async () => {
   const mounted = render(<StrictMode>{view()}</StrictMode>);
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   mounted.rerender(<StrictMode>{view(false)}</StrictMode>);
   mounted.rerender(<StrictMode>{view()}</StrictMode>);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "查看参与者 真实乙" }),
-  );
+  await openRoster();
   expect(
-    await screen.findByRole("dialog", { name: "参与者信息" }),
+    await screen.findByRole("dialog", { name: /^在线参与者/ }),
   ).toBeTruthy();
 });
 
 it("Activity hide/reveal retains a usable SWR lifecycle", async () => {
   const mounted = render(<Activity mode="visible">{view()}</Activity>);
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   mounted.rerender(<Activity mode="hidden">{view()}</Activity>);
   mounted.rerender(<Activity mode="visible">{view()}</Activity>);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "查看参与者 真实乙" }),
-  );
+  await openRoster();
   expect(
-    await screen.findByRole("dialog", { name: "参与者信息" }),
+    await screen.findByRole("dialog", { name: /^在线参与者/ }),
   ).toBeTruthy();
 });
 
@@ -230,7 +262,7 @@ it("Suspense hide/reveal restores interactive participants without a disposed pr
       <Content />
     </Suspense>,
   );
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   suspended = true;
   mounted.rerender(
     <Suspense fallback={<p>loading</p>}>
@@ -244,11 +276,9 @@ it("Suspense hide/reveal restores interactive participants without a disposed pr
       <Content />
     </Suspense>,
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "查看参与者 真实乙" }),
-  );
+  await openRoster();
   expect(
-    await screen.findByRole("dialog", { name: "参与者信息" }),
+    await screen.findByRole("dialog", { name: /^在线参与者/ }),
   ).toBeTruthy();
 });
 
@@ -267,7 +297,7 @@ it("a new session cannot display cached profiles or a late response from the old
     items: [{ user_id: "b", display_name: "新会话乙", avatar_asset_id: "" }],
   });
   mounted.rerender(view());
-  await screen.findByRole("button", { name: "查看参与者 新会话乙" });
+  await screen.findByTitle("新会话乙");
   await act(async () =>
     finishOld({
       items: [
@@ -279,18 +309,14 @@ it("a new session cannot display cached profiles or a late response from the old
       ],
     }),
   );
-  expect(
-    screen.queryByRole("button", { name: "查看参与者 旧私有姓名" }),
-  ).toBeNull();
-  expect(
-    screen.getByRole("button", { name: "查看参与者 新会话乙" }),
-  ).toBeTruthy();
+  expect(screen.queryByTitle("旧私有姓名")).toBeNull();
+  expect(screen.getByTitle("新会话乙")).toBeTruthy();
   expect(mocks.avatar).not.toHaveBeenCalled();
 });
 
 it("scope and actor changes do not expose cached names or avatar requests", async () => {
   const mounted = render(view());
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   let finishNew!: (value: unknown) => void;
   mocks.list.mockImplementationOnce(
     () =>
@@ -311,18 +337,14 @@ it("scope and actor changes do not expose cached names or avatar requests", asyn
       connected
     />,
   );
-  expect(
-    screen.queryByRole("button", { name: "查看参与者 真实乙" }),
-  ).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "查看参与者 真实甲（你）" }),
-  ).toBeNull();
+  expect(screen.queryByTitle("真实乙")).toBeNull();
+  expect(screen.queryByTitle("真实甲")).toBeNull();
   await act(async () =>
     finishNew({
       items: [{ user_id: "b", display_name: "新空间乙", avatar_asset_id: "" }],
     }),
   );
-  await screen.findByRole("button", { name: "查看参与者 新空间乙" });
+  await screen.findByTitle("新空间乙");
   expect(mocks.list).toHaveBeenLastCalledWith({
     id: "new-team",
     limit: 100,
@@ -333,14 +355,13 @@ it("scope and actor changes do not expose cached names or avatar requests", asyn
 
 it("permission failure during revalidation removes readable cached collaborator details", async () => {
   render(view());
-  const trigger = await screen.findByRole("button", {
-    name: "查看参与者 真实乙",
-  });
+  const trigger = rosterTrigger();
+  await screen.findByTitle("真实乙");
   fireEvent.click(trigger);
   expect(
-    within(await screen.findByRole("dialog", { name: "参与者信息" })).getByText(
-      "真实乙",
-    ),
+    within(
+      await screen.findByRole("dialog", { name: /^在线参与者/ }),
+    ).getByText("真实乙"),
   ).toBeTruthy();
   mocks.list.mockRejectedValue(new Error("forbidden"));
   await act(async () => {
@@ -351,9 +372,7 @@ it("permission failure during revalidation removes readable cached collaborator 
         key.includes(mocks.session.session_id),
     );
   });
-  expect(
-    screen.queryByRole("button", { name: "查看参与者 真实乙" }),
-  ).toBeNull();
+  expect(screen.queryByTitle("真实乙")).toBeNull();
   expect(screen.queryByText("真实乙")).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain(
     "暂时无法读取参与者信息",
@@ -362,18 +381,18 @@ it("permission failure during revalidation removes readable cached collaborator 
 
 it("the same avatar identity is fetched anew in a different session", async () => {
   const mounted = render(view());
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   await waitFor(() => expect(mocks.avatar).toHaveBeenCalledTimes(1));
   mocks.session = { ...mocks.session, session_id: "another-session" };
   mounted.rerender(view());
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   await waitFor(() => expect(mocks.avatar).toHaveBeenCalledTimes(2));
   expect(mocks.list).toHaveBeenCalledTimes(2);
 });
 
 it("a scope-only switch cannot reuse the same actor and session's old private directory", async () => {
   const mounted = render(view());
-  await screen.findByRole("button", { name: "查看参与者 真实乙" });
+  await screen.findByTitle("真实乙");
   let finish!: (value: unknown) => void;
   mocks.list.mockImplementationOnce(
     () =>
@@ -390,9 +409,7 @@ it("a scope-only switch cannot reuse the same actor and session's old private di
       connected
     />,
   );
-  expect(
-    screen.queryByRole("button", { name: "查看参与者 真实乙" }),
-  ).toBeNull();
+  expect(screen.queryByTitle("真实乙")).toBeNull();
   await act(async () =>
     finish({
       items: [
@@ -400,7 +417,7 @@ it("a scope-only switch cannot reuse the same actor and session's old private di
       ],
     }),
   );
-  await screen.findByRole("button", { name: "查看参与者 其他空间成员" });
+  await screen.findByTitle("其他空间成员");
   expect(mocks.list).toHaveBeenCalledTimes(2);
 });
 
@@ -423,17 +440,15 @@ it("a request resolving while Activity is hidden can be revealed and opened safe
     }),
   );
   mounted.rerender(<Activity mode="visible">{view()}</Activity>);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "查看参与者 隐藏期间就绪" }),
-  );
+  await openRoster();
   expect(
-    within(await screen.findByRole("dialog", { name: "参与者信息" })).getByText(
-      "隐藏期间就绪",
-    ),
+    within(
+      await screen.findByRole("dialog", { name: /^在线参与者/ }),
+    ).getByText("隐藏期间就绪"),
   ).toBeTruthy();
 });
 
-it("动作与目标只在画布指针显示，指针离开后跟随可见节点直到动作结束", async () => {
+it("成员面板显示动作状态，目标只在画布指针显示", async () => {
   const node: CanvasNodeData = {
     id: "scene",
     type: "text",
@@ -486,10 +501,10 @@ it("动作与目标只在画布指针显示，指针离开后跟随可见节点�
     ].sort(),
   ).toEqual(["var(--canvas-presence-3)", "var(--canvas-presence-4)"]);
 
-  fireEvent.click(screen.getByRole("button", { name: "查看参与者 真实乙" }));
-  const details = await screen.findByRole("dialog", { name: "参与者信息" });
-  expect(within(details).getByText("可编辑")).toBeTruthy();
-  expect(within(details).queryByText(/正在编辑|分镜/)).toBeNull();
+  await openRoster();
+  const details = await screen.findByRole("dialog", { name: /^在线参与者/ });
+  expect(within(details).getByText("正在编辑")).toBeTruthy();
+  expect(within(details).queryByText(/分镜/)).toBeNull();
 
   act(() => {
     peers = peers.map((p) => (p.actorId === "b" ? { ...p, cursor: null } : p));
@@ -507,67 +522,141 @@ it("动作与目标只在画布指针显示，指针离开后跟随可见节点�
   expect(screen.queryByText(caption)).toBeNull();
 });
 
-it("keeps coincident cursor labels separated and clear of the viewport toolbar", async () => {
-  const cursor = { x: 198, y: 148 };
+it("在共同操作的节点旁只显示一条提示，指针保持真实位置", async () => {
+  const node: CanvasNodeData = {
+    id: "scene",
+    type: "text",
+    title: "分镜",
+    position: { x: 100, y: 100 },
+    width: 200,
+    height: 100,
+  };
+  const otherNode = { ...node, id: "notes", position: { x: 100, y: 250 } };
   peers = [
-    { ...peer("b", "b-1"), writable: true, cursor },
-    { ...peer("c", "c-1"), writable: true, cursor },
+    {
+      ...peer("b", "b-1"),
+      writable: true,
+      cursor: { x: 25, y: 40 },
+      activity: { kind: "edit", nodeIds: [node.id] },
+    },
   ];
-  mocks.list.mockResolvedValue({
-    items: ["b", "c"].map((id) => ({
-      user_id: id,
-      display_name: `协作者${id}`,
-      avatar_asset_id: "",
-    })),
-  });
-  const rects = jest
-    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-    .mockImplementation(function (this: HTMLElement) {
-      if (this.tagName === "HEADER") return new DOMRect(0, 0, 400, 60);
-      if (this.tagName === "FOOTER") return new DOMRect(0, 244, 400, 56);
-      return new DOMRect(0, 0, 400, 300);
-    });
-  try {
-    render(
-      <section>
-        <div data-canvas-viewport>
-          <YjsPresence
-            client={client}
-            actorID="a"
-            scopeID="scope"
-            nodes={new Map()}
-            bounds={{ left: 0, top: 0, right: 200, bottom: 150 }}
-            zoom={2}
-          />
-        </div>
-        <div data-canvas-controls>
-          <header />
-          <footer />
-        </div>
-      </section>,
-    );
-    const first = await screen.findByText("协作者b");
-    const second = await screen.findByText("协作者c");
-    expect(first.style.left).toBe("-4px");
-    expect(second.style.left).toBe("-4px");
-    expect(first.style.transform).toBe("translateX(-100%)");
+  localActivity = { kind: "edit", nodeIds: [node.id] };
+  const overlay = (nodes: CanvasNodeData[]) => (
+    <div>
+      <YjsPresence
+        client={client}
+        actorID="a"
+        scopeID="scope"
+        nodes={new Map(nodes.map((item) => [item.id, item]))}
+        bounds={{ left: 0, top: 0, right: 700, bottom: 500 }}
+      />
+      {nodes.map((item) => (
+        <div key={item.id} data-node-id={item.id} />
+      ))}
+    </div>
+  );
+  const { container, rerender } = render(overlay([node, otherNode]));
+  const label = await screen.findByText("你、真实乙 · 同时操作");
+  const anchor = label.closest<HTMLElement>("[data-canvas-shared-activity]");
+  expect(anchor?.dataset.canvasSharedActivity).toBe(node.id);
+  expect(anchor?.style.right).toBe("4px");
+  expect(anchor?.style.top).toBe("4px");
+  expect(anchor?.parentElement?.dataset.nodeId).toBe(node.id);
+  const pointer = container.querySelector("[data-canvas-collaborator-pointer]");
+  expect(pointer?.parentElement?.style.left).toBe("25px");
+  expect(pointer?.querySelector('[data-slot="badge"]')).toBeNull();
 
-    expect(
-      Math.abs(
-        Number.parseFloat(first.style.top) -
-          Number.parseFloat(second.style.top),
-      ),
-    ).toBeGreaterThanOrEqual(24);
-    for (const label of [first, second]) {
-      expect(
-        cursor.y * 2 + Number.parseFloat(label.style.top) + 22,
-      ).toBeLessThanOrEqual(240);
-      expect(
-        label.closest("[data-canvas-collaborator-pointer]")?.parentElement
-          ?.style.left,
-      ).toBe("198px");
-    }
-  } finally {
-    rects.mockRestore();
-  }
+  act(() => {
+    localActivity = { kind: "edit", nodeIds: [otherNode.id] };
+    subscribers.forEach((fn) => fn());
+  });
+  expect(screen.queryByText(/同时操作/)).toBeNull();
+  expect(screen.getByText("真实乙 · 正在编辑 · 分镜")).toBeTruthy();
+
+  act(() => {
+    localActivity = { kind: "edit", nodeIds: [node.id] };
+    subscribers.forEach((fn) => fn());
+  });
+  rerender(overlay([otherNode]));
+  expect(screen.queryByText(/同时操作/)).toBeNull();
 });
+
+it.each([
+  { footerTop: 244, visibleLabels: 2 },
+  { footerTop: 92, visibleLabels: 1 },
+  { footerTop: 85, visibleLabels: 0 },
+])(
+  "fits $visibleLabels coincident cursor labels above the toolbar",
+  async ({ footerTop, visibleLabels }) => {
+    const cursor = { x: 198, y: 148 };
+    peers = [
+      { ...peer("b", "b-1"), writable: true, cursor },
+      { ...peer("c", "c-1"), writable: true, cursor },
+    ];
+    mocks.list.mockResolvedValue({
+      items: ["b", "c"].map((id) => ({
+        user_id: id,
+        display_name: `协作者${id}`,
+        avatar_asset_id: "",
+      })),
+    });
+    const rects = jest
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.tagName === "HEADER") return new DOMRect(0, 0, 400, 60);
+        if (this.tagName === "FOOTER")
+          return new DOMRect(0, footerTop, 400, 300 - footerTop);
+        return new DOMRect(0, 0, 400, 300);
+      });
+    try {
+      const { container } = render(
+        <section>
+          <div data-canvas-viewport>
+            <YjsPresence
+              client={client}
+              actorID="a"
+              scopeID="scope"
+              nodes={new Map()}
+              bounds={{ left: 0, top: 0, right: 200, bottom: 150 }}
+              zoom={2}
+            />
+          </div>
+          <div data-canvas-controls>
+            <header />
+            <footer />
+          </div>
+        </section>,
+      );
+      if (visibleLabels > 0) await screen.findByText("协作者b");
+      expect(
+        container.querySelectorAll("[data-canvas-collaborator-pointer] svg"),
+      ).toHaveLength(2);
+      const labels = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-slot="badge"]'),
+      );
+      expect(labels).toHaveLength(visibleLabels);
+
+      if (labels.length === 2) {
+        expect(
+          Math.abs(
+            Number.parseFloat(labels[0].style.top) -
+              Number.parseFloat(labels[1].style.top),
+          ),
+        ).toBeGreaterThanOrEqual(24);
+      }
+      for (const label of labels) {
+        expect(label.style.left).toBe("-4px");
+        expect(label.style.transform).toBe("translateX(-100%)");
+        expect(
+          cursor.y * 2 + Number.parseFloat(label.style.top) + 22,
+        ).toBeLessThanOrEqual(footerTop - 4);
+        expect(
+          label.closest("[data-canvas-collaborator-pointer]")?.parentElement
+            ?.style.left,
+        ).toBe("198px");
+      }
+    } finally {
+      rects.mockRestore();
+    }
+  },
+);

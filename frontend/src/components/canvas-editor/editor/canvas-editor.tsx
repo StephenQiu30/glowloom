@@ -2014,6 +2014,13 @@ function InfiniteCanvasPage({
       node.id === resizedNode?.id ? resizedNode : node,
     [resizedNode],
   );
+  const presenceNodes = useMemo(
+    () =>
+      resizedNode
+        ? new Map(nodeById).set(resizedNode.id, resizedNode)
+        : nodeById,
+    [nodeById, resizedNode],
+  );
   const savedPanelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
   const panelNode = savedPanelNode && displayNode(savedPanelNode);
   const panelAnchorY = panelNode
@@ -7105,7 +7112,11 @@ function InfiniteCanvasPage({
           onContextMenu={preventCanvasContextMenu}
           onDrop={handleDrop}
         >
-          {documentIntegration?.presenceOverlay?.(viewportBounds, viewport.k)}
+          {documentIntegration?.presenceOverlay?.(
+            viewportBounds,
+            viewport.k,
+            presenceNodes,
+          )}
           <svg
             data-canvas-drag-guides
             aria-hidden="true"

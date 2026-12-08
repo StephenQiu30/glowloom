@@ -30,6 +30,7 @@ import dynamic from "next/dynamic";
 
 import { type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { IconAction } from "@/components/ui/icon-action";
 import {
   Dialog,
   DialogContent,
@@ -91,6 +92,9 @@ export function QrCodeShareCard({
   filename = "qr-code",
   linkLabel,
   qrLabel = "分享二维码",
+  appearance = "default",
+  actionLayout = "text",
+  actions,
 }: {
   url: string;
   title: string;
@@ -99,7 +103,11 @@ export function QrCodeShareCard({
   filename?: string;
   linkLabel?: string;
   qrLabel?: string;
+  appearance?: ComponentProps<typeof Card>["appearance"];
+  actionLayout?: "text" | "icons";
+  actions?: ReactNode;
 }) {
+  const showIcons = actionLayout === "icons";
   const canShare =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -128,29 +136,70 @@ export function QrCodeShareCard({
   }
 
   return (
-    <Card size="sm">
+    <Card size="sm" appearance={appearance}>
       <CardContent className="flex flex-col items-center gap-3">
         <div
           aria-label={qrLabel}
-          className="overflow-hidden rounded-lg border"
+          className={
+            appearance === "plain"
+              ? "overflow-hidden rounded-lg"
+              : "overflow-hidden rounded-lg border"
+          }
           role="img"
           style={{ width: size, height: size }}
         >
           <QRCode margin={4} {...qr} size={size} value={url} />
         </div>
-        <ShareLinkField url={url} label={linkLabel} />
+        {!showIcons && <ShareLinkField url={url} label={linkLabel} />}
       </CardContent>
-      <CardFooter className="flex-wrap justify-center gap-2">
-        <Button onClick={downloadPng} type="button" variant="outline">
-          <Download data-icon="inline-start" aria-hidden="true" />
-          下载二维码
-        </Button>
-        {canShare ? (
-          <Button onClick={share} type="button">
-            <Share2 data-icon="inline-start" aria-hidden="true" />
-            系统分享
-          </Button>
-        ) : null}
+      <CardFooter
+        className={
+          showIcons
+            ? "flex-col items-stretch gap-2"
+            : "flex-wrap justify-center gap-2"
+        }
+      >
+        {showIcons ? (
+          <ShareLinkField
+            url={url}
+            label={linkLabel}
+            iconActions={
+              <>
+                <IconAction
+                  icon={Download}
+                  label="下载二维码"
+                  onClick={downloadPng}
+                />
+                {canShare && (
+                  <IconAction icon={Share2} label="系统分享" onClick={share} />
+                )}
+                {actions}
+              </>
+            }
+          />
+        ) : (
+          <>
+            <Button
+              onClick={downloadPng}
+              type="button"
+              variant={appearance === "plain" ? "ghost" : "outline"}
+            >
+              <Download data-icon="inline-start" aria-hidden="true" />
+              下载二维码
+            </Button>
+            {canShare ? (
+              <Button
+                onClick={share}
+                type="button"
+                variant={appearance === "plain" ? "ghost" : "default"}
+              >
+                <Share2 data-icon="inline-start" aria-hidden="true" />
+                系统分享
+              </Button>
+            ) : null}
+            {actions}
+          </>
+        )}
       </CardFooter>
     </Card>
   );

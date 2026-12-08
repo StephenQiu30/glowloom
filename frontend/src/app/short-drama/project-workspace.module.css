@@ -54,9 +54,13 @@
   gap: 0.5rem;
   padding: 0 0.75rem;
 }
-.accountToolbar {
+.accountToolbar,
+.collaborationToolbar {
   margin-inline-start: auto;
   flex-shrink: 0;
+}
+.collaborationToolbar + .accountToolbar {
+  margin-inline-start: 0;
 }
 .projectHeader h1 {
   font-size: var(--ui-text-control);

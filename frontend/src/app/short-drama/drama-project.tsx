@@ -701,7 +701,10 @@ function ProjectWorkspace({
             </ToggleGroup>
           )}
           {canvasMode === "canvas" && (
-            <div ref={setCollaborationSlot} className="shrink-0" />
+            <div
+              ref={setCollaborationSlot}
+              className={styles.collaborationToolbar}
+            />
           )}
           {stage === "edit" && (
             <OptionSelect

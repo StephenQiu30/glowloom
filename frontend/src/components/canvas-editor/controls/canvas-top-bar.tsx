@@ -105,7 +105,7 @@ export function CanvasTopBar({
   onUndo: () => void;
   onRedo: () => void;
   saveControl?: React.ReactNode;
-  participantsControl?: React.ReactNode;
+  participantsControl?: (compact: boolean) => React.ReactNode;
   teamInviteID?: string;
   renderAccount?: (compact: boolean) => React.ReactNode;
   renderMore?: CanvasMoreControl;
@@ -398,26 +398,6 @@ export function CanvasTopBar({
             {search}
             {!compactLayout && history}
           </CanvasToolbarGroup>
-          <CanvasToolbarGroup aria-label="协作与分享">
-            {participantsControl}
-            <CanvasShareDialog
-              canvasID={canvasID}
-              canvasTitle={title}
-              path={sharePath}
-              teamID={teamInviteID}
-            >
-              <CanvasToolbarButton
-                iconOnly={compactLayout}
-                aria-label="分享"
-                className="canvas-share-trigger"
-                title="分享"
-                disabled={!sharePath}
-              >
-                <Forward data-icon="inline-start" />
-                {!compactLayout && <span>分享</span>}
-              </CanvasToolbarButton>
-            </CanvasShareDialog>
-          </CanvasToolbarGroup>
           {renderMore?.({
             projectActions: projectActions
               ? {
@@ -437,6 +417,30 @@ export function CanvasTopBar({
             ) : undefined,
             appearanceInAccount: !!renderAccount,
           })}
+          <CanvasToolbarGroup
+            aria-label="协作与分享"
+            appearance="plain"
+            className="gap-1"
+          >
+            {participantsControl?.(compactLayout)}
+            <CanvasShareDialog
+              canvasID={canvasID}
+              canvasTitle={title}
+              path={sharePath}
+              teamID={teamInviteID}
+            >
+              <CanvasToolbarButton
+                iconOnly={compactLayout}
+                aria-label="分享"
+                className="canvas-share-trigger"
+                title="分享"
+                disabled={!sharePath}
+              >
+                <Forward data-icon="inline-start" />
+                {!compactLayout && <span>分享</span>}
+              </CanvasToolbarButton>
+            </CanvasShareDialog>
+          </CanvasToolbarGroup>
           <CanvasToolbarGroup aria-label="账号与服务">
             {account}
           </CanvasToolbarGroup>

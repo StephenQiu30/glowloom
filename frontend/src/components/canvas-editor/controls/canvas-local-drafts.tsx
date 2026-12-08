@@ -7,16 +7,16 @@ import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
+  PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
 
 type Source = { sourceId: string; reason?: string; fields: RecoveryField[] };
 
 const draftMessages: Record<string, string> = {
-  FIELD_CONFLICT: "这份修改已保留在本页。",
   TARGET_DELETED: "目标节点已被删除。可以把你的内容恢复为新节点。",
   REMOTE_DELETED: "目标节点已被删除。可以把你的内容恢复为新节点。",
-  REVIEW_STALE: "画布已更新，这份修改已保留在本页。",
+  REVIEW_STALE: "此后画布已有更新。",
   EPOCH_CHANGED: "这份草稿来自画布恢复前的版本。",
   WRITE_BASE_EXPIRED: "这份草稿来自更早的画布版本。",
 };
@@ -109,15 +109,15 @@ function Draft({
     }
   };
   return (
-    <section className="grid gap-2 border-b pb-2 last:border-0 last:pb-0">
+    <section className="grid gap-2">
       {reason && <p className="text-sm">{reason}</p>}
       {source.fields.map((field) => (
         <div className="grid gap-1" key={field.key}>
-          <div className="line-clamp-3 break-words">
+          <div className="line-clamp-3 wrap-anywhere">
             我的修改：{preview(field, field.after)}
           </div>
           {!field.copyRequired && (
-            <span className="line-clamp-2 text-xs text-muted-foreground">
+            <span className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">
               当前版本：{preview(field, field.current)}
             </span>
           )}
@@ -177,7 +177,7 @@ function Draft({
         >
           {confirmDiscard
             ? "确认放弃这份草稿"
-            : reason
+            : source.reason
               ? "保留当前版本"
               : "放弃草稿"}
         </Button>
@@ -204,15 +204,17 @@ export function CanvasLocalDrafts({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="xs" variant="ghost">
+        <Button size="xs" variant="ghost" className="max-sm:min-h-11">
           本页草稿
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        appearance="plain"
         align="start"
         aria-label="本页草稿"
-        className="max-h-(--radix-popover-content-available-height) overflow-auto"
+        className="max-h-(--radix-popover-content-available-height) max-w-[calc(100dvw-2rem)] gap-4 overflow-auto max-sm:[&_button]:min-h-11"
       >
+        <PopoverTitle>本页草稿</PopoverTitle>
         {remainingDrafts > 0 && (
           <p className="text-xs text-muted-foreground">
             还有 {remainingDrafts} 份本页草稿。

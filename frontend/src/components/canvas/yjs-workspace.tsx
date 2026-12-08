@@ -605,16 +605,28 @@ function CollaborativeEditor({
         dto.permissions?.write === false
       ? "项目仅限查看"
       : undefined;
-  const participantsControl = (
-    <CanvasParticipants
-      client={client}
-      actorID={actorID}
-      scopeID={scopeID}
-      connected={view.connected}
-      editorCapacity={view.editorCapacity}
-      writable={view.writable}
-    />
+  const connectionStatus = !view.connected && showReconnect && (
+    <span
+      role="status"
+      className="flex items-center gap-1.5 text-xs text-muted-foreground"
+    >
+      <CloudOff className="size-4" aria-hidden="true" />
+      <span className="max-sm:sr-only">正在重新连接</span>
+    </span>
   );
+  const participantsControl = (compact: boolean) =>
+    view.connected && (
+      <CanvasParticipants
+        client={client}
+        actorID={actorID}
+        scopeID={scopeID}
+        connected={view.connected}
+        compact={compact}
+        showSelf={false}
+        editorCapacity={view.editorCapacity}
+        writable={view.writable}
+      />
+    );
   const conversationOpen = conversation === "open";
   return (
     <CanvasMediaContext.Provider
@@ -668,7 +680,8 @@ function CollaborativeEditor({
                   {isMobile ? "只读" : canvasReadStatus}
                 </span>
               )}
-              {participantsControl}
+              {connectionStatus}
+              {participantsControl(isMobile)}
               <CanvasShareDialog
                 canvasID={canvasID}
                 canvasTitle={canvasTitle}
@@ -681,9 +694,15 @@ function CollaborativeEditor({
                   })
                 }
               >
-                <Button variant="ghost" size="sm">
+                <Button
+                  variant="ghost"
+                  size={isMobile ? "icon" : "sm"}
+                  className="max-md:size-(--ui-control-size-touch)"
+                  aria-label="分享"
+                  title="分享"
+                >
                   <Forward data-icon="inline-start" />
-                  分享
+                  {!isMobile && "分享"}
                 </Button>
               </CanvasShareDialog>
             </div>,
@@ -808,12 +827,12 @@ function CollaborativeEditor({
               ),
               onCursor: client.setCursor,
               onActivity: client.setActivity,
-              presenceOverlay: (bounds, zoom) => (
+              presenceOverlay: (bounds, zoom, renderedNodes) => (
                 <YjsPresence
                   client={client}
                   actorID={actorID}
                   scopeID={scopeID}
-                  nodes={nodesByID}
+                  nodes={renderedNodes}
                   bounds={bounds}
                   zoom={zoom}
                 />
@@ -881,15 +900,7 @@ function CollaborativeEditor({
                             <span className="sm:hidden">只读</span>
                           </span>
                         )}
-                        {!view.connected && showReconnect && (
-                          <span
-                            role="status"
-                            className="flex items-center gap-1.5 text-xs text-muted-foreground"
-                          >
-                            <CloudOff className="size-4" aria-hidden="true" />
-                            <span className="max-sm:sr-only">正在重新连接</span>
-                          </span>
-                        )}
+                        {connectionStatus}
                         {view.localPersistence === "UNAVAILABLE" &&
                           view.unsafeToLeave && (
                             <span
@@ -899,12 +910,6 @@ function CollaborativeEditor({
                               本页修改暂未保留
                             </span>
                           )}
-                        {view.connected && view.editorCapacity?.waiting && (
-                          <FeedbackToast
-                            message={`项目最多支持 ${view.editorCapacity.limit} 人同时编辑。席位释放后将自动恢复编辑。`}
-                            tone="info"
-                          />
-                        )}
                         {view.migration && !view.editorCapacity?.waiting && (
                           <FeedbackToast
                             message="等待具有编辑权限的成员初始化画布"

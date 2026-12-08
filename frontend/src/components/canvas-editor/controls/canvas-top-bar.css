@@ -140,13 +140,6 @@
     gap: calc(var(--spacing) * 2);
   }
 
-  .canvas-topbar .canvas-status-panel .canvas-node-summary-trigger + *::before {
-    content: "";
-    width: 1px;
-    height: calc(var(--spacing) * 2.5);
-    background: var(--border);
-  }
-
   .canvas-topbar .canvas-status-panel [role="status"] {
     font-size: 10px;
     line-height: 18px;

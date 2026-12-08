@@ -1,7 +1,7 @@
 "use client";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useId, useSyncExternalStore } from "react";
+import { cn } from "cn";
 import useSWR from "swr";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { UsersRound } from "lucide-react";
@@ -18,17 +18,22 @@ import {
   AvatarBadge,
 } from "@/components/ui/avatar";
 import {
-  HoverCard,
-  HoverCardTrigger,
-  HoverCardContent,
-} from "@/components/ui/hover-card";
-import {
   Popover,
   PopoverTrigger,
   PopoverContent,
   PopoverTitle,
 } from "@/components/ui/popover";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Sheet,
@@ -39,10 +44,19 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import type {
+  CanvasActivity,
   CanvasEditorCapacity,
   CanvasYjsLiveSession,
   YjsPeer,
 } from "@/components/canvas/yjs-live-session";
+
+export const canvasActivityLabels: Record<CanvasActivity["kind"], string> = {
+  select: "已选中",
+  move: "正在移动",
+  resize: "正在调整尺寸",
+  edit: "正在编辑",
+  connect: "正在连线",
+};
 
 /** Presence is a list of connections; the toolbar represents people. */
 export function participantUserIDs(
@@ -69,6 +83,7 @@ type Context = {
   activityByUser: ReadonlyMap<string, YjsPeer>;
   editorCapacity?: CanvasEditorCapacity;
   writable?: boolean;
+  localActivity?: CanvasActivity | null;
 };
 type Person = { id: string; name: string; assetID: string };
 
@@ -156,12 +171,18 @@ export function useCanvasParticipant(
       keepPreviousData: false,
     },
   );
-  const writable = self
-    ? context.writable
-    : context.activityByUser.get(id)?.writable;
+  const peer = context.activityByUser.get(id);
+  const writable = self ? context.writable : peer?.writable;
+  const activity = self ? context.localActivity : peer?.activity;
+  const active = writable === true && activity && activity.kind !== "select";
   return {
-    detail:
-      writable === false ? "只读在线" : writable === true ? "可编辑" : "在线",
+    detail: active
+      ? canvasActivityLabels[activity.kind]
+      : writable === false
+        ? "只读在线"
+        : writable === true
+          ? "可编辑"
+          : "在线",
     name: person.name.trim() || (self ? "我" : "协作者"),
     self,
     url: !avatar.error ? avatar.data?.url : undefined,
@@ -200,216 +221,142 @@ function Face({
     </>
   );
 }
-function Details({ profile }: { profile: Profile }) {
-  return (
-    <div className="flex min-h-11 items-center gap-3">
-      <Avatar>
-        <Face profile={profile} badge />
-      </Avatar>
-      <div className="grid min-w-0 flex-1 gap-1">
-        <p className="font-medium break-words">
-          {profile.name}
-          {profile.self ? "（你）" : ""}
-        </p>
-        <p className="text-xs text-muted-foreground">{profile.detail}</p>
-        {profile.loading && (
-          <p role="status" className="text-xs text-muted-foreground">
-            正在读取参与者信息…
-          </p>
-        )}
-        {(profile.unavailable || profile.avatarError) && (
-          <Alert role="alert">
-            <AlertDescription>
-              <p>
-                {profile.unavailable
-                  ? "暂时无法读取参与者信息"
-                  : "头像暂时无法加载，已显示默认头像"}
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-h-11"
-                onClick={profile.retry}
-              >
-                重新读取
-              </Button>
-            </AlertDescription>
-          </Alert>
-        )}
-      </div>
-    </div>
-  );
-}
-function Participant({ id, context }: { id: string; context: Context }) {
+function ParticipantAvatar({ id, context }: { id: string; context: Context }) {
   const profile = useCanvasParticipant(id, context);
-  const [open, setOpen] = useState(false);
-  const [hover, setHover] = useState(false);
   return (
-    <HoverCard open={hover && !open} onOpenChange={setHover} openDelay={250}>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          setHover(false);
-        }}
-      >
-        <HoverCardTrigger asChild>
-          <PopoverTrigger asChild>
-            <Avatar asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                data-slot="avatar"
-                aria-label={`查看参与者 ${profile.name}${profile.self ? "（你）" : ""}`}
-                className="size-8 min-h-8 rounded-full border-0 p-0"
-              >
-                <Face profile={profile} />
-              </Button>
-            </Avatar>
-          </PopoverTrigger>
-        </HoverCardTrigger>
-        <HoverCardContent
-          align="end"
-          side="bottom"
-          sideOffset={8}
-          data-canvas-no-zoom
-        >
-          <Details profile={profile} />
-        </HoverCardContent>
-        <PopoverContent
-          align="end"
-          side="bottom"
-          sideOffset={8}
-          aria-label="参与者信息"
-          data-canvas-no-zoom
-        >
-          <Details profile={profile} />
-        </PopoverContent>
-      </Popover>
-    </HoverCard>
+    <Avatar title={profile.name}>
+      <Face profile={profile} />
+    </Avatar>
   );
 }
+
 function ParticipantRow({ id, context }: { id: string; context: Context }) {
   const profile = useCanvasParticipant(id, context);
   return (
-    <li>
-      <Details profile={profile} />
-    </li>
+    <Item role="listitem" size="xs" className="min-h-11 flex-nowrap">
+      <ItemMedia>
+        <Avatar appearance="plain">
+          <Face profile={profile} badge />
+        </Avatar>
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="max-w-full">
+          <span className="truncate">
+            {profile.name}
+            {profile.self ? "（你）" : ""}
+          </span>
+        </ItemTitle>
+        {profile.loading && (
+          <ItemDescription role="status">正在读取参与者信息…</ItemDescription>
+        )}
+        {(profile.unavailable || profile.avatarError) && (
+          <>
+            <ItemDescription role="alert">
+              {profile.unavailable
+                ? "暂时无法读取参与者信息"
+                : "头像暂时无法加载，已显示默认头像"}
+            </ItemDescription>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11 self-start"
+              onClick={profile.retry}
+            >
+              重新读取
+            </Button>
+          </>
+        )}
+      </ItemContent>
+      <ItemActions className="shrink-0">
+        <Badge variant="secondary">{profile.detail}</Badge>
+      </ItemActions>
+    </Item>
   );
 }
+
 function Roster({ ids, context }: { ids: string[]; context: Context }) {
   return (
     <>
       {context.editorCapacity && (
-        <p className="text-xs text-muted-foreground">
-          项目编辑席位 {context.editorCapacity.count} /{" "}
-          {context.editorCapacity.limit}
-        </p>
+        <div className="grid gap-1 text-xs text-muted-foreground">
+          <p>
+            项目编辑席位 {context.editorCapacity.count} /{" "}
+            {context.editorCapacity.limit}
+          </p>
+          {context.editorCapacity.waiting && <p>席位释放后将自动恢复编辑。</p>}
+        </div>
       )}
-      <ScrollArea className="[&>[data-slot=scroll-area-viewport]]:max-h-72">
-        <ul className="grid gap-3 pr-2">
+      <ScrollArea className="min-h-0 [&>[data-slot=scroll-area-viewport]]:max-h-[min(18rem,55dvh)]">
+        <ItemGroup className="gap-1">
           {ids.map((id) => (
             <ParticipantRow key={id} id={id} context={context} />
           ))}
-        </ul>
+        </ItemGroup>
       </ScrollArea>
     </>
   );
 }
 
-function ParticipantList({
-  ids,
-  context,
-  children,
-}: {
-  ids: string[];
-  context: Context;
-  children: ReactNode;
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={8}
-        aria-label="在线参与者"
-        data-canvas-no-zoom
-      >
-        <PopoverTitle>在线参与者 · {ids.length} 人</PopoverTitle>
-        <Roster ids={ids} context={context} />
-      </PopoverContent>
-    </Popover>
-  );
-}
 function Participants({
   ids,
   context,
   showSelf,
+  compact,
 }: {
   ids: string[];
   context: Context;
   showSelf: boolean;
+  compact: boolean;
 }) {
+  // Both queries partition private data by actor, session, scope and generation.
+  const titleID = useId();
   const shown = showSelf ? ids : ids.filter((id) => id !== context.actor.id);
-  // SWR 2.5.1 disposes a local provider during Activity/Suspense hiding,
-  // while React retains its cache ref. Use SWR's application cache lifecycle;
-  // both queries partition private data by actor, session, scope and generation.
-  return (
-    <div
-      className="flex shrink-0 items-center px-1"
-      aria-label={`${ids.length} 位参与者在线`}
+  const maximum = compact ? 1 : 3;
+  const overflow = shown.length - maximum;
+  const trigger = (
+    <Button
+      type="button"
+      variant="ghost"
+      aria-label={`查看 ${ids.length} 位在线参与者`}
+      className={cn(
+        "h-auto min-h-9 px-1 py-0.5 [@media(pointer:coarse)]:min-h-11",
+        compact && "min-h-11",
+      )}
     >
-      <AvatarGroup className="hidden items-center md:[@media(pointer:fine)]:flex">
-        {shown.slice(0, 3).map((id) => (
-          <Participant key={id} id={id} context={context} />
-        ))}
-        {shown.length <= 3 && context.editorCapacity && (
-          <ParticipantList ids={ids} context={context}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`查看全部 ${ids.length} 位参与者与编辑席位`}
-            >
-              <UsersRound data-icon="inline-start" />
-              {ids.length}
-            </Button>
-          </ParticipantList>
-        )}
-        {shown.length > 3 && (
-          <ParticipantList ids={ids} context={context}>
-            <Button
-              type="button"
-              aria-label={`查看全部 ${ids.length} 位参与者`}
-              variant="ghost"
-              size="icon"
-              className="size-8 min-h-8 shrink-0 rounded-full border-0 p-0"
-            >
-              <AvatarGroupCount>+{shown.length - 3}</AvatarGroupCount>
-            </Button>
-          </ParticipantList>
-        )}
+      <AvatarGroup asChild>
+        <span>
+          {shown.slice(0, maximum).map((id) => (
+            <ParticipantAvatar key={id} id={id} context={context} />
+          ))}
+          {overflow > 0 && (
+            <AvatarGroupCount asChild>
+              <span>+{overflow}</span>
+            </AvatarGroupCount>
+          )}
+          {shown.length === 0 && (
+            <AvatarGroupCount asChild>
+              <span>
+                <UsersRound aria-hidden="true" />
+              </span>
+            </AvatarGroupCount>
+          )}
+        </span>
       </AvatarGroup>
+    </Button>
+  );
+  if (compact) {
+    return (
       <Sheet>
-        <SheetTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-11 md:[@media(pointer:fine)]:hidden"
-            aria-label={`查看全部 ${ids.length} 位参与者`}
-          >
-            <UsersRound data-icon="inline-start" />
-            {ids.length}
-          </Button>
-        </SheetTrigger>
+        <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent
+          appearance="plain"
           side="bottom"
+          aria-label="在线参与者"
           data-canvas-no-zoom
           data-canvas-shortcuts-ignore
-          className="max-h-[85dvh] px-4 pb-4"
+          className="max-h-[85dvh] px-4 pb-4 [&>[data-slot=sheet-close]]:min-h-11 [&>[data-slot=sheet-close]]:min-w-11"
         >
-          <SheetHeader className="px-0">
+          <SheetHeader className="pr-12 pl-0">
             <SheetTitle>在线参与者 · {ids.length} 人</SheetTitle>
             <SheetDescription className="sr-only">
               查看在线协作者和项目编辑席位。
@@ -418,9 +365,27 @@ function Participants({
           <Roster ids={ids} context={context} />
         </SheetContent>
       </Sheet>
-    </div>
+    );
+  }
+  return (
+    <Popover>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        appearance="plain"
+        align="end"
+        sideOffset={8}
+        aria-labelledby={titleID}
+        data-canvas-no-zoom
+        data-canvas-shortcuts-ignore
+        className="max-w-[calc(100dvw-2rem)]"
+      >
+        <PopoverTitle id={titleID}>在线参与者 · {ids.length} 人</PopoverTitle>
+        <Roster ids={ids} context={context} />
+      </PopoverContent>
+    </Popover>
   );
 }
+
 export function CanvasParticipants({
   client,
   actorID,
@@ -429,6 +394,7 @@ export function CanvasParticipants({
   editorCapacity,
   writable,
   showSelf = true,
+  compact = false,
 }: {
   client: CanvasYjsLiveSession;
   actorID: string;
@@ -437,11 +403,17 @@ export function CanvasParticipants({
   editorCapacity?: CanvasEditorCapacity;
   writable?: boolean;
   showSelf?: boolean;
+  compact?: boolean;
 }) {
   const peers = useSyncExternalStore(
     client.subscribePresence,
     client.getPresence,
     client.getPresence,
+  );
+  const localActivity = useSyncExternalStore(
+    client.subscribePresence,
+    client.getLocalActivity,
+    client.getLocalActivity,
   );
   const context = useCanvasParticipantContext(actorID, scopeID, peers);
   if (!connected)
@@ -453,14 +425,14 @@ export function CanvasParticipants({
         协作连接已断开，在线状态未知
       </span>
     ) : null;
-  if (!context || (!showSelf && context.userIDs.length < 2 && !editorCapacity))
-    return null;
+  if (!context) return null;
   return (
     <Participants
       key={`${context.sessionID}:${scopeID}`}
       ids={context.userIDs}
       showSelf={showSelf}
-      context={{ ...context, editorCapacity, writable }}
+      compact={compact}
+      context={{ ...context, editorCapacity, writable, localActivity }}
     />
   );
 }

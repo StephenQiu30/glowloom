@@ -9,7 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import useSWR from "swr";
-import { UserPlus } from "lucide-react";
+import { RotateCw, Settings2, UserPlus } from "lucide-react";
 import {
   createCanvasInvitation,
   getTeam,
@@ -28,6 +28,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { IconAction } from "@/components/ui/icon-action";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { getRequestContext, RequestError } from "@/lib/request";
@@ -57,7 +58,7 @@ export function CanvasShareDialog({
   const [conflict, setConflict] = useState(false);
   const action = useRef<AbortController>(null);
   const idempotency = useRef<string>(undefined);
-  const resultTitle = useRef<HTMLHeadingElement>(null);
+  const dialogTitle = useRef<HTMLHeadingElement>(null);
   const request = getRequestContext();
   const team = useSWR(
     open && teamID && request
@@ -75,7 +76,7 @@ export function CanvasShareDialog({
     !team.error;
   useEffect(() => () => action.current?.abort(), []);
   useEffect(() => {
-    if (view === "ready") resultTitle.current?.focus();
+    if (view === "ready") dialogTitle.current?.focus();
   }, [view]);
   useEffect(() => {
     if (!grant) return;
@@ -154,7 +155,6 @@ export function CanvasShareDialog({
         expires_at: issued.expires_at,
       });
       setView("ready");
-      toast.success("邀请已生成");
     } catch (cause) {
       if (isCurrent()) toast.error(authErrorMessage(cause));
     } finally {
@@ -167,9 +167,9 @@ export function CanvasShareDialog({
 
   function onOpenChange(value: boolean) {
     if (pending) return;
+    setView("share");
     if (value) {
       setOrigin(window.location.origin);
-      setView("share");
     } else {
       setGrant(undefined);
       setExpired(false);
@@ -194,12 +194,17 @@ export function CanvasShareDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[420px]"
+        appearance="plain"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          dialogTitle.current?.focus();
+        }}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[420px] max-sm:[&_[data-slot=input-group]]:h-11 max-sm:[&_a[data-slot=button]]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&>[data-slot=dialog-close]]:min-w-11"
         data-canvas-shortcuts-ignore
       >
-        <DialogHeader>
+        <DialogHeader className="min-w-0 pr-8 wrap-anywhere max-sm:pr-12">
           <DialogTitle asChild>
-            <h2 ref={resultTitle} tabIndex={-1}>
+            <h2 ref={dialogTitle} tabIndex={-1}>
               {title}
             </h2>
           </DialogTitle>
@@ -217,35 +222,33 @@ export function CanvasShareDialog({
           <>
             {origin && path && (
               <QrCodeShareCard
+                appearance="plain"
+                actionLayout="icons"
                 url={new URL(path, origin).href}
                 title="分享画布"
                 filename="glowloom-canvas"
                 linkLabel="画布分享链接"
+                actions={
+                  inviteAllowed ? (
+                    <IconAction
+                      icon={UserPlus}
+                      label="邀请加入团队"
+                      onClick={() => setView("invite")}
+                    />
+                  ) : teamID && team.error ? (
+                    <IconAction
+                      icon={RotateCw}
+                      label="重试读取邀请权限"
+                      onClick={() => void team.mutate()}
+                    />
+                  ) : null
+                }
               />
             )}
-            {inviteAllowed && (
-              <Button
-                variant="outline"
-                className="justify-self-start"
-                onClick={() => setView("invite")}
-              >
-                <UserPlus data-icon="inline-start" />
-                邀请加入团队
-              </Button>
-            )}
             {teamID && team.isLoading && (
-              <p role="status" className="text-xs text-muted-foreground">
+              <p role="status" className="sr-only">
                 正在核对团队邀请权限…
               </p>
-            )}
-            {teamID && team.error && (
-              <Button
-                variant="ghost"
-                className="justify-self-start"
-                onClick={() => void team.mutate()}
-              >
-                重试读取邀请权限
-              </Button>
             )}
           </>
         )}
@@ -304,41 +307,49 @@ export function CanvasShareDialog({
             </FieldGroup>
           </form>
         )}
-        {view === "ready" && grant && (
-          <>
-            {!expired && (
-              <QrCodeShareCard
-                url={grant.url}
-                title="邀请加入团队并打开画布"
-                filename="glowloom-canvas-invitation"
-                linkLabel="画布邀请链接"
-                qrLabel="画布邀请二维码"
-              />
-            )}
-            <div className="flex flex-wrap justify-end gap-2">
-              {teamLink && !expired && (
-                <Button asChild variant="ghost">
-                  <Link
-                    href={teamLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
+        {view === "ready" &&
+          grant &&
+          (expired ? (
+            <Button
+              className="justify-self-end"
+              onClick={() => {
+                idempotency.current = undefined;
+                setView("invite");
+              }}
+            >
+              生成新邀请
+            </Button>
+          ) : (
+            <QrCodeShareCard
+              appearance="plain"
+              actionLayout="icons"
+              url={grant.url}
+              title="邀请加入团队并打开画布"
+              filename="glowloom-canvas-invitation"
+              linkLabel="画布邀请链接"
+              qrLabel="画布邀请二维码"
+              actions={
+                teamLink && (
+                  <Button
+                    asChild
+                    variant="ghost"
+                    size="icon"
+                    className="max-md:size-(--ui-control-size-touch)"
                   >
-                    管理邀请
-                  </Link>
-                </Button>
-              )}
-              <Button
-                onClick={() => {
-                  if (!expired) return onOpenChange(false);
-                  idempotency.current = undefined;
-                  setView("invite");
-                }}
-              >
-                {expired ? "生成新邀请" : "完成"}
-              </Button>
-            </div>
-          </>
-        )}
+                    <Link
+                      href={teamLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="管理邀请"
+                      title="管理邀请"
+                    >
+                      <Settings2 aria-hidden="true" />
+                    </Link>
+                  </Button>
+                )
+              }
+            />
+          ))}
       </DialogContent>
     </Dialog>
   );

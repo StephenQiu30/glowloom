@@ -22,6 +22,7 @@ export type CanvasDocumentIntegration = {
   presenceOverlay?: (
     bounds: { left: number; top: number; right: number; bottom: number },
     zoom: number,
+    nodes: ReadonlyMap<string, CanvasNodeData>,
   ) => ReactNode;
   onOpenAssistant?: (nodeIDs: string[]) => void;
   assistantOpen?: boolean;

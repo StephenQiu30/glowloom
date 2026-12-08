@@ -424,8 +424,12 @@ export class CanvasYjsLiveSession {
     };
   };
   getPresence = () => this.peers;
+  getLocalActivity = () => this.activity;
   private setPeers(peers: YjsPeer[]) {
     this.peers = peers.filter((peer) => peer.clientId !== this.clientID);
+    this.notifyPresence();
+  }
+  private notifyPresence() {
     for (const listener of this.presenceListeners) listener();
   }
   setCursor = (cursor: { x: number; y: number } | null) => {
@@ -434,6 +438,7 @@ export class CanvasYjsLiveSession {
   };
   setActivity = (activity: CanvasActivity | null) => {
     this.activity = activity;
+    this.notifyPresence();
     this.schedulePresence();
   };
   private schedulePresence() {
