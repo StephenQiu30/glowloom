@@ -10,8 +10,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { Item, ItemGroup, ItemTitle } from "@/components/ui/item";
 
 import { AudioLines, FileText, Plus, Search } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import useSWR from "swr";
 import {
   confirmBibleEntry,
@@ -25,10 +24,26 @@ import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import { Badge } from "@/components/ui/badge";
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
 import { PageBar } from "@/components/layout/page-toolbar";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 const kinds = [
@@ -48,7 +63,6 @@ export function ProductionAssets({
   projectID,
   owner,
   writable,
-  canvas,
   onLock,
 }: {
   onScript: () => void;
@@ -59,16 +73,17 @@ export function ProductionAssets({
   projectID: string;
   owner: string;
   writable: boolean;
-  canvas: string;
   onLock: (locked: boolean) => void;
 }) {
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
   const [filter, setFilter] = useState("video");
   const [upload, setUpload] = useState(false);
   const [preview, setPreview] = useState<string>();
+  const [creating, setCreating] = useState<Kind>();
+  const assetButtonID = useId();
+  const createButtonID = useId();
   const [drafts, setDrafts] = useState<
     Partial<Record<Kind, { name: string; description: string }>>
   >({});
@@ -133,7 +148,6 @@ export function ProductionAssets({
       (item.file_name ?? "").toLowerCase().includes(query.trim().toLowerCase()),
   );
   const visible = matching.slice((page - 1) * pageSize, page * pageSize);
-  const label = formats.find(([key]) => key === filter)?.[1];
   function create(kind: Kind) {
     if (!name.trim() || !writable || write.locked) return;
     const key = crypto.randomUUID();
@@ -150,9 +164,23 @@ export function ProductionAssets({
         throw new RequestError("invalid_receipt");
       if (signal.aborted) return;
       editDraft(kind, { name: "", description: "" });
+      setCreating(undefined);
       void entities.mutate();
     });
   }
+
+  const writeFeedback = write.error && (
+    <Alert role="alert">
+      <AlertDescription>
+        {write.error}
+        {write.unknown && (
+          <Button disabled={write.pending} onClick={() => void write.submit()}>
+            重试原操作
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
 
   return (
     <section className={styles.surface}>
@@ -165,7 +193,6 @@ export function ProductionAssets({
           if (write.locked) return;
           setPage(1);
           setQuery("");
-          setSearching(false);
           setPreview(undefined);
           if (kinds.some((k) => k.id === value)) onTabChange(value as Kind);
           else {
@@ -178,58 +205,65 @@ export function ProductionAssets({
           inline
           label="资产操作"
           filters={
-            <OverflowNavigation label="制作资产分类">
-              <TabsList variant="pill" aria-label="制作资产分类">
-                {kinds.map(({ id, label }) => (
-                  <TabsTrigger key={id} value={id} disabled={write.locked}>
-                    {label}{" "}
-                    {groups[id].data
-                      ? (groups[id].data?.entries?.length ?? 0)
-                      : "…"}
-                  </TabsTrigger>
-                ))}
-                {formats.map(([key, title]) => (
-                  <TabsTrigger key={key} value={key} disabled={write.locked}>
-                    {title}{" "}
-                    {media.data?.filter(
-                      (item) => key === "all" || item.kind === key,
-                    ).length ?? "…"}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </OverflowNavigation>
+            <div className="flex min-w-0 items-center gap-2">
+              {tab === "media" && (
+                <InputGroup className="w-40 shrink-0">
+                  <InputGroupInput
+                    type="search"
+                    placeholder="搜索素材"
+                    aria-label="搜索素材"
+                    value={query}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setPage(1);
+                    }}
+                  />
+                  <InputGroupAddon>
+                    <Search />
+                  </InputGroupAddon>
+                </InputGroup>
+              )}
+              <OverflowNavigation label="制作资产分类">
+                <TabsList variant="pill" aria-label="制作资产分类">
+                  {kinds.map(({ id, label }) => (
+                    <TabsTrigger key={id} value={id} disabled={write.locked}>
+                      {label}
+                    </TabsTrigger>
+                  ))}
+                  {formats.map(([key, title]) => (
+                    <TabsTrigger key={key} value={key} disabled={write.locked}>
+                      {title}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </OverflowNavigation>
+            </div>
           }
         >
-          {tab === "media" && (
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="搜索素材"
-              aria-expanded={searching}
-              onClick={() => {
-                setSearching(!searching);
-                setQuery("");
-                setPage(1);
-              }}
-            >
-              <Search />
-            </Button>
-          )}
+          {writable &&
+            (tab === "media" ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setUpload(true)}
+              >
+                <Plus data-icon="inline-start" />
+                上传素材
+              </Button>
+            ) : (
+              <Button
+                id={createButtonID}
+                variant="secondary"
+                size="sm"
+                disabled={write.locked}
+                onClick={() => setCreating(tab)}
+              >
+                <Plus data-icon="inline-start" />
+                新建{kinds.find((kind) => kind.id === tab)?.label}
+              </Button>
+            ))}
         </PageBar>
         <TabsContent value={filter}>
-          {searching && (
-            <Input
-              autoFocus
-              className="mb-4"
-              placeholder="搜索素材名称"
-              aria-label="素材名称"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-              }}
-            />
-          )}
           {media.error && (
             <Alert role="alert">
               <AlertDescription>
@@ -245,8 +279,8 @@ export function ProductionAssets({
               loadingLayout="grid"
             />
           )}
-          {media.data && !matching.length && (query || !writable) && (
-            <ContentState title="暂无匹配素材" />
+          {media.data && !matching.length && (
+            <ContentState title={query ? "暂无匹配素材" : "暂无项目素材"} />
           )}
           <div className={styles.mediaGrid}>
             {visible.map((asset) => {
@@ -267,44 +301,63 @@ export function ProductionAssets({
               const playable = label !== "文件";
               return (
                 <div key={id} className="min-w-0">
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    className={styles.mediaTile}
-                    aria-label={`预览 ${name}`}
-                    title={name}
-                    disabled={!playable}
-                    onClick={() => setPreview(id)}
-                  >
-                    <span className={styles.mediaCover}>
-                      {kind === "audio" ? (
-                        <AudioLines aria-hidden />
-                      ) : active && tab === "media" && playable ? (
-                        <ProjectMediaPreview
-                          projectID={projectID}
-                          id={id}
-                          kind={kind}
-                          revision={asset.revision}
-                          compact
-                          interactive={false}
-                        />
-                      ) : (
-                        <FileText aria-hidden />
-                      )}
-                      {!!asset.duration_ms && (
-                        <span className={styles.duration}>
-                          {String(
-                            Math.floor(asset.duration_ms / 60000),
-                          ).padStart(2, "0")}
-                          :
-                          {String(
-                            Math.floor(asset.duration_ms / 1000) % 60,
-                          ).padStart(2, "0")}
+                  <HoverCard openDelay={250} closeDelay={100}>
+                    <HoverCardTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        type="button"
+                        className={styles.mediaTile}
+                        id={assetButtonID + id}
+                        aria-label={`预览 ${name}`}
+                        disabled={!playable}
+                        onClick={() => setPreview(id)}
+                      >
+                        <span className={styles.mediaCover}>
+                          {kind === "audio" ? (
+                            <AudioLines aria-hidden />
+                          ) : active && tab === "media" && playable ? (
+                            <ProjectMediaPreview
+                              projectID={projectID}
+                              id={id}
+                              kind={kind}
+                              revision={asset.revision}
+                              compact
+                              interactive={false}
+                            />
+                          ) : (
+                            <FileText aria-hidden />
+                          )}
+                          {!!asset.duration_ms && (
+                            <span className={styles.duration}>
+                              {String(
+                                Math.floor(asset.duration_ms / 60000),
+                              ).padStart(2, "0")}
+                              :
+                              {String(
+                                Math.floor(asset.duration_ms / 1000) % 60,
+                              ).padStart(2, "0")}
+                            </span>
+                          )}
                         </span>
-                      )}
-                    </span>
-                    <span className="truncate px-3">{name}</span>
-                  </Button>
+                        <span className="truncate px-3">{name}</span>
+                      </Button>
+                    </HoverCardTrigger>
+                    {active && playable && (
+                      <HoverCardContent className="w-64 p-2" sideOffset={8}>
+                        <div className="aspect-video overflow-hidden rounded-lg bg-muted">
+                          <ProjectMediaPreview
+                            projectID={projectID}
+                            id={id}
+                            kind={kind}
+                            revision={asset.revision}
+                            compact
+                            interactive={false}
+                          />
+                        </div>
+                        <p className="truncate text-sm">{name}</p>
+                      </HoverCardContent>
+                    )}
+                  </HoverCard>
                   {preview === id && (
                     <Dialog
                       open
@@ -312,7 +365,14 @@ export function ProductionAssets({
                         if (!open) setPreview(undefined);
                       }}
                     >
-                      <DialogContent className="sm:max-w-3xl">
+                      <DialogContent
+                        className="sm:max-w-3xl"
+                        aria-describedby={undefined}
+                        onCloseAutoFocus={(event) => {
+                          event.preventDefault();
+                          document.getElementById(assetButtonID + id)?.focus();
+                        }}
+                      >
                         <DialogTitle className="truncate pr-8">
                           {name}
                         </DialogTitle>
@@ -330,21 +390,6 @@ export function ProductionAssets({
                 </div>
               );
             })}
-            {writable && (
-              <Button
-                className={styles.mediaTile}
-                variant="ghost"
-                aria-label="上传项目素材"
-                onClick={() => setUpload(true)}
-              >
-                <span className={styles.mediaCover}>
-                  <Plus />
-                </span>
-                <span className="px-3">
-                  {filter === "all" ? "上传素材" : "新建" + label}
-                </span>
-              </Button>
-            )}
           </div>
           {matching.length > pageSize && (
             <ListPagination
@@ -363,46 +408,68 @@ export function ProductionAssets({
         </TabsContent>
         {kinds.map(({ id, label }) => (
           <TabsContent key={id} value={id}>
-            {writable && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  create(id);
+            {writable && creating === id && (
+              <Dialog
+                open
+                onOpenChange={(open) => {
+                  if (!open && !write.locked) setCreating(undefined);
                 }}
               >
-                <FieldGroup className={styles.assetForm}>
-                  <Field>
-                    <FieldLabel htmlFor={`asset-name-${id}`}>
-                      {label}名称
-                    </FieldLabel>
-                    <Input
-                      id={`asset-name-${id}`}
-                      maxLength={80}
-                      value={name}
-                      disabled={write.locked}
-                      onChange={(event) =>
-                        editDraft(id, { name: event.target.value })
-                      }
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={`asset-description-${id}`}>
-                      外观设定
-                    </FieldLabel>
-                    <Input
-                      id={`asset-description-${id}`}
-                      value={description}
-                      onChange={(e) =>
-                        editDraft(id, { description: e.target.value })
-                      }
-                      disabled={write.locked}
-                    />
-                  </Field>
-                  <Button disabled={write.locked || !name.trim()}>
-                    新建{label}
-                  </Button>
-                </FieldGroup>
-              </form>
+                <DialogContent
+                  onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    document.getElementById(createButtonID)?.focus();
+                  }}
+                >
+                  <DialogTitle>新建{label}</DialogTitle>
+                  <DialogDescription className="sr-only">
+                    填写名称和外观设定。
+                  </DialogDescription>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      create(id);
+                    }}
+                  >
+                    <FieldGroup>
+                      <Field>
+                        <FieldLabel htmlFor={`asset-name-${id}`}>
+                          {label}名称
+                        </FieldLabel>
+                        <Input
+                          id={`asset-name-${id}`}
+                          maxLength={80}
+                          value={name}
+                          disabled={write.locked}
+                          onChange={(event) =>
+                            editDraft(id, { name: event.target.value })
+                          }
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor={`asset-description-${id}`}>
+                          外观设定
+                        </FieldLabel>
+                        <Input
+                          id={`asset-description-${id}`}
+                          value={description}
+                          onChange={(e) =>
+                            editDraft(id, { description: e.target.value })
+                          }
+                          disabled={write.locked}
+                        />
+                      </Field>
+                      <Button
+                        className="justify-self-end"
+                        disabled={write.locked || !name.trim()}
+                      >
+                        新建{label}
+                      </Button>
+                    </FieldGroup>
+                  </form>
+                  {writeFeedback}
+                </DialogContent>
+              </Dialog>
             )}
             {entities.isLoading && (
               <ContentState
@@ -433,7 +500,7 @@ export function ProductionAssets({
                     <ItemTitle>{entry.name}</ItemTitle>
                     {entry.head?.confirmed_version_id ===
                     entry.head?.current_version_id ? (
-                      <span>已确认</span>
+                      <Badge variant="secondary">已确认</Badge>
                     ) : (
                       writable &&
                       entry.head?.id && (
@@ -470,25 +537,8 @@ export function ProductionAssets({
           </TabsContent>
         ))}
       </Tabs>
-      {write.error && (
-        <Alert role="alert">
-          <AlertDescription>
-            {write.error}{" "}
-            {write.unknown && (
-              <Button
-                disabled={write.pending}
-                onClick={() => void write.submit()}
-              >
-                重试原操作
-              </Button>
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      {!creating && writeFeedback}
       <footer className={styles.workflowFooter}>
-        <Button variant="ghost" asChild>
-          <Link href={canvas}>打开画布</Link>
-        </Button>
         <Button disabled={write.locked} variant="secondary" onClick={onScript}>
           回到剧本页
         </Button>

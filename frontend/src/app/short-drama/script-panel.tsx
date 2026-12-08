@@ -7,7 +7,16 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FieldError } from "@/components/ui/field";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import useSWR from "swr";
+import { Ellipsis, FileText } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   createScriptFileImport,
   createScriptSource,
@@ -97,6 +106,7 @@ export function ScriptPanel({
   initialInput,
   onConsumed,
   onOpenEpisodes,
+  sourceDirectory,
   cardSkills = [],
   onPrepareCards,
   initialExcerpt,
@@ -116,6 +126,7 @@ export function ScriptPanel({
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
   onOpenEpisodes?: () => void;
+  sourceDirectory?: HTMLDivElement | null;
   onPrepareCards?: (
     method: string,
     text: string,
@@ -371,6 +382,23 @@ export function ScriptPanel({
     });
   }
 
+  const sourcesList = sources.data?.items?.flatMap((source) => {
+    const sourceID = source.source_lineage_id;
+    if (!isProjectID(sourceID)) return [];
+    return [
+      <Button
+        key={sourceID}
+        className="w-full justify-start"
+        variant={selected === sourceID ? "secondary" : "ghost"}
+        aria-pressed={selected === sourceID}
+        disabled={!!edit || write.locked}
+        onClick={() => setSelected(sourceID)}
+      >
+        <FileText data-icon="inline-start" />
+        <span className="truncate">{source.title || "未命名来源"}</span>
+      </Button>,
+    ];
+  });
   return (
     <div
       className={styles.scriptGrid}
@@ -498,27 +526,38 @@ export function ScriptPanel({
       <section className={styles.surface}>
         <div className={styles.sectionHeader}>
           <h2 className={styles.heading}>{onlySource?.title ?? "剧本来源"}</h2>
-          {headVersion && writable && !initialInput && !generatedText && (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={write.locked || !!edit}
-              aria-expanded={showImport}
-              onClick={() => setShowImport(!showImport)}
-            >
-              {showImport ? "收起导入" : "导入剧本"}
-            </Button>
-          )}
-          {headVersion && onOpenEpisodes && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={write.locked || !!edit}
-              onClick={onOpenEpisodes}
-            >
-              查看分集
-            </Button>
-          )}
+          {headVersion &&
+            ((writable && !initialInput && !generatedText) ||
+              onOpenEpisodes) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="更多剧本操作"
+                    disabled={write.locked || !!edit}
+                  >
+                    <Ellipsis />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuGroup>
+                    {writable && !initialInput && !generatedText && (
+                      <DropdownMenuItem
+                        onSelect={() => setShowImport(!showImport)}
+                      >
+                        {showImport ? "收起导入" : "导入剧本"}
+                      </DropdownMenuItem>
+                    )}
+                    {onOpenEpisodes && (
+                      <DropdownMenuItem onSelect={onOpenEpisodes}>
+                        查看分集
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
         </div>
         {initialExcerpt && (
           <p className="text-sm text-muted-foreground">
@@ -543,28 +582,24 @@ export function ScriptPanel({
         {(!version || (sources.data && !sources.data.items?.length)) && (
           <p className="text-sm text-muted-foreground">暂无剧本来源。</p>
         )}
-        {!onlySource &&
-          sources.data?.items?.map(
-            (source) =>
-              isProjectID(source.source_lineage_id) && (
-                <Button
-                  className="justify-start"
-                  key={source.id}
-                  variant={
-                    selected === source.source_lineage_id
-                      ? "secondary"
-                      : "outline"
-                  }
-                  disabled={!!edit || write.locked}
-                  onClick={() => setSelected(source.source_lineage_id)}
-                >
-                  <span className="truncate">{source.title}</span>
-                  <span className="text-muted-foreground">
-                    {source.char_count} 字
-                  </span>
-                </Button>
-              ),
+        {!!sourcesList?.length &&
+          sourceDirectory &&
+          createPortal(
+            <section aria-label="剧本来源" className="grid gap-1">
+              <p className="px-2 py-1 text-xs text-muted-foreground">
+                剧本来源
+              </p>
+              {sourcesList}
+            </section>,
+            sourceDirectory,
           )}
+        {!onlySource && (
+          <div
+            className={sourceDirectory ? styles.inlineSources : "grid gap-1"}
+          >
+            {sourcesList}
+          </div>
+        )}
         {(hasMoreSources || pageSize !== DEFAULT_PAGE_SIZE) && (
           <PageSizeSelect
             value={pageSize}

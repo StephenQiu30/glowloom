@@ -12,6 +12,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -21,6 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import {
   Plus,
   Play,
@@ -40,7 +42,8 @@ import {
   Upload,
   FolderOpen,
   MousePointer2,
-  GripVertical,
+  Ellipsis,
+  Search,
   LayoutGrid,
   List,
 } from "lucide-react";
@@ -51,7 +54,13 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
-import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+import { OptionSelect } from "@/components/ui/option-select";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { ProjectMediaPreview } from "@/components/media/project-media";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { Slider } from "@/components/ui/slider";
@@ -142,6 +151,7 @@ function TimelineSnapIcon() {
 }
 type Props = {
   projectSelector?: ReactNode;
+  toolbarHost?: HTMLElement | null;
   client: CanvasYjsLiveSession;
   nodeID: string;
   canvasID: string;
@@ -224,6 +234,7 @@ export function CanvasTimelineWorkspace(props: Props) {
 }
 function TimelineWorkspace({
   projectSelector,
+  toolbarHost,
   client,
   nodeID,
   canvasID,
@@ -266,6 +277,7 @@ function TimelineWorkspace({
       }
     >
   >({});
+  const assetMenuID = useId();
   const [error, setError] = useState(""),
     [selected, setSelected] = useState<string | null>(null),
     [position, setPlayhead] = useState(0),
@@ -284,6 +296,12 @@ function TimelineWorkspace({
     [assetSource, setAssetSource] = useState<string>(initialAssetSource),
     [assetViewMode, setAssetViewMode] = useState<"list" | "grid">("list"),
     [filter, setFilter] = useState("all"),
+    [assetQuery, setAssetQuery] = useState(""),
+    [assetPreview, setAssetPreview] = useState<{
+      id: string;
+      title: string;
+      kind: string;
+    }>(),
     [picker, setPicker] = useState<"library" | "upload" | null>(null),
     [pickerEpoch, setPickerEpoch] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
@@ -758,7 +776,11 @@ function TimelineWorkspace({
     assetSource === "canvas"
       ? canvasAssets
       : importedAssets.map((item) => ({ ...item, nodeID: undefined }))
-  ).filter((item) => filter === "all" || item.kind === filter);
+  ).filter(
+    (item) =>
+      (filter === "all" || item.kind === filter) &&
+      item.title.toLowerCase().includes(assetQuery.trim().toLowerCase()),
+  );
   const displayTimeline = trimPreview ?? timeline;
   const trackWidth = trackGeometry.lane;
   const rulerIntervals = timelineRulerIntervals(zoom, compact);
@@ -989,6 +1011,119 @@ function TimelineWorkspace({
       </DropdownMenuContent>
     </DropdownMenu>
   );
+  const projectTools = (
+    <div className="timeline-header" role="group" aria-label="剪辑工程工具">
+      {compact ? (
+        <>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="分割"
+            disabled={readOnly || !cuttable}
+            onClick={() =>
+              selected && edit({ type: "split", id: selected, at: playhead })
+            }
+          >
+            <TimelineCutIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="删除"
+            disabled={readOnly || !selectedClip || selectedTrack?.locked}
+            onClick={() => selected && edit({ type: "remove", id: selected })}
+          >
+            <Trash2 />
+          </Button>
+          <div className="timeline-compact-play">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={playingNow ? "暂停预览" : "播放时间线预览"}
+              disabled={!duration}
+              onClick={togglePlayback}
+            >
+              {playingNow ? (
+                <Pause />
+              ) : (
+                <Play fill="currentColor" strokeWidth={0} />
+              )}
+            </Button>
+            <span>
+              {timelineRulerTime(playhead)} / {timelineRulerTime(duration)}
+            </span>
+          </div>
+        </>
+      ) : projectSelector ? (
+        <div className="max-w-[55%] min-w-0">{projectSelector}</div>
+      ) : (
+        !toolbarHost && <h2 className="ml-1.5 text-sm">时间线</h2>
+      )}
+      <div className="flex-1" />
+      {!compact && (
+        <TimelineAspectSelect
+          value={timeline.aspect_ratio}
+          readOnly={readOnly}
+          onChange={(aspect_ratio) => {
+            try {
+              save({ ...timeline, aspect_ratio });
+            } catch (cause) {
+              setError(String(cause));
+            }
+          }}
+        />
+      )}
+      <TimelineExport
+        compact={compact}
+        suspended={suspended}
+        client={client}
+        nodeID={nodeID}
+        canvasID={canvasID}
+        projectID={projectID}
+        disabled={!timeline.clips.length || readOnly}
+        hasVisual={timeline.clips.some(
+          (clip) => clip.kind === "video" || clip.kind === "image",
+        )}
+        hasCaptions={timeline.clips.some(
+          (clip) =>
+            (clip.kind === "text" || clip.kind === "subtitle") &&
+            !!clip.text.trim() &&
+            timeline.tracks.some(
+              (track) => track.id === clip.track_id && track.visible,
+            ),
+        )}
+        aspectRatio={timeline.aspect_ratio}
+        nodeTitle={node?.title}
+        onAddToCanvas={deliver}
+      />
+      {compact ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="全屏编辑"
+          ref={expandButtonRef}
+          onClick={() => {
+            setPlaying(false);
+            onExpand?.();
+          }}
+        >
+          <Maximize2 />
+          全屏编辑
+        </Button>
+      ) : (
+        onClose && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="关闭时间线编辑器"
+            onClick={onClose}
+          >
+            <X />
+          </Button>
+        )
+      )}
+    </div>
+  );
   return (
     <section
       className={`canvas-timeline ${compact ? "timeline-compact" : ""}`}
@@ -1048,104 +1183,36 @@ function TimelineWorkspace({
         }
       }}
     >
-      <header className="timeline-header">
-        {compact ? (
-          <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="分割"
-              disabled={readOnly || !cuttable}
-              onClick={() =>
-                selected && edit({ type: "split", id: selected, at: playhead })
-              }
-            >
-              <TimelineCutIcon />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="删除"
-              disabled={readOnly || !selectedClip || selectedTrack?.locked}
-              onClick={() => selected && edit({ type: "remove", id: selected })}
-            >
-              <Trash2 />
-            </Button>
-            <div className="timeline-compact-play">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={playingNow ? "暂停预览" : "播放时间线预览"}
-                disabled={!duration}
-                onClick={togglePlayback}
-              >
-                {playingNow ? (
-                  <Pause />
-                ) : (
-                  <Play fill="currentColor" strokeWidth={0} />
-                )}
-              </Button>
-              <span>
-                {timelineRulerTime(playhead)} / {timelineRulerTime(duration)}
-              </span>
-            </div>
-          </>
-        ) : projectSelector ? (
-          <div className="max-w-[55%] min-w-0">{projectSelector}</div>
-        ) : (
-          <h2 className="ml-1.5 text-sm">时间线</h2>
-        )}
-        <div className="flex-1" />
-        <TimelineExport
-          compact={compact}
-          suspended={suspended}
-          client={client}
-          nodeID={nodeID}
-          canvasID={canvasID}
-          projectID={projectID}
-          disabled={!timeline.clips.length || readOnly}
-          hasVisual={timeline.clips.some(
-            (clip) => clip.kind === "video" || clip.kind === "image",
-          )}
-          hasCaptions={timeline.clips.some(
-            (clip) =>
-              (clip.kind === "text" || clip.kind === "subtitle") &&
-              !!clip.text.trim() &&
-              timeline.tracks.some(
-                (track) => track.id === clip.track_id && track.visible,
-              ),
-          )}
-          aspectRatio={timeline.aspect_ratio}
-          nodeTitle={node?.title}
-          onAddToCanvas={deliver}
-        />
-        {compact ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="全屏编辑"
-            ref={expandButtonRef}
-            onClick={() => {
-              setPlaying(false);
-              onExpand?.();
+      {!compact && toolbarHost
+        ? createPortal(projectTools, toolbarHost)
+        : projectTools}
+      {assetPreview && (
+        <Dialog
+          open
+          onOpenChange={(open) => !open && setAssetPreview(undefined)}
+        >
+          <DialogContent
+            className="sm:max-w-3xl"
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              document.getElementById(assetMenuID + assetPreview.id)?.focus();
             }}
           >
-            <Maximize2 />
-            全屏编辑
-          </Button>
-        ) : (
-          onClose && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="关闭时间线编辑器"
-              onClick={onClose}
-            >
-              <X />
-            </Button>
-          )
-        )}
-      </header>
+            <DialogTitle className="truncate pr-8">
+              {assetPreview.title}
+            </DialogTitle>
+            <div className="aspect-video max-h-[70dvh]">
+              <ProjectMediaPreview
+                projectID={projectID}
+                id={assetPreview.id}
+                kind={assetPreview.kind}
+                large
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       {error && <FeedbackToast message={error} />}
       {Object.entries(mediaFailures).map(([assetID, message]) => {
         const title =
@@ -1222,43 +1289,59 @@ function TimelineWorkspace({
             }}
             onDrop={(event) => receiveDrop(event)}
           >
-            <div className="flex min-w-0 items-center justify-between gap-1">
-              <Tabs
-                className="min-w-0 overflow-x-auto"
-                value={assetSource}
-                onValueChange={setAssetSource}
-              >
-                <TabsList variant="pill" aria-label="素材来源">
-                  <TabsTrigger value="imported">已导入资产</TabsTrigger>
-                  <TabsTrigger value="canvas">画布资产</TabsTrigger>
-                </TabsList>
-              </Tabs>
+            <h2 className="px-1 text-sm font-medium">资产库</h2>
+            <div className="flex min-w-0 items-center gap-2">
+              <InputGroup className="min-w-0">
+                <InputGroupInput
+                  type="search"
+                  aria-label="搜索素材"
+                  placeholder="搜索素材"
+                  value={assetQuery}
+                  onChange={(event) => setAssetQuery(event.target.value)}
+                />
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+              </InputGroup>
               {importer(
-                <Button variant="ghost" size="sm" disabled={readOnly || busy}>
-                  <Plus data-icon="inline-start" />
-                  导入
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="导入素材"
+                  disabled={readOnly || busy}
+                >
+                  <Plus />
                 </Button>,
               )}
             </div>
-            <div className="flex items-center justify-between gap-1">
-              <Tabs value={filter} onValueChange={setFilter}>
-                <TabsList variant="pill" aria-label="轨道分组">
-                  {[
-                    ["all", "全部"],
-                    ["image", "图片"],
-                    ["video", "视频"],
-                    ["audio", "音频"],
-                  ].map(([value, label]) => (
-                    <TabsTrigger
-                      key={value}
-                      value={value}
-                      className="px-1 text-xs"
-                    >
-                      {label}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
+            <Toolbar
+              aria-label="资产库筛选"
+              className="justify-between overflow-x-auto"
+            >
+              <div className="flex shrink-0 items-center gap-1">
+                <OptionSelect
+                  label="素材来源"
+                  size="sm"
+                  value={assetSource}
+                  onValueChange={setAssetSource}
+                  options={[
+                    { value: "imported", label: "已导入资产" },
+                    { value: "canvas", label: "画布资产" },
+                  ]}
+                />
+                <OptionSelect
+                  label="素材类型"
+                  size="sm"
+                  value={filter}
+                  onValueChange={setFilter}
+                  options={[
+                    { value: "all", label: "全部类型" },
+                    { value: "image", label: "图片" },
+                    { value: "video", label: "视频" },
+                    { value: "audio", label: "音频" },
+                  ]}
+                />
+              </div>
               <ToggleGroup
                 type="single"
                 size="sm"
@@ -1276,7 +1359,7 @@ function TimelineWorkspace({
                   <LayoutGrid />
                 </ToggleGroupItem>
               </ToggleGroup>
-            </div>
+            </Toolbar>
             <div className="timeline-asset-items" data-view={assetViewMode}>
               {visibleAssets.map((item) => {
                 const isAdded = timeline.clips.some(
@@ -1293,157 +1376,145 @@ function TimelineWorkspace({
                     : void add([{ asset: media[item.assetID].asset }]).catch(
                         () => {},
                       );
+                const asset = media[item.assetID];
+                const failed = previewMedia.errors[item.assetID];
+                const list = assetViewMode === "list";
+                const canAdd = !readOnly && !busy && !!asset;
                 return (
-                  <HoverCard key={item.assetID} openDelay={180} closeDelay={80}>
-                    <HoverCardTrigger asChild>
-                      {assetViewMode === "list" ? (
-                        <div
-                          className="timeline-asset-row"
-                          draggable={!readOnly && !!media[item.assetID]}
-                          onDragStart={(event) =>
-                            event.dataTransfer.setData(
-                              "application/x-timeline-asset",
-                              item.assetID,
-                            )
+                  <div
+                    key={item.assetID}
+                    className={
+                      list ? "timeline-asset-row" : "timeline-asset-card"
+                    }
+                    draggable={canAdd}
+                    onDragStart={(event) =>
+                      event.dataTransfer.setData(
+                        "application/x-timeline-asset",
+                        item.assetID,
+                      )
+                    }
+                  >
+                    <HoverCard openDelay={250} closeDelay={100}>
+                      <HoverCardTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          className={
+                            list
+                              ? "h-auto min-w-0 flex-1 justify-start px-1 text-left font-normal"
+                              : "absolute inset-0 h-full w-full p-0"
                           }
+                          aria-label={"添加 " + item.title + " 到时间线"}
+                          aria-disabled={!canAdd || undefined}
+                          onClick={() => {
+                            if (canAdd) addItem();
+                          }}
                         >
-                          <GripVertical
-                            aria-hidden="true"
-                            className="timeline-asset-grip size-3.5 shrink-0 text-muted-foreground"
-                          />
-                          <div className="timeline-asset-row-thumb">
-                            <TimelineThumbnail
-                              media={media[item.assetID]}
-                              kind={item.kind}
-                            />
-                            {durationText && (
+                          <span
+                            className={
+                              list ? "timeline-asset-row-thumb" : "size-full"
+                            }
+                          >
+                            <TimelineThumbnail media={asset} kind={item.kind} />
+                            {list && durationText && (
                               <span className="timeline-asset-row-duration">
                                 {durationText}
                               </span>
                             )}
-                          </div>
-                          <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                            {item.title}
                           </span>
-                          {previewMedia.errors[item.assetID] ? (
-                            <Badge
-                              variant="destructive"
-                              className="shrink-0 text-[10px]"
-                            >
-                              读取失败
-                            </Badge>
-                          ) : (
-                            isAdded && (
-                              <Badge
-                                variant="secondary"
-                                className="shrink-0 text-[10px]"
-                              >
-                                已添加
-                              </Badge>
-                            )
+                          {list && (
+                            <span className="truncate">{item.title}</span>
                           )}
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="timeline-asset-row-add shrink-0"
-                            title={item.title}
-                            aria-label={`添加 ${item.title} 到时间线`}
-                            disabled={readOnly || busy || !media[item.assetID]}
-                            onClick={addItem}
-                          >
-                            <Plus />
-                          </Button>
+                        </Button>
+                      </HoverCardTrigger>
+                      <HoverCardContent
+                        side="right"
+                        align="start"
+                        sideOffset={10}
+                        className="w-56 p-2"
+                      >
+                        <div className="aspect-video overflow-hidden rounded-lg bg-muted">
+                          <TimelineThumbnail media={asset} kind={item.kind} />
                         </div>
-                      ) : (
-                        <div
-                          className="timeline-asset-card"
-                          draggable={!readOnly && !!media[item.assetID]}
-                          onDragStart={(event) =>
-                            event.dataTransfer.setData(
-                              "application/x-timeline-asset",
-                              item.assetID,
-                            )
-                          }
-                        >
-                          <TimelineThumbnail
-                            media={media[item.assetID]}
-                            kind={item.kind}
-                          />
-                          <span className="sr-only">{item.title}</span>
-                          <span className="timeline-asset-duration">
-                            {durationText}
-                          </span>
-                          {previewMedia.errors[item.assetID] ? (
-                            <Badge
-                              variant="destructive"
-                              className="timeline-asset-added text-[10px]"
-                            >
-                              素材读取失败
-                            </Badge>
-                          ) : (
-                            isAdded && (
-                              <Badge
-                                variant="secondary"
-                                className="timeline-asset-added text-[10px]"
-                              >
-                                已添加
-                              </Badge>
-                            )
-                          )}
-                          <Button
-                            variant="secondary"
-                            size="icon-sm"
-                            className="timeline-asset-action"
-                            title={item.title}
-                            aria-label={`添加 ${item.title} 到时间线`}
-                            disabled={readOnly || busy || !media[item.assetID]}
-                            onClick={addItem}
-                          >
-                            <span className="timeline-asset-add">
-                              <Plus />
-                            </span>
-                          </Button>
-                        </div>
-                      )}
-                    </HoverCardTrigger>
-                    <HoverCardContent
-                      side="right"
-                      sideOffset={12}
-                      className="w-64 overflow-hidden rounded-2xl border-0 bg-popover p-2 shadow-xl"
-                    >
-                      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-muted">
-                        <TimelineThumbnail
-                          media={media[item.assetID]}
-                          kind={item.kind}
-                        />
-                        {item.kind === "video" && (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-white"
-                          >
-                            <Play className="size-7 fill-current" />
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
-                        <span className="min-w-0 truncate text-xs font-medium text-popover-foreground">
-                          {item.title}
-                        </span>
+                        <p className="truncate text-sm">{item.title}</p>
                         {durationText && (
-                          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                          <span className="text-xs text-muted-foreground">
                             {durationText}
                           </span>
                         )}
-                      </div>
-                    </HoverCardContent>
-                  </HoverCard>
+                      </HoverCardContent>
+                    </HoverCard>
+                    {!list && durationText && (
+                      <Badge
+                        variant="secondary"
+                        className="pointer-events-none absolute bottom-1 left-1"
+                      >
+                        {durationText}
+                      </Badge>
+                    )}
+                    {(failed || isAdded) && (
+                      <Badge
+                        variant={failed ? "destructive" : "secondary"}
+                        className={
+                          list
+                            ? "shrink-0"
+                            : "pointer-events-none absolute top-1 left-1"
+                        }
+                      >
+                        {failed ? "读取失败" : "已添加"}
+                      </Badge>
+                    )}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant={list ? "ghost" : "secondary"}
+                          size="icon-sm"
+                          className={
+                            list
+                              ? "timeline-asset-menu shrink-0"
+                              : "timeline-asset-menu absolute top-1 right-1"
+                          }
+                          id={assetMenuID + item.assetID}
+                          aria-label={item.title + "的更多操作"}
+                          disabled={!asset}
+                        >
+                          <Ellipsis />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuGroup>
+                          <DropdownMenuItem
+                            onSelect={() =>
+                              setAssetPreview({
+                                id: item.assetID,
+                                title: item.title,
+                                kind: item.kind,
+                              })
+                            }
+                          >
+                            预览素材
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={!canAdd}
+                            onSelect={addItem}
+                          >
+                            添加到时间线
+                          </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 );
               })}
               {visibleAssets.length === 0 && (
                 <Empty className="timeline-assets-empty">
                   <EmptyHeader>
                     <EmptyTitle className="sr-only">暂无素材</EmptyTitle>
-                    <EmptyDescription>将文件拖至此处添加</EmptyDescription>
+                    <EmptyDescription>
+                      {assetQuery.trim() || filter !== "all"
+                        ? "暂无匹配素材"
+                        : "将文件拖至此处添加"}
+                    </EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               )}
@@ -1549,17 +1620,6 @@ function TimelineWorkspace({
               </span>
             </div>
             <div className="timeline-player-options">
-              <TimelineAspectSelect
-                value={timeline.aspect_ratio}
-                readOnly={readOnly}
-                onChange={(aspect_ratio) => {
-                  try {
-                    save({ ...timeline, aspect_ratio });
-                  } catch (cause) {
-                    setError(String(cause));
-                  }
-                }}
-              />
               <div className="timeline-preview-volume-group">
                 <Button
                   variant="ghost"

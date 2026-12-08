@@ -202,6 +202,22 @@ function setup(audio = false, emptyAudioLane = true, compact = false) {
     },
   };
 }
+it("filters only the timeline asset library without changing the track", () => {
+  const f = setup();
+  const search = f.ui.getByRole("searchbox", { name: "搜索素材" });
+  const asset = () =>
+    f.ui.queryByRole("button", { name: "添加 测试片段 到时间线" });
+
+  expect(asset()).not.toBeNull();
+  fireEvent.change(search, { target: { value: "missing" } });
+  expect(asset()).toBeNull();
+  expect(f.ui.getByText("暂无匹配素材")).toBeTruthy();
+  expect(f.read().clips).toHaveLength(1);
+  expect(f.client.changeTimeline).not.toHaveBeenCalled();
+
+  fireEvent.change(search, { target: { value: " 片段 " } });
+  expect(asset()).not.toBeNull();
+});
 it("disables deletion after the selected clip has been removed", () => {
   const f = setup();
   const remove = f.ui.getByRole("button", { name: "删除" });

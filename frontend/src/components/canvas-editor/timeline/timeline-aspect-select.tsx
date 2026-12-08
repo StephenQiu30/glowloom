@@ -87,7 +87,6 @@ export function TimelineAspectSelect({
       <DropdownMenuContent
         className="w-[200px] p-1"
         align="end"
-        side="top"
         data-canvas-no-zoom
         onMouseDown={(event) => event.stopPropagation()}
       >

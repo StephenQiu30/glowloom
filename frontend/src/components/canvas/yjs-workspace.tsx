@@ -569,6 +569,7 @@ function CollaborativeEditor({
       <div className="canvas-workspace flex h-full min-h-0 flex-col">
         <div className="min-h-0 flex-1">
           <CanvasTimelineWorkspace
+            toolbarHost={collaborationSlot}
             projectSelector={
               timelines.length > 1 && (
                 <OptionSelect

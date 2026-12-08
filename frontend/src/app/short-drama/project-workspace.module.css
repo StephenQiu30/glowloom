@@ -59,6 +59,16 @@
   margin-inline-start: auto;
   flex-shrink: 0;
 }
+.collaborationToolbar:empty {
+  display: none;
+}
+.collaborationToolbar[data-stage-toolbar="edit"] {
+  min-width: 0;
+}
+.projectHeader:has([data-stage-toolbar="edit"]:not(:empty)) {
+  flex-wrap: wrap;
+  row-gap: 0.25rem;
+}
 .collaborationToolbar + .accountToolbar {
   margin-inline-start: 0;
 }
@@ -196,7 +206,14 @@
     background-color: color-mix(in srgb, var(--foreground) 28%, transparent);
   }
 }
+.inlineSources {
+  display: none;
+}
 @container (width < 41rem) {
+  .inlineSources {
+    display: grid;
+    gap: 0.25rem;
+  }
   .directory {
     display: none;
   }
@@ -254,41 +271,24 @@
 }
 
 .scriptGrid,
-.videoForm,
-.assetForm {
+.videoForm {
   display: grid;
   gap: 1rem;
-}
-
-.scriptGrid,
-.videoForm,
-.assetForm {
   min-width: 0;
+  align-items: start;
 }
 
 .scriptGrid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  align-items: start;
 }
 
-.videoForm,
-.assetForm {
+.videoForm {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  align-items: start;
 }
 
 .formActions {
   grid-column: 1 / -1;
   justify-content: flex-end;
-}
-
-.assetForm {
-  margin-block: 0.75rem 1.25rem;
-  align-items: end;
-}
-
-.assetForm > button {
-  justify-self: start;
 }
 
 .surface :is(select, [data-slot="native-select-wrapper"]) {

@@ -386,6 +386,9 @@ function ProjectWorkspace({
     Boolean(initialExcerpt || studioInput?.kind === "upload"),
   );
   const [showDirectory, setShowDirectory] = useState(true);
+  const [sourceDirectory, setSourceDirectory] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [nodeID, setNodeID] = useState(initialNode);
   const [newConversation, setNewConversation] = useState(false);
   const [scriptLocked, setScriptLocked] = useState(false);
@@ -666,7 +669,6 @@ function ProjectWorkspace({
       }
       projectToolbar={
         <>
-          {" "}
           <h1 title={project.data.name}>{project.data.name}</h1>
           {!studioInput && stage === "assets" && !locked && (
             <ResumeBrief owner={owner} projectID={projectID} />
@@ -700,12 +702,6 @@ function ProjectWorkspace({
               </ToggleGroupItem>
             </ToggleGroup>
           )}
-          {canvasMode === "canvas" && (
-            <div
-              ref={setCollaborationSlot}
-              className={styles.collaborationToolbar}
-            />
-          )}
           {stage === "edit" && (
             <OptionSelect
               label="剪辑工具"
@@ -718,6 +714,13 @@ function ProjectWorkspace({
               onValueChange={(value) =>
                 selectTab(value === "video" ? "video" : "edit")
               }
+            />
+          )}
+          {canvasMode && (
+            <div
+              ref={setCollaborationSlot}
+              className={styles.collaborationToolbar}
+              data-stage-toolbar={canvasMode}
             />
           )}
         </>
@@ -918,31 +921,16 @@ function ProjectWorkspace({
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  isActive
+                  isActive={scriptSection === "剧本正文"}
                   disabled={locked}
-                  onClick={() => openScriptSection("故事设定")}
+                  onClick={() => openScriptSection("剧本正文")}
                 >
                   <BookOpen />
                   <span>剧本</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
-              {episodes.map((row) => (
-                <SidebarMenuItem key={row.id}>
-                  <SidebarMenuButton
-                    disabled={locked}
-                    onClick={() => {
-                      setOpenedEpisode(row.id);
-                      openStage(
-                        "episodes",
-                        `/short-drama/${projectID}?tab=episodes&episode=${row.id}`,
-                      );
-                    }}
-                  >
-                    <span>{row.title}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
             </SidebarMenu>
+            {showDirectory && <div ref={setSourceDirectory} className="p-2" />}
           </SidebarContent>
         </Sidebar>
         <div ref={scriptViewport} className={styles.scriptViewport}>
@@ -1082,6 +1070,7 @@ function ProjectWorkspace({
                         studioInput?.kind === "upload" ? studioInput : undefined
                       }
                       onOpenEpisodes={() => selectTab("episodes")}
+                      sourceDirectory={sourceDirectory}
                       cardSkills={cardSkills}
                       onPrepareCards={
                         canWrite && project.data.canvas_id
@@ -1211,7 +1200,6 @@ function ProjectWorkspace({
           projectID={projectID}
           owner={owner}
           writable={canWrite}
-          canvas={canvas}
           onLock={setAssetsLocked}
         />
       </div>

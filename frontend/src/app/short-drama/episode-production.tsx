@@ -25,9 +25,15 @@ import {
 } from "@/api/script";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { isProjectID } from "@/components/projects/project";
-import { Clapperboard, Film, LayoutGrid, Play, RefreshCw } from "lucide-react";
+import { Clapperboard, Film, LayoutGrid, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "cn";
 import {
@@ -152,40 +158,9 @@ export function EpisodeProduction(props: Props) {
         <div className="grid gap-1">
           <h2 className="text-2xl font-semibold tracking-tight">分集视频</h2>
           <p className="text-xs text-muted-foreground">
-            {episodes.length > 0
-              ? `共 ${episodes.length} 集${activeEpisode?.title ? ` · 当前：${activeEpisode.title}` : ""}`
-              : "按集管理设定、分场分镜与镜头成片"}
+            {episodes.length > 0 && "共 " + episodes.length + " 集"}
           </p>
         </div>
-        {id && (
-          <div className="flex flex-wrap items-center gap-2">
-            <OptionSelect
-              label="分集"
-              value={id}
-              options={episodes.flatMap((episode) =>
-                episode.id
-                  ? [
-                      {
-                        value: episode.id,
-                        label: episode.title || "未命名分集",
-                      },
-                    ]
-                  : [],
-              )}
-              disabled={sceneLocked || write.locked}
-              onValueChange={onSelectEpisode}
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={sceneLocked || write.locked}
-              onClick={() => props.onOpenCanvas(id)}
-            >
-              <LayoutGrid data-icon="inline-start" />
-              打开项目画布
-            </Button>
-          </div>
-        )}
       </header>
       {!id && !current.candidate?.boundaries?.length ? (
         <ContentState
@@ -240,46 +215,59 @@ export function EpisodeProduction(props: Props) {
         </>
       ) : (
         <>
-          {episodes.length > 1 && (
-            <div
-              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
-              aria-label="分集列表"
-            >
-              {episodes.map((ep, index) => {
-                const isActive = ep.id === id;
-                return (
-                  <Button
-                    key={ep.id}
-                    type="button"
-                    variant="ghost"
-                    disabled={sceneLocked || write.locked}
-                    onClick={() => ep.id && onSelectEpisode(ep.id)}
-                    className={cn(
-                      "group h-auto justify-start gap-3.5 rounded-2xl p-3 text-left font-normal transition-colors",
-                      isActive
-                        ? "bg-card ring-1 ring-primary/40 hover:bg-card"
-                        : "bg-card/60 hover:bg-card",
-                    )}
-                  >
-                    <div className="flex h-16 w-14 shrink-0 items-center justify-center rounded-xl bg-muted/60 text-muted-foreground transition-colors group-hover:bg-accent">
-                      <Play className="size-4 opacity-70" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <Badge
-                        variant={isActive ? "default" : "secondary"}
-                        className="mb-1.5 text-[11px] font-normal"
+          <div
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-3"
+            aria-label="分集列表"
+          >
+            {episodes.map((episode, index) => {
+              const episodeID = episode.id!;
+              const isActive = episodeID === id;
+              const title = episode.title || "第 " + (index + 1) + " 集";
+              return (
+                <Card
+                  key={episodeID}
+                  size="sm"
+                  className={cn("transition-colors", isActive && "ring-ring")}
+                >
+                  <CardHeader className="min-w-0 items-center">
+                    <CardTitle>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="h-auto max-w-full min-w-0 justify-start gap-3 px-1 text-left"
+                        aria-pressed={isActive}
+                        disabled={sceneLocked || write.locked}
+                        onClick={() => onSelectEpisode(episodeID)}
                       >
-                        {isActive ? "当前制作" : `第 ${index + 1} 集`}
-                      </Badge>
-                      <p className="truncate text-sm font-medium text-foreground">
-                        {ep.title || `第 ${index + 1} 集`}
-                      </p>
-                    </div>
-                  </Button>
-                );
-              })}
-            </div>
-          )}
+                        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted">
+                          <Film />
+                        </span>
+                        <span className="min-w-0 truncate">{title}</span>
+                      </Button>
+                    </CardTitle>
+                    {isActive && (
+                      <CardAction>
+                        <Badge variant="secondary">当前集</Badge>
+                      </CardAction>
+                    )}
+                  </CardHeader>
+                  {isActive && (
+                    <CardContent className="flex justify-end">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={sceneLocked || write.locked}
+                        onClick={() => props.onOpenCanvas(episodeID)}
+                      >
+                        <LayoutGrid data-icon="inline-start" />
+                        打开项目画布
+                      </Button>
+                    </CardContent>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
           <EpisodeWorkspace
             key={id}
             {...props}
