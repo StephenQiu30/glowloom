@@ -74,6 +74,7 @@ func (i Invitation) canvasTarget() CanvasInvitationTarget {
 	}
 }
 
+// CreateCanvasInvitation issues or replays an invitation for the specified team canvas.
 func (s *Governance) CreateCanvasInvitation(ctx context.Context, a Principal, key, canvas uuid.UUID, email string) (Invitation, string, error) {
 	var out Invitation
 	var token string
@@ -152,6 +153,7 @@ func (s *Governance) CreateCanvasInvitation(ctx context.Context, a Principal, ke
 	return out, token, nil
 }
 
+// ReadCanvasInvitationLink returns the link for an open invitation owned by the caller.
 func (s *Governance) ReadCanvasInvitationLink(ctx context.Context, a Principal, canvas, id uuid.UUID) (Invitation, string, error) {
 	var out Invitation
 	var token string
@@ -201,6 +203,7 @@ func (s *Governance) canvasInvitationToken(i Invitation, a Principal, target Can
 	return string(value), nil
 }
 
+// AcceptCanvasInvitation accepts an invitation and resolves the recipient's canvas access.
 func (s *Governance) AcceptCanvasInvitation(ctx context.Context, a Principal, token string) (CanvasInvitationAcceptance, error) {
 	var out CanvasInvitationAcceptance
 	if len(token) != 43 {

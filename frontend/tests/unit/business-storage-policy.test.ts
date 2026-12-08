@@ -20,6 +20,8 @@ it("business modules avoid browser durable storage outside approved view, search
     "components/canvas-editor/lib/canvas-yjs-pending-journal.ts",
     // Design28 §7.9 requires account-isolated local search history and clearing.
     "components/layout/explore-search.tsx",
+    // The invitation continuation test checks this tab-local locator never stores a proof.
+    "components/auth/invitation-continuity.ts",
   ]);
   const violations = files("src")
     .filter((path) => !allowed.has(relative("src", path)))

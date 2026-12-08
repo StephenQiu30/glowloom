@@ -47,8 +47,8 @@ it("keeps a deleted node's palette private on refresh and creates a copy only on
     />,
   );
   expect(screen.queryByRole("dialog")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "本机草稿" }));
-  expect(await screen.findByText("沙漠史诗色调")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "本页草稿" }));
+  expect(await screen.findByText(/沙漠史诗色调/)).toBeTruthy();
   expect(document.body.textContent).not.toContain("internal-id");
   fireEvent.click(screen.getByRole("button", { name: "放弃草稿" }));
   fireEvent.click(screen.getByRole("button", { name: "取消" }));

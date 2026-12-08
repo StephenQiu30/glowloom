@@ -99,7 +99,10 @@ function renderEditor(
       workspace({ ...initialState, nodes: next }, readOnly, viewStateKey),
     );
   const surface = screen.getByLabelText("创作画布");
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    true,
+  ]);
   return { admit, onChange, surface, onCursor, replaceDocument };
 }
 
@@ -372,15 +375,19 @@ it("carries resize intent through the last pressed pointer to stable publication
     clientY: 115,
     buttons: 0,
   });
-  expect(onChange).toHaveBeenLastCalledWith(
+  expect(onChange.mock.lastCall?.slice(0, 3)).toEqual([
     expect.objectContaining({
       nodes: [expect.objectContaining({ width: 355, height: 225 })],
     }),
     false,
     [node.id],
-  );
+  ]);
   fireEvent.pointerUp(surface, { ...foreign, buttons: 0 });
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true, [node.id]);
+  expect(onChange.mock.lastCall?.slice(0, 3)).toEqual([
+    expect.anything(),
+    true,
+    [node.id],
+  ]);
 });
 
 it.each([
@@ -492,7 +499,10 @@ it("keeps the editor unstable until its last pressed pointer ends", () => {
   const { onChange, surface } = renderEditor();
   fireEvent.pointerDown(surface, { pointerId: 10 });
   fireEvent.pointerDown(surface, { pointerId: 11 });
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    false,
+  ]);
   onChange.mockClear();
 
   fireEvent.pointerUp(window, { pointerId: 99 });
@@ -507,7 +517,10 @@ it("keeps the editor unstable until its last pressed pointer ends", () => {
   });
   fireEvent.pointerUp(surface, { pointerId: 11 });
   expect(onChange).toHaveBeenCalledTimes(1);
-  expect(onChange).toHaveBeenCalledWith(expect.anything(), true);
+  expect(onChange.mock.calls.map((call) => call.slice(0, 2))).toContainEqual([
+    expect.anything(),
+    true,
+  ]);
 });
 
 it("excludes portal and no-zoom pointers and clears stale pointers on window blur", () => {
@@ -522,20 +535,38 @@ it("excludes portal and no-zoom pointers and clears stale pointers on window blu
   expect(onChange).not.toHaveBeenCalled();
 
   fireEvent.pointerDown(surface, { pointerId: 23 });
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    false,
+  ]);
   fireEvent.pointerUp(window, { pointerId: 23 });
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    true,
+  ]);
 
   fireEvent.pointerDown(surface, { pointerId: 24 });
   fireEvent.pointerDown(surface, { pointerId: 25 });
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    false,
+  ]);
   fireEvent.blur(window);
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    true,
+  ]);
 
   fireEvent.pointerDown(surface, { pointerId: 26 });
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    false,
+  ]);
   fireEvent.pointerCancel(window, { pointerId: 26 });
-  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+  expect(onChange.mock.lastCall?.slice(0, 2)).toEqual([
+    expect.anything(),
+    true,
+  ]);
 });
 
 it("defers a decoded image's geometry until the last pointer is released", () => {

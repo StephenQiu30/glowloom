@@ -3,7 +3,9 @@ import {
   startCanvasInvitationFlow,
 } from "@/api/identity";
 
+// The UUID locates a path-scoped HttpOnly cookie. It cannot resume the flow on its own.
 const flowStorageKey = "glowloom.canvas-invitation.flow";
+const flowIDPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let token = "";
 let savedToken = "";
 
@@ -13,9 +15,12 @@ export function pendingInvitation() {
 
 function flowStorage(value?: string) {
   try {
-    if (value === undefined)
-      return sessionStorage.getItem(flowStorageKey) ?? "";
-    if (value) sessionStorage.setItem(flowStorageKey, value);
+    if (value === undefined) {
+      const id = sessionStorage.getItem(flowStorageKey) ?? "";
+      return flowIDPattern.test(id) ? id : "";
+    }
+    if (flowIDPattern.test(value))
+      sessionStorage.setItem(flowStorageKey, value);
     else sessionStorage.removeItem(flowStorageKey);
   } catch {
     // Same-app navigation still works in browsers that block sessionStorage.
@@ -52,7 +57,7 @@ export async function rememberCanvasInvitation(
 ) {
   if (!proof || savedToken === proof || signal.aborted) return;
   const flow = await startCanvasInvitationFlow({ token: proof }, { signal });
-  if (flow.id && token === proof && !signal.aborted) {
+  if (flowIDPattern.test(flow.id ?? "") && token === proof && !signal.aborted) {
     flowStorage(flow.id);
     savedToken = proof;
   }

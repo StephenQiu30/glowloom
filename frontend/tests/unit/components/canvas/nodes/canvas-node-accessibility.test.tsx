@@ -72,7 +72,7 @@ it("exposes an associated node summary and updates selection/read-only semantics
   expect(screen.queryByRole("button", { name: "编辑文本节点内容" })).toBeNull();
   expect(group.getAttribute("style")).toBe(geometry);
 });
-it("keeps a local title entry until the node receives a different saved title", () => {
+it("preserves the in-progress title during remote updates and shows the saved title on cancel", () => {
   const p = props();
   const view = render(<CanvasNode {...p} />);
   fireEvent.keyDown(screen.getByRole("button", { name: "可读文本" }), {
@@ -85,9 +85,12 @@ it("keeps a local title entry until the node receives a different saved title", 
   view.rerender(<CanvasNode {...p} data={{ ...node, width: 340 }} />);
   expect(input.value).toBe("本地输入");
   view.rerender(<CanvasNode {...p} data={{ ...node, title: "同步标题" }} />);
-  expect(input.value).toBe("同步标题");
-  expect(p.onTitleChange).toHaveBeenCalledTimes(1);
-  expect(p.onTitleChange).toHaveBeenCalledWith(node.id, "本地输入");
+  expect(input.value).toBe("本地输入");
+  expect(
+    mockedFunction(p.onTitleChange).mock.calls.map((call) => call.slice(0, 2)),
+  ).toEqual([[node.id, "本地输入"]]);
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.getByRole("button", { name: "同步标题" })).toBeTruthy();
 });
 
 it("counts known candidate resource states but never treats a fixed source or URL as ready", () => {

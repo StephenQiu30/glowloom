@@ -2,6 +2,8 @@ name: CI
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 18 * * *"
   pull_request:
   push:
     branches: [main]
@@ -10,11 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: "24"
+  FULL_REGRESSION: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   backend:
@@ -48,6 +51,7 @@ jobs:
       GLOWLOOM_AGENT_TEST_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_boundary_test?sslmode=disable
       GLOWLOOM_TEST_AGENT_ENTRYPOINT: ${{ github.workspace }}/agent/dist/src/main.js
       GLOWLOOM_TEST_SCHEMA_DB_DSN: postgres://postgres@127.0.0.1:5432/schema_probe?sslmode=disable
+      GLOWLOOM_TEST_BILLING_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_billing_ci_test?sslmode=disable
       GLOWLOOM_TEST_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_owner_ci_test?sslmode=disable
       GLOWLOOM_TEST_WRITE_FENCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_owner_ci_test?sslmode=disable
       GLOWLOOM_TEST_CANVAS_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_reference?sslmode=disable
@@ -77,32 +81,41 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v7
+        if: env.FULL_REGRESSION == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
       - uses: pnpm/action-setup@v6
+        if: env.FULL_REGRESSION == 'true'
         with:
           package_json_file: agent/package.json
           cache: true
           cache_dependency_path: |
             agent/pnpm-lock.yaml
             canvas/pnpm-lock.yaml
+      - name: Build Go
+        run: go build ./...
       - name: Check full Go quality
+        if: env.FULL_REGRESSION == 'true'
         run: |
           GOBIN="$RUNNER_TEMP/go-tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           "$RUNNER_TEMP/go-tools/golangci-lint" run ./...
           go vet ./...
-          go build ./...
       - name: Check Go vulnerabilities
         run: |
           GOBIN="$RUNNER_TEMP/go-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           "$RUNNER_TEMP/go-tools/govulncheck" ./...
-      - name: Start integration services
+      - name: Start test services
         run: |
-          docker compose -f ../.github/fixtures/services.yml up -d --wait --wait-timeout 150
-          docker compose -f ../.github/fixtures/services.yml exec -T kafka \
-            /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create \
-            --topic glowloom.diagnostic-ci.diagnostics --partitions 1 --replication-factor 1
+          fixture=../.github/fixtures/services.yml
+          if [[ "$FULL_REGRESSION" == true ]]; then
+            docker compose -f "$fixture" up -d --wait --wait-timeout 150
+            docker compose -f "$fixture" exec -T kafka \
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create \
+              --topic glowloom.diagnostic-ci.diagnostics --partitions 1 --replication-factor 1
+          else
+            docker compose -f "$fixture" up -d --wait --wait-timeout 60 postgres
+          fi
       - name: Initialize isolated test databases
         run: |
           export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres
@@ -118,40 +131,83 @@ jobs:
             -c 'CREATE ROLE owner_b_execution_test LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS IN ROLE glowloom_execution' \
             -c 'CREATE ROLE glowloom_agent LOGIN NOSUPERUSER' \
             -c 'CREATE ROLE canvas_test_runtime LOGIN INHERIT NOSUPERUSER IN ROLE glowloom_app'
-          # These suites initialize their own schema.
-          for database in schema_probe glowloom_subject_source_ci glowloom_subject_storage_ci glowloom_subject_storage_package_ci; do
-            createdb "$database"
-          done
           createdb glowloom_ci_seed
           psql -d glowloom_ci_seed -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
-          for database in glowloom_logs_ci glowloom_reference glowloom_governance glowloom_catalog \
+          createdb schema_probe
+          for database in glowloom_owner_ci_test glowloom_governance glowloom_billing_ci_test; do
+            createdb --template=glowloom_ci_seed "$database"
+          done
+          if [[ "$FULL_REGRESSION" != true ]]; then
+            exit 0
+          fi
+
+          # These suites initialize their own schema.
+          for database in glowloom_subject_source_ci glowloom_subject_storage_ci glowloom_subject_storage_package_ci; do
+            createdb "$database"
+          done
+          for database in glowloom_logs_ci glowloom_reference glowloom_catalog \
             glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test \
             glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test \
             glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test \
             glowloom_receipt glowloom_stage_handoff_test glowloom_media_ingest_test glowloom_media_store_test \
-            glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test glowloom_owner_ci_test \
+            glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test \
             glowloom_script_recovery_ci_test glowloom_library notifications_ci_test glowloom_document_ci_test \
             glowloom_agent_test glowloom_approval_ci_test; do
             createdb --template=glowloom_ci_seed "$database"
           done
       - name: Check Agent and build the entry point used by Go tests
+        if: env.FULL_REGRESSION == 'true'
         working-directory: agent
         env:
           GLOWLOOM_TEST_AGENT_MILVUS_ORIGIN: ${{ env.GLOWLOOM_TEST_MILVUS_ORIGIN }}
         run: |
           pnpm install --frozen-lockfile
-          pnpm typecheck
           pnpm lint
           pnpm build
+          pnpm exec tsc --noEmit
           pnpm test
       - name: Build Canvas fixtures used by Go tests
+        if: env.FULL_REGRESSION == 'true'
         working-directory: canvas
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build
       - name: Install media probe tools
+        if: env.FULL_REGRESSION == 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Test public contracts, tenant isolation and ledger integrity
+        if: env.FULL_REGRESSION != 'true'
+        shell: bash
+        run: |
+          cases=(
+            TestPublicRouterGeneratedSwaggerContract
+            TestPublicBusinessRoutesRequireSession
+            TestPublicSwaggerMatchesAgentGovernanceProxy
+            TestSchemaInitializesEmptyDatabaseAndRejectsReplay
+            TestOwnerRuntimeIsolation
+            TestSessionRevocationRuntimePrivileges
+            TestProjectConsumersUseScopeAndExactSession
+            TestQueuedProjectWorkRechecksMembershipAtDispatchAndWriteback
+            TestWalletConcurrentReserveDoesNotDoubleSpendAndRollsBackBudget
+            TestSettleInTransactionConcurrentReplayWritesOnce
+            TestProvidersRejectWrongProfileBucket
+            TestPresignGetRejectsUnsafeKeysAndUnboundedLifetime
+          )
+          test_pattern=$(IFS='|'; echo "${cases[*]}")
+          report="$RUNNER_TEMP/backend-boundaries.jsonl"
+          go test -race -count=1 -json -run "^($test_pattern)$" \
+            ./tests/{app,db,identity,billing,objectstorage} | tee "$report" | jq -rj '
+              select(.Action == "output" or .Action == "build-output") | .Output // empty
+            '
+          for name in "${cases[@]}"; do
+            jq -e -s --arg name "$name" 'any(.[]; .Action == "pass" and .Test == $name)' "$report" >/dev/null || {
+              echo "Required regression did not pass: $name"
+              exit 1
+            }
+          done
+          go test -race -count=1 ./tests/{boundaries,deployment}
       - name: Run backend Race tests
+        if: env.FULL_REGRESSION == 'true'
         shell: bash
         run: |
           go build -o "$RUNNER_TEMP/cos-fixture" ./tests/storagefixture/cmd/cosfixture
@@ -231,14 +287,31 @@ jobs:
         working-directory: canvas
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
-          pnpm check
-          pnpm test
+          if [[ "$FULL_REGRESSION" == true ]]; then
+            pnpm check
+            pnpm test
+          else
+            pnpm build
+            node --test --test-concurrency=1 tests/{architecture,admission,grpc-runtime,journal,service-runtime,wire}.test.mjs
+          fi
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Lint frontend source and architecture boundaries
         run: pnpm exec eslint .
       - name: Check frontend formatting
+        if: env.FULL_REGRESSION == 'true'
         run: pnpm format:check
+      - name: Test request, session and storage boundaries
+        if: env.FULL_REGRESSION != 'true'
+        run: |
+          pnpm test --runTestsByPath \
+            tests/unit/{api-generation,business-storage-policy,canvas-live-proxy,proxy}.test.ts \
+            tests/unit/session-recovery-integration.test.tsx \
+            tests/unit/app/api/\[...path\]/*.test.ts \
+            tests/unit/app/invitations/_components/invitations-page.test.tsx \
+            tests/unit/components/auth/{contracts,invitation-continuity}.test.ts \
+            tests/unit/components/governance/use-read-boundary.test.tsx
       - name: Run frontend business tests
+        if: env.FULL_REGRESSION == 'true'
         run: pnpm test
       - name: Build frontend and check TypeScript
         env:
@@ -246,6 +319,30 @@ jobs:
         run: pnpm exec next build --webpack
       - name: Check built standalone collaboration transport
         run: node --test tests/production/standalone-live-proxy.mjs
+
+  agent:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: agent/package.json
+          cache: true
+          cache_dependency_path: agent/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Build Agent
+        run: pnpm build
+      - name: Test Agent module and transport boundaries
+        run: pnpm test --runTestsByPath tests/{module-boundaries,grpc-and-health,nestjs-hybrid-transport,provider-sdk-contract}.test.ts
 
   workspace:
     runs-on: ubuntu-24.04
@@ -265,8 +362,11 @@ jobs:
           cache: true
           cache_dependency_path: workspace/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm format:check
+      - name: Lint and check Workspace formatting
+        if: env.FULL_REGRESSION == 'true'
+        run: |
+          pnpm lint
+          pnpm format:check
       - name: Check Workspace content navigation
         run: node --test tests/content-navigation.test.mjs
       - name: Build Workspace and check TypeScript

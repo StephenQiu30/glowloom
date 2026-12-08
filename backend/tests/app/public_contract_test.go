@@ -160,6 +160,7 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 		}
 		t.Run(route.Method+" "+route.Path, func(t *testing.T) {
 			path := route.Path
+			var body io.Reader
 			wantStatus, wantCode := http.StatusUnauthorized, "session_invalid"
 			switch route.Method + " " + route.Path {
 			case "GET /api/ai/v1/models", "POST /api/ai/v1/chat/completions", "POST /api/ai/v1/responses", "POST /api/ai/v1/messages":
@@ -180,6 +181,13 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 				// Explore can read published metadata before sign-in. This router
 				// has no Agent runtime, so the catalog reports its unavailable state.
 				wantStatus, wantCode = http.StatusServiceUnavailable, "agent_unavailable"
+			case "POST /api/invitations/continuation":
+				body = strings.NewReader("{}")
+				wantStatus, wantCode = http.StatusUnprocessableEntity, "invitation_invalid"
+			case "POST /api/invitations/continuation/:flow":
+				// A valid locator alone must be rejected without its HttpOnly cookie.
+				path = "/api/invitations/continuation/2536a054-cc56-4cce-ac77-d76c5d173e7c"
+				wantStatus, wantCode = http.StatusUnprocessableEntity, "invitation_invalid"
 			case "POST /api/session/refresh":
 				wantStatus, wantCode = http.StatusForbidden, "csrf_invalid"
 			case "POST /api/session/upgrade":
@@ -188,7 +196,10 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 				path = "/api/sessions/2536a054-cc56-4cce-ac77-d76c5d173e7c"
 				wantStatus, wantCode = http.StatusForbidden, "csrf_invalid"
 			}
-			request := httptest.NewRequestWithContext(t.Context(), route.Method, path, nil)
+			request := httptest.NewRequestWithContext(t.Context(), route.Method, path, body)
+			if body != nil {
+				request.Header.Set("Content-Type", "application/json")
+			}
 			request.Header.Set("Origin", "http://localhost:3000")
 			request.Header.Set("Idempotency-Key", "2536a054-cc56-4cce-ac77-d76c5d173e7c")
 			response := httptest.NewRecorder()
@@ -206,7 +217,7 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 				t.Fatalf("anonymous problem = %q, want %q", problem.Code, wantCode)
 			}
 			for _, cookie := range response.Result().Cookies() {
-				if cookie.Value != "" && (strings.Contains(cookie.Name, "access") || strings.Contains(cookie.Name, "refresh") || strings.Contains(cookie.Name, "csrf") || cookie.Name == "glowloom_session") {
+				if cookie.Value != "" && (strings.Contains(cookie.Name, "access") || strings.Contains(cookie.Name, "refresh") || strings.Contains(cookie.Name, "csrf") || cookie.Name == "glowloom_session" || cookie.Name == "glowloom_invitation_flow") {
 					t.Fatalf("anonymous route issued credential cookie %q", cookie.Name)
 				}
 			}

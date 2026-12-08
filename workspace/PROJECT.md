@@ -53,7 +53,9 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 
 ## 4. 质量门禁
 
-各包的质量门禁以 [CI 工作流](https://github.com/StephenQiu30/glowloom/blob/main/.github/workflows/ci.yml) 和包清单为准。部署与真实供应商验收独立验证。
+[CI 工作流](https://github.com/StephenQiu30/glowloom/blob/main/.github/workflows/ci.yml) 在 PR 和主分支提交上验证生产构建、公开 API 和生成客户端、会话与项目权限、PostgreSQL 角色隔离与账务幂等、Agent/Canvas 协议以及 standalone 入口。关键数据库用例必须实际通过，缺少夹具导致跳过视为门禁失败。
+
+完整回归每日运行，也可以在同一工作流手动触发。它包含完整测试套件、全量 Go lint、格式检查及 Kafka、Temporal、Milvus 和私有对象存储集成。部署与真实供应商验收独立验证。
 
 验证范围与修改风险匹配。文档变更不需要重跑无关业务测试；UI/工程检查、隔离存储、真实邮件、实际数据库迁移和产品接受分别记录。缺少外部条件或未执行的检查不得报告通过。
 
