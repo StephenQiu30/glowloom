@@ -12,6 +12,7 @@ import {
   type KnowledgeCommitBridge,
   type KnowledgeStagingStore,
 } from './knowledge-ingest-activity.service.js';
+import { KnowledgeAuditRepository } from './knowledge-audit.repository.js';
 import { PrivateVectorIndexService } from './private-vector-index.service.js';
 import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
 import { QueryOptimizerService } from './query-optimizer.service.js';
@@ -32,6 +33,8 @@ import {
 import { RrfRerankerService } from './rrf-reranker.service.js';
 import { ScriptChunkerService } from './script-chunker.service.js';
 import { SemanticRerankerService } from './semantic-reranker.service.js';
+import { StructureAwareChunkerService } from './structure-aware-chunker.service.js';
+import { TextCleanerGateService } from './text-cleaner-gate.service.js';
 
 export interface RagModuleOptions {
   milvus?: AgentMilvusConfig;
@@ -47,6 +50,9 @@ export interface RagModuleOptions {
 export class RagModule {
   static register(options: RagModuleOptions = {}): DynamicModule {
     const providers: Provider[] = [
+      TextCleanerGateService,
+      StructureAwareChunkerService,
+      KnowledgeAuditRepository,
       ScriptChunkerService,
       QueryOptimizerService,
       RrfRerankerService,
@@ -129,6 +135,9 @@ export class RagModule {
     const exportsList: Array<
       string | symbol | (new (...args: never[]) => unknown)
     > = [
+      TextCleanerGateService,
+      StructureAwareChunkerService,
+      KnowledgeAuditRepository,
       ScriptChunkerService,
       QueryOptimizerService,
       RrfRerankerService,

@@ -38,6 +38,7 @@ model ServiceSession {
   runs              ServiceRun[]
   contextSummaries  ContextSummary[]
   contextManifests  ContextManifest[]
+  interrupts        AgentInterrupt[]
 
   @@unique([actorId, projectId, requestId])
   @@index([actorId, projectId, createdAt(sort: Desc), id], map: "service_sessions_owner")
@@ -81,6 +82,8 @@ model ServiceRun {
   contextManifest   ContextManifest?
   userPreferences   UserPreference[]
   gatewayDispatches GatewayDispatch[]
+  interrupts        AgentInterrupt[]
+  capturedEvalCases EvalCase[]
 
   @@unique([sessionId, requestId])
   @@index([sessionId, acceptedRevision(sort: Desc), id], map: "service_runs_history")
@@ -254,5 +257,197 @@ model GatewayAttempt {
   @@unique([dispatchId, attemptNo])
   @@index([dispatchId, attemptNo(sort: Desc)], map: "gateway_attempts_dispatch_idx")
   @@map("gateway_attempts")
+  @@schema("agent")
+}
+
+model KnowledgeIngestionAudit {
+  id                  String   @id @db.Uuid
+  orgId               String   @map("org_id") @db.Uuid
+  projectId           String   @map("project_id") @db.Uuid
+  sourceId            String   @map("source_id") @db.Uuid
+  sourceKind          String   @map("source_kind")
+  sourceTitle         String   @map("source_title")
+  sourceVersion       String   @map("source_version")
+  generation          String?  @db.Uuid
+  indexMode           String   @default("semantic") @map("index_mode")
+  status              String
+  failureCode         String?  @map("failure_code")
+  parserVersion       String   @map("parser_version")
+  chunkCount          Int      @default(0) @map("chunk_count")
+  totalChars          Int      @default(0) @map("total_chars")
+  charLenP50          Int      @default(0) @map("char_len_p50")
+  charLenP95          Int      @default(0) @map("char_len_p95")
+  orphanChunkCount    Int      @default(0) @map("orphan_chunk_count")
+  orphanChunkRatio    Float    @default(0) @map("orphan_chunk_ratio")
+  duplicateChunkCount Int      @default(0) @map("duplicate_chunk_count")
+  duplicateRatio      Float    @default(0) @map("duplicate_ratio")
+  headingCoverage     Float    @default(0) @map("heading_coverage")
+  entityCount         Int      @default(0) @map("entity_count")
+  reusedVectorCount   Int      @default(0) @map("reused_vector_count")
+  reusedVectorRatio   Float    @default(0) @map("reused_vector_ratio")
+  durationMs          Int      @default(0) @map("duration_ms")
+  warningsJson        Json     @default("[]") @map("warnings_json")
+  sampleChunksJson    Json     @default("[]") @map("sample_chunks_json")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([projectId, createdAt(sort: Desc)], map: "knowledge_ingestion_audits_project_idx")
+  @@index([sourceId, sourceVersion], map: "knowledge_ingestion_audits_source_idx")
+  @@index([status, createdAt(sort: Desc)], map: "knowledge_ingestion_audits_status_idx")
+  @@map("knowledge_ingestion_audits")
+  @@schema("agent")
+}
+
+model AgentInterrupt {
+  id                    String         @id @db.Uuid
+  runId                 String         @map("run_id") @db.Uuid
+  sessionId             String         @map("session_id") @db.Uuid
+  orgId                 String         @map("org_id") @db.Uuid
+  projectId             String         @map("project_id") @db.Uuid
+  actorId               String         @map("actor_id") @db.Uuid
+  stepId                String?        @map("step_id")
+  toolCallId            String?        @map("tool_call_id")
+  kind                  String
+  status                String         @default("pending")
+  title                 String
+  summary               String         @default("")
+  schemaJson            Json           @default("{}") @map("schema_json")
+  payloadJson           Json           @default("{}") @map("payload_json")
+  allowedActions        Json           @default("[\"approve\",\"cancel\"]") @map("allowed_actions")
+  checkpointJson        Json           @default("{}") @map("checkpoint_json")
+  decisionId            String?        @map("decision_id") @db.Uuid
+  resolutionAction      String?        @map("resolution_action")
+  resolutionPayloadJson Json?          @map("resolution_payload_json")
+  resolvedBy            String?        @map("resolved_by") @db.Uuid
+  resolvedAt            DateTime?      @map("resolved_at") @db.Timestamptz(6)
+  expiresAt             DateTime       @map("expires_at") @db.Timestamptz(6)
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  run                   ServiceRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  session               ServiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([runId, status], map: "agent_interrupts_run_status_idx")
+  @@index([projectId, createdAt(sort: Desc)], map: "agent_interrupts_project_idx")
+  @@map("agent_interrupts")
+  @@schema("agent")
+}
+
+model HitlPolicy {
+  id                        String   @id @db.Uuid
+  scopeType                 String   @map("scope_type")
+  scopeId                   String   @map("scope_id")
+  mode                      String   @default("balanced")
+  requirePlanReviewMinSteps Int      @default(3) @map("require_plan_review_min_steps")
+  autoApproveToolNames      Json     @default("[]") @map("auto_approve_tool_names")
+  forceInterruptToolNames   Json     @default("[]") @map("force_interrupt_tool_names")
+  interruptTimeoutSec       Int      @default(1800) @map("interrupt_timeout_sec")
+  updatedBy                 String?  @map("updated_by") @db.Uuid
+  updatedAt                 DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([scopeType, scopeId])
+  @@map("hitl_policies")
+  @@schema("agent")
+}
+
+model EvalDataset {
+  id          String      @id @db.Uuid
+  slug        String      @unique
+  name        String
+  description String      @default("")
+  domain      String
+  active      Boolean     @default(true)
+  version     Int         @default(1)
+  createdBy   String?     @map("created_by") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  cases       EvalCase[]
+  suites      EvalSuite[]
+
+  @@map("eval_datasets")
+  @@schema("agent")
+}
+
+model EvalCase {
+  id               String       @id @db.Uuid
+  datasetId        String       @map("dataset_id") @db.Uuid
+  title            String
+  tags             Json         @default("[]")
+  sourceType       String       @default("manual") @map("source_type")
+  sourceRunId      String?      @map("source_run_id") @db.Uuid
+  inputJson        Json         @default("{}") @map("input_json")
+  expectationsJson Json         @default("{}") @map("expectations_json")
+  rubricJson       Json         @default("{}") @map("rubric_json")
+  active           Boolean      @default(true)
+  version          Int          @default(1)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  dataset          EvalDataset  @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  sourceRun        ServiceRun?  @relation(fields: [sourceRunId], references: [id], onDelete: SetNull)
+  results          EvalResult[]
+
+  @@index([datasetId, active, createdAt(sort: Desc)], map: "eval_cases_dataset_active_idx")
+  @@map("eval_cases")
+  @@schema("agent")
+}
+
+model EvalSuite {
+  id              String      @id @db.Uuid
+  slug            String      @unique
+  name            String
+  description     String      @default("")
+  datasetId       String      @map("dataset_id") @db.Uuid
+  gradersJson     Json        @default("[]") @map("graders_json")
+  thresholdsJson  Json        @default("{}") @map("thresholds_json")
+  judgeConfigJson Json        @default("{}") @map("judge_config_json")
+  baselineRunId   String?     @map("baseline_run_id") @db.Uuid
+  active          Boolean     @default(true)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  dataset         EvalDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  runs            EvalRun[]
+
+  @@map("eval_suites")
+  @@schema("agent")
+}
+
+model EvalRun {
+  id                 String       @id @db.Uuid
+  suiteId            String       @map("suite_id") @db.Uuid
+  triggerSource      String       @default("admin_manual") @map("trigger_source")
+  triggeredBy        String?      @map("triggered_by") @db.Uuid
+  status             String       @default("queued")
+  targetSnapshotJson Json         @default("{}") @map("target_snapshot_json")
+  baselineRunId      String?      @map("baseline_run_id") @db.Uuid
+  summaryMetricsJson Json         @default("{}") @map("summary_metrics_json")
+  gateResultJson     Json         @default("{}") @map("gate_result_json")
+  langfuseRunName    String?      @map("langfuse_run_name")
+  startedAt          DateTime?    @map("started_at") @db.Timestamptz(6)
+  finishedAt         DateTime?    @map("finished_at") @db.Timestamptz(6)
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  suite              EvalSuite    @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  results            EvalResult[]
+
+  @@index([suiteId, createdAt(sort: Desc)], map: "eval_runs_suite_created_idx")
+  @@map("eval_runs")
+  @@schema("agent")
+}
+
+model EvalResult {
+  id               String   @id @db.Uuid
+  evalRunId        String   @map("eval_run_id") @db.Uuid
+  caseId           String   @map("case_id") @db.Uuid
+  caseVersion      Int      @default(1) @map("case_version")
+  passed           Boolean  @default(false)
+  overallScore     Float    @default(0) @map("overall_score")
+  graderScoresJson Json     @default("{}") @map("grader_scores_json")
+  actualOutputJson Json     @default("{}") @map("actual_output_json")
+  latencyMs        Int      @default(0) @map("latency_ms")
+  totalTokens      Int      @default(0) @map("total_tokens")
+  traceId          String?  @map("trace_id")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  evalRun          EvalRun  @relation(fields: [evalRunId], references: [id], onDelete: Cascade)
+  evalCase         EvalCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([evalRunId, createdAt(sort: Asc)], map: "eval_results_run_idx")
+  @@map("eval_results")
   @@schema("agent")
 }

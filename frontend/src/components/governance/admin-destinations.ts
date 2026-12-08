@@ -5,6 +5,7 @@ import {
   Building2,
   Cpu,
   Coins,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -29,5 +30,6 @@ export const adminDestinations = [
   adminDestination("platform/billing", Coins),
   adminDestination("platform/notifications", Bell),
   adminDestination("platform/analytics", ChartNoAxesCombined),
+  adminDestination("platform/agent-governance", ShieldCheck),
   adminDestination("platform/logs", Activity),
 ] as const;

@@ -1,0 +1,120 @@
+package http
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
+)
+
+const maxGovernanceBodyBytes = 2 << 20 // 2 MiB
+
+// AdminGovernanceProxy provides a minimal platform_admin-authenticated forwarder
+// from Go's `/api/platform/agent-governance/*` to Agent's autonomous governance API
+// (`/internal/admin/governance/*`), keeping all knowledge-audit, HITL, and Evals
+// business logic completely decoupled inside Agent (Design 58 §4.4).
+type AdminGovernanceProxy struct {
+	agentOrigin  string
+	serviceToken string
+	client       *http.Client
+}
+
+// RegisterAdminGovernance mounts the thin platform_admin governance proxy on the
+// authenticated API group.
+func RegisterAdminGovernance(group *gin.RouterGroup, agentOrigin, serviceToken string) {
+	proxy := &AdminGovernanceProxy{
+		agentOrigin:  strings.TrimRight(strings.TrimSpace(agentOrigin), "/"),
+		serviceToken: strings.TrimSpace(serviceToken),
+		client: &http.Client{
+			Timeout: 60 * time.Second,
+		},
+	}
+	routes := group.Group("/platform/agent-governance")
+	routes.Any("/*path", proxy.handle)
+}
+
+func (p *AdminGovernanceProxy) handle(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	principal := identityhttp.Principal(c)
+	if principal.PlatformRole != "platform_admin" {
+		httpapi.WriteProblem(c, http.StatusForbidden, "forbidden", nil)
+		return
+	}
+	if p.agentOrigin == "" || p.serviceToken == "" {
+		httpapi.WriteProblem(c, http.StatusServiceUnavailable, "agent_unavailable", nil)
+		return
+	}
+	switch c.Request.Method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		httpapi.WriteProblem(c, http.StatusMethodNotAllowed, "method_not_allowed", nil)
+		return
+	}
+
+	rawPath := c.Param("path")
+	if rawPath == "" || rawPath == "/" || strings.Contains(rawPath, "..") {
+		httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
+		return
+	}
+	targetURL, err := url.Parse(p.agentOrigin + "/internal/admin/governance" + rawPath)
+	if err != nil {
+		httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
+		return
+	}
+	targetURL.RawQuery = c.Request.URL.RawQuery
+
+	var bodyReader io.Reader
+	if c.Request.Body != nil {
+		limited := io.LimitReader(c.Request.Body, maxGovernanceBodyBytes+1)
+		payload, readErr := io.ReadAll(limited)
+		if readErr != nil {
+			httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
+			return
+		}
+		if len(payload) > maxGovernanceBodyBytes {
+			httpapi.WriteProblem(c, http.StatusRequestEntityTooLarge, "payload_too_large", nil)
+			return
+		}
+		if len(payload) > 0 {
+			bodyReader = bytes.NewReader(payload)
+		}
+	}
+
+	req, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, targetURL.String(), bodyReader)
+	if err != nil {
+		httpapi.WriteProblem(c, http.StatusBadGateway, "agent_unavailable", nil)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+p.serviceToken)
+	req.Header.Set("X-Glowloom-Admin-Actor", principal.ID.String())
+	if ct := c.GetHeader("Content-Type"); ct != "" {
+		req.Header.Set("Content-Type", ct)
+	} else if bodyReader != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		httpapi.WriteProblem(c, http.StatusBadGateway, "agent_unavailable", nil)
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		httpapi.WriteProblem(c, http.StatusBadGateway, "agent_unavailable", nil)
+		return
+	}
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/json; charset=utf-8"
+	}
+	c.Data(resp.StatusCode, contentType, respBytes)
+}

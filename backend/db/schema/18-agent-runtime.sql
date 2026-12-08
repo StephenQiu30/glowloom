@@ -200,3 +200,166 @@ CREATE INDEX gateway_attempts_unknown_idx ON agent.gateway_attempts(status, star
 
 REVOKE ALL ON agent.gateway_dispatches, agent.gateway_attempts FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE ON agent.gateway_dispatches, agent.gateway_attempts TO glowloom_agent;
+
+-- Agent autonomous knowledge ingestion quality ledger (Design 58 §3.1).
+CREATE TABLE agent.knowledge_ingestion_audits (
+    id uuid PRIMARY KEY,
+    org_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    source_kind text NOT NULL CHECK (source_kind IN ('script', 'text_document', 'canvas_note')),
+    source_title text NOT NULL,
+    source_version text NOT NULL,
+    generation uuid,
+    index_mode text NOT NULL DEFAULT 'semantic' CHECK (index_mode IN ('lexical', 'semantic')),
+    status text NOT NULL CHECK (status IN ('passed', 'warned', 'rejected', 'failed')),
+    failure_code text,
+    parser_version text NOT NULL,
+    chunk_count integer NOT NULL DEFAULT 0 CHECK (chunk_count >= 0),
+    total_chars integer NOT NULL DEFAULT 0 CHECK (total_chars >= 0),
+    char_len_p50 integer NOT NULL DEFAULT 0 CHECK (char_len_p50 >= 0),
+    char_len_p95 integer NOT NULL DEFAULT 0 CHECK (char_len_p95 >= 0),
+    orphan_chunk_count integer NOT NULL DEFAULT 0 CHECK (orphan_chunk_count >= 0),
+    orphan_chunk_ratio double precision NOT NULL DEFAULT 0 CHECK (orphan_chunk_ratio >= 0 AND orphan_chunk_ratio <= 1),
+    duplicate_chunk_count integer NOT NULL DEFAULT 0 CHECK (duplicate_chunk_count >= 0),
+    duplicate_ratio double precision NOT NULL DEFAULT 0 CHECK (duplicate_ratio >= 0 AND duplicate_ratio <= 1),
+    heading_coverage double precision NOT NULL DEFAULT 0 CHECK (heading_coverage >= 0 AND heading_coverage <= 1),
+    entity_count integer NOT NULL DEFAULT 0 CHECK (entity_count >= 0),
+    reused_vector_count integer NOT NULL DEFAULT 0 CHECK (reused_vector_count >= 0),
+    reused_vector_ratio double precision NOT NULL DEFAULT 0 CHECK (reused_vector_ratio >= 0 AND reused_vector_ratio <= 1),
+    duration_ms integer NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
+    warnings_json jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(warnings_json) = 'array'),
+    sample_chunks_json jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(sample_chunks_json) = 'array'),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX knowledge_ingestion_audits_project_idx ON agent.knowledge_ingestion_audits(project_id, created_at DESC);
+CREATE INDEX knowledge_ingestion_audits_source_idx ON agent.knowledge_ingestion_audits(source_id, source_version);
+CREATE INDEX knowledge_ingestion_audits_status_idx ON agent.knowledge_ingestion_audits(status, created_at DESC);
+
+-- Unified Agent HITL interrupts & policy configurations (Design 58 §3.2).
+CREATE TABLE agent.agent_interrupts (
+    id uuid PRIMARY KEY,
+    run_id uuid NOT NULL REFERENCES agent.service_runs(id) ON DELETE CASCADE,
+    session_id uuid NOT NULL REFERENCES agent.service_sessions(id) ON DELETE CASCADE,
+    org_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    step_id text,
+    tool_call_id text,
+    kind text NOT NULL CHECK (kind IN ('clarification', 'plan_review', 'action_approval', 'checkpoint_handoff')),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'resolved', 'expired', 'cancelled')),
+    title text NOT NULL,
+    summary text NOT NULL DEFAULT '',
+    schema_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(schema_json) = 'object'),
+    payload_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(payload_json) = 'object'),
+    allowed_actions jsonb NOT NULL DEFAULT '["approve","cancel"]' CHECK (jsonb_typeof(allowed_actions) = 'array'),
+    checkpoint_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(checkpoint_json) = 'object'),
+    decision_id uuid,
+    resolution_action text CHECK (resolution_action IS NULL OR resolution_action IN ('approve', 'edit', 'provide_input', 'reject_with_feedback', 'cancel')),
+    resolution_payload_json jsonb,
+    resolved_by uuid,
+    resolved_at timestamptz,
+    expires_at timestamptz NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX agent_interrupts_run_status_idx ON agent.agent_interrupts(run_id, status);
+CREATE INDEX agent_interrupts_project_idx ON agent.agent_interrupts(project_id, created_at DESC);
+CREATE INDEX agent_interrupts_pending_expiry_idx ON agent.agent_interrupts(status, expires_at) WHERE status = 'pending';
+CREATE UNIQUE INDEX agent_interrupts_run_decision_uidx ON agent.agent_interrupts(run_id, decision_id) WHERE decision_id IS NOT NULL;
+
+CREATE TABLE agent.hitl_policies (
+    id uuid PRIMARY KEY,
+    scope_type text NOT NULL CHECK (scope_type IN ('global', 'project', 'session')),
+    scope_id text NOT NULL,
+    mode text NOT NULL DEFAULT 'balanced' CHECK (mode IN ('strict', 'balanced', 'autonomous')),
+    require_plan_review_min_steps integer NOT NULL DEFAULT 3 CHECK (require_plan_review_min_steps >= 1 AND require_plan_review_min_steps <= 20),
+    auto_approve_tool_names jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(auto_approve_tool_names) = 'array'),
+    force_interrupt_tool_names jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(force_interrupt_tool_names) = 'array'),
+    interrupt_timeout_sec integer NOT NULL DEFAULT 1800 CHECK (interrupt_timeout_sec >= 60 AND interrupt_timeout_sec <= 86400),
+    updated_by uuid,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (scope_type, scope_id)
+);
+
+-- Dynamic zero-hardcoded Evals persistence (Design 58 §3.3).
+CREATE TABLE agent.eval_datasets (
+    id uuid PRIMARY KEY,
+    slug text NOT NULL UNIQUE,
+    name text NOT NULL,
+    description text NOT NULL DEFAULT '',
+    domain text NOT NULL CHECK (domain IN ('ingestion', 'routing', 'retrieval', 'hitl', 'e2e')),
+    active boolean NOT NULL DEFAULT true,
+    version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+    created_by uuid,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE agent.eval_cases (
+    id uuid PRIMARY KEY,
+    dataset_id uuid NOT NULL REFERENCES agent.eval_datasets(id) ON DELETE CASCADE,
+    title text NOT NULL,
+    tags jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(tags) = 'array'),
+    source_type text NOT NULL DEFAULT 'manual' CHECK (source_type IN ('manual', 'captured_from_run')),
+    source_run_id uuid REFERENCES agent.service_runs(id) ON DELETE SET NULL,
+    input_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(input_json) = 'object'),
+    expectations_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(expectations_json) = 'object'),
+    rubric_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(rubric_json) = 'object'),
+    active boolean NOT NULL DEFAULT true,
+    version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX eval_cases_dataset_active_idx ON agent.eval_cases(dataset_id, active, created_at DESC);
+
+CREATE TABLE agent.eval_suites (
+    id uuid PRIMARY KEY,
+    slug text NOT NULL UNIQUE,
+    name text NOT NULL,
+    description text NOT NULL DEFAULT '',
+    dataset_id uuid NOT NULL REFERENCES agent.eval_datasets(id) ON DELETE CASCADE,
+    graders_json jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(graders_json) = 'array'),
+    thresholds_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(thresholds_json) = 'object'),
+    judge_config_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(judge_config_json) = 'object'),
+    baseline_run_id uuid,
+    active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE TABLE agent.eval_runs (
+    id uuid PRIMARY KEY,
+    suite_id uuid NOT NULL REFERENCES agent.eval_suites(id) ON DELETE CASCADE,
+    trigger_source text NOT NULL DEFAULT 'admin_manual' CHECK (trigger_source IN ('admin_manual', 'ci_api', 'scheduled')),
+    triggered_by uuid,
+    status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'passed', 'failed', 'error')),
+    target_snapshot_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(target_snapshot_json) = 'object'),
+    baseline_run_id uuid,
+    summary_metrics_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(summary_metrics_json) = 'object'),
+    gate_result_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(gate_result_json) = 'object'),
+    langfuse_run_name text,
+    started_at timestamptz,
+    finished_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX eval_runs_suite_created_idx ON agent.eval_runs(suite_id, created_at DESC);
+
+CREATE TABLE agent.eval_results (
+    id uuid PRIMARY KEY,
+    eval_run_id uuid NOT NULL REFERENCES agent.eval_runs(id) ON DELETE CASCADE,
+    case_id uuid NOT NULL REFERENCES agent.eval_cases(id) ON DELETE CASCADE,
+    case_version integer NOT NULL DEFAULT 1 CHECK (case_version >= 1),
+    passed boolean NOT NULL DEFAULT false,
+    overall_score double precision NOT NULL DEFAULT 0 CHECK (overall_score >= 0 AND overall_score <= 1),
+    grader_scores_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(grader_scores_json) = 'object'),
+    actual_output_json jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(actual_output_json) = 'object'),
+    latency_ms integer NOT NULL DEFAULT 0 CHECK (latency_ms >= 0),
+    total_tokens integer NOT NULL DEFAULT 0 CHECK (total_tokens >= 0),
+    trace_id text,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX eval_results_run_idx ON agent.eval_results(eval_run_id, created_at ASC);
+
+REVOKE ALL ON agent.knowledge_ingestion_audits, agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON agent.knowledge_ingestion_audits, agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results TO glowloom_agent;

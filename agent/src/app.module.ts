@@ -7,7 +7,10 @@ import {
 } from './infrastructure/prisma/prisma.module.js';
 import { ContextModule } from './modules/context/context.module.js';
 import { DeliveryModule } from './modules/delivery/delivery.module.js';
+import { EvalModule } from './modules/evals/eval.module.js';
 import { GatewayModule } from './modules/gateway/gateway.module.js';
+import { GovernanceModule } from './modules/governance/governance.module.js';
+import { HitlModule } from './modules/hitl/hitl.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
 import { RagModule, type RagModuleOptions } from './modules/rag/rag.module.js';
 import { ReasoningModule } from './modules/reasoning/reasoning.module.js';
@@ -43,6 +46,9 @@ export class AppModule {
         DeliveryModule,
         ToolCallingModule,
         McpModule,
+        HitlModule,
+        EvalModule,
+        GovernanceModule.register({ serviceToken: options.serviceToken }),
         RagModule.register({
           ...(options.rag ?? {}),
           gatewayModule,

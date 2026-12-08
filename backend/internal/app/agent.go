@@ -86,6 +86,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	}
 	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
 	agenthttp.RegisterSkillCatalog(api, builtinSkills)
+	agenthttp.RegisterAdminGovernance(protected, options.Origin, options.ServiceToken)
 	var businessLis net.Listener
 	if options.BusinessGRPCAddr != "" && len(options.BusinessToken) >= 32 {
 		var err error

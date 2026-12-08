@@ -15,6 +15,11 @@ import type {
   ProjectEvidenceSourceReference,
 } from '../gateway/gateway.types.js';
 import {
+  KnowledgeAuditRepository,
+  type KnowledgeSourceKind,
+} from './knowledge-audit.repository.js';
+import { StructureAwareChunkerService } from './structure-aware-chunker.service.js';
+import {
   PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
   PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN,
   type ProjectEvidenceEmbeddingProvider,
@@ -160,7 +165,59 @@ export class ProjectEvidenceIndexService {
     @Optional()
     @Inject(PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN)
     private readonly milvusConfig?: AgentMilvusConfig,
+    @Optional()
+    private readonly chunker?: StructureAwareChunkerService,
+    @Optional()
+    private readonly auditRepo?: KnowledgeAuditRepository,
   ) {}
+
+  /**
+   * Runs Agent-autonomous write-time text cleaning, structure-aware chunking,
+   * Contextual Header generation, and persists a quality audit record (Design 58 §4.1).
+   */
+  async auditSourceIngestion(input: {
+    orgId: string;
+    projectId: string;
+    sourceId: string;
+    sourceKind: KnowledgeSourceKind;
+    sourceTitle: string;
+    sourceVersion: string;
+    text: string;
+    generation?: string;
+    indexMode?: 'lexical' | 'semantic';
+    reusedVectorCount?: number;
+  }) {
+    const startedAt = Date.now();
+    if (!this.chunker) {
+      throw new AgentError(
+        'internal_error',
+        'StructureAwareChunkerService is not configured',
+        500,
+      );
+    }
+    const report = this.chunker.analyzeAndChunk({
+      sourceTitle: input.sourceTitle,
+      text: input.text,
+    });
+    const audit = this.auditRepo
+      ? await this.auditRepo.recordAudit({
+          orgId: input.orgId,
+          projectId: input.projectId,
+          sourceId: input.sourceId,
+          sourceKind: input.sourceKind,
+          sourceTitle: input.sourceTitle,
+          sourceVersion: input.sourceVersion,
+          ...(input.generation ? { generation: input.generation } : {}),
+          ...(input.indexMode ? { indexMode: input.indexMode } : {}),
+          report,
+          ...(input.reusedVectorCount !== undefined
+            ? { reusedVectorCount: input.reusedVectorCount }
+            : {}),
+          durationMs: Date.now() - startedAt,
+        })
+      : undefined;
+    return { report, audit };
+  }
 
   async indexPassages(input: {
     context: ProjectEvidenceIndexContext;

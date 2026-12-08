@@ -597,4 +597,99 @@ export class ContextMemoryRepository {
       skipDuplicates: true,
     });
   }
+
+  /**
+   * Admin governance read-only overview of L1 summaries, L2 preferences,
+   * and recent context manifests (Design 58 §4.4). Privacy-safe counts & metadata only.
+   */
+  async getMemoryHealthOverview(projectId?: string): Promise<{
+    activeSummaries: number;
+    invalidatedSummaries: number;
+    activePreferences: number;
+    projectScopedPreferences: number;
+    actorScopedPreferences: number;
+    recentManifests: number;
+    compactionRecommendedCount: number;
+    recentManifestSamples: Array<{
+      runId: string;
+      sessionId: string;
+      modelKey: string;
+      reasoningEffort: string;
+      estimatedInputTokens: number;
+      compactionRecommended: boolean;
+      evidenceCitations: number;
+      createdAt: string;
+    }>;
+  }> {
+    const sumFilter = projectId ? { projectId } : {};
+    const prefFilter = projectId
+      ? { deletedAt: null, projectId }
+      : { deletedAt: null };
+    const [
+      activeSummaries,
+      invalidatedSummaries,
+      activePreferences,
+      projectScopedPreferences,
+      actorScopedPreferences,
+      manifests,
+    ] = await Promise.all([
+      this.db.contextSummary.count({
+        where: { ...sumFilter, invalidatedAt: null },
+      }),
+      this.db.contextSummary.count({
+        where: { ...sumFilter, invalidatedAt: { not: null } },
+      }),
+      this.db.userPreference.count({ where: prefFilter }),
+      this.db.userPreference.count({
+        where: { ...prefFilter, scope: 'project' },
+      }),
+      this.db.userPreference.count({
+        where: { deletedAt: null, scope: 'actor' },
+      }),
+      this.db.contextManifest.findMany({
+        ...(projectId
+          ? { where: { session: { projectId } } }
+          : {}),
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      }),
+    ]);
+
+    let compactionRecommendedCount = 0;
+    const recentManifestSamples = manifests.map((row) => {
+      const m =
+        row.manifest && typeof row.manifest === 'object'
+          ? (row.manifest as Record<string, unknown>)
+          : {};
+      const compactionRecommended = Boolean(m.compactionRecommended);
+      if (compactionRecommended) compactionRecommendedCount += 1;
+      const citations = Array.isArray(m.includedEvidenceCitations)
+        ? m.includedEvidenceCitations.length
+        : 0;
+      return {
+        runId: row.runId,
+        sessionId: row.sessionId,
+        modelKey: row.modelKey,
+        reasoningEffort: row.reasoningEffort,
+        estimatedInputTokens:
+          typeof m.estimatedInputTokens === 'number'
+            ? m.estimatedInputTokens
+            : 0,
+        compactionRecommended,
+        evidenceCitations: citations,
+        createdAt: row.createdAt.toISOString(),
+      };
+    });
+
+    return {
+      activeSummaries,
+      invalidatedSummaries,
+      activePreferences,
+      projectScopedPreferences,
+      actorScopedPreferences,
+      recentManifests: manifests.length,
+      compactionRecommendedCount,
+      recentManifestSamples,
+    };
+  }
 }

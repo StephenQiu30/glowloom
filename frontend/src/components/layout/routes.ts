@@ -98,6 +98,12 @@ export const screens = [
     group: "管理",
     adminSection: "analytics",
   },
+  {
+    id: "platform/agent-governance",
+    name: "Agent 治理",
+    group: "管理",
+    adminSection: "agent-governance",
+  },
   { id: "analytics", name: "数据分析", node: "3993:119616", group: "创作" },
 ] as const;
 type ScreenDefinition = (typeof screens)[number];

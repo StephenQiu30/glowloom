@@ -3049,11 +3049,13 @@ export class SessionService implements AgentApplication {
           assistantText += '\n\n未收到可写入画布的结构化草稿。';
         }
       }
+      let fabricatedCitationCount = 0;
       if (!domain && !field && assistantText.trim().length > 0) {
         const citationCheck = this.citationVerifier.verifyAndClean(
           assistantText,
           evidence.sources.map((src) => src.key),
         );
+        fabricatedCitationCount = citationCheck.fabricatedCitations.length;
         if (citationCheck.hasFabrications) {
           this.options.logger.warn(
             {
@@ -3065,6 +3067,18 @@ export class SessionService implements AgentApplication {
           );
           assistantText = citationCheck.text;
         }
+      }
+      runTracer?.recordScore?.(
+        'fabricated_citations',
+        fabricatedCitationCount,
+      );
+      runTracer?.recordScore?.('evidence_hit_count', evidence.sources.length);
+      if (lastTaskPlan) {
+        runTracer?.recordScore?.('replan_count', lastTaskPlan.replanCount);
+        runTracer?.recordScore?.(
+          'critic_adjusted',
+          lastCriticAdjusted ? 1 : 0,
+        );
       }
       runTracer?.finish({
         status: 'completed',

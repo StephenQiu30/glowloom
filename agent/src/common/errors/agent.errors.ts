@@ -12,6 +12,10 @@ export type AgentErrorCode =
   | 'shutting_down'
   | 'no_healthy_channel'
   | 'provider_pre_send_failed'
+  | 'not_found'
+  | 'conflict'
+  | 'unauthorized'
+  | 'interrupt_expired'
   | 'internal_error';
 
 export class AgentError extends Error {
@@ -38,11 +42,16 @@ function defaultStatusForCode(code: AgentErrorCode): number {
     case 'run_not_found':
     case 'submission_not_found':
     case 'message_not_found':
+    case 'not_found':
       return 404;
+    case 'unauthorized':
+      return 401;
     case 'revision_conflict':
     case 'idempotency_conflict':
     case 'run_already_active':
     case 'preference_limit_exceeded':
+    case 'conflict':
+    case 'interrupt_expired':
       return 409;
     case 'shutting_down':
     case 'no_healthy_channel':

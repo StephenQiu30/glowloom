@@ -51,11 +51,15 @@ export interface AgentRunTracer {
       metadata?: Record<string, unknown>;
     },
   ): void;
+  recordScore?(name: string, value: number, comment?: string): void;
   finish(output: Record<string, unknown>): void;
 }
 
 const NOOP_RUN_TRACER: AgentRunTracer = {
   recordSpan() {
+    // No-op when Langfuse is disabled.
+  },
+  recordScore() {
     // No-op when Langfuse is disabled.
   },
   finish() {
@@ -206,6 +210,17 @@ export class PromptRegistry {
             // Telemetry failures must never impact runtime execution.
           }
         },
+        recordScore(name, value, comment) {
+          try {
+            trace.score({
+              name,
+              value,
+              ...(comment ? { comment } : {}),
+            });
+          } catch {
+            // Telemetry failures must never impact runtime execution.
+          }
+        },
         finish(output) {
           try {
             trace.update({
@@ -218,6 +233,25 @@ export class PromptRegistry {
       };
     } catch {
       return NOOP_RUN_TRACER;
+    }
+  }
+
+  recordTraceScore(input: {
+    traceId: string;
+    name: string;
+    value: number;
+    comment?: string;
+  }): void {
+    if (!this.client) return;
+    try {
+      this.client.score({
+        traceId: input.traceId,
+        name: input.name,
+        value: input.value,
+        ...(input.comment ? { comment: input.comment } : {}),
+      });
+    } catch {
+      // Ignore telemetry errors.
     }
   }
 

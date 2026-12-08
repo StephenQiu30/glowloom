@@ -16,6 +16,7 @@ import {
 export { stageDagWorkflow } from './stage-dag.workflow.js';
 export { knowledgeIngestWorkflow } from './knowledge-ingest.workflow.js';
 export { projectEvidenceIndexWorkflow } from './project-evidence-index.workflow.js';
+export { interruptibleRunWorkflow } from './interruptible-run.workflow.js';
 
 const decisionRecorded = defineSignal<[string]>(decisionSignalName);
 const store = proxyActivities<
