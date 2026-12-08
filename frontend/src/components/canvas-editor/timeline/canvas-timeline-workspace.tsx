@@ -40,9 +40,19 @@ import {
   Upload,
   FolderOpen,
   MousePointer2,
+  GripVertical,
+  LayoutGrid,
+  List,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
 import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { Slider } from "@/components/ui/slider";
 import { Dialog, DialogTitle, DialogContent } from "@/components/ui/dialog";
@@ -272,6 +282,7 @@ function TimelineWorkspace({
     [assetWidth, setAssetWidth] = useState(360),
     [trackHeight, setTrackHeight] = useState(218),
     [assetSource, setAssetSource] = useState<string>(initialAssetSource),
+    [assetViewMode, setAssetViewMode] = useState<"list" | "grid">("list"),
     [filter, setFilter] = useState("all"),
     [picker, setPicker] = useState<"library" | "upload" | null>(null),
     [pickerEpoch, setPickerEpoch] = useState<string | null>(null),
@@ -1223,13 +1234,8 @@ function TimelineWorkspace({
                 </TabsList>
               </Tabs>
               {importer(
-                <Button
-                  variant="ghost"
-                  size="sm"
-
-                  disabled={readOnly || busy}
-                >
-                  <Plus />
+                <Button variant="ghost" size="sm" disabled={readOnly || busy}>
+                  <Plus data-icon="inline-start" />
                   导入
                 </Button>,
               )}
@@ -1253,62 +1259,186 @@ function TimelineWorkspace({
                   ))}
                 </TabsList>
               </Tabs>
+              <ToggleGroup
+                type="single"
+                size="sm"
+                value={assetViewMode}
+                aria-label="资产视图切换"
+                onValueChange={(value) => {
+                  if (value === "list" || value === "grid")
+                    setAssetViewMode(value);
+                }}
+              >
+                <ToggleGroupItem value="list" aria-label="列表视图">
+                  <List />
+                </ToggleGroupItem>
+                <ToggleGroupItem value="grid" aria-label="网格视图">
+                  <LayoutGrid />
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
-            <div className="timeline-asset-items">
-              {visibleAssets.map((item) => (
-                <div
-                  key={item.assetID}
-                  className="timeline-asset-card"
-                  draggable={!readOnly && !!media[item.assetID]}
-                  onDragStart={(event) =>
-                    event.dataTransfer.setData(
-                      "application/x-timeline-asset",
-                      item.assetID,
-                    )
-                  }
-                >
-                  <TimelineThumbnail
-                    media={media[item.assetID]}
-                    kind={item.kind}
-                  />
-                  <span className="sr-only">{item.title}</span>
-                  <span className="timeline-asset-duration">
-                    {media[item.assetID]?.asset.duration_ms
-                      ? timelineRulerTime(
-                          media[item.assetID].asset.duration_ms!,
-                        )
-                      : ""}
-                  </span>
-                  {previewMedia.errors[item.assetID] ? (
-                    <span className="timeline-asset-error">素材读取失败</span>
-                  ) : (
-                    timeline.clips.some(
-                      (c) =>
-                        c.asset_id === item.assetID ||
-                        (c.node_id === item.nodeID && !!item.nodeID),
-                    ) && <span className="timeline-asset-added">已添加</span>
-                  )}
-                  <Button
-                    variant="secondary"
-                    size="icon-sm"
-                    className="timeline-asset-action"
-                    title={item.title}
-                    aria-label={`添加 ${item.title} 到时间线`}
-                    disabled={readOnly || busy || !media[item.assetID]}
-                    onClick={() =>
-                      item.nodeID
-                        ? void addCanvas(item.assetID, item.nodeID)
-                        : void add([
-                            { asset: media[item.assetID].asset },
-                          ]).catch(() => {})
-                    }
-                  >
-                    <span className="timeline-asset-add">
-                      <Plus />
-                    </span>
-                  </Button>
-                </div>
-              ))}
+            <div className="timeline-asset-items" data-view={assetViewMode}>
+              {visibleAssets.map((item) => {
+                const isAdded = timeline.clips.some(
+                  (c) =>
+                    c.asset_id === item.assetID ||
+                    (c.node_id === item.nodeID && !!item.nodeID),
+                );
+                const durationText = media[item.assetID]?.asset.duration_ms
+                  ? timelineRulerTime(media[item.assetID].asset.duration_ms!)
+                  : "";
+                const addItem = () =>
+                  item.nodeID
+                    ? void addCanvas(item.assetID, item.nodeID)
+                    : void add([{ asset: media[item.assetID].asset }]).catch(
+                        () => {},
+                      );
+                return (
+                  <HoverCard key={item.assetID} openDelay={180} closeDelay={80}>
+                    <HoverCardTrigger asChild>
+                      {assetViewMode === "list" ? (
+                        <div
+                          className="timeline-asset-row"
+                          draggable={!readOnly && !!media[item.assetID]}
+                          onDragStart={(event) =>
+                            event.dataTransfer.setData(
+                              "application/x-timeline-asset",
+                              item.assetID,
+                            )
+                          }
+                        >
+                          <GripVertical
+                            aria-hidden="true"
+                            className="timeline-asset-grip size-3.5 shrink-0 text-muted-foreground"
+                          />
+                          <div className="timeline-asset-row-thumb">
+                            <TimelineThumbnail
+                              media={media[item.assetID]}
+                              kind={item.kind}
+                            />
+                            {durationText && (
+                              <span className="timeline-asset-row-duration">
+                                {durationText}
+                              </span>
+                            )}
+                          </div>
+                          <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                            {item.title}
+                          </span>
+                          {previewMedia.errors[item.assetID] ? (
+                            <Badge
+                              variant="destructive"
+                              className="shrink-0 text-[10px]"
+                            >
+                              读取失败
+                            </Badge>
+                          ) : (
+                            isAdded && (
+                              <Badge
+                                variant="secondary"
+                                className="shrink-0 text-[10px]"
+                              >
+                                已添加
+                              </Badge>
+                            )
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="timeline-asset-row-add shrink-0"
+                            title={item.title}
+                            aria-label={`添加 ${item.title} 到时间线`}
+                            disabled={readOnly || busy || !media[item.assetID]}
+                            onClick={addItem}
+                          >
+                            <Plus />
+                          </Button>
+                        </div>
+                      ) : (
+                        <div
+                          className="timeline-asset-card"
+                          draggable={!readOnly && !!media[item.assetID]}
+                          onDragStart={(event) =>
+                            event.dataTransfer.setData(
+                              "application/x-timeline-asset",
+                              item.assetID,
+                            )
+                          }
+                        >
+                          <TimelineThumbnail
+                            media={media[item.assetID]}
+                            kind={item.kind}
+                          />
+                          <span className="sr-only">{item.title}</span>
+                          <span className="timeline-asset-duration">
+                            {durationText}
+                          </span>
+                          {previewMedia.errors[item.assetID] ? (
+                            <Badge
+                              variant="destructive"
+                              className="timeline-asset-added text-[10px]"
+                            >
+                              素材读取失败
+                            </Badge>
+                          ) : (
+                            isAdded && (
+                              <Badge
+                                variant="secondary"
+                                className="timeline-asset-added text-[10px]"
+                              >
+                                已添加
+                              </Badge>
+                            )
+                          )}
+                          <Button
+                            variant="secondary"
+                            size="icon-sm"
+                            className="timeline-asset-action"
+                            title={item.title}
+                            aria-label={`添加 ${item.title} 到时间线`}
+                            disabled={readOnly || busy || !media[item.assetID]}
+                            onClick={addItem}
+                          >
+                            <span className="timeline-asset-add">
+                              <Plus />
+                            </span>
+                          </Button>
+                        </div>
+                      )}
+                    </HoverCardTrigger>
+                    <HoverCardContent
+                      side="right"
+                      sideOffset={12}
+                      className="w-64 overflow-hidden rounded-2xl border-0 bg-popover p-2 shadow-xl"
+                    >
+                      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-muted">
+                        <TimelineThumbnail
+                          media={media[item.assetID]}
+                          kind={item.kind}
+                        />
+                        {item.kind === "video" && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 text-white"
+                          >
+                            <Play className="size-7 fill-current" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
+                        <span className="min-w-0 truncate text-xs font-medium text-popover-foreground">
+                          {item.title}
+                        </span>
+                        {durationText && (
+                          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                            {durationText}
+                          </span>
+                        )}
+                      </div>
+                    </HoverCardContent>
+                  </HoverCard>
+                );
+              })}
               {visibleAssets.length === 0 && (
                 <Empty className="timeline-assets-empty">
                   <EmptyHeader>

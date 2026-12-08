@@ -47,6 +47,13 @@ import {
 } from "@/components/ui/sidebar";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+import { Separator } from "@/components/ui/separator";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 import { RequestError } from "@/lib/request";
 import { EpisodeProduction } from "./episode-production";
@@ -630,24 +637,30 @@ function ProjectWorkspace({
             </Button>
           </SidebarHeader>
           <SidebarContent>
-            <SidebarMenu className="items-center gap-1">
-              {stages.map(([value, label, Icon]) => (
-                <SidebarMenuItem key={value}>
-                  <SidebarMenuButton
-                    className="size-12 justify-center rounded-[0.75rem] max-md:size-10"
-                    data-project-stage={value}
-                    aria-label={label}
-                    title={label}
-                    aria-current={stage === value ? "step" : undefined}
-                    isActive={stage === value}
-                    disabled={locked}
-                    onClick={() => selectTab(value)}
-                  >
-                    <Icon />
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
+            <TooltipProvider>
+              <SidebarMenu className="items-center gap-1">
+                {stages.map(([value, label, Icon]) => (
+                  <SidebarMenuItem key={value}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <SidebarMenuButton
+                          className="size-12 justify-center rounded-xl max-md:size-10"
+                          data-project-stage={value}
+                          aria-label={label}
+                          aria-current={stage === value ? "step" : undefined}
+                          isActive={stage === value}
+                          disabled={locked}
+                          onClick={() => selectTab(value)}
+                        >
+                          <Icon />
+                        </SidebarMenuButton>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{label}</TooltipContent>
+                    </Tooltip>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </TooltipProvider>
           </SidebarContent>
         </Sidebar>
       }
@@ -949,6 +962,7 @@ function ProjectWorkspace({
                 <p>共 {episodes.length} 集</p>
               ) : null}
             </header>
+            <Separator className="my-5" />
             <Tabs
               value={scriptSection}
               onValueChange={(value) =>

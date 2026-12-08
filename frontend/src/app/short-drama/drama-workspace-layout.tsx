@@ -9,9 +9,10 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { PanelRightClose, Sparkles } from "lucide-react";
 import { DramaAccountToolbar } from "./drama-account-toolbar";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
+import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Card, CardHeader } from "@/components/ui/card";
 import {
@@ -98,18 +99,25 @@ export function DramaWorkspaceLayout({
                   editorWidth - (open ? dockWidth : 0) < 520)
               }
             />
-            <CollapsibleTrigger asChild>
-              <IconAction
-                ref={assistantTrigger}
-                hidden={open}
-                label="展开短剧助手"
-                icon={PanelRightOpen}
-              />
-            </CollapsibleTrigger>
           </header>
           <div ref={stageRef} className={styles.content}>
             {children}
           </div>
+          {!open && (
+            <div className={styles.assistantFloating}>
+              <CollapsibleTrigger asChild>
+                <Button
+                  ref={assistantTrigger}
+                  variant="secondary"
+                  size="sm"
+                  aria-label="展开短剧助手"
+                  className="rounded-full px-3.5 shadow-md"
+                >
+                  <Sparkles data-icon="inline-start" />与 AI 对话
+                </Button>
+              </CollapsibleTrigger>
+            </div>
+          )}
         </section>
         <CollapsibleContent asChild forceMount>
           <aside
