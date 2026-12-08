@@ -12,7 +12,6 @@ import {
   adoptAgentEpisodeTake,
 } from "@/api/agent";
 import { ContentState } from "@/components/layout/content-state";
-import { PageBar } from "@/components/layout/page-toolbar";
 import styles from "./project-workspace.module.css";
 import type { Project } from "@/components/projects/project";
 import { ShotGeneration } from "./shot-generation";
@@ -26,7 +25,11 @@ import {
 } from "@/api/script";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { isProjectID } from "@/components/projects/project";
+import { Clapperboard, Film, LayoutGrid, Play, RefreshCw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "cn";
 import {
   ItemGroup,
   Item,
@@ -142,9 +145,48 @@ export function EpisodeProduction(props: Props) {
       await Promise.all([splits.mutate(), props.onChange()]);
     });
   }
+  const activeEpisode = episodes.find((e) => e.id === id);
   return (
     <section className={styles.surface} aria-label="分集视频">
-      <h2 className="sr-only">分集视频</h2>
+      <header className="flex flex-wrap items-start justify-between gap-4 pb-2">
+        <div className="grid gap-1">
+          <h2 className="text-2xl font-semibold tracking-tight">分集视频</h2>
+          <p className="text-xs text-muted-foreground">
+            {episodes.length > 0
+              ? `共 ${episodes.length} 集${activeEpisode?.title ? ` · 当前：${activeEpisode.title}` : ""}`
+              : "按集管理设定、分场分镜与镜头成片"}
+          </p>
+        </div>
+        {id && (
+          <div className="flex flex-wrap items-center gap-2">
+            <OptionSelect
+              label="分集"
+              value={id}
+              options={episodes.flatMap((episode) =>
+                episode.id
+                  ? [
+                      {
+                        value: episode.id,
+                        label: episode.title || "未命名分集",
+                      },
+                    ]
+                  : [],
+              )}
+              disabled={sceneLocked || write.locked}
+              onValueChange={onSelectEpisode}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={sceneLocked || write.locked}
+              onClick={() => props.onOpenCanvas(id)}
+            >
+              <LayoutGrid data-icon="inline-start" />
+              打开项目画布
+            </Button>
+          </div>
+        )}
+      </header>
       {!id && !current.candidate?.boundaries?.length ? (
         <ContentState
           title="暂无可确认的分集"
@@ -198,41 +240,51 @@ export function EpisodeProduction(props: Props) {
         </>
       ) : (
         <>
-          <PageBar
-            inline
-            label="分集操作"
-            filters={
-              <OptionSelect
-                label="分集"
-                value={id}
-                options={episodes.flatMap((episode) =>
-                  episode.id
-                    ? [
-                        {
-                          value: episode.id,
-                          label: episode.title || "未命名分集",
-                        },
-                      ]
-                    : [],
-                )}
-                disabled={sceneLocked || write.locked}
-                onValueChange={onSelectEpisode}
-              />
-            }
-          >
-            <Button
-              variant="ghost"
-              disabled={sceneLocked || write.locked}
-              onClick={() => props.onOpenCanvas(id)}
+          {episodes.length > 1 && (
+            <div
+              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+              aria-label="分集列表"
             >
-              打开项目画布
-            </Button>
-          </PageBar>
+              {episodes.map((ep, index) => {
+                const isActive = ep.id === id;
+                return (
+                  <Button
+                    key={ep.id}
+                    type="button"
+                    variant="ghost"
+                    disabled={sceneLocked || write.locked}
+                    onClick={() => ep.id && onSelectEpisode(ep.id)}
+                    className={cn(
+                      "group h-auto justify-start gap-3.5 rounded-2xl p-3 text-left font-normal transition-colors",
+                      isActive
+                        ? "bg-card ring-1 ring-primary/40 hover:bg-card"
+                        : "bg-card/60 hover:bg-card",
+                    )}
+                  >
+                    <div className="flex h-16 w-14 shrink-0 items-center justify-center rounded-xl bg-muted/60 text-muted-foreground transition-colors group-hover:bg-accent">
+                      <Play className="size-4 opacity-70" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <Badge
+                        variant={isActive ? "default" : "secondary"}
+                        className="mb-1.5 text-[11px] font-normal"
+                      >
+                        {isActive ? "当前制作" : `第 ${index + 1} 集`}
+                      </Badge>
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {ep.title || `第 ${index + 1} 集`}
+                      </p>
+                    </div>
+                  </Button>
+                );
+              })}
+            </div>
+          )}
           <EpisodeWorkspace
             key={id}
             {...props}
             episode={id}
-            currentEpisode={episodes.find((e) => e.id === id)!}
+            currentEpisode={activeEpisode!}
             onLock={setSceneLocked}
           />
         </>
@@ -400,391 +452,394 @@ function EpisodeWorkspace({
     });
   }
   return (
-    <div className="grid gap-4">
-      {writable && (
-        <EpisodeBreakdown
-          episode={currentEpisode}
-          owner={owner}
-          write={write}
-          onSaved={async (added) => {
-            await assets.mutate();
-            setSelected([
-              ...refs,
-              ...added.filter(
-                (a) => !refs.some((r) => r.entry_id === a.entry_id),
-              ),
-            ]);
-          }}
-        />
-      )}
-      <FieldSet className="grid gap-2" disabled={!writable || write.locked}>
-        <FieldLegend className="font-medium">本集设定</FieldLegend>
-        {data.needs_review && (
-          <Alert>
-            <AlertDescription>
-              本集设定已撤回或参考图已换版，请重新选择后采用。
-            </AlertDescription>
-          </Alert>
-        )}
-        <div className={styles.referenceGrid}>
-          {assets.data.map((ref) => (
-            <div
-              className="flex min-h-8 flex-wrap items-center justify-between gap-2"
-              key={ref.entry_id}
-            >
-              <Label>
-                <Checkbox
-                  checked={refs.some(
-                    (x) =>
-                      x.entry_id === ref.entry_id &&
-                      x.version_id === ref.version_id,
-                  )}
-                  onCheckedChange={(checked) =>
-                    setSelected([
-                      ...refs.filter((x) => x.entry_id !== ref.entry_id),
-                      ...(checked === true ? [ref] : []),
-                    ])
-                  }
-                />{" "}
-                {assetLabels[ref.kind]} · {ref.name}
-              </Label>
-              {refs.some((x) => x.entry_id === ref.entry_id) && (
-                <>
-                  <EpisodeTakePicker
-                    title={ref.name ?? ""}
-                    kind="image"
-                    owner={owner}
-                    projectID={projectID}
-                    disabled={!writable || write.locked}
-                    onAdopt={(image_id, image_revision) =>
-                      setSelected(
-                        refs.map((x) =>
-                          x.entry_id === ref.entry_id
-                            ? { ...x, image_id, image_revision }
-                            : x,
-                        ),
-                      )
-                    }
-                  />
-                  {refs.find((x) => x.entry_id === ref.entry_id)?.image_id && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() =>
-                        setSelected(
-                          refs.map((x) =>
-                            x.entry_id === ref.entry_id
-                              ? {
-                                  ...x,
-                                  image_id: undefined,
-                                  image_revision: undefined,
-                                }
-                              : x,
-                          ),
-                        )
-                      }
-                    >
-                      移除参考图
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-          ))}
-        </div>
-        <Button
-          className="w-fit"
-          onClick={adopt}
-          disabled={Boolean(data.continuity) && !selected}
-        >
-          采用本集设定
-        </Button>
-      </FieldSet>
-      {!assets.data.length && (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={write.locked}
-          className="w-fit"
-          onClick={onOpenAssets}
-        >
-          查看制作资产库
-        </Button>
-      )}
-      <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-        <Button
-          className="w-fit"
-          disabled={
-            !writable ||
-            write.locked ||
-            !!selected ||
-            !data.continuity ||
-            storyboardComplete
-          }
-          onClick={() => {
-            if (data.continuity)
-              onEpisode(data.title ?? "本集", {
-                episode_id: episode,
-                continuity: data.continuity,
-              });
-          }}
-        >
-          {storyboardComplete
-            ? "整集分镜已完成"
-            : data.scenes?.some((s) => s.deliveries?.length)
-              ? "继续整集分镜"
-              : "制作整集分镜"}
-        </Button>
-        {writable && !storyboardComplete && (
-          <Button
-            variant="outline"
-            className="w-fit"
-            disabled={write.locked || !data.continuity || !!selected}
-            onClick={() => {
-              const continuity = data.continuity!;
-              void write.submit(async ({ signal }) => {
-                for (const [scene, row] of (data.scenes ?? []).entries()) {
-                  if (row.deliveries?.length) continue;
-                  const updated = await createEpisodeStoryboard(
-                    params,
-                    { continuity, scene },
-                    { signal },
-                  );
-                  if (
-                    updated.episode_id !== episode ||
-                    updated.continuity !== continuity ||
-                    !updated.scenes?.[scene]?.deliveries?.length
-                  )
-                    throw new RequestError("invalid_receipt");
-                  await plan.mutate(updated, false);
-                }
-              });
-            }}
-          >
-            生成基础分镜
-          </Button>
-        )}
-      </div>
-      {selected && <p role="status">请先采用本集设定，再继续制作。</p>}
-      <ItemGroup>
-        {data.scenes?.map((scene, i) => {
-          const src = scene.source;
-          const delivery = scene.deliveries?.find(
-            (d) => d.command_id === commands[i],
-          );
-          return (
-            <Item
+    <div className="grid gap-5">
+      <Card className="rounded-2xl border-0 bg-card shadow-none">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-4">
+          <div className="flex items-center gap-2.5">
+            <CardTitle className="text-base">本集设定</CardTitle>
+            <Badge variant="secondary" className="font-normal">
+              已选 {refs.length} / {assets.data.length}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {!assets.data.length && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={write.locked}
+                onClick={onOpenAssets}
+              >
+                查看制作资产库
+              </Button>
+            )}
+            <Button
               size="sm"
-              role="listitem"
-              variant="muted"
-              key={`${src?.source_id}/${src?.start}`}
+              onClick={adopt}
+              disabled={
+                !writable ||
+                write.locked ||
+                (Boolean(data.continuity) && !selected)
+              }
             >
-              <ItemContent>
-                <ItemTitle>
-                  第 {i + 1} 场 · {scene.title}
-                </ItemTitle>
-                {delivery?.shot_titles?.length ? (
-                  <p className="text-sm text-muted-foreground">
-                    {delivery.shot_titles.length} 镜
-                  </p>
-                ) : null}
-                <ItemActions className="flex-wrap">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      !writable ||
-                      write.locked ||
-                      !!selected ||
-                      !data.continuity ||
-                      !src
-                    }
-                    onClick={() => {
+              采用本集设定
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="grid gap-4 pt-4">
+          {writable && (
+            <EpisodeBreakdown
+              episode={currentEpisode}
+              owner={owner}
+              write={write}
+              onSaved={async (added) => {
+                await assets.mutate();
+                setSelected([
+                  ...refs,
+                  ...added.filter(
+                    (a) => !refs.some((r) => r.entry_id === a.entry_id),
+                  ),
+                ]);
+              }}
+            />
+          )}
+          <FieldSet className="grid gap-3" disabled={!writable || write.locked}>
+            <FieldLegend className="sr-only">本集设定</FieldLegend>
+            {data.needs_review && (
+              <Alert>
+                <AlertDescription>
+                  本集设定已撤回或参考图已换版，请重新选择后采用。
+                </AlertDescription>
+              </Alert>
+            )}
+            {assets.data.length > 0 ? (
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {assets.data.map((ref) => {
+                  const picked = refs.find((x) => x.entry_id === ref.entry_id);
+                  const checked = Boolean(
+                    picked && picked.version_id === ref.version_id,
+                  );
+                  return (
+                    <div
+                      key={ref.entry_id}
+                      className={cn(
+                        "flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition-colors",
+                        checked
+                          ? "border-primary/30 bg-accent/40"
+                          : "border-border/50 bg-muted/30 hover:bg-accent/30",
+                      )}
+                    >
+                      <Label className="flex cursor-pointer items-center gap-2.5 font-normal">
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(isChecked) =>
+                            setSelected([
+                              ...refs.filter(
+                                (x) => x.entry_id !== ref.entry_id,
+                              ),
+                              ...(isChecked === true ? [ref] : []),
+                            ])
+                          }
+                        />
+                        <Badge
+                          variant="secondary"
+                          className="shrink-0 font-normal"
+                        >
+                          {assetLabels[ref.kind]}
+                        </Badge>
+                        <span className="font-medium text-foreground">
+                          {ref.name}
+                        </span>
+                      </Label>
+                      {picked && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <EpisodeTakePicker
+                            title={ref.name ?? ""}
+                            kind="image"
+                            owner={owner}
+                            projectID={projectID}
+                            disabled={!writable || write.locked}
+                            onAdopt={(image_id, image_revision) =>
+                              setSelected(
+                                refs.map((x) =>
+                                  x.entry_id === ref.entry_id
+                                    ? { ...x, image_id, image_revision }
+                                    : x,
+                                ),
+                              )
+                            }
+                          />
+                          {picked.image_id && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setSelected(
+                                  refs.map((x) =>
+                                    x.entry_id === ref.entry_id
+                                      ? {
+                                          ...x,
+                                          image_id: undefined,
+                                          image_revision: undefined,
+                                        }
+                                      : x,
+                                  ),
+                                )
+                              }
+                            >
+                              移除参考图
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                暂无已确认的角色、场景或道具设定，可点击上方「剧本资产拆解」自动提取。
+              </p>
+            )}
+          </FieldSet>
+          {selected && (
+            <p role="status" className="text-xs text-muted-foreground">
+              请先采用本集设定，再继续制作。
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl border-0 bg-card shadow-none">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-4">
+          <div className="flex items-center gap-2.5">
+            <CardTitle className="text-base">分场分镜</CardTitle>
+            <Badge variant="secondary" className="font-normal">
+              {storyboardComplete
+                ? "整集分镜已完成"
+                : `共 ${data.scenes?.length ?? 0} 场`}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={write.locked}
+              onClick={() => {
+                setReview(undefined);
+                void plan.mutate();
+              }}
+            >
+              <RefreshCw data-icon="inline-start" />
+              刷新分场进度
+            </Button>
+            <Button
+              variant={storyboardComplete ? "secondary" : "default"}
+              size="sm"
+              disabled={
+                !writable ||
+                write.locked ||
+                !!selected ||
+                !data.continuity ||
+                storyboardComplete
+              }
+              onClick={() => {
+                if (data.continuity)
+                  onEpisode(data.title ?? "本集", {
+                    episode_id: episode,
+                    continuity: data.continuity,
+                  });
+              }}
+            >
+              {storyboardComplete
+                ? "整集分镜已完成"
+                : data.scenes?.some((s) => s.deliveries?.length)
+                  ? "继续整集分镜"
+                  : "制作整集分镜"}
+            </Button>
+            {writable && !storyboardComplete && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={write.locked || !data.continuity || !!selected}
+                onClick={() => {
+                  const continuity = data.continuity!;
+                  void write.submit(async ({ signal }) => {
+                    for (const [scene, row] of (data.scenes ?? []).entries()) {
+                      if (row.deliveries?.length) continue;
+                      const updated = await createEpisodeStoryboard(
+                        params,
+                        { continuity, scene },
+                        { signal },
+                      );
                       if (
-                        src &&
-                        isProjectID(src.version_id) &&
-                        isProjectID(src.source_id) &&
-                        isProjectID(src.lineage_id) &&
-                        src.episode_id === episode &&
-                        src.continuity === data.continuity &&
-                        src.start !== undefined &&
-                        src.end !== undefined
+                        updated.episode_id !== episode ||
+                        updated.continuity !== continuity ||
+                        !updated.scenes?.[scene]?.deliveries?.length
                       )
-                        onPrepare(scene.title ?? "", {
-                          ...src,
-                          version_id: src.version_id,
-                          source_id: src.source_id,
-                          lineage_id: src.lineage_id,
-                          start: src.start,
-                          end: src.end,
-                        });
-                    }}
-                  >
-                    {scene.deliveries?.length ? "重做本场分镜" : "制作本场分镜"}
-                  </Button>
-                  {(scene.deliveries?.length ?? 0) > 1 && (
-                    <OptionSelect
-                      label="采用分镜"
-                      size="sm"
-                      disabled={write.locked}
-                      value={commands[i]}
-                      options={[
-                        { value: "", label: "选择本场版本" },
-                        ...(scene.deliveries ?? []).flatMap(
-                          (delivery, index) =>
-                            delivery.command_id
-                              ? [
-                                  {
-                                    value: delivery.command_id,
-                                    label: `第 ${index + 1} 版`,
-                                  },
-                                ]
-                              : [],
-                        ),
-                      ]}
-                      onValueChange={(value) =>
-                        setChoices({ ...choices, [i]: value })
-                      }
-                    />
-                  )}
-                  {isProjectID(delivery?.first_node_id) ? (
-                    <Button asChild variant="ghost" size="sm">
-                      <Link
-                        href={`/canvas?${new URLSearchParams({ project_id: projectID, canvas_id: canvasID, node_id: delivery.first_node_id })}`}
+                        throw new RequestError("invalid_receipt");
+                      await plan.mutate(updated, false);
+                    }
+                  });
+                }}
+              >
+                生成基础分镜
+              </Button>
+            )}
+            <Button
+              size="sm"
+              disabled={
+                !writable ||
+                write.locked ||
+                !data.continuity ||
+                !!selected ||
+                !commands.every(Boolean)
+              }
+              onClick={() => assemble()}
+            >
+              核对整集素材
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-4">
+          <ItemGroup className="grid gap-3 md:grid-cols-2">
+            {data.scenes?.map((scene, i) => {
+              const src = scene.source;
+              const delivery = scene.deliveries?.find(
+                (d) => d.command_id === commands[i],
+              );
+              return (
+                <div
+                  role="listitem"
+                  key={`${src?.source_id}/${src?.start}`}
+                  className="group flex gap-3.5 rounded-2xl bg-muted/35 p-3.5 transition-colors hover:bg-accent/40"
+                >
+                  <div className="flex h-24 w-20 shrink-0 items-center justify-center rounded-xl bg-background/60 text-muted-foreground transition-colors group-hover:bg-background/80">
+                    <Film className="size-5 opacity-70" />
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
+                    <div className="min-w-0">
+                      <Badge
+                        variant="secondary"
+                        className="mb-1.5 text-[11px] font-normal"
                       >
-                        打开本场分镜
-                      </Link>
-                    </Button>
-                  ) : isProjectID(delivery?.session_id) ? (
-                    <Button asChild variant="ghost" size="sm">
-                      <Link
-                        href={`/short-drama/${projectID}?tab=create&session=${delivery.session_id}`}
-                        onNavigate={(event) => {
-                          event.preventDefault();
-                          if (!write.locked)
-                            onOpenSession(delivery.session_id!);
+                        {delivery?.shot_titles?.length
+                          ? `${delivery.shot_titles.length} 镜`
+                          : "待生成"}
+                      </Badge>
+                      <p className="truncate text-sm font-medium text-foreground">
+                        第 {i + 1} 场 · {scene.title}
+                      </p>
+                    </div>
+                    <ItemActions className="flex-wrap justify-end">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={
+                          !writable ||
+                          write.locked ||
+                          !!selected ||
+                          !data.continuity ||
+                          !src
+                        }
+                        onClick={() => {
+                          if (
+                            src &&
+                            isProjectID(src.version_id) &&
+                            isProjectID(src.source_id) &&
+                            isProjectID(src.lineage_id) &&
+                            src.episode_id === episode &&
+                            src.continuity === data.continuity &&
+                            src.start !== undefined &&
+                            src.end !== undefined
+                          )
+                            onPrepare(scene.title ?? "", {
+                              ...src,
+                              version_id: src.version_id,
+                              source_id: src.source_id,
+                              lineage_id: src.lineage_id,
+                              start: src.start,
+                              end: src.end,
+                            });
                         }}
                       >
-                        查看分镜会话
-                      </Link>
-                    </Button>
-                  ) : null}
-                </ItemActions>
-              </ItemContent>
-            </Item>
-          );
-        })}
-      </ItemGroup>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={write.locked}
-          onClick={() => {
-            setReview(undefined);
-            void plan.mutate();
-          }}
-        >
-          刷新分场进度
-        </Button>
-        <Button
-          disabled={
-            !writable ||
-            write.locked ||
-            !data.continuity ||
-            !!selected ||
-            !commands.every(Boolean)
-          }
-          onClick={() => assemble()}
-        >
-          核对整集素材
-        </Button>
-      </div>
-      {preview && (
-        <section className="grid min-w-0 gap-3" aria-label="整集素材与时间线">
-          <div className={styles.sectionHeader}>
-            <h3 className={styles.heading}>镜头视频</h3>
-            <span className="text-sm text-muted-foreground">
-              {preview.shots?.filter((shot) => shot.status === "ready")
-                .length ?? 0}
-              /{preview.shots?.length ?? 0} 已采用
-            </span>
-          </div>
-          <ItemGroup>
-            {preview.shots?.map((s, i) => {
-              const adoptTake = async (asset: string, revision: number) => {
-                const node = s.node_id;
-                const continuity = data.continuity;
-                if (!node || !continuity) return false;
-                return write.submit(async ({ signal }) => {
-                  await adoptAgentEpisodeTake(
-                    params,
-                    {
-                      continuity,
-                      command_id: commands[Math.floor(i / 3)]!,
-                      node_id: node,
-                      asset_id: asset,
-                      revision,
-                      previous_asset_id: s.asset_id,
-                      previous_revision: s.revision,
-                    },
-                    { signal },
-                  );
-                  const value = await assembleAgentEpisodeTimeline(
-                    params,
-                    { continuity, commands },
-                    { signal },
-                  );
-                  setReview({ commands: fingerprint, value });
-                });
-              };
-              return (
-                <Item size="sm" role="listitem" variant="muted" key={s.node_id}>
-                  <ItemContent>
-                    <ItemTitle>
-                      第 {Math.floor(i / 3) + 1} 场 · {s.title} ·{" "}
-                      {s.status === "ready"
-                        ? "已采用 · " + (s.duration_ms ?? 0) / 1000 + " 秒"
-                        : s.status === "stale_asset"
-                          ? "素材已换版"
-                          : "待采用视频"}
-                    </ItemTitle>
-                  </ItemContent>
-                  {writable && s.node_id && (
-                    <>
-                      {s.prompt && (
-                        <ShotGeneration
-                          project={project}
-                          taskScope={`${owner}/${data.continuity}/${s.node_id}`}
-                          title={s.title ?? "分镜"}
-                          prompt={[
-                            s.prompt,
-                            ...(data.definitions ?? []).map((d) =>
-                              [d.name, d.description]
-                                .filter(Boolean)
-                                .join(" · "),
+                        {scene.deliveries?.length
+                          ? "重做本场分镜"
+                          : "制作本场分镜"}
+                      </Button>
+                      {(scene.deliveries?.length ?? 0) > 1 && (
+                        <OptionSelect
+                          label="采用分镜"
+                          size="sm"
+                          disabled={write.locked}
+                          value={commands[i]}
+                          options={[
+                            { value: "", label: "选择本场版本" },
+                            ...(scene.deliveries ?? []).flatMap(
+                              (delivery, index) =>
+                                delivery.command_id
+                                  ? [
+                                      {
+                                        value: delivery.command_id,
+                                        label: `第 ${index + 1} 版`,
+                                      },
+                                    ]
+                                  : [],
                             ),
-                          ].join("\n")}
-                          disabled={write.locked || !!selected}
-                          onAdopt={adoptTake}
+                          ]}
+                          onValueChange={(value) =>
+                            setChoices({ ...choices, [i]: value })
+                          }
                         />
                       )}
-                      <EpisodeTakePicker
-                        projectID={projectID}
-                        owner={owner}
-                        disabled={write.locked || !!selected}
-                        title={s.title ?? ""}
-                        onAdopt={adoptTake}
-                      />
-                    </>
-                  )}
-                </Item>
+                      {isProjectID(delivery?.first_node_id) ? (
+                        <Button asChild size="sm">
+                          <Link
+                            href={`/canvas?${new URLSearchParams({ project_id: projectID, canvas_id: canvasID, node_id: delivery.first_node_id })}`}
+                          >
+                            打开本场分镜
+                          </Link>
+                        </Button>
+                      ) : isProjectID(delivery?.session_id) ? (
+                        <Button asChild size="sm">
+                          <Link
+                            href={`/short-drama/${projectID}?tab=create&session=${delivery.session_id}`}
+                            onNavigate={(event) => {
+                              event.preventDefault();
+                              if (!write.locked)
+                                onOpenSession(delivery.session_id!);
+                            }}
+                          >
+                            查看分镜会话
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </ItemActions>
+                  </div>
+                </div>
               );
             })}
           </ItemGroup>
-          {preview.timeline_node_id ? (
-            <>
-              <div className={styles.sectionHeader}>
-                <Button asChild variant="outline">
+        </CardContent>
+      </Card>
+      {preview && (
+        <Card
+          className="rounded-2xl border-0 bg-card shadow-none"
+          aria-label="整集素材与时间线"
+        >
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-4">
+            <div className="flex items-center gap-2.5">
+              <Clapperboard className="size-4 text-muted-foreground" />
+              <CardTitle className="text-base">镜头视频</CardTitle>
+              <Badge variant="secondary" className="font-normal">
+                {preview.shots?.filter((shot) => shot.status === "ready")
+                  .length ?? 0}
+                /{preview.shots?.length ?? 0} 已采用
+              </Badge>
+            </div>
+            {preview.timeline_node_id ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button asChild variant="secondary" size="sm">
                   <Link
                     href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "edit", episode, node: preview.timeline_node_id })}`}
                     onClick={(event) => {
@@ -840,21 +895,113 @@ function EpisodeWorkspace({
                     nodeTitle={data.title}
                   />
                 ) : (
-                  <p>请在时间线补齐全部已采用镜头，再核对整集。</p>
+                  <span className="text-xs text-muted-foreground">
+                    请在时间线补齐全部已采用镜头，再核对整集。
+                  </span>
                 )}
               </div>
-            </>
-          ) : (
-            preview.digest && (
-              <Button
-                disabled={write.locked || !writable}
-                onClick={() => assemble(preview.digest)}
-              >
-                创建整集时间线
-              </Button>
-            )
-          )}
-        </section>
+            ) : (
+              preview.digest && (
+                <Button
+                  size="sm"
+                  disabled={write.locked || !writable}
+                  onClick={() => assemble(preview.digest)}
+                >
+                  创建整集时间线
+                </Button>
+              )
+            )}
+          </CardHeader>
+          <CardContent className="pt-4">
+            <ItemGroup className="grid gap-2.5">
+              {preview.shots?.map((s, i) => {
+                const adoptTake = async (asset: string, revision: number) => {
+                  const node = s.node_id;
+                  const continuity = data.continuity;
+                  if (!node || !continuity) return false;
+                  return write.submit(async ({ signal }) => {
+                    await adoptAgentEpisodeTake(
+                      params,
+                      {
+                        continuity,
+                        command_id: commands[Math.floor(i / 3)]!,
+                        node_id: node,
+                        asset_id: asset,
+                        revision,
+                        previous_asset_id: s.asset_id,
+                        previous_revision: s.revision,
+                      },
+                      { signal },
+                    );
+                    const value = await assembleAgentEpisodeTimeline(
+                      params,
+                      { continuity, commands },
+                      { signal },
+                    );
+                    setReview({ commands: fingerprint, value });
+                  });
+                };
+                return (
+                  <div
+                    role="listitem"
+                    key={s.node_id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/35 px-3.5 py-2.5 transition-colors hover:bg-accent/40"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-foreground">
+                        第 {Math.floor(i / 3) + 1} 场 · {s.title}
+                      </span>
+                      <Badge
+                        variant={
+                          s.status === "ready"
+                            ? "secondary"
+                            : s.status === "stale_asset"
+                              ? "destructive"
+                              : "outline"
+                        }
+                        className="font-normal"
+                      >
+                        {s.status === "ready"
+                          ? `已采用 · ${(s.duration_ms ?? 0) / 1000} 秒`
+                          : s.status === "stale_asset"
+                            ? "素材已换版"
+                            : "待采用视频"}
+                      </Badge>
+                    </div>
+                    {writable && s.node_id && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {s.prompt && (
+                          <ShotGeneration
+                            project={project}
+                            taskScope={`${owner}/${data.continuity}/${s.node_id}`}
+                            title={s.title ?? "分镜"}
+                            prompt={[
+                              s.prompt,
+                              ...(data.definitions ?? []).map((d) =>
+                                [d.name, d.description]
+                                  .filter(Boolean)
+                                  .join(" · "),
+                              ),
+                            ].join("\n")}
+                            disabled={write.locked || !!selected}
+                            onAdopt={adoptTake}
+                          />
+                        )}
+                        <EpisodeTakePicker
+                          projectID={projectID}
+                          owner={owner}
+                          disabled={write.locked || !!selected}
+                          title={s.title ?? ""}
+                          onAdopt={adoptTake}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </ItemGroup>
+          </CardContent>
+        </Card>
       )}
       <WriteError write={write} />
     </div>

@@ -1,4 +1,6 @@
 "use client";
+import { Sparkles } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { useState } from "react";
 import useSWR from "swr";
@@ -110,49 +112,77 @@ export function EpisodeBreakdown({
     });
   }
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3">
       <Button
         className="w-fit"
-        variant="outline"
+        variant="secondary"
+        size="sm"
         disabled={write.locked}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
+        <Sparkles data-icon="inline-start" />
         剧本资产拆解
       </Button>
       {open && (
-        <FieldSet disabled={write.locked} className="grid gap-3">
-          <FieldLegend className="mb-2 text-sm">
+        <FieldSet
+          disabled={write.locked}
+          className="grid gap-3 rounded-xl bg-muted/40 p-4"
+        >
+          <FieldLegend className="mb-1 text-xs text-muted-foreground">
             从本集场景标题、对白人名及道具清单识别。确认后写入资产库，复用同名已确认设定。
           </FieldLegend>
-          {candidates.isLoading && <p>正在读取本集正文…</p>}
+          {candidates.isLoading && (
+            <p className="text-sm text-muted-foreground">正在读取本集正文…</p>
+          )}
           {candidates.error && (
-            <Button onClick={() => void candidates.mutate()}>
+            <Button
+              size="sm"
+              className="w-fit"
+              onClick={() => void candidates.mutate()}
+            >
               读取失败，重试
             </Button>
           )}
           {candidates.data?.length === 0 && (
-            <p>没有识别到明确的设定，请在资产库手动添加。</p>
+            <p className="text-sm text-muted-foreground">
+              没有识别到明确的设定，请在资产库手动添加。
+            </p>
           )}
-          {candidates.data?.map((s) => (
-            <Label key={key(s)}>
-              <Checkbox
-                checked={!excluded.includes(key(s))}
-                onCheckedChange={(checked) =>
-                  setExcluded((prev) =>
-                    checked
-                      ? prev.filter((x) => x !== key(s))
-                      : [...prev, key(s)],
-                  )
-                }
-              />
-              {assetLabels[s.kind]} · {s.name}
-              <span className="truncate text-muted-foreground">
-                {s.description}
-              </span>
-            </Label>
-          ))}
-          <Button disabled={!chosen.length} className="w-fit" onClick={save}>
+          {candidates.data && candidates.data.length > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {candidates.data.map((s) => (
+                <Label
+                  key={key(s)}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border/50 bg-background/50 px-3 py-2 font-normal transition-colors hover:bg-accent/40"
+                >
+                  <Checkbox
+                    checked={!excluded.includes(key(s))}
+                    onCheckedChange={(checked) =>
+                      setExcluded((prev) =>
+                        checked
+                          ? prev.filter((x) => x !== key(s))
+                          : [...prev, key(s)],
+                      )
+                    }
+                  />
+                  <Badge variant="secondary" className="shrink-0 font-normal">
+                    {assetLabels[s.kind]}
+                  </Badge>
+                  <span className="shrink-0 font-medium">{s.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {s.description}
+                  </span>
+                </Label>
+              ))}
+            </div>
+          )}
+          <Button
+            size="sm"
+            disabled={!chosen.length}
+            className="w-fit"
+            onClick={save}
+          >
             确认入库并选中（{chosen.length}）
           </Button>
         </FieldSet>

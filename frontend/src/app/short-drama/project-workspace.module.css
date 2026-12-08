@@ -101,7 +101,7 @@
   width: 100%;
   max-width: 80rem;
   margin-inline: auto;
-  padding: 1rem clamp(0.75rem, 2vw, 1.5rem);
+  padding: clamp(1.25rem, 3.5vw, 2.5rem) clamp(1rem, 4vw, 3.25rem) 2.5rem;
 }
 .scriptDocument [role="tabpanel"] {
   padding-block: 1rem;
