@@ -15,7 +15,7 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-// WithYjs enables protocol 4 only when its private runtime is configured.
+// WithYjs enables collaboration only when the private runtime is configured.
 func (h *Handler) WithYjs(service *application.YjsService) *Handler { h.yjs = service; return h }
 func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *websocket.Conn, id uuid.UUID, join incoming, messages, cursors <-chan incoming, syncRequests <-chan struct{}, send func(packet) bool, finish func(string, int), log *slog.Logger) {
 	if join.Type != "join" || join.ClientID == uuid.Nil || join.ScopeID == uuid.Nil || join.CSRFToken == "" {
@@ -23,12 +23,24 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		return
 	}
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
+	guardedEditor := join.ProtocolVersion == application.ProtocolVersion
 	var actorID uuid.UUID
 	var lastEpoch uuid.UUID
 	var lastSeq application.Revision = -1
 	var lastRevision application.Revision
-	var lastWritable bool
-	var writeAllowed bool
+	var graphWritable bool
+	var accessWritable, seatWritable bool
+	var presenceWake chan struct{}
+	var leavePresence func()
+	defer func() {
+		if leavePresence != nil {
+			leavePresence()
+		}
+	}()
+	admitWrite := func(eligible bool) bool {
+		seatWritable = h.setPresenceWritable(id, join.ClientID, eligible && accessWritable && guardedEditor)
+		return seatWritable
+	}
 	authorize := func() (identity.Principal, error) {
 		actor, write, err := h.authorize(ctx, request, id, join.ScopeID, join.CSRFToken)
 		if err != nil {
@@ -38,7 +50,10 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			return actor, identity.ErrForbidden
 		}
 		actorID = actor.ID
-		writeAllowed = write
+		accessWritable = write
+		if !write && presenceWake != nil && seatWritable {
+			admitWrite(false)
+		}
 		return actor, nil
 	}
 	fail := func(op string, err error) bool {
@@ -62,7 +77,8 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				return false
 			}
 			if head.Epoch == lastEpoch && head.CommitSeq == lastSeq && head.Revision == lastRevision {
-				return send(packet{Type: "heartbeat", Permissions: &application.Permissions{Read: true, Write: lastWritable && head.Writable && writeAllowed}, Revision: int64(head.Revision), ActorID: actor.ID})
+				canWrite := admitWrite(head.Writable && graphWritable)
+				return send(packet{Type: "heartbeat", Permissions: &application.Permissions{Read: true, Write: canWrite}, Revision: int64(head.Revision), ActorID: actor.ID})
 			}
 			if incremental && head.Epoch == lastEpoch && head.CommitSeq > lastSeq {
 				deltas, err := h.yjs.Deltas(ctx, actor, id, lastEpoch, lastSeq, lastRevision, head)
@@ -73,16 +89,17 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					return false
 				}
 				if len(deltas) > 0 {
+					last := deltas[len(deltas)-1]
+					graphWritable = last.Document.ReadOnlyReason == nil
+					canWrite := admitWrite(last.Document.Permissions.Write && head.Writable && graphWritable)
 					for i := range deltas {
 						permissions := &deltas[i].Document.Permissions
-						permissions.Write = permissions.Write && head.Writable && writeAllowed
+						permissions.Write = permissions.Write && canWrite
 					}
-					last := deltas[len(deltas)-1]
 					if !send(packet{Type: "yjs_delta", YjsDelta: &yjsDeltaBatch{Epoch: head.Epoch, FromSeq: lastSeq, Updates: deltas}, ActorID: actor.ID}) {
 						return false
 					}
 					lastSeq, lastRevision = last.CommitSeq, last.Document.Revision
-					lastWritable = last.Document.ReadOnlyReason == nil
 					return true
 				}
 			}
@@ -94,14 +111,27 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			fail("", err)
 			return false
 		}
-		if len(state.State) == 0 && state.Document.Permissions.Write && writeAllowed {
+		if presenceWake == nil {
+			var ok bool
+			presenceWake, leavePresence, ok = h.joinPresence(id, state.Document.ProjectID, actorID, join.ClientID)
+			if !ok {
+				send(packet{Type: "error", Status: 429, Code: "presence_capacity"})
+				return false
+			}
+		}
+		canWrite := admitWrite(state.Document.Permissions.Write)
+		if len(state.State) == 0 && canWrite {
 			state, err = h.yjs.Initialize(ctx, actor, id, state.Document.Revision)
 			if err != nil {
 				fail("", err)
 				return false
 			}
 		}
-		state.Document.Permissions.Write = state.Document.Permissions.Write && writeAllowed
+		graphWritable = state.Document.ReadOnlyReason == nil
+		if canWrite && !state.Document.Permissions.Write {
+			canWrite = admitWrite(false)
+		}
+		state.Document.Permissions.Write = state.Document.Permissions.Write && canWrite
 		if len(state.State) == 0 {
 			return send(packet{Type: "yjs_migration_required", YjsState: &state, ActorID: actor.ID})
 		}
@@ -111,18 +141,11 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		lastEpoch = state.Epoch
 		lastSeq = state.CommitSeq
 		lastRevision = state.Document.Revision
-		lastWritable = state.Document.ReadOnlyReason == nil
 		return send(packet{Type: "heartbeat", Permissions: &state.Document.Permissions, Revision: int64(state.Document.Revision), ActorID: actor.ID})
 	}
 	if !syncHead(true) {
 		return
 	}
-	presenceWake, leavePresence, ok := h.joinPresence(id, actorID, join.ClientID)
-	if !ok {
-		send(packet{Type: "error", Status: 429, Code: "presence_capacity"})
-		return
-	}
-	defer leavePresence()
 	if r := join.Recovery; r != nil {
 		switch r.Reason {
 		case "peer_close", "watchdog", "socket_error", "access_expired":
@@ -140,7 +163,8 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			fail("", err)
 			return false
 		}
-		return send(packet{Type: "yjs_presence", Presence: h.presenceSnapshot(id)})
+		peers, capacity := h.presenceSnapshot(id, join.ClientID)
+		return send(packet{Type: "yjs_presence", Presence: peers, EditorCapacity: &capacity})
 	}
 	wake, unsubscribe := h.subscribe(id)
 	defer unsubscribe()
@@ -173,7 +197,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			if !syncHead(false) {
 				return
 			}
-			h.updatePresence(id, actorID, join.ClientID, nil, true)
+			h.updatePresence(id, actorID, join.ClientID, nil)
 		case msg := <-cursors:
 			if time.Since(lastCursor) < 80*time.Millisecond {
 				continue
@@ -182,10 +206,8 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				fail("", err)
 				return
 			}
-			var input struct {
-				Cursor *Cursor `json:"cursor"`
-			}
-			if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actorID, join.ClientID, input.Cursor, false) {
+			var input presenceInput
+			if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actorID, join.ClientID, &input) {
 				send(packet{Type: "error", Status: 422, Code: "invalid_presence"})
 				continue
 			}
@@ -247,7 +269,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				if err == nil && replay != nil {
 					result = *replay
 				} else if err == nil {
-					if !writeAllowed {
+					if !accessWritable || !seatWritable {
 						err = errReadOnly
 					} else {
 						result, err = h.yjs.RestoreVersion(ctx, actor, id, input)
@@ -265,7 +287,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				}
 
 			case "yjs_initialize":
-				if !writeAllowed {
+				if !accessWritable || !seatWritable {
 					if !fail(msg.OpID, errReadOnly) {
 						return
 					}
@@ -297,10 +319,11 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				}
 				receipt, err := h.yjs.Resolve(ctx, actor, id, input)
 				if err == nil && receipt == nil && msg.Type == "yjs_submit" {
-					if !writeAllowed {
+					if !accessWritable || !seatWritable {
 						err = errReadOnly
 					} else {
 						var accepted application.YjsReceipt
+						input.RequireGuard = true
 						accepted, err = h.yjs.Submit(ctx, actor, id, input)
 						if err == nil {
 							receipt = &accepted

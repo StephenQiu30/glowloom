@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
-
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
@@ -17,13 +15,23 @@ import (
 	live "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 type yjsPacket struct {
-	Type     string          `json:"type"`
-	Status   int             `json:"status"`
-	State    canvas.YjsState `json:"yjs_state"`
-	Presence []live.Presence `json:"presence"`
+	Type           string             `json:"type"`
+	Status         int                `json:"status"`
+	State          canvas.YjsState    `json:"yjs_state"`
+	Presence       []live.Presence    `json:"presence"`
+	Permissions    canvas.Permissions `json:"permissions"`
+	Code           string             `json:"code"`
+	Receipt        *canvas.YjsReceipt `json:"yjs_receipt"`
+	EditorCapacity struct {
+		Count   int  `json:"count"`
+		Limit   int  `json:"limit"`
+		Waiting bool `json:"waiting"`
+	} `json:"editor_capacity"`
 }
 
 func readYjsUntil(t *testing.T, socket *websocket.Conn, accept func(yjsPacket) bool) yjsPacket {
@@ -44,7 +52,7 @@ func readYjsUntil(t *testing.T, socket *websocket.Conn, accept func(yjsPacket) b
 }
 func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *testing.T) {
 	address := canvasfixture.RuntimeURL(t)
-	first, second, team, _ := newTeamLiveFixtures(t, func(cfg *config.Config) {
+	first, second, team, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
 		cfg.CanvasRuntimeURL = address
 		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
 	})
@@ -61,11 +69,11 @@ func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *test
 		if i == 1 {
 			f = second
 		}
-		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 4, "client_id": clients[i], "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": clients[i], "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 		readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 	}
 	readYjsUntil(t, sockets[0], func(p yjsPacket) bool { return p.Type == "yjs_presence" && len(p.Presence) == 3 })
-	liveSend(t, sockets[1], map[string]any{"type": "yjs_presence", "body": map[string]any{"cursor": map[string]any{"x": 125, "y": 240}}})
+	liveSend(t, sockets[1], map[string]any{"type": "yjs_presence", "body": map[string]any{"cursor": map[string]any{"x": 125, "y": 240}, "activity": map[string]any{"kind": "move", "nodeIds": []string{node.String()}}}})
 	observed := readYjsUntil(t, sockets[2], func(p yjsPacket) bool {
 		for _, peer := range p.Presence {
 			if peer.ClientID == clients[1] && peer.Cursor != nil {
@@ -75,8 +83,8 @@ func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *test
 		return false
 	})
 	for _, peer := range observed.Presence {
-		if peer.ClientID == clients[1] && (peer.ActorID != second.actor.ID || peer.Cursor.X != 125 || peer.Cursor.Y != 240) {
-			t.Fatal("presence spoofed identity or wrong coordinates")
+		if peer.ClientID == clients[1] && (peer.ActorID != second.actor.ID || peer.Cursor.X != 125 || peer.Cursor.Y != 240 || !peer.Writable || peer.Activity == nil || peer.Activity.Kind != "move" || !slices.Equal(peer.Activity.NodeIDs, []string{node.String()})) {
+			t.Fatal("incorrect presence identity, position, or activity")
 		}
 	}
 	current, err := service.Load(t.Context(), first.actor, first.doc.ID)
@@ -94,6 +102,72 @@ func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *test
 	readYjsUntil(t, sockets[0], func(p yjsPacket) bool { return p.Type == "yjs_presence" && len(p.Presence) == 2 })
 	_ = sockets[2].Close(websocket.StatusNormalClosure, "test page closed")
 	readYjsUntil(t, sockets[0], func(p yjsPacket) bool { return p.Type == "yjs_presence" && len(p.Presence) == 1 })
+}
+
+func TestYjsProjectEditorCapacityKeepsReadersAndFencesWrites(t *testing.T) {
+	address := canvasfixture.RuntimeURL(t)
+	var fixtureConfig config.Config
+	first, second, team, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
+		cfg.CanvasRuntimeURL = address
+		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
+		fixtureConfig = *cfg
+	})
+	join := func(f liveFixture) (*websocket.Conn, uuid.UUID, canvas.YjsState) {
+		t.Helper()
+		socket := f.dialQuery(t, "?yjs_delta=1")
+		client := uuid.New()
+		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": client, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+		snapshot := readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
+		return socket, client, snapshot.State
+	}
+	_, _, initial := join(first)
+	if !initial.Document.Permissions.Write {
+		t.Fatal("project owner should have an editor seat")
+	}
+	releasable, _, _ := join(second)
+	newMember := func(name string) liveFixture {
+		t.Helper()
+		f := first
+		f.auth = identityfixture.Create(t, first.db, fixtureConfig, name, uuid.NewString()+"Aa!")
+		if err := first.db.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'member','active',now(),'invited')`, team, f.auth.User.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	for i := 0; i < 6; i++ {
+		_, _, state := join(newMember("Capacity editor"))
+		if !state.Document.Permissions.Write {
+			t.Fatalf("editor %d did not get a seat", i+3)
+		}
+	}
+	waiting, client, baseline := join(newMember("Waiting editor"))
+	if !baseline.Document.Permissions.Read || baseline.Document.Permissions.Write {
+		t.Fatal("ninth editor should receive the current canvas in read-only mode")
+	}
+	capacity := readYjsUntil(t, waiting, func(p yjsPacket) bool { return p.Type == "yjs_presence" }).EditorCapacity
+	if capacity.Count != 8 || capacity.Limit != 8 || !capacity.Waiting {
+		t.Fatalf("wrong capacity report: %+v", capacity)
+	}
+	input := yjsEdit(t, baseline, node, "席位释放后保存", false)
+	input.SessionID = client
+	input.Guard = &canvas.YjsWriteGuard{BaseSeq: baseline.CommitSeq}
+	submit := map[string]any{"type": "yjs_submit", "op_id": input.UpdateID.String(), "body": input}
+	liveSend(t, waiting, submit)
+	denied := readYjsUntil(t, waiting, func(p yjsPacket) bool { return p.Type == "error" })
+	if denied.Code != "canvas_read_only" {
+		t.Fatalf("over-capacity write was not fenced: %+v", denied)
+	}
+	if err := releasable.Close(websocket.StatusNormalClosure, "released editor seat"); err != nil {
+		t.Fatal(err)
+	}
+	readYjsUntil(t, waiting, func(p yjsPacket) bool {
+		return p.Type == "heartbeat" && p.Permissions.Write
+	})
+	liveSend(t, waiting, submit)
+	saved := readYjsUntil(t, waiting, func(p yjsPacket) bool { return p.Type == "yjs_ack" })
+	if saved.Receipt == nil || saved.Receipt.Status != canvas.YjsReceiptStatusAccepted {
+		t.Fatalf("write after receiving a seat was not accepted: %+v", saved.Receipt)
+	}
 }
 
 func TestYjsTeamHistoryRestoreThroughAuthenticatedSocket(t *testing.T) {
@@ -117,7 +191,7 @@ func TestYjsTeamHistoryRestoreThroughAuthenticatedSocket(t *testing.T) {
 	}
 	socket := first.dial(t)
 	client := uuid.New()
-	liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 4, "client_id": client, "scope_id": first.actor.ScopeID, "csrf_token": first.auth.CSRFToken})
+	liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": client, "scope_id": first.actor.ScopeID, "csrf_token": first.auth.CSRFToken})
 	readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 	command := canvas.YjsRestore{ID: uuid.New(), SessionID: client, VersionID: versions[0].ID, Epoch: initial.Epoch, CommitSeq: edited.CommitSeq}
 	liveSend(t, socket, map[string]any{"type": "yjs_restore", "op_id": command.ID.String(), "body": command})
@@ -177,7 +251,7 @@ func TestYjsOptInDeltaPrecedesReceiptAndMissingHistoryFallsBack(t *testing.T) {
 		if i == 0 {
 			id = client
 		}
-		liveSend(t, []*websocket.Conn{writer, reader, legacy}[i], map[string]any{"type": "join", "protocol_version": 4, "client_id": id, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+		liveSend(t, []*websocket.Conn{writer, reader, legacy}[i], map[string]any{"type": "join", "protocol_version": 5, "client_id": id, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 	}
 	initial := readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" }).State
 	for _, socket := range []*websocket.Conn{reader, legacy} {
@@ -185,6 +259,7 @@ func TestYjsOptInDeltaPrecedesReceiptAndMissingHistoryFallsBack(t *testing.T) {
 	}
 	input := yjsEdit(t, initial, node, "连续增量", false)
 	input.SessionID = client
+	input.Guard = &canvas.YjsWriteGuard{BaseSeq: initial.CommitSeq}
 	liveSend(t, writer, map[string]any{"type": "yjs_submit", "op_id": input.UpdateID.String(), "body": input})
 	for _, socket := range []*websocket.Conn{writer, reader} {
 		p := readYjsUntil(t, socket, func(p yjsPacket) bool {

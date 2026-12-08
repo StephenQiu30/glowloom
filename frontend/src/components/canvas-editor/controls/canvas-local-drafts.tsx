@@ -10,7 +10,16 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 
-type Source = { sourceId: string; fields: RecoveryField[] };
+type Source = { sourceId: string; reason?: string; fields: RecoveryField[] };
+
+const draftMessages: Record<string, string> = {
+  FIELD_CONFLICT: "这份修改已保留在本页。",
+  TARGET_DELETED: "目标节点已被删除。可以把你的内容恢复为新节点。",
+  REMOTE_DELETED: "目标节点已被删除。可以把你的内容恢复为新节点。",
+  REVIEW_STALE: "画布已更新，这份修改已保留在本页。",
+  EPOCH_CHANGED: "这份草稿来自画布恢复前的版本。",
+  WRITE_BASE_EXPIRED: "这份草稿来自更早的画布版本。",
+};
 type Actions = {
   writable: boolean;
   commitSeq: string;
@@ -33,6 +42,18 @@ function preview(field: RecoveryField, cell: RecoveryField["after"]) {
   if (!cell.exists) return "已移除";
   if (typeof cell.value === "string") return cell.value || "空白";
   const data = object(cell.value);
+  if (field.field === "placement") {
+    const position = object(data.position);
+    if (typeof position.x === "number" && typeof position.y === "number")
+      return `X ${Math.round(position.x)}，Y ${Math.round(position.y)}`;
+  }
+  if (
+    field.field === "size" &&
+    typeof data.width === "number" &&
+    typeof data.height === "number"
+  )
+    return `${Math.round(data.width)} × ${Math.round(data.height)}`;
+
   const config = object(data.config);
   const draft = object(config.draft);
   const palette = object(object(config.cinema_kit).palette).name;
@@ -73,6 +94,9 @@ function Draft({
   discard,
 }: Actions & { source: Source }) {
   const [busy, setBusy] = useState(false);
+  const reason = source.reason && draftMessages[source.reason];
+  const applyTogether =
+    source.reason === "FIELD_CONFLICT" || source.reason === "REVIEW_STALE";
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -86,36 +110,61 @@ function Draft({
   };
   return (
     <section className="grid gap-2 border-b pb-2 last:border-0 last:pb-0">
+      {reason && <p className="text-sm">{reason}</p>}
       {source.fields.map((field) => (
         <div className="grid gap-1" key={field.key}>
           <div className="line-clamp-3 break-words">
-            {preview(field, field.after)}
+            我的修改：{preview(field, field.after)}
           </div>
           {!field.copyRequired && (
             <span className="line-clamp-2 text-xs text-muted-foreground">
-              当前：{preview(field, field.current)}
+              当前版本：{preview(field, field.current)}
             </span>
           )}
-          <Button
-            className="justify-self-start"
-            variant="secondary"
-            size="xs"
-            disabled={busy || !writable}
-            onClick={() =>
-              void run(() =>
-                apply(
-                  source.sourceId,
-                  [{ ...field, copyNode: field.copyRequired }],
-                  commitSeq,
-                ),
-              )
-            }
-          >
-            {field.copyRequired ? "另存为新节点" : "应用这项修改"}
-          </Button>
+          {!applyTogether && (
+            <Button
+              className="justify-self-start"
+              variant="secondary"
+              size="xs"
+              disabled={busy || !writable}
+              onClick={() =>
+                void run(() =>
+                  apply(
+                    source.sourceId,
+                    [{ ...field, copyNode: field.copyRequired }],
+                    commitSeq,
+                  ),
+                )
+              }
+            >
+              {field.copyRequired ? "另存为新节点" : "恢复这项内容"}
+            </Button>
+          )}
         </div>
       ))}
-      <div className="flex items-center gap-1">
+      {applyTogether && (
+        <Button
+          className="justify-self-start"
+          variant="secondary"
+          size="xs"
+          disabled={busy || !writable}
+          onClick={() =>
+            void run(() =>
+              apply(
+                source.sourceId,
+                source.fields.map((field) => ({
+                  ...field,
+                  copyNode: field.copyRequired,
+                })),
+                commitSeq,
+              ),
+            )
+          }
+        >
+          恢复这组修改
+        </Button>
+      )}
+      <div className="flex flex-wrap items-center gap-1">
         <Button
           variant="ghost"
           size="xs"
@@ -126,7 +175,11 @@ function Draft({
               : setConfirmDiscard(true)
           }
         >
-          {confirmDiscard ? "确认放弃这份草稿" : "放弃草稿"}
+          {confirmDiscard
+            ? "确认放弃这份草稿"
+            : reason
+              ? "保留当前版本"
+              : "放弃草稿"}
         </Button>
         {confirmDiscard && (
           <Button
@@ -152,17 +205,17 @@ export function CanvasLocalDrafts({
     <Popover>
       <PopoverTrigger asChild>
         <Button size="xs" variant="ghost">
-          本机草稿
+          本页草稿
         </Button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        aria-label="本机草稿"
+        aria-label="本页草稿"
         className="max-h-(--radix-popover-content-available-height) overflow-auto"
       >
         {remainingDrafts > 0 && (
           <p className="text-xs text-muted-foreground">
-            还有 {remainingDrafts} 份本机草稿。
+            还有 {remainingDrafts} 份本页草稿。
           </p>
         )}
         {sources.map((source) => (

@@ -53,6 +53,7 @@ import { removeCanvasReferences } from "../lib/canvas-reference-state.ts";
 import {
   admitCanvasConnectionGraph,
   type CanvasDocumentIntegration,
+  type CanvasWriteBaseline,
 } from "../types/canvas-document-integration.ts";
 import { useCanvasViewState } from "../hooks/use-canvas-view-state.ts";
 import {
@@ -410,6 +411,7 @@ type CanvasNodeResizeGesture = CanvasPointerCapture & {
   ratio?: number;
   preview: CanvasResizeRect;
   frame: number | null;
+  writeBase?: CanvasWriteBaseline;
 };
 
 function releaseCanvasPointer({ pointerID, target }: CanvasPointerCapture) {
@@ -547,11 +549,13 @@ function InfiniteCanvasPage({
     | (CanvasPointerCapture & {
         awaitingMousePress: boolean;
         session: CanvasNodeDragSession;
+        writeBase?: CanvasWriteBaseline;
       })
     | null
   >(null);
   const nodeResizeRef = useRef<CanvasNodeResizeGesture | null>(null);
   const resizedNodeIds = useRef(new Set<string>());
+  const pendingWriteBase = useRef<CanvasWriteBaseline | undefined>(undefined);
   const [nodeResizePreview, setNodeResizePreview] = useState<{
     nodeId: string;
     rect: CanvasResizeRect;
@@ -606,10 +610,21 @@ function InfiniteCanvasPage({
     [],
   );
   const setNodes = useCallback(
-    (next: SetStateAction<CanvasNodeData[]>) => {
+    (
+      next: SetStateAction<CanvasNodeData[]>,
+      writeBase?: CanvasWriteBaseline,
+    ) => {
       const value =
         typeof next === "function" ? next(nodesStateRef.current) : next;
       if (!admitGraph(value, connectionsStateRef.current)) return false;
+      if (
+        writeBase !== undefined &&
+        (pendingWriteBase.current === undefined ||
+          (writeBase.epoch === pendingWriteBase.current.epoch &&
+            BigInt(writeBase.commitSeq) <
+              BigInt(pendingWriteBase.current.commitSeq)))
+      )
+        pendingWriteBase.current = writeBase;
       nodesStateRef.current = value;
       setNodesState(value);
       return true;
@@ -893,11 +908,13 @@ function InfiniteCanvasPage({
       viewport: savedViewport,
     };
     const stable = !composing && !pointerActive;
+    const writeBase = pendingWriteBase.current;
+    if (stable) pendingWriteBase.current = undefined;
     if (resizedNodeIds.current.size) {
       const resizing = [...resizedNodeIds.current];
       if (stable) resizedNodeIds.current.clear();
-      integration.onChange(state, stable, resizing);
-    } else integration.onChange(state, stable);
+      integration.onChange(state, stable, resizing, writeBase);
+    } else integration.onChange(state, stable, undefined, writeBase);
   }, [
     nodes,
     connections,
@@ -2229,6 +2246,37 @@ function InfiniteCanvasPage({
     () => nodes.filter((node) => selectedNodeIds.has(node.id)),
     [nodes, selectedNodeIds],
   );
+  const [focusedInputNode, setFocusedInputNode] = useState<string>();
+  const onActivity = documentIntegration?.onActivity;
+  const frozen = documentIntegration?.frozen;
+  const connectingNode = connectingParams?.nodeId;
+  useEffect(() => {
+    if (!onActivity) return;
+    const selected = [...selectedNodeIds].slice(0, 12);
+    const moving = nodeDragRef.current?.session.movedIds;
+    if (!frozen && resizedNodeId) {
+      onActivity({ kind: "resize", nodeIds: [resizedNodeId] });
+    } else if (!frozen && isNodeDragging && moving?.size) {
+      onActivity({ kind: "move", nodeIds: [...moving].slice(0, 12) });
+    } else if (!frozen && connectionDragging && connectingNode) {
+      onActivity({ kind: "connect", nodeIds: [connectingNode] });
+    } else if (!frozen && focusedInputNode) {
+      onActivity({ kind: "edit", nodeIds: [focusedInputNode] });
+    } else {
+      onActivity(
+        selected.length ? { kind: "select", nodeIds: selected } : null,
+      );
+    }
+  }, [
+    onActivity,
+    frozen,
+    resizedNodeId,
+    isNodeDragging,
+    connectionDragging,
+    connectingNode,
+    focusedInputNode,
+    selectedNodeIds,
+  ]);
   const prepareAudioSources = documentIntegration?.audioConnections?.prepare;
   useEffect(() => {
     prepareAudioSources?.(selectedNodes);
@@ -3214,6 +3262,7 @@ function InfiniteCanvasPage({
         pointerID: event.pointerId,
         awaitingMousePress: event.pointerType === "mouse",
         session,
+        writeBase: integrationRef.current?.getWriteBase?.(),
       };
       historyPausedRef.current = true;
       setIsNodeDragging(true);
@@ -3308,7 +3357,7 @@ function InfiniteCanvasPage({
             if (node.metadata?.groupId === groupId) return node;
             return { ...node, metadata: { ...node.metadata, groupId } };
           });
-        });
+        }, drag.writeBase);
       }
 
       if (wasClick && clickedNodeId) {
@@ -3332,17 +3381,23 @@ function InfiniteCanvasPage({
   );
 
   const handleNodeResize = useCallback(
-    (nodeId: string, rect: CanvasResizeRect) => {
+    (
+      nodeId: string,
+      rect: CanvasResizeRect,
+      writeBase?: CanvasWriteBaseline,
+    ) => {
       if (hasGraphGesture() || viewportPointerOwner.current) return;
       const current = nodesStateRef.current.find((node) => node.id === nodeId);
       if (!current || nodeHasResizeGeometry(current, rect)) return;
       const resizeIDs = resizedNodeIds.current;
       const alreadyPending = resizeIDs.has(nodeId);
       if (integrationRef.current) resizeIDs.add(nodeId);
-      const accepted = setNodes((prev) =>
-        prev.map((node) =>
-          node.id === nodeId ? applyCanvasNodeResize(node, rect) : node,
-        ),
+      const accepted = setNodes(
+        (prev) =>
+          prev.map((node) =>
+            node.id === nodeId ? applyCanvasNodeResize(node, rect) : node,
+          ),
+        writeBase,
       );
       if (!accepted) {
         if (!alreadyPending) resizeIDs.delete(nodeId);
@@ -3385,6 +3440,7 @@ function InfiniteCanvasPage({
         ratio: getNodeResizeRatio(node),
         preview: initial,
         frame: null,
+        writeBase: integrationRef.current?.getWriteBase?.(),
       };
       setNodeResizePreview({ nodeId, rect: initial });
     },
@@ -3418,7 +3474,11 @@ function InfiniteCanvasPage({
       const gesture = endNodeResize();
       if (
         gesture?.target.isConnected &&
-        nodesStateRef.current.some((node) => nodeMatchesResize(node, gesture))
+        nodesStateRef.current.some((node) =>
+          gesture.writeBase !== undefined
+            ? node.id === gesture.nodeId && node.type === gesture.nodeType
+            : nodeMatchesResize(node, gesture),
+        )
       ) {
         handleNodeResize(
           gesture.nodeId,
@@ -3426,6 +3486,7 @@ function InfiniteCanvasPage({
             gesture,
             screenToCanvas(event.clientX, event.clientY),
           ),
+          gesture.writeBase,
         );
       }
     },
@@ -3443,7 +3504,11 @@ function InfiniteCanvasPage({
       (documentIntegration?.frozen ||
         referencePickerNodeId ||
         !gesture.target.isConnected ||
-        !nodes.some((node) => nodeMatchesResize(node, gesture)))
+        !nodes.some((node) =>
+          gesture.writeBase !== undefined
+            ? node.id === gesture.nodeId && node.type === gesture.nodeType
+            : nodeMatchesResize(node, gesture),
+        ))
     )
       cancelNodeResize();
   }, [
@@ -4143,9 +4208,11 @@ function InfiniteCanvasPage({
   );
 
   const handleNodeTitleChange = useCallback(
-    (nodeId: string, title: string) => {
-      setNodes((prev) =>
-        prev.map((node) => (node.id === nodeId ? { ...node, title } : node)),
+    (nodeId: string, title: string, writeBase?: CanvasWriteBaseline) => {
+      setNodes(
+        (prev) =>
+          prev.map((node) => (node.id === nodeId ? { ...node, title } : node)),
+        writeBase,
       );
     },
     [setNodes],
@@ -6948,6 +7015,20 @@ function InfiniteCanvasPage({
             );
         }}
         onPointerLeave={() => documentIntegration?.onCursor?.(null)}
+        onFocusCapture={(event) => {
+          if (onActivity && event.currentTarget.contains(event.target))
+            setFocusedInputNode(canvasInputNode(event.target));
+        }}
+        onBlurCapture={(event) => {
+          if (!onActivity || !event.currentTarget.contains(event.target))
+            return;
+          setFocusedInputNode(
+            event.relatedTarget instanceof Element &&
+              event.currentTarget.contains(event.relatedTarget)
+              ? canvasInputNode(event.relatedTarget)
+              : undefined,
+          );
+        }}
       >
         <InfiniteCanvas
           containerRef={containerRef}
@@ -7016,7 +7097,7 @@ function InfiniteCanvasPage({
           onContextMenu={preventCanvasContextMenu}
           onDrop={handleDrop}
         >
-          {documentIntegration?.presenceOverlay}
+          {documentIntegration?.presenceOverlay?.(viewBounds)}
           <svg
             data-canvas-drag-guides
             aria-hidden="true"
@@ -7254,6 +7335,7 @@ function InfiniteCanvasPage({
                   )
                 }
                 onTitleChange={handleNodeTitleChange}
+                getWriteBase={documentIntegration?.getWriteBase}
                 onColorTagChange={(nodeID, tag) =>
                   handleColorTagChange(new Set([nodeID]), tag)
                 }
@@ -8059,4 +8141,14 @@ function InfiniteCanvasPage({
       </section>
     </section>
   );
+}
+
+function canvasInputNode(target: Element): string | undefined {
+  if (
+    !target.closest(
+      'textarea, input:is([type="text"], [type="number"], :not([type])), [contenteditable="true"]',
+    )
+  )
+    return;
+  return target.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
 }

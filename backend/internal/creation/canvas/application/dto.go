@@ -13,9 +13,10 @@ import (
 
 // Versions are independent: protocol 4 exclusively carries Yjs updates.
 const (
-	ProtocolVersion  = 4
-	OperationVersion = 1
-	SchemaVersion    = 1
+	ProtocolVersion         = 5
+	ReadOnlyProtocolVersion = 4
+	OperationVersion        = 1
+	SchemaVersion           = 1
 )
 
 // Revision is a canonical nonnegative signed-64-bit decimal string on the wire.

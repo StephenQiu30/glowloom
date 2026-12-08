@@ -31,7 +31,7 @@ func (t *governanceTx) Invitation(id uuid.UUID, hash []byte) (application.Invita
 	return i, nil
 }
 func (t *governanceTx) InsertInvitation(i application.Invitation) error {
-	if err := t.db.Exec(`UPDATE identity.invitation SET status='expired',revision=revision+1,updated_at=? WHERE status='pending' AND expires_at<=?`, i.CreatedAt, i.CreatedAt).Error; err != nil {
+	if err := t.db.Exec(`UPDATE identity.invitation SET status='expired',link_key_id=NULL,link_secret=NULL,revision=revision+1,updated_at=? WHERE status='pending' AND expires_at<=?`, i.CreatedAt, i.CreatedAt).Error; err != nil {
 		return err
 	}
 	var pending application.PendingTeamInvitationError
@@ -54,10 +54,10 @@ func (t *governanceTx) InsertInvitation(i application.Invitation) error {
 			return application.ErrGovernanceConflict
 		}
 	}
-	return t.db.Exec(`INSERT INTO identity.invitation(id,kind,team_id,email_key,team_role,inviter_id,status,token_hash,expires_at,membership_revision,revision,created_at,updated_at,platform_issued) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, i.ID, i.Kind, i.TeamID, i.EmailKey, i.TeamRole, i.InviterID, i.Status, i.TokenHash, i.ExpiresAt, i.MembershipRevision, i.Revision, i.CreatedAt, i.CreatedAt, i.PlatformIssued).Error
+	return t.db.Exec(`INSERT INTO identity.invitation(id,kind,team_id,email_key,team_role,inviter_id,status,token_hash,expires_at,membership_revision,revision,created_at,updated_at,platform_issued,canvas_id,project_id,scope_id,link_key_id,link_secret) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,''),?)`, i.ID, i.Kind, i.TeamID, i.EmailKey, i.TeamRole, i.InviterID, i.Status, i.TokenHash, i.ExpiresAt, i.MembershipRevision, i.Revision, i.CreatedAt, i.CreatedAt, i.PlatformIssued, i.CanvasID, i.ProjectID, i.ScopeID, i.LinkKeyID, i.LinkSecret).Error
 }
 func (t *governanceTx) SaveInvitation(i application.Invitation, now time.Time) error {
-	r := t.db.Exec(`UPDATE identity.invitation SET status=?,token_hash=?,expires_at=?,accepted_user_id=?,revision=?,updated_at=? WHERE id=? AND revision=? AND status='pending'`, i.Status, i.TokenHash, i.ExpiresAt, i.AcceptedUserID, i.Revision, now, i.ID, i.Revision-1)
+	r := t.db.Exec(`UPDATE identity.invitation SET status=?,token_hash=?,expires_at=?,accepted_user_id=?,link_key_id=CASE WHEN ?='pending' THEN link_key_id END,link_secret=CASE WHEN ?='pending' THEN link_secret END,revision=?,updated_at=? WHERE id=? AND revision=? AND status='pending'`, i.Status, i.TokenHash, i.ExpiresAt, i.AcceptedUserID, i.Status, i.Status, i.Revision, now, i.ID, i.Revision-1)
 	if r.Error != nil {
 		return r.Error
 	}
@@ -93,19 +93,38 @@ func (t *governanceTx) SaveInvitationReceipt(key uuid.UUID, hash string, i appli
 	if err != nil {
 		return err
 	}
-	return t.db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at,create_time,update_time) VALUES(?,?,?,?,201,?::jsonb,?,?,?)`, uuid.New(), t.actor.ID, "invitation.create:"+key.String(), hash, string(body), now.Add(24*time.Hour), now, now).Error
+	expires := now.Add(24 * time.Hour)
+	if i.CanvasID != nil {
+		expires = i.ExpiresAt
+	}
+	return t.db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at,create_time,update_time) VALUES(?,?,?,?,201,?::jsonb,?,?,?)`, uuid.New(), t.actor.ID, "invitation.create:"+key.String(), hash, string(body), expires, now, now).Error
 }
 func (t *governanceTx) ReserveInvitationMail(email string, now time.Time) error {
-	b, err := t.Budget("invitation/" + email)
+	return t.reserveInvitationBudget("invitation/"+email, now, 5, 10, time.Minute)
+}
+
+// ReserveCanvasInvitation caps issuer and team bursts while allowing different recipients.
+func (t *governanceTx) ReserveCanvasInvitation(email string, team uuid.UUID, now time.Time) error {
+	if err := t.ReserveInvitationMail(email, now); err != nil {
+		return err
+	}
+	if err := t.reserveInvitationBudget("canvas-invitation/issuer/"+t.actor.ID.String(), now, 30, 80, 0); err != nil {
+		return err
+	}
+	return t.reserveInvitationBudget("canvas-invitation/team/"+team.String(), now, 60, 150, 0)
+}
+
+func (t *governanceTx) reserveInvitationBudget(key string, now time.Time, hour, day int, interval time.Duration) error {
+	b, err := t.Budget(key)
 	if err != nil {
 		return err
 	}
 	b.Prune(now)
-	if wait := b.RetryAfter(now, 5, 10, time.Minute); wait > 0 {
+	if wait := b.RetryAfter(now, hour, day, interval); wait > 0 {
 		return &application.RateLimit{RetryAfter: wait}
 	}
 	b.SentAt = append(b.SentAt, now)
-	return t.SaveBudget("invitation/"+email, b)
+	return t.SaveBudget(key, b)
 }
 
 // RevokePendingTeamInvitations invalidates proofs under the caller's shared governance lock.
@@ -117,5 +136,24 @@ func (s *Store) RevokePendingTeamInvitations(ctx context.Context, team uuid.UUID
 	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return application.ErrGovernanceConflict
 	}
-	return s.db.WithContext(ctx).Exec(`UPDATE identity.invitation SET status='revoked',revision=revision+1,updated_at=? WHERE team_id=? AND kind='team' AND status='pending'`, now, team).Error
+	return s.db.WithContext(ctx).Exec(`UPDATE identity.invitation SET status='revoked',link_key_id=NULL,link_secret=NULL,revision=revision+1,updated_at=? WHERE team_id=? AND kind='team' AND status='pending'`, now, team).Error
+}
+
+func (t *governanceTx) CanvasInvitationTarget(ctx context.Context, actor application.Principal, id uuid.UUID, authorize bool) (application.CanvasInvitationTarget, error) {
+	if t.canvasInvitation == nil {
+		return application.CanvasInvitationTarget{}, application.ErrGovernanceConflict
+	}
+	return t.canvasInvitation(ctx, actor, id, authorize)
+}
+
+// ExpireCanvasInvitationLinks removes recoverable proofs in bounded batches.
+func (s *Store) ExpireCanvasInvitationLinks(ctx context.Context, now time.Time, limit int) error {
+	return s.db.WithContext(ctx).Exec(`WITH expired AS (
+		SELECT id FROM identity.invitation
+		WHERE status='pending' AND link_secret IS NOT NULL AND expires_at<=?
+		ORDER BY expires_at,id LIMIT ? FOR UPDATE SKIP LOCKED
+	)
+	UPDATE identity.invitation i
+	SET status='expired',link_key_id=NULL,link_secret=NULL,revision=i.revision+1,updated_at=?
+	FROM expired WHERE i.id=expired.id`, now, limit, now).Error
 }

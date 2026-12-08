@@ -28,12 +28,13 @@ type Authorize func(context.Context, *http.Request, uuid.UUID, uuid.UUID, string
 
 // Handler owns only bounded connection notification hints, never document data.
 type Handler struct {
-	presence  map[uuid.UUID]*presenceRoom
-	yjs       *application.YjsService
-	authorize Authorize
-	origin    string
-	mu        sync.Mutex
-	watchers  map[uuid.UUID]map[chan struct{}]struct{}
+	presence        map[uuid.UUID]*presenceRoom
+	projectPresence map[uuid.UUID]*projectPresence
+	yjs             *application.YjsService
+	authorize       Authorize
+	origin          string
+	mu              sync.Mutex
+	watchers        map[uuid.UUID]map[chan struct{}]struct{}
 }
 
 // NewHandler injects the existing application and current session authority.
@@ -102,6 +103,7 @@ type yjsDeltaBatch struct {
 
 type packet struct {
 	YjsDelta          *yjsDeltaBatch                `json:"yjs_delta,omitempty"`
+	EditorCapacity    *editorCapacity               `json:"editor_capacity,omitempty"`
 	Presence          []Presence                    `json:"presence,omitempty"`
 	YjsVersions       []application.YjsVersion      `json:"yjs_versions,omitempty"`
 	YjsRestore        *application.YjsRestoreResult `json:"yjs_restore,omitempty"`
@@ -240,7 +242,7 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 		send(packet{Type: "error", Status: 422, Code: "invalid_message"})
 		return
 	}
-	if join.ProtocolVersion != application.ProtocolVersion {
+	if join.ProtocolVersion != application.ProtocolVersion && join.ProtocolVersion != application.ReadOnlyProtocolVersion {
 		send(packet{Type: "error", Status: 422, Code: "unsupported_protocol_version", SupportedVersions: []int{application.ProtocolVersion}})
 		return
 	}

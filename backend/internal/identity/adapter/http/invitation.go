@@ -13,7 +13,10 @@ import (
 )
 
 // InvitationHandler uses authenticated email identity for preview and consumption.
-type InvitationHandler struct{ service *application.Governance }
+type InvitationHandler struct {
+	service *application.Governance
+	origin  string
+}
 
 // NewInvitationHandler injects invitation use cases into authenticated HTTP routes.
 func NewInvitationHandler(service *application.Governance) *InvitationHandler {
@@ -22,7 +25,11 @@ func NewInvitationHandler(service *application.Governance) *InvitationHandler {
 
 // RegisterPublic uses the same origin/body boundary as public email authentication.
 func (h *InvitationHandler) RegisterPublic(g *gin.RouterGroup, origin string) {
-	g.Group("", httpapi.Middleware(origin)).POST("/invitations/preview", h.preview)
+	h.origin = origin
+	public := g.Group("", httpapi.Middleware(origin))
+	public.POST("/invitations/preview", h.preview)
+	public.POST("/invitations/continuation", h.startCanvasInvitationFlow)
+	public.POST("/invitations/continuation/:flow", h.resumeCanvasInvitationFlow)
 }
 
 // Register requires authenticated session and Origin/CSRF middleware on the supplied group.
@@ -42,6 +49,9 @@ func (h *InvitationHandler) Register(g *gin.RouterGroup) {
 	g.POST("/me/invitations/preview", h.previewRecipient)
 	g.POST("/invitations/accept", h.accept)
 	g.POST("/invitations/decline", h.decline)
+	g.POST("/canvases/:id/invitations", h.createCanvasInvitation)
+	g.POST("/canvases/:id/invitations/:iid/link", h.readCanvasInvitationLink)
+	g.POST("/canvas-invitations/accept", h.acceptCanvasInvitation)
 }
 
 // AccountInvitationRequest identifies the mailbox receiving an ordinary account invitation.
@@ -184,6 +194,10 @@ func invitationProblem(c *gin.Context, err error) {
 		httpapi.WriteProblem(c, 429, "rate_limited", map[string]any{"retry_after_seconds": seconds})
 	case errors.Is(err, application.ErrTeamInvitationAlreadyMember):
 		httpapi.WriteProblem(c, 409, "team_invitation_already_member", nil)
+	case errors.Is(err, application.ErrCanvasInvitationTeamCapacity):
+		httpapi.WriteProblem(c, 409, "team_capacity_exceeded", nil)
+	case errors.Is(err, application.ErrCanvasInvitationTarget):
+		httpapi.WriteProblem(c, 404, "canvas_invitation_unavailable", nil)
 	case errors.Is(err, application.ErrInvitationRecipientMismatch):
 		httpapi.WriteProblem(c, 403, "invitation_recipient_mismatch", nil)
 	case errors.Is(err, application.ErrProofInvalid):

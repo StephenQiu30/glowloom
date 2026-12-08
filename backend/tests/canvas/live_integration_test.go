@@ -286,7 +286,7 @@ func TestCanvasWebSocketSyncBurstDoesNotBlockHeartbeatPong(t *testing.T) {
 
 func liveJoinYjs(t *testing.T, f liveFixture, conn *websocket.Conn) {
 	t.Helper()
-	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 4, "client_id": uuid.New(), "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 5, "client_id": uuid.New(), "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 	readYjsUntil(t, conn, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 	liveRead(t, conn, "heartbeat", 0)
 	liveRead(t, conn, "yjs_presence", 0)

@@ -17,14 +17,21 @@ type TeamGovernanceFactory func(*gorm.DB) application.TeamGovernance
 
 // GovernanceStore shares the platform singleton lock with team changes and deletion.
 type GovernanceStore struct {
-	db     *gorm.DB
-	teams  TeamGovernanceFactory
-	source bool
+	db               *gorm.DB
+	teams            TeamGovernanceFactory
+	canvasInvitation func(*gorm.DB) application.CanvasInvitationAccess
+	source           bool
 }
 
 // NewGovernanceStore injects the existing database and transaction-bound workspace gateway.
 func NewGovernanceStore(db *gorm.DB, teams TeamGovernanceFactory) *GovernanceStore {
 	return &GovernanceStore{db: db, teams: teams}
+}
+
+// WithCanvasInvitationAccess supplies an authorization reader bound to the same transaction.
+func (s *GovernanceStore) WithCanvasInvitationAccess(factory func(*gorm.DB) application.CanvasInvitationAccess) *GovernanceStore {
+	s.canvasInvitation = factory
+	return s
 }
 
 // NewSourceGovernanceStore enables restricted Identity-only source decisions.
@@ -33,6 +40,7 @@ func NewSourceGovernanceStore(db *gorm.DB) *GovernanceStore {
 }
 
 type governanceTx struct {
+	canvasInvitation application.CanvasInvitationAccess
 	*authTx
 	actor     domain.User
 	principal application.Principal
@@ -64,6 +72,9 @@ func (s *GovernanceStore) GovernanceTransaction(ctx context.Context, actor appli
 		g := &governanceTx{authTx: &authTx{db: tx, invitationTeams: s.teams}, actor: user, principal: actor, settings: settings, source: s.source}
 		if s.teams != nil {
 			g.teams = s.teams(tx)
+		}
+		if s.canvasInvitation != nil {
+			g.canvasInvitation = s.canvasInvitation(tx)
 		}
 		return run(g)
 	}

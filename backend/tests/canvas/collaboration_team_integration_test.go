@@ -4,8 +4,6 @@ import (
 	"context"
 	"net/http/httptest"
 
-	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
-
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,8 +16,11 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
+
+const teamLiveAdminPassword = "Isolated canvas invitation fixture 52!"
 
 func newTeamLiveFixtures(t *testing.T, configure ...func(*config.Config)) (liveFixture, liveFixture, uuid.UUID, uuid.UUID) {
 	t.Helper()
@@ -29,7 +30,7 @@ func newTeamLiveFixtures(t *testing.T, configure ...func(*config.Config)) (liveF
 		apply(&cfg)
 	}
 	auth := []identity.AuthResult{
-		identityfixture.Create(t, db, cfg, "Yjs Browser A", uuid.NewString()+"Aa!"),
+		identityfixture.Create(t, db, cfg, "Yjs Browser A", teamLiveAdminPassword),
 		identityfixture.Create(t, db, cfg, "Yjs Browser B", uuid.NewString()+"Aa!"),
 	}
 	team, scope, project := uuid.New(), uuid.New(), uuid.New()

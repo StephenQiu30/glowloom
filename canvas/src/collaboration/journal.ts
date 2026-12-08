@@ -48,6 +48,7 @@ function validate(record: any) {
           "inFlightIntents",
           "automaticReplayAttempts",
           "pending",
+          "pendingBaseSeq",
           "snapshot",
           "forms",
           "textDrafts",
@@ -62,6 +63,9 @@ function validate(record: any) {
     record.version !== 2 ||
     !Number.isSafeInteger(record.generation) ||
     record.generation < 0 ||
+    (record.pendingBaseSeq !== undefined &&
+      (typeof record.pendingBaseSeq !== "string" ||
+        !/^(0|[1-9][0-9]{0,18})$/.test(record.pendingBaseSeq))) ||
     !Array.isArray(record.intents) ||
     record.intents.length > 4501 ||
     !Array.isArray(record.inFlightIntents) ||

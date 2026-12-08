@@ -8,6 +8,8 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
+import { createPortal } from "react-dom";
+import { CloudOff, Forward } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import dynamic from "next/dynamic";
 import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
@@ -50,6 +52,7 @@ import {
 import { CanvasProviders } from "./editor";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
+import { CanvasShareDialog } from "@/components/canvas-editor/controls/canvas-share-dialog";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { canvasViewKey } from "@/components/canvas-editor/view-state.ts";
 import { isShotVideo } from "./lib/shot-video";
@@ -190,6 +193,7 @@ const CanvasConversationPanel = dynamic(
 
 type ProjectCanvasOptions = {
   dramaView?: "canvas" | "edit";
+  collaborationSlot?: HTMLElement | null;
   onOpenProjectAgent?: (selection?: CanvasSelection) => void;
   onCanvasMentionsChange?: (context: CanvasMentionContext | undefined) => void;
   onBusyChange?: (busy: boolean) => void;
@@ -238,6 +242,7 @@ function CollaborativeEditor({
   initialNodeID,
   sourceConversationHref,
   dramaView,
+  collaborationSlot,
   onOpenProjectAgent,
   onCanvasMentionsChange,
   onBusyChange,
@@ -365,7 +370,11 @@ function CollaborativeEditor({
     requestAnimationFrame(() => conversationTrigger.current?.focus());
   }
   const [transfer, setTransfer] = useState<CanvasClipboard | null>(null);
-  const [rename, setRename] = useState<string | null>(null);
+  const [rename, setRename] = useState<{
+    name: string;
+    originalName: string;
+    base: ReturnType<CanvasYjsLiveSession["getWriteBase"]>;
+  } | null>(null);
   const { selected: selectedSpace } = useSpace();
   const canCopyProject =
     view.writable &&
@@ -402,7 +411,10 @@ function CollaborativeEditor({
       // The main canvas name belongs to the project's lifecycle and revision.
       // Sending it as a Yjs title edit is rejected and seals the local input.
       if (project.canvas_id === canvasID) setRenameProject(project);
-      else setRename(client.getSnapshot().dto?.name ?? "画布");
+      else {
+        const name = client.getSnapshot().dto?.name ?? "画布";
+        setRename({ name, originalName: name, base: client.getWriteBase() });
+      }
     } catch (cause) {
       if (!controller.signal.aborted)
         toast.error(
@@ -465,6 +477,14 @@ function CollaborativeEditor({
     onCanvasMentionsChange?.(canvasMentions);
     return () => onCanvasMentionsChange?.(undefined);
   }, [canvasMentions, onCanvasMentionsChange]);
+  const [showReconnect, setShowReconnect] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setShowReconnect(!view.connected),
+      view.connected ? 0 : 1600,
+    );
+    return () => window.clearTimeout(timer);
+  }, [view.connected]);
   const [timelineID, setTimelineID] = useState(initialNodeID);
   const [sceneFocus, setSceneFocus] = useState<{
     base?: string;
@@ -570,6 +590,31 @@ function CollaborativeEditor({
     );
   }
   const ordinaryCanvas = dto.kind !== "short_drama";
+  const teamInviteID =
+    selectedSpace?.id === scopeID &&
+    selectedSpace.role === "team_admin" &&
+    selectedSpace.writable
+      ? selectedSpace.team_id || undefined
+      : undefined;
+  const waitingForSeat = view.connected && view.editorCapacity?.waiting;
+  const canvasReadStatus = waitingForSeat
+    ? "仅查看 · 编辑席位已满"
+    : view.connected &&
+        !view.writable &&
+        !view.migration &&
+        dto.permissions?.write === false
+      ? "项目仅限查看"
+      : undefined;
+  const participantsControl = (
+    <CanvasParticipants
+      client={client}
+      actorID={actorID}
+      scopeID={scopeID}
+      connected={view.connected}
+      editorCapacity={view.editorCapacity}
+      writable={view.writable}
+    />
+  );
   const conversationOpen = conversation === "open";
   return (
     <CanvasMediaContext.Provider
@@ -607,6 +652,43 @@ function CollaborativeEditor({
             onClose={() => setTransfer(null)}
           />
         )}
+        {dramaView === "canvas" &&
+          collaborationSlot &&
+          createPortal(
+            <div
+              className="flex shrink-0 items-center gap-1"
+              aria-label="协作与分享"
+            >
+              {canvasReadStatus && (
+                <span
+                  role="status"
+                  title={canvasReadStatus}
+                  className="shrink-0 text-xs text-muted-foreground"
+                >
+                  {isMobile ? "只读" : canvasReadStatus}
+                </span>
+              )}
+              {participantsControl}
+              <CanvasShareDialog
+                canvasID={canvasID}
+                canvasTitle={canvasTitle}
+                teamID={teamInviteID}
+                path={
+                  "/canvas?" +
+                  new URLSearchParams({
+                    project_id: projectID,
+                    canvas_id: canvasID,
+                  })
+                }
+              >
+                <Button variant="ghost" size="sm">
+                  <Forward data-icon="inline-start" />
+                  分享
+                </Button>
+              </CanvasShareDialog>
+            </div>,
+            collaborationSlot,
+          )}
         <div className="size-full" inert={conversationOpen && isMobile}>
           <CanvasPage
             documentIntegration={{
@@ -616,6 +698,7 @@ function CollaborativeEditor({
                   ? { id: actorID, name: session.actor.display_name }
                   : undefined,
               getDocumentEpoch: client.getDocumentEpoch,
+              getWriteBase: client.getWriteBase,
               initialState: graph,
               initialNodeID: effectiveInitialNodeID,
               viewStateKey: canvasViewKey(
@@ -724,7 +807,16 @@ function CollaborativeEditor({
                 />
               ),
               onCursor: client.setCursor,
-              presenceOverlay: <YjsPresence client={client} cursors />,
+              onActivity: client.setActivity,
+              presenceOverlay: (bounds) => (
+                <YjsPresence
+                  client={client}
+                  actorID={actorID}
+                  scopeID={scopeID}
+                  nodes={nodesByID}
+                  bounds={bounds}
+                />
+              ),
               undo: {
                 canUndo: view.canUndo,
                 canRedo: view.canRedo,
@@ -753,7 +845,7 @@ function CollaborativeEditor({
                           )
                         : undefined
                     }
-                    presenceConnected={view.connected}
+                    teamInviteID={teamInviteID}
                     onDeleteProject={() => {}}
                     onRenameProject={() => void openProjectAction("rename")}
                     onCopyProject={
@@ -764,21 +856,55 @@ function CollaborativeEditor({
                           }
                         : undefined
                     }
-                    participantsControl={
-                      <CanvasParticipants
-                        client={client}
-                        actorID={actorID}
-                        scopeID={scopeID}
-                        connected={view.connected}
-                        showSelf={false}
-                      />
-                    }
+                    participantsControl={participantsControl}
                     saveControl={
-                      <div className="flex items-center gap-2">
-                        <span role="status" className="text-xs max-sm:sr-only">
-                          {view.phase}
-                        </span>
-                        {view.migration && (
+                      <div
+                        className="flex items-center gap-2"
+                        data-canvas-sync={
+                          view.connected
+                            ? view.dirty
+                              ? "pending"
+                              : "synced"
+                            : "offline"
+                        }
+                      >
+                        {canvasReadStatus && (
+                          <span
+                            role="status"
+                            title={canvasReadStatus}
+                            className="text-xs text-muted-foreground"
+                          >
+                            <span className="hidden sm:inline">
+                              {canvasReadStatus}
+                            </span>
+                            <span className="sm:hidden">只读</span>
+                          </span>
+                        )}
+                        {!view.connected && showReconnect && (
+                          <span
+                            role="status"
+                            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+                          >
+                            <CloudOff className="size-4" aria-hidden="true" />
+                            <span className="max-sm:sr-only">正在重新连接</span>
+                          </span>
+                        )}
+                        {view.localPersistence === "UNAVAILABLE" &&
+                          view.unsafeToLeave && (
+                            <span
+                              role="status"
+                              className="text-xs text-destructive"
+                            >
+                              本页修改暂未保留
+                            </span>
+                          )}
+                        {view.connected && view.editorCapacity?.waiting && (
+                          <FeedbackToast
+                            message={`项目最多支持 ${view.editorCapacity.limit} 人同时编辑。席位释放后将自动恢复编辑。`}
+                            tone="info"
+                          />
+                        )}
+                        {view.migration && !view.editorCapacity?.waiting && (
                           <FeedbackToast
                             message="等待具有编辑权限的成员初始化画布"
                             tone="info"
@@ -887,17 +1013,25 @@ function CollaborativeEditor({
             <Label>
               画布名称
               <Input
-                value={rename ?? ""}
+                value={rename?.name ?? ""}
                 maxLength={128}
-                onChange={(event) => setRename(event.target.value)}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  setRename((current) => current && { ...current, name });
+                }}
               />
             </Label>
             <DialogFooter>
               <Button
-                disabled={!view.writable || !rename?.trim()}
+                disabled={
+                  !view.writable ||
+                  !rename?.name.trim() ||
+                  rename.name.trim() === rename.originalName
+                }
                 onClick={() => {
+                  if (!rename) return;
                   try {
-                    client.rename(rename ?? "");
+                    client.rename(rename.name, rename.base);
                     setRename(null);
                   } catch (error) {
                     toast.error(

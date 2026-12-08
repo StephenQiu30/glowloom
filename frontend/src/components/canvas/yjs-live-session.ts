@@ -60,7 +60,10 @@ import {
   canvasContentReferenceIdentity,
 } from "@/components/canvas-editor/lib/canvas-media-continuity.ts";
 import { readProjectImageBytes } from "./lib/canvas-file-preview";
-import type { BeginCanvasImageDerivation } from "@/components/canvas-editor/types/canvas-document-integration.ts";
+import type {
+  BeginCanvasImageDerivation,
+  CanvasWriteBaseline,
+} from "@/components/canvas-editor/types/canvas-document-integration.ts";
 import {
   validatePromptDraft,
   emptyPromptDraft,
@@ -76,11 +79,23 @@ type State = {
   graphHash: string;
   document: API.DocumentDTO;
 };
+export type CanvasActivity = {
+  kind: "select" | "move" | "resize" | "edit" | "connect";
+  nodeIds: string[];
+};
+export type CanvasEditorCapacity = {
+  count: number;
+  limit: number;
+  waiting: boolean;
+};
 export type YjsPeer = {
   actorId: string;
   clientId: string;
   cursor: { x: number; y: number } | null;
   updatedAt: string;
+  joinedAt?: string;
+  writable?: boolean;
+  activity?: CanvasActivity;
 };
 type YjsVersion = {
   id: string;
@@ -113,6 +128,7 @@ type YjsDeltaBatch = {
 type Packet = {
   yjs_delta?: YjsDeltaBatch;
   presence?: YjsPeer[];
+  editor_capacity?: CanvasEditorCapacity;
   yjs_versions?: YjsVersion[];
   document?: API.DocumentDTO;
   type: string;
@@ -141,14 +157,51 @@ export type YjsView = {
   dirty: boolean;
   unsafeToLeave: boolean;
   migration: boolean;
+  editorCapacity?: CanvasEditorCapacity;
   message: string;
   phase: string;
-  recovery: { sourceId: string; fields: RecoveryField[] }[];
+  recovery: { sourceId: string; reason: string; fields: RecoveryField[] }[];
   canUndo: boolean;
   canRedo: boolean;
 };
 const problem = (code: string, definitive = false) =>
   Object.assign(new Error(code), { code, definitive });
+type Session = CollaborationSession<ServiceGraph>;
+type DraftSource = RecoveryRecord<ServiceGraph>["recoverySources"][number];
+
+const backgroundConflictCodes = new Set([
+  "FIELD_CONFLICT",
+  "WRITE_BASE_EXPIRED",
+  "REVIEW_STALE",
+]);
+const backgroundRecoveryLimit = 3;
+
+function canReapplyInBackground(field: RecoveryField) {
+  if (field.copyRequired) return false;
+  const same =
+    canvasGraphFingerprint(field.current) ===
+    canvasGraphFingerprint(field.after);
+  if (same) return true;
+  if (!field.current.exists || !field.after.exists) return false;
+  if (field.field === "title") return true;
+  if (field.field === "placement") {
+    const parent = (cell: RecoveryField["current"]) =>
+      (cell.value as { parentId?: string | null } | undefined)?.parentId ??
+      null;
+    return (
+      parent(field.before) === parent(field.current) &&
+      parent(field.current) === parent(field.after)
+    );
+  }
+  // Preserve compatible private text edits in a rejected mixed batch only
+  // when replaying the document cannot erase another person's contribution.
+  return (
+    field.field === "textDocument" &&
+    canvasGraphFingerprint(field.current) ===
+      canvasGraphFingerprint(field.before)
+  );
+}
+
 const isAccessRevocation = (packet: Packet) =>
   packet.type === "error" && (packet.status === 403 || packet.status === 404);
 function readPacket(data: unknown): Packet {
@@ -337,6 +390,12 @@ export class CanvasYjsLiveSession {
   private rendered: API.DocumentDTO | null = null;
   private draft: CanvasEditorState | null = null;
   private draftBase: API.DocumentDTO | null = null;
+  private renderedWriteBase?: CanvasWriteBaseline;
+  private draftWriteBase?: CanvasWriteBaseline;
+  private guardedResize = false;
+  private draftArchivePending = false;
+  private backgroundRecoveryAttempts = new Map<string, number>();
+  private preparingBackgroundRecovery = false;
   private draftResizeNodeIds: readonly string[] = [];
   private gesture = false;
   private online = false;
@@ -357,6 +416,7 @@ export class CanvasYjsLiveSession {
   private presenceListeners = new Set<() => void>();
   private cursorTimer?: ReturnType<typeof setTimeout>;
   private cursor: { x: number; y: number } | null = null;
+  private activity: CanvasActivity | null = null;
   subscribePresence = (listener: () => void) => {
     this.presenceListeners.add(listener);
     return () => {
@@ -370,18 +430,27 @@ export class CanvasYjsLiveSession {
   }
   setCursor = (cursor: { x: number; y: number } | null) => {
     this.cursor = cursor;
-    if (this.cursorTimer) return;
+    this.schedulePresence();
+  };
+  setActivity = (activity: CanvasActivity | null) => {
+    this.activity = activity;
+    this.schedulePresence();
+  };
+  private schedulePresence() {
+    if (this.disposed || this.cursorTimer) return;
     this.cursorTimer = setTimeout(() => {
       this.cursorTimer = undefined;
       if (this.online && this.socket?.readyState === WebSocket.OPEN)
         this.socket.send(
           JSON.stringify({
             type: "yjs_presence",
-            body: { cursor: this.cursor },
+            body: this.view.editorCapacity
+              ? { cursor: this.cursor, activity: this.activity }
+              : { cursor: this.cursor },
           }),
         );
     }, 100);
-  };
+  }
   private versionReads = new Map<
     string,
     {
@@ -1226,6 +1295,62 @@ export class CanvasYjsLiveSession {
       if (!finished) this.schedule();
     });
   };
+  private backgroundFields(source: DraftSource, session: Session) {
+    if (
+      source.scope.epoch !== session.confirmed.epoch ||
+      !source.sealed.originalRejected ||
+      !backgroundConflictCodes.has(source.sealed.reason) ||
+      (source.lastAttempt &&
+        !backgroundConflictCodes.has(source.lastAttempt.sealed.reason)) ||
+      (this.backgroundRecoveryAttempts.get(source.id) ?? 0) >=
+        backgroundRecoveryLimit
+    )
+      return [];
+    const fields = recoveryFields(source, session.snapshot);
+    return fields.every(canReapplyInBackground) ? fields : [];
+  }
+
+  private async prepareBackgroundRecovery(session: Session) {
+    if (
+      !this.online ||
+      !this.permitted ||
+      this.disposed ||
+      this.epochPending ||
+      this.session !== session ||
+      session.status !== "CLEAN" ||
+      this.gesture ||
+      this.preparingBackgroundRecovery ||
+      session.inFlight ||
+      session.recoverySelection ||
+      session.control ||
+      Object.keys(session.forms).length ||
+      Object.keys(session.textDrafts).length
+    )
+      return;
+    const next = session.recoverySources
+      .map((source) => ({
+        source,
+        fields: this.backgroundFields(source, session),
+      }))
+      .find(({ fields }) => fields.length);
+    if (!next) return;
+
+    const id = next.source.id;
+    this.preparingBackgroundRecovery = true;
+    this.backgroundRecoveryAttempts.set(
+      id,
+      (this.backgroundRecoveryAttempts.get(id) ?? 0) + 1,
+    );
+    try {
+      await session.applyRecovery(id, next.fields);
+    } catch {
+      // An intervening edit invalidated the comparison, or the private record
+      // could not be protected. Keep the source intact for the next attempt.
+    } finally {
+      this.preparingBackgroundRecovery = false;
+    }
+  }
+
   private emit(patch: Partial<YjsView> = {}) {
     const session = this.session;
     const inputDrafts = session
@@ -1238,10 +1363,17 @@ export class CanvasYjsLiveSession {
           }),
         )
       : this.view.inputDrafts;
+    const activeRecoveryID = session?.recoverySelection?.sourceId;
     const recovery =
       session?.recoverySources
+        .filter(
+          (source) =>
+            source.id !== activeRecoveryID &&
+            !this.backgroundFields(source, session).length,
+        )
         .map((source) => ({
           sourceId: source.id,
+          reason: source.lastAttempt?.sealed.reason ?? source.sealed.reason,
           fields: recoveryFields(source, session.snapshot),
         }))
         .filter((source) => source.fields.length) ?? [];
@@ -1258,6 +1390,7 @@ export class CanvasYjsLiveSession {
       hasLocalMedia ||
       this.uploads.size > 0 ||
       this.uploadErrors.size > 0 ||
+      this.draftArchivePending ||
       this.gesture ||
       Object.keys(inputDrafts).length > 0;
     this.view = {
@@ -1265,6 +1398,7 @@ export class CanvasYjsLiveSession {
       unsafeToLeave:
         !!this.closingDraftProtection ||
         this.gesture ||
+        this.draftArchivePending ||
         hasLocalMedia ||
         this.uploads.size > 0 ||
         this.uploadErrors.size > 0 ||
@@ -1307,11 +1441,13 @@ export class CanvasYjsLiveSession {
                 ? "正在编辑，尚未保存"
                 : session?.status === "UNKNOWN"
                   ? "保存结果未确认"
-                  : dirty
-                    ? "等待保存确认"
-                    : this.online
-                      ? "已保存"
-                      : "连接中断",
+                  : this.draftArchivePending
+                    ? "本页草稿等待归档"
+                    : dirty
+                      ? "等待保存确认"
+                      : this.online
+                        ? "已保存"
+                        : "连接中断",
       ...patch,
     };
     this.refreshInputBindings();
@@ -1321,6 +1457,9 @@ export class CanvasYjsLiveSession {
     if (this.disposed) return;
     const session = this.session;
     session?.releaseResolvedSources();
+    for (const id of this.backgroundRecoveryAttempts.keys())
+      if (!session?.recoverySources.some((source) => source.id === id))
+        this.backgroundRecoveryAttempts.delete(id);
     if (session && this.config.recoveryJournal !== false)
       void session.protect().then(() => {
         if (!this.disposed && this.session === session) this.emit();
@@ -1334,12 +1473,26 @@ export class CanvasYjsLiveSession {
   }: { message?: string; refreshEditor?: boolean } = {}) {
     if (!this.session || !this.dto) return;
     const feedback = message === undefined ? undefined : { message };
+    const sealed = this.session.sealed;
+    // Wait for the same-epoch archive before replacing the optimistic graph.
+    // This avoids a rollback flash on edits that are about to be replayed.
+    if (
+      this.online &&
+      this.view.document &&
+      sealed?.originalRejected &&
+      backgroundConflictCodes.has(sealed.reason)
+    ) {
+      this.emit(feedback);
+      return;
+    }
     if (!this.gesture) {
       const projected = serviceProjection(
         this.session.snapshot,
         asShared(this.dto),
       ) as unknown as API.DocumentDTO;
       this.rendered = projected;
+      const { epoch, commitSeq } = this.session.confirmed;
+      this.renderedWriteBase = { epoch, commitSeq };
       const graph = serviceGraph(
         projected,
         this.config.canvasID,
@@ -1452,7 +1605,7 @@ export class CanvasYjsLiveSession {
       socket.send(
         JSON.stringify({
           type: "join",
-          protocol_version: 4,
+          protocol_version: 5,
           client_id: this.clientID,
           scope_id: this.config.scopeID,
           csrf_token: this.config.csrf(),
@@ -1553,8 +1706,11 @@ export class CanvasYjsLiveSession {
       this.rejectRPC(problem("连接中断，原提交等待查证"));
       this.emit(
         !this.view.document && !this.view.message
-          ? { message: "连接已中断，正在尝试重新连接。" }
-          : {},
+          ? {
+              editorCapacity: undefined,
+              message: "连接已中断，正在尝试重新连接。",
+            }
+          : { editorCapacity: undefined },
       );
       this.scheduleReconnect();
     };
@@ -1723,6 +1879,7 @@ export class CanvasYjsLiveSession {
   }
   private receiveError(packet: Packet) {
     const versionRead = packet.op_id && this.versionReads.has(packet.op_id);
+    if (packet.code === "invalid_presence" && !packet.op_id) return;
     const message = packet.code ?? "协作暂不可用";
     if (versionRead && (packet.status ?? 503) >= 500) {
       // A transient version read failure leaves an unrelated save pending.
@@ -1821,6 +1978,17 @@ export class CanvasYjsLiveSession {
     }
     if (packet.type === "yjs_presence") {
       this.setPeers(packet.presence ?? []);
+      const capacity = packet.editor_capacity;
+      const previous = this.view.editorCapacity;
+      if (
+        capacity &&
+        (capacity.count !== previous?.count ||
+          capacity.limit !== previous?.limit ||
+          capacity.waiting !== previous?.waiting)
+      ) {
+        this.emit({ editorCapacity: capacity });
+        if (!previous) this.schedulePresence();
+      }
       return;
     }
     if (
@@ -1987,8 +2155,10 @@ export class CanvasYjsLiveSession {
       const adopted = await this.installRecoveryArchive(session, committed);
       if (!adopted || this.disposed || this.session !== adopted) return;
     }
-    this.emit({ migration: false, message: "" });
     const current = this.session;
+    if (current) await this.prepareBackgroundRecovery(current);
+    if (this.disposed || this.session !== current) return;
+    this.emit({ migration: false, message: "" });
     if (this.config.recoveryJournal !== false && !current?.parallelSubmission)
       await current?.protect();
     if (this.disposed || this.session !== current) return;
@@ -2091,11 +2261,12 @@ export class CanvasYjsLiveSession {
       session.status === "REJECTED"
     )
       return;
-    if (
-      !session.inFlight &&
-      (!session.pending.length || Object.keys(session.textDrafts).length)
-    )
+    if (!session.inFlight && !session.pending.length) {
+      await this.prepareBackgroundRecovery(session);
+      if (this.session === session) this.render();
       return;
+    }
+    if (!session.inFlight && Object.keys(session.textDrafts).length) return;
     this.draining = true;
     let completed = false;
     try {
@@ -2121,10 +2292,17 @@ export class CanvasYjsLiveSession {
           this.render();
           return;
         }
-        this.emit({
-          message: cause instanceof Error ? cause.message : "保存尚未确认",
-        });
+        // Durable rejections are archived as part of synchronization. The
+        // editor can continue with the authoritative graph and private drafts.
+        const retrying =
+          !this.online ||
+          (cause instanceof Error &&
+            cause.message === "回执超时，等待心跳查证");
         if (session.sealed) this.socket?.send(JSON.stringify({ type: "sync" }));
+        else if (!retrying)
+          this.emit({
+            message: cause instanceof Error ? cause.message : "保存尚未确认",
+          });
       }
     } finally {
       this.draining = false;
@@ -2290,12 +2468,22 @@ export class CanvasYjsLiveSession {
       return false;
     }
   };
+  getWriteBase = () => this.renderedWriteBase;
   change = (
     state: CanvasEditorState,
     stable: boolean,
     resizeNodeIds: readonly string[] = [],
+    writeBase?: CanvasWriteBaseline,
   ) => {
-    this.applyEditorChange(state, stable, this.rendered, resizeNodeIds);
+    this.applyEditorChange(
+      state,
+      stable,
+      this.rendered,
+      resizeNodeIds,
+      writeBase ??
+        (this.gesture ? this.draftWriteBase : this.renderedWriteBase),
+      writeBase !== undefined && resizeNodeIds.length > 0,
+    );
   };
 
   /** Stage the whole operation outside the shared document until every image has a receipt. */
@@ -2492,13 +2680,28 @@ export class CanvasYjsLiveSession {
     return { signal, readSource, submit };
   };
 
-  private commitEditorChange(state: CanvasEditorState, base: API.DocumentDTO) {
+  private commitEditorChange(
+    state: CanvasEditorState,
+    base: API.DocumentDTO,
+    writeBase?: CanvasWriteBaseline,
+  ) {
     const session = this.session!;
     const after = serviceDocumentFromEditor(base, state);
     const snapshot = serviceSnapshot(asShared(after));
-    this.withEditorHistoryFrame(snapshot, () =>
-      session.change(snapshot, serviceSnapshot(asShared(base))),
-    );
+    const previous = serviceSnapshot(asShared(base));
+    if (writeBase && writeBase.epoch !== session.confirmed.epoch) {
+      session.retainRejectedChange(snapshot, previous, "EPOCH_CHANGED");
+      return after;
+    }
+    try {
+      this.withEditorHistoryFrame(snapshot, () =>
+        session.change(snapshot, previous, writeBase?.commitSeq),
+      );
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "TARGET_DELETED")
+        throw error;
+      session.retainRejectedChange(snapshot, previous, "TARGET_DELETED");
+    }
     return after;
   }
 
@@ -2521,6 +2724,8 @@ export class CanvasYjsLiveSession {
         !this.gesture,
         this.draftBase ?? this.rendered,
         this.draftResizeNodeIds,
+        this.draftWriteBase,
+        this.guardedResize,
       );
   }
   private applyEditorChange(
@@ -2528,6 +2733,8 @@ export class CanvasYjsLiveSession {
     stable: boolean,
     base: API.DocumentDTO | null,
     resizeNodeIds: readonly string[],
+    writeBase?: CanvasWriteBaseline,
+    guardedResize = false,
   ) {
     if (!this.session || !base) return;
     if (!this.canAccept(state)) {
@@ -2541,6 +2748,8 @@ export class CanvasYjsLiveSession {
     }
     this.draft = state;
     this.draftBase = base;
+    this.draftWriteBase = writeBase;
+    this.guardedResize = guardedResize;
     this.draftResizeNodeIds = resizeNodeIds;
     this.gesture = !stable;
     if (!stable) {
@@ -2638,7 +2847,7 @@ export class CanvasYjsLiveSession {
     const staleResizes = new Map<string, CanvasResizeRect>();
     try {
       const before = this.session.snapshot;
-      if (resizeNodeIds.length) {
+      if (resizeNodeIds.length && !guardedResize) {
         const latest = serviceGraph(
           serviceProjection(
             before,
@@ -2672,13 +2881,16 @@ export class CanvasYjsLiveSession {
           (id) => !staleResizes.has(id),
         );
       }
-      const after = this.commitEditorChange(ready, base);
+      const after = this.commitEditorChange(ready, base, writeBase);
       // Later media completion replays only changes omitted from the submitted graph.
       this.draftBase = after;
+      this.draftArchivePending = false;
       this.draftResizeNodeIds = this.draftResizeNodeIds.filter((id) =>
         blocked.has(id),
       );
     } catch (cause) {
+      if (cause instanceof Error && cause.message === "RECOVERY_SOURCE_BUDGET")
+        this.draftArchivePending = true;
       // Retry the explicit differences from the original projection. Using the
       // refreshed view would turn unrelated remote edits into stale local writes.
       this.render({
@@ -2736,7 +2948,7 @@ export class CanvasYjsLiveSession {
     if (failures.length)
       throw new AggregateError(failures, "读取本机文字草稿失败");
   }
-  rename = (name: string) => {
+  rename = (name: string, writeBase?: CanvasWriteBaseline) => {
     const value = name.trim();
     if (
       !this.view.writable ||
@@ -2748,7 +2960,18 @@ export class CanvasYjsLiveSession {
     const before = this.session.snapshot;
     this.historyFrame = { before, after: { ...before, title: value } };
     try {
-      this.session.change(this.historyFrame.after, before);
+      if (writeBase && writeBase.epoch !== this.session.confirmed.epoch)
+        this.session.retainRejectedChange(
+          this.historyFrame.after,
+          before,
+          "EPOCH_CHANGED",
+        );
+      else
+        this.session.change(
+          this.historyFrame.after,
+          before,
+          writeBase?.commitSeq,
+        );
     } finally {
       this.historyFrame = null;
     }
@@ -2933,7 +3156,11 @@ export class CanvasYjsLiveSession {
       this.dto = null;
       this.draft = null;
       this.rendered = null;
+      this.renderedWriteBase = undefined;
       this.draftBase = null;
+      this.draftWriteBase = undefined;
+      this.guardedResize = false;
+      this.draftArchivePending = false;
       this.draftResizeNodeIds = [];
     }
     let captureFailed = false;
@@ -2987,6 +3214,9 @@ export class CanvasYjsLiveSession {
     this.journalReady = false;
     this.disposed = true;
     clearTimeout(this.cursorTimer);
+    this.cursorTimer = undefined;
+    this.cursor = null;
+    this.activity = null;
     for (const read of this.versionReads.values()) {
       clearTimeout(read.timer);
       read.reject(problem("Canvas closed"));
@@ -3018,9 +3248,10 @@ export class CanvasYjsLiveSession {
             document: null,
             dto: null,
             inputDrafts: {},
+            editorCapacity: undefined,
             message: "画布访问权限已失效",
           }
-        : undefined,
+        : { editorCapacity: undefined },
     );
     this.setPeers([]);
   }

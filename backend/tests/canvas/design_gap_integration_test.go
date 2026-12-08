@@ -88,7 +88,7 @@ func TestCanvasOversizedGraphRejectedBeforeSaveAndReportedOnLoad(t *testing.T) {
 		t.Fatal("rejected migration changed revision", revision)
 	}
 	conn := f.dial(t)
-	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 4, "client_id": canvasfixture.ClientID, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 5, "client_id": canvasfixture.ClientID, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 	p := liveError(t, conn)
 	if p.Code != "canvas_capacity_exceeded" {
 		t.Fatalf("oversized snapshot not explained: %+v", p)
@@ -139,7 +139,7 @@ func TestCanvasAcceptedCapacityBoundaryReopensOverWebSocket(t *testing.T) {
 	}
 	conn := f.dial(t)
 	conn.SetReadLimit(16 << 20)
-	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 4, "client_id": canvasfixture.ClientID, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 5, "client_id": canvasfixture.ClientID, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 	packet := readYjsUntil(t, conn, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 	if len(packet.State.Document.Nodes) != len(loaded.Nodes) || int64(packet.State.Document.Revision) != revision {
 		t.Fatal("accepted Yjs boundary did not reopen intact")
@@ -178,7 +178,7 @@ func TestCanvasSocketAuthorityDoesNotUpgradeSharedProjectLocks(t *testing.T) {
 	// This callback belongs to the fixture's dedicated Gorm handle, which is
 	// closed by canvasDB cleanup. Removing callbacks while a socket is finishing
 	// an authorization read races Gorm's callback list; leave it with the handle.
-	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 4, "client_id": canvasfixture.ClientID, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+	liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 5, "client_id": canvasfixture.ClientID, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	select {

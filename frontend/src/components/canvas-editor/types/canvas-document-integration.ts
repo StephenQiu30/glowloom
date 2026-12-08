@@ -14,14 +14,25 @@ export type BeginCanvasImageDerivation = (
   submit: (images: CanvasNodeData[]) => Promise<() => Promise<void>>;
 };
 
+export type CanvasWriteBaseline = { epoch: string; commitSeq: string };
+
 export type CanvasDocumentIntegration = {
   initialNodeID?: string;
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
-  presenceOverlay?: ReactNode;
+  presenceOverlay?: (bounds: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+  }) => ReactNode;
   onOpenAssistant?: (nodeIDs: string[]) => void;
   assistantOpen?: boolean;
   onTransferSelection?: (
     selection: import("../lib/canvas-clipboard.ts").CanvasClipboard,
+  ) => void;
+  onActivity?: (
+    activity:
+      import("@/components/canvas/yjs-live-session").CanvasActivity | null,
   ) => void;
   onCursor?: (cursor: { x: number; y: number } | null) => void;
   mediaContext?: import("@/components/canvas/lib/canvas-file-preview").CanvasFilePreviewContext;
@@ -46,6 +57,7 @@ export type CanvasDocumentIntegration = {
   viewStateKey?: string;
   projectId?: string;
   getDocumentEpoch?: () => string | null;
+  getWriteBase?: () => CanvasWriteBaseline | undefined;
   initialState: CanvasEditorState;
   toolbar: (
     controls: Omit<
@@ -82,6 +94,7 @@ export type CanvasDocumentIntegration = {
     state: CanvasEditorState,
     stable: boolean,
     resizedNodeIds?: readonly string[],
+    writeBase?: CanvasWriteBaseline,
   ) => void;
   pendingForms?: CanvasPendingForms;
   onPendingForm?: (

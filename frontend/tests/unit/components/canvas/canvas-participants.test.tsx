@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { Activity, StrictMode, Suspense } from "react";
 import { mutate } from "swr";
+import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
 import type {
   CanvasYjsLiveSession,
   YjsPeer,
@@ -46,6 +47,9 @@ jest.doMock("@/api/media", () => ({ getMyAvatar: mocks.ownAvatar }));
 
 const { CanvasParticipants, participantUserIDs } =
   require("@/components/canvas-editor/canvas-participants.tsx") as typeof import("@/components/canvas-editor/canvas-participants.tsx");
+
+const { YjsPresence } =
+  require("@/components/canvas-editor/yjs-presence.tsx") as typeof import("@/components/canvas-editor/yjs-presence.tsx");
 
 let peers: YjsPeer[];
 const subscribers = new Set<() => void>();
@@ -427,4 +431,78 @@ it("a request resolving while Activity is hidden can be revealed and opened safe
       "隐藏期间就绪",
     ),
   ).toBeTruthy();
+});
+
+it("动作与目标只在画布指针显示，指针离开后跟随可见节点直到动作结束", async () => {
+  const node: CanvasNodeData = {
+    id: "scene",
+    type: "text",
+    title: "分镜",
+    position: { x: 100, y: 100 },
+    width: 200,
+    height: 100,
+  };
+  peers = [
+    {
+      ...peer("b", "b-1"),
+      writable: true,
+      cursor: { x: 5, y: 10 },
+      activity: { kind: "edit", nodeIds: [node.id] },
+    },
+    {
+      ...peer("13", "c-1"),
+      writable: true,
+      cursor: { x: 20, y: 30 },
+    },
+  ];
+  mocks.list.mockResolvedValue({
+    items: [
+      { user_id: "b", display_name: "真实乙", avatar_asset_id: "" },
+      { user_id: "13", display_name: "真实丙", avatar_asset_id: "" },
+    ],
+  });
+  render(
+    <>
+      {view()}
+      <YjsPresence
+        client={client}
+        actorID="a"
+        scopeID="scope"
+        nodes={new Map([[node.id, node]])}
+        bounds={{ left: 0, top: 0, right: 500, bottom: 500 }}
+      />
+    </>,
+  );
+  const caption = "真实乙 · 正在编辑 · 分镜";
+  const pointer = (label: HTMLElement) =>
+    label.closest("[data-canvas-collaborator-pointer]");
+  const active = pointer(await screen.findByText(caption));
+  expect(active?.parentElement?.style.left).toBe("5px");
+  const other = pointer(await screen.findByText("真实丙"));
+  expect(
+    [
+      active?.querySelector("svg")?.style.color,
+      other?.querySelector("svg")?.style.color,
+    ].sort(),
+  ).toEqual(["var(--canvas-presence-3)", "var(--canvas-presence-4)"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "查看参与者 真实乙" }));
+  const details = await screen.findByRole("dialog", { name: "参与者信息" });
+  expect(within(details).getByText("可编辑")).toBeTruthy();
+  expect(within(details).queryByText(/正在编辑|分镜/)).toBeNull();
+
+  act(() => {
+    peers = peers.map((p) => (p.actorId === "b" ? { ...p, cursor: null } : p));
+    subscribers.forEach((fn) => fn());
+  });
+  expect(pointer(screen.getByText(caption))?.parentElement?.style.left).toBe(
+    "100px",
+  );
+  act(() => {
+    peers = peers.map((p) =>
+      p.actorId === "b" ? { ...p, activity: undefined } : p,
+    );
+    subscribers.forEach((fn) => fn());
+  });
+  expect(screen.queryByText(caption)).toBeNull();
 });

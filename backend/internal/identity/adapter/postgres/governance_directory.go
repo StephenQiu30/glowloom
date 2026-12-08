@@ -25,7 +25,10 @@ func governancePageQuery(q *gorm.DB, f application.GovernanceFilter, p applicati
 }
 func (t *governanceTx) QueryInvitations(team *uuid.UUID, f application.GovernanceFilter, p application.GovernancePosition) ([]application.Invitation, error) {
 	out := []application.Invitation{}
-	err := governancePageQuery(t.db.Table("identity.invitation").Where("team_id IS NOT DISTINCT FROM ?::uuid", team), f, p).Find(&out).Error
+	q := t.db.Table("identity.invitation").
+		Select("id,kind,team_id,email_key,team_role,inviter_id,status,revision,expires_at,created_at,canvas_id IS NOT NULL AS canvas_invitation").
+		Where("team_id IS NOT DISTINCT FROM ?::uuid", team)
+	err := governancePageQuery(q, f, p).Find(&out).Error
 	for n := range out {
 		if out[n].Status == "pending" && !p.AsOf.Before(out[n].ExpiresAt) {
 			out[n].Status = "expired"

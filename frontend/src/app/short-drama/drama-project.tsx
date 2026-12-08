@@ -356,6 +356,8 @@ function ProjectWorkspace({
   const assistantOpen = assistantOverride ?? !isMobile;
   const [canvasSelection, setCanvasSelection] = useState<CanvasSelection>();
   const [canvasMentions, setCanvasMentions] = useState<CanvasMentionContext>();
+  const [collaborationSlot, setCollaborationSlot] =
+    useState<HTMLDivElement | null>(null);
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [assetTab, setAssetTab] = useState<ProductionAssetTab>("media");
   const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
@@ -685,6 +687,9 @@ function ProjectWorkspace({
               </ToggleGroupItem>
             </ToggleGroup>
           )}
+          {canvasMode === "canvas" && (
+            <div ref={setCollaborationSlot} className="shrink-0" />
+          )}
           {stage === "edit" && (
             <OptionSelect
               label="剪辑工具"
@@ -865,6 +870,7 @@ function ProjectWorkspace({
           scopeID={scopeID}
           initialNodeID={autoFocusCanvasNodeID ?? nodeID}
           dramaView={canvasMode}
+          collaborationSlot={collaborationSlot}
           onBusyChange={setCanvasBusy}
           onCanvasMentionsChange={setCanvasMentions}
           onOpenProjectAgent={(selection) => {

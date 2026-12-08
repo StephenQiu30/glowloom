@@ -233,6 +233,9 @@ func (g *TeamGovernance) AcceptInvitation(i identity.Invitation, user uuid.UUID,
 		return err
 	}
 	if seats >= 100 || joined >= 20 {
+		if i.CanvasID != nil {
+			return errors.Join(application.ErrTeamCapacity, identity.ErrCanvasInvitationTeamCapacity)
+		}
 		return application.ErrTeamCapacity
 	}
 	if err := g.db.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,joined_by,source) VALUES(?,?,?,'active',?,?,'invited') ON CONFLICT(team_id,user_id) DO UPDATE SET role=EXCLUDED.role,status='active',joined_at=EXCLUDED.joined_at,joined_by=EXCLUDED.joined_by,source='invited',auth_epoch=workspace.team_member.auth_epoch+1,revision=workspace.team_member.revision+1,update_time=?`, *i.TeamID, user, *i.TeamRole, now, i.InviterID, now).Error; err != nil {
@@ -264,4 +267,14 @@ func (g *TeamGovernance) InvitationAuthority(team, actor uuid.UUID) (int64, erro
 	var revision int64
 	err := g.db.Raw(`SELECT revision FROM workspace.team WHERE id=?`, team).Scan(&revision).Error
 	return revision, err
+}
+
+// ActiveInvitationMember preserves roles if the recipient joined another way before accepting.
+func (g *TeamGovernance) ActiveInvitationMember(team, user uuid.UUID) (bool, error) {
+	if err := g.lockManagement(); err != nil {
+		return false, err
+	}
+	var active bool
+	err := g.db.Raw(`SELECT EXISTS(SELECT 1 FROM workspace.team_member WHERE team_id=? AND user_id=? AND status='active')`, team, user).Scan(&active).Error
+	return active, err
 }

@@ -174,6 +174,216 @@ function setup(
   });
   return { client, sockets, state, actorID, nodeID };
 }
+it("broadcasts node activity after the same client restarts with a pending presence timer", async () => {
+  jest.useFakeTimers();
+  try {
+    const { client, sockets, state, actorID, nodeID } = setup();
+    client.setCursor({ x: 2, y: 3 });
+    client.stop();
+    client.start();
+    const socket = sockets[1];
+    socket.onopen?.();
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
+    socket.receive({
+      type: "yjs_presence",
+      presence: [],
+      editor_capacity: { count: 1, limit: 8, waiting: false },
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    client.setActivity({ kind: "select", nodeIds: [nodeID] });
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent).toContainEqual({
+      type: "yjs_presence",
+      body: { cursor: null, activity: { kind: "select", nodeIds: [nodeID] } },
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("keeps the secondary canvas title dialog baseline after a remote rename", async () => {
+  const { client, sockets, actorID, state } = setup();
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
+  const opened = client.getWriteBase();
+  const remote = new Y.Doc();
+  Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+  remote.getMap("canvas").set("title", "对方画布名");
+  sockets[0].receive({
+    type: "yjs_snapshot",
+    actor_id: actorID,
+    yjs_state: {
+      ...state,
+      commitSeq: "1",
+      state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+      document: { ...state.document, name: "对方画布名", revision: "2" },
+    },
+  });
+  remote.destroy();
+  await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+  client.rename("本页画布名", opened);
+  await retryAssertion(() =>
+    expect(
+      sockets[0].sent.find((frame) => frame.type === "yjs_submit"),
+    ).toMatchObject({
+      body: { guard: { baseSeq: "0" } },
+    }),
+  );
+});
+
+it.each(["title", "position", "deleted"] as const)(
+  "background collaboration handles a rejected %s without a sync prompt",
+  async (scenario) => {
+    const { client, state, sockets, actorID, nodeID } = setup(true);
+    const socket = sockets[0];
+    const submissions = () =>
+      socket.sent.filter((message) => message.type === "yjs_submit");
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document).not.toBeNull(),
+    );
+    const draft = structuredClone(client.getSnapshot().document!);
+    if (scenario === "position") draft.nodes[0].position = { x: 55, y: 12 };
+    else draft.nodes[0].title = "本页修改";
+    client.change(draft, true);
+    await retryAssertion(() => expect(submissions()).toHaveLength(1));
+
+    const current = new Y.Doc();
+    Y.applyUpdate(current, Buffer.from(state.state, "base64"));
+    const before = readCanvasDocument(current);
+    const peer = structuredClone(before);
+    if (scenario === "deleted")
+      peer.graph.nodes = peer.graph.nodes.filter((node) => node.id !== nodeID);
+    else if (scenario === "position")
+      Object.assign(peer.graph.nodes[0], { position: { x: 31, y: 20 } });
+    else Object.assign(peer.graph.nodes[0], { title: "已提交的远端标题" });
+    applyCanvasChanges(current, before, peer, "remote");
+    const snapshot = (seq: string, revision: string) =>
+      socket.receive({
+        type: "yjs_snapshot",
+        actor_id: actorID,
+        yjs_state: {
+          ...state,
+          commitSeq: seq,
+          state: Buffer.from(Y.encodeStateAsUpdate(current)).toString("base64"),
+          document: {
+            ...serviceProjection(
+              readCanvasDocument(current),
+              state.document as unknown as ServiceDocument,
+            ),
+            revision,
+          },
+        },
+      });
+    snapshot("1", "2");
+    socket.receive({
+      type: "yjs_ack",
+      op_id: submissions()[0].op_id,
+      yjs_receipt: {
+        status: "rejected",
+        code: scenario === "deleted" ? "TARGET_DELETED" : "FIELD_CONFLICT",
+      },
+    });
+    await retryAssertion(() =>
+      expect(socket.sent.some((entry) => entry.type === "sync")).toBe(true),
+    );
+    snapshot("1", "2");
+
+    if (scenario === "deleted") {
+      await retryAssertion(() =>
+        expect(client.getSnapshot().recovery).toHaveLength(1),
+      );
+      expect(client.getSnapshot().writable).toBe(true);
+      expect(client.getSnapshot().message).toBe("");
+      expect(
+        client.getSnapshot().document?.nodes.some((node) => node.id === nodeID),
+      ).toBe(false);
+      expect(submissions()).toHaveLength(1);
+      current.destroy();
+      return;
+    }
+    await retryAssertion(() => expect(submissions()).toHaveLength(2));
+    const original = submissions()[0],
+      replay = submissions()[1];
+    expect(replay.op_id).not.toBe(original.op_id);
+    expect(replay.body).toMatchObject({
+      guard: { baseSeq: "1" },
+      reviewSeq: "1",
+    });
+    expect(client.getSnapshot().recovery).toHaveLength(0);
+    expect(client.getSnapshot().message).toBe("");
+    const body = replay.body as { update: string; payloadHash: string };
+    Y.applyUpdate(current, Buffer.from(body.update, "base64"));
+    snapshot("2", "3");
+    socket.receive({
+      type: "yjs_ack",
+      op_id: replay.op_id,
+      yjs_receipt: {
+        status: "accepted",
+        epoch: state.epoch,
+        updateId: replay.op_id,
+        payloadHash: body.payloadHash,
+        commitSeq: "2",
+        contentRevision: "3",
+        graphHash: state.graphHash,
+        effect: "VISIBLE_CHANGE",
+        update: body.update,
+      },
+    });
+    await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
+    const edited = client.getSnapshot().document!.nodes[0];
+    if (scenario === "position")
+      expect(edited.position).toEqual(draft.nodes[0].position);
+    else expect(edited.title).toBe(draft.nodes[0].title);
+    expect(client.getSnapshot().recovery).toHaveLength(0);
+    current.destroy();
+  },
+);
+
+it("keeps the page editable and preserves the draft after three background retries", async () => {
+  const { client, actorID, sockets, state } = setup();
+  const socket = sockets[0];
+  const submitted = () =>
+    socket.sent.filter((packet) => packet.type === "yjs_submit");
+  const syncs = () =>
+    socket.sent.filter((packet) => packet.type === "sync").length;
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
+  client.rename("连续冲突的未提交输入");
+  for (let index = 0; index < 4; index++) {
+    await retryAssertion(() => expect(submitted()).toHaveLength(index + 1));
+    const previousSyncs = syncs();
+    socket.receive({
+      type: "yjs_ack",
+      op_id: submitted()[index].op_id,
+      yjs_receipt: {
+        status: "rejected",
+        code: index === 0 ? "FIELD_CONFLICT" : "REVIEW_STALE",
+      },
+    });
+    await retryAssertion(() => expect(syncs()).toBeGreaterThan(previousSyncs));
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
+  }
+  await retryAssertion(() =>
+    expect(client.getSnapshot().recovery).toHaveLength(1),
+  );
+  expect(client.getSnapshot().writable).toBe(true);
+  expect(client.getSnapshot().message).toBe("");
+  expect(client.getSnapshot().recovery[0].fields[0].after.value).toBe(
+    "连续冲突的未提交输入",
+  );
+  expect(new Set(submitted().map((packet) => packet.op_id)).size).toBe(4);
+});
+
 it("only confirms the submitted subject fields in the authoritative snapshot", async () => {
   const { client, nodeID, state } = setup(false, undefined, (document) => {
     const node = document.nodes![0];
@@ -549,12 +759,19 @@ it.each(["deleted target", "admission closed", "a deleted media preview"])(
         { id: remaining.id, title: "远端已改名" },
       ]);
     expectRemote();
-    expect(client.getSnapshot().unsafeToLeave).toBe(media);
+    const retained = reason === "deleted target";
+    expect(client.getSnapshot().unsafeToLeave).toBe(media || retained);
     expect(sockets[0].sent.some((frame) => frame.type === "yjs_submit")).toBe(
       false,
     );
-    if (reason === "deleted target")
-      expect(client.getSnapshot().message).toContain("TARGET_DELETED");
+    if (retained) {
+      expect(client.getSnapshot().recovery).toMatchObject([
+        {
+          reason: "TARGET_DELETED",
+          fields: [{ field: "size", copyRequired: true }],
+        },
+      ]);
+    }
     if (media) return;
     deny?.mockRestore();
     client.retry();

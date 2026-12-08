@@ -121,6 +121,19 @@ CREATE TABLE identity.invitation (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     platform_issued boolean DEFAULT false NOT NULL,
+    canvas_id uuid,
+    project_id uuid,
+    scope_id uuid,
+    link_key_id text,
+    link_secret bytea,
+    CONSTRAINT invitation_canvas_target_check CHECK (
+        (canvas_id IS NULL AND project_id IS NULL AND scope_id IS NULL) OR
+        (canvas_id IS NOT NULL AND project_id IS NOT NULL AND scope_id IS NOT NULL AND kind = 'team' AND team_role = 'member' AND NOT platform_issued)
+    ),
+    CONSTRAINT invitation_link_secret_check CHECK (
+        (link_secret IS NULL AND link_key_id IS NULL) OR
+        (link_secret IS NOT NULL AND link_key_id IS NOT NULL AND canvas_id IS NOT NULL AND status = 'pending')
+    ),
     CONSTRAINT invitation_check CHECK ((((kind = 'account'::text) AND (team_id IS NULL) AND (team_role IS NULL)) OR ((kind = 'team'::text) AND (team_id IS NOT NULL) AND (team_role IS NOT NULL)))),
     CONSTRAINT invitation_kind_check CHECK ((kind = ANY (ARRAY['account'::text, 'team'::text]))),
     CONSTRAINT invitation_revision_check CHECK ((revision > 0)),

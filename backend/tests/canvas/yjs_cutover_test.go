@@ -14,7 +14,7 @@ import (
 
 func TestYjsOnlyRejectsRetiredProtocolsWithoutInitializingOrWriting(t *testing.T) {
 	f := newLiveFixture(t)
-	for _, version := range []int{1, 2, 3, 5} {
+	for _, version := range []int{1, 2, 3, 6} {
 		socket := f.dial(t)
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": version, "client_id": uuid.New(), "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 		var response struct {
@@ -25,7 +25,7 @@ func TestYjsOnlyRejectsRetiredProtocolsWithoutInitializingOrWriting(t *testing.T
 		if err := wsjson.Read(t.Context(), socket, &response); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != "unsupported_protocol_version" || len(response.Supported) != 1 || response.Supported[0] != 4 {
+		if response.Code != "unsupported_protocol_version" || len(response.Supported) != 1 || response.Supported[0] != 5 {
 			t.Fatalf("protocol %d: %+v", version, response)
 		}
 	}
@@ -38,7 +38,7 @@ func TestYjsOnlyFirstOpenInitializesOnceAndRejectsOldSubmitMessages(t *testing.T
 	f := newLiveFixture(t)
 	for range 2 {
 		socket := f.dial(t)
-		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 4, "client_id": uuid.New(), "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": 5, "client_id": uuid.New(), "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 		packet := readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 		if packet.State.Epoch == uuid.Nil || len(packet.State.State) == 0 || packet.State.CommitSeq != 0 || packet.State.Document.Revision != 1 {
 			t.Fatal("invalid initial state", packet.State)

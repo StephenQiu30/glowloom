@@ -961,6 +961,8 @@ CREATE UNIQUE INDEX invitation_pending_account_idx ON identity.invitation USING 
 
 CREATE UNIQUE INDEX invitation_pending_team_idx ON identity.invitation USING btree (team_id, email_key) WHERE ((kind = 'team'::text) AND (status = 'pending'::text));
 
+CREATE INDEX invitation_pending_canvas_expiration_idx ON identity.invitation (expires_at, id) WHERE status = 'pending' AND link_secret IS NOT NULL;
+
 CREATE INDEX mail_delivery_pending_idx ON identity.mail_delivery USING btree (status, next_attempt_at, event_id);
 
 CREATE INDEX security_event_team_idx ON identity.security_event USING btree (team_id, created_at DESC, id);

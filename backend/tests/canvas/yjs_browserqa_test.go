@@ -48,7 +48,9 @@ func TestYjsBrowserFixture(t *testing.T) {
 	if cfg.CanvasRuntimeURL == "" || len(cfg.CanvasRuntimeToken) < 32 {
 		t.Fatal("private QA runtime required")
 	}
-	accounts := []identity.AuthResult{identityfixture.Create(t, database, cfg, "协作验收甲", uuid.NewString()+"Aa!"), identityfixture.Create(t, database, cfg, "协作验收乙", uuid.NewString()+"Aa!")}
+	invitationQA := os.Getenv("GLOWLOOM_BROWSER_QA_CANVAS_INVITE") == "true"
+	recipientPassword := uuid.NewString() + "Aa!"
+	accounts := []identity.AuthResult{identityfixture.Create(t, database, cfg, "协作验收甲", uuid.NewString()+"Aa!"), identityfixture.Create(t, database, cfg, "协作验收乙", recipientPassword)}
 	team, scope, project := uuid.New(), uuid.New(), uuid.New()
 	for _, q := range []struct {
 		sql  string
@@ -60,6 +62,11 @@ func TestYjsBrowserFixture(t *testing.T) {
 		{`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type) VALUES(?,?,?,?,'多人协作验收','16:9','realistic')`, []any{project, accounts[0].User.OrgID, accounts[0].User.ID, scope}},
 	} {
 		if err := database.Exec(q.sql, q.args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if invitationQA {
+		if err := database.Exec(`DELETE FROM workspace.team_member WHERE team_id=? AND user_id=?`, team, accounts[1].User.ID).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -201,6 +208,14 @@ func TestYjsBrowserFixture(t *testing.T) {
 	manifest, _ := json.MarshalIndent(map[string]any{"canvasID": document.ID, "projectID": project, "scopeID": scope, "teamID": team, "nodeID": text.ID, "actors": []uuid.UUID{accounts[0].User.ID, accounts[1].User.ID}, "url": origin + "/canvas?project_id=" + project.String() + "&canvas_id=" + document.ID.String()}, "", "  ")
 	if err := os.WriteFile(filepath.Join(output, "browser-fixture.json"), manifest, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if invitationQA {
+		recipient, _ := json.Marshal(map[string]string{"email": accounts[1].User.Email, "password": recipientPassword})
+		recipientPath := filepath.Join(output, "canvas-invite-recipient.json")
+		if err := os.WriteFile(recipientPath, recipient, 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Remove(recipientPath) })
 	}
 	timer := time.NewTimer(45 * time.Minute)
 	defer timer.Stop()

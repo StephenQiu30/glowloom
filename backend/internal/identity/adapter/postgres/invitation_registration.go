@@ -48,6 +48,13 @@ func (t *authTx) RegistrationInvitation(id uuid.UUID, hash []byte, email string,
 	if !ok {
 		return i, application.ErrProofInvalid
 	}
+	if i.CanvasID != nil && email == "" {
+		_, err := gateway.CheckInvitation(*i.TeamID, i.InviterID, "", *i.TeamRole)
+		if err != nil {
+			return i, application.ErrProofInvalid
+		}
+		return i, nil
+	}
 	var revision *int64
 	if i.PlatformIssued {
 		revision, err = gateway.CheckPlatformInvitation(*i.TeamID, i.EmailKey, *i.TeamRole)

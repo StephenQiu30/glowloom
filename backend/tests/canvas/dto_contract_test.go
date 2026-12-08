@@ -174,7 +174,7 @@ func TestCanvasSnapshotMediaFormatAndReadOnlyPermissions(t *testing.T) {
 				t.Fatal("future content lost", string(body))
 			}
 			conn := f.dial(t)
-			liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 4, "client_id": uuid.New(), "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+			liveSend(t, conn, map[string]any{"type": "join", "protocol_version": 5, "client_id": uuid.New(), "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 			packet := readYjsUntil(t, conn, func(p yjsPacket) bool { return p.Type == "yjs_migration_required" })
 			if packet.State.Document.Permissions.Write {
 				t.Fatal("protected graph advertised writable")

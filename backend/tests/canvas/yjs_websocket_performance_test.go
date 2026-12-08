@@ -45,7 +45,7 @@ func TestYjsWebSocketSnapshotPerformance(t *testing.T) {
 					sockets[i] = f.dialQuery(t, query)
 					sockets[i].SetReadLimit(16 << 20)
 					clients[i] = uuid.New()
-					liveSend(t, sockets[i], map[string]any{"type": "join", "protocol_version": 4, "client_id": clients[i], "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+					liveSend(t, sockets[i], map[string]any{"type": "join", "protocol_version": 5, "client_id": clients[i], "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
 					snapshot := readYjsUntil(t, sockets[i], func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
 					if snapshot.State.Epoch != initial.Epoch || len(snapshot.State.Document.Nodes) != size {
 						t.Fatal("unexpected initial canvas in the socket")
@@ -193,6 +193,7 @@ func measureSnapshotFanout(t *testing.T, sockets [3]*websocket.Conn, update canv
 			peers <- result{index: i, sample: sample, err: err}
 		}()
 	}
+	update.Guard = &canvas.YjsWriteGuard{BaseSeq: seq - 1}
 	liveSend(t, sockets[0], map[string]any{"type": "yjs_submit", "op_id": update.UpdateID, "body": update})
 	sample := snapshotFanoutSample{DeltaBytes: len(update.Update)}
 	origin, err := readPerformanceState(ctx, sockets[0], update.Epoch, seq, started, kind)

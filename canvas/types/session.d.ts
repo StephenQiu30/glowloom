@@ -23,7 +23,12 @@ export type CommittedState = {
   lifecycle: string;
   edit: boolean;
 };
+export type CanvasWriteGuard = {
+  baseSeq: string;
+  afterUpdateId?: string;
+};
 export type FrozenUpdate = {
+  guard?: CanvasWriteGuard;
   reviewSeq?: string;
   epoch: string;
   sessionId: string;
@@ -57,6 +62,7 @@ export type RecoveryRecord<G extends CanvasGraphShape = CanvasGraphShape> = {
   inFlightIntents: SemanticIntent[];
   automaticReplayAttempts: number;
   pending: string[];
+  pendingBaseSeq?: string;
   snapshot: CanvasSnapshot<G>;
   sealed: null | {
     reason: string;
@@ -162,7 +168,16 @@ export class CollaborationSession<
   readonly journalError: unknown;
   readonly generation: number;
   readonly closed: boolean;
-  change(after: CanvasSnapshot<G>, before?: CanvasSnapshot<G>): void;
+  change(
+    after: CanvasSnapshot<G>,
+    before?: CanvasSnapshot<G>,
+    baseSeq?: string,
+  ): void;
+  retainRejectedChange(
+    after: CanvasSnapshot<G>,
+    before: CanvasSnapshot<G>,
+    reason: string,
+  ): void;
   prepareReviewedChange(
     after: CanvasSnapshot<G>,
     before?: CanvasSnapshot<G>,

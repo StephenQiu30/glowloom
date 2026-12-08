@@ -21,6 +21,7 @@ import (
 type Invitation struct {
 	ID                 uuid.UUID  `json:"id"`
 	Kind               string     `json:"kind"`
+	CanvasInvitation   bool       `json:"canvas_invitation,omitempty"`
 	TeamID             *uuid.UUID `json:"team_id"`
 	EmailKey           string     `json:"email"`
 	TeamRole           *string    `json:"team_role"`
@@ -33,6 +34,11 @@ type Invitation struct {
 	MembershipRevision *int64     `json:"-"`
 	AcceptedUserID     *uuid.UUID `json:"-"`
 	PlatformIssued     bool       `json:"-"`
+	CanvasID           *uuid.UUID `json:"-"`
+	ProjectID          *uuid.UUID `json:"-"`
+	ScopeID            *uuid.UUID `json:"-"`
+	LinkKeyID          string     `json:"-"`
+	LinkSecret         []byte     `json:"-"`
 }
 
 // PendingTeamInvitationError identifies the existing record for an authorized team inviter.
@@ -131,7 +137,7 @@ func (s *Governance) createInvitation(ctx context.Context, a Principal, key uuid
 				return err
 			}
 		}
-		out = Invitation{ID: uuid.New(), Kind: "account", TeamID: team, EmailKey: normalized, InviterID: a.ID, Status: "pending", Revision: 1, ExpiresAt: now.Add(48 * time.Hour), CreatedAt: now, MembershipRevision: membership, PlatformIssued: platform}
+		out = Invitation{ID: uuid.New(), Kind: "account", TeamID: team, EmailKey: normalized, InviterID: a.ID, Status: "pending", Revision: 1, ExpiresAt: now.Add(invitationLifetime), CreatedAt: now, MembershipRevision: membership, PlatformIssued: platform}
 		if team != nil {
 			out.Kind = "team"
 			out.TeamRole = &role
@@ -206,7 +212,7 @@ func (s *Governance) consumeInvitation(ctx context.Context, a Principal, token s
 		if err != nil {
 			return err
 		}
-		if i.Status != "pending" || !now.Before(i.ExpiresAt) {
+		if (accept && i.CanvasID != nil) || i.Status != "pending" || !now.Before(i.ExpiresAt) {
 			return ErrProofInvalid
 		}
 		if tx.Actor().Email != i.EmailKey {
@@ -302,7 +308,7 @@ func (s *Governance) changeInvitation(ctx context.Context, a Principal, id uuid.
 		if i.Revision != revision {
 			return domain.ErrRevisionConflict
 		}
-		if i.Status != "pending" || !now.Before(i.ExpiresAt) {
+		if (!revoke && i.CanvasID != nil) || i.Status != "pending" || !now.Before(i.ExpiresAt) {
 			return ErrGovernanceConflict
 		}
 		i.Revision++
@@ -315,7 +321,7 @@ func (s *Governance) changeInvitation(ctx context.Context, a Principal, id uuid.
 			}
 			sum := sha256.Sum256([]byte(token))
 			i.TokenHash = sum[:]
-			i.ExpiresAt = now.Add(48 * time.Hour)
+			i.ExpiresAt = now.Add(invitationLifetime)
 			if err := s.queueInvitation(tx, i, token, now); err != nil {
 				return err
 			}
@@ -333,11 +339,13 @@ func (s *Governance) changeInvitation(ctx context.Context, a Principal, id uuid.
 
 // InvitationPreview deliberately omits mailbox, actor IDs and governance reasons.
 type InvitationPreview struct {
-	Kind      string     `json:"kind"`
-	TeamID    *uuid.UUID `json:"team_id"`
-	TeamRole  *string    `json:"team_role"`
-	TeamName  string     `json:"team_name,omitempty"`
-	ExpiresAt time.Time  `json:"expires_at"`
+	Kind             string     `json:"kind"`
+	TeamID           *uuid.UUID `json:"team_id"`
+	TeamRole         *string    `json:"team_role"`
+	TeamName         string     `json:"team_name,omitempty"`
+	CanvasInvitation bool       `json:"canvas_invitation,omitempty"`
+	AlreadyAccepted  bool       `json:"already_accepted,omitempty"`
+	ExpiresAt        time.Time  `json:"expires_at"`
 }
 
 // PublicInvitationPreview checks a bearer proof without disclosing the addressed mailbox.
@@ -350,6 +358,9 @@ func (s *Governance) PublicInvitationPreview(ctx context.Context, token string) 
 	if err != nil {
 		return InvitationPreview{}, err
 	}
+	if i.CanvasID != nil {
+		return InvitationPreview{Kind: "team", CanvasInvitation: true, ExpiresAt: i.ExpiresAt}, nil
+	}
 	return InvitationPreview{Kind: i.Kind, TeamID: i.TeamID, TeamRole: i.TeamRole, ExpiresAt: i.ExpiresAt}, nil
 }
 
@@ -361,14 +372,22 @@ func (s *Governance) RecipientInvitationPreview(ctx context.Context, actor Princ
 	}
 	sum := sha256.Sum256([]byte(token))
 	err := s.store.GovernanceTransaction(ctx, actor, false, s.now, func(tx GovernanceTx) error {
-		i, err := tx.RegistrationInvitation(uuid.Nil, sum[:], "", s.now().UTC())
+		inviteTx, ok := tx.(InvitationTx)
+		if !ok {
+			return ErrGovernanceConflict
+		}
+		i, err := inviteTx.Invitation(uuid.Nil, sum[:])
 		if err != nil {
 			return err
 		}
 		if i.EmailKey != tx.Actor().Email {
 			return ErrInvitationRecipientMismatch
 		}
-		preview = InvitationPreview{Kind: i.Kind, TeamID: i.TeamID, TeamRole: i.TeamRole, ExpiresAt: i.ExpiresAt}
+		accepted := i.CanvasID != nil && i.Status == "accepted" && i.AcceptedUserID != nil && *i.AcceptedUserID == actor.ID
+		if !s.now().UTC().Before(i.ExpiresAt) || (i.Status != "pending" && !accepted) {
+			return ErrProofInvalid
+		}
+		preview = InvitationPreview{Kind: i.Kind, TeamID: i.TeamID, TeamRole: i.TeamRole, ExpiresAt: i.ExpiresAt, CanvasInvitation: i.CanvasID != nil, AlreadyAccepted: accepted}
 		if i.TeamID != nil {
 			gateway, ok := tx.TeamGovernance().(TeamInvitationGateway)
 			if !ok {

@@ -660,7 +660,10 @@ export function InfiniteCanvas({
       style={{
         background: theme.canvas.background,
         cursor,
-        ...{ "--canvas-connection-stroke-world-width": `${1 / viewport.k}px` },
+        ...{
+          "--canvas-connection-stroke-world-width": `${1 / viewport.k}px`,
+          "--canvas-presence-screen-scale": 1 / viewport.k,
+        },
       }}
       onPointerDownCapture={handlePointerDownCapture}
       onPointerDown={handlePointerDown}

@@ -1,7 +1,10 @@
 "use client";
 import { ProductFooter } from "@/components/layout/product-footer";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { pendingInvitation } from "./invitation-continuity";
+import {
+  pendingInvitation,
+  restorePendingInvitation,
+} from "./invitation-continuity";
 import Link from "next/link";
 import { cn } from "cn";
 import { useEffect, useRef, useState, useId } from "react";
@@ -173,7 +176,14 @@ export function AuthView({
   const securityPage =
     !embedded && (mode === "reset-password" || mode === "recover");
   const register = mode === "register";
-  const invited = Boolean(pendingInvitation());
+  const [invited, setInvited] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void restorePendingInvitation(controller.signal).then((proof) => {
+      if (!controller.signal.aborted) setInvited(Boolean(proof));
+    });
+    return () => controller.abort();
+  }, []);
   const registrationAllowed = Boolean(
     policy?.terms_version &&
     policy.closed_reason !== "mail_unavailable" &&
@@ -428,9 +438,13 @@ export function AuthView({
     try {
       if (register) {
         if (!operation) {
+          const invitationToken = await restorePendingInvitation(
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
           const result = requireAccepted(
             await startRegistration(
-              { email: email.trim(), invitation_token: pendingInvitation() },
+              { email: email.trim(), invitation_token: invitationToken },
               options,
             ),
           );
@@ -542,6 +556,8 @@ export function AuthView({
         if (controller.signal.aborted) return;
         const result = requireSession(value);
         setCSRFToken(result.csrf_token);
+        await restorePendingInvitation(controller.signal);
+        if (controller.signal.aborted) return;
         if (onAuthenticated) onAuthenticated(result);
         else router.push(pendingInvitation() ? "/invitations" : "/");
         if (onAuthenticated && !change && pendingInvitation())

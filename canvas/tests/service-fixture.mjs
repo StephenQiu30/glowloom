@@ -8,9 +8,17 @@ import {
 } from "../dist/document/model.js";
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
-const { state, nodeId, text, evil, edge, title, reference } = JSON.parse(
-  Buffer.concat(chunks).toString(),
-);
+const {
+  state,
+  nodeId,
+  text,
+  evil,
+  edge,
+  title,
+  reference,
+  nodeEdit,
+  eraseText,
+} = JSON.parse(Buffer.concat(chunks).toString());
 const doc = new Y.Doc();
 Y.applyUpdate(doc, Buffer.from(state, "base64"));
 const updates = [];
@@ -58,6 +66,21 @@ if (reference) {
       ],
     },
   });
+} else if (nodeEdit) {
+  const before = readCanvasDocument(doc);
+  const after = structuredClone(before);
+  if (nodeEdit.remove) {
+    after.graph.nodes = after.graph.nodes.filter((node) => node.id !== nodeId);
+    after.graph.connections = after.graph.connections.filter(
+      (edge) => edge.fromNodeId !== nodeId && edge.toNodeId !== nodeId,
+    );
+  } else {
+    const target = after.graph.nodes.find((node) => node.id === nodeId);
+    Object.assign(target, nodeEdit);
+  }
+  applyCanvasChanges(doc, before, after);
+} else if (eraseText) {
+  nodeTextBinding(doc, nodeId).fragment.get(0).get(0).delete(1, 1);
 } else if (title) {
   const before = readCanvasDocument(doc);
   applyCanvasChanges(doc, before, { ...before, title });

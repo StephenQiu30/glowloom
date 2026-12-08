@@ -38,6 +38,7 @@ CREATE TABLE canvas.collab_document (
  epoch uuid NOT NULL,
  writer_term bigint NOT NULL DEFAULT 1 CHECK(writer_term>0),
  commit_seq bigint NOT NULL DEFAULT 0 CHECK(commit_seq>=0),
+ guard_since bigint CHECK(guard_since>=0 AND guard_since<=commit_seq),
  content_revision bigint NOT NULL CHECK(content_revision>0),
  state_id uuid NOT NULL,
  graph_hash text NOT NULL CHECK(length(graph_hash)=64),
@@ -46,6 +47,20 @@ CREATE TABLE canvas.collab_document (
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  FOREIGN KEY(document_id,state_id) REFERENCES canvas.collab_checkpoint(document_id,id)
 );
+-- A previous Go binary may still read receipts but cannot advance a protected head.
+CREATE FUNCTION canvas.guard_collab_field_versions() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF OLD.guard_since IS NOT NULL
+    AND (NEW.epoch,NEW.commit_seq,NEW.state_id,NEW.guard_since)
+        IS DISTINCT FROM (OLD.epoch,OLD.commit_seq,OLD.state_id,OLD.guard_since)
+    AND current_setting('glowloom.yjs_conflict_document_id',true) IS DISTINCT FROM OLD.document_id::text THEN
+  RAISE EXCEPTION 'canvas requires guarded Yjs acceptance' USING ERRCODE='42501';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER canvas_collab_guarded_head BEFORE UPDATE ON canvas.collab_document
+FOR EACH ROW EXECUTE FUNCTION canvas.guard_collab_field_versions();
+
 CREATE TABLE canvas.collab_update (
  document_id uuid NOT NULL REFERENCES canvas.collab_document(document_id),
  epoch uuid NOT NULL,
@@ -59,6 +74,18 @@ CREATE TABLE canvas.collab_update (
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(document_id,epoch,commit_seq)
 );
+CREATE TABLE canvas.collab_field_version (
+ document_id uuid NOT NULL REFERENCES canvas.collab_document(document_id),
+ epoch uuid NOT NULL,
+ field_key text NOT NULL CHECK(length(field_key) BETWEEN 1 AND 192),
+ last_seq bigint NOT NULL CHECK(last_seq>0),
+ actor_id uuid NOT NULL,
+ session_id uuid NOT NULL,
+ update_id uuid NOT NULL,
+ PRIMARY KEY(document_id,epoch,field_key)
+);
+GRANT SELECT,INSERT,UPDATE ON canvas.collab_field_version TO glowloom_app;
+
 CREATE TABLE canvas.collab_receipt (
  document_id uuid NOT NULL REFERENCES canvas.document(id),
  epoch uuid NOT NULL,

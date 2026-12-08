@@ -161,7 +161,9 @@ func provideAPIServer(ctx context.Context, cfg config.Config, logger *zap.Logger
 		stopRuntimes()
 		return nil, nil, err
 	}
+	stopCanvasInvitations := identityruntime.StartCanvasInvitationCleanup(ctx, dbConn.DB, logger)
 	stopIdentity := func() {
+		stopCanvasInvitations()
 		stopReceipts()
 		stopExports()
 		cleanup()

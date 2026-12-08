@@ -55,6 +55,9 @@ export class CollaborationSession {
   declare private changed: (session: CollaborationSession) => void;
   declare confirmed: CommittedState;
   declare pending: Uint8Array[];
+  private pendingBaseSeq?: string;
+  private editBaseSeq?: string;
+  private lastAcceptedUpdate?: string;
   declare inFlight: FrozenUpdate | null;
   declare acceptedReceipt: DurableReceipt | null;
   declare recoverySources: RecoverySource[];
@@ -138,6 +141,10 @@ export class CollaborationSession {
         throw problem("RECOVERY_SCOPE_CHANGED");
       this.inFlight = recovery.inFlight;
       this.pending = recovery.pending.map(decode);
+      if (this.pending.length)
+        this.pendingBaseSeq =
+          recovery.pendingBaseSeq ?? recovery.confirmed.commitSeq;
+      this.lastAcceptedUpdate = this.acceptedReceipt?.updateId;
       this.sealed = recovery.sealed;
       if (this.recoverySelection && !this.inFlight && !this.pending.length)
         this.recoverySelection = null;
@@ -182,6 +189,12 @@ export class CollaborationSession {
           this.generation,
         ).map((intent) => ({ ...intent, originalOnly: true }));
       } else {
+        const baseSeq = this.editBaseSeq ?? this.confirmed.commitSeq;
+        if (
+          this.pendingBaseSeq === undefined ||
+          BigInt(baseSeq) < BigInt(this.pendingBaseSeq)
+        )
+          this.pendingBaseSeq = baseSeq;
         this.pending.push(new Uint8Array(update));
         this.intents = trackIntents(
           this.intents,
@@ -211,10 +224,47 @@ export class CollaborationSession {
     );
   }
 
-  change(after: any, before = this.snapshot) {
+  change(after: any, before = this.snapshot, baseSeq?: string) {
     if (this.closed || this.sealed || this.status === "REJECTED")
       throw problem("RECOVERY_REQUIRED");
-    applyCanvasChanges(this.doc, before, after);
+    this.editBaseSeq = baseSeq;
+    try {
+      applyCanvasChanges(this.doc, before, after);
+    } finally {
+      this.editBaseSeq = undefined;
+    }
+  }
+
+  retainRejectedChange(
+    after: CanvasSnapshot,
+    before: CanvasSnapshot,
+    reason: string,
+  ) {
+    if (this.closed || this.sealed) throw problem("RECOVERY_REQUIRED");
+    if (this.recoverySources.length >= 16)
+      throw problem("RECOVERY_SOURCE_BUDGET");
+    const intents = trackIntents([], before, after, this.generation + 1);
+    if (!intents.length) return;
+    this.generation++;
+    this.recoverySources.push({
+      id: crypto.randomUUID(),
+      generation: this.generation,
+      scope: this.scope,
+      confirmed: structuredClone(this.confirmed),
+      sealed: {
+        reason,
+        snapshot: structuredClone(after),
+        inFlight: null,
+        pending: [],
+        intents,
+      },
+      forms: {},
+      textDrafts: {},
+      textGenerations: {},
+      locations: {},
+    });
+    this.protected = false;
+    this.changed(this);
   }
 
   /** Prepare an isolated delta so the journal first sees it with its final hash and fence. */
@@ -259,6 +309,13 @@ export class CollaborationSession {
   record(): RecoveryRecord {
     const preparing =
       this.inFlight && !this.inFlight.payloadHash ? this.inFlight : null;
+    const preparingBase = preparing?.guard?.baseSeq;
+    const pendingBaseSeq =
+      preparingBase !== undefined &&
+      (this.pendingBaseSeq === undefined ||
+        BigInt(preparingBase) < BigInt(this.pendingBaseSeq))
+        ? preparingBase
+        : this.pendingBaseSeq;
     return structuredClone({
       version: 2,
       generation: this.generation,
@@ -290,6 +347,7 @@ export class CollaborationSession {
         ...(preparing ? [preparing.update] : []),
         ...this.pending.map(binary),
       ],
+      ...(pendingBaseSeq === undefined ? {} : { pendingBaseSeq }),
       snapshot: this.snapshot,
       sealed: this.sealed,
       forms: this.forms,
@@ -423,9 +481,18 @@ export class CollaborationSession {
       this.recoverySelection = null;
       throw error;
     }
-    if (this.closed) throw problem("RECOVERY_REQUIRED");
-    // Recheck the reviewed fields after asynchronous device protection, preserving unrelated accepted changes.
+    // Recheck the reviewed fields and the local queue after asynchronous
+    // protection so a background retry cannot absorb a new local transaction.
     try {
+      if (
+        this.closed ||
+        this.status !== "CLEAN" ||
+        this.inFlight ||
+        this.pending.length ||
+        this.control ||
+        this.sealed
+      )
+        throw problem("RECOVERY_REVIEW_CHANGED");
       const latest = planRecovery(
         source,
         this.snapshot,
@@ -593,13 +660,23 @@ export class CollaborationSession {
     }
   }
 
-  private freezeUpdate(update: Uint8Array, reviewSeq?: string): FrozenUpdate {
+  private freezeUpdate(
+    update: Uint8Array,
+    reviewSeq?: string,
+    baseSeq = this.confirmed.commitSeq,
+  ): FrozenUpdate {
     return {
       epoch: this.confirmed.epoch,
       sessionId: this.scope.sessionId,
       updateId: crypto.randomUUID(),
       update: binary(update),
       payloadHash: "",
+      guard: {
+        baseSeq,
+        ...(this.lastAcceptedUpdate
+          ? { afterUpdateId: this.lastAcceptedUpdate }
+          : {}),
+      },
       ...(reviewSeq === undefined ? {} : { reviewSeq }),
     };
   }
@@ -624,7 +701,9 @@ export class CollaborationSession {
       this.inFlight = this.freezeUpdate(
         update,
         this.recoverySelection ? this.confirmed.commitSeq : undefined,
+        this.pendingBaseSeq,
       );
+      this.pendingBaseSeq = undefined;
       if (this.recoverySelection && !this.recoverySelection.updateId) {
         this.recoverySelection.updateId = this.inFlight.updateId;
       }
@@ -691,6 +770,7 @@ export class CollaborationSession {
       );
       acknowledged = true;
       this.acceptedReceipt = structuredClone(receipt);
+      this.lastAcceptedUpdate = receipt.updateId;
       const restoration = this.pendingRestoration();
       if (
         restoration &&
@@ -798,6 +878,7 @@ export class CollaborationSession {
         this.doc.destroy();
         this.doc = this.freshDocument();
         this.pending = [];
+        this.pendingBaseSeq = undefined;
         this.intents = [];
         this.watch();
         await this.protect();
@@ -838,6 +919,7 @@ export class CollaborationSession {
           this.doc.destroy();
           this.doc = this.freshDocument();
           this.pending = [];
+          this.pendingBaseSeq = undefined;
           this.intents = [];
           this.inFlightIntents = [];
           if (this.sealed.originalRejected) this.inFlight = null;

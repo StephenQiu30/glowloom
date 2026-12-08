@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   acceptInvitation,
+  acceptCanvasInvitation,
   declineInvitation,
   previewInvitation,
   previewRecipientInvitation,
@@ -12,6 +13,9 @@ import {
 import { authErrorMessage } from "@/components/auth/contracts";
 import {
   clearInvitation,
+  hasCanvasInvitationFlow,
+  rememberCanvasInvitation,
+  restorePendingInvitation,
   readInvitationFragment,
 } from "@/components/auth/invitation-continuity";
 import { revokeSession, useOptionalSession } from "@/components/auth/session";
@@ -48,6 +52,13 @@ export function InvitationsPage() {
   const space = useSpace();
   const [token, setToken] = useState<string>();
   const [result, setResult] = useState<InvitationResult>();
+  const [lostFlow, setLostFlow] = useState(false);
+  const [acceptedCanvas, setAcceptedCanvas] =
+    useState<API.CanvasInvitationAcceptance>();
+  const [openingCanvas, setOpeningCanvas] = useState(false);
+  const [openError, setOpenError] = useState("");
+  const [accepting, setAccepting] = useState(false);
+  const acceptingRequest = useRef<AbortController>(null);
   const [action, setAction] = useState<ConfirmAction | null>(null);
   const [retry, setRetry] = useState(0);
   const [switching, setSwitching] = useState(false);
@@ -61,27 +72,53 @@ export function InvitationsPage() {
     code === "invitation_invalid" || code === "invitation_expired";
 
   useEffect(() => {
+    let controller: AbortController | undefined;
     function read() {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      const fromLink = !!window.location.hash;
       setAction(null);
       setResult(undefined);
+      setAcceptedCanvas(undefined);
       setSwitchError("");
-      const next = readInvitationFragment();
-      setToken(next);
-      if (next) setRetry((value) => value + 1);
+      setOpenError("");
+      acceptingRequest.current?.abort();
+      acceptingRequest.current = null;
+      setAccepting(false);
+      const direct = readInvitationFragment();
+      void (
+        direct ? Promise.resolve(direct) : restorePendingInvitation(signal)
+      ).then((proof) => {
+        if (signal.aborted) return;
+        setLostFlow(!proof && (fromLink || hasCanvasInvitationFlow()));
+        setToken(proof);
+        if (proof) setRetry((value) => value + 1);
+      });
     }
     read();
     window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
+    return () => {
+      controller?.abort();
+      acceptingRequest.current?.abort();
+      window.removeEventListener("hashchange", read);
+    };
   }, []);
+  useEffect(() => () => acceptingRequest.current?.abort(), [actorID]);
   useEffect(() => {
-    if (token === "") router.replace("/notifications");
-  }, [router, token]);
+    if (token === "" && !lostFlow) router.replace("/notifications");
+  }, [lostFlow, router, token]);
   useEffect(() => {
     if (!token) return;
     const controller = new AbortController();
     const load = actorID ? previewRecipientInvitation : previewInvitation;
     load({ token }, { signal: controller.signal })
-      .then((preview) => {
+      .then(async (preview) => {
+        if (preview.canvas_invitation && !preview.already_accepted) {
+          await rememberCanvasInvitation(token, controller.signal).catch(
+            () => {},
+          );
+        }
         if (!controller.signal.aborted) setResult({ token, actorID, preview });
       })
       .catch((error: unknown) => {
@@ -92,8 +129,65 @@ export function InvitationsPage() {
 
   function dismiss() {
     clearInvitation();
+    setLostFlow(false);
     setToken("");
   }
+  async function enterCanvas(
+    target: API.CanvasInvitationAcceptance,
+    signal?: AbortSignal,
+  ) {
+    setOpenError("");
+    if (
+      !target.available ||
+      !target.canvas_id ||
+      !target.project_id ||
+      !target.scope_id
+    )
+      return;
+    setOpeningCanvas(true);
+    try {
+      await space.refresh();
+      if (signal?.aborted) return;
+      const path =
+        "/canvas?" +
+        new URLSearchParams({
+          canvas_id: target.canvas_id,
+          project_id: target.project_id,
+          scope_id: target.scope_id,
+        });
+      clearInvitation();
+      router.replace(path);
+    } catch {
+      if (!signal?.aborted) setOpenError("暂时无法切换到团队空间，请重试。");
+    } finally {
+      if (!signal?.aborted) setOpeningCanvas(false);
+    }
+  }
+
+  async function acceptCanvas() {
+    if (!token || acceptingRequest.current) return;
+    const controller = new AbortController();
+    acceptingRequest.current = controller;
+    setAccepting(true);
+    setOpenError("");
+    try {
+      const destination = await acceptCanvasInvitation(
+        { token },
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      setAcceptedCanvas(destination);
+      await enterCanvas(destination, controller.signal);
+    } catch (cause) {
+      if (!controller.signal.aborted) setOpenError(authErrorMessage(cause));
+    } finally {
+      if (acceptingRequest.current === controller) {
+        acceptingRequest.current = null;
+        setAccepting(false);
+      }
+    }
+  }
+
   function confirm(accept: boolean) {
     if (!token || !preview) return;
     setAction({
@@ -133,9 +227,10 @@ export function InvitationsPage() {
   return (
     <>
       <Dialog
-        open={Boolean(token)}
+        open={Boolean(token) || lostFlow}
         onOpenChange={(open) => {
-          if (!open && !action && !switching) dismiss();
+          if (!open && !action && !switching && !accepting && !openingCanvas)
+            dismiss();
         }}
       >
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
@@ -143,7 +238,36 @@ export function InvitationsPage() {
             <DialogTitle>收到邀请</DialogTitle>
             <DialogDescription>请使用受邀邮箱确认。</DialogDescription>
           </DialogHeader>
-          {code === "invitation_recipient_mismatch" ? (
+          {acceptedCanvas ? (
+            <ContentState
+              title={openingCanvas ? "正在进入画布" : "已加入团队"}
+              description={
+                openError ||
+                (!acceptedCanvas.available
+                  ? "原画布当前无法打开，请在团队空间中查看可访问的项目。"
+                  : undefined)
+              }
+              actions={
+                openingCanvas ? undefined : acceptedCanvas.available ? (
+                  <Button onClick={() => void enterCanvas(acceptedCanvas)}>
+                    重试进入画布
+                  </Button>
+                ) : (
+                  <Button asChild>
+                    <Link href="/teams" onClick={clearInvitation}>
+                      查看团队空间
+                    </Link>
+                  </Button>
+                )
+              }
+            />
+          ) : lostFlow ? (
+            <ContentState
+              title="邀请流程已失效"
+              description="请重新打开收到的邀请链接或扫描原二维码。"
+              actions={<Button onClick={dismiss}>关闭</Button>}
+            />
+          ) : code === "invitation_recipient_mismatch" ? (
             <ContentState
               title="当前账号不是受邀人"
               description={switchError || "请使用收到邀请的邮箱登录后再处理。"}
@@ -155,6 +279,12 @@ export function InvitationsPage() {
                   {switching ? "正在切换…" : "切换账号"}
                 </Button>
               }
+            />
+          ) : code === "canvas_invitation_unavailable" ? (
+            <ContentState
+              title="原画布无法打开"
+              description="请联系邀请人确认画布是否仍可访问。"
+              actions={<Button onClick={dismiss}>关闭</Button>}
             />
           ) : invalid ? (
             <ContentState
@@ -188,9 +318,23 @@ export function InvitationsPage() {
                 )}
                 <p>
                   {preview.kind === "team"
-                    ? `团队邀请 · ${teamRoleLabel(preview.team_role ?? "member")}`
+                    ? preview.canvas_invitation && !session
+                      ? "团队画布邀请"
+                      : `团队邀请 · ${teamRoleLabel(preview.team_role ?? "member")}`
                     : "账号邀请"}
                 </p>
+                {preview.canvas_invitation &&
+                  session &&
+                  !preview.already_accepted && (
+                    <p className="text-muted-foreground">
+                      接受后成为团队普通成员，并可访问角色允许的团队内容。
+                    </p>
+                  )}
+                {openError && (
+                  <p role="alert" className="text-sm">
+                    {openError}
+                  </p>
+                )}
                 {preview.expires_at && (
                   <p className="text-muted-foreground">
                     有效期至{" "}
@@ -201,10 +345,31 @@ export function InvitationsPage() {
               <div className="flex flex-wrap justify-end gap-2">
                 {session ? (
                   <>
-                    <Button variant="outline" onClick={() => confirm(false)}>
-                      拒绝邀请
+                    {!preview.already_accepted && (
+                      <Button
+                        variant="outline"
+                        disabled={accepting}
+                        onClick={() => confirm(false)}
+                      >
+                        拒绝邀请
+                      </Button>
+                    )}
+                    <Button
+                      disabled={accepting}
+                      onClick={() =>
+                        preview.canvas_invitation
+                          ? void acceptCanvas()
+                          : confirm(true)
+                      }
+                    >
+                      {accepting
+                        ? "正在接受邀请…"
+                        : preview.already_accepted
+                          ? "继续进入画布"
+                          : preview.canvas_invitation
+                            ? "接受并进入画布"
+                            : "接受邀请"}
                     </Button>
-                    <Button onClick={() => confirm(true)}>接受邀请</Button>
                   </>
                 ) : (
                   <>

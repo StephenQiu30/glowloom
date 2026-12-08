@@ -85,6 +85,7 @@ import {
   type CanvasNodeImage,
   type CanvasNodeText,
 } from "../types/canvas.ts";
+import type { CanvasWriteBaseline } from "../types/canvas-document-integration.ts";
 import type {
   CanvasNodeContext,
   CanvasPluginHost,
@@ -160,7 +161,12 @@ type CanvasNodeProps = {
     content: string,
     document?: RichTextDocument,
   ) => void;
-  onTitleChange: (nodeId: string, title: string) => void;
+  onTitleChange: (
+    nodeId: string,
+    title: string,
+    writeBase?: CanvasWriteBaseline,
+  ) => void;
+  getWriteBase?: () => CanvasWriteBaseline | undefined;
   onColorTagChange?: (nodeId: string, tag: CanvasColorTag | null) => void;
   onToggleBatch?: (nodeId: string) => void;
   onSetBatchPrimary?: (nodeId: string, itemId: string) => void;
@@ -250,6 +256,7 @@ export const CanvasNode = React.memo(function CanvasNode({
   onResize,
   onContentChange,
   onTitleChange,
+  getWriteBase,
   onColorTagChange,
   onToggleBatch,
   onSetBatchPrimary,
@@ -286,7 +293,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     source: data.title,
     value: data.title || "",
   });
-  if (titleDraft.source !== data.title)
+  if (!isEditingTitle && titleDraft.source !== data.title)
     setTitleDraft({ source: data.title, value: data.title || "" });
   const hasImageContent =
     data.type === CanvasNodeType.Image && Boolean(data.metadata?.content);
@@ -330,6 +337,14 @@ export const CanvasNode = React.memo(function CanvasNode({
       : "transparent";
   const textareaRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleWriteBase = useRef<CanvasWriteBaseline | undefined>(undefined);
+  const titleTouched = useRef(false);
+
+  const beginTitleEditing = () => {
+    titleWriteBase.current = getWriteBase?.();
+    titleTouched.current = false;
+    setIsEditingTitle(true);
+  };
 
   useEffect(() => {
     if (!isEditingTitle) return;
@@ -341,7 +356,9 @@ export const CanvasNode = React.memo(function CanvasNode({
     const title = titleDraft.value.trim() || data.title || "未命名节点";
     setTitleDraft({ source: data.title, value: title });
     setIsEditingTitle(false);
-    if (title !== data.title) onTitleChange(data.id, title);
+    if (titleTouched.current && title !== data.title)
+      onTitleChange(data.id, title, titleWriteBase.current);
+    titleTouched.current = false;
   }, [
     data.id,
     data.title,
@@ -527,7 +544,12 @@ export const CanvasNode = React.memo(function CanvasNode({
                         source: data.title,
                         value: event.target.value,
                       });
-                      onTitleChange(data.id, event.target.value);
+                      titleTouched.current = true;
+                      onTitleChange(
+                        data.id,
+                        event.target.value,
+                        titleWriteBase.current,
+                      );
                     }}
                     onBlur={finishTitleEditing}
                     onKeyDown={(event) => {
@@ -553,12 +575,12 @@ export const CanvasNode = React.memo(function CanvasNode({
                         (event.key === "Enter" || event.key === "F2")
                       ) {
                         event.preventDefault();
-                        setIsEditingTitle(true);
+                        beginTitleEditing();
                       }
                     }}
                     onDoubleClick={(event) => {
                       event.stopPropagation();
-                      if (!readOnly) setIsEditingTitle(true);
+                      if (!readOnly) beginTitleEditing();
                     }}
                   >
                     {definition?.icon ?? <FileText />}

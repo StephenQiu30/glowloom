@@ -635,6 +635,28 @@ declare namespace API {
     usage?: CanvasUsage;
   };
 
+  type CanvasInvitationAcceptance = {
+    available?: boolean;
+    canvas_id?: string;
+    project_id?: string;
+    scope_id?: string;
+    team_id?: string;
+  };
+
+  type CanvasInvitationFlow = {
+    id?: string;
+  };
+
+  type CanvasInvitationLink = {
+    expires_at?: string;
+    id?: string;
+    url?: string;
+  };
+
+  type CanvasInvitationRequest = {
+    email?: string;
+  };
+
   type CanvasListResponse = {
     items?: DocumentDTO[];
     next_cursor?: string;
@@ -1100,6 +1122,11 @@ declare namespace API {
 
   type createCanvasAssistantSessionParams = {
     /** 画布UUID */
+    id: string;
+  };
+
+  type createCanvasInvitationParams = {
+    /** Canvas UUID */
     id: string;
   };
 
@@ -3650,6 +3677,7 @@ declare namespace API {
   };
 
   type Invitation = {
+    canvas_invitation?: boolean;
     created_at?: string;
     email?: string;
     expires_at?: string;
@@ -3669,6 +3697,8 @@ declare namespace API {
   };
 
   type InvitationPreview = {
+    already_accepted?: boolean;
+    canvas_invitation?: boolean;
     expires_at?: string;
     kind?: string;
     team_id?: string;
@@ -6274,6 +6304,13 @@ declare namespace API {
     sid: string;
   };
 
+  type readCanvasInvitationLinkParams = {
+    /** Canvas UUID */
+    id: string;
+    /** Invitation UUID */
+    iid: string;
+  };
+
   type readDataCenterParams = {
     /** from */
     from?: string;
@@ -6704,6 +6741,11 @@ declare namespace API {
     operation_id?: string;
     output_id?: string;
     output_sha256?: string;
+  };
+
+  type resumeCanvasInvitationFlowParams = {
+    /** Flow UUID */
+    flow: string;
   };
 
   type resumeOperationBatchParams = {

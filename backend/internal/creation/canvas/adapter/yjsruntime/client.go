@@ -50,13 +50,18 @@ func (c *Client) Initialize(ctx context.Context, state application.YjsState) (ap
 
 // Prepare computes an isolated candidate bound to the current durable state.
 func (c *Client) Prepare(ctx context.Context, state application.YjsState, update application.YjsUpdate) (application.YjsCandidate, error) {
+	var guardBaseSeq *application.Revision
+	if update.Guard != nil {
+		guardBaseSeq = &update.Guard.BaseSeq
+	}
 	return c.call(ctx, "prepare", struct {
 		application.YjsState
 		Update           []byte                `json:"update,omitempty"`
 		UpdateID         string                `json:"updateId"`
 		PayloadHash      string                `json:"payloadHash"`
 		RestorationNodes []application.NodeDTO `json:"restorationNodes"`
-	}{state, update.Update, update.UpdateID.String(), update.PayloadHash, state.RestorationNodes}, update.Update)
+		GuardBaseSeq     *application.Revision `json:"guardBaseSeq,omitempty"`
+	}{state, update.Update, update.UpdateID.String(), update.PayloadHash, state.RestorationNodes, guardBaseSeq}, update.Update)
 }
 
 // Rename produces a title-only delta through the same isolated admission runtime.

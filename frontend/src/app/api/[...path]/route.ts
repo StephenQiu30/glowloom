@@ -490,6 +490,21 @@ const identityRoutes: {
     query: [],
   },
   {
+    pattern: `canvases/${identityUUID}/invitations(/${identityUUID}/link)?`,
+    methods: ["POST"],
+    query: [],
+  },
+  {
+    pattern: `canvas-invitations/accept`,
+    methods: ["POST"],
+    query: [],
+  },
+  {
+    pattern: `invitations/continuation(/${identityUUID})?`,
+    methods: ["POST"],
+    query: [],
+  },
+  {
     pattern: `me/invitations/preview`,
     methods: ["POST"],
     query: [],

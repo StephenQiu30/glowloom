@@ -28,7 +28,6 @@ import {
   Pencil,
   FolderOpen,
   Settings2,
-  LockKeyhole,
   FolderClosed,
   History,
   Search,
@@ -45,18 +44,11 @@ import Link from "next/link";
 import { BrandMark } from "@/components/brand/brand";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  Popover,
-  PopoverContent,
-  PopoverAnchor,
-  PopoverTrigger,
-  PopoverTitle,
-} from "@/components/ui/popover";
-import {
   CanvasNodeSummary,
   InformationDialog,
 } from "./canvas-node-summary.tsx";
 import type { CanvasNodeData } from "../types/canvas.ts";
-import { ShareLinkField } from "@/components/share-link-field";
+import { CanvasShareDialog } from "./canvas-share-dialog";
 import { isProjectID } from "@/components/projects/project";
 import type { CanvasMoreControl } from "./canvas-toolbar.tsx";
 import {
@@ -79,7 +71,7 @@ export function CanvasTopBar({
   onDeleteProject,
   saveControl,
   participantsControl,
-  presenceConnected,
+  teamInviteID,
   renderAccount,
   renderMore,
   compact,
@@ -114,7 +106,7 @@ export function CanvasTopBar({
   onRedo: () => void;
   saveControl?: React.ReactNode;
   participantsControl?: React.ReactNode;
-  presenceConnected?: boolean;
+  teamInviteID?: string;
   renderAccount?: (compact: boolean) => React.ReactNode;
   renderMore?: CanvasMoreControl;
   compact?: boolean;
@@ -399,94 +391,56 @@ export function CanvasTopBar({
             )}
           </div>
         </div>
-        <Popover>
-          <PopoverAnchor asChild>
-            <div className="canvas-header-actions pointer-events-auto flex shrink-0 items-center">
-              <CanvasToolbarGroup
-                aria-label={compactLayout ? "搜索" : "搜索与生成历史"}
-              >
-                {search}
-                {!compactLayout && history}
-              </CanvasToolbarGroup>
-              <CanvasToolbarGroup aria-label="协作与分享">
-                {!compactLayout && participantsControl}
-                <PopoverTrigger asChild>
-                  <CanvasToolbarButton
-                    iconOnly={compactLayout}
-                    aria-label="分享"
-                    className="canvas-share-trigger"
-                    title="分享"
-                    disabled={!sharePath}
-                  >
-                    <Forward />
-                    {!compactLayout && <span>分享</span>}
-                  </CanvasToolbarButton>
-                </PopoverTrigger>
-              </CanvasToolbarGroup>
-              {renderMore?.({
-                projectActions: projectActions
-                  ? {
-                      onInformation: () => setInformation("basic"),
-                      onCopy: onCopyProject,
-                      settingsOpen,
-                      setSettingsOpen,
-                      settingsTriggerID: projectMenuID,
-                    }
-                  : undefined,
-                shortcuts: compactLayout ? (
-                  <>
-                    {" "}
-                    {history}
-                    {nodeSummary}
-                  </>
-                ) : undefined,
-                appearanceInAccount: !!renderAccount,
-              })}
-              <CanvasToolbarGroup aria-label="账号与服务">
-                {account}
-              </CanvasToolbarGroup>
-            </div>
-          </PopoverAnchor>
-          <PopoverContent
-            side="bottom"
-            align="end"
-            sideOffset={8}
-            onOpenAutoFocus={(event) => {
-              event.preventDefault();
-              if (event.target instanceof HTMLElement)
-                event.target.focus({ preventScroll: true });
-            }}
-            collisionPadding={12}
-            aria-label="分享画布"
-            className="canvas-header-popup w-[400px] gap-0 p-0"
-            data-canvas-no-zoom
-            data-canvas-shortcuts-ignore
-            data-canvas-wheel-scroll
+        <div className="canvas-header-actions pointer-events-auto flex shrink-0 items-center">
+          <CanvasToolbarGroup
+            aria-label={compactLayout ? "搜索" : "搜索与生成历史"}
           >
-            <PopoverTitle className="flex h-[52px] items-center px-4 pt-2">
-              分享画布
-            </PopoverTitle>
-            <CanvasShareLink path={sharePath} />
-            <div className="mx-4 my-4 flex items-center gap-3">
-              <LockKeyhole className="size-4 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-medium">按项目权限访问</p>
-                <p className="text-xs text-muted-foreground">
-                  拥有项目访问权限的成员可打开链接。
-                </p>
-              </div>
-            </div>
-            {presenceConnected === false && (
-              <p
-                role="status"
-                className="mx-4 mb-4 text-xs text-muted-foreground"
+            {search}
+            {!compactLayout && history}
+          </CanvasToolbarGroup>
+          <CanvasToolbarGroup aria-label="协作与分享">
+            {participantsControl}
+            <CanvasShareDialog
+              canvasID={canvasID}
+              canvasTitle={title}
+              path={sharePath}
+              teamID={teamInviteID}
+            >
+              <CanvasToolbarButton
+                iconOnly={compactLayout}
+                aria-label="分享"
+                className="canvas-share-trigger"
+                title="分享"
+                disabled={!sharePath}
               >
-                在线状态暂不可用
-              </p>
-            )}
-            {compactLayout && participantsControl}
-          </PopoverContent>
-        </Popover>
+                <Forward data-icon="inline-start" />
+                {!compactLayout && <span>分享</span>}
+              </CanvasToolbarButton>
+            </CanvasShareDialog>
+          </CanvasToolbarGroup>
+          {renderMore?.({
+            projectActions: projectActions
+              ? {
+                  onInformation: () => setInformation("basic"),
+                  onCopy: onCopyProject,
+                  settingsOpen,
+                  setSettingsOpen,
+                  settingsTriggerID: projectMenuID,
+                }
+              : undefined,
+            shortcuts: compactLayout ? (
+              <>
+                {" "}
+                {history}
+                {nodeSummary}
+              </>
+            ) : undefined,
+            appearanceInAccount: !!renderAccount,
+          })}
+          <CanvasToolbarGroup aria-label="账号与服务">
+            {account}
+          </CanvasToolbarGroup>
+        </div>
       </Toolbar>
       {information && nodes && canvasID && projectID && (
         <InformationDialog
@@ -509,14 +463,5 @@ export function CanvasTopBar({
         />
       )}
     </TooltipProvider>
-  );
-}
-
-function CanvasShareLink({ path }: { path: string }) {
-  const url = new URL(path, window.location.origin).href;
-  return (
-    <div className="mx-4 mt-3">
-      <ShareLinkField url={url} label="画布分享链接" />
-    </div>
   );
 }

@@ -34,11 +34,11 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { ShareLinkField } from "@/components/share-link-field";
 
 const QRCode = dynamic(() => import("qrdx").then((m) => m.QRCode), {
@@ -56,6 +56,9 @@ export interface QrCodeShareDialogProps extends Omit<
   url?: string;
   /** Shown while a link is being issued or when issuance needs retry. */
   fallback?: ReactNode;
+  /** Additional actions for the resource shown in this dialog. */
+  actions?: ReactNode;
+  linkLabel?: string;
   /**
    * Dialog title.
    */
@@ -80,17 +83,23 @@ export interface QrCodeShareDialogProps extends Omit<
   filename?: string;
 }
 
-export function QrCodeShareDialog({
+export function QrCodeShareCard({
   url,
-  fallback,
-  title = "分享链接",
-  description = "扫码或复制链接即可查看。",
-  children,
+  title,
   size = 200,
   qr,
   filename = "qr-code",
-  ...props
-}: QrCodeShareDialogProps) {
+  linkLabel,
+  qrLabel = "分享二维码",
+}: {
+  url: string;
+  title: string;
+  size?: number;
+  qr?: QrCodeStyle;
+  filename?: string;
+  linkLabel?: string;
+  qrLabel?: string;
+}) {
   const canShare =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -119,6 +128,48 @@ export function QrCodeShareDialog({
   }
 
   return (
+    <Card size="sm">
+      <CardContent className="flex flex-col items-center gap-3">
+        <div
+          aria-label={qrLabel}
+          className="overflow-hidden rounded-lg border"
+          role="img"
+          style={{ width: size, height: size }}
+        >
+          <QRCode margin={4} {...qr} size={size} value={url} />
+        </div>
+        <ShareLinkField url={url} label={linkLabel} />
+      </CardContent>
+      <CardFooter className="flex-wrap justify-center gap-2">
+        <Button onClick={downloadPng} type="button" variant="outline">
+          <Download data-icon="inline-start" aria-hidden="true" />
+          下载二维码
+        </Button>
+        {canShare ? (
+          <Button onClick={share} type="button">
+            <Share2 data-icon="inline-start" aria-hidden="true" />
+            系统分享
+          </Button>
+        ) : null}
+      </CardFooter>
+    </Card>
+  );
+}
+
+export function QrCodeShareDialog({
+  url,
+  fallback,
+  actions,
+  linkLabel,
+  title = "分享链接",
+  description = "扫码或复制链接即可查看。",
+  children,
+  size = 200,
+  qr,
+  filename = "qr-code",
+  ...props
+}: QrCodeShareDialogProps) {
+  return (
     <Dialog {...props}>
       <DialogTrigger asChild>
         {children ?? (
@@ -128,40 +179,27 @@ export function QrCodeShareDialog({
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-sm"
+        data-canvas-shortcuts-ignore
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {url ? (
-          <>
-            <div className="flex justify-center">
-              <div
-                aria-label="分享二维码"
-                className="overflow-hidden rounded-[10px] border"
-                role="img"
-                style={{ width: size, height: size }}
-              >
-                <QRCode margin={4} {...qr} size={size} value={url} />
-              </div>
-            </div>
-            <ShareLinkField url={url} />
-            <DialogFooter className="gap-2 sm:justify-center">
-              <Button onClick={downloadPng} type="button" variant="outline">
-                <Download aria-hidden="true" />
-                下载二维码
-              </Button>
-              {canShare ? (
-                <Button onClick={share} type="button">
-                  <Share2 aria-hidden="true" />
-                  系统分享
-                </Button>
-              ) : null}
-            </DialogFooter>
-          </>
+          <QrCodeShareCard
+            url={url}
+            title={title}
+            size={size}
+            qr={qr}
+            filename={filename}
+            linkLabel={linkLabel}
+          />
         ) : (
           fallback
         )}
+        {actions}
       </DialogContent>
     </Dialog>
   );

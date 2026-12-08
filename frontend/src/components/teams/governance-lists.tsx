@@ -205,7 +205,7 @@ export function GovernanceLists({
       cell: ({ row: { original: i } }) =>
         i.status === "pending" ? (
           <div className="flex flex-wrap justify-end gap-1">
-            {[true, false].map((resend) => (
+            {(i.canvas_invitation ? [false] : [true, false]).map((resend) => (
               <Button
                 key={String(resend)}
                 size="sm"

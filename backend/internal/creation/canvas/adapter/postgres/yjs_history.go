@@ -289,8 +289,11 @@ func (s *Store) CommitYjsRestore(ctx context.Context, a identity.Principal, base
 		if err = tx.Exec(`INSERT INTO canvas.command_log(id,document_id,revision,commands,create_by,op_id,base_revision,operation_version,client_id) VALUES(?,?,?,?::jsonb,?,?,?,1,?)`, uuid.New(), id, target.Revision, string(body), a.ID, input.ID, current.Revision, input.SessionID).Error; err != nil {
 			return err
 		}
+		if err := tx.Exec(`SELECT set_config('glowloom.yjs_conflict_document_id',?,true)`, id.String()).Error; err != nil {
+			return err
+		}
 		if err = tx.Exec(`WITH checkpoint AS (INSERT INTO canvas.collab_checkpoint(id,document_id,state) VALUES(?,?,?) RETURNING id)
-UPDATE canvas.collab_document SET epoch=?,writer_term=?,commit_seq=0,content_revision=?,state_id=checkpoint.id,graph_hash=?,updated_at=clock_timestamp() FROM checkpoint WHERE document_id=?`, uuid.New(), id, candidate.State, candidate.Epoch, candidate.WriterTerm, target.Revision, candidate.GraphHash, id).Error; err != nil {
+UPDATE canvas.collab_document SET epoch=?,writer_term=?,commit_seq=0,guard_since=0,content_revision=?,state_id=checkpoint.id,graph_hash=?,updated_at=clock_timestamp() FROM checkpoint WHERE document_id=?`, uuid.New(), id, candidate.State, candidate.Epoch, candidate.WriterTerm, target.Revision, candidate.GraphHash, id).Error; err != nil {
 			return err
 		}
 		if err = pruneYjsCheckpoint(tx, id, row.StateID); err != nil {

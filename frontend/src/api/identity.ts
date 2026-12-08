@@ -11,6 +11,63 @@ export async function getAuthPolicy(options?: RequestOptions) {
   });
 }
 
+/** Accept a canvas invitation and resolve its original destination POST /api/canvas-invitations/accept */
+export async function acceptCanvasInvitation(
+  body: API.InvitationTokenRequest,
+  options?: RequestOptions,
+) {
+  return request<API.CanvasInvitationAcceptance>(
+    "/api/canvas-invitations/accept",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** Create a canvas team invitation POST /api/canvases/${param0}/invitations */
+export async function createCanvasInvitation(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.createCanvasInvitationParams,
+  body: API.CanvasInvitationRequest,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.CanvasInvitationLink>(
+    `/api/canvases/${param0}/invitations`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** Read the original link of a pending canvas invitation POST /api/canvases/${param0}/invitations/${param1}/link */
+export async function readCanvasInvitationLink(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.readCanvasInvitationLinkParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, iid: param1, ...queryParams } = params;
+  return request<API.CanvasInvitationLink>(
+    `/api/canvases/${param0}/invitations/${param1}/link`,
+    {
+      method: "POST",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
 /** AcceptInvitation POST /api/invitations/accept */
 export async function acceptInvitation(
   body: API.InvitationTokenRequest,
@@ -24,6 +81,38 @@ export async function acceptInvitation(
     data: body,
     ...(options || {}),
   });
+}
+
+/** Begin an invitation continuation for one browser tab POST /api/invitations/continuation */
+export async function startCanvasInvitationFlow(
+  body: API.InvitationTokenRequest,
+  options?: RequestOptions,
+) {
+  return request<API.CanvasInvitationFlow>("/api/invitations/continuation", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** Resume a canvas invitation after authentication POST /api/invitations/continuation/${param0} */
+export async function resumeCanvasInvitationFlow(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.resumeCanvasInvitationFlowParams,
+  options?: RequestOptions,
+) {
+  const { flow: param0, ...queryParams } = params;
+  return request<API.InvitationTokenRequest>(
+    `/api/invitations/continuation/${param0}`,
+    {
+      method: "POST",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
 }
 
 /** DeclineInvitation POST /api/invitations/decline */

@@ -29,7 +29,17 @@ import {
   PopoverTitle,
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import type {
+  CanvasEditorCapacity,
   CanvasYjsLiveSession,
   YjsPeer,
 } from "@/components/canvas/yjs-live-session";
@@ -56,10 +66,17 @@ type Context = {
   requestGeneration: string;
   teamID?: string;
   userIDs: string[];
+  activityByUser: ReadonlyMap<string, YjsPeer>;
+  editorCapacity?: CanvasEditorCapacity;
+  writable?: boolean;
 };
 type Person = { id: string; name: string; assetID: string };
 
-function useParticipant(id: string, context: Context) {
+export function useCanvasParticipant(
+  id: string,
+  context: Context,
+  loadAvatar = true,
+) {
   const self = id === context.actor.id;
   const profile = useSWR(
     context.teamID
@@ -114,7 +131,7 @@ function useParticipant(id: string, context: Context) {
       }
     : (!profile.error && profile.data?.[id]) || { id, name: "", assetID: "" };
   const avatar = useSWR(
-    person.assetID
+    loadAvatar && person.assetID
       ? [
           "canvas-participant-avatar",
           context.actor.id,
@@ -139,7 +156,12 @@ function useParticipant(id: string, context: Context) {
       keepPreviousData: false,
     },
   );
+  const writable = self
+    ? context.writable
+    : context.activityByUser.get(id)?.writable;
   return {
+    detail:
+      writable === false ? "只读在线" : writable === true ? "可编辑" : "在线",
     name: person.name.trim() || (self ? "我" : "协作者"),
     self,
     url: !avatar.error ? avatar.data?.url : undefined,
@@ -156,7 +178,7 @@ function useParticipant(id: string, context: Context) {
     },
   };
 }
-type Profile = ReturnType<typeof useParticipant>;
+type Profile = ReturnType<typeof useCanvasParticipant>;
 
 function Face({
   profile,
@@ -189,7 +211,7 @@ function Details({ profile }: { profile: Profile }) {
           {profile.name}
           {profile.self ? "（你）" : ""}
         </p>
-        <p className="text-xs text-muted-foreground">在线</p>
+        <p className="text-xs text-muted-foreground">{profile.detail}</p>
         {profile.loading && (
           <p role="status" className="text-xs text-muted-foreground">
             正在读取参与者信息…
@@ -219,7 +241,7 @@ function Details({ profile }: { profile: Profile }) {
   );
 }
 function Participant({ id, context }: { id: string; context: Context }) {
-  const profile = useParticipant(id, context);
+  const profile = useCanvasParticipant(id, context);
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState(false);
   return (
@@ -269,13 +291,33 @@ function Participant({ id, context }: { id: string; context: Context }) {
   );
 }
 function ParticipantRow({ id, context }: { id: string; context: Context }) {
-  const profile = useParticipant(id, context);
+  const profile = useCanvasParticipant(id, context);
   return (
     <li>
       <Details profile={profile} />
     </li>
   );
 }
+function Roster({ ids, context }: { ids: string[]; context: Context }) {
+  return (
+    <>
+      {context.editorCapacity && (
+        <p className="text-xs text-muted-foreground">
+          项目编辑席位 {context.editorCapacity.count} /{" "}
+          {context.editorCapacity.limit}
+        </p>
+      )}
+      <ScrollArea className="[&>[data-slot=scroll-area-viewport]]:max-h-72">
+        <ul className="grid gap-3 pr-2">
+          {ids.map((id) => (
+            <ParticipantRow key={id} id={id} context={context} />
+          ))}
+        </ul>
+      </ScrollArea>
+    </>
+  );
+}
+
 function ParticipantList({
   ids,
   context,
@@ -295,11 +337,7 @@ function ParticipantList({
         data-canvas-no-zoom
       >
         <PopoverTitle>在线参与者 · {ids.length} 人</PopoverTitle>
-        <ul className="grid max-h-72 gap-3 overflow-y-auto">
-          {ids.map((id) => (
-            <ParticipantRow key={id} id={id} context={context} />
-          ))}
-        </ul>
+        <Roster ids={ids} context={context} />
       </PopoverContent>
     </Popover>
   );
@@ -322,10 +360,23 @@ function Participants({
       className="flex shrink-0 items-center px-1"
       aria-label={`${ids.length} 位参与者在线`}
     >
-      <AvatarGroup className="hidden items-center [@media(pointer:fine)]:flex">
+      <AvatarGroup className="hidden items-center md:[@media(pointer:fine)]:flex">
         {shown.slice(0, 3).map((id) => (
           <Participant key={id} id={id} context={context} />
         ))}
+        {shown.length <= 3 && context.editorCapacity && (
+          <ParticipantList ids={ids} context={context}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={`查看全部 ${ids.length} 位参与者与编辑席位`}
+            >
+              <UsersRound data-icon="inline-start" />
+              {ids.length}
+            </Button>
+          </ParticipantList>
+        )}
         {shown.length > 3 && (
           <ParticipantList ids={ids} context={context}>
             <Button
@@ -340,18 +391,33 @@ function Participants({
           </ParticipantList>
         )}
       </AvatarGroup>
-      <ParticipantList ids={ids} context={context}>
-        <Button
-          variant="ghost"
-          size="sm"
-          data-size="toolbar"
-          className="[@media(pointer:fine)]:hidden"
-          aria-label={`查看全部 ${ids.length} 位参与者`}
+      <Sheet>
+        <SheetTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-h-11 md:[@media(pointer:fine)]:hidden"
+            aria-label={`查看全部 ${ids.length} 位参与者`}
+          >
+            <UsersRound data-icon="inline-start" />
+            {ids.length}
+          </Button>
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          data-canvas-no-zoom
+          data-canvas-shortcuts-ignore
+          className="max-h-[85dvh] px-4 pb-4"
         >
-          <UsersRound />
-          {ids.length}
-        </Button>
-      </ParticipantList>
+          <SheetHeader className="px-0">
+            <SheetTitle>在线参与者 · {ids.length} 人</SheetTitle>
+            <SheetDescription className="sr-only">
+              查看在线协作者和项目编辑席位。
+            </SheetDescription>
+          </SheetHeader>
+          <Roster ids={ids} context={context} />
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
@@ -360,12 +426,16 @@ export function CanvasParticipants({
   actorID,
   scopeID,
   connected,
+  editorCapacity,
+  writable,
   showSelf = true,
 }: {
   client: CanvasYjsLiveSession;
   actorID: string;
   scopeID: string;
   connected: boolean;
+  editorCapacity?: CanvasEditorCapacity;
+  writable?: boolean;
   showSelf?: boolean;
 }) {
   const peers = useSyncExternalStore(
@@ -373,31 +443,76 @@ export function CanvasParticipants({
     client.getPresence,
     client.getPresence,
   );
-  const session = useOptionalSession();
-  const { spaces } = useSpace();
+  const context = useCanvasParticipantContext(actorID, scopeID, peers);
   if (!connected)
     return showSelf ? (
-      <span role="status" className="text-xs text-muted-foreground">
+      <span
+        role="status"
+        className="sr-only text-xs text-muted-foreground md:not-sr-only"
+      >
         协作连接已断开，在线状态未知
       </span>
     ) : null;
-  if (!session || session.actor.id !== actorID) return null;
-  const ids = participantUserIDs(actorID, peers);
-  if (!showSelf && ids.length < 2) return null;
-  const space = spaces.find((item) => item.id === scopeID);
+  if (!context || (!showSelf && context.userIDs.length < 2 && !editorCapacity))
+    return null;
   return (
     <Participants
-      key={`${session.session_id}:${scopeID}`}
-      ids={ids}
+      key={`${context.sessionID}:${scopeID}`}
+      ids={context.userIDs}
       showSelf={showSelf}
-      context={{
-        actor: session.actor,
-        sessionID: session.session_id,
-        requestGeneration: `${getSessionGeneration()}:${getScopeGeneration()}`,
-        scopeID,
-        teamID: space?.team_id || undefined,
-        userIDs: ids,
-      }}
+      context={{ ...context, editorCapacity, writable }}
     />
   );
+}
+
+export function useCanvasParticipantContext(
+  actorID: string,
+  scopeID: string,
+  peers: readonly YjsPeer[],
+): Context | null {
+  const session = useOptionalSession();
+  const { spaces } = useSpace();
+  if (!session || session.actor.id !== actorID) return null;
+  const space = spaces.find((item) => item.id === scopeID);
+  const activityByUser = new Map<string, YjsPeer>();
+  for (const peer of peers) {
+    const current = activityByUser.get(peer.actorId);
+    // Prefer an active gesture over a selection from another tab.
+    const priority = activityPriority(peer);
+    const currentPriority = current ? activityPriority(current) : -1;
+    if (
+      priority > currentPriority ||
+      (priority === currentPriority &&
+        current &&
+        peer.updatedAt > current.updatedAt)
+    )
+      activityByUser.set(peer.actorId, peer);
+  }
+  const userIDs = participantUserIDs(actorID, peers);
+  const joined = new Map<string, string>();
+  for (const peer of peers) {
+    const previous = joined.get(peer.actorId);
+    if (peer.joinedAt && (!previous || peer.joinedAt < previous))
+      joined.set(peer.actorId, peer.joinedAt);
+  }
+  const others = userIDs
+    .slice(1)
+    .sort((first, second) =>
+      (joined.get(first) ?? "").localeCompare(joined.get(second) ?? ""),
+    );
+  return {
+    actor: session.actor,
+    sessionID: session.session_id,
+    requestGeneration: `${getSessionGeneration()}:${getScopeGeneration()}`,
+    scopeID,
+    teamID: space?.team_id || undefined,
+    userIDs: [actorID, ...others],
+    activityByUser,
+  };
+}
+
+export function activityPriority(peer: YjsPeer) {
+  if (peer.activity && peer.activity.kind !== "select") return 3;
+  if (peer.writable) return peer.activity ? 2 : 1;
+  return peer.activity ? 1 : 0;
 }

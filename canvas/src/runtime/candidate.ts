@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { prepareCommands } from "./commands.js";
+import { conflictGroups, observeConflictGroups } from "./conflicts.js";
 import { AdmissionGate, digest, MAX_UPDATE_BYTES } from "./admission.js";
 import { canonicalJson, canonicalGraphJson } from "../document/canonical.js";
 import { prepareTitle } from "./metadata.js";
@@ -259,12 +260,26 @@ export async function computeCandidate(
   const restorationNodes = request.restorationNodes ?? [];
   if (!isDocumentList(restorationNodes)) throw failure("INVALID_RESTORATION");
   rejectDeletedTargets(state, update);
+  const baseSeq = request.guardBaseSeq;
+  if (baseSeq !== undefined && !isDecimal(baseSeq))
+    throw failure("INVALID_WRITE_BASE");
+  let conflictTargets: ReturnType<typeof observeConflictGroups>;
+  let previous: ReturnType<typeof readCanvasDocument>;
   let result,
     projectionBase = request.document;
   const gate = new AdmissionGate({
     allowedRoots: ["canvas"],
     validateRoots: validateCanvasRoots,
-    inspectDocument: inspectCanvasDocument,
+    inspectDocument: (doc) => {
+      previous = readCanvasDocument(doc);
+      conflictTargets = observeConflictGroups(
+        doc,
+        state,
+        update,
+        typeof baseSeq === "string" && BigInt(baseSeq) < BigInt(commitSeq),
+      );
+      return inspectCanvasDocument(doc);
+    },
     validateTransition: (before, doc) => {
       const transition = validateCanvasTransition(before, doc);
       if (transition)
@@ -315,6 +330,11 @@ export async function computeCandidate(
           graphHash: digest(canonicalJson(candidate.graph)),
           effect: candidate.effect,
           transition: candidate.transition,
+          conflictGroups: conflictGroups(
+            conflictTargets,
+            previous,
+            candidate.graph,
+          ),
           appliedUpdate: Buffer.from(appliedUpdate).toString("base64"),
           projection: serviceProjection(candidate.graph, projectionBase),
         };

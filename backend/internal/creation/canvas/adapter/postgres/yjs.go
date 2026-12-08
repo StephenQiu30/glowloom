@@ -24,13 +24,14 @@ type yjsRow struct {
 	StateID         uuid.UUID
 	State           []byte
 	GraphHash       string
+	GuardSince      *int64
 }
 
 func loadYjsRow(tx *gorm.DB, id uuid.UUID, includeState bool) (yjsRow, error) {
 	var row yjsRow
-	query := `SELECT document_id,epoch,writer_term,commit_seq,content_revision,state_id,graph_hash FROM canvas.collab_document WHERE document_id=?`
+	query := `SELECT document_id,epoch,writer_term,commit_seq,content_revision,state_id,graph_hash,guard_since FROM canvas.collab_document WHERE document_id=?`
 	if includeState {
-		query = `SELECT d.document_id,d.epoch,d.writer_term,d.commit_seq,d.content_revision,d.state_id,c.state,d.graph_hash FROM canvas.collab_document d JOIN canvas.collab_checkpoint c ON c.document_id=d.document_id AND c.id=d.state_id WHERE d.document_id=?`
+		query = `SELECT d.document_id,d.epoch,d.writer_term,d.commit_seq,d.content_revision,d.state_id,c.state,d.graph_hash,d.guard_since FROM canvas.collab_document d JOIN canvas.collab_checkpoint c ON c.document_id=d.document_id AND c.id=d.state_id WHERE d.document_id=?`
 	}
 	err := tx.Raw(query, id).Scan(&row).Error
 	return row, err
@@ -176,7 +177,7 @@ func (s *Store) InitializeYjs(ctx context.Context, a identity.Principal, base ap
 			return fmt.Errorf("initial collaboration projection differs from source")
 		}
 		if err := tx.Exec(`WITH checkpoint AS (INSERT INTO canvas.collab_checkpoint(id,document_id,state) VALUES(?,?,?) RETURNING id)
-INSERT INTO canvas.collab_document(document_id,epoch,writer_term,commit_seq,content_revision,state_id,graph_hash) SELECT ?,?,?,0,?,id,? FROM checkpoint`, uuid.New(), id, candidate.State, id, base.Epoch, base.WriterTerm, doc.Revision, candidate.GraphHash).Error; err != nil {
+INSERT INTO canvas.collab_document(document_id,epoch,writer_term,commit_seq,guard_since,content_revision,state_id,graph_hash) SELECT ?,?,?,0,0,?,id,? FROM checkpoint`, uuid.New(), id, candidate.State, id, base.Epoch, base.WriterTerm, doc.Revision, candidate.GraphHash).Error; err != nil {
 			return err
 		}
 		if err := recordYjsVersion(tx, doc, base.Epoch, a.ID, "migration"); err != nil {
@@ -252,6 +253,11 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		if doc.ReadOnlyReason != "" {
 			return domain.ErrGraphReadOnly
 		}
+		if code, err := checkYjsFieldVersions(tx, a.ID, row, input, candidate.ConflictGroups); err != nil {
+			return err
+		} else if code != "" {
+			return reject(code)
+		}
 		if candidate.Projection.Name != doc.Name {
 			presentation, err := s.presentation(tx, a, doc.ProjectID)
 			if err != nil {
@@ -320,6 +326,9 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		seq := row.CommitSeq
 		if candidate.Effect != "NO_CHANGE" {
 			seq++
+			if err := tx.Exec(`SELECT set_config('glowloom.yjs_conflict_document_id',?,true)`, id.String()).Error; err != nil {
+				return err
+			}
 			if err := tx.Exec(`WITH checkpoint AS (INSERT INTO canvas.collab_checkpoint(id,document_id,state) VALUES(?,?,?) RETURNING id)
 UPDATE canvas.collab_document SET commit_seq=?,content_revision=?,state_id=checkpoint.id,graph_hash=?,updated_at=clock_timestamp() FROM checkpoint WHERE document_id=?`, uuid.New(), id, candidate.State, seq, revision, candidate.GraphHash, id).Error; err != nil {
 				return err
@@ -328,6 +337,9 @@ UPDATE canvas.collab_document SET commit_seq=?,content_revision=?,state_id=check
 				return err
 			}
 			if err := tx.Exec(`INSERT INTO canvas.collab_update(document_id,epoch,commit_seq,content_revision,actor_id,session_id,update_id,payload_hash,update_bytes) VALUES(?,?,?,?,?,?,?,?,?)`, id, input.Epoch, seq, revision, a.ID, input.SessionID, input.UpdateID, input.PayloadHash, candidate.AppliedUpdate).Error; err != nil {
+				return err
+			}
+			if err := writeYjsFieldVersions(tx, a.ID, id, input, seq, candidate.ConflictGroups); err != nil {
 				return err
 			}
 			if err := collaborationCommitted(tx, a, id, doc.ProjectID, input.Epoch, seq, revision); err != nil {

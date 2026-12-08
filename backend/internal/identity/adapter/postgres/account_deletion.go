@@ -113,7 +113,7 @@ func (t *accountDeletionTx) cancelOwnedGovernance(now time.Time) error {
 		return err
 	}
 	if governance.Invitations {
-		if err := t.db.Exec(`UPDATE identity.invitation SET status='revoked',revision=revision+1,updated_at=? WHERE status='pending' AND (inviter_id=? OR email_key=?)`, now, t.user.ID, t.user.Email).Error; err != nil {
+		if err := t.db.Exec(`UPDATE identity.invitation SET status='revoked',link_key_id=NULL,link_secret=NULL,revision=revision+1,updated_at=? WHERE status='pending' AND (inviter_id=? OR email_key=?)`, now, t.user.ID, t.user.Email).Error; err != nil {
 			return err
 		}
 	}

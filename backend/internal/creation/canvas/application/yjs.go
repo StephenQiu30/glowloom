@@ -41,13 +41,27 @@ type YjsState struct {
 
 // YjsUpdate is immutable once dispatched; its identity survives reconnects.
 type YjsUpdate struct {
-	StoryboardCommand bool      `json:"-"`
-	Epoch             uuid.UUID `json:"epoch"`
-	SessionID         uuid.UUID `json:"sessionId"`
-	UpdateID          uuid.UUID `json:"updateId"`
-	Update            []byte    `json:"update"`
-	PayloadHash       string    `json:"payloadHash"`
-	ReviewSeq         *Revision `json:"reviewSeq,omitempty"`
+	StoryboardCommand bool           `json:"-"`
+	RequireGuard      bool           `json:"-"`
+	Epoch             uuid.UUID      `json:"epoch"`
+	SessionID         uuid.UUID      `json:"sessionId"`
+	UpdateID          uuid.UUID      `json:"updateId"`
+	Update            []byte         `json:"update"`
+	PayloadHash       string         `json:"payloadHash"`
+	ReviewSeq         *Revision      `json:"reviewSeq,omitempty"`
+	Guard             *YjsWriteGuard `json:"guard,omitempty"`
+}
+
+// YjsWriteGuard freezes the visible baseline and a local causal predecessor.
+type YjsWriteGuard struct {
+	BaseSeq       Revision   `json:"baseSeq"`
+	AfterUpdateID *uuid.UUID `json:"afterUpdateId,omitempty"`
+}
+
+// YjsConflictGroups is derived by the isolated runtime from the actual Yjs update.
+type YjsConflictGroups struct {
+	Reads  []string `json:"reads"`
+	Writes []string `json:"writes"`
 }
 
 // YjsRestoration is a runtime-decoded intent; the store must prove the original deletion.
@@ -61,9 +75,10 @@ type YjsRestoration struct {
 
 // YjsCandidate is a trusted runtime result, never a browser-supplied projection.
 type YjsCandidate struct {
-	CommandUpdate []byte          `json:"commandUpdate,omitempty"`
-	AppliedUpdate []byte          `json:"appliedUpdate,omitempty"`
-	Transition    *YjsRestoration `json:"transition,omitempty"`
+	CommandUpdate  []byte             `json:"commandUpdate,omitempty"`
+	AppliedUpdate  []byte             `json:"appliedUpdate,omitempty"`
+	Transition     *YjsRestoration    `json:"transition,omitempty"`
+	ConflictGroups *YjsConflictGroups `json:"conflictGroups,omitempty"`
 	YjsBinding
 	State       []byte      `json:"state"`
 	StateHash   string      `json:"stateHash"`
@@ -213,6 +228,9 @@ func (s *YjsService) Initialize(ctx context.Context, a identity.Principal, id uu
 }
 func validYjsUpdate(update YjsUpdate) error {
 	digest := sha256.Sum256(update.Update)
+	if update.Guard != nil && (update.Guard.BaseSeq < 0 || (update.Guard.AfterUpdateID != nil && (*update.Guard.AfterUpdateID == uuid.Nil || *update.Guard.AfterUpdateID == update.UpdateID))) {
+		return domain.ErrInvalidCommand
+	}
 	if update.Epoch == uuid.Nil || update.SessionID == uuid.Nil || update.UpdateID == uuid.Nil || (update.ReviewSeq != nil && *update.ReviewSeq < 0) || len(update.Update) == 0 || len(update.Update) > 768<<10 || hex.EncodeToString(digest[:]) != update.PayloadHash {
 		return domain.ErrInvalidCommand
 	}
@@ -262,6 +280,10 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 		switch {
 		case base.Epoch != update.Epoch:
 			code = "EPOCH_CHANGED"
+		case update.RequireGuard && update.Guard == nil:
+			code = "WRITE_BASE_REQUIRED"
+		case update.Guard != nil && update.Guard.BaseSeq > base.CommitSeq:
+			code = "INVALID_WRITE_BASE"
 		case update.ReviewSeq != nil && *update.ReviewSeq != base.CommitSeq:
 			code = "REVIEW_STALE"
 		default:
