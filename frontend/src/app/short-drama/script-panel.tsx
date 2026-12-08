@@ -9,7 +9,19 @@ import { FieldError } from "@/components/ui/field";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
-import { Ellipsis, FileText } from "lucide-react";
+import { ChevronRight, Ellipsis, FileText, FolderClosed } from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+} from "@/components/ui/sidebar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -126,7 +138,7 @@ export function ScriptPanel({
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
   onOpenEpisodes?: () => void;
-  sourceDirectory?: HTMLDivElement | null;
+  sourceDirectory?: HTMLUListElement | null;
   onPrepareCards?: (
     method: string,
     text: string,
@@ -382,23 +394,11 @@ export function ScriptPanel({
     });
   }
 
-  const sourcesList = sources.data?.items?.flatMap((source) => {
-    const sourceID = source.source_lineage_id;
-    if (!isProjectID(sourceID)) return [];
-    return [
-      <Button
-        key={sourceID}
-        className="w-full justify-start"
-        variant={selected === sourceID ? "secondary" : "ghost"}
-        aria-pressed={selected === sourceID}
-        disabled={!!edit || write.locked}
-        onClick={() => setSelected(sourceID)}
-      >
-        <FileText data-icon="inline-start" />
-        <span className="truncate">{source.title || "未命名来源"}</span>
-      </Button>,
-    ];
+  const sourceRows = (sources.data?.items ?? []).flatMap((source) => {
+    const id = source.source_lineage_id;
+    return isProjectID(id) ? [{ id, title: source.title || "未命名来源" }] : [];
   });
+  const sourceSelectionLocked = !!edit || write.locked;
   return (
     <div
       className={styles.scriptGrid}
@@ -582,22 +582,63 @@ export function ScriptPanel({
         {(!version || (sources.data && !sources.data.items?.length)) && (
           <p className="text-sm text-muted-foreground">暂无剧本来源。</p>
         )}
-        {!!sourcesList?.length &&
+        {sourceRows.length > 0 &&
           sourceDirectory &&
           createPortal(
-            <section aria-label="剧本来源" className="grid gap-1">
-              <p className="px-2 py-1 text-xs text-muted-foreground">
-                剧本来源
-              </p>
-              {sourcesList}
-            </section>,
+            <Collapsible asChild defaultOpen>
+              <SidebarMenuItem>
+                <CollapsibleTrigger asChild>
+                  <SidebarMenuButton>
+                    <FolderClosed />
+                    <span>剧本来源</span>
+                    <ChevronRight className="ml-auto group-data-[state=open]/menu-button:rotate-90" />
+                  </SidebarMenuButton>
+                </CollapsibleTrigger>
+                <CollapsibleContent asChild>
+                  <SidebarMenuSub aria-label="剧本来源">
+                    {sourceRows.map(({ id, title }) => (
+                      <SidebarMenuSubItem key={id}>
+                        <SidebarMenuSubButton
+                          asChild
+                          isActive={selected === id}
+                          className="w-full justify-start font-normal"
+                        >
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            aria-pressed={selected === id}
+                            disabled={sourceSelectionLocked}
+                            onClick={() => setSelected(id)}
+                          >
+                            <FileText />
+                            <span>{title}</span>
+                          </Button>
+                        </SidebarMenuSubButton>
+                      </SidebarMenuSubItem>
+                    ))}
+                  </SidebarMenuSub>
+                </CollapsibleContent>
+              </SidebarMenuItem>
+            </Collapsible>,
             sourceDirectory,
           )}
         {!onlySource && (
           <div
             className={sourceDirectory ? styles.inlineSources : "grid gap-1"}
           >
-            {sourcesList}
+            {sourceRows.map(({ id, title }) => (
+              <Button
+                key={id}
+                className="w-full justify-start"
+                variant={selected === id ? "secondary" : "ghost"}
+                aria-pressed={selected === id}
+                disabled={sourceSelectionLocked}
+                onClick={() => setSelected(id)}
+              >
+                <FileText data-icon="inline-start" />
+                <span className="truncate">{title}</span>
+              </Button>
+            ))}
           </div>
         )}
         {(hasMoreSources || pageSize !== DEFAULT_PAGE_SIZE) && (

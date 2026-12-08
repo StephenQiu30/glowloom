@@ -21,6 +21,7 @@ import {
   PanelRightOpen,
   List,
   LayoutDashboard,
+  ChevronRight,
 } from "lucide-react";
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import { useConversationContext } from "@/components/conversations/conversation-context";
@@ -44,7 +45,16 @@ import {
   SidebarMenu,
   SidebarMenuItem,
   SidebarMenuButton,
+  SidebarMenuAction,
+  SidebarMenuSub,
+  SidebarMenuSubItem,
+  SidebarMenuSubButton,
 } from "@/components/ui/sidebar";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
@@ -386,9 +396,8 @@ function ProjectWorkspace({
     Boolean(initialExcerpt || studioInput?.kind === "upload"),
   );
   const [showDirectory, setShowDirectory] = useState(true);
-  const [sourceDirectory, setSourceDirectory] = useState<HTMLDivElement | null>(
-    null,
-  );
+  const [sourceDirectory, setSourceDirectory] =
+    useState<HTMLUListElement | null>(null);
   const [nodeID, setNodeID] = useState(initialNode);
   const [newConversation, setNewConversation] = useState(false);
   const [scriptLocked, setScriptLocked] = useState(false);
@@ -482,7 +491,8 @@ function ProjectWorkspace({
   );
   const episodes =
     outline.data?.episodes?.filter(
-      (row) =>
+      (row): row is typeof row & { id: string } =>
+        isProjectID(row.id) &&
         !row.is_delete &&
         row.project_id === projectID &&
         row.split_set_id === outline.data?.head?.confirmed_split_set_id,
@@ -919,18 +929,61 @@ function ProjectWorkspace({
           </SidebarHeader>
           <SidebarContent>
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  isActive={scriptSection === "剧本正文"}
-                  disabled={locked}
-                  onClick={() => openScriptSection("剧本正文")}
-                >
-                  <BookOpen />
-                  <span>剧本</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              <Collapsible asChild defaultOpen>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={scriptSection === "剧本正文"}
+                    disabled={locked}
+                    onClick={() => openScriptSection("剧本正文")}
+                  >
+                    <BookOpen />
+                    <span>剧本</span>
+                  </SidebarMenuButton>
+                  {episodes.length > 0 && (
+                    <>
+                      <CollapsibleTrigger asChild>
+                        <SidebarMenuAction
+                          aria-label="分集目录"
+                          className="data-[state=open]:rotate-90"
+                        >
+                          <ChevronRight />
+                        </SidebarMenuAction>
+                      </CollapsibleTrigger>
+                      <CollapsibleContent asChild>
+                        <SidebarMenuSub aria-label="分集">
+                          {episodes.map((episode) => (
+                            <SidebarMenuSubItem key={episode.id}>
+                              <SidebarMenuSubButton
+                                asChild
+                                className="w-full justify-start font-normal"
+                              >
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  disabled={locked}
+                                  onClick={() => {
+                                    setOpenedEpisode(episode.id);
+                                    openStage(
+                                      "episodes",
+                                      `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: episode.id })}`,
+                                    );
+                                  }}
+                                >
+                                  <span>
+                                    {episode.title || `第 ${episode.seq_no} 集`}
+                                  </span>
+                                </Button>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          ))}
+                        </SidebarMenuSub>
+                      </CollapsibleContent>
+                    </>
+                  )}
+                </SidebarMenuItem>
+              </Collapsible>
             </SidebarMenu>
-            {showDirectory && <div ref={setSourceDirectory} className="p-2" />}
+            {showDirectory && <SidebarMenu ref={setSourceDirectory} />}
           </SidebarContent>
         </Sidebar>
         <div ref={scriptViewport} className={styles.scriptViewport}>
