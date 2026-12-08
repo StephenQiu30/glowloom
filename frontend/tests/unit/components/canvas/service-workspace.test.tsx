@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
-import { mockFn, restoreEnv, stubEnv } from "../../../test-mocks";
+import { mockFn } from "../../../test-mocks";
 
 const scopeID = (() => "10000000-0000-4000-8000-000000000003")();
 const canvasID = "10000000-0000-4000-8000-000000000001";
@@ -65,18 +65,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  restoreEnv();
 });
 it("locates a canvas opened from a conversation without a destination project hint", async () => {
   entry.delete("project_id");
   render(<ServiceCanvasWorkspace />);
   expect(await screen.findByText(`Yjs actor ${scopeID}`)).toBeTruthy();
 });
-it.each(["false", "true", ""])(
-  "always uses the Yjs workspace, including obsolete flag %s",
-  async (value) => {
-    stubEnv("NEXT_PUBLIC_CANVAS_YJS", value);
-    render(<ServiceCanvasWorkspace />);
-    expect(await screen.findByText(`Yjs actor ${scopeID}`)).toBeTruthy();
-  },
-);

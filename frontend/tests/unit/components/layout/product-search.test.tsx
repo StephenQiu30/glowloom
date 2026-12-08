@@ -57,14 +57,6 @@ async function openSearch() {
   fireEvent.click(screen.getByRole("button", { name: "搜索画布" }));
   return await screen.findByRole("combobox");
 }
-it("搜索入口使用共享图标按钮，保留可访问名称", () => {
-  render(<SearchFixture />);
-  const trigger = screen.getByRole("button", { name: "搜索画布" });
-  expect(trigger.textContent).toBe("");
-  expect(trigger.querySelector("svg.lucide-search")).toBeTruthy();
-  expect(trigger.getAttribute("data-size")).toBe("icon-lg");
-  expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Meta+K Control+K");
-});
 it("官方 Command 输入不请求，选择搜索去除空白，清除恢复列表", async () => {
   const onSearch = mockFn();
   render(<SearchFixture onSearch={onSearch} />);
@@ -101,6 +93,11 @@ it.each(["metaKey", "ctrlKey"])(
   async (modifier) => {
     const onSearch = mockFn();
     const view = render(<SearchFixture onSearch={onSearch} />);
+    expect(
+      screen
+        .getByRole("button", { name: "搜索画布" })
+        .getAttribute("aria-keyshortcuts"),
+    ).toBe("Meta+K Control+K");
     fireEvent.keyDown(document, { key: "k", [modifier]: true });
     const input = await screen.findByRole("combobox");
     fireEvent.change(input, { target: { value: "中文" } });

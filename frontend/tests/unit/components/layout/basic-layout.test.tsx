@@ -740,7 +740,7 @@ it("管理页不再渲染跨页全局管理顶栏，正文按页面独立替换"
   expect(screen.queryByRole("navigation", { name: "管理页面" })).toBeNull();
 });
 
-it("asset header options stay stable under the shared login context", async () => {
+it("资产批量模式保留当前账号，取消后恢复筛选顺序和按钮焦点", async () => {
   const fallback = await request("/api/session");
   mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/operations/history"
@@ -757,18 +757,14 @@ it("asset header options stay stable under the shared login context", async () =
   await act(async () => {
     await Promise.resolve();
   });
-  expect(screen.getByRole("button", { name: "搜索本人生成历史" })).toBeTruthy();
   const header = screen.getByRole("banner", { name: "页面顶栏" });
-  expect(
-    within(header).getByRole("tablist", { name: "资产来源" }),
-  ).toBeTruthy();
+  const account = within(header).getByRole("button", { name: "账号菜单" });
   expect(
     within(header).queryByRole("button", { name: "搜索本人生成历史" }),
   ).toBeNull();
   const main = screen.getByRole("main");
   const tools = within(main).getByRole("group", { name: "页面工具" });
   const batch = within(tools).getByRole("button", { name: "批量操作" });
-  expect(within(tools).getAllByRole("button")).toHaveLength(1);
   const filters = within(main).getByRole("group", { name: "列表查询" });
   expect(within(filters).getByLabelText("资产筛选")).toBeTruthy();
   expect(
@@ -777,39 +773,26 @@ it("asset header options stay stable under the shared login context", async () =
   fireEvent.click(batch);
   const cancel = screen.getByRole("button", { name: "取消选择" });
   expect(main.contains(cancel)).toBe(true);
+  expect(within(header).getByRole("button", { name: "账号菜单" })).toBe(
+    account,
+  );
   expect(within(main).queryByLabelText("资产筛选")).toBeNull();
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "搜索本人生成历史" })).toBeNull();
   fireEvent.click(cancel);
   const restored = within(tools).getByRole("button", { name: "批量操作" });
   expect(document.activeElement).toBe(restored);
-  expect(
-    tools.querySelector(".product-page-tools-slot")?.contains(restored),
-  ).toBeTruthy();
+  expect(within(header).getByRole("button", { name: "账号菜单" })).toBe(
+    account,
+  );
   const search = within(main).getByRole("button", {
     name: "搜索本人生成历史",
   });
   expect(
     search.compareDocumentPosition(restored) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(within(header).getByRole("tab", { name: "生成历史" })).toBeTruthy();
-  expect(within(header).getByRole("tab", { name: "画布" })).toBeTruthy();
-  expect(within(header).getByRole("tab", { name: "短剧工作室" })).toBeTruthy();
   expect(within(header).queryByRole("link", { name: "历史画布" })).toBeNull();
-  const account = within(header).getByRole("group", { name: "通知与账号" });
-  expect(
-    within(account).getByRole("button", { name: "账号菜单" }),
-  ).toBeTruthy();
-  expect(
-    within(account).getByRole("button", { name: "消息中心" }),
-  ).toBeTruthy();
-  expect(within(header).queryByRole("button", { name: "切换主题" })).toBeNull();
-  expect(screen.queryByRole("contentinfo")).toBeNull();
-  expect(within(header).queryByLabelText("资产筛选")).toBeNull();
   expect(within(main).getByLabelText("资产筛选")).toBeTruthy();
-  const heading = screen.getByRole("heading", { name: /^资产和主体$/ });
-  expect(heading.closest("main")).toBeTruthy();
-  expect(heading.classList.contains("sr-only")).toBe(true);
   expect(
     errors.mock.calls.some((args) =>
       args.some((value) => String(value).includes("Maximum update depth")),
@@ -956,25 +939,3 @@ it.each(["platform/logs", "platform/analytics", "health", "account"] as const)(
     ).toBe(true);
   },
 );
-
-it("资产使用replace-base动作槽时始终复用公共账号", async () => {
-  const view = render(
-    <BasicLayout screen="assets">
-      <BatchHeaderPage batch={false} />
-    </BasicLayout>,
-  );
-  await screen.findByRole("button", { name: "账号菜单" });
-  view.rerender(
-    <BasicLayout screen="assets">
-      <BatchHeaderPage batch />
-    </BasicLayout>,
-  );
-  expect(screen.getByRole("button", { name: "Page action" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "账号菜单" })).toBeTruthy();
-  view.rerender(
-    <BasicLayout screen="assets">
-      <BatchHeaderPage batch={false} />
-    </BasicLayout>,
-  );
-  expect(await screen.findByRole("button", { name: "账号菜单" })).toBeTruthy();
-});

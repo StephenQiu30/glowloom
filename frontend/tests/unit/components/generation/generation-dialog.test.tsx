@@ -1145,19 +1145,6 @@ it("报价后编辑输入会阻止确认旧报价", async () => {
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
-it("确认结果未知时锁定编辑并使用原确认键重试", async () => {
-  api.confirm.mockRejectedValueOnce(new RequestError("request_unconfirmed"));
-  await open();
-  fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
-  fireEvent.click(await screen.findByRole("button", { name: "确认生成" }));
-  const retry = await screen.findByRole("button", { name: "核对状态" });
-  await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
-  expect(screen.getByLabelText("生成模型").hasAttribute("disabled")).toBe(true);
-  fireEvent.click(retry);
-  await screen.findByRole("heading", { name: "已完成" });
-  expect(api.confirm.mock.calls[0]).toEqual(api.confirm.mock.calls[1]);
-});
-
 it("模式查询发现当前模型停用后保留输入并禁用报价", async () => {
   const page = await api.models();
   page.items[0].current_version.modes = ["text_to_image", "image_to_image"];
@@ -1950,7 +1937,7 @@ it("未知确认先核对已接受的原提交，不重复执行确认", async (
   expect(api.quote).toHaveBeenCalledTimes(1);
 });
 
-it("未知确认查询失败时保留原请求，不新建报价或盲目重试确认", async () => {
+it("未知确认查询失败时锁定编辑，核对恢复后复用原确认键", async () => {
   api.confirm.mockRejectedValueOnce(new RequestError("request_unconfirmed"));
   await open();
   fireEvent.click(screen.getByRole("button", { name: "检查费用" }));

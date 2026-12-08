@@ -234,6 +234,12 @@ test(
         await delay(100);
       }
       assert.ok(serverLog.includes("Ready"), serverLog);
+      const health = await fetch(new URL("/healthz", origin), {
+        signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(health.status, 200);
+      assert.deepEqual(await health.json(), { status: "ok" });
+
       for (const target of [upstreamPort, port]) {
         assert.equal((await probe(target, origin)).status, 401);
         const accepted = await probe(target, origin, { cookie });

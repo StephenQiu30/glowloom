@@ -15,20 +15,6 @@ afterEach(() => {
   cleanup();
   jest.clearAllMocks();
 });
-it("keeps a space selection path when a refreshed team canvas opens in personal scope", () => {
-  render(
-    <CanvasConnectionState
-      message="forbidden"
-      onRetry={mockFn()}
-      scopeControl={
-        <select aria-label="当前创作空间">
-          <option>团队空间</option>
-        </select>
-      }
-    />,
-  );
-  expect(screen.getByRole("combobox", { name: "当前创作空间" })).toBeTruthy();
-});
 it("reports an incompatible connection once and keeps the retry accessible", () => {
   const retry = mockFn();
   render(
@@ -68,12 +54,15 @@ it("keeps recovery guidance and does not promise that unknown writes were saved"
   ).toContain("尚未确认");
 });
 
-it("offers space recovery only for access failures, separate from retry actions", () => {
+it("offers a space switch for access failures and stops retry after revocation", () => {
   const props = { onRetry: mockFn(), scopeControl: <button>切换空间</button> };
   const view = render(
     <CanvasConnectionState {...props} message="unsupported_protocol_version" />,
   );
   expect(screen.queryByRole("button", { name: "切换空间" })).toBeNull();
+  view.rerender(<CanvasConnectionState {...props} message="forbidden" />);
+  screen.getByRole("button", { name: "切换空间" });
+  screen.getByRole("button", { name: "重新连接" });
   view.rerender(
     <CanvasConnectionState {...props} message="画布访问权限已失效" />,
   );

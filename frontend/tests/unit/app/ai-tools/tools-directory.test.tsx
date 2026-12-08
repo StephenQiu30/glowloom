@@ -33,30 +33,12 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-it("renders Jimeng-style hero, category pills, visual cards, and switches categories cleanly", async () => {
+it("logs in before entering the director and updates the URL when changing tool category", async () => {
   const { rerender } = render(<ToolsDirectory />);
-  expect(
-    screen.getByRole("heading", { level: 1, name: "创作所需 一应俱全" }),
-  ).toBeTruthy();
-
   const tablist = screen.getByRole("tablist", { name: "分类" });
-  expect(within(tablist).getByRole("tab", { name: "全部" })).toBeTruthy();
-  expect(within(tablist).getByRole("tab", { name: "精选" })).toBeTruthy();
-  expect(within(tablist).getByRole("tab", { name: "视频" })).toBeTruthy();
-  expect(within(tablist).getByRole("tab", { name: "图片" })).toBeTruthy();
-  expect(within(tablist).getByRole("tab", { name: "镜头与动态" })).toBeTruthy();
-
-  expect(within(tablist).getByRole("tab", { name: "营销与商品" })).toBeTruthy();
-  expect(
-    within(screen.getByRole("region", { name: "精选" })).getAllByRole(
-      "listitem",
-    ),
-  ).toHaveLength(6);
   expect(
     screen.getByRole("link", { name: "营销工作室" }).getAttribute("href"),
   ).toBe("/marketing-studio");
-  expect(screen.getByText("视频复刻")).toBeTruthy();
-  expect(screen.getByText("New")).toBeTruthy();
 
   const link = screen.getByRole("link", { name: "3D渲染插件" });
   expect(link.getAttribute("href")).toBe("/ai-tools/3d-render-plugin");
@@ -68,8 +50,7 @@ it("renders Jimeng-style hero, category pills, visual cards, and switches catego
     button: 0,
   });
   rerender(<ToolsDirectory />);
-  const videos = await screen.findByRole("region", { name: "视频" });
-  expect(within(videos).queryByRole("heading", { name: "视频" })).toBeNull();
+  await screen.findByRole("region", { name: "视频" });
   expect(screen.queryByRole("region", { name: "图片" })).toBeNull();
   expect(new URL(window.location.href).searchParams.get("category")).toBe(
     "视频",

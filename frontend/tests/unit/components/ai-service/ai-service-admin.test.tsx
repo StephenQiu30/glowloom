@@ -33,6 +33,14 @@ const { RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 const { AiServiceAdmin } =
   require("@/components/ai-service/ai-service-admin") as typeof import("@/components/ai-service/ai-service-admin");
+const { default: ModelsPage } =
+  require("@/app/admin/models/page") as typeof import("@/app/admin/models/page");
+const { default: SuppliersPage } =
+  require("@/app/admin/models/suppliers/page") as typeof import("@/app/admin/models/suppliers/page");
+const { default: ProvidersPage } =
+  require("@/app/admin/providers/page") as typeof import("@/app/admin/providers/page");
+const { default: PlatformBillingPage } =
+  require("@/app/admin/billing/page") as typeof import("@/app/admin/billing/page");
 const { SpaceContext } =
   require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
 const {
@@ -994,7 +1002,7 @@ it("从用户积分账户回查同一时段和截止时间的个人流水", asyn
 
 it("从账务工具栏应用用户和时段筛选，并在管理权限失效后隐藏筛选", async () => {
   send.mockResolvedValue(creditAccounts);
-  render(<AiServiceAdmin entry="billing" />);
+  render(<PlatformBillingPage />);
   await screen.findByRole("table", { name: "用户积分账户" });
   const toolbar = screen.getByRole("group", { name: "积分管理操作" });
   const filter = screen.getByRole("group", { name: "列表查询" });
@@ -2457,7 +2465,7 @@ it("opens the exact supplier preset with its original rates before preparing a c
       },
     ],
   });
-  render(<AiServiceAdmin entry="suppliers" />);
+  render(<SuppliersPage />);
   const table = await screen.findByRole("table", { name: "供应商服务" });
   expect(within(table).getByText("GPT Image")).toBeTruthy();
   expect(
@@ -2595,7 +2603,7 @@ it("shows each persisted route without collapsing separate channel records", asy
     unknown: [],
     onboarding: [],
   });
-  render(<AiServiceAdmin />);
+  render(<ModelsPage />);
   const table = await screen.findByRole("table", { name: "已接入模型" });
   expect(within(table).getAllByText("gpt-image-1")).toHaveLength(2);
   expect(within(table).getByText("可用")).toBeTruthy();
@@ -2624,14 +2632,11 @@ it("keeps channel overview and account navigation beside the page controls", asy
     unknown: [],
     onboarding: [],
   });
-  const page = (provider?: string) => (
-    <PageToolsProvider>
-      <AiServiceAdmin entry="providers" initialProvider={provider} />
-    </PageToolsProvider>
-  );
-
   for (const provider of [undefined, "openai"]) {
-    const result = render(page(provider));
+    const page = await ProvidersPage({
+      searchParams: Promise.resolve({ provider }),
+    });
+    const result = render(<PageToolsProvider>{page}</PageToolsProvider>);
     await screen.findByRole("table", {
       name: provider ? "供应商路由" : "供应商",
     });

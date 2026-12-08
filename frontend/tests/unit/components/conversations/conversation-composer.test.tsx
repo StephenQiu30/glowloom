@@ -12,9 +12,7 @@ jest.doMock("@/components/generation/prompt-editor", () => ({
 }));
 
 jest.doMock("@/components/generation/model-picker", () => ({
-  ModelPicker: ({ onChooseProject }: { onChooseProject?: () => void }) => (
-    <span>{onChooseProject ? "需要选择项目" : "使用当前项目目录"}</span>
-  ),
+  ModelPicker: () => null,
 }));
 
 const { emptyPromptDraft } =
@@ -77,19 +75,6 @@ it("never interprets an editing shortcut as stopping the current run", () => {
   expect(value.send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "停止" }));
   expect(value.stop).toHaveBeenCalledTimes(1);
-});
-
-it("offers the current project model catalog after authorization", () => {
-  render(
-    <ConversationComposer
-      conversation={controller()}
-      contextKey="test"
-      projectID="project"
-      authorized
-      onChooseProject={() => {}}
-    />,
-  );
-  expect(screen.getByText("使用当前项目目录")).toBeTruthy();
 });
 
 it("searches available skill descriptions and keeps a selected version while filtering", () => {

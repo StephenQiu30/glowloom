@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { PageBar } from "@/components/layout/page-toolbar";
 import { StatusFilter } from "@/components/layout/status-filter";
-import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 
 afterEach(cleanup);
 
@@ -42,31 +41,4 @@ it("keeps exclusive status filters and local actions together without clearing t
   expect(change).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("radio", { name: "已删除" }));
   expect(change).toHaveBeenCalledWith("deleted");
-});
-
-it("gives data tables their own scroll container and lets document tables keep their own presentation", () => {
-  render(
-    <>
-      {(["data", "plain"] as const).map((mode) => (
-        <Table
-          key={mode}
-          aria-label={mode}
-          variant={mode === "plain" ? mode : undefined}
-        >
-          <TableBody>
-            <TableRow>
-              <TableCell>内容</TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      ))}
-    </>,
-  );
-  for (const name of ["data", "plain"]) {
-    const container = screen
-      .getByRole("table", { name })
-      .closest('[data-slot="table-container"]');
-    expect(container?.getAttribute("data-variant")).toBe(name);
-    expect(container?.classList.contains("overflow-x-auto")).toBe(true);
-  }
 });

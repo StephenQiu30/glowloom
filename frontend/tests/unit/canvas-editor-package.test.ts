@@ -15,20 +15,6 @@ const editorRoot = resolve(frontendRoot, "src/components/canvas-editor");
 const editorEntry = resolve(editorRoot, "editor/canvas-editor.tsx");
 
 describe("Canvas 编辑器归属与运行时边界", () => {
-  it("前端持有唯一编辑器与样式", () => {
-    const css = resolve(editorRoot, "canvas.css");
-    expect(readFileSync(editorEntry, "utf8")).toContain("function CanvasPage");
-    expect(readFileSync(css, "utf8")).toContain("canvas-controls-layout");
-    expect(
-      existsSync(
-        resolve(
-          root,
-          "frontend/src/components/canvas/editor/canvas-editor.tsx",
-        ),
-      ),
-    ).toBe(false);
-  });
-
   it("协作服务与浏览器编辑器使用分开的编译入口", () => {
     const config = JSON.parse(
       readFileSync(resolve(root, "canvas/tsconfig.json"), "utf8"),

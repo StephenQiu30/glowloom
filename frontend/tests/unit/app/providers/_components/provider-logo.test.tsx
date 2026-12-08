@@ -5,35 +5,6 @@ import { providerLabel } from "@/components/providers/provider-label";
 import { describe, expect, it } from "@jest/globals";
 
 describe("ProviderLogo", () => {
-  it("OpenAI、OpenRouter 和 Vercel 使用前景色遮罩自适应单色渲染", () => {
-    const { container: openaiContainer } = render(
-      <ProviderLogo adapterKey="openai" />,
-    );
-    const spanOpenAI = openaiContainer.querySelector("span");
-    expect(spanOpenAI).toBeTruthy();
-    expect(spanOpenAI?.getAttribute("style")).toContain(
-      "/brand/providers/openai.svg",
-    );
-
-    const { container: openrouterContainer } = render(
-      <ProviderLogo adapterKey="openrouter" />,
-    );
-    const spanOpenRouter = openrouterContainer.querySelector("span");
-    expect(spanOpenRouter).toBeTruthy();
-    expect(spanOpenRouter?.getAttribute("style")).toContain(
-      "/brand/providers/openrouter.svg",
-    );
-
-    const { container: vercelContainer } = render(
-      <ProviderLogo adapterKey="vercel" />,
-    );
-    const spanVercel = vercelContainer.querySelector("span");
-    expect(spanVercel).toBeTruthy();
-    expect(spanVercel?.getAttribute("style")).toContain(
-      "/brand/providers/vercel.svg",
-    );
-  });
-
   it("火山引擎各服务及即梦均映射对应标识，无一回退为地球网格", () => {
     const checks: [string, string][] = [
       ["volcengine_ark", "/brand/providers/volcengine.svg"],

@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -68,6 +74,14 @@ jest.doMock("@/components/conversations/conversation-workspace", () => ({
   },
 }));
 
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
+  // Reference preparation is tested here. The analysis workspace is a fixture.
+  default: () =>
+    require("@/components/conversations/conversation-workspace")
+      .ConversationWorkspace,
+}));
+
 const { createStyleAnalysisDraft, StyleAnalysisDialog } =
   require("@/components/styles/style-analysis-dialog") as typeof import("@/components/styles/style-analysis-dialog");
 const { validatePromptDraft } =
@@ -119,9 +133,24 @@ beforeEach(() => {
   data.createCopy.mockResolvedValue(command);
   data.execute.mockResolvedValue([asset]);
 });
-afterEach(cleanup);
-it("reports reference preparation errors in the media domain and keeps the original copy retry", async () => {
-  data.execute.mockRejectedValueOnce(new RequestError("not_found", 404));
+afterEach(() => {
+  cleanup();
+  jest.useRealTimers();
+});
+it.each([
+  {
+    name: "a missing reference",
+    failure: () => new RequestError("not_found", 404),
+    message: "资产已不存在或无法访问",
+  },
+  {
+    name: "an unknown copy result",
+    failure: () => new Error("copy unknown"),
+    message: "copy unknown",
+  },
+])("retries the original copy after $name", async ({ failure, message }) => {
+  jest.useFakeTimers();
+  data.execute.mockRejectedValueOnce(failure());
   render(
     <StyleAnalysisDialog
       owner={{ actorId, scopeId }}
@@ -130,13 +159,15 @@ it("reports reference preparation errors in the media domain and keeps the origi
       onClose={() => {}}
     />,
   );
-  expect((await screen.findByRole("alert")).textContent).toContain(
-    "资产已不存在或无法访问",
-  );
+  await act(async () => jest.advanceTimersByTimeAsync(0));
+  expect(screen.getByRole("alert").textContent).toContain(message);
   expect(screen.queryByText(/风格已不存在/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "重试原复制" }));
-  await screen.findByRole("region", { name: "正常 Agent 分析" });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "重试原复制" }));
+  });
+  screen.getByRole("region", { name: "正常 Agent 分析" });
   expect(data.createCopy).toHaveBeenCalledTimes(1);
+  expect(data.execute).toHaveBeenCalledTimes(2);
   expect(data.execute.mock.calls[0][0]).toBe(data.execute.mock.calls[1][0]);
 });
 it("prepares only copied project images and waits for manual Agent reply adoption", async () => {
@@ -171,23 +202,6 @@ it("does not prepare or run an analysis without a writable matching space", asyn
   await screen.findByText("请先准备创作空间");
   expect(data.ensure).not.toHaveBeenCalled();
   expect(data.execute).not.toHaveBeenCalled();
-});
-it("recovers an uncertain copy by reusing the frozen command", async () => {
-  data.execute
-    .mockRejectedValueOnce(new Error("copy unknown"))
-    .mockResolvedValueOnce([asset]);
-  render(
-    <StyleAnalysisDialog
-      owner={{ actorId, scopeId }}
-      references={references}
-      onUse={() => {}}
-      onClose={() => {}}
-    />,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "重试原复制" }));
-  await screen.findByRole("region", { name: "正常 Agent 分析" });
-  expect(data.createCopy).toHaveBeenCalledTimes(1);
-  expect(data.execute.mock.calls[0][0]).toBe(data.execute.mock.calls[1][0]);
 });
 it("constructs a valid labeled image prompt and rejects foreign project assets", () => {
   const draft = createStyleAnalysisDraft(projectId, [asset]);
