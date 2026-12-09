@@ -21,6 +21,10 @@ func (f roleCanvasFixture) CreateRoleNode(context.Context, app.Actor, uuid.UUID,
 	return f.err
 }
 
+func (f roleCanvasFixture) EnsureRoleNode(_ context.Context, _ app.Actor, _, _ uuid.UUID, input app.LibraryRoleInput, _ domain.Version) (uuid.UUID, error) {
+	return input.CanvasID, f.err
+}
+
 func (f roleCanvasFixture) DeleteRoleNodes(context.Context, app.Actor, uuid.UUID, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
 	return nil, f.err
 }
@@ -50,6 +54,16 @@ func TestLibraryRoleCanvasFailureRollsBackAndDeletionPersists(t *testing.T) {
 	page, err := service.List(ctx, bibleActor(actor), list)
 	if err != nil || len(page.Entries) != 1 || page.Entries[0].Name != "未命名角色 1" {
 		t.Fatalf("expected one role after retry: %+v %v", page.Entries, err)
+	}
+	open := app.Command{
+		ProjectID: project, Key: uuid.New(), RequestID: uuid.New(),
+		Kind: domain.KindCharacter, Action: app.OpenLibraryRole,
+		EntryID: created.EntryID, ExpectedRevision: created.Revision, LibraryRole: input.LibraryRole,
+	}
+	opened, err := service.Change(ctx, bibleActor(actor), open)
+	if err != nil || opened.Revision != created.Revision || opened.VersionID != created.VersionID ||
+		len(opened.CanvasIDs) != 1 || opened.CanvasIDs[0] != input.LibraryRole.CanvasID {
+		t.Fatalf("opening a role must preserve its version: %+v %v", opened, err)
 	}
 	deletion := app.Command{
 		ProjectID: project, Key: uuid.New(), RequestID: uuid.New(),

@@ -11,6 +11,7 @@ import (
 const (
 	CreateLibraryRole = "library_role_create"
 	DeleteLibraryRole = "library_role_delete"
+	OpenLibraryRole   = "library_role_open"
 )
 
 // LibraryRoleInput identifies one source from the short-drama asset list.
@@ -30,7 +31,7 @@ func (in LibraryRoleInput) valid() bool {
 	}
 	switch in.Source {
 	case "upload":
-		return in.CanvasID == uuid.Nil && in.ImageID != nil && in.SubjectID == nil
+		return in.ImageID != nil && in.SubjectID == nil
 	case "library":
 		return in.CanvasID != uuid.Nil && (in.ImageID == nil) != (in.SubjectID == nil)
 	case "canvas":
@@ -44,6 +45,7 @@ func (in LibraryRoleInput) valid() bool {
 // in the same transaction as the Bible change.
 type LibraryRoleCanvas interface {
 	CreateRoleNode(context.Context, Actor, uuid.UUID, uuid.UUID, LibraryRoleInput, domain.Version) error
+	EnsureRoleNode(context.Context, Actor, uuid.UUID, uuid.UUID, LibraryRoleInput, domain.Version) (uuid.UUID, error)
 	DeleteRoleNodes(context.Context, Actor, uuid.UUID, uuid.UUID, uuid.UUID) ([]uuid.UUID, error)
 }
 
@@ -76,4 +78,23 @@ func buildLibraryRole(ctx context.Context, tx Transaction, actor Actor, c Comman
 	}
 	v.Character.Looks[0].References = []domain.ImageReference{{Role: domain.RolePrimary, Media: image}}
 	return nil
+}
+
+// openLibraryRole links existing definitions on demand without changing their
+// approved version or duplicating a node already present in the project.
+func openLibraryRole(ctx context.Context, tx Transaction, actor Actor, c Command, h domain.Head, v domain.Version) (Receipt, error) {
+	role, ok := tx.(libraryRoleTransaction)
+	if !ok || role.RoleCanvas() == nil {
+		return Receipt{}, ErrUnavailable
+	}
+	canvas, err := role.RoleCanvas().EnsureRoleNode(ctx, actor, c.ProjectID, c.Key, *c.LibraryRole, v)
+	if err != nil {
+		return Receipt{}, err
+	}
+	return Receipt{
+		EntryID: h.ID, Kind: h.Kind, Revision: h.Revision, VersionID: v.ID,
+		VersionNumber: v.Number, ContentSHA256: v.ContentSHA256,
+		ConfirmedVersionID: h.ConfirmedVersionID, ProjectRevision: tx.Project().Revision,
+		CanvasIDs: []uuid.UUID{canvas},
+	}, nil
 }

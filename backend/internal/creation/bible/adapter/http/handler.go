@@ -37,6 +37,7 @@ func (h *Handler) WithNotification(notify func(uuid.UUID)) *Handler {
 func (h *Handler) Register(g *gin.RouterGroup) {
 	g.POST("/projects/:pid/short-drama/roles", h.CreateRole)
 	g.DELETE("/projects/:pid/short-drama/roles/:id", h.DeleteRole)
+	g.POST("/projects/:pid/short-drama/roles/:id/open", h.OpenRole)
 	g.GET("/projects/:pid/bible/:kind", h.List)
 	g.POST("/projects/:pid/bible/:kind", h.Create)
 	g.POST("/projects/:pid/bible/:kind/adopt-result", h.CreateResult)
@@ -436,6 +437,34 @@ func (h *Handler) DeleteRole(c *gin.Context) {
 	}
 	input, ok := command(c, application.DeleteLibraryRole, body.ExpectedRevision)
 	if ok {
+		h.change(c, input)
+	}
+}
+
+type OpenRoleRequest struct {
+	ExpectedRevision *int64    `json:"expected_revision"`
+	CanvasID         uuid.UUID `json:"canvas_id"`
+}
+
+// OpenRole Locate or materialize a role as a canvas node.
+// @ID openLibraryRole
+// @Tags bible
+// @Accept json
+// @Param pid path string true "Project UUID"
+// @Param id path string true "Role UUID"
+// @Param Idempotency-Key header string true "Permanent UUID command key"
+// @Param body body OpenRoleRequest true "Role command"
+// @Success 200 {object} application.Receipt
+// @Failure 403,404,409,413,422,503 {object} httpapi.Problem
+// @Router /api/projects/{pid}/short-drama/roles/{id}/open [post]
+func (h *Handler) OpenRole(c *gin.Context) {
+	var body OpenRoleRequest
+	if !readJSON(c, &body) {
+		return
+	}
+	input, ok := command(c, application.OpenLibraryRole, body.ExpectedRevision)
+	if ok {
+		input.LibraryRole = &application.LibraryRoleInput{Source: "canvas", CanvasID: body.CanvasID}
 		h.change(c, input)
 	}
 }

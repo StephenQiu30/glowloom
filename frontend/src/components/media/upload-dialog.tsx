@@ -13,6 +13,7 @@ import { LoadingState } from "@/components/layout/loading-state";
 import { UploadDropzone } from "./upload-dropzone";
 import {
   Dialog,
+  DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
@@ -42,6 +43,11 @@ export function UploadDialog({
   acceptedExtensions?: readonly string[];
 }) {
   const formFieldId = useId();
+  const imageOnly = acceptedExtensions?.length
+    ? acceptedExtensions.every((ext) =>
+        ["jpg", "jpeg", "png", "webp"].includes(ext),
+      )
+    : false;
 
   const [file, setFile] = useState<File | null>(initialFile ?? null);
   const [confirmed, setConfirmed] = useState(false);
@@ -151,15 +157,24 @@ export function UploadDialog({
         if (!open && !pending) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-[560px]">
-        <DialogTitle>{done ? "素材上传成功" : "上传素材"}</DialogTitle>
-        <DialogDescription>
-          {done
-            ? destinationLabel
-              ? `文件已保存到「${destinationLabel}」。`
-              : "文件已保存到当前参考素材目录。"
-            : "图片/文档 ≤20MB · 音频 ≤100MB · 视频 ≤500MB/60秒 · GLB ≤64MB"}
-        </DialogDescription>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[560px]"
+        showCloseButton={false}
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {done ? "素材上传成功" : imageOnly ? "上传图片" : "上传素材"}
+          </DialogTitle>
+          <DialogDescription>
+            {done
+              ? destinationLabel
+                ? `文件已保存到「${destinationLabel}」。`
+                : "文件已保存到当前参考素材目录。"
+              : imageOnly
+                ? "JPG、PNG 或 WebP，最大 20 MB"
+                : "图片/文档 ≤20MB · 音频 ≤100MB · 视频 ≤500MB/60秒 · GLB ≤64MB"}
+          </DialogDescription>
+        </DialogHeader>
         {!done && (
           <FieldGroup className="min-w-0 gap-4">
             <div className="sr-only">
@@ -222,28 +237,24 @@ export function UploadDialog({
             )}
           </FieldGroup>
         )}
-        <DialogFooter>
+        <DialogFooter separated>
           {pending ? (
             <Button
               variant="secondary"
-              className="h-11 min-w-24"
+              size="lg"
               onClick={() => request.current?.abort()}
             >
               <X data-icon="inline-start" />
               中止上传
             </Button>
           ) : (
-            <Button
-              variant="secondary"
-              className="h-11 min-w-24"
-              onClick={onClose}
-            >
+            <Button variant="secondary" size="lg" onClick={onClose}>
               {done ? "完成" : "关闭"}
             </Button>
           )}
           {!done && (
             <Button
-              className="h-11 min-w-28"
+              size="lg"
               disabled={
                 !file || !confirmed || !!(file && fileError(file)) || pending
               }

@@ -59,6 +59,16 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 			if h.Revision != c.ExpectedRevision || h.Revision >= math.MaxInt32 || h.RedirectID != nil || (h.Deleted && c.Action != "restore") {
 				return Receipt{}, ErrConflict
 			}
+			if c.Action == OpenLibraryRole {
+				result, err := openLibraryRole(ctx, tx, actor, c, h, v)
+				if err != nil {
+					return Receipt{}, err
+				}
+				if err := tx.Record(ctx, actor, c, hash, result, now); err != nil {
+					return Receipt{}, err
+				}
+				return result, nil
+			}
 			h.Revision++
 			h.UpdatedAt = now
 			if actionMakesVersion(c.Action) {

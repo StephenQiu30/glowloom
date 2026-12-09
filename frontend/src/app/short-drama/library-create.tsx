@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus, X, Upload, FolderOpen, PanelsTopLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Popover,
   PopoverTrigger,
@@ -16,6 +17,8 @@ export function LibraryCreate({
   upload,
   pick,
   disabled,
+  autoUpload,
+  uploading,
   id,
 }: {
   label: string;
@@ -24,6 +27,8 @@ export function LibraryCreate({
   upload?: () => void;
   pick?: () => void;
   disabled?: boolean;
+  autoUpload?: boolean;
+  uploading?: boolean;
   id?: string;
 }) {
   const name = "新建" + (label === "3D 导演台" ? " " : "") + label;
@@ -83,6 +88,16 @@ export function LibraryCreate({
       {caption && <span>{caption}</span>}
     </Button>
   );
+  if (uploading) {
+    return (
+      <div className={styles.assetCard} role="status">
+        <span className={styles.assetCover}>
+          <Spinner aria-hidden="true" />
+        </span>
+        <span>上传中…</span>
+      </div>
+    );
+  }
   if (!hasOptions) return tile;
 
   return (
@@ -121,11 +136,22 @@ export function LibraryCreate({
         <Button
           variant="ghost"
           className="justify-start"
+          aria-describedby={
+            autoUpload ? `${id ?? name}-upload-notice` : undefined
+          }
           onClick={() => run(upload)}
         >
           <Upload data-icon="inline-start" />
           上传本地文件
         </Button>
+        {autoUpload && (
+          <p
+            id={`${id ?? name}-upload-notice`}
+            className="px-2 pb-2 text-xs text-muted-foreground"
+          >
+            选图即上传，并确认你有使用权且无需补充真人授权。
+          </p>
+        )}
         <Button
           variant="ghost"
           className="justify-start"

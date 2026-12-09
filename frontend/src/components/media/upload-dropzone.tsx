@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -29,13 +29,15 @@ export function UploadDropzone({
 }) {
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
+  const photo = file && /\.(jpe?g|png|webp)$/i.test(file.name) ? file : null;
   return (
     <Empty
       role="group"
       aria-label="文件上传区域"
       data-dragging={(dragging && !disabled) || undefined}
       className={cn(
-        "relative h-[180px] flex-none border border-input bg-background p-5 sm:h-52",
+        "relative flex-none border border-input bg-background p-4",
+        photo ? "gap-3" : "min-h-44 sm:min-h-52",
         dragging && !disabled && "border-ring bg-accent",
       )}
       onDragEnter={(event) => {
@@ -75,10 +77,13 @@ export function UploadDropzone({
         disabled={disabled}
         onClick={onBrowse}
       />
+      {photo && <LocalImagePreview file={photo} />}
       <EmptyHeader className="pointer-events-none relative w-full min-w-0">
-        <EmptyMedia variant="icon">
-          <Upload />
-        </EmptyMedia>
+        {!photo && (
+          <EmptyMedia variant="icon">
+            <Upload />
+          </EmptyMedia>
+        )}
         <EmptyTitle>
           {dragging && !disabled
             ? "松开即可添加"
@@ -105,5 +110,40 @@ export function UploadDropzone({
         </div>
       ) : null}
     </Empty>
+  );
+}
+
+function LocalImagePreview({ file }: { file: File }) {
+  const [failedFile, setFailedFile] = useState<File>();
+  const bindImage = useCallback(
+    (image: HTMLImageElement | null) => {
+      if (!image || typeof URL.createObjectURL !== "function") return;
+      const url = URL.createObjectURL(file);
+      image.src = url;
+      return () => {
+        image.removeAttribute("src");
+        URL.revokeObjectURL(url);
+      };
+    },
+    [file],
+  );
+  if (failedFile === file) {
+    return (
+      <p className="pointer-events-none text-sm text-muted-foreground">
+        无法预览此图片
+      </p>
+    );
+  }
+  return (
+    <div className="pointer-events-none relative h-[min(24dvh,10rem)] w-full">
+      {/* The browser owns this local blob URL for the lifetime of the image. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        ref={bindImage}
+        alt={`待上传图片：${file.name}`}
+        className="size-full object-contain"
+        onError={() => setFailedFile(file)}
+      />
+    </div>
   );
 }

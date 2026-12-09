@@ -5198,6 +5198,18 @@ declare namespace API {
     id: string;
   };
 
+  type openLibraryRoleParams = {
+    /** Project UUID */
+    pid: string;
+    /** Role UUID */
+    id: string;
+  };
+
+  type OpenRoleRequest = {
+    canvas_id?: string;
+    expected_revision?: number;
+  };
+
   type OperationStatus =
     | "draft"
     | "quoted"

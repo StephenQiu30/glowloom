@@ -49,10 +49,12 @@ import {
   createBibleEntry,
   createLibraryRole,
   deleteLibraryRole,
+  openLibraryRole,
   deleteBibleEntry,
   listBibleEntries,
 } from "@/api/bible";
-import { listMediaAssets } from "@/api/media";
+import { listMediaAssets, uploadMediaAsset } from "@/api/media";
+import { validateUpload } from "@/components/media/library";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
 import { isProjectID } from "@/components/projects/project";
@@ -84,6 +86,8 @@ import { PageBar } from "@/components/layout/page-toolbar";
 import {
   Dialog,
   DialogContent,
+  DialogHeader,
+  DialogFooter,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
@@ -120,7 +124,11 @@ export function ProductionAssets({
   scopeID: string;
   episodes: API.Episode[];
   onGenerate: (text: string) => void;
-  onCanvas: (id?: string, request?: LibraryCreation) => void;
+  onCanvas: (
+    id?: string,
+    request?: LibraryCreation,
+    targetCanvasID?: string,
+  ) => void;
   onScript: () => void;
   onEpisodes: () => void;
   active: boolean;
@@ -140,6 +148,8 @@ export function ProductionAssets({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("video");
   const [upload, setUpload] = useState<File>();
+  const [roleUploading, setRoleUploading] = useState(false);
+  const [roleUploadError, setRoleUploadError] = useState("");
   const [picking, setPicking] = useState(false);
   const inputID = useId();
   const kindForPicker = tab === "media" ? filter : "image";
@@ -152,23 +162,112 @@ export function ProductionAssets({
         ? ["mp4", "mov", "webm"]
         : ["jpg", "jpeg", "png", "webp"];
   const openFile = () => document.getElementById(inputID)?.click();
+  async function saveRole(
+    source: API.LibraryRoleInput,
+    key: string,
+    signal: AbortSignal,
+  ) {
+    const receipt = await createLibraryRole({ pid: projectID }, source, {
+      signal,
+      headers: { "Idempotency-Key": key },
+    });
+    if (!isProjectID(receipt.entry_id) || receipt.kind !== "character")
+      throw new RequestError("invalid_receipt");
+    return receipt.entry_id;
+  }
   async function addRole(source: API.LibraryRoleInput) {
     const key = crypto.randomUUID();
     setPicking(false);
-    setUpload(undefined);
     await write.submit(async ({ signal }) => {
-      const receipt = await createLibraryRole({ pid: projectID }, source, {
-        signal,
-        headers: { "Idempotency-Key": key },
-      });
-      if (!isProjectID(receipt.entry_id) || receipt.kind !== "character")
-        throw new RequestError("invalid_receipt");
+      const id = await saveRole(source, key, signal);
       if (signal.aborted) return;
-      await entities.mutate();
-      if (source.source !== "upload") {
-        await canvas.mutate();
-        onCanvas(receipt.entry_id);
+      await Promise.all([entities.mutate(), canvas.mutate()]);
+      onCanvas(id);
+    });
+  }
+  function uploadRole(file: File) {
+    const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
+    const invalid =
+      validateUpload(file) ||
+      (!extensions.includes(extension) ? "请选择 JPG、PNG 或 WebP 图片。" : "");
+    setRoleUploadError(
+      invalid || (!canvasID ? "画布还未就绪，请稍后重试。" : ""),
+    );
+    if (invalid || !canvasID || write.locked) return;
+    const target = canvasID;
+    const uploadKey = crypto.randomUUID();
+    const roleKey = crypto.randomUUID();
+    let imageID: string | undefined;
+
+    void write.submit(async ({ signal }) => {
+      setRoleUploading(true);
+      try {
+        if (!imageID) {
+          const { asset } = await uploadMediaAsset(
+            { pid: projectID },
+            { local_review_confirmed: true },
+            file,
+            { signal, headers: { "Idempotency-Key": uploadKey } },
+          );
+          if (
+            !isProjectID(asset?.id) ||
+            asset.project_id !== projectID ||
+            asset.kind !== "image"
+          )
+            throw new RequestError("invalid_receipt");
+          imageID = asset.id;
+        }
+        signal.throwIfAborted();
+        await saveRole(
+          { source: "upload", canvas_id: target, image_id: imageID },
+          roleKey,
+          signal,
+        );
+        if (!signal.aborted) {
+          await Promise.all([
+            entities.mutate(),
+            canvas.mutate(),
+            media.mutate(),
+          ]);
+        }
+      } finally {
+        if (!signal.aborted) setRoleUploading(false);
       }
+    });
+  }
+  function viewDefinition(entry: API.Summary, kind: Kind) {
+    const id = entry.head?.id;
+    if (
+      id &&
+      canvas.data?.nodes?.some(
+        (node) => node.id === id && node.node_type === "subject",
+      )
+    ) {
+      onCanvas(id);
+      return;
+    }
+    const revision = entry.head?.revision;
+    if (
+      kind !== "character" ||
+      !writable ||
+      !id ||
+      revision == null ||
+      !canvasID
+    ) {
+      setInspect(entry);
+      return;
+    }
+    const key = crypto.randomUUID();
+    void write.submit(async ({ signal }) => {
+      const receipt = await openLibraryRole(
+        { pid: projectID, id },
+        { canvas_id: canvasID, expected_revision: revision },
+        { signal, headers: { "Idempotency-Key": key } },
+      );
+      const [target] = receipt.canvas_ids ?? [];
+      if (receipt.entry_id !== id || !isProjectID(target))
+        throw new RequestError("invalid_receipt");
+      if (!signal.aborted) onCanvas(id, undefined, target);
     });
   }
   async function addScene(request: LibraryCreation, openCanvas = true) {
@@ -902,7 +1001,7 @@ export function ProductionAssets({
                             <DialogTitle className="truncate pr-8">
                               {name}
                             </DialogTitle>
-                            <div className="aspect-video max-h-[70dvh]">
+                            <div className="relative aspect-video max-h-[70dvh]">
                               <ProjectMediaPreview
                                 projectID={projectID}
                                 id={id}
@@ -1021,15 +1120,7 @@ export function ProductionAssets({
                           className={styles.assetCard}
                           aria-label={display}
                           variant="ghost"
-                          onClick={() =>
-                            canvas.data?.nodes?.some(
-                              (n) =>
-                                n.id === entry.head?.id &&
-                                n.node_type === "subject",
-                            )
-                              ? onCanvas(entry.head?.id)
-                              : setInspect(entry)
-                          }
+                          onClick={() => viewDefinition(entry, id)}
                         >
                           <span className={styles.assetCover}>
                             {image ? (
@@ -1144,6 +1235,8 @@ export function ProductionAssets({
                   {allowCreate && id !== "prop" && (
                     <LibraryCreate
                       disabled={write.locked}
+                      uploading={id === "character" && roleUploading}
+                      autoUpload={id === "character"}
                       label={label}
                       caption={
                         id === "location" ? "去画布创建" : "在画布中创建"
@@ -1167,6 +1260,11 @@ export function ProductionAssets({
           close={() => setInspect(undefined)}
           generate={writable ? onGenerate : undefined}
         />
+      )}
+      {tab === "character" && roleUploadError && (
+        <Alert role="alert">
+          <AlertDescription>{roleUploadError}</AlertDescription>
+        </Alert>
       )}
       {!removing && writeFeedback}
       {removing && (
@@ -1214,8 +1312,11 @@ export function ProductionAssets({
         id={inputID}
         accept={extensions.map((e) => "." + e).join(",")}
         onChange={(e) => {
-          setUpload(e.target.files?.[0]);
+          const file = e.target.files?.[0];
           e.target.value = "";
+          if (!file) return;
+          if (tab === "character") uploadRole(file);
+          else setUpload(file);
         }}
       />
       {picking && (
@@ -1272,10 +1373,7 @@ export function ProductionAssets({
           onUploaded={async (asset) => {
             if (!asset) throw new Error("上传未返回素材");
             void media.mutate();
-            if (tab === "character") {
-              if (!asset.id) throw new Error("上传未返回素材");
-              await addRole({ source: "upload", image_id: asset.id });
-            } else if (tab === "location") {
+            if (tab === "location") {
               await addScene(
                 {
                   type: "subject",
@@ -1312,6 +1410,11 @@ function AssetDetail({
     () => getBibleEntry({ pid, kind, id: id! }),
   );
   const current = data?.current;
+  const description = isLoading
+    ? "正在读取设定"
+    : error
+      ? "读取设定失败"
+      : current?.[kind]?.description;
   return (
     <Dialog
       open
@@ -1319,42 +1422,50 @@ function AssetDetail({
         if (!v) close();
       }}
     >
-      <DialogContent>
-        <DialogTitle>{entry.name}</DialogTitle>
-        <DialogDescription>
-          {isLoading
-            ? "正在读取设定"
-            : error
-              ? "读取设定失败"
-              : current?.[kind]?.description || "暂无描述"}
-        </DialogDescription>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto sm:max-w-2xl"
+        {...(!description && { "aria-describedby": undefined })}
+      >
+        <DialogHeader className="min-w-0 pr-8">
+          <DialogTitle className="truncate">{entry.name}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
         {current?.character?.looks?.map((look) => (
-          <div key={look.id}>
-            <h3>{look.name}</h3>
-            <p>{look.description}</p>
+          <section key={look.id} className="flex min-w-0 flex-col gap-2">
+            <h3 className="font-medium">{look.name}</h3>
+            {look.description && (
+              <p className="text-muted-foreground">{look.description}</p>
+            )}
             {look.references?.map(
               (r) =>
                 r.media?.asset_id && (
-                  <ProjectMediaPreview
+                  <div
                     key={r.media.asset_id}
-                    id={r.media.asset_id}
-                    projectID={pid}
-                    kind="image"
-                    compact
-                  />
+                    className="relative h-[min(55dvh,28rem)] overflow-hidden rounded-lg bg-muted"
+                  >
+                    <ProjectMediaPreview
+                      id={r.media.asset_id}
+                      projectID={pid}
+                      kind="image"
+                      large
+                      fit="contain"
+                    />
+                  </div>
                 ),
             )}
-          </div>
+          </section>
         ))}
         {generate && (
-          <Button
-            onClick={() => {
-              close();
-              generate("请为「" + entry.name + "」生成设定图。");
-            }}
-          >
-            生成
-          </Button>
+          <DialogFooter separated>
+            <Button
+              onClick={() => {
+                close();
+                generate("请为「" + entry.name + "」生成设定图。");
+              }}
+            >
+              生成
+            </Button>
+          </DialogFooter>
         )}
       </DialogContent>
     </Dialog>

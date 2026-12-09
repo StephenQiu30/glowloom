@@ -507,3 +507,25 @@ export async function deleteLibraryRole(
     },
   );
 }
+
+/** 此处后端没有提供注释 POST /api/projects/${param0}/short-drama/roles/${param1}/open */
+export async function openLibraryRole(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.openLibraryRoleParams,
+  body: API.OpenRoleRequest,
+  options?: RequestOptions,
+) {
+  const { pid: param0, id: param1, ...queryParams } = params;
+  return request<API.Receipt>(
+    `/api/projects/${param0}/short-drama/roles/${param1}/open`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}

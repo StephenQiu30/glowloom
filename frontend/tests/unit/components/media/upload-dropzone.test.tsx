@@ -1,12 +1,21 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { UploadDropzone } from "@/components/media/upload-dropzone";
 
-import { afterEach, expect, it } from "@jest/globals";
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn } from "../../../test-mocks";
 
 const file = new File(["fixture"], "参考.png", { type: "image/png" });
-afterEach(cleanup);
+beforeEach(() => {
+  jest
+    .spyOn(URL, "createObjectURL")
+    .mockImplementation((image) => `blob:local/${(image as File).name}`);
+  jest.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  jest.restoreAllMocks();
+});
 function setup(disabled = false) {
   const onChoose = mockFn(),
     onBrowse = mockFn(),
@@ -64,4 +73,22 @@ it("上传中或结果待确认时拒绝拖入、替换和错误覆写", () => {
   expect(onError).not.toHaveBeenCalled();
   expect(onBrowse).not.toHaveBeenCalled();
   expect(screen.getByText("文件已保留")).toBeTruthy();
+});
+
+it("图片选中后预览本地文件，替换和卸载时释放预览地址", () => {
+  const props = { onChoose: mockFn(), onBrowse: mockFn(), onError: mockFn() };
+  const view = render(<UploadDropzone file={file} {...props} />);
+  expect(
+    screen
+      .getByRole("img", { name: "待上传图片：参考.png" })
+      .getAttribute("src"),
+  ).toBe("blob:local/参考.png");
+  const next = new File(["fixture"], "竖图.jpg", { type: "image/jpeg" });
+  view.rerender(<UploadDropzone file={next} {...props} />);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local/参考.png");
+  const preview = screen.getByRole("img", { name: "待上传图片：竖图.jpg" });
+  expect(preview.getAttribute("src")).toBe("blob:local/竖图.jpg");
+  fireEvent.error(preview);
+  expect(screen.getByText("无法预览此图片")).toBeTruthy();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local/竖图.jpg");
 });

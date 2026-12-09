@@ -30,12 +30,21 @@ func NewLibraryRoleCanvas(tx *gorm.DB, media pgcanvas.MediaReaderFactory, runtim
 
 func (a libraryRoleCanvas) CreateRoleNode(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) error {
 	subject := &canvasdomain.SubjectConfig{Version: 1, SubjectID: input.SubjectID, VersionID: input.SubjectVersionID}
-	if refs := version.Character.Looks[0].References; len(refs) > 0 {
-		image := refs[0].Media
-		subject.Local = &canvasdomain.SubjectLocal{
-			Primary:    &canvasdomain.SubjectMedia{AssetID: image.AssetID, AssetRevision: image.Revision, Kind: image.Kind},
-			References: []canvasdomain.SubjectMedia{},
+	for _, look := range version.Character.Looks {
+		if !look.Default {
+			continue
 		}
+		for _, ref := range look.References {
+			if ref.Role == bibledomain.RolePrimary {
+				image := ref.Media
+				subject.Local = &canvasdomain.SubjectLocal{
+					Primary:    &canvasdomain.SubjectMedia{AssetID: image.AssetID, AssetRevision: image.Revision, Kind: image.Kind},
+					References: []canvasdomain.SubjectMedia{},
+				}
+				break
+			}
+		}
+		break
 	}
 	return a.change(ctx, actor, project, input.CanvasID, key, func(doc canvasdomain.Document) canvasdomain.Operation {
 		size := 352.0
@@ -54,6 +63,20 @@ func (a libraryRoleCanvas) CreateRoleNode(ctx context.Context, actor bibleapp.Ac
 		}
 		return canvasdomain.Operation{Type: canvasdomain.OperationCreateNode, Node: node}
 	})
+}
+
+func (a libraryRoleCanvas) EnsureRoleNode(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) (uuid.UUID, error) {
+	documents, err := a.store.RoleDocuments(ctx, project, version.EntryID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if len(documents) > 0 {
+		return documents[0], nil
+	}
+	if err := a.CreateRoleNode(ctx, actor, project, key, input, version); err != nil {
+		return uuid.Nil, err
+	}
+	return input.CanvasID, nil
 }
 
 func (a libraryRoleCanvas) DeleteRoleNodes(ctx context.Context, actor bibleapp.Actor, project, node, key uuid.UUID) ([]uuid.UUID, error) {

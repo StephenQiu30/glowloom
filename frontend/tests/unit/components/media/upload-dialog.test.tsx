@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, cleanup } from "@testing-library/react";
 
-import { afterEach, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn, mockedFunction } from "../../../test-mocks";
 
@@ -13,9 +13,14 @@ const { UploadDialog } =
   require("@/components/media/upload-dialog") as typeof import("@/components/media/upload-dialog");
 const { request } = require("@/lib/request") as typeof import("@/lib/request");
 
+beforeEach(() => {
+  jest.spyOn(URL, "createObjectURL").mockReturnValue("blob:upload-preview");
+  jest.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+});
 afterEach(() => {
   cleanup();
   jest.clearAllMocks();
+  jest.restoreAllMocks();
 });
 it("上传后归档失败只重试归档，不重复上传原件", async () => {
   mockedFunction(request).mockResolvedValue({

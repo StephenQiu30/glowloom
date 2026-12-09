@@ -1016,6 +1016,11 @@ async function forward(request: Request, resource: string, requestID?: string) {
       query: [],
     },
     {
+      pattern: `projects/${identityUUID}/short-drama/roles/${identityUUID}/open`,
+      methods: ["POST"],
+      query: [],
+    },
+    {
       pattern: `operations/${identityUUID}/text`,
       methods: ["GET"],
       query: ["project_id"],

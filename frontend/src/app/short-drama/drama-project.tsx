@@ -1199,7 +1199,10 @@ function ProjectWorkspace({
           scopeID={scopeID}
           canvasID={mainCanvasID ?? undefined}
           episodes={episodes}
-          onCanvas={(id, request) => {
+          onCanvas={(id, request, targetCanvasID) => {
+            if (targetCanvasID && targetCanvasID !== mainCanvasID) {
+              pickCanvas(targetCanvasID);
+            }
             pendingCreation.current = request;
             setNodeID(id);
             setAutoFocusCanvasNodeID(id);

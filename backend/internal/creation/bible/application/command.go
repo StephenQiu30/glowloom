@@ -88,8 +88,8 @@ func (c Command) Fingerprint() (string, error) {
 		}
 	}
 	switch c.Action {
-	case CreateLibraryRole:
-		if c.Kind != domain.KindCharacter || fields != 1 || c.LibraryRole == nil || !c.LibraryRole.valid() {
+	case CreateLibraryRole, OpenLibraryRole:
+		if c.Kind != domain.KindCharacter || fields != 1 || c.LibraryRole == nil || !c.LibraryRole.valid() || (c.Action == OpenLibraryRole && c.LibraryRole.Source != "canvas") {
 			return "", domain.ErrInvalidContent
 		}
 	case DeleteLibraryRole:
