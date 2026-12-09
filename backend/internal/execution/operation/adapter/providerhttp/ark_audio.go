@@ -10,19 +10,20 @@ import (
 	"unicode/utf8"
 
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
 func submitArkAudio(ctx context.Context, c *Client, input application.GenerationRequest, key string) (application.GenerationResult, error) {
-	intent := domain.MediaInput{Mode: input.Mode, Params: input.Params, Prompt: strings.TrimSpace(input.Prompt)}
+	prompt := strings.TrimSpace(input.Prompt)
+	roles := make([]string, 0, len(input.References))
 	for _, ref := range input.References {
-		intent.References = append(intent.References, domain.Reference{Role: ref.Role})
+		roles = append(roles, ref.Role)
 	}
+	targetLanguage, _ := input.Params["target_language"].(string)
 	if !validKey(key) || input.Config.AdapterKey != "volcengine_ark" || input.Config.Validate() != nil ||
 		input.ModelID != catalog.VolcengineArkAudioModel || input.OutputCount != 1 ||
-		utf8.RuneCountInString(intent.Prompt) > 10000 || domain.ValidateArkAudioInput(intent) != nil ||
-		(intent.Mode != domain.ArkAudioTranslate && intent.Prompt == "") {
+		utf8.RuneCountInString(prompt) > 10000 || !catalog.ValidArkAudioInput(input.Mode, prompt, targetLanguage, roles) ||
+		(input.Mode != catalog.ArkAudioTranslate && prompt == "") {
 		return invalidSubmissionResult(), nil
 	}
 	params := map[string]any{}
@@ -30,12 +31,12 @@ func submitArkAudio(ctx context.Context, c *Client, input application.Generation
 		return invalidSubmissionResult(), nil
 	}
 	content := make([]map[string]any, 0, 1+len(input.References))
-	if intent.Prompt != "" {
+	if prompt != "" {
 		if ms, ok := integerParam(params["target_duration_ms"]); ok && ms > 0 &&
-			(intent.Mode == domain.ArkAudioText || intent.Mode == domain.ArkAudioReference) {
-			intent.Prompt += fmt.Sprintf("\n目标音频时长约 %g 秒。", float64(ms)/1000)
+			(input.Mode == catalog.ArkAudioText || input.Mode == catalog.ArkAudioReference) {
+			prompt += fmt.Sprintf("\n目标音频时长约 %g 秒。", float64(ms)/1000)
 		}
-		content = append(content, map[string]any{"type": "text", "text": intent.Prompt})
+		content = append(content, map[string]any{"type": "text", "text": prompt})
 	}
 	for _, ref := range input.References {
 		u, err := url.Parse(ref.URL)
@@ -59,13 +60,13 @@ func submitArkAudio(ctx context.Context, c *Client, input application.Generation
 		payload["output_format"] = format
 	}
 	include := []string{}
-	switch intent.Mode {
-	case domain.ArkAudioTranslate:
+	switch input.Mode {
+	case catalog.ArkAudioTranslate:
 		payload["dubbing_config"] = map[string]any{"target_language": params["target_language"]}
 		include = append(include, "video_url")
-	case domain.ArkAudioVideo:
+	case catalog.ArkAudioVideo:
 		include = append(include, "video_url")
-	case domain.ArkAudioText, domain.ArkAudioReference:
+	case catalog.ArkAudioText, catalog.ArkAudioReference:
 		tuning := map[string]any{}
 		for _, field := range []string{"speech_rate", "loudness_rate", "pitch_rate"} {
 			if value, set := params[field]; set {
@@ -76,9 +77,9 @@ func submitArkAudio(ctx context.Context, c *Client, input application.Generation
 			payload["audio_config"] = tuning
 		}
 	}
-	if requested, _ := params["include_subtitles"].(bool); requested && intent.Mode != domain.ArkAudioSeparate {
+	if requested, _ := params["include_subtitles"].(bool); requested && input.Mode != catalog.ArkAudioSeparate {
 		include = append(include, "subtitles.srt")
-		if intent.Mode == domain.ArkAudioTranslate {
+		if input.Mode == catalog.ArkAudioTranslate {
 			include = append(include, "subtitles_source.srt")
 		}
 	}
@@ -124,8 +125,8 @@ func arkAudioResult(input application.GenerationRequest, data []byte) applicatio
 		return unknownResult()
 	}
 	maxTracks := 1
-	if input.Mode == domain.ArkAudioSeparate {
-		maxTracks = domain.ArkAudioMaxTracks
+	if input.Mode == catalog.ArkAudioSeparate {
+		maxTracks = catalog.ArkAudioMaxTracks
 	}
 	if len(reply.Content.Audios) == 0 || len(reply.Content.Audios) > maxTracks {
 		return unknownResult()
@@ -139,13 +140,13 @@ func arkAudioResult(input application.GenerationRequest, data []byte) applicatio
 			return unknownResult()
 		}
 		var metadata json.RawMessage
-		if input.Mode == domain.ArkAudioSeparate {
+		if input.Mode == catalog.ArkAudioSeparate {
 			metadata, _ = json.Marshal(map[string]string{"track_type": track.Type, "description": track.Description})
 		}
 		result.Artifacts = append(result.Artifacts, application.GeneratedArtifact{Kind: "audio", URL: track.URL, Metadata: metadata})
 	}
 	if raw := reply.Content.VideoURL; raw != "" {
-		if (input.Mode != domain.ArkAudioVideo && input.Mode != domain.ArkAudioTranslate) || !validArkMediaOutput(raw) {
+		if (input.Mode != catalog.ArkAudioVideo && input.Mode != catalog.ArkAudioTranslate) || !validArkMediaOutput(raw) {
 			return unknownResult()
 		}
 		result.Artifacts = append(result.Artifacts, application.GeneratedArtifact{Kind: "video", URL: raw})
@@ -157,7 +158,7 @@ func arkAudioResult(input application.GenerationRequest, data []byte) applicatio
 		{"generated", reply.Content.Subtitles},
 		{"source", reply.Content.SourceSubtitles},
 	} {
-		if len(subtitles.items) > 1 || subtitles.role == "source" && input.Mode != domain.ArkAudioTranslate && len(subtitles.items) != 0 {
+		if len(subtitles.items) > 1 || subtitles.role == "source" && input.Mode != catalog.ArkAudioTranslate && len(subtitles.items) != 0 {
 			return unknownResult()
 		}
 		for _, caption := range subtitles.items {

@@ -13,6 +13,7 @@ import (
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -133,9 +134,9 @@ func matchesMeterReference(model domain.Model, fact operation.ProjectMediaObject
 		case "reference_image":
 			return fact.Kind == "image"
 		case "reference_audio", "separate_audio":
-			return fact.Kind == "audio" && fact.DurationMS != nil && *fact.DurationMS >= 2000 && *fact.DurationMS <= domain.ArkAudioMaxDurationMS
+			return fact.Kind == "audio" && fact.DurationMS != nil && *fact.DurationMS >= 2000 && *fact.DurationMS <= catalog.ArkAudioMaxDurationMS
 		case "reference_video", "dubbing_video":
-			return fact.Kind == "video" && fact.DurationMS != nil && *fact.DurationMS >= 2000 && *fact.DurationMS <= domain.ArkAudioMaxDurationMS
+			return fact.Kind == "video" && fact.DurationMS != nil && *fact.DurationMS >= 2000 && *fact.DurationMS <= catalog.ArkAudioMaxDurationMS
 		default:
 			return false
 		}

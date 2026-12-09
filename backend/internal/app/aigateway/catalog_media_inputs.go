@@ -73,15 +73,15 @@ func catalogMediaReferences(m domain.Model, adapter, upstream string, raw json.R
 	for _, mode := range m.Modes {
 		if tariff != nil && tariff.ArkAudio != nil && adapter == "volcengine_ark" {
 			switch mode {
-			case domain.ArkAudioReference:
+			case catalog.ArkAudioReference:
 				add(mode, "reference_image", "image", 0, 1)
-				add(mode, "reference_audio", "audio", 0, domain.ArkAudioMaxTracks)
-			case domain.ArkAudioVideo:
+				add(mode, "reference_audio", "audio", 0, catalog.ArkAudioMaxTracks)
+			case catalog.ArkAudioVideo:
 				add(mode, "reference_video", "video", 1, 1)
-				add(mode, "reference_audio", "audio", 0, domain.ArkAudioMaxTracks)
-			case domain.ArkAudioTranslate:
+				add(mode, "reference_audio", "audio", 0, catalog.ArkAudioMaxTracks)
+			case catalog.ArkAudioTranslate:
 				add(mode, "dubbing_video", "video", 1, 1)
-			case domain.ArkAudioSeparate:
+			case catalog.ArkAudioSeparate:
 				add(mode, "separate_audio", "audio", 1, 1)
 			}
 			continue

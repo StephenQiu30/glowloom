@@ -415,7 +415,7 @@ func arkImageUsage(result operation.GenerationResult, in domain.MediaInput, tari
 		if json.Unmarshal(item.Metadata, &metadata) != nil {
 			return domain.Usage{}, domain.ErrUnknown
 		}
-		pixels, ok := domain.ImagePixels(metadata.Size)
+		pixels, ok := catalog.ImagePixels(metadata.Size)
 		if !ok {
 			return domain.Usage{}, domain.ErrUnknown
 		}

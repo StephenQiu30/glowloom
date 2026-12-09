@@ -3,7 +3,7 @@ package providerhttp
 import (
 	"encoding/json"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
@@ -82,7 +82,7 @@ func parseArkImageArtifacts(input application.GenerationRequest, data []byte) (a
 			}
 			continue
 		}
-		if _, valid := domain.ImagePixels(item.Size); !valid || !validArkMediaOutput(item.URL) {
+		if _, valid := catalog.ImagePixels(item.Size); !valid || !validArkMediaOutput(item.URL) {
 			return unknownResult(), false
 		}
 		meta, _ := json.Marshal(item.arkImageArtifactMetadata)

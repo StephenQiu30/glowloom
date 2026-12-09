@@ -23,6 +23,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/credentialseal"
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
@@ -115,7 +116,7 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 	ref := func(kind, role string) {
 		input.MediaInputs = append(input.MediaInputs, operationhttp.QuoteMediaInput{MediaAssetID: f.references[kind], Role: role})
 	}
-	if mode == domain.ArkAudioTranslate {
+	if mode == catalog.ArkAudioTranslate {
 		input.Params = json.RawMessage(`{"include_subtitles":true}`)
 	}
 	switch mode {
@@ -128,17 +129,17 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 		} else {
 			ref("image", "reference_image")
 		}
-	case domain.ArkAudioReference:
+	case catalog.ArkAudioReference:
 		if model.Price.MediaTariff != nil && model.Price.MediaTariff.ArkAudio != nil {
 			ref("image", "reference_image")
 		}
-	case domain.ArkAudioVideo, domain.ArkAudioTranslate:
+	case catalog.ArkAudioVideo, catalog.ArkAudioTranslate:
 		role := "reference_video"
-		if mode == domain.ArkAudioTranslate {
+		if mode == catalog.ArkAudioTranslate {
 			role, input.Prompt = "dubbing_video", ""
 		}
 		ref("video", role)
-	case domain.ArkAudioSeparate:
+	case catalog.ArkAudioSeparate:
 		ref("audio", "separate_audio")
 	case "image2image":
 		ref("image", "reference_image")
@@ -177,10 +178,10 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 	require.Equal(t, before+1, f.sent, "one original supplier generation")
 	if model.Protocol == "media" {
 		count := 1
-		if mode == "image_layers" || mode == domain.ArkAudioSeparate {
+		if mode == "image_layers" || mode == catalog.ArkAudioSeparate {
 			count = 2
 		}
-		if mode == domain.ArkAudioTranslate {
+		if mode == catalog.ArkAudioTranslate {
 			count = 3
 		}
 		require.Len(t, task.Outputs, count)
@@ -191,7 +192,7 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 	if tariff := model.Price.MediaTariff; tariff != nil && tariff.ArkAudio != nil {
 		var charged int64
 		require.NoError(t, f.db.Raw("SELECT spent_delta FROM ai.money_event WHERE request_id=? AND kind='settle'", quote.OperationID).Row().Scan(&charged))
-		want := map[string]int64{domain.ArkAudioText: 1, domain.ArkAudioReference: 1, domain.ArkAudioVideo: 5, domain.ArkAudioTranslate: 4, domain.ArkAudioSeparate: 1}
+		want := map[string]int64{catalog.ArkAudioText: 1, catalog.ArkAudioReference: 1, catalog.ArkAudioVideo: 5, catalog.ArkAudioTranslate: 4, catalog.ArkAudioSeparate: 1}
 		require.Equal(t, want[mode], charged, "charge must use original duration_ms")
 	}
 	if model.VideoMetering != nil && mode == "omni_reference" {

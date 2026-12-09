@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
@@ -28,7 +29,7 @@ func prepareMedia(c domain.Call, raw json.RawMessage, estimateVideo func(domain.
 	var in domain.MediaInput
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Model != c.Model.Name || in.Capability != c.Model.Capability || !slices.Contains(c.Model.Modes, in.Mode) || (in.OutputCount < 1 || in.OutputCount > c.Model.MaxMediaOutputs()) || !preview && !c.Model.UsesOutputVideoDuration() && in.Mode != domain.ArkAudioTranslate && in.Mode != "image_layers" && strings.TrimSpace(in.Prompt) == "" || len(in.Prompt) > 65536 || len(in.References) > domain.MaxMediaReferences {
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Model != c.Model.Name || in.Capability != c.Model.Capability || !slices.Contains(c.Model.Modes, in.Mode) || (in.OutputCount < 1 || in.OutputCount > c.Model.MaxMediaOutputs()) || !preview && !c.Model.UsesOutputVideoDuration() && in.Mode != catalog.ArkAudioTranslate && in.Mode != "image_layers" && strings.TrimSpace(in.Prompt) == "" || len(in.Prompt) > 65536 || len(in.References) > domain.MaxMediaReferences {
 		return c, domain.ErrInvalid
 	}
 	if in.Params == nil {
@@ -61,8 +62,13 @@ func prepareMedia(c domain.Call, raw json.RawMessage, estimateVideo func(domain.
 		return c, domain.ErrInvalid
 	}
 	if tariff := c.Model.Price.MediaTariff; tariff != nil && tariff.ArkAudio != nil && !preview {
-		if err := domain.ValidateArkAudioInput(in); err != nil {
-			return c, err
+		roles := make([]string, 0, len(in.References))
+		for _, ref := range in.References {
+			roles = append(roles, ref.Role)
+		}
+		targetLanguage, _ := in.Params["target_language"].(string)
+		if !catalog.ValidArkAudioInput(in.Mode, in.Prompt, targetLanguage, roles) {
+			return c, domain.ErrInvalid
 		}
 	}
 	encodedRaw, _ := json.Marshal(in)

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
@@ -68,7 +69,7 @@ func (s *Store) PreviewMediaCredits(ctx context.Context, call domain.Call) (doma
 		if in.Mode == "image_layers" {
 			size, _ = in.Params["layer_size"].(string)
 		}
-		if pixels, ok := domain.ImagePixels(size); ok {
+		if pixels, ok := catalog.ImagePixels(size); ok {
 			count := in.OutputCount
 			layers := in.Mode == "image_layers"
 			if layers {
@@ -122,7 +123,7 @@ func previewArkAudio(call domain.Call) (domain.MediaCreditEstimate, error) {
 			}
 		}
 	}
-	if in.Mode == domain.ArkAudioSeparate {
+	if in.Mode == catalog.ArkAudioSeparate {
 		if tracks, ok := in.Params["expected_tracks"].(float64); ok && tracks > 0 {
 			target *= tracks
 		}
