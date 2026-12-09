@@ -65,5 +65,4 @@ docker-compose-env.env
 
 /workspace/content/.obsidian/
 
-/agent/.vitest/
 /agent/src/generated/prisma/
