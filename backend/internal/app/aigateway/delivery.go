@@ -62,6 +62,16 @@ type deliverySource struct {
 	Route      domain.Route
 	Created    time.Time
 }
+
+// GPT Image's official API filters both prompts and generated images.
+// Bind that evidence to the saved attempt's official route, never a compatible proxy.
+func (s deliverySource) hasOpenAIImageReview(config catalog.ProviderConfig, kind string) bool {
+	spec, ok := catalog.GetAdapterSpec("openai")
+	return ok && kind == "image" && s.Call.Model.Capability == "image.generate" &&
+		config.AdapterKey == spec.AdapterKey && config.BaseURL == spec.AllowedBaseURL &&
+		s.Route.BaseURL == spec.AllowedBaseURL && strings.HasPrefix(s.Route.UpstreamModel, "gpt-image-")
+}
+
 type outputManifest struct {
 	Ordinal     int             `json:"-"`
 	RequestID   uuid.UUID       `json:"request_id"`
@@ -240,10 +250,16 @@ func (r *Runtime) deliverArtifact(ctx context.Context, source deliverySource, re
 		return media.ErrObjectMismatch
 	}
 	state := "pending"
+	reviewMethod := ""
 	if manifest.Policy == "provider_success_v1" {
+		reviewMethod = "ai_gateway_provider_success_v1"
+	} else if source.hasOpenAIImageReview(config, kind) {
+		reviewMethod = "openai_image_generation_filter_v1"
+	}
+	if reviewMethod != "" {
 		asset.ModerationStatus = mediadomain.ModerationPassed
 		asset.Status = mediadomain.StatusReady
-		asset.ModerationDetail = canonical(map[string]any{"method": "ai_gateway_provider_success_v1", "request_id": id, "receipt_sha256": manifest.ReceiptSHA, "output_sha256": manifest.SHA256})
+		asset.ModerationDetail = canonical(map[string]any{"method": reviewMethod, "request_id": id, "receipt_sha256": manifest.ReceiptSHA, "output_sha256": manifest.SHA256})
 		state = "ready"
 	}
 	summary := OutputSummary{RequestID: id, AssetID: asset.ID, Kind: kind, Status: string(asset.Status), SHA256: manifest.SHA256, Metadata: manifest.Metadata}

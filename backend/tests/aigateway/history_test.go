@@ -189,6 +189,28 @@ func TestRebuiltMediaHistoryPublicationAndSubjectPickerUseFormalNewOutput(t *tes
 	require.NoError(t, err)
 	require.Len(t, task.Outputs, 1)
 	h := aigateway.History{Creation: c}
+	pendingModel := mediaModel(t, store, "image.generate", "")
+	pending, err := c.Quote(t.Context(), a, pid, "pending-history", operationhttp.QuoteItemRequest{ModelKey: pendingModel.Name, Capability: pendingModel.Capability, Mode: "text2image", Prompt: "pending history fixture", Params: json.RawMessage(`{}`), OutputCount: 1})
+	require.NoError(t, err)
+	_, err = c.Confirm(t.Context(), a, pid, pending.OperationID, "confirm-pending-history")
+	require.NoError(t, err)
+	_, err = c.Execute(t.Context(), taskruntime.Job{BusinessID: pending.OperationID.String()})
+	require.NoError(t, err)
+	require.NoError(t, runtime.Deliver(t.Context(), pending.OperationID))
+	history, err := h.ListPersonalHistory(t.Context(), a, op.PersonalHistoryInput{Kind: "image", Search: "pending history fixture"})
+	require.NoError(t, err)
+	require.Len(t, history.Items, 1)
+	require.Len(t, history.Items[0].Outputs, 1)
+	candidate := history.Items[0].Outputs[0]
+	require.NotEqual(t, uuid.Nil, candidate.ID)
+	require.Equal(t, "pending", candidate.ModerationStatus)
+	require.Nil(t, candidate.MediaAssetID)
+	require.False(t, candidate.CanDownload)
+	require.False(t, candidate.CanPublish)
+	pendingTask, err := c.Task(t.Context(), a, pid, pending.OperationID)
+	require.NoError(t, err)
+	require.Empty(t, pendingTask.CanvasResults)
+
 	key := uuid.New()
 	input := op.HistoryPublicationInput{Title: "明确公开的结果", Targets: []op.HistoryPublicationTarget{{OperationID: q.OperationID, OutputID: task.Outputs[0].ID}}}
 	asset := *task.Outputs[0].MediaAssetID

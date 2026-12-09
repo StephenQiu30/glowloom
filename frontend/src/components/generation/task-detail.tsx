@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, FileText, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "cn";
+import { ChevronDown, FileText, PencilLine, RotateCw } from "lucide-react";
 import { saveAs } from "file-saver";
 import {
   cancelOperation,
@@ -48,9 +49,10 @@ type TaskDetailProps = {
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onReuse?: (task: Task) => void;
   outputID?: string;
-  presentation?: "default" | "asset" | "inline";
+  presentation?: "default" | "asset" | "inline" | "workspace";
   resultActions?: boolean;
   onAvailabilityChange?: (available: boolean) => void;
+  assetActions?: ReactNode;
 };
 export function TaskDetail(props: TaskDetailProps) {
   return <ScopedTaskDetail key={`${props.projectID}/${props.id}`} {...props} />;
@@ -67,7 +69,9 @@ function ScopedTaskDetail({
   presentation = "default",
   resultActions = false,
   onAvailabilityChange,
+  assetActions,
 }: TaskDetailProps) {
+  const historyPreview = presentation === "asset" && assetActions != null;
   const [loadedTask, setTask] = useState<Task | null>(null),
     [failure, setFailure] = useState<{ scope: string; message: string } | null>(
       null,
@@ -204,6 +208,12 @@ function ScopedTaskDetail({
           timer = setTimeout(() => void read(), 3000);
       } catch (e) {
         if (!c.signal.aborted) {
+          if (
+            presentation === "workspace" &&
+            e instanceof RequestError &&
+            [401, 403, 404].includes(e.status)
+          )
+            setTask(null);
           if (presentation === "asset") {
             setTask(null);
             onAvailabilityChange?.(false);
@@ -281,6 +291,22 @@ function ScopedTaskDetail({
     readRatio(
       task?.editor_draft?.params as Record<string, unknown> | undefined,
     );
+  const seconds =
+    typeof task?.params?.duration_ms === "number"
+      ? task.params.duration_ms / 1000
+      : task?.params?.duration;
+  const summary = [
+    task?.model_name || task?.model_key,
+    typeof seconds === "number" && seconds > 0 ? `${seconds} 秒` : undefined,
+    ratio,
+    typeof task?.params?.resolution === "string"
+      ? task.params.resolution
+      : undefined,
+  ].filter(Boolean);
+  const prompt = task?.inputs
+    ?.filter((input) => input.role === "prompt" && input.text)
+    .map((input) => input.text)
+    .join("\n");
   const mediaKind = task?.capability?.split(".")[0];
   const visual = mediaKind === "image" || mediaKind === "video";
   const outputs =
@@ -299,6 +325,17 @@ function ScopedTaskDetail({
         </span>
       </ResultFrame>
     ) : null;
+  const editAction =
+    presentation === "workspace" &&
+    task?.editor_draft &&
+    onReuse &&
+    !activeTask(task.status) ? (
+      <Button variant="ghost" size="sm" onClick={() => onReuse(task)}>
+        <PencilLine data-icon="inline-start" aria-hidden />
+        重新编辑
+      </Button>
+    ) : null;
+  const editBelowMedia = resultActions && outputs.length === 1;
   const preview = (
     <>
       {(task?.status === "completed" ||
@@ -359,21 +396,41 @@ function ScopedTaskDetail({
           ))}
       {outputs.length > 0 && task && (
         <div
-          className={
+          className={cn(
             outputs.length === 1 || presentation === "asset"
               ? "grid min-w-0 gap-4"
-              : "generation-results"
-          }
+              : "generation-results",
+            historyPreview &&
+              outputs.length === 1 &&
+              !task.audio_subtitle &&
+              "lg:min-h-full",
+          )}
         >
           {outputs.map((o) => (
             <div key={o.id} data-generation-output>
-              {o.kind === "image" || o.kind === "video" ? (
+              {historyPreview && (o.kind === "image" || o.kind === "video") ? (
+                <div
+                  className={cn(
+                    "relative grid h-[min(52dvh,32rem)] min-h-48 place-items-center overflow-hidden rounded-xl",
+                    outputs.length === 1 && !task.audio_subtitle && "lg:h-full",
+                  )}
+                >
+                  <ProjectMediaPreview
+                    projectID={projectID}
+                    id={o.media_asset_id!}
+                    kind={o.kind}
+                    large
+                    fit="contain"
+                  />
+                </div>
+              ) : o.kind === "image" || o.kind === "video" ? (
                 <ResultFrame kind={o.kind} ratio={ratio}>
                   <ResultMediaPreview
                     key={o.media_asset_id}
                     kind={o.kind}
                     projectID={projectID}
                     assetID={o.media_asset_id!}
+                    inlineVideo={presentation === "workspace"}
                   />
                 </ResultFrame>
               ) : (
@@ -410,6 +467,7 @@ function ScopedTaskDetail({
                   assetID={o.media_asset_id!}
                   kind={o.kind}
                   completed={task.status === "completed"}
+                  leadingAction={editBelowMedia ? editAction : undefined}
                 />
               ) : null}
               {onAdopt && task.status === "completed" && (
@@ -426,6 +484,97 @@ function ScopedTaskDetail({
       )}
     </>
   );
+  if (presentation === "workspace") {
+    const stages: Record<string, string> = {
+      succeeded: "正在处理结果",
+      ingesting: "正在保存结果",
+    };
+    const status = task
+      ? (stages[task.status] ?? generationStatusLabel(task))
+      : "正在读取任务";
+    const recoverable = task?.billing_outcome?.delivery_state === "recoverable";
+    const hasCosts = task?.billing_outcome || task?.quote_detail;
+    return (
+      <article
+        aria-label="生成任务"
+        className="flex min-w-0 flex-col gap-3 border-s-2 border-border ps-3 sm:ps-4"
+      >
+        {(prompt || summary.length > 0) && (
+          <header className="flex flex-col gap-1">
+            {prompt && (
+              <p className="text-sm leading-relaxed wrap-break-word whitespace-pre-wrap">
+                {prompt}
+              </p>
+            )}
+            {summary.length > 0 && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {summary.join(" · ")}
+              </p>
+            )}
+          </header>
+        )}
+        {error || recoverable ? (
+          <div
+            className="flex flex-wrap items-center gap-2 text-sm"
+            role="status"
+          >
+            <span>{error || "可取回生成结果"}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending}
+              onClick={() => {
+                if (recoverable) void recover();
+                else setRetry((value) => value + 1);
+              }}
+            >
+              {recoverable ? "取回结果" : "重新查询"}
+            </Button>
+          </div>
+        ) : (
+          <div
+            role="status"
+            className={
+              task?.status === "completed" && outputs.length
+                ? "sr-only"
+                : "flex items-center gap-2 text-sm text-muted-foreground"
+            }
+          >
+            {(!task || activeTask(task.status)) && <Spinner aria-hidden />}
+            {status}
+          </div>
+        )}
+        {preview}
+        {task && ((!editBelowMedia && editAction) || hasCosts) && (
+          <div className="flex flex-wrap items-start gap-x-2">
+            {!editBelowMedia && editAction}
+            {hasCosts && (
+              <Collapsible>
+                <CollapsibleTrigger asChild>
+                  <Button type="button" variant="ghost" size="sm">
+                    费用明细
+                    <ChevronDown data-icon="inline-end" />
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="grid max-w-md gap-2 p-2">
+                  <BillingOutcomeView
+                    outcome={task.billing_outcome}
+                    credits={task.quote_detail?.version === "gateway.v1"}
+                  />
+                  {task.quote_detail && (
+                    <QuoteCostDetail
+                      amount={task.quote_micros}
+                      detail={task.quote_detail}
+                    />
+                  )}
+                </CollapsibleContent>
+              </Collapsible>
+            )}
+          </div>
+        )}
+      </article>
+    );
+  }
   if (presentation === "inline") {
     const phase = task
       ? (
@@ -522,14 +671,11 @@ function ScopedTaskDetail({
             .join(" · ") || "未提供"}
         </dd>
       </div>
-      {task.inputs?.some((input) => input.role === "prompt" && input.text) && (
+      {!historyPreview && prompt && (
         <div>
           <dt className="text-muted-foreground">提示词</dt>
           <dd className="max-h-48 overflow-auto break-words whitespace-pre-wrap">
-            {task.inputs
-              .filter((input) => input.role === "prompt" && input.text)
-              .map((input) => input.text)
-              .join("\n")}
+            {prompt}
           </dd>
         </div>
       )}
@@ -548,16 +694,25 @@ function ScopedTaskDetail({
   return (
     <section
       className={
-        presentation === "asset" && resultActions
-          ? "grid min-w-0 gap-2"
-          : presentation === "asset"
-            ? "grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
-            : "task-detail"
+        historyPreview
+          ? "grid min-h-0 min-w-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(19rem,26%)] lg:overflow-hidden"
+          : presentation === "asset" && resultActions
+            ? "grid min-w-0 gap-2"
+            : presentation === "asset"
+              ? "grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
+              : "task-detail"
       }
       aria-live="polite"
     >
       {presentation === "asset" && (
-        <div className="min-w-0" aria-label="选定结果预览">
+        <div
+          className={cn(
+            "min-w-0",
+            historyPreview &&
+              "bg-background px-3 py-3 sm:p-5 lg:min-h-0 lg:overflow-y-auto",
+          )}
+          aria-label="选定结果预览"
+        >
           {preview}
           {task &&
             !error &&
@@ -613,55 +768,97 @@ function ScopedTaskDetail({
       )}
       <div
         className={
-          presentation === "asset"
-            ? "grid min-w-0 content-start gap-4"
-            : "contents"
+          historyPreview
+            ? "flex min-h-0 min-w-0 flex-col gap-4 border-t p-4 sm:p-5 lg:overflow-y-auto lg:border-s lg:border-t-0"
+            : presentation === "asset"
+              ? "grid min-w-0 content-start gap-4"
+              : "contents"
         }
       >
-        <div className="flex items-center gap-3">
-          <h3>
-            {task
-              ? generationStatusLabel(task)
-              : presentation === "asset" && error
-                ? "生成记录"
-                : "读取任务…"}
-          </h3>
-          {task && activeTask(task.status) && (
-            <Spinner aria-label="任务进行中" />
-          )}
-          <Button
-            variant="ghost"
-            className="ml-auto"
-            aria-label="刷新任务"
-            onClick={() => setRetry((n) => n + 1)}
-          >
-            <RotateCw />
-          </Button>
-        </div>
+        {assetActions}
+        {historyPreview && task && (
+          <div className="flex min-w-0 flex-col gap-2">
+            {prompt && (
+              <>
+                <h3 className="text-sm font-medium">提示词</h3>
+                <p className="leading-relaxed wrap-break-word whitespace-pre-wrap">
+                  {prompt}
+                </p>
+              </>
+            )}
+            {!!summary.length && (
+              <p className="text-xs leading-relaxed wrap-break-word text-muted-foreground">
+                {summary.join(" · ")}
+              </p>
+            )}
+          </div>
+        )}
+        {(!historyPreview ||
+          (task && (task.status !== "completed" || error))) && (
+          <div className="flex items-center gap-3">
+            <h3>
+              {task
+                ? generationStatusLabel(task)
+                : presentation === "asset" && error
+                  ? "生成记录"
+                  : "读取任务…"}
+            </h3>
+            {task && activeTask(task.status) && (
+              <Spinner aria-label="任务进行中" />
+            )}
+            <Button
+              variant="ghost"
+              className="ml-auto"
+              aria-label="刷新任务"
+              onClick={() => setRetry((n) => n + 1)}
+            >
+              <RotateCw />
+            </Button>
+          </div>
+        )}
         {error && presentation !== "asset" && <FeedbackToast message={error} />}
         {task &&
-          (resultActions ? (
+          (resultActions || historyPreview ? (
             <Collapsible>
               <CollapsibleTrigger asChild>
                 <Button variant="ghost" size="sm">
-                  任务详情
+                  {historyPreview ? "详细信息" : "任务详情"}
                   <ChevronDown data-icon="inline-end" />
                 </Button>
               </CollapsibleTrigger>
-              <CollapsibleContent>{parameters}</CollapsibleContent>
+              <CollapsibleContent className="flex flex-col gap-2 px-2">
+                {parameters}
+                {historyPreview && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    onClick={() => setRetry((n) => n + 1)}
+                  >
+                    <RotateCw data-icon="inline-start" />
+                    刷新任务
+                  </Button>
+                )}
+              </CollapsibleContent>
             </Collapsible>
           ) : (
             parameters
           ))}
         {task?.editor_draft && (
-          <Collapsible className="rounded border p-3 text-sm">
+          <Collapsible
+            className={
+              historyPreview ? "text-sm" : "rounded border p-3 text-sm"
+            }
+          >
             <CollapsibleTrigger asChild>
               <Button
                 type="button"
                 variant="ghost"
                 className="group/collapsible h-auto w-full justify-between whitespace-normal"
               >
-                <span>当时使用的完整输入</span>
+                <span>
+                  {historyPreview ? "原始输入" : "当时使用的完整输入"}
+                </span>
                 <ChevronDown
                   data-icon="inline-end"
                   className="transition-transform group-data-[state=open]/collapsible:rotate-180"
@@ -707,38 +904,39 @@ function ScopedTaskDetail({
             {pending ? "正在请求核查…" : "继续取回原任务"}
           </Button>
         )}
-        {task && (
-          <Collapsible>
-            <CollapsibleTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="group/collapsible"
-              >
-                费用记录
-                <ChevronDown
-                  data-icon="inline-end"
-                  className="transition-transform group-data-[state=open]/collapsible:rotate-180"
-                />
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="flex flex-col gap-3 pt-3">
-                <BillingOutcomeView
-                  outcome={task.billing_outcome}
-                  credits={task.quote_detail?.version === "gateway.v1"}
-                />
-                {task.quote_detail && (
-                  <QuoteCostDetail
-                    amount={task.quote_micros}
-                    detail={task.quote_detail}
+        {task &&
+          (!historyPreview || task.billing_outcome || task.quote_detail) && (
+            <Collapsible>
+              <CollapsibleTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="group/collapsible"
+                >
+                  费用记录
+                  <ChevronDown
+                    data-icon="inline-end"
+                    className="transition-transform group-data-[state=open]/collapsible:rotate-180"
                   />
-                )}
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
-        )}
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="flex flex-col gap-3 pt-3">
+                  <BillingOutcomeView
+                    outcome={task.billing_outcome}
+                    credits={task.quote_detail?.version === "gateway.v1"}
+                  />
+                  {task.quote_detail && (
+                    <QuoteCostDetail
+                      amount={task.quote_micros}
+                      detail={task.quote_detail}
+                    />
+                  )}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
         {task?.failure_code && (
           <p>
             {billingFailureMessage(task.failure_code)}
@@ -780,8 +978,13 @@ function ScopedTaskDetail({
           task.billing_outcome?.regenerate !== "blocked" &&
           task.billing_outcome?.regenerate != null &&
           onReuse && (
-            <Button variant="outline" onClick={() => onReuse(task)}>
-              复用参数重新报价
+            <Button
+              variant="outline"
+              className={historyPreview ? "mt-auto self-start" : undefined}
+              onClick={() => onReuse(task)}
+            >
+              {historyPreview && <PencilLine data-icon="inline-start" />}
+              {historyPreview ? "重新编辑" : "复用参数重新报价"}
             </Button>
           )}
         {confirmCancel && (

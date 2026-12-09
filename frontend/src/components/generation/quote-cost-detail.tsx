@@ -20,9 +20,11 @@ const unitLabels: Record<string, string> = {
 export function QuoteCostDetail({
   amount,
   detail,
+  summaryOnly = false,
 }: {
   amount?: number | null;
   detail?: Record<string, unknown> | null;
+  summaryOnly?: boolean;
   preview?: {
     amount_kind?: string;
     confirmable?: boolean;
@@ -54,6 +56,22 @@ export function QuoteCostDetail({
     Number.isSafeInteger(credits) &&
     credits >= 0;
   const billsActualUsage = detail?.amount_kind === "actual_usage";
+  const summary =
+    billsActualUsage && !knownCredits && exactCredits !== null
+      ? `本次预占 ${exactCredits} 积分`
+      : cap !== null &&
+          cap === exactCredits &&
+          !knownCredits &&
+          (detail?.amount_kind === "maximum" ||
+            detail?.pricing_strategy === "original_duration_v1")
+        ? `最多扣 ${exactCredits} 积分`
+        : exactCredits !== null
+          ? `预计消耗 ${exactCredits} 积分`
+          : knownCredits
+            ? `预计消耗 ${credits} 积分`
+            : `预计预留 ${formatBillingMicros(amount)}`;
+  if (summaryOnly) return <p>{summary}</p>;
+
   const videoEstimateIsCap =
     detail?.unit === "per_million_video_tokens" &&
     knownCredits &&
@@ -78,21 +96,7 @@ export function QuoteCostDetail({
       className="flex min-w-0 flex-col gap-2 text-sm"
       aria-label="本次费用"
     >
-      <p>
-        {billsActualUsage && !knownCredits && exactCredits !== null
-          ? `本次预占 ${exactCredits} 积分`
-          : cap !== null &&
-              cap === exactCredits &&
-              !knownCredits &&
-              (detail?.amount_kind === "maximum" ||
-                detail?.pricing_strategy === "original_duration_v1")
-            ? `最多扣 ${exactCredits} 积分`
-            : exactCredits !== null
-              ? `预计消耗 ${exactCredits} 积分`
-              : knownCredits
-                ? `预计消耗 ${credits} 积分`
-                : `预计预留 ${formatBillingMicros(amount)}`}
-      </p>
+      <p>{summary}</p>
       {billsActualUsage && (
         <p className="text-muted-foreground">按实际用量扣费</p>
       )}

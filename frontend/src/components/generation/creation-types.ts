@@ -41,6 +41,29 @@ export function executableCreationType(
   return type !== "agent";
 }
 
+export function generationWorkspaceHref({
+  projectID,
+  scopeID,
+  draftID,
+  operationID,
+  type,
+}: {
+  projectID: string;
+  scopeID: string;
+  draftID: string;
+  operationID: string;
+  type: Exclude<CreationType, "agent">;
+}) {
+  const query = new URLSearchParams({
+    projectId: projectID,
+    scope: scopeID,
+    draft: draftID,
+    operation: operationID,
+    type,
+  });
+  return `/conversations?${query}`;
+}
+
 export function creationCapability(
   type: Exclude<CreationType, "agent">,
 ): "image" | "video" | "audio" {

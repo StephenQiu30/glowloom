@@ -1,7 +1,7 @@
 "use client";
 
 import { ResultMediaPreview } from "./result-media-preview";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { downloadDocumentAsset, downloadMediaOriginal } from "@/api/media";
 import { DownloadButton } from "@/components/media/download-button";
 import { ProjectMediaPreview } from "@/components/media/project-media";
@@ -19,16 +19,19 @@ export function ResultMediaActions({
   assetID,
   kind,
   completed,
+  leadingAction,
 }: {
   projectID: string;
   assetID: string;
   kind?: string;
   completed: boolean;
+  leadingAction?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const previewable = ["image", "video", "audio"].includes(kind ?? "");
   return (
     <div className="mt-2 flex flex-wrap gap-2 max-md:[&_button]:min-h-11">
+      {leadingAction}
       {previewable ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>

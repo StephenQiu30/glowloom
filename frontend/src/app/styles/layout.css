@@ -697,6 +697,7 @@
 }
 .product-page-bar {
   display: flex;
+  flex: none;
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
@@ -725,6 +726,7 @@
 .product-page-bar:has(> .product-page-filters:not(:empty)) {
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: thin;
 
   & > .product-page-filters {

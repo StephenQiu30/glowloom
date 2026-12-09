@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 
 import type { PageActionsRegistration } from "@/components/layout/page-toolbar";
+import type { GenerationSeed } from "@/components/generation/generation-input";
+import type { Task } from "@/components/generation/contracts";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -18,6 +20,7 @@ const state = (() => ({
   actor: "11111111-1111-4111-8111-111111111111" as string | null,
   scope: "22222222-2222-4222-8222-222222222222",
   history: mockFn(),
+  project: mockFn(),
   documentDownload: mockFn(),
   historyCommand: mockFn(),
   canvasCommand: mockFn(),
@@ -53,6 +56,11 @@ jest.doMock("@/api/operations", () => ({
   applyPersonalHistoryCommand: state.historyCommand,
   publishHistoryResults: state.publish,
   getOperation: mockFn(),
+}));
+
+jest.doMock("@/api/projects", () => ({
+  ...jest.requireActual<typeof import("@/api/projects")>("@/api/projects"),
+  getProject: state.project,
 }));
 
 jest.doMock("@/api/canvases", () => ({
@@ -132,12 +140,42 @@ jest.doMock("@/components/media/project-media", () => ({
 jest.doMock("@/components/generation/task-detail", () => ({
   TaskDetail: ({
     onAvailabilityChange,
+    assetActions,
+    onReuse,
   }: {
     onAvailabilityChange?: (available: boolean) => void;
+    assetActions?: React.ReactNode;
+    onReuse?: (value: Task) => void;
   }) => {
     useEffect(() => onAvailabilityChange?.(true), [onAvailabilityChange]);
-    return <span>真实任务详情</span>;
+    return (
+      <>
+        <span>真实任务详情</span>
+        {assetActions}
+        {onReuse && (
+          <button
+            type="button"
+            onClick={() =>
+              onReuse({
+                ...task,
+                inputs: [{ role: "prompt", text: "原始提示词" }],
+              })
+            }
+          >
+            重新编辑
+          </button>
+        )}
+      </>
+    );
   },
+}));
+
+jest.doMock("@/components/generation/generation-dialog", () => ({
+  GenerationDialog: ({ seed }: { seed: GenerationSeed }) => (
+    <div role="dialog" aria-label="重新编辑作品">
+      {seed.prompt}
+    </div>
+  ),
 }));
 
 const { render, findFeedback } =
@@ -537,6 +575,28 @@ it("文档历史摘要允许无全文的JSON候选，打开时才加载完整详
       .querySelector("button")!,
   );
   expect(await screen.findByText("真实任务详情")).toBeTruthy();
+});
+
+it("生成记录可重新编辑没有画布的独立创作项目", async () => {
+  state.history.mockResolvedValue({ items: [task], next_cursor: null });
+  state.project.mockResolvedValue({
+    id: task.project_id,
+    canvas_id: null,
+    name: "独立创作",
+    aspect_ratio: "16:9",
+    style_key: null,
+    revision: 1,
+    update_time: "2026-10-28T01:00:00Z",
+  });
+  render(<AssetWorkspace />);
+  const card = await screen.findByRole("article", {
+    name: task.prompt_preview,
+  });
+  fireEvent.click(within(card).getAllByRole("button")[0]!);
+  fireEvent.click(await screen.findByRole("button", { name: "重新编辑" }));
+  expect(
+    (await screen.findByRole("dialog", { name: "重新编辑作品" })).textContent,
+  ).toBe("原始提示词");
 });
 
 it("未通过审核的媒体身份不能被摘要用来加载预览", async () => {
@@ -1482,23 +1542,21 @@ it("original-only documents expose real original downloads in card, detail and b
     expect(
       screen.queryByRole("button", { name: "下载格式 · 原件" }),
     ).toBeNull();
-    fireEvent.click(
-      screen
-        .getByRole("article", { name: task.prompt_preview })
-        .querySelector("button")!,
-    );
+    const cardTrigger = screen
+      .getByRole("article", { name: task.prompt_preview })
+      .querySelector("button")!;
+    fireEvent.click(cardTrigger);
     const detail = within(screen.getByRole("dialog"));
     expect(
-      detail
-        .getByRole("button", { name: "下载格式 · 原件" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+      detail.queryByRole("button", { name: /PDF|Markdown|下载格式/ }),
+    ).toBeNull();
     fireEvent.click(detail.getByRole("button", { name: "下载原件" }));
     await waitFor(() =>
       expect(state.documentDownload).toHaveBeenCalledTimes(1),
     );
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
-    fireEvent.click(detail.getByRole("button", { name: "Close" }));
+    fireEvent.click(detail.getByRole("button", { name: "返回生成历史" }));
+    await waitFor(() => expect(document.activeElement).toBe(cardTrigger));
     fireEvent.pointerDown(
       screen.getByRole("button", { name: `更多 · ${task.prompt_preview}` }),
       { button: 0, ctrlKey: false },

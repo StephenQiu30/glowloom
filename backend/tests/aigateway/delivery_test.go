@@ -143,6 +143,16 @@ func fixtureMediaStorage(t *testing.T, db *gorm.DB) *objectstorage.Registry {
 }
 func mediaModel(t *testing.T, store *pg.Store, capability, policy string) domain.Model {
 	t.Helper()
+	route := domain.Route{UpstreamModel: "synthetic-media"}
+	adapter := "volcengine_ark"
+	if capability == "audio.generate" {
+		adapter = "volcengine_speech"
+	}
+	return mediaModelForRoute(t, store, capability, policy, adapter, route)
+}
+
+func mediaModelForRoute(t *testing.T, store *pg.Store, capability, policy, adapter string, route domain.Route) domain.Model {
+	t.Helper()
 	price := domain.Price{Request: 100000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
 	m := domain.Model{ID: uuid.New(), Name: "media-" + uuid.NewString(), Protocol: "media", Capability: capability, Modes: []string{"text2image"}, OutputPolicy: policy, Price: price, MaxInput: 8192, MaxOutput: 1000, PurchaseCap: 100000}
 	if capability == "audio.generate" {
@@ -151,17 +161,17 @@ func mediaModel(t *testing.T, store *pg.Store, capability, policy string) domain
 		m.Parameters = map[string]domain.Parameter{"speaker": {Type: "string", Default: json.RawMessage(`"fixture-speaker"`)}}
 	}
 	require.NoError(t, store.PublishModel(t.Context(), m))
-	adapter := "volcengine_ark"
-	if capability == "audio.generate" {
-		adapter = "volcengine_speech"
-	}
 	spec, ok := catalog.GetAdapterSpec(adapter)
 	require.True(t, ok)
-	config := catalog.ProviderConfig{AdapterKey: adapter, BaseURL: spec.AllowedBaseURL, Region: spec.AllowedRegion, Capabilities: []string{strings.TrimSuffix(capability, ".generate")}, TimeoutSeconds: 5, ConcurrencyLimit: 1, RateLimitPerMin: 60}
+	if route.BaseURL == "" {
+		route.BaseURL = spec.AllowedBaseURL
+	}
+	config := catalog.ProviderConfig{AdapterKey: adapter, BaseURL: route.BaseURL, Region: spec.AllowedRegion, Capabilities: []string{strings.TrimSuffix(capability, ".generate")}, TimeoutSeconds: 5, ConcurrencyLimit: 1, RateLimitPerMin: 60}
 	require.NoError(t, config.Validate())
 	configRaw, err := json.Marshal(config)
 	require.NoError(t, err)
-	route := domain.Route{ID: uuid.New(), ModelID: m.ID, Supplier: uuid.New(), Credential: uuid.New(), Group: uuid.NewString(), Protocol: "media", BaseURL: config.BaseURL, UpstreamModel: "synthetic-media", Purchase: price, DriverConfig: configRaw}
+	route.ID, route.ModelID, route.Supplier, route.Credential, route.Group = uuid.New(), m.ID, uuid.New(), uuid.New(), uuid.NewString()
+	route.Protocol, route.Purchase, route.DriverConfig = "media", price, configRaw
 	require.NoError(t, store.PublishRoute(t.Context(), route, []byte("synthetic"), "fixture", 2, 10000))
 	return m
 }
@@ -194,11 +204,18 @@ func paidMediaReceipt(t *testing.T, store *pg.Store, c domain.Call, body []byte,
 	return d, receipt
 }
 func TestGatewayMediaDeliveryActualBytesReplayAndIndependentMoney(t *testing.T) {
-	for _, policy := range []string{"provider_success_v1", ""} {
-		t.Run("policy-"+policy, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, adapter, policy, baseURL, upstream, reviewMethod string
+	}{
+		{name: "declared provider review", adapter: "volcengine_ark", policy: "provider_success_v1", upstream: "synthetic-media", reviewMethod: "ai_gateway_provider_success_v1"},
+		{name: "no review evidence", adapter: "volcengine_ark", upstream: "synthetic-media"},
+		{name: "official GPT Image", adapter: "openai", upstream: "gpt-image-2.5-flare", reviewMethod: "openai_image_generation_filter_v1"},
+		{name: "compatible proxy with GPT Image name", adapter: "openrouter", upstream: "openai/gpt-image-2.5-flare"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			db, store, _, a := fixture(t)
 			require.NoError(t, db.Exec(`UPDATE identity."user" SET email_key=?,email_verified_at=clock_timestamp() WHERE id=?`, a.ID.String()+"@example.invalid", a.ID).Error)
-			m := mediaModel(t, store, "image.generate", policy)
+			m := mediaModelForRoute(t, store, "image.generate", tc.policy, tc.adapter, domain.Route{BaseURL: tc.baseURL, UpstreamModel: tc.upstream})
 			pid := uuid.New()
 			require.NoError(t, db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type) VALUES(?,?,?,?,'media delivery','16:9','realistic')`, pid, a.OrgID, a.ID, a.ScopeID).Error)
 			registry := fixtureMediaStorage(t, db)
@@ -223,7 +240,7 @@ func TestGatewayMediaDeliveryActualBytesReplayAndIndependentMoney(t *testing.T) 
 			}
 			require.NoError(t, db.Raw("SELECT asset_id,state,sha256 FROM ai.output WHERE request_id=?", c.ID).Scan(&output).Error)
 			wantState, wantStatus, wantModeration := "ready", "ready", "passed"
-			if policy == "" {
+			if tc.reviewMethod == "" {
 				wantState, wantStatus, wantModeration = "pending", "processing", "pending"
 			}
 			require.Equal(t, wantState, output.State)
@@ -241,7 +258,8 @@ func TestGatewayMediaDeliveryActualBytesReplayAndIndependentMoney(t *testing.T) 
 			require.Equal(t, wantModeration, asset.ModerationStatus)
 			require.Equal(t, pngBytes(t), objects.files[asset.ObjectKey])
 			require.Equal(t, domain.Digest(objects.files[asset.ObjectKey]), output.SHA256)
-			if policy != "" {
+			if tc.reviewMethod != "" {
+				require.Contains(t, string(asset.ModerationDetail), tc.reviewMethod)
 				require.Contains(t, string(asset.ModerationDetail), output.SHA256)
 				require.NotContains(t, string(asset.ModerationDetail), "owner_review")
 			}

@@ -35,13 +35,15 @@ export function ResultMediaPreview({
   kind,
   projectID,
   assetID,
+  inlineVideo = false,
 }: {
   kind: "image" | "video";
   projectID: string;
   assetID: string;
+  inlineVideo?: boolean;
 }) {
   const [play, setPlay] = useState(false);
-  if (kind === "video" && !play) {
+  if (kind === "video" && !inlineVideo && !play) {
     return (
       <Button
         type="button"

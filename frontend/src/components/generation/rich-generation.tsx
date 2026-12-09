@@ -42,6 +42,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogContent,
@@ -530,6 +531,8 @@ function EditorWorkspace({
   const voiceLibraryButton = useRef<HTMLButtonElement>(null);
   const inConversation = presentation === "conversation";
   const entryLayout = presentation === "home" || inConversation;
+  const openAcceptedWorkspace =
+    presentation === "home" && onOperationReady ? onOperationReady : null;
   const compact =
     presentation === "canvas" || entryLayout || presentation === "assistant";
   const directVideo = entryLayout && seed.creationType === "video";
@@ -1215,6 +1218,10 @@ function EditorWorkspace({
   const reportOperation = useEffectEvent(async (operationID: string) => {
     if (reportedOperation.current === operationID) return;
     reportedOperation.current = operationID;
+    if (openAcceptedWorkspace) {
+      openAcceptedWorkspace(operationID, snapshot.draft_id);
+      return;
+    }
     if (compact && current.submission?.state === "accepted") {
       try {
         await resolveSubmission("acknowledge_result");
@@ -1756,109 +1763,99 @@ function EditorWorkspace({
     typeof activeQuote?.quote_micros === "number" &&
     quoteAmountKnown &&
     quotedBudget < activeQuote.quote_micros;
-  const submissionPanel = current.submission ? (
-    <div className="flex flex-col gap-4" aria-label="生成确认">
+  const quoteNotice = confirmUnknown
+    ? "请核对原请求。"
+    : needsQuoteRefresh
+      ? quoteExpired
+        ? "报价已过期，请重新检查费用。"
+        : "内容已更改，请更新费用。"
+      : activeQuote?.confirmable === false
+        ? insufficientProjectBudget
+          ? "项目预算不足，请调整数量或联系管理员。"
+          : ((
+              {
+                credits_insufficient: "可用积分不足。",
+                commercial_price_unavailable: "该模型暂未发布价格。",
+                payer_changed: "付款账户已变更。",
+              } as Record<string, string>
+            )[String(activeQuote.quote_detail?.wallet_block)] ??
+            "当前报价暂不可确认，请检查项目预算或更新费用。")
+        : "";
+  const submissionButtons = current.submission ? (
+    <>
       {current.submission.state === "accepted" ? (
-        <p className="text-sm text-muted-foreground">
-          已提交生成，可查看任务或继续创作。
-        </p>
-      ) : activeQuote ? (
-        <QuoteCostDetail
-          amount={activeQuote.quote_micros}
-          detail={activeQuote.quote_detail}
-        />
-      ) : null}
-      {confirmUnknown && (
-        <p role="status" className="text-sm text-muted-foreground">
-          核对原请求并恢复结果。
-        </p>
-      )}
-      {!confirmUnknown &&
-        current.submission.state !== "accepted" &&
-        activeQuote?.confirmable === false && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {insufficientProjectBudget
-              ? "项目预算不足，请调整数量或联系管理员。"
-              : activeQuote.quote_detail?.wallet_block ===
-                  "credits_insufficient"
-                ? "适用于所选模型的积分不足，请调整生成量或联系付款管理员。"
-                : activeQuote.quote_detail?.wallet_block ===
-                    "commercial_price_unavailable"
-                  ? "该模型的商业价格尚未发布，请选择其他模型。"
-                  : activeQuote.quote_detail?.wallet_block === "payer_changed"
-                    ? "项目付款账户已变更，请联系管理员。"
-                    : "当前报价暂不可确认，请检查项目预算或更新费用。"}
-          </p>
-        )}
-      {current.submission.state !== "accepted" &&
-        !confirmUnknown &&
-        quoteExpired && (
-          <FeedbackToast message="报价已过期，请重新检查费用。" />
-        )}
-      {!confirmUnknown &&
-        needsQuoteRefresh &&
-        current.submission.state !== "accepted" && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {quoteExpired
-              ? "费用已过期，请更新后再生成。"
-              : "内容已更改，请更新费用。"}
-          </p>
-        )}
-      <div className="flex flex-wrap justify-end gap-2">
-        {current.submission.state === "accepted" ? (
+        <Button
+          disabled={pending}
+          onClick={() => void resolve("acknowledge_result")}
+        >
+          继续创作
+        </Button>
+      ) : confirmUnknown ? (
+        <Button disabled={pending} onClick={() => void reconcileConfirmation()}>
+          核对状态
+        </Button>
+      ) : error ? (
+        <Button
+          disabled={pending}
+          onClick={() =>
+            void run(async () => {
+              await discover();
+            })
+          }
+        >
+          核对状态
+        </Button>
+      ) : (
+        <>
           <Button
+            variant="ghost"
             disabled={pending}
-            onClick={() => void resolve("acknowledge_result")}
+            onClick={() => void resolve("discard_quote")}
           >
-            继续创作
+            取消
           </Button>
-        ) : confirmUnknown ? (
           <Button
-            disabled={pending}
-            onClick={() => void reconcileConfirmation()}
-          >
-            核对状态
-          </Button>
-        ) : error ? (
-          <Button
-            disabled={pending}
+            disabled={
+              pending ||
+              !!pendingMode ||
+              issues.length > 0 ||
+              !sourceReady ||
+              (!needsQuoteRefresh &&
+                (activeQuote?.confirmable !== true || !quoteAmountKnown))
+            }
             onClick={() =>
-              void run(async () => {
-                await discover();
-              })
+              void (needsQuoteRefresh ? refreshQuote() : confirm())
             }
           >
-            核对状态
+            {needsQuoteRefresh ? "更新费用" : "确认生成"}
           </Button>
-        ) : (
-          <>
-            <Button
-              variant="ghost"
-              disabled={pending}
-              onClick={() => void resolve("discard_quote")}
-            >
-              取消
-            </Button>
-            <Button
-              disabled={
-                pending ||
-                !!pendingMode ||
-                issues.length > 0 ||
-                !sourceReady ||
-                (!needsQuoteRefresh &&
-                  (activeQuote?.confirmable !== true || !quoteAmountKnown))
-              }
-              onClick={() =>
-                void (needsQuoteRefresh ? refreshQuote() : confirm())
-              }
-            >
-              {needsQuoteRefresh ? "更新费用" : "确认生成"}
-            </Button>
-          </>
-        )}
+        </>
+      )}
+    </>
+  ) : null;
+  const submissionPanel = current.submission && (
+    <div className="flex flex-col gap-4" aria-label="生成确认">
+      {current.submission.state === "accepted" ? (
+        <p className="text-sm text-muted-foreground">已提交生成</p>
+      ) : (
+        <>
+          <QuoteCostDetail
+            amount={activeQuote?.quote_micros}
+            detail={activeQuote?.quote_detail}
+            summaryOnly
+          />
+          {quoteNotice && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {quoteNotice}
+            </p>
+          )}
+        </>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        {submissionButtons}
       </div>
     </div>
-  ) : null;
+  );
   if (suspended && compact)
     return (
       <FeedbackToast
@@ -1916,11 +1913,9 @@ function EditorWorkspace({
 
   const audioVariants =
     creativeType === "music"
-      ? inConversation
-        ? ["music_song", "music_instrumental"]
-        : model
-          ? availableModelModes(model)
-          : undefined
+      ? model
+        ? availableModelModes(model)
+        : ["music_song", "music_instrumental"]
       : creativeType === "audio"
         ? Array.from(new Set(models.flatMap(availableModelModes))).filter(
             (mode) =>
@@ -1977,6 +1972,9 @@ function EditorWorkspace({
   const referenceVariant = videoModes.includes("omni_reference")
     ? "omni_reference"
     : "text2video";
+  // An empty all-reference composer is submitted through the text-only contract.
+  const displayedVideoMode =
+    !draft.mode || draft.mode === "text2video" ? referenceVariant : draft.mode;
   const frameModeAvailable =
     videoModes.includes("image2video") &&
     model?.input_roles?.includes("first_frame");
@@ -1984,7 +1982,7 @@ function EditorWorkspace({
     videoModes.length > 1 && model ? (
       <GenerationModeSelect
         label="视频参考模式"
-        value={draft.mode ?? "text2video"}
+        value={displayedVideoMode}
         options={[
           ...(videoModes.includes(referenceVariant)
             ? [
@@ -1996,10 +1994,6 @@ function EditorWorkspace({
                   ),
                 },
               ]
-            : []),
-          ...(videoModes.includes("text2video") &&
-          referenceVariant !== "text2video"
-            ? [{ mode: "text2video", disabled: draft.references.length > 0 }]
             : []),
           ...(frameModeAvailable
             ? [
@@ -2054,6 +2048,7 @@ function EditorWorkspace({
             ? "音频创作编辑器"
             : "多参考创作编辑器";
   const result = task &&
+    !((presentation === "home" || inConversation) && onOperationReady) &&
     presentation !== "canvas" &&
     presentation !== "assistant" && (
       <TaskDetail
@@ -2407,14 +2402,20 @@ function EditorWorkspace({
                   className="shrink-0"
                   variant="default"
                   disabled={pending}
-                  onClick={() =>
-                    current.submission?.state === "accepted"
-                      ? void resolve("acknowledge_result")
-                      : setQuoteReviewOpen(true)
-                  }
+                  onClick={() => {
+                    if (current.submission?.state !== "accepted") {
+                      setQuoteReviewOpen(true);
+                    } else if (openAcceptedWorkspace && task) {
+                      openAcceptedWorkspace(task, snapshot.draft_id);
+                    } else {
+                      void resolve("acknowledge_result");
+                    }
+                  }}
                 >
                   {current.submission.state === "accepted"
-                    ? "继续创作"
+                    ? openAcceptedWorkspace
+                      ? "打开创作"
+                      : "继续创作"
                     : directCanvasSubmission
                       ? "确认生成"
                       : "查看报价"}
@@ -2685,59 +2686,72 @@ function EditorWorkspace({
           }}
         >
           <DialogContent
-            {...(directCanvasSubmission
-              ? { "aria-describedby": undefined }
-              : {})}
             data-canvas-no-zoom={presentation === "assistant" || undefined}
             data-canvas-shortcuts-ignore={
               presentation === "assistant" || undefined
             }
-            showCloseButton={
-              !directCanvasSubmission && !pending && !confirmUnknown
-            }
-            className="max-h-[85dvh] overflow-y-auto sm:max-w-[480px]"
+            showCloseButton={false}
           >
-            <DialogTitle>确认生成</DialogTitle>
-            {directCanvasSubmission ? (
-              <DialogFooter>
-                <Button
-                  variant="ghost"
-                  disabled={pending || confirmUnknown}
-                  onClick={() => void resolve("discard_quote")}
-                >
-                  取消
-                </Button>
-                <Button
-                  disabled={
-                    pending ||
-                    (!confirmUnknown &&
-                      (frozen ||
-                        !sourceReady ||
-                        !!pendingMode ||
-                        issues.length > 0 ||
-                        (!needsQuoteRefresh &&
-                          (!quoteAmountKnown ||
-                            activeQuote?.confirmable !== true))))
-                  }
-                  onClick={() => {
-                    if (confirmUnknown) void reconcileConfirmation();
-                    else if (needsQuoteRefresh)
-                      void run(async () => {
-                        await resolveSubmission("discard_quote");
-                        await prepareQuote(true);
-                      });
-                    else void confirm();
-                  }}
-                >
-                  确认
-                </Button>
-              </DialogFooter>
-            ) : (
-              <>
-                <DialogDescription>确认本次消耗后开始生成。</DialogDescription>
-                {submissionPanel}
-              </>
+            <DialogHeader>
+              <DialogTitle>确认生成</DialogTitle>
+              <DialogDescription asChild>
+                <div>
+                  <QuoteCostDetail
+                    amount={activeQuote?.quote_micros}
+                    detail={activeQuote?.quote_detail}
+                    summaryOnly
+                  />
+                </div>
+              </DialogDescription>
+            </DialogHeader>
+            {quoteNotice && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {quoteNotice}
+              </p>
             )}
+            <DialogFooter>
+              {directCanvasSubmission ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    disabled={pending || confirmUnknown}
+                    onClick={() => void resolve("discard_quote")}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    disabled={
+                      pending ||
+                      (!confirmUnknown &&
+                        (frozen ||
+                          !sourceReady ||
+                          !!pendingMode ||
+                          issues.length > 0 ||
+                          (!needsQuoteRefresh &&
+                            (!quoteAmountKnown ||
+                              activeQuote?.confirmable !== true))))
+                    }
+                    onClick={() => {
+                      if (confirmUnknown) void reconcileConfirmation();
+                      else if (needsQuoteRefresh)
+                        void run(async () => {
+                          await resolveSubmission("discard_quote");
+                          await prepareQuote(true);
+                        });
+                      else void confirm();
+                    }}
+                  >
+                    {confirmUnknown
+                      ? "核对状态"
+                      : needsQuoteRefresh
+                        ? "更新费用"
+                        : "确认"}
+                  </Button>
+                </>
+              ) : (
+                submissionButtons
+              )}
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       ) : (

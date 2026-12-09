@@ -1851,7 +1851,8 @@ it("new explicit retry after acknowledged original query is still pending yields
   );
 });
 
-it("画布恢复报价只提供确认和取消，打开页面不提交", async () => {
+it("画布恢复报价显示积分与确认操作，打开页面不提交", async () => {
+  quote.quote_detail = { exact_credits: "1.5" };
   await compactWorkspace(false, [], true);
   const dialog = await screen.findByRole("dialog", { name: "确认生成" });
   expect(
@@ -1859,7 +1860,8 @@ it("画布恢复报价只提供确认和取消，打开页面不提交", async (
       .getAllByRole("button")
       .map((btn) => btn.textContent),
   ).toEqual(["取消", "确认"]);
-  expect(within(dialog).queryByText(/费用|积分/)).toBeNull();
+  expect(within(dialog).getByText("预计消耗 1.5 积分")).toBeTruthy();
+  expect(within(dialog).queryByText("费用说明")).toBeNull();
   expect(api.confirm).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
   await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
@@ -1975,10 +1977,14 @@ it("报价操作冲突后提供状态恢复入口，读回已接受任务时不�
 });
 
 it("分镜视频先显示费用，确认后只提交已报价的操作", async () => {
+  quote.quote_detail = { exact_credits: "25", amount_kind: "actual_usage" };
   const { props, rerender } = await compactWorkspace();
   rerender(<RichGeneration {...props} reviewQuote />);
   fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
   const dialog = await screen.findByRole("dialog", { name: "确认生成" });
+  expect(within(dialog).getByText("本次预占 25 积分")).toBeTruthy();
+  expect(within(dialog).queryByText("按实际用量扣费")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "费用说明" })).toBeNull();
   expect(api.quote).toHaveBeenCalledTimes(1);
   expect(api.confirm).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "确认生成" }));

@@ -13,7 +13,9 @@ jest.doMock("@/components/generation/rich-generation", () => ({
 }));
 
 jest.doMock("@/components/media/project-media", () => ({
-  ProjectMediaPreview: () => null,
+  ProjectMediaPreview: ({ kind }: { kind: string }) => (
+    <span>{kind === "video" ? "视频预览已加载" : "图片预览已加载"}</span>
+  ),
 }));
 
 const { TaskDetail } =
@@ -27,6 +29,60 @@ afterEach(() => {
   cleanup();
   resetTestMocks();
 });
+
+it.each([
+  {
+    kind: "video",
+    mode: "text2video",
+    model: "Seedance",
+    params: { ratio: "16:9", duration: 5, resolution: "720p" },
+    summary: "Seedance · 5 秒 · 16:9 · 720p",
+    preview: "视频预览已加载",
+  },
+  {
+    kind: "image",
+    mode: "text2image",
+    model: "Seedream",
+    params: { aspect_ratio: "3:4", resolution: "2K" },
+    summary: "Seedream · 3:4 · 2K",
+    preview: "图片预览已加载",
+  },
+])(
+  "history opens $kind immediately with a concise summary",
+  async ({ kind, mode, model, params, summary, preview }) => {
+    const reuse = mockFn();
+    const task = {
+      id,
+      project_id: projectID,
+      status: "completed",
+      capability: `${kind}.generate`,
+      mode,
+      model_name: model,
+      params,
+      inputs: [{ role: "prompt", text: "窗边的白瓷杯" }],
+      outputs: [{ id, kind, media_asset_id: id, moderation_status: "passed" }],
+      billing_outcome: { regenerate: "allowed" },
+    };
+    api.get.mockResolvedValue(task);
+    render(
+      <TaskDetail
+        projectID={projectID}
+        id={id}
+        presentation="asset"
+        assetActions={<span>结果管理</span>}
+        onReuse={reuse}
+      />,
+    );
+    expect(await screen.findByText(preview)).toBeTruthy();
+    expect(screen.getByText("窗边的白瓷杯")).toBeTruthy();
+    expect(screen.getByText(summary)).toBeTruthy();
+    expect(screen.queryByText("生成参数")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "详细信息" }));
+    expect(screen.getByText("生成参数")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "重新编辑" }));
+    expect(reuse).toHaveBeenCalledWith(expect.objectContaining({ id }));
+  },
+);
 
 it("asset detail replaces a failed first read with an inline retry and never keeps a spinner", async () => {
   api.get.mockRejectedValueOnce(new RequestError("unavailable", 503));

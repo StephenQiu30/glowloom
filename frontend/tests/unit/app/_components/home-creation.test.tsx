@@ -17,6 +17,7 @@ const state = (() => ({
   save: jest.fn<() => Promise<boolean>>(),
   opened: [] as { capability: string; draftID?: string }[],
   login: mockFn(),
+  push: mockFn(),
   projectID: "test-project",
   generatedID: undefined as string | undefined,
 }))();
@@ -52,7 +53,7 @@ jest.doMock("@/components/projects/new-canvas-button", () => ({
 }));
 
 jest.doMock("next/navigation", () => ({
-  useRouter: () => ({ push: mockFn() }),
+  useRouter: () => ({ push: state.push }),
 }));
 
 jest.doMock("next/dynamic", () => ({
@@ -115,6 +116,16 @@ function WorkspaceStub(props: React.ComponentProps<typeof RichGeneration>) {
       {props.headerActions}
       {props.projectControl}
       <Button onClick={() => props.onLock?.(true)}>冻结报价</Button>
+      <Button
+        onClick={() =>
+          props.onOperationReady?.(
+            "44444444-4444-4444-8444-444444444444",
+            "55555555-5555-4555-8555-555555555555",
+          )
+        }
+      >
+        任务已确认
+      </Button>
     </div>
   );
 }
@@ -129,6 +140,7 @@ beforeEach(() => {
   state.opened = [];
   state.save.mockReset().mockResolvedValue(true);
   state.login.mockReset();
+  state.push.mockReset();
 });
 afterEach(cleanup);
 
@@ -140,6 +152,19 @@ it("登录后直接进入生图和生视频，不显示项目选择器", async (
   await tab("视频生成");
   await screen.findByText("video 富文本编辑器");
   expect(screen.queryByRole("button", { name: /选择.*项目/ })).toBeNull();
+});
+
+it("首页生成获确认后，将原任务和草稿交给创作工作区", async () => {
+  state.session = { actor: { id: "test-actor" } };
+  render(<Page />);
+  await screen.findByText("image 富文本编辑器");
+  await tab("视频生成");
+  await screen.findByText("video 富文本编辑器");
+  expect(state.push).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "任务已确认" }));
+  expect(state.push).toHaveBeenCalledWith(
+    "/conversations?projectId=33333333-3333-4333-8333-333333333333&scope=22222222-2222-4222-8222-222222222222&draft=55555555-5555-4555-8555-555555555555&operation=44444444-4444-4444-8444-444444444444&type=video",
+  );
 });
 
 async function tab(name: string) {

@@ -82,6 +82,7 @@ import {
   creationCapability,
   creationComposer,
   executableCreationType,
+  generationWorkspaceHref,
   type CreationType,
 } from "@/components/generation/creation-types";
 import { CreationTypeSelect } from "@/components/generation/creation-type-select";
@@ -123,6 +124,10 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   const type = mode === "canvas" ? "agent" : generationType;
   const [project, setProject] = useState<Project | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const directVisualType =
+    workspace?.type === "image" || workspace?.type === "video"
+      ? workspace.type
+      : null;
   const independentType =
     type === "image" || type === "video" || type === "agent";
   const scope = useConversationScope(undefined, independentType);
@@ -406,6 +411,20 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                   onLock={setLocked}
                   onDraftReady={(id) =>
                     rememberDraft(workspace.project.id, workspace.type, id)
+                  }
+                  onOperationReady={
+                    space && directVisualType
+                      ? (operationID, draftID) =>
+                          router.push(
+                            generationWorkspaceHref({
+                              projectID: workspace.project.id,
+                              scopeID: space.id,
+                              type: directVisualType,
+                              operationID,
+                              draftID,
+                            }),
+                          )
+                      : undefined
                   }
                   onCloseGuard={(next) => {
                     guard.current = next;

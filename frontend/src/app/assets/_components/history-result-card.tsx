@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import {
   FileText,
   Heart,
@@ -52,7 +53,7 @@ export function HistoryResultCard({
   batch: boolean;
   checked: boolean;
   disabled: boolean;
-  onOpen: () => void;
+  onOpen: (trigger: HTMLButtonElement | null) => void;
   onToggle: () => void;
   onFavorite: () => void;
   onDelete: () => void;
@@ -60,6 +61,8 @@ export function HistoryResultCard({
   onPublish: () => void;
   onReuse: () => void;
 }) {
+  const previewTrigger = useRef<HTMLButtonElement>(null);
+  const openPreview = () => onOpen(previewTrigger.current);
   const output = card.output ?? card.outputs[0];
   const Icon =
     kind === "image"
@@ -83,12 +86,13 @@ export function HistoryResultCard({
       aria-label={title}
     >
       <Button
+        ref={previewTrigger}
         variant="ghost"
         data-variant="asset-card"
         disabled={disabled}
         aria-pressed={batch ? checked : undefined}
         className="h-auto w-full min-w-0 flex-col items-stretch gap-2 overflow-hidden p-0 text-left font-normal"
-        onClick={batch ? onToggle : onOpen}
+        onClick={batch ? onToggle : openPreview}
       >
         <span
           data-asset-cover
@@ -154,7 +158,9 @@ export function HistoryResultCard({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuGroup>
-                <DropdownMenuItem onSelect={onOpen}>查看详情</DropdownMenuItem>
+                <DropdownMenuItem onSelect={openPreview}>
+                  查看详情
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={onReuse}>再次创作</DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={!card.canFavorite}

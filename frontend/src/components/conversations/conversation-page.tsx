@@ -27,14 +27,20 @@ import { ConversationDirectComposer } from "./conversation-direct-composer";
 import { useConversationScope } from "./use-conversation-scope";
 import { ConversationWorkspace } from "./conversation-workspace";
 import styles from "./conversation-page.module.css";
+import {
+  GenerationWorkspace,
+  type GenerationWorkspaceEntry,
+} from "./generation-workspace";
 
 type PageProps = {
   projectID?: string;
   sessionID?: string;
   sourceScope?: string;
+  generation?: GenerationWorkspaceEntry;
 };
 export function ConversationPage(props: PageProps) {
   const space = useSpace();
+  const session = useOptionalSession();
   const [error, setError] = useState("");
   if (props.sourceScope && space.selected?.id !== props.sourceScope) {
     const target = space.spaces.find((s) => s.id === props.sourceScope);
@@ -61,6 +67,17 @@ export function ConversationPage(props: PageProps) {
           </Button>
         )}
       </div>
+    );
+  }
+  if (props.generation && props.projectID && space.selected) {
+    return (
+      <GenerationWorkspace
+        key={`${session?.actor.id}/${space.selected.id}/${props.projectID}`}
+        projectID={props.projectID}
+        scopeID={space.selected.id}
+        writable={space.selected.writable}
+        entry={props.generation}
+      />
     );
   }
   return <ScopedConversationPage {...props} />;

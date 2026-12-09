@@ -360,8 +360,7 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 		}
 		sequence := artifact.Ordinal - 1
 		item := operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/"+strconv.Itoa(sequence))),
-			Sequence: int32(sequence), Kind: summary.Kind, MediaAssetID: &artifact.AssetID,
-			ModerationStatus: "pending", CreateTime: record.Created, Metadata: summary.Metadata}
+			Sequence: int32(sequence), Kind: summary.Kind, ModerationStatus: "pending", CreateTime: record.Created}
 		if artifact.State == "ready" {
 			read := media.GatewayDeliveryIdentity{ProjectID: project, RequestID: id, AssetID: artifact.AssetID, Kind: artifact.Kind, SHA256: artifact.SHA256}
 			_, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(tx.Statement.Context, read)
@@ -371,9 +370,11 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 			if !readable {
 				allReady = false
 				out.BillingOutcome.DeliveryState = "unrecoverable"
-				item.ModerationStatus, item.MediaAssetID, item.Metadata = "unavailable", nil, nil
+				item.ModerationStatus = "unavailable"
 			} else {
 				item.ModerationStatus = "passed"
+				item.MediaAssetID = &artifact.AssetID
+				item.Metadata = summary.Metadata
 			}
 		} else {
 			allReady = false
