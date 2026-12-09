@@ -25,8 +25,8 @@ test('Canvas shuts down when signalled before the gRPC bind result is published'
         setImmediate(() => callback(null, port));
       });
     };
-    const { bootstrapCanvasProcess } = await import('./dist/bootstrap.js');
-    await bootstrapCanvasProcess();
+    const { bootstrap } = await import('./dist/main.js');
+    await bootstrap();
   `;
   const {stdout} = await run(
     process.execPath,

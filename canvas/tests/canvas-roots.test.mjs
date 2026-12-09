@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Y from 'yjs';
 import {validateCanvasRoots} from '../dist/document/canvas-roots.js';
-import {AdmissionGate} from '../dist/runtime/admission.js';
+import {AdmissionGate} from '../dist/modules/runtime/engine/admission.js';
 import {
   createCanvasDocument,
   readCanvasDocument,

@@ -1,17 +1,46 @@
 import * as Y from 'yjs';
-import {canonicalJson} from '../document/canonical.js';
+import type {
+  CanvasGraphShape,
+  CanvasSnapshot,
+} from '../../../../types/model.js';
+import {canonicalJson} from '../../../document/canonical.js';
+import {RuntimeError} from '../../../common/errors/runtime.errors.js';
 
-type PositionID = {client: number; clock: number};
+type PositionId = {client: number; clock: number};
 type GroupTarget = (key: string) => string | undefined;
+type JsonRecord = Record<string, unknown>;
 
-const nodeGroup = (id: string, field: string) => `node/${id}/${field}`;
-const edgeGroup = (id: string) => `edge/${id}`;
-const dataGroup = (id: string, key: string) => {
-  if (key === 'title' || key === 'native' || key === 'zIndex')
+export interface ConflictObservation {
+  readonly reads: Set<string>;
+  readonly writes: Set<string>;
+}
+
+const nodeGroup = (id: string, field: string): string => `node/${id}/${field}`;
+const edgeGroup = (id: string): string => `edge/${id}`;
+const dataGroup = (id: string, key: string): string | undefined => {
+  if (key === 'title' || key === 'native' || key === 'zIndex') {
     return nodeGroup(id, key === 'zIndex' ? 'geometry' : key);
+  }
   if (key.startsWith('reference:')) return nodeGroup(id, key);
+  return undefined;
 };
-const identity = (value: PositionID) => `${value.client}:${value.clock}`;
+const identity = (value: PositionId): string =>
+  `${value.client}:${value.clock}`;
+
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isPositionId(value: unknown): value is PositionId {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'client' in value &&
+    'clock' in value &&
+    typeof value.client === 'number' &&
+    typeof value.clock === 'number'
+  );
+}
 
 /** Collect actual map targets, including assignments that lose in the merged Yjs graph. */
 export function observeConflictGroups(
@@ -19,23 +48,26 @@ export function observeConflictGroups(
   oldState: Uint8Array,
   incoming: Uint8Array,
   stale: boolean,
-) {
+): ConflictObservation {
   const root = doc.getMap('canvas');
-  const nodes = root.get('nodes') as Y.Map<any>;
-  const connections = root.get('connections') as Y.Map<any>;
-  const target = new Map<Y.AbstractType<any>, GroupTarget>();
-  const targetByID = new Map<string, GroupTarget>();
+  const nodes = root.get('nodes') as Y.Map<Y.Map<unknown>>;
+  const connections = root.get('connections') as Y.Map<Y.Map<unknown>>;
+  type SharedType = Parameters<typeof Y.createRelativePositionFromTypeIndex>[0];
+  const target = new Map<object, GroupTarget>();
+  const targetById = new Map<string, GroupTarget>();
   const writes = new Set<string>();
   const reads = new Set<string>();
+
   const register = (
-    map: Y.AbstractType<any> | undefined,
+    map: SharedType | undefined,
     resolve: GroupTarget,
-  ) => {
+  ): void => {
     if (!map) return;
     target.set(map, resolve);
     const position = Y.createRelativePositionFromTypeIndex(map, 0).type;
-    if (position) targetByID.set(identity(position), resolve);
+    if (position) targetById.set(identity(position), resolve);
   };
+
   register(root, key => (key === 'title' ? 'canvas/title' : undefined));
   register(nodes, id => nodeGroup(id, 'life'));
   register(connections, edgeGroup);
@@ -47,17 +79,24 @@ export function observeConflictGroups(
           ? nodeGroup(id, 'parameters')
           : undefined,
     );
-    register(node.get('data'), key => dataGroup(id, key));
+    const data = node.get('data');
+    if (data instanceof Y.AbstractType) {
+      register(data, key => dataGroup(id, key));
+    }
     const parameters = node.get('parameters');
-    register(parameters, key =>
-      key === 'config' ? nodeGroup(id, 'parameters') : undefined,
-    );
-    register(parameters?.get('values'), key =>
-      nodeGroup(id, `parameter:${key}`),
-    );
+    if (parameters instanceof Y.Map) {
+      register(parameters, key =>
+        key === 'config' ? nodeGroup(id, 'parameters') : undefined,
+      );
+      const paramValues = parameters.get('values');
+      if (paramValues instanceof Y.AbstractType) {
+        register(paramValues, key => nodeGroup(id, `parameter:${key}`));
+      }
+    }
   }
-  for (const [id, edge] of connections)
+  for (const [id, edge] of connections) {
     register(edge, key => (key === 'data' ? edgeGroup(id) : undefined));
+  }
 
   // A cumulative diff may repeat tombstones. Old map entries still carry their
   // structural address even when their content has already been collected.
@@ -66,12 +105,14 @@ export function observeConflictGroups(
     if (deleted.size) {
       const {structs} = Y.decodeUpdate(oldState);
       const mapItems = new Map<string, Y.Item>();
-      for (const item of structs)
-        if (item instanceof Y.Item && item.length === 1)
+      for (const item of structs) {
+        if (item instanceof Y.Item && item.length === 1) {
           mapItems.set(identity(item.id), item);
+        }
+      }
 
       const cache = new Map<Y.Item, string | undefined>();
-      const findGroup = (start: Y.Item) => {
+      const findGroup = (start: Y.Item): string | undefined => {
         const seen: Y.Item[] = [];
         let item: Y.Item | undefined = start;
         let group: string | undefined;
@@ -84,13 +125,12 @@ export function observeConflictGroups(
           if (typeof item.parentSub === 'string') {
             const parent: unknown = item.parent;
             if (parent === 'canvas') group = target.get(root)?.(item.parentSub);
-            else if (parent && typeof parent === 'object' && 'client' in parent)
-              group = targetByID.get(identity(parent as PositionID))?.(
-                item.parentSub,
-              );
+            else if (isPositionId(parent)) {
+              group = targetById.get(identity(parent))?.(item.parentSub);
+            }
             break;
           }
-          const origin: PositionID | null = item.origin ?? item.rightOrigin;
+          const origin: PositionId | null = item.origin ?? item.rightOrigin;
           item = origin ? mapItems.get(identity(origin)) : undefined;
         }
         for (const visited of seen) cache.set(visited, group);
@@ -110,10 +150,7 @@ export function observeConflictGroups(
         indices.set(item.id.client, index);
         if (!range || item.id.clock + item.length <= range.clock) continue;
         if (item instanceof Y.GC)
-          throw Object.assign(new Error('TARGET_DELETED'), {
-            code: 'TARGET_DELETED',
-            definitive: true,
-          });
+          throw new RuntimeError('TARGET_DELETED', true);
         if (!(item instanceof Y.Item) || item.id.clock < range.clock) continue;
         const group = findGroup(item);
         if (group) reads.add(group);
@@ -135,31 +172,46 @@ export function observeConflictGroups(
   return {reads, writes};
 }
 
-const mediaBinding = (native: any) => [
-  native?.media_ref ?? null,
-  native?.ref_id ?? null,
-  native?.ref_type ?? null,
-  native?.config?.editor?.fileReferences ?? null,
-  native?.config?.editor?.metadata?.naturalWidth ?? null,
-  native?.config?.editor?.metadata?.naturalHeight ?? null,
-  native?.config?.editor?.metadata?.freeResize ?? null,
-];
-const nodesByID = (snapshot: any) =>
-  new Map<string, any>(
-    snapshot.graph.nodes.map((node: any) => [node.id, node]),
+function mediaBinding(native: unknown): unknown[] {
+  if (!isRecord(native)) return [null, null, null, null, null, null, null];
+  const config = isRecord(native.config) ? native.config : undefined;
+  const editor = isRecord(config?.editor) ? config.editor : undefined;
+  const metadata = isRecord(editor?.metadata) ? editor.metadata : undefined;
+  return [
+    native.media_ref ?? null,
+    native.ref_id ?? null,
+    native.ref_type ?? null,
+    editor?.fileReferences ?? null,
+    metadata?.naturalWidth ?? null,
+    metadata?.naturalHeight ?? null,
+    metadata?.freeResize ?? null,
+  ];
+}
+
+const nodesById = (
+  snapshot: CanvasSnapshot<CanvasGraphShape>,
+): Map<string, JsonRecord> =>
+  new Map(
+    snapshot.graph.nodes.map(node => [node.id, node as unknown as JsonRecord]),
   );
-const edgesByID = (snapshot: any) =>
-  new Map<string, any>(
-    snapshot.graph.connections.map((edge: any) => [edge.id, edge]),
+
+const edgesById = (
+  snapshot: CanvasSnapshot<CanvasGraphShape>,
+): Map<string, JsonRecord> =>
+  new Map(
+    snapshot.graph.connections.map(edge => [
+      edge.id,
+      edge as unknown as JsonRecord,
+    ]),
   );
 
 export function conflictGroups(
-  {reads, writes}: ReturnType<typeof observeConflictGroups>,
-  previous: any,
-  next: any,
-) {
-  const before = nodesByID(previous),
-    after = nodesByID(next);
+  {reads, writes}: ConflictObservation,
+  previous: CanvasSnapshot<CanvasGraphShape>,
+  next: CanvasSnapshot<CanvasGraphShape>,
+): {writes: string[]; reads: string[]} {
+  const before = nodesById(previous);
+  const after = nodesById(next);
   for (const key of new Set([...reads, ...writes])) {
     const [kind, id, field] = key.split('/');
     if (kind !== 'node' || id === undefined || field === undefined) continue;
@@ -200,15 +252,19 @@ export function conflictGroups(
       }
     }
   }
-  const oldEdges = edgesByID(previous),
-    newEdges = edgesByID(next);
+  const oldEdges = edgesById(previous);
+  const newEdges = edgesById(next);
   for (const key of writes) {
     if (!key.startsWith('edge/')) continue;
     const id = key.slice('edge/'.length);
     for (const edge of [oldEdges.get(id), newEdges.get(id)]) {
       if (!edge) continue;
-      reads.add(nodeGroup(edge.fromNodeId, 'life'));
-      reads.add(nodeGroup(edge.toNodeId, 'life'));
+      if (typeof edge.fromNodeId === 'string') {
+        reads.add(nodeGroup(edge.fromNodeId, 'life'));
+      }
+      if (typeof edge.toNodeId === 'string') {
+        reads.add(nodeGroup(edge.toNodeId, 'life'));
+      }
     }
   }
 

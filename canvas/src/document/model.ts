@@ -1,22 +1,38 @@
 import * as Y from 'yjs';
-import {patchLayerGroup, projectLayerGroup} from './layer-board.js';
-import {modelIdentity, canonicalGraphJson, canonicalJson} from './canonical.js';
-import {sha256} from '../protocol/binary.js';
-
 import {
   prosemirrorJSONToYXmlFragment,
   yXmlFragmentToProsemirrorJSON,
 } from '@tiptap/y-tiptap';
+import type {
+  CanvasGraphShape,
+  CanvasRestoration,
+  CanvasSnapshot,
+  CanvasTextDraft,
+  NodeTextBinding,
+} from '../../types/model.js';
+import {sha256} from '../protocol/binary.js';
+import {canonicalGraphJson, canonicalJson, modelIdentity} from './canonical.js';
+import {patchLayerGroup, projectLayerGroup} from './layer-board.js';
 import {normalizeRichText, richTextSchema} from './rich-text-schema.js';
 
-export function canvasGraphHash(graph: any) {
+type JsonRecord = Record<string, unknown>;
+
+interface CanvasInspection {
+  containers: Record<string, string>;
+  properties: unknown;
+  restoration: unknown;
+  nodes: Record<string, Record<string, unknown>>;
+  connections: Record<string, Record<string, unknown>>;
+}
+
+export function canvasGraphHash(graph: CanvasGraphShape): Promise<string> {
   return sha256(new TextEncoder().encode(canonicalGraphJson(graph)));
 }
 
-const copy = (value: any) => structuredClone(value);
-const fail = (code: string) => Object.assign(new Error(code), {code});
-const emptyText = {type: 'doc', content: [{type: 'paragraph'}]};
-const rootFields = new Set([
+const copy = <T>(value: T): T => structuredClone(value);
+const fail = (code: string): Error => Object.assign(new Error(code), {code});
+const EMPTY_TEXT = {type: 'doc', content: [{type: 'paragraph'}]} as const;
+const ROOT_FIELDS = new Set([
   'modelVersion',
   'title',
   'properties',
@@ -24,7 +40,7 @@ const rootFields = new Set([
   'connections',
   'restoration',
 ]);
-const nodeFields = new Set([
+const NODE_FIELDS = new Set([
   'data',
   'placement',
   'size',
@@ -34,33 +50,44 @@ const nodeFields = new Set([
   'parameters',
 ]);
 
-function map(value: any) {
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function mapFromObject(value: JsonRecord): Y.Map<unknown> {
   return new Y.Map(Object.entries(copy(value)));
 }
-function root(doc: Y.Doc) {
+
+function root(doc: Y.Doc): Y.Map<unknown> {
   const value = doc.getMap('canvas');
-  for (const key of value.keys())
-    if (!rootFields.has(key)) throw fail('UNREGISTERED_FIELD');
+  for (const key of value.keys()) {
+    if (!ROOT_FIELDS.has(key)) throw fail('UNREGISTERED_FIELD');
+  }
   if (value.get('modelVersion') !== 1) throw fail('INVALID_CANVAS_MODEL');
   if (!value.has('restoration')) throw fail('INVALID_CANVAS_MODEL');
   validateRestoration(value.get('restoration'));
-  for (const name of ['nodes', 'connections', 'properties'])
+  for (const name of ['nodes', 'connections', 'properties']) {
     if (!(value.get(name) instanceof Y.Map)) throw fail('INVALID_CANVAS_MODEL');
+  }
   return value;
 }
 
-function validateRestoration(value: any) {
+function validateRestoration(value: unknown): void {
   if (value === null) return;
   if (
-    !value ||
+    !isRecord(value) ||
     Object.getPrototypeOf(value) !== Object.prototype ||
     Object.keys(value).sort().join(',') !==
       'connections,epoch,id,nodes,sourceCommitSeq' ||
+    typeof value.id !== 'string' ||
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value.id) ||
+    typeof value.epoch !== 'string' ||
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value.epoch) ||
+    typeof value.sourceCommitSeq !== 'string' ||
     !/^(0|[1-9][0-9]{0,18})$/.test(value.sourceCommitSeq)
-  )
+  ) {
     throw fail('INVALID_RESTORATION');
+  }
   for (const [name, limit] of [
     ['nodes', 500],
     ['connections', 1000],
@@ -73,75 +100,100 @@ function validateRestoration(value: any) {
       ids.some(
         id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id),
       )
-    )
+    ) {
       throw fail('INVALID_RESTORATION');
+    }
   }
-  if (!value.nodes.length && !value.connections.length)
+  if (
+    !(value.nodes as string[]).length &&
+    !(value.connections as string[]).length
+  ) {
     throw fail('INVALID_RESTORATION');
+  }
 }
 
-function anchor(type: any) {
+type SharedType = Parameters<typeof Y.createRelativePositionFromTypeIndex>[0];
+
+function anchor(type: SharedType): string {
   const position = Y.createRelativePositionFromTypeIndex(type, 0);
   return JSON.stringify(position.type ?? position.tname);
 }
 
 /** Stable container identity through the public relative-position API. */
-export function inspectCanvasDocument(doc: Y.Doc) {
+export function inspectCanvasDocument(doc: Y.Doc): CanvasInspection {
   const canvas = root(doc);
-  const inspect = (collection: any, nodes: boolean) =>
+  const inspect = (
+    collection: Y.Map<unknown>,
+    nodes: boolean,
+  ): Record<string, Record<string, unknown>> =>
     Object.fromEntries(
-      [...collection.entries()].map(([id, value]: [string, any]) => {
+      [...collection.entries()].map(([id, value]) => {
         if (!(value instanceof Y.Map)) throw fail('INVALID_CANVAS_MODEL');
         const entry: Record<string, unknown> = {self: anchor(value)};
         if (nodes) {
-          for (const field of value.keys())
-            if (!nodeFields.has(field)) throw fail('UNREGISTERED_FIELD');
+          for (const field of value.keys()) {
+            if (!NODE_FIELDS.has(field)) throw fail('UNREGISTERED_FIELD');
+          }
           const data = value.get('data');
-          if (!(data instanceof Y.Map) || data.get('id') !== id)
+          if (!(data instanceof Y.Map) || data.get('id') !== id) {
             throw fail('IMMUTABLE_FIELD');
+          }
           entry.data = anchor(data);
           entry.kind = data.get('type');
           entry.version = data.get('nodeTypeVersion');
           entry.present = value.get('documentPresent');
-          if (value.get('body')) entry.body = anchor(value.get('body'));
-          if (value.get('parameters')) {
-            entry.parameters = anchor(value.get('parameters'));
-            entry.parameterValues = anchor(
-              value.get('parameters').get('values'),
-            );
+          const body = value.get('body');
+          if (body instanceof Y.XmlFragment) entry.body = anchor(body);
+          const parameters = value.get('parameters');
+          if (parameters instanceof Y.Map) {
+            entry.parameters = anchor(parameters);
+            const paramValues = parameters.get('values');
+            if (paramValues instanceof Y.Map) {
+              entry.parameterValues = anchor(paramValues);
+            }
           }
-        } else if (value.get('data')?.id !== id) throw fail('IMMUTABLE_FIELD');
+        } else {
+          const data = value.get('data');
+          if (!isRecord(data) || data.id !== id) throw fail('IMMUTABLE_FIELD');
+        }
         return [id, entry];
       }),
     );
+  const propertiesMap = canvas.get('properties') as Y.Map<unknown>;
+  const nodesMap = canvas.get('nodes') as Y.Map<unknown>;
+  const connectionsMap = canvas.get('connections') as Y.Map<unknown>;
   return {
     containers: Object.fromEntries(
       ['nodes', 'connections', 'properties'].map(name => [
         name,
-        anchor(canvas.get(name)),
+        anchor(canvas.get(name) as Y.Map<unknown>),
       ]),
     ),
-    properties: copy((canvas.get('properties') as any).toJSON()),
+    properties: copy(propertiesMap.toJSON()),
     restoration: copy(canvas.get('restoration')),
-    nodes: inspect(canvas.get('nodes'), true),
-    connections: inspect(canvas.get('connections'), false),
+    nodes: inspect(nodesMap, true),
+    connections: inspect(connectionsMap, false),
   };
 }
 
-export function validateCanvasTransition(before: any, doc: Y.Doc) {
+export function validateCanvasTransition(
+  before: unknown,
+  doc: Y.Doc,
+): CanvasRestoration | null {
+  const prev = before as CanvasInspection;
   const after = inspectCanvasDocument(doc);
-  const restoration = equal(before.restoration, after.restoration)
+  const restoration = equal(prev.restoration, after.restoration)
     ? null
-    : after.restoration;
-  if (!equal(before.properties, after.properties))
+    : (after.restoration as CanvasRestoration | null);
+  if (!equal(prev.properties, after.properties)) {
     throw fail('READ_ONLY_PROPERTY');
-  if (!equal(before.containers, after.containers))
+  }
+  if (!equal(prev.containers, after.containers)) {
     throw fail('REPLACED_SHARED_TYPE');
-  for (const name of ['nodes', 'connections'] as const)
-    for (const [id, previous] of Object.entries<Record<string, unknown>>(
-      before[name],
-    )) {
-      const next: any = (after as any)[name][id];
+  }
+  for (const name of ['nodes', 'connections'] as const) {
+    for (const [id, previous] of Object.entries(prev[name])) {
+      const next = after[name][id];
       if (!next) continue;
       for (const field of [
         'self',
@@ -149,49 +201,54 @@ export function validateCanvasTransition(before: any, doc: Y.Doc) {
         'body',
         'parameters',
         'parameterValues',
-      ])
+      ]) {
         if (
           previous[field] !== undefined &&
           previous[field] !== next[field] &&
           !restoration?.[name].includes(id)
-        )
+        ) {
           throw fail('REPLACED_SHARED_TYPE');
+        }
+      }
       if (
         previous.kind !== next.kind ||
         previous.version !== next.version ||
         (previous.present === true && next.present !== true)
-      )
+      ) {
         throw fail('IMMUTABLE_FIELD');
+      }
     }
+  }
   return restoration;
 }
 
 // DTOs may omit optional fields with undefined; compare their JSON value, independent of key order.
-const jsonValue = (value: any): any => {
-  if (!value || typeof value !== 'object' || (JSON as any).isRawJSON?.(value))
+const jsonValue = (value: unknown): unknown => {
+  if (!value || typeof value !== 'object' || JSON.isRawJSON(value)) {
     return value;
-  if (Array.isArray(value))
-    return value.map((item: any) =>
-      item === undefined ? null : jsonValue(item),
-    );
+  }
+  if (Array.isArray(value)) {
+    return value.map(item => (item === undefined ? null : jsonValue(item)));
+  }
   return Object.fromEntries(
     Object.entries(value)
       .filter(([, item]) => item !== undefined)
       .map(([key, item]) => [key, jsonValue(item)]),
   );
 };
-const equal = (a: any, b: any) =>
+
+const equal = (a: unknown, b: unknown): boolean =>
   a === b ||
   (a !== undefined &&
     b !== undefined &&
     canonicalJson(jsonValue(a)) === canonicalJson(jsonValue(b)));
 
 function updateFields(
-  target: any,
-  before: any,
-  after: any,
+  target: Y.Map<unknown>,
+  before: JsonRecord,
+  after: JsonRecord,
   immutable: string[] = [],
-) {
+): void {
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (equal(before[key], after[key])) continue;
     if (immutable.includes(key)) throw fail('IMMUTABLE_FIELD');
@@ -200,24 +257,35 @@ function updateFields(
   }
 }
 
-function referenceData(data: any, references: any) {
+function referenceData(data: JsonRecord, references: unknown): JsonRecord {
   if (!references) return data;
   if (
     !Array.isArray(references) ||
     references.length > 255 ||
-    new Set(references.map((r: any) => r.id)).size !== references.length
-  )
+    new Set(references.map(r => (isRecord(r) ? r.id : undefined))).size !==
+      references.length
+  ) {
     throw fail('INVALID_REFERENCES');
+  }
   return {
     ...data,
     referencesPresent: true,
     ...Object.fromEntries(
-      references.map((r: any) => ['reference:' + r.id, copy(r)]),
+      references.map(r => [
+        'reference:' + String(isRecord(r) ? r.id : ''),
+        copy(r),
+      ]),
     ),
   };
 }
 
-function nodeParts(source: any) {
+function nodeParts(source: JsonRecord): {
+  data: JsonRecord;
+  placement: JsonRecord;
+  size: JsonRecord;
+  textDocument: unknown;
+  parameters: unknown;
+} {
   const {
     position,
     parentId,
@@ -243,45 +311,61 @@ function nodeParts(source: any) {
   };
 }
 
-function addParameters(node: any, source: any, present = true) {
-  if (source.modelSelection) modelIdentity(source.modelSelection.connectionId);
+function addParameters(
+  node: Y.Map<unknown>,
+  source: JsonRecord,
+  present = true,
+): void {
+  if (isRecord(source.modelSelection)) {
+    modelIdentity(source.modelSelection.connectionId);
+  }
   const {values, ...config} = copy(source);
-  const parameters = new Y.Map();
+  const parameters = new Y.Map<unknown>();
   node.set('parameters', parameters);
   parameters.set('present', present);
   parameters.set('config', config);
   parameters.set('valuesPresent', Object.hasOwn(source, 'values'));
-  parameters.set('values', map(values ?? {}));
+  parameters.set('values', mapFromObject(isRecord(values) ? values : {}));
 }
 
-function patchParameters(node: any, before: any, after: any) {
-  if (equal(before, after)) return;
+function patchParameters(
+  node: Y.Map<unknown>,
+  beforeInput: unknown,
+  afterInput: unknown,
+): void {
+  if (equal(beforeInput, afterInput)) return;
+  let before = isRecord(beforeInput) ? beforeInput : undefined;
   if (!before) {
     if (!node.get('parameters')) {
-      addParameters(node, after);
+      addParameters(node, isRecord(afterInput) ? afterInput : {});
       return;
     }
     before = {};
   }
-  if (!after) throw fail('INVALID_PARAMETERS');
-  const parameters = node.get('parameters');
+  if (!isRecord(afterInput)) throw fail('INVALID_PARAMETERS');
+  const parameters = node.get('parameters') as Y.Map<unknown>;
   parameters.set('present', true);
   const {values: oldValues, ...oldConfig} = before;
-  const {values: newValues, ...newConfig} = after;
+  const {values: newValues, ...newConfig} = afterInput;
   if (!equal(oldConfig, newConfig)) parameters.set('config', copy(newConfig));
-  updateFields(parameters.get('values'), oldValues ?? {}, newValues ?? {});
-  if (Object.hasOwn(before, 'values') !== Object.hasOwn(after, 'values'))
-    parameters.set('valuesPresent', Object.hasOwn(after, 'values'));
+  updateFields(
+    parameters.get('values') as Y.Map<unknown>,
+    isRecord(oldValues) ? oldValues : {},
+    isRecord(newValues) ? newValues : {},
+  );
+  if (Object.hasOwn(before, 'values') !== Object.hasOwn(afterInput, 'values')) {
+    parameters.set('valuesPresent', Object.hasOwn(afterInput, 'values'));
+  }
 }
 
 /** Apply only explicit local differences against the last rendered projection. */
-export function applyCanvasChanges(
+export function applyCanvasChanges<G extends CanvasGraphShape>(
   doc: Y.Doc,
-  before: any,
-  after: any,
-  origin = 'local-canvas',
-) {
-  after = copy(after);
+  before: CanvasSnapshot<G>,
+  afterInput: CanvasSnapshot<G>,
+  origin: unknown = 'local-canvas',
+): void {
+  const after = copy(afterInput);
   const canvas = root(doc);
   const {
     nodes: previousNodes,
@@ -293,77 +377,113 @@ export function applyCanvasChanges(
     connections: nextEdges,
     ...nextProperties
   } = after.graph;
-  if (!equal(previousProperties, nextProperties))
+  if (!equal(previousProperties, nextProperties)) {
     throw fail('READ_ONLY_PROPERTY');
+  }
   const prepare = (
-    previous: any[],
-    next: any[],
+    previous: JsonRecord[],
+    next: JsonRecord[],
     name: 'nodes' | 'connections',
-  ) => {
-    if (new Set(next.map((n: any) => n.id)).size !== next.length)
+  ): (() => void)[] => {
+    if (new Set(next.map(n => String(n.id))).size !== next.length) {
       throw fail('DUPLICATE_IDENTITY');
-    const collection = canvas.get(name) as any,
-      old = new Map(previous.map((item: any) => [item.id, item]));
-    const ids = new Set(next.map((item: any) => item.id));
+    }
+    const collection = canvas.get(name) as Y.Map<unknown>;
+    const old = new Map(previous.map(item => [String(item.id), item]));
+    const ids = new Set(next.map(item => String(item.id)));
     const actions: (() => void)[] = [];
-    for (const item of previous)
-      if (!ids.has(item.id)) actions.push(() => collection.delete(item.id));
-    next.forEach((item: any, order: number) => {
-      if (item.parameters?.modelSelection)
-        modelIdentity(item.parameters.modelSelection.connectionId);
-      const baseline = old.get(item.id),
-        current = collection.get(item.id);
+    for (const item of previous) {
+      const itemId = String(item.id);
+      if (!ids.has(itemId)) actions.push(() => collection.delete(itemId));
+    }
+    next.forEach((item, order) => {
+      const itemId = String(item.id);
+      const itemParams = isRecord(item.parameters)
+        ? item.parameters
+        : undefined;
+      if (isRecord(itemParams?.modelSelection)) {
+        modelIdentity(itemParams.modelSelection.connectionId);
+      }
+      const baseline = old.get(itemId);
+      const current = collection.get(itemId) as Y.Map<unknown> | undefined;
       if (!baseline) {
         if (current) throw fail('IDENTITY_COLLISION');
-        if (item.textDocument) normalizeRichText(item.textDocument.content);
+        if (isRecord(item.textDocument)) {
+          normalizeRichText(item.textDocument.content);
+        }
         actions.push(() =>
           name === 'nodes'
             ? addNode(collection, item, order)
-            : collection.set(item.id, map({data: item, order})),
+            : collection.set(itemId, mapFromObject({data: item, order})),
         );
         return;
       }
       if (
         equal(baseline, item) &&
-        previous.findIndex((p: any) => p.id === item.id) === order
-      )
+        previous.findIndex(p => p.id === itemId) === order
+      ) {
         return;
+      }
       if (!current) throw fail('TARGET_DELETED');
       if (name === 'nodes') {
-        const a = nodeParts(baseline),
-          b = nodeParts(item);
+        const a = nodeParts(baseline);
+        const b = nodeParts(item);
         if (a.parameters && !b.parameters) throw fail('INVALID_PARAMETERS');
-        for (const key of ['id', 'type', 'nodeTypeVersion'])
+        for (const key of ['id', 'type', 'nodeTypeVersion']) {
           if (!equal(a.data[key], b.data[key])) throw fail('IMMUTABLE_FIELD');
+        }
         if (!equal(a.textDocument, b.textDocument)) {
-          const actual = readCanvasDocument(doc).graph.nodes.find(
-            (n: any) => n.id === item.id,
+          const actual = (
+            readCanvasDocument(doc).graph.nodes.find(n => n.id === itemId) as
+              JsonRecord | undefined
           )?.textDocument;
           if (!equal(actual, b.textDocument)) throw fail('USE_TEXT_BINDING');
         }
         actions.push(() => {
-          patchLayerGroup(current.get('data'), a, b);
-          updateFields(current.get('data'), a.data, b.data, [
+          const dataMap = current.get('data') as Y.Map<unknown>;
+          patchLayerGroup(
+            dataMap,
+            {
+              data: a.data,
+              parameters: isRecord(a.parameters) ? a.parameters : undefined,
+            },
+            {
+              data: b.data,
+              parameters: isRecord(b.parameters) ? b.parameters : undefined,
+            },
+          );
+          updateFields(dataMap, a.data, b.data, [
             'id',
             'type',
             'nodeTypeVersion',
           ]);
           patchParameters(current, a.parameters, b.parameters);
-          if (!equal(a.placement, b.placement))
+          if (!equal(a.placement, b.placement)) {
             current.set('placement', copy(b.placement));
+          }
           if (!equal(a.size, b.size)) current.set('size', copy(b.size));
         });
-      } else if (!equal(baseline, item))
+      } else if (!equal(baseline, item)) {
         actions.push(() => current.set('data', copy(item)));
-      if (previous.findIndex((p: any) => p.id === item.id) !== order)
+      }
+      if (previous.findIndex(p => p.id === itemId) !== order) {
         actions.push(() => current.set('order', order));
+      }
     });
     return actions;
   };
   // Plan and validate both collections before mutating the shared document.
   const actions = [
-    ...prepare(previousNodes, nextNodes, 'nodes'),
-    ...prepare(previousEdges, nextEdges, 'connections'),
+    ...prepare(
+      previousNodes as unknown as JsonRecord[],
+      nextNodes as unknown as JsonRecord[],
+      'nodes',
+    ),
+    ...prepare(
+      previousEdges as unknown as JsonRecord[],
+      nextEdges as unknown as JsonRecord[],
+      'connections',
+    ),
   ];
   doc.transact(() => {
     if (before.title !== after.title) canvas.set('title', after.title);
@@ -371,40 +491,58 @@ export function applyCanvasChanges(
   }, origin);
 }
 
-export function nodeTextBinding(doc: Y.Doc, nodeId: string) {
-  const node = (root(doc).get('nodes') as any).get(nodeId);
-  if (!node) throw fail('TARGET_DELETED');
+export function nodeTextBinding(doc: Y.Doc, nodeId: string): NodeTextBinding {
+  const nodesMap = root(doc).get('nodes') as Y.Map<unknown>;
+  const node = nodesMap.get(nodeId);
+  if (!(node instanceof Y.Map)) throw fail('TARGET_DELETED');
   const fragment = node.get('body');
   if (!(fragment instanceof Y.XmlFragment)) throw fail('NO_TEXT_FIELD');
   return {
     fragment,
     markChanged: () => {
-      if ((root(doc).get('nodes') as any).get(nodeId) !== node)
+      if ((root(doc).get('nodes') as Y.Map<unknown>).get(nodeId) !== node) {
         throw fail('TARGET_DELETED');
-      if (!node.get('documentPresent'))
+      }
+      if (!node.get('documentPresent')) {
         doc.transact(() => node.set('documentPresent', true), 'local-text');
+      }
     },
   };
 }
 
 /** Explicitly chosen private recovery only. Ordinary graph rendering must use the text binding. */
-function applyExplicitCanvasReplacement(doc: Y.Doc, before: any, after: any) {
+function applyExplicitCanvasReplacement<G extends CanvasGraphShape>(
+  doc: Y.Doc,
+  before: CanvasSnapshot<G>,
+  after: CanvasSnapshot<G>,
+): void {
   const probe = createCanvasDocument(after);
   probe.destroy();
-  const graphOnly = copy(after),
-    texts: {
-      shared: Y.Map<any>;
-      content: ReturnType<typeof normalizeRichText>;
-      present: boolean;
-    }[] = [];
-  for (const node of graphOnly.graph.nodes) {
-    const old = before.graph.nodes.find((value: any) => value.id === node.id);
+  const graphOnly = copy(after);
+  const texts: {
+    shared: Y.Map<unknown>;
+    content: ReturnType<typeof normalizeRichText>;
+    present: boolean;
+  }[] = [];
+  const nodesMap = root(doc).get('nodes') as Y.Map<unknown>;
+  for (const nodeEntry of graphOnly.graph.nodes) {
+    const node = nodeEntry as unknown as JsonRecord;
+    const old = before.graph.nodes.find(
+      value => value.id === node.id,
+    ) as unknown as JsonRecord | undefined;
     if (!old || equal(old.textDocument, node.textDocument)) continue;
-    const content = normalizeRichText(node.textDocument?.content ?? emptyText);
-    const shared = (root(doc).get('nodes') as any).get(node.id);
-    if (!(shared?.get('body') instanceof Y.XmlFragment))
+    const nextText = isRecord(node.textDocument)
+      ? (node.textDocument as unknown as CanvasTextDraft)
+      : undefined;
+    const content = normalizeRichText(nextText?.content ?? EMPTY_TEXT);
+    const shared = nodesMap.get(String(node.id));
+    if (
+      !(shared instanceof Y.Map) ||
+      !(shared.get('body') instanceof Y.XmlFragment)
+    ) {
       throw fail('NO_TEXT_FIELD');
-    texts.push({shared, content, present: !!node.textDocument});
+    }
+    texts.push({shared, content, present: !!nextText});
     if (old.textDocument) node.textDocument = copy(old.textDocument);
     else delete node.textDocument;
   }
@@ -419,7 +557,7 @@ function applyExplicitCanvasReplacement(doc: Y.Doc, before: any, after: any) {
   doc.transact(() => {
     applyCanvasChanges(doc, before, graphOnly);
     for (const {shared, content, present} of texts) {
-      const fragment = shared.get('body');
+      const fragment = shared.get('body') as Y.XmlFragment;
       fragment.delete(0, fragment.length);
       prosemirrorJSONToYXmlFragment(richTextSchema, content, fragment);
       shared.set('documentPresent', present);
@@ -428,22 +566,27 @@ function applyExplicitCanvasReplacement(doc: Y.Doc, before: any, after: any) {
 }
 
 /** Private recovery applies an explicitly selected complete baseline. */
-export function applyRecoveredCanvasChanges(
+export function applyRecoveredCanvasChanges<G extends CanvasGraphShape>(
   doc: Y.Doc,
-  before: any,
-  after: any,
-) {
-  return applyExplicitCanvasReplacement(doc, before, after);
+  before: CanvasSnapshot<G>,
+  after: CanvasSnapshot<G>,
+): void {
+  applyExplicitCanvasReplacement(doc, before, after);
 }
+
 /** A Go-authorized semantic command has strict revision/CAS acceptance. */
-export function applyCommandCanvasChanges(doc: Y.Doc, before: any, after: any) {
-  return applyExplicitCanvasReplacement(doc, before, after);
+export function applyCommandCanvasChanges<G extends CanvasGraphShape>(
+  doc: Y.Doc,
+  before: CanvasSnapshot<G>,
+  after: CanvasSnapshot<G>,
+): void {
+  applyExplicitCanvasReplacement(doc, before, after);
 }
 
 export const reviewedCanvasOrigin = Symbol('reviewed local canvas');
 
 /** Graph commands have a separate history from Tiptap's ySyncPluginKey transactions. */
-export function canvasUndoManager(doc: Y.Doc) {
+export function canvasUndoManager(doc: Y.Doc): Y.UndoManager {
   return new Y.UndoManager(root(doc), {
     trackedOrigins: new Set(['local-canvas', reviewedCanvasOrigin]),
     captureTimeout: 500,
@@ -455,23 +598,24 @@ export function applyCanvasHistory(
   doc: Y.Doc,
   manager: Y.UndoManager,
   direction: 'undo' | 'redo',
-  scope: any,
-) {
-  if (!['undo', 'redo'].includes(direction))
+  scope: {epoch: string; commitSeq: string},
+): {nodes: string[]; connections: string[]} {
+  if (!['undo', 'redo'].includes(direction)) {
     throw fail('INVALID_HISTORY_ACTION');
+  }
   const before = readCanvasDocument(doc);
   manager.stopCapturing();
   manager[direction]();
-  const after = readCanvasDocument(doc),
-    restored: {nodes: string[]; connections: string[]} = {
-      nodes: [],
-      connections: [],
-    };
+  const after = readCanvasDocument(doc);
+  const restored: {nodes: string[]; connections: string[]} = {
+    nodes: [],
+    connections: [],
+  };
   for (const name of ['nodes', 'connections'] as const) {
-    const previous = new Set(before.graph[name].map((value: any) => value.id));
+    const previous = new Set(before.graph[name].map(value => value.id));
     restored[name] = after.graph[name]
-      .filter((value: any) => !previous.has(value.id))
-      .map((value: any) => value.id)
+      .filter(value => !previous.has(value.id))
+      .map(value => value.id)
       .sort();
   }
   if (restored.nodes.length || restored.connections.length) {
@@ -490,7 +634,11 @@ export function applyCanvasHistory(
   return restored;
 }
 
-function addNode(collection: any, source: any, order: number) {
+function addNode(
+  collection: Y.Map<unknown>,
+  source: JsonRecord,
+  order: number,
+): void {
   const {
     position,
     parentId,
@@ -501,9 +649,9 @@ function addNode(collection: any, source: any, order: number) {
     references,
     ...data
   } = copy(source);
-  const node = new Y.Map();
-  collection.set(source.id, node);
-  node.set('data', map(referenceData(data, references)));
+  const node = new Y.Map<unknown>();
+  collection.set(String(source.id), node);
+  node.set('data', mapFromObject(referenceData(data, references)));
   node.set('placement', {
     position,
     ...(Object.hasOwn(source, 'parentId') ? {parentId} : {}),
@@ -515,59 +663,61 @@ function addNode(collection: any, source: any, order: number) {
   node.set('order', order);
   // Allocate the shared container before peers can concurrently add a first
   // reference/model setting. Concurrently replacing an absent map loses a branch.
-  addParameters(node, parameters ?? {}, !!parameters);
-  if (!['group', 'config'].includes(source.type)) {
-    if (textDocument && textDocument.schemaVersion !== 1)
-      throw fail('INVALID_RICH_TEXT');
+  addParameters(node, isRecord(parameters) ? parameters : {}, !!parameters);
+  if (!['group', 'config'].includes(String(source.type))) {
+    const draft = isRecord(textDocument) ? textDocument : undefined;
+    if (draft && draft.schemaVersion !== 1) throw fail('INVALID_RICH_TEXT');
     const body = new Y.XmlFragment();
     node.set('body', body);
-    node.set('documentPresent', !!textDocument);
+    node.set('documentPresent', !!draft);
     prosemirrorJSONToYXmlFragment(
       richTextSchema,
-      normalizeRichText(textDocument?.content ?? emptyText),
+      normalizeRichText(draft?.content ?? EMPTY_TEXT),
       body,
     );
-  } else if (textDocument) throw fail('INVALID_RICH_TEXT');
+  } else if (textDocument) {
+    throw fail('INVALID_RICH_TEXT');
+  }
 }
 
 /** One-time creation only. A browser must hydrate committed binary state instead. */
-export function createCanvasDocument({
+export function createCanvasDocument<G extends CanvasGraphShape>({
   title,
   graph,
-}: {
-  title: string;
-  graph: any;
-}) {
+}: CanvasSnapshot<G>): Y.Doc {
   if (
     graph.schemaVersion !== 2 ||
     !Array.isArray(graph.nodes) ||
     !Array.isArray(graph.connections)
-  )
+  ) {
     throw fail('INVALID_GRAPH');
+  }
   if (
-    new Set(graph.nodes.map((n: any) => n.id)).size !== graph.nodes.length ||
-    new Set(graph.connections.map((e: any) => e.id)).size !==
-      graph.connections.length
-  )
+    new Set(graph.nodes.map(n => n.id)).size !== graph.nodes.length ||
+    new Set(graph.connections.map(e => e.id)).size !== graph.connections.length
+  ) {
     throw fail('DUPLICATE_IDENTITY');
+  }
   const doc = new Y.Doc();
   try {
     doc.transact(() => {
       const canvas = doc.getMap('canvas');
-      const {nodes, connections, ...properties} = copy(graph);
+      const {nodes, connections, ...properties} = copy(
+        graph as unknown as JsonRecord,
+      );
       canvas.set('modelVersion', 1);
       canvas.set('restoration', null);
       canvas.set('title', title);
-      canvas.set('properties', map(properties));
-      const nodeMap = new Y.Map(),
-        edgeMap = new Y.Map();
+      canvas.set('properties', mapFromObject(properties));
+      const nodeMap = new Y.Map<unknown>();
+      const edgeMap = new Y.Map<unknown>();
       canvas.set('nodes', nodeMap);
       canvas.set('connections', edgeMap);
-      nodes.forEach((node: any, index: number) =>
+      (nodes as JsonRecord[]).forEach((node, index) =>
         addNode(nodeMap, node, index),
       );
-      connections.forEach((edge: any, order: number) =>
-        edgeMap.set(edge.id, map({data: edge, order})),
+      (connections as JsonRecord[]).forEach((edge, order) =>
+        edgeMap.set(String(edge.id), mapFromObject({data: edge, order})),
       );
     }, 'initialize');
     return doc;
@@ -577,69 +727,79 @@ export function createCanvasDocument({
   }
 }
 
-function ordered(collection: any) {
+function ordered(collection: Y.Map<unknown>): Y.Map<unknown>[] {
   return [...collection.entries()]
-    .sort(
-      ([aid, a]: [string, any], [bid, b]: [string, any]) =>
-        a.get('order') - b.get('order') || (aid < bid ? -1 : aid > bid ? 1 : 0),
-    )
+    .map(([id, item]) => [id, item as Y.Map<unknown>] as const)
+    .sort(([aid, a], [bid, b]) => {
+      const orderDiff = Number(a.get('order')) - Number(b.get('order'));
+      if (orderDiff !== 0) return orderDiff;
+      return aid < bid ? -1 : aid > bid ? 1 : 0;
+    })
     .map(([, item]) => item);
 }
 
-export function readCanvasDocument(doc: Y.Doc) {
+export function readCanvasDocument<
+  G extends CanvasGraphShape = CanvasGraphShape,
+>(doc: Y.Doc): CanvasSnapshot<G> {
   const canvas = root(doc);
+  const propertiesMap = canvas.get('properties') as Y.Map<unknown>;
+  const nodesMap = canvas.get('nodes') as Y.Map<unknown>;
+  const connectionsMap = canvas.get('connections') as Y.Map<unknown>;
+  const properties: JsonRecord = copy(propertiesMap.toJSON());
   return {
     title: canvas.get('title') as string,
     graph: {
-      ...copy((canvas.get('properties') as any).toJSON()),
-      nodes: ordered(canvas.get('nodes')).map((node: any) => {
-        const data = copy(node.get('data').toJSON());
-        const references = Object.entries<{id: string; order: number}>(
-          data,
-        ).filter(([key]) => key.startsWith('reference:'));
+      ...properties,
+      nodes: ordered(nodesMap).map(node => {
+        const dataMap = node.get('data') as Y.Map<unknown>;
+        const data: JsonRecord = copy(dataMap.toJSON());
+        const references = Object.entries(data).filter(([key]) =>
+          key.startsWith('reference:'),
+        );
         if (data.referencesPresent) {
           data.references = references
-            .map(([, value]) => value)
+            .map(([, value]) => value as {id: string; order: number})
             .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
             .map((value, order) => ({...value, order}));
         }
         delete data.referencesPresent;
         for (const [key] of references) delete data[key];
         const body = node.get('body');
-        let text = {};
-        let parameters = {};
+        let text: JsonRecord = {};
+        let parameters: JsonRecord = {};
+        const storedParams = node.get('parameters');
         if (
-          node.get('parameters')?.get('present') !== false &&
-          node.get('parameters')
+          storedParams instanceof Y.Map &&
+          storedParams.get('present') !== false
         ) {
-          const stored = node.get('parameters');
+          const valuesMap = storedParams.get('values') as Y.Map<unknown>;
+          const valuesJson: JsonRecord = copy(valuesMap.toJSON());
           parameters = {
             parameters: {
-              ...copy(stored.get('config')),
-              ...(stored.get('valuesPresent') || stored.get('values').size > 0
-                ? {values: copy(stored.get('values').toJSON())}
+              ...copy(storedParams.get('config') as JsonRecord),
+              ...(storedParams.get('valuesPresent') || valuesMap.size > 0
+                ? {values: valuesJson}
                 : {}),
             },
           };
         }
-        if (body) {
+        if (body instanceof Y.XmlFragment) {
           const content = normalizeRichText(
             yXmlFragmentToProsemirrorJSON(body),
           );
-          if (node.get('documentPresent') || !equal(content, emptyText))
+          if (node.get('documentPresent') || !equal(content, EMPTY_TEXT)) {
             text = {textDocument: {schemaVersion: 1, content}};
+          }
         }
         return projectLayerGroup({
           ...data,
-          ...copy(node.get('placement')),
-          ...copy(node.get('size')),
+          ...copy(node.get('placement') as JsonRecord),
+          ...copy(node.get('size') as JsonRecord),
           ...parameters,
           ...text,
         });
       }),
-      connections: ordered(canvas.get('connections')).map((edge: any) =>
-        copy(edge.get('data')),
-      ),
-    },
+      connections: ordered(connectionsMap).map(edge => copy(edge.get('data'))),
+    } as G,
   };
 }

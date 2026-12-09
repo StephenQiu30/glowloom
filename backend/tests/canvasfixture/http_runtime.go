@@ -31,7 +31,7 @@ func RuntimeURL(t testing.TB) string {
 		t.Fatal("resolve Canvas fixture path")
 	}
 	const script = `
-import { startCanvasHybridServer } from './dist/bootstrap.js';
+import { startCanvasHybridServer } from './dist/main.js';
 const { httpAddress } = await startCanvasHybridServer({
   token: process.argv[1], maxConcurrent: 4, host: '127.0.0.1',
   port: 0, grpcAddress: '127.0.0.1:0',

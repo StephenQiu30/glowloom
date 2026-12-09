@@ -3,50 +3,71 @@
 import type * as Y from 'yjs';
 import {canonicalJson} from './canonical.js';
 
-type Row = Record<string, any>;
-const prefix = 'layerBoard/';
-const collections = {
+type Row = Record<string, unknown>;
+type IndexedRow = {value: Row; order: number};
+const PREFIX = 'layerBoard/';
+const COLLECTIONS = {
   images: 'key',
   annotations: 'id',
   files: 'referenceKey',
 } as const;
-type Collection = keyof typeof collections;
-const names = Object.keys(collections) as Collection[];
-const key = (...parts: string[]) => prefix + JSON.stringify(parts);
-const same = (a: unknown, b: unknown) =>
+type Collection = keyof typeof COLLECTIONS;
+const NAMES = Object.keys(COLLECTIONS) as Collection[];
+const key = (...parts: string[]): string => PREFIX + JSON.stringify(parts);
+const same = (a: unknown, b: unknown): boolean =>
   a === b ||
   (a !== undefined && b !== undefined && canonicalJson(a) === canonicalJson(b));
 
-function rows(name: Collection, board: Row, data: Row): Row[] {
-  return name === 'files'
-    ? (data.native?.config?.editor?.files ?? [])
-    : board[name];
+function isRecord(value: unknown): value is Row {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-function indexed(items: Row[], id: string) {
-  const index = new Map<string, {value: Row; order: number}>();
+
+function asRowArray(value: unknown): Row[] {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+function rows(name: Collection, board: Row, data: Row): Row[] {
+  if (name === 'files') {
+    const nativeObj = isRecord(data.native) ? data.native : undefined;
+    const configObj = isRecord(nativeObj?.config)
+      ? nativeObj.config
+      : undefined;
+    const editorObj = isRecord(configObj?.editor)
+      ? configObj.editor
+      : undefined;
+    return asRowArray(editorObj?.files);
+  }
+  return asRowArray(board[name]);
+}
+
+function indexed(items: Row[], id: string): Map<string, IndexedRow> {
+  const index = new Map<string, IndexedRow>();
   items.forEach((value, order) => {
-    if (typeof value?.[id] !== 'string' || index.has(value[id]))
+    const itemId = value[id];
+    if (typeof itemId !== 'string' || index.has(itemId)) {
       throw new Error('INVALID_LAYER_IDENTITY');
-    index.set(value[id], {value, order});
+    }
+    index.set(itemId, {value, order});
   });
   return index;
 }
 
 function patchRows(
-  target: Y.Map<any>,
+  target: Y.Map<unknown>,
   name: Collection,
   before: Row[],
   after: Row[],
-) {
-  const identity = collections[name],
-    previous = indexed(before, identity),
-    next = indexed(after, identity);
+): void {
+  const identity = COLLECTIONS[name];
+  const previous = indexed(before, identity);
+  const next = indexed(after, identity);
   for (const [id, row] of previous) {
     if (next.has(id)) continue;
     target.set(key(name, id), null);
     target.delete(key(name, id, 'order'));
-    for (const property of Object.keys(row.value))
+    for (const property of Object.keys(row.value)) {
       target.delete(key(name, id, 'field', property));
+    }
   }
   for (const [id, row] of next) {
     const old = previous.get(id);
@@ -69,56 +90,95 @@ function patchRows(
   }
 }
 
-function withFiles(native: Row, files: Row[] | undefined) {
-  const editor = {...native.config.editor};
+function withFiles(native: Row, files: Row[] | undefined): Row {
+  const config = isRecord(native.config) ? native.config : {};
+  const editorBase = isRecord(config.editor) ? config.editor : {};
+  const editor: Row = {...editorBase};
   if (files === undefined) delete editor.files;
   else editor.files = files;
-  return {...native, config: {...native.config, editor}};
+  return {...native, config: {...config, editor}};
 }
 
-export function patchLayerGroup(target: Y.Map<any>, before: Row, after: Row) {
-  const a = before.parameters?.values?.layerBoard,
-    b = after.parameters?.values?.layerBoard;
-  if (before.data.type !== 'group' || a?.version !== 1 || b?.version !== 1)
+export function patchLayerGroup(
+  target: Y.Map<unknown>,
+  before: {data: Row; parameters?: Row | undefined},
+  after: {data: Row; parameters?: Row | undefined},
+): void {
+  const beforeValues = isRecord(before.parameters?.values)
+    ? before.parameters.values
+    : undefined;
+  const afterValues = isRecord(after.parameters?.values)
+    ? after.parameters.values
+    : undefined;
+  const a = isRecord(beforeValues?.layerBoard)
+    ? beforeValues.layerBoard
+    : undefined;
+  const b = isRecord(afterValues?.layerBoard)
+    ? afterValues.layerBoard
+    : undefined;
+  if (before.data.type !== 'group' || a?.version !== 1 || b?.version !== 1) {
     return;
-  for (const name of names)
+  }
+  for (const name of NAMES) {
     patchRows(
       target,
       name,
       rows(name, a, before.data),
       rows(name, b, after.data),
     );
+  }
   for (const field of Object.keys(b)) {
     if (
       field !== 'images' &&
       field !== 'annotations' &&
       !same(a[field], b[field])
-    )
+    ) {
       target.set(key('board', field), b[field]);
+    }
   }
   // Ordinary parameter and native metadata changes still use the normal writer.
   after.parameters = {
     ...after.parameters,
-    values: {...after.parameters.values, layerBoard: a},
+    values: {...afterValues, layerBoard: a},
   };
-  const baseFiles = target.get('native')?.config?.editor?.files;
-  if (before.data.native?.config?.editor && after.data.native?.config?.editor) {
-    before.data.native = withFiles(before.data.native, baseFiles);
-    after.data.native = withFiles(after.data.native, baseFiles);
+  const storedNative = target.get('native');
+  const storedConfig = isRecord(storedNative) ? storedNative.config : undefined;
+  const storedEditor = isRecord(storedConfig) ? storedConfig.editor : undefined;
+  const baseFiles = isRecord(storedEditor)
+    ? Array.isArray(storedEditor.files)
+      ? asRowArray(storedEditor.files)
+      : undefined
+    : undefined;
+  const beforeNative = isRecord(before.data.native)
+    ? before.data.native
+    : undefined;
+  const afterNative = isRecord(after.data.native)
+    ? after.data.native
+    : undefined;
+  if (
+    beforeNative &&
+    afterNative &&
+    isRecord(beforeNative.config) &&
+    isRecord(beforeNative.config.editor) &&
+    isRecord(afterNative.config) &&
+    isRecord(afterNative.config.editor)
+  ) {
+    before.data.native = withFiles(beforeNative, baseFiles);
+    after.data.native = withFiles(afterNative, baseFiles);
   }
 }
 
-export function projectLayerGroup(node: Row) {
-  const board = node.parameters?.values?.layerBoard;
+export function projectLayerGroup(node: Row): Row {
+  const params = isRecord(node.parameters) ? node.parameters : undefined;
+  const values = isRecord(params?.values) ? params.values : undefined;
+  const board = isRecord(values?.layerBoard) ? values.layerBoard : undefined;
   if (node.type !== 'group' || board?.version !== 1) return node;
-  const records = Object.keys(node).filter(field => field.startsWith(prefix));
+  const records = Object.keys(node).filter(field => field.startsWith(PREFIX));
   if (!records.length) return node;
   const edits = records.map(field => {
-    const parts:
+    const parts = JSON.parse(field.slice(PREFIX.length)) as
       | [name: string, id: string, slot?: 'order']
-      | [name: string, id: string, slot: 'field', field: string] = JSON.parse(
-      field.slice(prefix.length),
-    );
+      | [name: string, id: string, slot: 'field', field: string];
     const value = node[field];
     delete node[field];
     return {parts, value};
@@ -134,11 +194,17 @@ export function projectLayerGroup(node: Row) {
     parts: [name, id, slot],
     value,
   } of edits) {
-    if (name === 'board') board[id] = value;
-    else if (!slot && Object.hasOwn(groups, name)) {
+    if (name === 'board') {
+      board[id] = value;
+    } else if (!slot && Object.hasOwn(groups, name)) {
       const group = groups[name as Collection];
       if (value === null) group.delete(id);
-      else group.set(id, value);
+      else if (isRecord(value) && isRecord(value.value)) {
+        group.set(id, {
+          value: value.value,
+          order: typeof value.order === 'number' ? value.order : 0,
+        });
+      }
     }
   }
   for (const {
@@ -148,13 +214,13 @@ export function projectLayerGroup(node: Row) {
     if (!slot || !Object.hasOwn(groups, name)) continue;
     const row = groups[name as Collection].get(id);
     if (!row) continue;
-    if (slot === 'order') row.order = value;
-    if (slot === 'field') {
+    if (slot === 'order' && typeof value === 'number') row.order = value;
+    if (slot === 'field' && field !== undefined && Array.isArray(value)) {
       if (value.length) row.value[field] = value[0];
       else delete row.value[field];
     }
   }
-  for (const name of names) {
+  for (const name of NAMES) {
     const result = [...groups[name]]
       .sort(
         ([aid, a], [bid, b]) =>
@@ -162,13 +228,23 @@ export function projectLayerGroup(node: Row) {
       )
       .map(([, r]) => r.value);
     if (name === 'files') {
+      const nativeObj = isRecord(node.native) ? node.native : undefined;
+      const configObj = isRecord(nativeObj?.config)
+        ? nativeObj.config
+        : undefined;
+      const editorObj = isRecord(configObj?.editor)
+        ? configObj.editor
+        : undefined;
       if (
         result.length ||
-        node.native?.config?.editor?.files ||
+        editorObj?.files ||
         edits.some(({parts}) => parts[0] === 'files')
-      )
-        node.native = withFiles(node.native, result);
-    } else board[name] = result;
+      ) {
+        node.native = withFiles(nativeObj ?? {}, result);
+      }
+    } else {
+      board[name] = result;
+    }
   }
   return node;
 }

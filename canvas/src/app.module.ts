@@ -1,14 +1,19 @@
 import {Module, type DynamicModule} from '@nestjs/common';
 import type {CanvasConfig} from './config/canvas.config.js';
-import {HealthModule} from './health/health.module.js';
-import {RuntimeModule} from './runtime/runtime.module.js';
+import {ConfigModule} from './config/config.module.js';
+import {HealthModule} from './modules/health/health.module.js';
+import {RuntimeModule} from './modules/runtime/runtime.module.js';
 
-@Module({imports: [HealthModule]})
+@Module({})
 export class AppModule {
-  static register(config: CanvasConfig): DynamicModule {
+  static register(config?: CanvasConfig): DynamicModule {
     return {
       module: AppModule,
-      imports: [RuntimeModule.register(config)],
+      imports: [
+        config ? ConfigModule.forValue(config) : ConfigModule.forRoot(),
+        HealthModule,
+        RuntimeModule,
+      ],
     };
   }
 }

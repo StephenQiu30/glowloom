@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
 import * as Y from 'yjs';
-import {computeCandidate} from '../dist/runtime/candidate.js';
+import {computeCandidate} from '../dist/modules/runtime/engine/candidate.js';
 import {readCanvasDocument} from '../dist/document/model.js';
 
 test('asset rename uses a title delta without resetting graph or existing Yjs identity', async () => {

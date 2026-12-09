@@ -1,22 +1,25 @@
+import * as Y from 'yjs';
 import type {
-  CollaborationScope,
-  CommittedState,
-  FrozenUpdate,
-  DurableReceipt,
-  SemanticIntent,
-  RecoverySelection,
-  RecoverySource,
-  RecoveryRecord,
-  ControlCommand,
-  SessionTransport,
-  JournalWriter,
-} from '../../types/session.js';
-import type {
+  CanvasGraphShape,
   CanvasRestoration,
   CanvasSnapshot,
   CanvasTextDraft,
 } from '../../types/model.js';
-import * as Y from 'yjs';
+import type {RecoveryField} from '../../types/recovery.js';
+import type {
+  CollaborationScope,
+  CommittedState,
+  CommittedUpdate,
+  ControlCommand,
+  DurableReceipt,
+  FrozenUpdate,
+  JournalWriter,
+  RecoveryRecord,
+  RecoverySelection,
+  RecoverySource,
+  SemanticIntent,
+  SessionTransport,
+} from '../../types/session.js';
 import {
   applyCanvasChanges,
   applyRecoveredCanvasChanges,
@@ -24,85 +27,94 @@ import {
   reviewedCanvasOrigin,
 } from '../document/model.js';
 import {
-  archiveRecovery,
-  planRecovery,
-  settleRecovery,
-  recoveryFields,
-} from './recovery.js';
+  base64 as binary,
+  sha256 as hash,
+  unbase64 as decode,
+} from '../protocol/binary.js';
 import {
-  trackIntents,
   acknowledgeIntents,
   applyReadableIntents,
+  trackIntents,
 } from './intents.js';
 import {
-  base64 as binary,
-  unbase64 as decode,
-  sha256 as hash,
-} from '../protocol/binary.js';
+  archiveRecovery,
+  planRecovery,
+  recoveryFields,
+  settleRecovery,
+} from './recovery.js';
 
 const REMOTE = Symbol('committed');
-const problem = (code: string) => Object.assign(new Error(code), {code});
+const problem = (code: string): Error => Object.assign(new Error(code), {code});
+const SCOPE_KEYS = [
+  'origin',
+  'actorKey',
+  'canvasId',
+  'sessionId',
+  'epoch',
+] as const;
 
 /** One optimistic document and one committed document; no unaccepted cross-tab channel. */
-export class CollaborationSession {
-  declare readonly scope: CollaborationScope;
-  declare private storage: 'journal' | 'memory';
-  declare private journal: Pick<JournalWriter, 'put'>;
-  declare private allowParallelDraftWrite: boolean;
-  declare private hasRestoredPending: boolean;
+export class CollaborationSession<
+  G extends CanvasGraphShape = CanvasGraphShape,
+> {
+  readonly scope: CollaborationScope;
+  private readonly storage: 'journal' | 'memory';
+  private readonly journal: Pick<JournalWriter<G>, 'put'>;
+  private readonly allowParallelDraftWrite: boolean;
+  private hasRestoredPending: boolean;
   private parallelUpdate: FrozenUpdate | null = null;
-  declare private transport: SessionTransport;
-  declare private changed: (session: CollaborationSession) => void;
-  declare confirmed: CommittedState;
-  declare pending: Uint8Array[];
+  private readonly transport: SessionTransport;
+  private readonly changed: (session: CollaborationSession<G>) => void;
+  confirmed: CommittedState;
+  pending: Uint8Array[];
   private pendingBaseSeq: string | undefined;
   private editBaseSeq: string | undefined;
   private lastAcceptedUpdate: string | undefined;
-  declare inFlight: FrozenUpdate | null;
-  declare acceptedReceipt: DurableReceipt | null;
-  declare recoverySources: RecoverySource[];
-  declare recoverySelection: RecoverySelection | null;
-  declare private intents: SemanticIntent[];
-  declare private inFlightIntents: SemanticIntent[];
-  declare automaticReplayAttempts: number;
-  declare sealed: RecoveryRecord['sealed'];
-  declare forms: Record<string, unknown>;
-  declare textDrafts: Record<string, CanvasTextDraft>;
-  declare control: ControlCommand | null;
-  declare status: 'CLEAN' | 'DIRTY' | 'SAVING' | 'UNKNOWN' | 'REJECTED';
-  declare protected: boolean;
-  declare closed: boolean;
-  declare generation: number;
-  declare private persistence: Promise<void>;
-  declare private committed: Y.Doc;
-  declare doc: Y.Doc;
-  declare private observedSnapshot: ReturnType<typeof readCanvasDocument>;
-  declare private flushing: Promise<DurableReceipt | null> | null;
-  declare journalError: unknown;
+  inFlight: FrozenUpdate | null;
+  acceptedReceipt: DurableReceipt | null;
+  recoverySources: RecoverySource<G>[];
+  recoverySelection: RecoverySelection | null;
+  private intents: SemanticIntent[];
+  private inFlightIntents: SemanticIntent[];
+  automaticReplayAttempts: number;
+  sealed: RecoveryRecord<G>['sealed'];
+  forms: Record<string, unknown>;
+  textDrafts: Record<string, CanvasTextDraft>;
+  control: ControlCommand | null;
+  status: 'CLEAN' | 'DIRTY' | 'SAVING' | 'UNKNOWN' | 'REJECTED';
+  protected: boolean;
+  closed: boolean;
+  generation: number;
+  private persistence: Promise<void>;
+  private committed: Y.Doc;
+  doc: Y.Doc;
+  private observedSnapshot: CanvasSnapshot<G>;
+  private flushing: Promise<DurableReceipt | null> | null = null;
+  journalError: unknown;
 
   constructor({
     scope,
     initial,
     journal,
-    storage = 'journal' as 'journal' | 'memory',
+    storage = 'journal',
     allowParallelDraftWrite = false,
     transport,
     changed = () => {},
     recovery,
   }: {
-    scope: CollaborationScope;
+    scope: Omit<CollaborationScope, 'epoch'>;
     initial: CommittedState;
-    journal?: Pick<JournalWriter, 'put'>;
+    journal?: Pick<JournalWriter<G>, 'put'>;
     storage?: 'journal' | 'memory';
     allowParallelDraftWrite?: boolean;
     transport: SessionTransport;
-    changed?: (session: CollaborationSession) => void;
-    recovery?: RecoveryRecord | null;
+    changed?: (session: CollaborationSession<G>) => void;
+    recovery?: RecoveryRecord<G> | null;
   }) {
     this.scope = Object.freeze({...scope, epoch: initial.epoch});
     if (storage !== 'memory' && !journal) throw problem('JOURNAL_REQUIRED');
     this.storage = storage;
-    this.journal = journal as Pick<JournalWriter, 'put'>;
+    this.journal = journal as Pick<JournalWriter<G>, 'put'>;
     this.allowParallelDraftWrite = allowParallelDraftWrite;
     this.hasRestoredPending = !!recovery?.pending.length;
     this.transport = transport;
@@ -133,26 +145,29 @@ export class CollaborationSession {
     if (recovery) {
       if (
         recovery.version !== 2 ||
-        ['origin', 'actorKey', 'canvasId', 'sessionId', 'epoch'].some(
-          key => (recovery.scope as any)[key] !== (this.scope as any)[key],
-        ) ||
+        SCOPE_KEYS.some(key => recovery.scope[key] !== this.scope[key]) ||
         recovery.confirmed.epoch !== initial.epoch
-      )
+      ) {
         throw problem('RECOVERY_SCOPE_CHANGED');
+      }
       this.inFlight = recovery.inFlight;
       this.pending = recovery.pending.map(decode);
-      if (this.pending.length)
+      if (this.pending.length) {
         this.pendingBaseSeq =
           recovery.pendingBaseSeq ?? recovery.confirmed.commitSeq;
+      }
       this.lastAcceptedUpdate = this.acceptedReceipt?.updateId;
       this.sealed = recovery.sealed;
-      if (this.recoverySelection && !this.inFlight && !this.pending.length)
+      if (this.recoverySelection && !this.inFlight && !this.pending.length) {
         this.recoverySelection = null;
+      }
       if (this.sealed?.originalRejected) this.inFlight = null;
-      if (this.inFlight && !this.sealed)
+      if (this.inFlight && !this.sealed) {
         Y.applyUpdate(this.doc, decode(this.inFlight.update));
-      if (!this.sealed)
+      }
+      if (!this.sealed) {
         for (const update of this.pending) Y.applyUpdate(this.doc, update);
+      }
       this.status = this.sealed
         ? this.inFlight
           ? 'UNKNOWN'
@@ -163,21 +178,22 @@ export class CollaborationSession {
             ? 'DIRTY'
             : 'CLEAN';
     }
+    this.observedSnapshot = this.snapshot;
     this.watch();
   }
 
-  freshDocument() {
+  freshDocument(): Y.Doc {
     const doc = new Y.Doc();
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(this.committed));
     return doc;
   }
 
-  watch() {
+  watch(): void {
     this.observedSnapshot = this.snapshot;
     this.doc.on('update', (update, origin) => {
       if (this.closed) return;
-      const before = this.observedSnapshot,
-        after = this.snapshot;
+      const before = this.observedSnapshot;
+      const after = this.snapshot;
       this.observedSnapshot = after;
       if (origin === REMOTE) return;
       this.generation++;
@@ -193,8 +209,9 @@ export class CollaborationSession {
         if (
           this.pendingBaseSeq === undefined ||
           BigInt(baseSeq) < BigInt(this.pendingBaseSeq)
-        )
+        ) {
           this.pendingBaseSeq = baseSeq;
+        }
         this.pending.push(new Uint8Array(update));
         this.intents = trackIntents(
           this.intents,
@@ -209,14 +226,15 @@ export class CollaborationSession {
     });
   }
 
-  get snapshot() {
-    return readCanvasDocument(this.doc);
-  }
-  get committedSnapshot() {
-    return readCanvasDocument(this.committed);
+  get snapshot(): CanvasSnapshot<G> {
+    return readCanvasDocument<G>(this.doc);
   }
 
-  get parallelSubmission() {
+  get committedSnapshot(): CanvasSnapshot<G> {
+    return readCanvasDocument<G>(this.committed);
+  }
+
+  get parallelSubmission(): boolean {
     return (
       this.parallelUpdate !== null &&
       this.inFlight === this.parallelUpdate &&
@@ -224,9 +242,14 @@ export class CollaborationSession {
     );
   }
 
-  change(after: any, before = this.snapshot, baseSeq?: string) {
-    if (this.closed || this.sealed || this.status === 'REJECTED')
+  change(
+    after: CanvasSnapshot<G>,
+    before = this.snapshot,
+    baseSeq?: string,
+  ): void {
+    if (this.closed || this.sealed || this.status === 'REJECTED') {
       throw problem('RECOVERY_REQUIRED');
+    }
     this.editBaseSeq = baseSeq;
     try {
       applyCanvasChanges(this.doc, before, after);
@@ -236,13 +259,14 @@ export class CollaborationSession {
   }
 
   retainRejectedChange(
-    after: CanvasSnapshot,
-    before: CanvasSnapshot,
+    after: CanvasSnapshot<G>,
+    before: CanvasSnapshot<G>,
     reason: string,
-  ) {
+  ): void {
     if (this.closed || this.sealed) throw problem('RECOVERY_REQUIRED');
-    if (this.recoverySources.length >= 16)
+    if (this.recoverySources.length >= 16) {
       throw problem('RECOVERY_SOURCE_BUDGET');
+    }
     const intents = trackIntents([], before, after, this.generation + 1);
     if (!intents.length) return;
     this.generation++;
@@ -268,10 +292,13 @@ export class CollaborationSession {
   }
 
   /** Prepare an isolated delta so the journal first sees it with its final hash and fence. */
-  async prepareReviewedChange(after: CanvasSnapshot, before = this.snapshot) {
+  async prepareReviewedChange(
+    after: CanvasSnapshot<G>,
+    before = this.snapshot,
+  ): Promise<() => void> {
     const {generation} = this;
     const {epoch, commitSeq} = this.confirmed;
-    const requireBaseline = () => {
+    const requireBaseline = (): void => {
       if (
         this.closed ||
         this.sealed ||
@@ -281,8 +308,9 @@ export class CollaborationSession {
         this.generation !== generation ||
         this.confirmed.epoch !== epoch ||
         this.confirmed.commitSeq !== commitSeq
-      )
+      ) {
         throw problem('REVIEW_STALE');
+      }
     };
     requireBaseline();
     const preview = this.freshDocument();
@@ -306,7 +334,7 @@ export class CollaborationSession {
     };
   }
 
-  record(): RecoveryRecord {
+  record(): RecoveryRecord<G> {
     const preparing =
       this.inFlight && !this.inFlight.payloadHash ? this.inFlight : null;
     const preparingBase = preparing?.guard?.baseSeq;
@@ -357,23 +385,28 @@ export class CollaborationSession {
     });
   }
 
-  setForms(forms: Record<string, unknown>) {
+  setForms(forms: Record<string, unknown>): void {
     this.forms = structuredClone(forms);
     this.generation++;
     this.protected = false;
     this.changed(this);
   }
 
-  setTextDraft(nodeId: string, document: any, source?: any) {
+  setTextDraft(
+    nodeId: string,
+    document: CanvasTextDraft | null,
+    source?: G['nodes'][number],
+  ): void {
     if (this.closed) return;
     const snapshot = this.snapshot;
-    const exists = snapshot.graph.nodes.some((node: any) => node.id === nodeId);
+    const exists = snapshot.graph.nodes.some(node => node.id === nodeId);
     if (!document && !exists && !Object.hasOwn(this.textDrafts, nodeId)) return;
     if (
       JSON.stringify(this.textDrafts[nodeId] ?? null) ===
       JSON.stringify(document)
-    )
+    ) {
       return;
+    }
     if (document) this.textDrafts[nodeId] = structuredClone(document);
     else delete this.textDrafts[nodeId];
     if (!exists && document) {
@@ -396,24 +429,26 @@ export class CollaborationSession {
         else readable.push(retained);
       }
       if (!this.inFlight) this.status = 'REJECTED';
-    } else if (this.status === 'CLEAN' && document) this.status = 'DIRTY';
-    else if (
+    } else if (this.status === 'CLEAN' && document) {
+      this.status = 'DIRTY';
+    } else if (
       this.status === 'DIRTY' &&
       !this.pending.length &&
       !this.inFlight &&
       !Object.keys(this.textDrafts).length
-    )
+    ) {
       this.status = 'CLEAN';
+    }
     this.generation++;
     this.protected = false;
     this.changed(this);
   }
 
-  async persist() {
-    const generation = this.generation,
-      record = this.record();
+  async persist(): Promise<RecoveryRecord<G>> {
+    const generation = this.generation;
+    const record = this.record();
     const write = this.persistence
-      .catch(() => {})
+      .catch(() => undefined)
       .then(() =>
         this.storage === 'memory' ? undefined : this.journal.put(record),
       );
@@ -423,14 +458,17 @@ export class CollaborationSession {
     return record;
   }
 
-  setControl(control: any) {
+  setControl(control: ControlCommand | null): void {
     this.control = structuredClone(control);
     this.generation++;
     this.protected = false;
     this.changed(this);
   }
 
-  async applyRecovery(sourceId: string, selected: any) {
+  async applyRecovery(
+    sourceId: string,
+    selected: RecoveryField[],
+  ): Promise<void> {
     if (
       this.closed ||
       this.sealed ||
@@ -442,12 +480,10 @@ export class CollaborationSession {
     ) {
       throw problem('RECOVERY_REQUIRED');
     }
-    const source = this.recoverySources.find(
-      (value: any) => value.id === sourceId,
-    );
+    const source = this.recoverySources.find(value => value.id === sourceId);
     if (!source) throw problem('RECOVERY_SOURCE_MISSING');
-    const before = this.snapshot,
-      allocations: Record<string, string> = {};
+    const before = this.snapshot;
+    const allocations: Record<string, string> = {};
     // A rejected creation never allocated its ID on the server. Rebuild a new
     // causal update, retaining identity only inside that same epoch.
     if (
@@ -459,12 +495,14 @@ export class CollaborationSession {
           intent.field !== 'entity' ||
           intent.before.exists ||
           !intent.after.exists ||
-          !['nodes', 'connections'].includes(intent.collection) ||
+          (intent.collection !== 'nodes' &&
+            intent.collection !== 'connections') ||
           before.graph[intent.collection].some(
-            (entity: any) => entity.id === intent.id,
+            entity => entity.id === intent.id,
           )
-        )
+        ) {
           continue;
+        }
         allocations[
           intent.collection === 'connections'
             ? `connection:${intent.id}`
@@ -491,8 +529,9 @@ export class CollaborationSession {
         this.pending.length ||
         this.control ||
         this.sealed
-      )
+      ) {
         throw problem('RECOVERY_REVIEW_CHANGED');
+      }
       const latest = planRecovery(
         source,
         this.snapshot,
@@ -521,30 +560,29 @@ export class CollaborationSession {
   }
 
   retainSourceText(
-    scope: any,
+    scope: CollaborationScope,
     nodeId: string,
-    document: any,
-    sourceNode?: any,
+    document: CanvasTextDraft | null,
+    sourceNode?: G['nodes'][number],
     sourceId?: string,
-  ) {
+  ): boolean {
     if (this.closed || !document) return false;
     const source = this.recoverySources.find(
-      (value: any) =>
+      value =>
         (!sourceId || value.id === sourceId) &&
-        ['origin', 'actorKey', 'canvasId', 'epoch', 'sessionId'].every(
-          key => (value.scope as any)[key] === (scope as any)[key],
-        ),
+        SCOPE_KEYS.every(key => value.scope[key] === scope[key]),
     );
     if (!source) return false;
-    if (JSON.stringify(source.textDrafts[nodeId]) === JSON.stringify(document))
+    if (
+      JSON.stringify(source.textDrafts[nodeId]) === JSON.stringify(document)
+    ) {
       return true;
+    }
     source.textDrafts[nodeId] = structuredClone(document);
     source.textGenerations ??= {};
     source.textGenerations[nodeId] = ++this.generation;
     if (
-      !source.sealed.snapshot.graph.nodes.some(
-        (node: any) => node.id === nodeId,
-      ) &&
+      !source.sealed.snapshot.graph.nodes.some(node => node.id === nodeId) &&
       sourceNode
     ) {
       source.sealed.snapshot.graph.nodes.push(structuredClone(sourceNode));
@@ -555,25 +593,24 @@ export class CollaborationSession {
   }
 
   retainDetachedText(
-    record: any,
+    record: RecoveryRecord<G>,
     nodeId: string,
-    document: any,
-    sourceNode?: any,
-  ) {
+    document: CanvasTextDraft | null,
+    sourceNode?: G['nodes'][number],
+  ): string | undefined {
     if (
       this.closed ||
       !document ||
       record.inFlight ||
       record.control ||
-      !['origin', 'actorKey', 'canvasId'].every(
-        key => (record.scope as any)[key] === (this.scope as any)[key],
+      !(['origin', 'actorKey', 'canvasId'] as const).every(
+        key => record.scope[key] === this.scope[key],
       )
-    )
-      return;
-    const existing = this.recoverySources.find((source: any) =>
-      ['origin', 'actorKey', 'canvasId', 'epoch', 'sessionId'].every(
-        key => (source.scope as any)[key] === (record.scope as any)[key],
-      ),
+    ) {
+      return undefined;
+    }
+    const existing = this.recoverySources.find(source =>
+      SCOPE_KEYS.every(key => source.scope[key] === record.scope[key]),
     );
     if (existing) {
       this.retainSourceText(
@@ -585,18 +622,19 @@ export class CollaborationSession {
       );
       return existing.id;
     }
-    if (this.recoverySources.length >= 16) return;
+    if (this.recoverySources.length >= 16) return undefined;
     const detached = structuredClone(record);
     detached.recoverySources = [];
     detached.recoverySelection = null;
     detached.textDrafts[nodeId] = structuredClone(document);
     if (
       sourceNode &&
-      !detached.snapshot.graph.nodes.some((node: any) => node.id === nodeId)
-    )
+      !detached.snapshot.graph.nodes.some(node => node.id === nodeId)
+    ) {
       detached.snapshot.graph.nodes.push(structuredClone(sourceNode));
+    }
     const source = archiveRecovery(detached, this.confirmed).recoverySources[0];
-    if (!source) return;
+    if (!source) return undefined;
     source.textGenerations[nodeId] = ++this.generation;
     this.recoverySources.push(source);
     this.protected = false;
@@ -604,13 +642,12 @@ export class CollaborationSession {
     return source.id;
   }
 
-  async discardRecoverySource(sourceId: string) {
-    if (this.closed || this.recoverySelection?.sourceId === sourceId)
+  async discardRecoverySource(sourceId: string): Promise<void> {
+    if (this.closed || this.recoverySelection?.sourceId === sourceId) {
       throw problem('ORIGINAL_UNCONFIRMED');
+    }
     const previous = this.recoverySources;
-    this.recoverySources = previous.filter(
-      (value: any) => value.id !== sourceId,
-    );
+    this.recoverySources = previous.filter(value => value.id !== sourceId);
     this.generation++;
     try {
       await this.persist();
@@ -621,7 +658,7 @@ export class CollaborationSession {
     this.changed(this);
   }
 
-  releaseResolvedSources(retainedIds: string[] = []) {
+  releaseResolvedSources(retainedIds: string[] = []): boolean {
     const retained = new Set(retainedIds);
     const next = this.recoverySources.filter(
       source =>
@@ -636,7 +673,9 @@ export class CollaborationSession {
     return true;
   }
 
-  async flush(options = {}) {
+  async flush(
+    options: {automatic?: boolean; queryOnly?: boolean} = {},
+  ): Promise<DurableReceipt | null> {
     if (this.flushing) return this.flushing;
     const operation = this.send(options);
     this.flushing = operation;
@@ -648,7 +687,7 @@ export class CollaborationSession {
     }
   }
 
-  async protect() {
+  async protect(): Promise<boolean> {
     try {
       await this.persist();
       this.journalError = null;
@@ -681,11 +720,19 @@ export class CollaborationSession {
     };
   }
 
-  async send({automatic = false, queryOnly = false} = {}) {
-    if (this.closed || this.status === 'REJECTED')
+  async send({
+    automatic = false,
+    queryOnly = false,
+  }: {
+    automatic?: boolean;
+    queryOnly?: boolean;
+  } = {}): Promise<DurableReceipt | null> {
+    if (this.closed || this.status === 'REJECTED') {
       throw problem('RECOVERY_REQUIRED');
-    if (Object.keys(this.textDrafts).length && !this.inFlight)
+    }
+    if (Object.keys(this.textDrafts).length && !this.inFlight) {
       throw problem('UNAPPLIED_TEXT');
+    }
     const unknown = this.status === 'UNKNOWN';
     const fresh = !this.inFlight && !this.hasRestoredPending;
     if (!this.inFlight) {
@@ -723,14 +770,15 @@ export class CollaborationSession {
       this.protected = false;
     }
     const protection = this.protect();
-    if (!parallel && !(await protection) && this.recoverySelection)
+    if (!parallel && !(await protection) && this.recoverySelection) {
       throw problem('RECOVERY_UNPROTECTED');
+    }
     if (this.closed) return null;
     if (parallel) this.parallelUpdate = request;
     this.status = 'SAVING';
     this.changed(this);
     let acknowledged = false;
-    let phase = unknown ? 'QUERY' : 'SUBMIT';
+    let phase: 'QUERY' | 'SUBMIT' = unknown ? 'QUERY' : 'SUBMIT';
     try {
       let receipt = this.acceptedReceipt;
       if (unknown && !receipt) {
@@ -759,8 +807,9 @@ export class CollaborationSession {
         receipt.updateId !== request.updateId ||
         receipt.epoch !== request.epoch ||
         receipt.payloadHash !== request.payloadHash
-      )
+      ) {
         throw problem('INVALID_RECEIPT');
+      }
       await this.receive(
         {
           ...receipt,
@@ -787,8 +836,8 @@ export class CollaborationSession {
           'local-restoration',
         );
       }
-      let projection: CanvasSnapshot | undefined = this.committedSnapshot,
-        verified = true;
+      let projection: CanvasSnapshot | undefined = this.committedSnapshot;
+      let verified = true;
       if (
         this.inFlightIntents.length &&
         BigInt(this.confirmed.commitSeq) > BigInt(receipt.commitSeq)
@@ -803,12 +852,13 @@ export class CollaborationSession {
       }
       if (this.inFlight === request) this.inFlight = null;
       this.acceptedReceipt = null;
-      const meaning = verified
-        ? acknowledgeIntents(this.intents, this.inFlightIntents, projection)
-        : {
-            pending: structuredClone(this.intents),
-            unapplied: structuredClone(this.inFlightIntents),
-          };
+      const meaning =
+        verified && projection
+          ? acknowledgeIntents(this.intents, this.inFlightIntents, projection)
+          : {
+              pending: structuredClone(this.intents),
+              unapplied: structuredClone(this.inFlightIntents),
+            };
       this.intents = meaning.pending;
       this.inFlightIntents = [];
       if (this.recoverySelection?.updateId === request.updateId) {
@@ -923,22 +973,25 @@ export class CollaborationSession {
           if (this.sealed.originalRejected) this.inFlight = null;
           this.watch();
         }
-      } else this.status = 'UNKNOWN';
+      } else {
+        this.status = 'UNKNOWN';
+      }
       this.changed(this);
       throw error;
     }
   }
 
-  async receive(message: any, persist = true) {
+  async receive(message: CommittedUpdate, persist = true): Promise<void> {
     if (this.closed) return;
     if (message.epoch !== this.confirmed.epoch) throw problem('EPOCH_CHANGED');
-    const incoming = BigInt(message.commitSeq),
-      current = BigInt(this.confirmed.commitSeq);
-    if (incoming > current + 1n && !message.snapshot)
+    const incoming = BigInt(message.commitSeq);
+    const current = BigInt(this.confirmed.commitSeq);
+    if (incoming > current + 1n && !message.snapshot) {
       throw problem('RESYNC_REQUIRED');
+    }
     const update = decode(message.update);
     const local = this.snapshot;
-    const previous = readCanvasDocument(this.committed);
+    const previous = readCanvasDocument<G>(this.committed);
     Y.applyUpdate(this.committed, update, REMOTE);
     const committedUpdate = binary(Y.encodeStateAsUpdate(this.committed));
     if (incoming >= current) {
@@ -949,15 +1002,15 @@ export class CollaborationSession {
         graphHash: message.graphHash,
         update: committedUpdate,
       };
-    } else this.confirmed = {...this.confirmed, update: committedUpdate};
+    } else {
+      this.confirmed = {...this.confirmed, update: committedUpdate};
+    }
     this.generation++;
     const alive = new Set(
-      readCanvasDocument(this.committed).graph.nodes.map(
-        (node: any) => node.id,
-      ),
+      readCanvasDocument<G>(this.committed).graph.nodes.map(node => node.id),
     );
     const previousNodes = new Map(
-      previous.graph.nodes.map((node: any) => [node.id, node]),
+      previous.graph.nodes.map(node => [node.id, node]),
     );
     const restoration = this.pendingRestoration();
     const privateIntents = [...this.inFlightIntents, ...this.intents];
@@ -971,7 +1024,7 @@ export class CollaborationSession {
         .map(intent => intent.id),
     );
     const lost = local.graph.nodes.filter(
-      (node: any) =>
+      node =>
         previousNodes.has(node.id) &&
         !alive.has(node.id) &&
         !restoration?.nodes.includes(node.id) &&
@@ -987,7 +1040,7 @@ export class CollaborationSession {
           ...readable,
           graph: {
             ...readable.graph,
-            nodes: readable.graph.nodes.map((node: any) =>
+            nodes: readable.graph.nodes.map(node =>
               this.textDrafts[node.id]
                 ? {
                     ...node,
@@ -1000,7 +1053,7 @@ export class CollaborationSession {
         intents: structuredClone(privateIntents),
         inFlight: this.inFlight,
         pending: this.pending.map(binary),
-        nodeIds: lost.map((node: any) => node.id),
+        nodeIds: lost.map(node => node.id),
       };
       if (!this.inFlight) this.status = 'REJECTED';
       // Keep the readable preimage before Yjs is allowed to GC a deleted shared subtree.
@@ -1012,18 +1065,19 @@ export class CollaborationSession {
     this.changed(this);
   }
 
-  destroy() {
+  destroy(): void {
     this.closed = true;
     this.doc.destroy();
     this.committed.destroy();
   }
-  pendingRestoration() {
+
+  pendingRestoration(): CanvasRestoration | null {
     const current = this.doc
-        .getMap<CanvasRestoration>('canvas')
-        .get('restoration'),
-      committed = this.committed
-        .getMap<CanvasRestoration>('canvas')
-        .get('restoration');
+      .getMap<CanvasRestoration>('canvas')
+      .get('restoration');
+    const committed = this.committed
+      .getMap<CanvasRestoration>('canvas')
+      .get('restoration');
     return current && current.id !== committed?.id ? current : null;
   }
 }

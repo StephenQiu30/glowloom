@@ -4,8 +4,8 @@ import {Window} from 'happy-dom';
 import * as Y from 'yjs';
 import {randomUUID} from 'node:crypto';
 import {readCanvasDocument, nodeTextBinding} from '../dist/document/model.js';
-import {computeCandidate} from '../dist/runtime/candidate.js';
-import {digest} from '../dist/runtime/admission.js';
+import {computeCandidate} from '../dist/modules/runtime/engine/candidate.js';
+import {digest} from '../dist/modules/runtime/engine/admission.js';
 
 test('real nested Tiptap structural edits and undo pass the runtime and reopen from the accepted binary state', async () => {
   const browser = new Window({url: 'http://localhost'});

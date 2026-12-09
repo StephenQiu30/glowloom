@@ -5,8 +5,9 @@ import {dirname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 import {loadConfig} from '../dist/config/canvas.config.js';
-import {classifyRuntimeError} from '../dist/runtime/runtime.errors.js';
-import {ConcurrencyGate} from '../dist/runtime/concurrency.js';
+import {ConfigService} from '../dist/config/config.service.js';
+import {classifyRuntimeError} from '../dist/common/errors/runtime.errors.js';
+import {ConcurrencyGate} from '../dist/modules/runtime/concurrency.js';
 
 const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 
@@ -26,17 +27,27 @@ async function listSourceFiles(dir) {
 
 test('Canvas controllers belong to their feature modules and source uses named exports', async () => {
   const files = await listSourceFiles(sourceRoot);
+  const relFiles = new Set(
+    files.map(file => relative(sourceRoot, file).replaceAll('\\', '/')),
+  );
+  assert.ok(relFiles.has('main.ts'));
+  assert.ok(relFiles.has('app.module.ts'));
+  assert.ok(relFiles.has('config/config.module.ts'));
+  assert.ok(relFiles.has('modules/health/health.module.ts'));
+  assert.ok(relFiles.has('modules/runtime/runtime.module.ts'));
+  assert.ok(!relFiles.has('bootstrap.ts'));
   const violations = [];
   for (const file of files) {
     const rel = relative(sourceRoot, file).replaceAll('\\', '/');
     const segments = rel.split('/');
     const filename = segments.at(-1) ?? '';
     if (segments.length > 1 && filename.endsWith('.controller.ts')) {
-      const feature = segments[0];
-      assert.ok(
-        files.includes(join(sourceRoot, feature, feature + '.module.ts')),
-        rel,
-      );
+      const feature = segments[0] === 'modules' ? segments[1] : segments[0];
+      const moduleDir =
+        segments[0] === 'modules'
+          ? join(sourceRoot, 'modules', feature)
+          : join(sourceRoot, feature);
+      assert.ok(files.includes(join(moduleDir, feature + '.module.ts')), rel);
     }
     if (filename === 'index.ts') {
       violations.push(`${rel}: handwritten barrel index.ts is forbidden`);
@@ -152,6 +163,9 @@ test('canvas config validation and shared HTTP/gRPC ConcurrencyGate enforce limi
   });
   assert.equal(cfg.port, 4400);
   assert.equal(cfg.maxConcurrent, 6);
+  const configService = new ConfigService(cfg);
+  assert.equal(configService.port, 4400);
+  assert.equal(configService.maxConcurrent, 6);
 
   const gate = new ConcurrencyGate(2);
   const r1 = gate.tryAcquire();

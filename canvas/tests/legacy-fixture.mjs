@@ -1,6 +1,6 @@
 // Isolated acceptance helper: reproduce the experimental missing-container model.
 import * as Y from 'yjs';
-import {digest} from '../dist/runtime/admission.js';
+import {digest} from '../dist/modules/runtime/engine/admission.js';
 import {canonicalJson} from '../dist/document/canonical.js';
 import {
   readCanvasDocument,

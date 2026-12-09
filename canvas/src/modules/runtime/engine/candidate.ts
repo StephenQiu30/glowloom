@@ -1,0 +1,630 @@
+import * as Y from 'yjs';
+import type {CanvasRestoration} from '../../../../types/model.js';
+import type {
+  ServiceDocument,
+  ServiceGraph,
+} from '../../../../types/service-document.js';
+import {
+  canonicalGraphJson,
+  canonicalJson,
+} from '../../../document/canonical.js';
+import {validateCanvasRoots} from '../../../document/canvas-roots.js';
+import {
+  createCanvasDocument,
+  inspectCanvasDocument,
+  readCanvasDocument,
+  validateCanvasTransition,
+} from '../../../document/model.js';
+import {
+  serviceProjection,
+  serviceSnapshot,
+} from '../../../document/projection.js';
+import {RuntimeError} from '../../../common/errors/runtime.errors.js';
+import {AdmissionGate, digest, MAX_UPDATE_BYTES} from './admission.js';
+import {prepareCommands} from './commands.js';
+import {
+  conflictGroups,
+  observeConflictGroups,
+  type ConflictObservation,
+} from './conflicts.js';
+import {prepareTitle} from './metadata.js';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const DECIMAL_PATTERN = /^(0|[1-9][0-9]{0,18})$/;
+const fail = (code: string): RuntimeError => new RuntimeError(code, true);
+
+type JsonRecord = Record<string, unknown>;
+
+interface DocumentEntry extends JsonRecord {
+  id: string;
+}
+
+interface RuntimeDocument extends ServiceDocument {
+  nodes: DocumentEntry[];
+  edges: DocumentEntry[];
+}
+
+interface RuntimeRequest extends JsonRecord {
+  documentId: string;
+  epoch: string;
+  writerTerm: string;
+  commitSeq: string;
+  document: RuntimeDocument;
+}
+
+export interface InitializeCandidateResult {
+  documentId: string;
+  epoch: string;
+  writerTerm: string;
+  commitSeq: string;
+  state: string;
+  stateHash: string;
+  graphHash: string;
+  projection: ServiceDocument;
+}
+
+export interface PrepareCandidateResult extends InitializeCandidateResult {
+  updateId: string;
+  payloadHash: string;
+  effect: 'NO_CHANGE' | 'CAUSAL_CHANGE' | 'VISIBLE_CHANGE';
+  transition: CanvasRestoration | null | undefined;
+  conflictGroups: {writes: string[]; reads: string[]};
+  appliedUpdate: string;
+}
+
+export interface CommandsCandidateResult extends PrepareCandidateResult {
+  commandUpdate: string;
+}
+
+export type CandidateResult =
+  InitializeCandidateResult | PrepareCandidateResult | CommandsCandidateResult;
+
+// The transport carries the binary as base64 together with its public projection.
+// Reserve 1 MiB for bindings, the accepted delta and control envelopes.
+function requireSnapshotCapacity(state: Uint8Array, projection: unknown): void {
+  if (
+    state.byteLength > 8 * 1024 * 1024 ||
+    Math.ceil(state.byteLength / 3) * 4 +
+      Buffer.byteLength(JSON.stringify(projection)) >
+      15 * 1024 * 1024
+  ) {
+    throw fail('STATE_TOO_LARGE');
+  }
+}
+
+export function decodeBinary(value: unknown, limit: number): Buffer {
+  if (
+    typeof value !== 'string' ||
+    value.length > Math.ceil(limit / 3) * 4 ||
+    /[^A-Za-z0-9+/=]/.test(value)
+  ) {
+    throw fail('INVALID_UPDATE');
+  }
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.length > limit || bytes.toString('base64') !== value) {
+    throw fail('INVALID_UPDATE');
+  }
+  return bytes;
+}
+
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isDocumentEntry(value: unknown): value is DocumentEntry {
+  return isRecord(value) && typeof value.id === 'string';
+}
+
+function isDocumentList(value: unknown): value is DocumentEntry[] {
+  return Array.isArray(value) && value.every(isDocumentEntry);
+}
+
+function isRuntimeDocument(value: unknown): value is RuntimeDocument {
+  return (
+    isDocumentEntry(value) &&
+    typeof value.name === 'string' &&
+    typeof value.project_id === 'string' &&
+    value.schema_version === 1 &&
+    value.operation_version === 1 &&
+    isDocumentList(value.nodes) &&
+    isDocumentList(value.edges)
+  );
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
+}
+
+function isDecimal(value: unknown): value is string {
+  return typeof value === 'string' && DECIMAL_PATTERN.test(value);
+}
+
+function validateBinding(request: unknown): asserts request is RuntimeRequest {
+  if (
+    !isRecord(request) ||
+    !isUuid(request.documentId) ||
+    !isUuid(request.epoch) ||
+    !isDecimal(request.writerTerm) ||
+    !isDecimal(request.commitSeq) ||
+    !isDocumentEntry(request.document) ||
+    request.document.id !== request.documentId
+  ) {
+    throw fail('INVALID_BINDING');
+  }
+  if (!isRuntimeDocument(request.document)) {
+    throw fail('UNSUPPORTED_SERVICE_DOCUMENT');
+  }
+}
+
+function isPositionRef(
+  value: unknown,
+): value is {client: number; clock: number} {
+  return (
+    isRecord(value) &&
+    typeof value.client === 'number' &&
+    typeof value.clock === 'number'
+  );
+}
+
+// Garbage-collected subtrees identify deleted container lifetimes in the public
+// update encoding. Deleted characters within a live XmlText remain Items and
+// continue to support concurrent insertion/deletion; never inspect doc.store.
+function rejectDeletedTargets(state: Uint8Array, update: Uint8Array): void {
+  const baseline = Y.decodeUpdate(state);
+  let incoming: ReturnType<typeof Y.decodeUpdate>;
+  try {
+    incoming = Y.decodeUpdate(update);
+  } catch {
+    throw fail('INVALID_UPDATE');
+  }
+  const rangeCount = [...incoming.ds.clients.values()].reduce(
+    (sum, ranges) => sum + ranges.length,
+    0,
+  );
+  if (incoming.structs.length + rangeCount > 20000) {
+    throw fail('UPDATE_TOO_COMPLEX');
+  }
+  const garbage = new Map<number, [number, number][]>();
+  const removedParents = new Set<string>();
+  for (const item of baseline.structs) {
+    if (item instanceof Y.GC) {
+      const ranges = garbage.get(item.id.client) ?? [];
+      ranges.push([item.id.clock, item.id.clock + item.length]);
+      garbage.set(item.id.client, ranges);
+    } else if (
+      item instanceof Y.Item &&
+      item.content instanceof Y.ContentDeleted
+    ) {
+      removedParents.add(`${item.id.client}:${item.id.clock}`);
+    }
+  }
+  const overlaps = (client: number, start: number, end: number): boolean => {
+    const ranges = garbage.get(client) ?? [];
+    let low = 0;
+    let high = ranges.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      const range = ranges[middle];
+      if (!range) break;
+      if (range[1] <= start) low = middle + 1;
+      else high = middle;
+    }
+    const candidate = ranges[low];
+    return candidate !== undefined && candidate[0] < end;
+  };
+  const deleted = (id: unknown): boolean =>
+    isPositionRef(id) && overlaps(id.client, id.clock, id.clock + 1);
+  const known = Y.decodeStateVector(Y.encodeStateVectorFromUpdate(state));
+  for (const struct of incoming.structs) {
+    if (!(struct instanceof Y.Item)) continue;
+    const parent: unknown = struct.parent;
+    if (
+      struct.id.clock + struct.length > (known.get(struct.id.client) ?? 0) &&
+      (deleted(parent) ||
+        (isPositionRef(parent) &&
+          removedParents.has(`${parent.client}:${parent.clock}`)) ||
+        deleted(struct.origin) ||
+        deleted(struct.rightOrigin))
+    ) {
+      throw fail('TARGET_DELETED');
+    }
+  }
+  // Delete sets in state-vector deltas are cumulative. Already committed
+  // tombstones are idempotent, not evidence of a new stale edit. Missing clocks
+  // are separately rejected by AdmissionGate.requireIntegrated.
+}
+
+/** No database, mutable room, or pre-acceptance broadcast is owned by this process. */
+export async function computeCandidate(
+  action: string,
+  request: unknown,
+  binaryUpdate?: Uint8Array,
+): Promise<CandidateResult> {
+  validateBinding(request);
+  const {documentId, epoch, writerTerm, commitSeq} = request;
+  const bound = {documentId, epoch, writerTerm, commitSeq};
+  if (action === 'initialize') {
+    const doc = createCanvasDocument(serviceSnapshot(request.document));
+    try {
+      const snapshot = readCanvasDocument<ServiceGraph>(doc);
+      const state = Y.encodeStateAsUpdate(doc);
+      if (state.byteLength > 8 * 1024 * 1024) throw fail('STATE_TOO_LARGE');
+      const projection = serviceProjection(snapshot, request.document);
+      requireSnapshotCapacity(state, projection);
+      if (canonicalJson(projection) !== canonicalJson(request.document)) {
+        throw fail('MIGRATION_NOT_LOSSLESS');
+      }
+      return {
+        ...bound,
+        state: Buffer.from(state).toString('base64'),
+        stateHash: digest(state),
+        graphHash: digest(canonicalJson(snapshot)),
+        projection,
+      };
+    } finally {
+      doc.destroy();
+    }
+  }
+  if (action === 'commands') {
+    if (!isUuid(request.updateId) || !isRuntimeDocument(request.projection)) {
+      throw fail('INVALID_COMMAND_PROJECTION');
+    }
+    const prepared = prepareCommands(
+      {
+        epoch: request.epoch,
+        updateId: request.updateId,
+        document: request.document,
+        projection: request.projection,
+      },
+      decodeBinary(request.state, 8 * 1024 * 1024),
+    );
+    const preparedResult = (await computeCandidate('prepare', {
+      ...request,
+      ...prepared,
+    })) as PrepareCandidateResult;
+    return {
+      ...preparedResult,
+      commandUpdate: prepared.update,
+    };
+  }
+  if (action === 'rename') {
+    if (
+      !isUuid(request.updateId) ||
+      typeof request.name !== 'string' ||
+      request.name.trim() !== request.name ||
+      !request.name.length ||
+      [...request.name].length > 50
+    ) {
+      throw fail('INVALID_RENAME');
+    }
+    const state = decodeBinary(request.state, 8 * 1024 * 1024);
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, state);
+      const before = readCanvasDocument<ServiceGraph>(doc);
+      if (
+        canonicalJson(serviceProjection(before, request.document)) !==
+        canonicalJson(request.document)
+      ) {
+        throw fail('PROJECTION_DRIFT');
+      }
+      const prepared = prepareTitle({
+        title: request.name,
+        commandId: request.updateId,
+        state: {
+          epoch: request.epoch,
+          modelVersion: 1,
+          lifecycle: 'ACTIVE',
+          commitSeq: request.commitSeq,
+          checkpointSeq: request.commitSeq,
+          checkpoint: String(request.state),
+          checkpointHash: digest(state),
+          graphHash: digest(canonicalGraphJson(before.graph)),
+          tail: [],
+        },
+      });
+      return await computeCandidate('prepare', {
+        ...request,
+        update: prepared.update,
+        payloadHash: prepared.payloadHash,
+      });
+    } finally {
+      doc.destroy();
+    }
+  }
+  if (action !== 'prepare') throw fail('UNKNOWN_ACTION');
+  const state = decodeBinary(request.state, 8 * 1024 * 1024);
+  const update = binaryUpdate?.byteLength
+    ? binaryUpdate
+    : decodeBinary(request.update, MAX_UPDATE_BYTES);
+  if (update.byteLength > MAX_UPDATE_BYTES) throw fail('INVALID_UPDATE');
+  if (!isUuid(request.updateId) || digest(update) !== request.payloadHash) {
+    throw fail('IDENTITY_MISMATCH');
+  }
+  const updateId = request.updateId;
+  const payloadHash = String(request.payloadHash);
+  const restorationNodes = request.restorationNodes ?? [];
+  if (!isDocumentList(restorationNodes)) throw fail('INVALID_RESTORATION');
+  rejectDeletedTargets(state, update);
+  const baseSeq = request.guardBaseSeq;
+  if (baseSeq !== undefined && !isDecimal(baseSeq)) {
+    throw fail('INVALID_WRITE_BASE');
+  }
+  let conflictTargets: ConflictObservation;
+  let previous: ReturnType<typeof readCanvasDocument>;
+  let result: PrepareCandidateResult | undefined;
+  let projectionBase: RuntimeDocument = request.document;
+  const gate = new AdmissionGate({
+    allowedRoots: ['canvas'],
+    validateRoots: validateCanvasRoots,
+    inspectDocument: doc => {
+      previous = readCanvasDocument(doc);
+      conflictTargets = observeConflictGroups(
+        doc,
+        state,
+        update,
+        typeof baseSeq === 'string' && BigInt(baseSeq) < BigInt(commitSeq),
+      );
+      return inspectCanvasDocument(doc);
+    },
+    validateTransition: (before, doc) => {
+      const transition = validateCanvasTransition(before, doc);
+      if (transition) {
+        projectionBase = {
+          ...request.document,
+          nodes: [
+            ...request.document.nodes,
+            ...restorationNodes.filter(
+              node =>
+                transition.nodes.includes(node.id) &&
+                !request.document.nodes.some(live => live.id === node.id),
+            ),
+          ],
+        };
+      }
+      normalizeReferenceLabels(doc, projectionBase, transition);
+      normalizeNodeReferenceLabels(doc, projectionBase, transition);
+      return transition;
+    },
+    project: readCanvasDocument,
+    authorize: async () => true,
+    validate: async snapshot => {
+      serviceProjection(
+        snapshot as ReturnType<typeof readCanvasDocument<ServiceGraph>>,
+        projectionBase,
+      );
+    },
+    store: {
+      receipt: async () => null,
+      load: async () => ({
+        epoch: request.epoch,
+        commitSeq: request.commitSeq,
+        update: state,
+      }),
+      commit: async (_scope, candidate) => {
+        const graphSnapshot = candidate.graph as ReturnType<
+          typeof readCanvasDocument<ServiceGraph>
+        >;
+        requireSnapshotCapacity(
+          candidate.state,
+          serviceProjection(graphSnapshot, projectionBase),
+        );
+        const appliedUpdate = Y.diffUpdate(
+          candidate.state,
+          Y.encodeStateVectorFromUpdate(state),
+        );
+        if (appliedUpdate.byteLength > MAX_UPDATE_BYTES) {
+          throw fail('UPDATE_TOO_LARGE');
+        }
+        result = {
+          ...bound,
+          updateId,
+          payloadHash,
+          state: Buffer.from(candidate.state).toString('base64'),
+          stateHash: digest(candidate.state),
+          graphHash: digest(canonicalJson(candidate.graph)),
+          effect: candidate.effect,
+          transition: candidate.transition as CanvasRestoration | null,
+          conflictGroups: conflictGroups(
+            conflictTargets,
+            previous,
+            graphSnapshot,
+          ),
+          appliedUpdate: Buffer.from(appliedUpdate).toString('base64'),
+          projection: serviceProjection(graphSnapshot, projectionBase),
+        };
+        return {committed: true, receipt: result};
+      },
+    },
+  });
+  await gate.submit(
+    {epoch: request.epoch},
+    {epoch: request.epoch, updateId, update},
+  );
+  if (!result) throw fail('RUNTIME_UNAVAILABLE');
+  return result;
+}
+
+interface ReferenceLabelState {
+  highWater: Record<string, number>;
+  allocations: Record<string, {labelKind: string; ordinal: number}>;
+}
+
+function readLabelState(node: DocumentEntry): ReferenceLabelState | undefined {
+  const config = isRecord(node.config) ? node.config : undefined;
+  const composer = isRecord(config?.composer) ? config.composer : undefined;
+  const labelState = isRecord(composer?.labelState)
+    ? composer.labelState
+    : undefined;
+  if (!labelState) return undefined;
+  return labelState as unknown as ReferenceLabelState;
+}
+
+// Authority is the committed DTO under Go's CAS fence, never a client's counter.
+function normalizeReferenceLabels(
+  doc: Y.Doc,
+  base: RuntimeDocument,
+  transition: CanvasRestoration | null,
+): void {
+  const previous = new Map<string, ReferenceLabelState | undefined>(
+    base.nodes.map(node => [node.id, readLabelState(node)]),
+  );
+  const nodesMap = doc.getMap('canvas').get('nodes') as Y.Map<Y.Map<unknown>>;
+  for (const node of readCanvasDocument<ServiceGraph>(doc).graph.nodes) {
+    if (transition?.nodes.includes(node.id)) continue;
+    const sharedNode = nodesMap.get(node.id);
+    const dataMap = sharedNode?.get('data') as Y.Map<unknown> | undefined;
+    if (!node.references) {
+      if (!previous.has(node.id) || !previous.get(node.id)) continue;
+      // Undoing the first promotion may remove the registry container marker.
+      // Keep an empty registry and its accepted label tombstones in Yjs itself.
+      dataMap?.set('referencesPresent', true);
+      node.references = [];
+    }
+    const labels: ReferenceLabelState = structuredClone(
+      previous.get(node.id) ?? {
+        highWater: {image: 0, video: 0, audio: 0, subject: 0},
+        allocations: {},
+      },
+    );
+    for (const reference of node.references) {
+      const source = isRecord(reference.source) ? reference.source : undefined;
+      const sourceKind =
+        typeof source?.kind === 'string' ? source.kind : undefined;
+      const kind =
+        sourceKind === 'subject' || sourceKind === 'canvas_subject'
+          ? 'subject'
+          : typeof reference.mediaKind === 'string'
+            ? reference.mediaKind
+            : '';
+      if (!['image', 'video', 'audio', 'subject'].includes(kind)) {
+        throw fail('INVALID_REFERENCE');
+      }
+      const refId = String(reference.id);
+      const old = labels.allocations[refId];
+      if (old && old.labelKind !== kind) {
+        throw fail('REFERENCE_IDENTITY_CHANGED');
+      }
+      if (!old) {
+        const ordinal = labels.highWater[kind]!;
+        if (ordinal >= Number.MAX_SAFE_INTEGER) {
+          throw fail('REFERENCE_LABEL_LIMIT');
+        }
+        labels.highWater[kind] = ordinal + 1;
+        Object.defineProperty(labels.allocations, refId, {
+          value: {labelKind: kind, ordinal: ordinal + 1},
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
+    if (canonicalJson(labels) !== canonicalJson(node.labelState ?? {})) {
+      dataMap?.set('labelState', labels);
+    }
+  }
+}
+
+type NodeReferenceLabels = Record<string, {kind: string; ordinal: number}>;
+
+// Node mentions use stable source-node identities, independently of media binding
+// registries. Both public editor paths receive server-assigned display numbers.
+function normalizeNodeReferenceLabels(
+  doc: Y.Doc,
+  base: RuntimeDocument,
+  transition: CanvasRestoration | null,
+): void {
+  const graph = readCanvasDocument<ServiceGraph>(doc).graph;
+  const graphNodes: ServiceGraph['nodes'][number][] = graph.nodes;
+  const graphEdges: ServiceGraph['connections'][number][] = graph.connections;
+  const byId = new Map(graphNodes.map(node => [node.id, node]));
+  const nodesMap = doc.getMap('canvas').get('nodes') as Y.Map<Y.Map<unknown>>;
+  for (const target of graphNodes) {
+    // The trusted inverse owns every restored field, including legacy nodes
+    // whose pre-deletion version did not yet allocate display labels.
+    if (transition?.nodes.includes(target.id)) continue;
+    const baseNode = base.nodes.find(node => node.id === target.id);
+    const baseConfig = isRecord(baseNode?.config) ? baseNode.config : undefined;
+    const baseEditor = isRecord(baseConfig?.editor)
+      ? baseConfig.editor
+      : undefined;
+    const baseMeta = isRecord(baseEditor?.metadata)
+      ? baseEditor.metadata
+      : undefined;
+    const previous = isRecord(baseMeta?.referenceLabels)
+      ? (baseMeta.referenceLabels as NodeReferenceLabels)
+      : undefined;
+    const labels: NodeReferenceLabels = structuredClone(previous ?? {});
+    const high: Record<string, number> = {
+      image: 0,
+      video: 0,
+      audio: 0,
+      text: 0,
+    };
+    for (const value of Object.values(labels)) {
+      high[value.kind] = Math.max(high[value.kind] ?? 0, value.ordinal);
+    }
+    const sourceIds = graphEdges
+      .filter(edge => edge.toNodeId === target.id)
+      .flatMap(edge =>
+        byId.get(edge.fromNodeId)?.type === 'group'
+          ? graphNodes
+              .filter(node => node.parentId === edge.fromNodeId)
+              .map(node => node.id)
+          : [edge.fromNodeId],
+      )
+      .sort();
+    for (const id of sourceIds) {
+      const kind = byId.get(id)?.type;
+      if (kind === undefined || !Object.hasOwn(high, kind)) continue;
+      if (!Object.hasOwn(labels, id)) {
+        const ordinal = high[kind]!;
+        if (ordinal >= Number.MAX_SAFE_INTEGER) {
+          throw fail('REFERENCE_LABEL_LIMIT');
+        }
+        high[kind] = ordinal + 1;
+        labels[id] = {kind, ordinal: ordinal + 1};
+      }
+    }
+    if (Object.keys(labels).length > 10000) {
+      throw fail('REFERENCE_LABEL_LIMIT');
+    }
+    const shared = nodesMap.get(target.id);
+    const labelPrefix: Record<string, string> = {
+      image: '图片',
+      video: '参考视频',
+      audio: '参考音频',
+      text: '文本',
+    };
+    const walk = (element: unknown): void => {
+      if (element instanceof Y.XmlElement && element.nodeName === 'mention') {
+        const id = element.getAttribute('id');
+        const allocation = typeof id === 'string' ? labels[id] : undefined;
+        if (allocation) {
+          const label = labelPrefix[allocation.kind]! + allocation.ordinal;
+          if (element.getAttribute('label') !== label) {
+            element.setAttribute('label', label);
+          }
+          if (element.getAttribute('token') !== label) {
+            element.setAttribute('token', label);
+          }
+        }
+      }
+      if (element instanceof Y.XmlElement || element instanceof Y.XmlFragment) {
+        for (const child of element.toArray()) walk(child);
+      }
+    };
+    const body = shared?.get('body');
+    if (body) walk(body);
+    const targetRefLabels = (target as JsonRecord).referenceLabels;
+    if (
+      (Object.keys(labels).length || targetRefLabels) &&
+      canonicalJson(labels) !== canonicalJson(targetRefLabels ?? {})
+    ) {
+      const dataMap = shared?.get('data');
+      if (dataMap instanceof Y.Map) {
+        dataMap.set('referenceLabels', labels);
+      }
+    }
+  }
+}

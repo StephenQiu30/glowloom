@@ -6,7 +6,7 @@ import {
 } from '../dist/document/model.js';
 import * as model from '../dist/document/model.js';
 import * as Y from 'yjs';
-import {AdmissionGate} from '../dist/runtime/admission.js';
+import {AdmissionGate} from '../dist/modules/runtime/engine/admission.js';
 import {change, MemoryStore, scope} from './fixtures.mjs';
 
 export const canvas = {

@@ -1,3 +1,4 @@
+import type {CanvasGraphShape} from '../../types/model.js';
 import type {
   CollaborationScope,
   JournalWriter,
@@ -8,17 +9,30 @@ export type JournalAccount = Pick<CollaborationScope, 'origin' | 'actorKey'>;
 export type JournalCanvas = JournalAccount &
   Pick<CollaborationScope, 'canvasId'>;
 
+interface JournalMetaRow {
+  id: string;
+  owner: string;
+  canvasId?: string;
+  epoch?: string;
+  sessionId?: string;
+  writer?: string | null;
+  sequence?: number;
+  bytes?: number;
+  generation?: number;
+  present: boolean;
+}
+
 interface JournalTx {
-  meta: (id: string) => Promise<any>;
-  rows: (owner: string) => Promise<any[]>;
-  read: (id: string) => Promise<any>;
-  writeMeta: (row: any) => void;
-  write: (id: string, record: any) => void;
+  meta: (id: string) => Promise<JournalMetaRow | undefined>;
+  rows: (owner: string) => Promise<JournalMetaRow[]>;
+  read: (id: string) => Promise<RecoveryRecord | undefined>;
+  writeMeta: (row: JournalMetaRow) => void;
+  write: (id: string, record: RecoveryRecord) => void;
   remove: (id: string) => void;
   removeMeta: (id: string) => void;
 }
 
-const key = (scope: any) =>
+const key = (scope: CollaborationScope): string =>
   JSON.stringify([
     scope.origin,
     scope.actorKey,
@@ -26,70 +40,84 @@ const key = (scope: any) =>
     scope.epoch,
     scope.sessionId,
   ]);
-const owner = (scope: any) => JSON.stringify([scope.origin, scope.actorKey]);
-const bytes = (value: any) =>
+const owner = (scope: JournalAccount): string =>
+  JSON.stringify([scope.origin, scope.actorKey]);
+const bytes = (value: unknown): number =>
   new TextEncoder().encode(JSON.stringify(value)).byteLength;
-const fail = (code: string) => new Error(code);
+const fail = (code: string): Error => new Error(code);
 
-function validate(record: any) {
-  if (
-    Object.keys(record).some(
-      name =>
-        ![
-          'version',
-          'scope',
-          'generation',
-          'confirmed',
-          'inFlight',
-          'acceptedReceipt',
-          'recoverySources',
-          'recoverySelection',
-          'intents',
-          'inFlightIntents',
-          'automaticReplayAttempts',
-          'pending',
-          'pendingBaseSeq',
-          'snapshot',
-          'forms',
-          'textDrafts',
-          'control',
-          'sealed',
-          'updatedAt',
-        ].includes(name),
-    )
-  )
+const ALLOWED_RECORD_KEYS = new Set([
+  'version',
+  'scope',
+  'generation',
+  'confirmed',
+  'inFlight',
+  'acceptedReceipt',
+  'recoverySources',
+  'recoverySelection',
+  'intents',
+  'inFlightIntents',
+  'automaticReplayAttempts',
+  'pending',
+  'pendingBaseSeq',
+  'snapshot',
+  'forms',
+  'textDrafts',
+  'control',
+  'sealed',
+  'updatedAt',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validate(input: unknown): asserts input is RecoveryRecord {
+  if (!isRecord(input)) throw fail('JOURNAL_FORMAT');
+  if (Object.keys(input).some(name => !ALLOWED_RECORD_KEYS.has(name))) {
     throw fail('JOURNAL_FIELD');
+  }
+  const scope = isRecord(input.scope) ? input.scope : undefined;
+  const confirmed = isRecord(input.confirmed) ? input.confirmed : undefined;
   if (
-    record.version !== 2 ||
-    !Number.isSafeInteger(record.generation) ||
-    record.generation < 0 ||
-    (record.pendingBaseSeq !== undefined &&
-      (typeof record.pendingBaseSeq !== 'string' ||
-        !/^(0|[1-9][0-9]{0,18})$/.test(record.pendingBaseSeq))) ||
-    !Array.isArray(record.intents) ||
-    record.intents.length > 4501 ||
-    !Array.isArray(record.inFlightIntents) ||
-    record.inFlightIntents.length > 4501 ||
-    !Array.isArray(record.recoverySources) ||
-    record.recoverySources.length > 16 ||
-    !Number.isSafeInteger(record.automaticReplayAttempts) ||
-    record.automaticReplayAttempts < 0 ||
-    record.automaticReplayAttempts > 2 ||
-    !record.scope.origin ||
-    !record.scope.epoch ||
-    record.scope.epoch !== record.confirmed.epoch ||
-    !/^USER:[1-9][0-9]*$/.test(record.scope.actorKey) ||
-    !/^[1-9][0-9]*$/.test(record.scope.canvasId) ||
-    !/^[a-f0-9-]{36}$/.test(record.scope.sessionId)
-  )
+    input.version !== 2 ||
+    !Number.isSafeInteger(input.generation) ||
+    (input.generation as number) < 0 ||
+    (input.pendingBaseSeq !== undefined &&
+      (typeof input.pendingBaseSeq !== 'string' ||
+        !/^(0|[1-9][0-9]{0,18})$/.test(input.pendingBaseSeq))) ||
+    !Array.isArray(input.intents) ||
+    input.intents.length > 4501 ||
+    !Array.isArray(input.inFlightIntents) ||
+    input.inFlightIntents.length > 4501 ||
+    !Array.isArray(input.recoverySources) ||
+    input.recoverySources.length > 16 ||
+    !Number.isSafeInteger(input.automaticReplayAttempts) ||
+    (input.automaticReplayAttempts as number) < 0 ||
+    (input.automaticReplayAttempts as number) > 2 ||
+    !scope ||
+    !confirmed ||
+    !scope.origin ||
+    !scope.epoch ||
+    scope.epoch !== confirmed.epoch ||
+    typeof scope.actorKey !== 'string' ||
+    !/^USER:[1-9][0-9]*$/.test(scope.actorKey) ||
+    typeof scope.canvasId !== 'string' ||
+    !/^[1-9][0-9]*$/.test(scope.canvasId) ||
+    typeof scope.sessionId !== 'string' ||
+    !/^[a-f0-9-]{36}$/.test(scope.sessionId)
+  ) {
     throw fail('JOURNAL_FORMAT');
-  const visit = (value: any) => {
+  }
+  const visit = (value: unknown): void => {
     if (
       value === null ||
-      ['string', 'boolean'].includes(typeof value) ||
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
       (typeof value === 'number' && Number.isFinite(value))
-    )
+    ) {
       return;
+    }
     if (Array.isArray(value)) {
       value.forEach(visit);
       return;
@@ -98,43 +126,49 @@ function validate(record: any) {
       !value ||
       typeof value !== 'object' ||
       Object.getPrototypeOf(value) !== Object.prototype
-    )
+    ) {
       throw fail('JOURNAL_FIELD');
+    }
     for (const [name, item] of Object.entries(value)) {
       if (
         /^(cookie|csrf(token)?|authorization|accessToken|refreshToken|providerKey|apiKey|grant|credentials|secret|previewUrl)$/i.test(
           name,
         )
-      )
+      ) {
         throw fail('JOURNAL_FIELD');
+      }
       visit(item);
     }
   };
-  visit(record);
-  if (bytes(record) > 4 * 1024 * 1024) throw fail('JOURNAL_BUDGET');
+  visit(input);
+  if (bytes(input) > 4 * 1024 * 1024) throw fail('JOURNAL_BUDGET');
 }
 
 /** Recovery records never outlive this page/runtime instance. */
 class MemoryJournalDatabase {
-  metadata = new Map();
-  records = new Map();
-  queue: Promise<any> = Promise.resolve();
+  private metadata = new Map<string, JournalMetaRow>();
+  private records = new Map<string, RecoveryRecord>();
+  private queue: Promise<unknown> = Promise.resolve();
+
   run<T>(action: (tx: JournalTx) => Promise<T>): Promise<T> {
     const operation = this.queue
-      .catch(() => {})
+      .catch(() => undefined)
       .then(async () => {
-        const meta = structuredClone(this.metadata),
-          data = structuredClone(this.records);
+        const meta = structuredClone(this.metadata);
+        const data = structuredClone(this.records);
         const result = await action({
-          meta: async (id: string) => meta.get(id),
-          rows: async (owner: string) =>
-            [...meta.values()].filter((row: any) => row.owner === owner),
-          read: async (id: string) => data.get(id),
-          writeMeta: (row: any) => meta.set(row.id, structuredClone(row)),
-          write: (id: string, record: any) =>
-            data.set(id, structuredClone(record)),
-          remove: (id: string) => data.delete(id),
-          removeMeta: (id: string) => meta.delete(id),
+          meta: async id => meta.get(id),
+          rows: async ownerKey =>
+            [...meta.values()].filter(row => row.owner === ownerKey),
+          read: async id => data.get(id),
+          writeMeta: row => meta.set(row.id, structuredClone(row)),
+          write: (id, record) => data.set(id, structuredClone(record)),
+          remove: id => {
+            data.delete(id);
+          },
+          removeMeta: id => {
+            meta.delete(id);
+          },
         });
         this.metadata = meta;
         this.records = data;
@@ -146,19 +180,22 @@ class MemoryJournalDatabase {
 }
 
 export class CollaborationJournal {
-  declare private database: MemoryJournalDatabase;
+  private readonly database: MemoryJournalDatabase;
+
   constructor(database = new MemoryJournalDatabase()) {
     this.database = database;
   }
 
-  async open(scope: CollaborationScope): Promise<JournalWriter> {
-    const id = key(scope),
-      account = owner(scope),
-      marker = 'actor:' + account;
+  async open<G extends CanvasGraphShape = CanvasGraphShape>(
+    scope: CollaborationScope,
+  ): Promise<JournalWriter<G>> {
+    const id = key(scope);
+    const account = owner(scope);
+    const marker = 'actor:' + account;
     const writer = crypto.randomUUID();
-    const actorGeneration = await this.database.run(async (tx: JournalTx) => {
-      const previous = await tx.meta(id),
-        actor = await tx.meta(marker);
+    const actorGeneration = await this.database.run(async tx => {
+      const previous = await tx.meta(id);
+      const actor = await tx.meta(marker);
       tx.writeMeta({
         id,
         owner: account,
@@ -166,53 +203,67 @@ export class CollaborationJournal {
         epoch: scope.epoch,
         sessionId: scope.sessionId,
         writer,
-        sequence: previous?.present ? previous.sequence : 0,
+        sequence: previous?.present ? (previous.sequence ?? 0) : 0,
         bytes: previous?.bytes ?? 0,
         present: previous?.present ?? false,
       });
       return actor?.generation ?? 0;
     });
-    return this.#writer(scope, writer, actorGeneration);
+    return this.#writer<G>(scope, writer, actorGeneration);
   }
 
   /** One local transaction retains the source inside the new record and never needs a seventeenth slot. */
-  async transplant(source: any, target: any): Promise<JournalWriter> {
+  async transplant<G extends CanvasGraphShape = CanvasGraphShape>(
+    source: RecoveryRecord<G>,
+    target: RecoveryRecord<G>,
+  ): Promise<JournalWriter<G>> {
     validate(source);
     validate(target);
-    for (const field of ['origin', 'actorKey', 'canvasId', 'sessionId'])
-      if (source.scope[field] !== target.scope[field])
+    for (const field of [
+      'origin',
+      'actorKey',
+      'canvasId',
+      'sessionId',
+    ] as const) {
+      if (source.scope[field] !== target.scope[field]) {
         throw fail('JOURNAL_SCOPE');
+      }
+    }
     if (target.generation <= source.generation) throw fail('JOURNAL_SEQUENCE');
-    const from = key(source.scope),
-      to = key(target.scope),
-      account = owner(source.scope);
-    const expected = JSON.stringify(source),
-      replacement = structuredClone(target),
-      size = bytes(target);
+    const from = key(source.scope);
+    const to = key(target.scope);
+    const account = owner(source.scope);
+    const expected = JSON.stringify(source);
+    const replacement = structuredClone(target) as unknown as RecoveryRecord;
+    const size = bytes(target);
     const writer = crypto.randomUUID();
-    const actorGeneration = await this.database.run(async (tx: JournalTx) => {
-      const previous = await tx.meta(from),
-        current = await tx.read(from);
-      if (!previous?.present || JSON.stringify(current) !== expected)
+    const actorGeneration = await this.database.run(async tx => {
+      const previous = await tx.meta(from);
+      const current = await tx.read(from);
+      if (!previous?.present || JSON.stringify(current) !== expected) {
         throw fail('JOURNAL_SOURCE_CHANGED');
-      if (previous.writer != null) throw fail('JOURNAL_SOURCE_BUSY');
+      }
+      if (previous.writer !== null && previous.writer !== undefined) {
+        throw fail('JOURNAL_SOURCE_BUSY');
+      }
       const retained = replacement.recoverySources;
-      const same = (left: any, right: any) =>
+      const same = (left: unknown, right: unknown): boolean =>
         JSON.stringify(left) === JSON.stringify(right);
       if (
         !retained.length ||
         source.recoverySources.some(
-          (old: any) =>
+          old =>
             !retained.some(
-              (next: any) =>
+              next =>
                 next.id === old.id &&
                 same(next.sealed, old.sealed) &&
                 same(next.forms, old.forms) &&
                 same(next.textDrafts, old.textDrafts),
             ),
         )
-      )
+      ) {
         throw fail('JOURNAL_SOURCE_RETENTION');
+      }
       const privateRoot =
         source.sealed ||
         source.inFlight ||
@@ -223,7 +274,7 @@ export class CollaborationJournal {
         privateRoot &&
         !source.recoverySelection &&
         !retained.some(
-          (next: any) =>
+          next =>
             same(next.scope, source.scope) &&
             same(
               next.sealed.snapshot,
@@ -232,18 +283,20 @@ export class CollaborationJournal {
             same(next.forms, source.forms) &&
             same(next.textDrafts, source.textDrafts ?? {}),
         )
-      )
+      ) {
         throw fail('JOURNAL_SOURCE_RETENTION');
+      }
       if (from !== to && (await tx.meta(to))) throw fail('JOURNAL_TARGET_BUSY');
       const others = (await tx.rows(account)).filter(
-        (row: any) => row.present && row.id !== from && row.id !== to,
+        row => row.present && row.id !== from && row.id !== to,
       );
       if (
         others.length >= 16 ||
-        others.reduce((sum: number, row: any) => sum + row.bytes, size) >
+        others.reduce((sum, row) => sum + (row.bytes ?? 0), size) >
           64 * 1024 * 1024
-      )
+      ) {
         throw fail('JOURNAL_BUDGET');
+      }
       const actor = await tx.meta('actor:' + account);
       tx.remove(from);
       tx.removeMeta(from);
@@ -261,28 +314,34 @@ export class CollaborationJournal {
       tx.write(to, replacement);
       return actor?.generation ?? 0;
     });
-    return this.#writer(target.scope, writer, actorGeneration);
+    return this.#writer<G>(target.scope, writer, actorGeneration);
   }
 
-  #writer(scope: any, writer: string, actorGeneration: number): JournalWriter {
-    const id = key(scope),
-      account = owner(scope),
-      marker = 'actor:' + account;
+  #writer<G extends CanvasGraphShape>(
+    scope: CollaborationScope,
+    writer: string,
+    actorGeneration: number,
+  ): JournalWriter<G> {
+    const id = key(scope);
+    const account = owner(scope);
+    const marker = 'actor:' + account;
     return {
-      put: async (input: any) => {
-        const record = structuredClone(input);
+      put: async (input: RecoveryRecord<G>) => {
+        const record = structuredClone(input) as unknown as RecoveryRecord;
         validate(record);
         if (key(record.scope) !== id) throw fail('JOURNAL_SCOPE');
-        await this.database.run(async (tx: JournalTx) => {
-          const previous = await tx.meta(id),
-            actor = await tx.meta(marker);
+        await this.database.run(async tx => {
+          const previous = await tx.meta(id);
+          const actor = await tx.meta(marker);
           if (
             previous?.writer !== writer ||
             (actor?.generation ?? 0) !== actorGeneration
-          )
+          ) {
             throw fail('JOURNAL_INVALIDATED');
-          if ((previous?.sequence ?? 0) > record.generation)
+          }
+          if ((previous?.sequence ?? 0) > record.generation) {
             throw fail('JOURNAL_SEQUENCE');
+          }
           const clean =
             !record.inFlight &&
             !record.acceptedReceipt &&
@@ -295,17 +354,18 @@ export class CollaborationJournal {
             !record.control &&
             !Object.keys(record.textDrafts ?? {}).length &&
             !Object.keys(record.forms ?? {}).length;
-          const size = clean ? 0 : bytes(record),
-            others = (await tx.rows(account)).filter(
-              (row: any) => row.present && row.id !== id,
-            );
+          const size = clean ? 0 : bytes(record);
+          const others = (await tx.rows(account)).filter(
+            row => row.present && row.id !== id,
+          );
           if (
             !clean &&
             (others.length >= 16 ||
-              others.reduce((sum: number, row: any) => sum + row.bytes, size) >
+              others.reduce((sum, row) => sum + (row.bytes ?? 0), size) >
                 64 * 1024 * 1024)
-          )
+          ) {
             throw fail('JOURNAL_BUDGET');
+          }
           tx.writeMeta({
             id,
             owner: account,
@@ -322,7 +382,7 @@ export class CollaborationJournal {
         });
       },
       close: () =>
-        this.database.run(async (tx: JournalTx) => {
+        this.database.run(async tx => {
           const current = await tx.meta(id);
           if (current?.writer === writer) {
             if (!current.present) tx.removeMeta(id);
@@ -332,65 +392,96 @@ export class CollaborationJournal {
     };
   }
 
-  list(scope: JournalCanvas): Promise<RecoveryRecord[]> {
-    return this.database.run(async (tx: JournalTx) => {
+  list<G extends CanvasGraphShape = CanvasGraphShape>(
+    scope: JournalCanvas,
+  ): Promise<RecoveryRecord<G>[]> {
+    return this.database.run(async tx => {
       const rows = (await tx.rows(owner(scope))).filter(
-        (row: any) => row.present && row.canvasId === scope.canvasId,
+        row => row.present && row.canvasId === scope.canvasId,
       );
-      const records = await Promise.all(
-        rows.map((row: any) => tx.read(row.id)),
-      );
-      records.forEach(validate);
-      return structuredClone(records);
+      const records = await Promise.all(rows.map(row => tx.read(row.id)));
+      const valid: RecoveryRecord<G>[] = [];
+      for (const record of records) {
+        validate(record);
+        valid.push(structuredClone(record) as unknown as RecoveryRecord<G>);
+      }
+      return valid;
     });
   }
 
-  summarizeActor(origin: string, actorKey: string) {
-    return this.database.run(async (tx: JournalTx) => {
+  summarizeActor(
+    origin: string,
+    actorKey: string,
+  ): Promise<
+    {
+      canvasId: string;
+      scope: 'USER';
+      count: number;
+      bytes: number;
+      unsupported: false;
+    }[]
+  > {
+    return this.database.run(async tx => {
       const rows = (await tx.rows(owner({origin, actorKey}))).filter(
-        (row: any) => row.present,
+        row => row.present,
       );
-      const summaries = new Map();
+      const summaries = new Map<
+        string,
+        {
+          canvasId: string;
+          scope: 'USER';
+          count: number;
+          bytes: number;
+          unsupported: false;
+        }
+      >();
       for (const row of rows) {
+        if (!row.canvasId) continue;
         const value = summaries.get(row.canvasId) ?? {
           canvasId: row.canvasId,
-          scope: 'USER',
+          scope: 'USER' as const,
           count: 0,
           bytes: 0,
-          unsupported: false,
+          unsupported: false as const,
         };
         value.count++;
-        value.bytes += row.bytes;
+        value.bytes += row.bytes ?? 0;
         summaries.set(row.canvasId, value);
       }
       return [...summaries.values()];
     });
   }
 
-  removeCanvas(scope: JournalCanvas) {
+  removeCanvas(scope: JournalCanvas): Promise<void> {
     return this.discard(scope, false);
   }
-  removeRecord(scope: CollaborationScope) {
-    return this.database.run(async (tx: JournalTx) => {
+
+  removeRecord(scope: CollaborationScope): Promise<void> {
+    return this.database.run(async tx => {
       tx.removeMeta(key(scope));
       tx.remove(key(scope));
     });
   }
-  removeActor(origin: string, actorKey: string) {
+
+  removeActor(origin: string, actorKey: string): Promise<void> {
     return this.discard({origin, actorKey}, true);
   }
-  countActor(origin: string, actorKey: string) {
+
+  countActor(origin: string, actorKey: string): Promise<number> {
     return this.summarizeActor(origin, actorKey).then(rows =>
-      rows.reduce((sum: number, row: any) => sum + row.count, 0),
+      rows.reduce((sum, row) => sum + row.count, 0),
     );
   }
 
-  discard(scope: any, all: boolean) {
-    return this.database.run(async (tx: JournalTx) => {
+  discard(
+    scope: JournalAccount & {canvasId?: string},
+    all: boolean,
+  ): Promise<void> {
+    return this.database.run(async tx => {
       const account = owner(scope);
       if (all) {
-        const id = 'actor:' + account,
-          marker = await tx.meta(id);
+        const id = 'actor:' + account;
+        const marker = await tx.meta(id);
         tx.writeMeta({
           id,
           owner: account,
@@ -399,8 +490,9 @@ export class CollaborationJournal {
         });
       }
       for (const row of await tx.rows(account)) {
-        if (!row.canvasId || (!all && row.canvasId !== scope.canvasId))
+        if (!row.canvasId || (!all && row.canvasId !== scope.canvasId)) {
           continue;
+        }
         tx.removeMeta(row.id);
         tx.remove(row.id);
       }

@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import {digest} from '../dist/runtime/admission.js';
+import {digest} from '../dist/modules/runtime/engine/admission.js';
 import {
   readCanvasDocument,
   applyCanvasChanges,

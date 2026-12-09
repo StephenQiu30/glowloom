@@ -1,29 +1,68 @@
+import type {JSONContent} from '@tiptap/core';
+import type {CanvasSnapshot, CanvasTextDraft} from '../../types/model.js';
+import type {
+  ServiceDocument,
+  ServiceGraph,
+} from '../../types/service-document.js';
 import {canonicalJson} from './canonical.js';
 import {normalizeRichText} from './rich-text-schema.js';
 
+type JsonRecord = Record<string, unknown>;
+type ServiceGraphNode = ServiceGraph['nodes'][number];
+type ServiceGraphEdge = ServiceGraph['connections'][number];
+
+function isRecord(value: unknown): value is JsonRecord {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): JsonRecord {
+  return isRecord(value) ? value : {};
+}
+
 // In-memory editor DTOs include absent optional properties as undefined. Match
 // the wire JSON representation before entering the canonical shared graph.
-const clone = (v: any): any => {
-  if (Array.isArray(v)) return v.map(item => clone(item ?? null));
-  if (v && typeof v === 'object')
+function cloneJson<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map(item => cloneJson(item ?? null)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(v)
+      Object.entries(value)
         .filter(([, item]) => item !== undefined)
-        .map(([key, item]) => [key, clone(item)]),
-    );
-  return v;
-};
-const equal = (a: any, b: any) => canonicalJson(a) === canonicalJson(b);
-const serverFields = ['content_version', 'input_revision', 'last_operation_id'];
-const emptyDocument = () => ({type: 'doc', content: [{type: 'paragraph'}]});
-function textDocument(node: any) {
-  const stored = node.config?.rich_text ?? node.config?.editor?.document;
-  if (stored)
+        .map(([key, item]) => [key, cloneJson(item)]),
+    ) as T;
+  }
+  return value;
+}
+
+const equal = (a: unknown, b: unknown): boolean =>
+  canonicalJson(a) === canonicalJson(b);
+const SERVER_FIELDS = [
+  'content_version',
+  'input_revision',
+  'last_operation_id',
+] as const;
+const emptyDocument = (): JSONContent => ({
+  type: 'doc',
+  content: [{type: 'paragraph'}],
+});
+
+function textDocument(node: JsonRecord): CanvasTextDraft | undefined {
+  const config = isRecord(node.config) ? node.config : undefined;
+  const editor = isRecord(config?.editor) ? config.editor : undefined;
+  const stored = isRecord(config?.rich_text)
+    ? config.rich_text
+    : isRecord(editor?.document)
+      ? editor.document
+      : undefined;
+  if (stored) {
     return {schemaVersion: 1, content: normalizeRichText(stored.content)};
+  }
   if (node.node_type !== 'text') return undefined;
-  const content = node.config?.composer?.document ?? {
+  const composer = isRecord(config?.composer) ? config.composer : undefined;
+  const content = composer?.document ?? {
     type: 'doc',
-    content: String(node.config?.text ?? '')
+    content: String(config?.text ?? '')
       .split('\n')
       .map(text => ({
         type: 'paragraph',
@@ -32,15 +71,96 @@ function textDocument(node: any) {
   };
   return {schemaVersion: 1, content: normalizeRichText(content)};
 }
+
 /** Go controls authorization/revisions; only graph fields enter the shared document. */
-export function serviceSnapshot(dto: any) {
+export function serviceSnapshot(
+  dto: ServiceDocument,
+): CanvasSnapshot<ServiceGraph> {
   if (
     dto.schema_version !== 1 ||
     dto.operation_version !== 1 ||
     !Array.isArray(dto.nodes) ||
     !Array.isArray(dto.edges)
-  )
+  ) {
     throw new Error('UNSUPPORTED_SERVICE_DOCUMENT');
+  }
+  const nodes: ServiceGraphNode[] = dto.nodes.map(source => {
+    const native = cloneJson(source);
+    const config = isRecord(native.config) ? native.config : {};
+    const editor = isRecord(config.editor) ? config.editor : undefined;
+    for (const key of [
+      ...SERVER_FIELDS,
+      'id',
+      'title',
+      'x',
+      'y',
+      'width',
+      'height',
+      'parent_id',
+      'z_index',
+    ]) {
+      delete native[key];
+    }
+    const body = textDocument(source);
+    for (const key of ['rich_text', 'text', 'format', 'format_version']) {
+      delete config[key];
+    }
+    if (isRecord(config.composer)) {
+      delete config.composer.document;
+      delete config.composer.references;
+      delete config.composer.labelState;
+    }
+    if (editor) {
+      delete editor.document;
+      delete editor.parameters;
+      if (isRecord(editor.metadata)) delete editor.metadata.referenceLabels;
+    }
+    const srcConfig = isRecord(source.config) ? source.config : undefined;
+    const srcComposer = isRecord(srcConfig?.composer)
+      ? srcConfig.composer
+      : undefined;
+    const srcEditor = isRecord(srcConfig?.editor)
+      ? srcConfig.editor
+      : undefined;
+    const srcMeta = isRecord(srcEditor?.metadata)
+      ? srcEditor.metadata
+      : undefined;
+    const node: ServiceGraphNode = {
+      id: String(source.id),
+      type:
+        source.node_type === 'generation' ? 'config' : String(source.node_type),
+      nodeTypeVersion: 1,
+      title: String(source.title),
+      position: {x: Number(source.x), y: Number(source.y)},
+      ...(source.width !== undefined ? {width: Number(source.width)} : {}),
+      ...(source.height !== undefined ? {height: Number(source.height)} : {}),
+      parentId: typeof source.parent_id === 'string' ? source.parent_id : null,
+      zIndex: Number(source.z_index),
+      native,
+      ...(isRecord(srcMeta?.referenceLabels)
+        ? {referenceLabels: cloneJson(srcMeta.referenceLabels)}
+        : {}),
+      ...(srcComposer && Array.isArray(srcComposer.references)
+        ? {references: cloneJson(srcComposer.references as JsonRecord[])}
+        : {}),
+      ...(srcComposer && isRecord(srcComposer.labelState)
+        ? {labelState: cloneJson(srcComposer.labelState)}
+        : {}),
+      ...(isRecord(srcEditor?.parameters)
+        ? {parameters: cloneJson(srcEditor.parameters)}
+        : {}),
+      ...(body ? {textDocument: body} : {}),
+    };
+    return node;
+  });
+
+  const connections: ServiceGraphEdge[] = dto.edges.map(edge => ({
+    id: String(edge.id),
+    fromNodeId: String(edge.source_node_id),
+    toNodeId: String(edge.target_node_id),
+    native: cloneJson(edge),
+  }));
+
   return {
     title: dto.name,
     graph: {
@@ -48,78 +168,19 @@ export function serviceSnapshot(dto: any) {
       serviceVersion: 1,
       documentId: dto.id,
       projectId: dto.project_id,
-      nodes: dto.nodes.map((source: any) => {
-        const native = clone(source),
-          config = native.config ?? {},
-          editor = config.editor;
-        for (const key of [
-          ...serverFields,
-          'id',
-          'title',
-          'x',
-          'y',
-          'width',
-          'height',
-          'parent_id',
-          'z_index',
-        ])
-          delete native[key];
-        const body = textDocument(source);
-        for (const key of ['rich_text', 'text', 'format', 'format_version'])
-          delete config[key];
-        if (config.composer) {
-          delete config.composer.document;
-          delete config.composer.references;
-          delete config.composer.labelState;
-        }
-        if (editor) {
-          delete editor.document;
-          delete editor.parameters;
-          if (editor.metadata) delete editor.metadata.referenceLabels;
-        }
-        return {
-          id: source.id,
-          type: source.node_type === 'generation' ? 'config' : source.node_type,
-          nodeTypeVersion: 1,
-          title: source.title,
-          position: {x: source.x, y: source.y},
-          ...(source.width !== undefined ? {width: source.width} : {}),
-          ...(source.height !== undefined ? {height: source.height} : {}),
-          parentId: source.parent_id ?? null,
-          zIndex: source.z_index,
-          native,
-          ...(source.config?.editor?.metadata?.referenceLabels
-            ? {
-                referenceLabels: clone(
-                  source.config.editor.metadata.referenceLabels,
-                ),
-              }
-            : {}),
-          ...(source.config?.composer
-            ? {
-                references: clone(source.config.composer.references),
-                labelState: clone(source.config.composer.labelState),
-              }
-            : {}),
-          ...(source.config?.editor?.parameters
-            ? {parameters: clone(source.config.editor.parameters)}
-            : {}),
-          ...(body ? {textDocument: body} : {}),
-        };
-      }),
-      connections: dto.edges.map((edge: any) => ({
-        id: edge.id,
-        fromNodeId: edge.source_node_id,
-        toNodeId: edge.target_node_id,
-        native: clone(edge),
-      })),
-    },
+      nodes,
+      connections,
+    } as ServiceGraph,
   };
 }
-function composerProjection(content: any, original?: any) {
+
+function composerProjection(
+  content: JSONContent,
+  original?: JsonRecord,
+): JsonRecord {
   // The shared native config intentionally omits the derived document/registry.
   // A newly materialized shell must still project a complete service composer.
-  const composer = {
+  const composer: JsonRecord = {
     schemaVersion: 1,
     document: emptyDocument(),
     references: [],
@@ -130,36 +191,39 @@ function composerProjection(content: any, original?: any) {
       highWater: {image: 0, video: 0, audio: 0, subject: 0},
       allocations: {},
     },
-    ...clone(original ?? {}),
+    ...cloneJson(original ?? {}),
   };
-  const paragraphs: import('@tiptap/core').JSONContent[] = [];
-  let inline: import('@tiptap/core').JSONContent[] = [];
-  const flush = () => {
+  const paragraphs: JSONContent[] = [];
+  let inline: JSONContent[] = [];
+  const flush = (): void => {
     if (inline.length) {
       paragraphs.push({type: 'paragraph', content: inline});
       inline = [];
     }
   };
-  const visit = (part: any) => {
-    if (part.type === 'text' && part.text)
+  const visit = (part: JSONContent): void => {
+    if (part.type === 'text' && part.text) {
       inline.push({type: 'text', text: part.text});
-    else if (part.type === 'hardBreak') inline.push({type: 'hardBreak'});
-    else if (part.type === 'reference')
+    } else if (part.type === 'hardBreak') {
+      inline.push({type: 'hardBreak'});
+    } else if (part.type === 'reference') {
       inline.push({
         type: 'reference',
-        attrs: {referenceId: part.attrs.referenceId},
+        attrs: {referenceId: part.attrs?.referenceId},
       });
-    else if (part.type === 'mention') {
+    } else if (part.type === 'mention') {
       const text = String(part.attrs?.token ?? part.attrs?.label ?? '');
       if (text) inline.push({type: 'text', text});
     } else {
       for (const child of part.content ?? []) visit(child);
       if (
+        part.type &&
         ['paragraph', 'heading', 'codeBlock', 'horizontalRule'].includes(
           part.type,
         )
-      )
+      ) {
         flush();
+      }
     }
   };
   visit(content);
@@ -170,20 +234,29 @@ function composerProjection(content: any, original?: any) {
   };
   return composer;
 }
+
 /** Projection uses the current authorized DTO for server-owned versions, never client claims. */
-export function serviceProjection(snapshot: any, base: any) {
+export function serviceProjection<T extends ServiceDocument>(
+  snapshot: CanvasSnapshot<ServiceGraph>,
+  base: T,
+): T {
   if (
     snapshot.graph.serviceVersion !== 1 ||
     snapshot.graph.documentId !== base.id ||
     snapshot.graph.projectId !== base.project_id
-  )
+  ) {
     throw new Error('DOCUMENT_IDENTITY_MISMATCH');
-  const previous = new Map<string, any>(base.nodes.map((n: any) => [n.id, n]));
-  const nodes = snapshot.graph.nodes.map((node: any) => {
-    const original = previous.get(node.id),
-      native = clone(node.native),
-      config = native.config ?? {};
-    const result = {
+  }
+  const previous = new Map<string, JsonRecord>(
+    base.nodes.map(node => [String(node.id), node]),
+  );
+  const graphNodes: ServiceGraphNode[] = snapshot.graph.nodes;
+  const graphConnections: ServiceGraphEdge[] = snapshot.graph.connections;
+  const nodes = graphNodes.map(node => {
+    const original = previous.get(node.id);
+    const native = cloneJson(node.native);
+    const config = isRecord(native.config) ? native.config : {};
+    const result: JsonRecord = {
       ...native,
       id: node.id,
       title: node.title,
@@ -195,85 +268,117 @@ export function serviceProjection(snapshot: any, base: any) {
       z_index: node.zIndex,
       config,
     };
-    for (const key of serverFields) {
+    for (const key of SERVER_FIELDS) {
       delete result[key];
       if (original && Object.hasOwn(original, key)) result[key] = original[key];
     }
-    if (node.referenceLabels) {
-      config.editor ??= {schemaVersion: 1};
-      config.editor.metadata ??= {};
-      config.editor.metadata.referenceLabels = clone(node.referenceLabels);
+    const referenceLabels = (node as JsonRecord).referenceLabels;
+    if (referenceLabels) {
+      const editor = isRecord(config.editor)
+        ? config.editor
+        : (config.editor = {schemaVersion: 1});
+      const metadata = isRecord(editor.metadata)
+        ? editor.metadata
+        : (editor.metadata = {});
+      metadata.referenceLabels = cloneJson(referenceLabels);
     }
+    const origConfig = isRecord(original?.config) ? original.config : undefined;
+    const origComposer = isRecord(origConfig?.composer)
+      ? origConfig.composer
+      : undefined;
     if (node.references) {
-      config.composer ??= composerProjection(emptyDocument());
-      config.composer.references = clone(node.references);
-      config.composer.labelState = clone(node.labelState);
-    } else if (config.composer && original?.config?.composer) {
+      const composer = isRecord(config.composer)
+        ? config.composer
+        : (config.composer = composerProjection(emptyDocument()));
+      composer.references = cloneJson(node.references);
+      composer.labelState = cloneJson(node.labelState);
+    } else if (isRecord(config.composer) && origComposer) {
       // Plain-text promotion can derive a composer before its unchanged
       // registry enters Yjs. A later native-field edit carries only its shell.
       // Explicit shared registries (including []) always take precedence.
-      config.composer.references = clone(original.config.composer.references);
-      config.composer.labelState = clone(original.config.composer.labelState);
+      config.composer.references = cloneJson(origComposer.references);
+      config.composer.labelState = cloneJson(origComposer.labelState);
     }
     if (node.parameters) {
-      config.editor ??= {schemaVersion: 1};
-      config.editor.parameters = clone(node.parameters);
+      const editor = isRecord(config.editor)
+        ? config.editor
+        : (config.editor = {schemaVersion: 1});
+      editor.parameters = cloneJson(node.parameters);
     }
     if (node.textDocument) {
       const old = original && textDocument(original);
       if (
         old &&
         equal(old, node.textDocument) &&
-        (!node.references || original.config?.composer)
+        (!node.references || origComposer)
       ) {
-        for (const key of ['text', 'format', 'format_version'])
-          if (Object.hasOwn(original.config, key))
-            config[key] = clone(original.config[key]);
-        if (!config.composer && original.config.composer)
-          config.composer = clone(original.config.composer);
-        if (config.composer)
-          config.composer.document = clone(original.config.composer.document);
-        if (original.config.rich_text)
-          config.rich_text = clone(original.config.rich_text);
-        if (original.config.editor?.document) {
-          config.editor ??= {schemaVersion: 1};
-          config.editor.document = clone(original.config.editor.document);
+        if (origConfig) {
+          for (const key of ['text', 'format', 'format_version']) {
+            if (Object.hasOwn(origConfig, key)) {
+              config[key] = cloneJson(origConfig[key]);
+            }
+          }
+          if (!config.composer && origComposer) {
+            config.composer = cloneJson(origComposer);
+          }
+          if (isRecord(config.composer) && origComposer) {
+            config.composer.document = cloneJson(origComposer.document);
+          }
+          if (origConfig.rich_text) {
+            config.rich_text = cloneJson(origConfig.rich_text);
+          }
+          const origEditor = isRecord(origConfig.editor)
+            ? origConfig.editor
+            : undefined;
+          if (origEditor?.document) {
+            const editor = isRecord(config.editor)
+              ? config.editor
+              : (config.editor = {schemaVersion: 1});
+            editor.document = cloneJson(origEditor.document);
+          }
         }
       } else if (result.node_type === 'text') {
         delete config.text;
         config.format = 'tiptap';
         config.format_version = 1;
-        config.rich_text = clone(node.textDocument);
+        config.rich_text = cloneJson(node.textDocument);
         config.composer = composerProjection(
           node.textDocument.content,
-          config.composer,
+          isRecord(config.composer) ? config.composer : undefined,
         );
       } else {
-        config.editor ??= {schemaVersion: 1};
-        config.editor.document = clone(node.textDocument);
+        const editor = isRecord(config.editor)
+          ? config.editor
+          : (config.editor = {schemaVersion: 1});
+        editor.document = cloneJson(node.textDocument);
       }
     }
     // Go omits an empty editor metadata map. Preserve nonempty metadata and
     // accept older shared documents that materialized the empty object.
+    const editorObj = isRecord(config.editor) ? config.editor : undefined;
     if (
-      config.editor?.metadata &&
-      !Object.keys(config.editor.metadata).length &&
-      !original?.config?.editor?.metadata
+      editorObj &&
+      isRecord(editorObj.metadata) &&
+      !Object.keys(editorObj.metadata).length &&
+      !asRecord(origConfig?.editor).metadata
     ) {
-      delete config.editor.metadata;
+      delete editorObj.metadata;
     }
     // Go omits empty file lists. Older subject editors stored an empty array.
     if (
-      Array.isArray(config.editor?.files) &&
-      config.editor.files.length === 0 &&
-      original?.config?.editor?.files === undefined
+      editorObj &&
+      Array.isArray(editorObj.files) &&
+      editorObj.files.length === 0 &&
+      asRecord(origConfig?.editor).files === undefined
     ) {
-      delete config.editor.files;
+      delete editorObj.files;
     }
     // TimelineClip serializes unbound nullable fields as null in Go. Older
     // browser editors could leave these keys absent in the shared document.
-    if (Array.isArray(config.timeline?.clips)) {
-      for (const clip of config.timeline.clips) {
+    const timeline = isRecord(config.timeline) ? config.timeline : undefined;
+    if (timeline && Array.isArray(timeline.clips)) {
+      for (const clip of timeline.clips) {
+        if (!isRecord(clip)) continue;
         clip.node_id ??= null;
         clip.asset_id ??= null;
         clip.source_duration_ms ??= null;
@@ -282,11 +387,11 @@ export function serviceProjection(snapshot: any, base: any) {
     return result;
   });
   return {
-    ...clone(base),
+    ...cloneJson(base),
     name: snapshot.title,
     nodes,
-    edges: snapshot.graph.connections.map((edge: any) => ({
-      ...clone(edge.native),
+    edges: graphConnections.map(edge => ({
+      ...cloneJson(edge.native),
       id: edge.id,
       source_node_id: edge.fromNodeId,
       target_node_id: edge.toNodeId,

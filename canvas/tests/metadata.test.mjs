@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Y from 'yjs';
-import {prepareTitle} from '../dist/runtime/metadata.js';
+import {prepareTitle} from '../dist/modules/runtime/engine/metadata.js';
 import {
   createCanvasDocument,
   readCanvasDocument,
 } from '../dist/document/model.js';
 import {canonicalGraphJson} from '../dist/document/canonical.js';
-import {digest} from '../dist/runtime/admission.js';
+import {digest} from '../dist/modules/runtime/engine/admission.js';
 
 test('resource rename prepares deterministic same-epoch increments without seeding or replacing nodes', () => {
   const doc = createCanvasDocument({

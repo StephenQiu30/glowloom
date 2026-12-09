@@ -1,25 +1,49 @@
 import * as Y from 'yjs';
-import {digest, MAX_UPDATE_BYTES} from './admission.js';
-import {canonicalJson} from '../document/canonical.js';
-import {serviceSnapshot, serviceProjection} from '../document/projection.js';
+import type {
+  ServiceDocument,
+  ServiceGraph,
+} from '../../../../types/service-document.js';
+import {canonicalJson} from '../../../document/canonical.js';
 import {
-  readCanvasDocument,
   applyCommandCanvasChanges,
-} from '../document/model.js';
-const fail = (code: string) =>
-  Object.assign(new Error(code), {code, definitive: true});
+  readCanvasDocument,
+} from '../../../document/model.js';
+import {
+  serviceProjection,
+  serviceSnapshot,
+} from '../../../document/projection.js';
+import {RuntimeError} from '../../../common/errors/runtime.errors.js';
+import {digest, MAX_UPDATE_BYTES} from './admission.js';
+
+export interface CommandPrepareRequest {
+  readonly epoch: string;
+  readonly updateId: string;
+  readonly document: ServiceDocument;
+  readonly projection: ServiceDocument;
+}
+
+const fail = (code: string): RuntimeError => new RuntimeError(code, true);
+
 // Go persists these identity-addressed collections ordered by UUID; the shared
 // model retains insertion order. Order is not a business field (z_index is).
-function comparableProjection(value: any) {
+function comparableProjection(value: ServiceDocument): ServiceDocument {
   return {
     ...value,
-    nodes: [...value.nodes].sort((a: any, b: any) => a.id.localeCompare(b.id)),
-    edges: [...value.edges].sort((a: any, b: any) => a.id.localeCompare(b.id)),
+    nodes: [...value.nodes].sort((a, b) =>
+      String(a.id).localeCompare(String(b.id)),
+    ),
+    edges: [...value.edges].sort((a, b) =>
+      String(a.id).localeCompare(String(b.id)),
+    ),
   };
 }
+
 // Go supplies a domain-validated target at an exact durable prefix. This module
 // applies native shared operations; it never constructs or patches opaque bytes.
-export function prepareCommands(request: any, state: Uint8Array) {
+export function prepareCommands(
+  request: CommandPrepareRequest,
+  state: Uint8Array,
+): {update: string; payloadHash: string} {
   if (
     [
       'id',
@@ -37,21 +61,23 @@ export function prepareCommands(request: any, state: Uint8Array) {
         canonicalJson(request.projection[key] ?? null) !==
         canonicalJson(request.document[key] ?? null),
     )
-  )
+  ) {
     throw fail('INVALID_COMMAND_PROJECTION');
+  }
   const doc = new Y.Doc();
   try {
     Y.applyUpdate(doc, state);
-    const before = readCanvasDocument(doc);
+    const before = readCanvasDocument<ServiceGraph>(doc);
     if (
       canonicalJson(
         comparableProjection(serviceProjection(before, request.document)),
       ) !== canonicalJson(comparableProjection(request.document))
-    )
+    ) {
       throw fail('PROJECTION_DRIFT');
-    const vector = Y.encodeStateVector(doc),
-      clients = Y.decodeStateVector(vector),
-      limit = 2n ** 53n - 1n;
+    }
+    const vector = Y.encodeStateVector(doc);
+    const clients = Y.decodeStateVector(vector);
+    const limit = 2n ** 53n - 1n;
     let identity =
       (BigInt(
         '0x' +
@@ -70,14 +96,12 @@ export function prepareCommands(request: any, state: Uint8Array) {
     const target = serviceSnapshot(request.projection);
     // A sorted SQL read does not request changes to committed shared order.
     for (const collection of ['nodes', 'connections'] as const) {
+      const beforeItems = before.graph[collection];
       const order = new Map<string, number>(
-        (before.graph as any)[collection].map((item: any, index: number) => [
-          item.id,
-          index,
-        ]),
+        beforeItems.map((item, index) => [item.id, index]),
       );
-      (target.graph as any)[collection].sort(
-        (a: any, b: any) =>
+      target.graph[collection].sort(
+        (a, b) =>
           (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
           (order.get(b.id) ?? Number.MAX_SAFE_INTEGER),
       );

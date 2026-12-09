@@ -33,7 +33,10 @@ function isWireFrame(value: unknown): value is WireFrame {
 }
 
 /** The logical message budget is independent of the existing 1MiB Netty frame budget. */
-export async function wireFrames(message: unknown, maxBytes = MAX_BYTES) {
+export async function wireFrames(
+  message: unknown,
+  maxBytes = MAX_BYTES,
+): Promise<WireFrame[]> {
   const bytes = new TextEncoder().encode(JSON.stringify(message));
   if (!bytes.length || bytes.length > maxBytes) throw fail('WIRE_BUDGET');
   const id = crypto.randomUUID(),
@@ -54,27 +57,27 @@ export async function wireFrames(message: unknown, maxBytes = MAX_BYTES) {
 
 /** Ordered, bounded transfer; callers serialize accept() and clear on connection change. */
 export class WireAssembler {
-  declare private maxBytes: number;
-  declare private now: () => number;
-  declare private transfer: {
+  private readonly maxBytes: number;
+  private readonly now: () => number;
+  private transfer: {
     id: string;
     total: number;
     hash: string;
     count: number;
     parts: Uint8Array[];
     started: number;
-  } | null;
+  } | null = null;
 
   constructor({maxBytes = MAX_BYTES, now = Date.now} = {}) {
     this.maxBytes = maxBytes;
     this.now = now;
-    this.transfer = null;
   }
 
-  get pendingBytes() {
+  get pendingBytes(): number {
     return this.transfer?.total ?? 0;
   }
-  clear() {
+
+  clear(): void {
     this.transfer = null;
   }
 

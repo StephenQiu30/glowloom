@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Y from 'yjs';
 import {randomUUID} from 'node:crypto';
-import {computeCandidate, decodeBinary} from '../dist/runtime/candidate.js';
-import {startCanvasHybridServer} from '../dist/bootstrap.js';
-import {RuntimeService} from '../dist/runtime/runtime.service.js';
-import {digest} from '../dist/runtime/admission.js';
+import {
+  computeCandidate,
+  decodeBinary,
+} from '../dist/modules/runtime/engine/candidate.js';
+import {startCanvasHybridServer} from '../dist/main.js';
+import {RuntimeService} from '../dist/modules/runtime/runtime.service.js';
+import {digest} from '../dist/modules/runtime/engine/admission.js';
 import {
   applyCanvasChanges,
   readCanvasDocument,

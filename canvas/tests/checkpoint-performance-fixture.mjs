@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as Y from 'yjs';
-import {digest} from '../dist/runtime/admission.js';
+import {digest} from '../dist/modules/runtime/engine/admission.js';
 import {canonicalJson} from '../dist/document/canonical.js';
 import {readCanvasDocument} from '../dist/document/model.js';
 import {validateCanvasRoots} from '../dist/document/canvas-roots.js';

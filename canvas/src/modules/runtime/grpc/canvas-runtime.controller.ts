@@ -1,25 +1,27 @@
 import {status} from '@grpc/grpc-js';
-import {Controller, UseGuards} from '@nestjs/common';
+import {Controller, Inject, UseGuards} from '@nestjs/common';
 import {RpcException} from '@nestjs/microservices';
-import {classifyRuntimeError} from './runtime.errors.js';
-import {RuntimeAuthGuard} from './runtime-auth.guard.js';
+import {classifyRuntimeError} from '../../../common/errors/runtime.errors.js';
+import {RuntimeAuthGuard} from '../../../common/guards/runtime-auth.guard.js';
 import {
   CanvasRuntimeControllerMethods,
   type CanvasRuntimeController as GeneratedCanvasRuntimeController,
   type ComputeRequest,
   type ComputeResponse,
   type HealthResponse,
-} from '../generated/proto/glowloom/canvas/runtime.js';
+} from '../../../generated/proto/glowloom/canvas/runtime.js';
 import {
   MAX_RUNTIME_MESSAGE_BYTES,
-  RuntimeService,
   type RuntimeAction,
-} from './runtime.service.js';
+  RuntimeService,
+} from '../runtime.service.js';
 
 @Controller()
 @CanvasRuntimeControllerMethods()
 export class CanvasRuntimeController implements GeneratedCanvasRuntimeController {
-  constructor(private readonly runtime: RuntimeService) {}
+  constructor(
+    @Inject(RuntimeService) private readonly runtime: RuntimeService,
+  ) {}
 
   @UseGuards(RuntimeAuthGuard)
   initialize(request: ComputeRequest): Promise<ComputeResponse> {

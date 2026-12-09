@@ -8,9 +8,12 @@ import * as protoLoader from '@grpc/proto-loader';
 import {
   resolveRuntimeProtoPath,
   startCanvasHybridServer,
-} from '../dist/bootstrap.js';
-import {RuntimeService} from '../dist/runtime/runtime.service.js';
-import {digest, MAX_UPDATE_BYTES} from '../dist/runtime/admission.js';
+} from '../dist/main.js';
+import {RuntimeService} from '../dist/modules/runtime/runtime.service.js';
+import {
+  digest,
+  MAX_UPDATE_BYTES,
+} from '../dist/modules/runtime/engine/admission.js';
 
 const token = 'canvas-grpc-test-token-at-least-32-bytes-long';
 

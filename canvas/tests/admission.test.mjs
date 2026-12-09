@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Y from 'yjs';
-import {AdmissionGate} from '../dist/runtime/admission.js';
+import {AdmissionGate} from '../dist/modules/runtime/engine/admission.js';
 import {
   change,
   documentFrom,

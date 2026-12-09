@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
 import * as Y from 'yjs';
-import {computeCandidate} from '../dist/runtime/candidate.js';
+import {computeCandidate} from '../dist/modules/runtime/engine/candidate.js';
 import {
   applyCommandCanvasChanges,
   readCanvasDocument,

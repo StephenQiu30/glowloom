@@ -1,7 +1,7 @@
 // Test-only stdin/stdout bridge. Uses the production Yjs candidate runtime; no OT.
 import * as Y from 'yjs';
 import {createHash} from 'node:crypto';
-import {computeCandidate} from '../dist/runtime/candidate.js';
+import {computeCandidate} from '../dist/modules/runtime/engine/candidate.js';
 import {serviceSnapshot} from '../dist/document/projection.js';
 import {
   readCanvasDocument,

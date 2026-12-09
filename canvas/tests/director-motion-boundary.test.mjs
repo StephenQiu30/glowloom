@@ -8,7 +8,7 @@ import {
   readCanvasDocument,
   applyCanvasChanges,
 } from '../dist/document/model.js';
-import {computeCandidate} from '../dist/runtime/candidate.js';
+import {computeCandidate} from '../dist/modules/runtime/engine/candidate.js';
 
 const transform = () => ({
   position: [0, 0, 0],

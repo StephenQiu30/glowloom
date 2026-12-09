@@ -1,7 +1,7 @@
 import {Inject, Injectable} from '@nestjs/common';
-import {computeCandidate} from './candidate.js';
+import {ConfigService} from '../../config/config.service.js';
 import {ConcurrencyGate} from './concurrency.js';
-import {RUNTIME_MAX_CONCURRENT} from './runtime.tokens.js';
+import {type CandidateResult, computeCandidate} from './engine/candidate.js';
 
 export const MAX_RUNTIME_MESSAGE_BYTES = 16 * 1024 * 1024;
 
@@ -11,8 +11,8 @@ export type RuntimeAction = 'initialize' | 'prepare' | 'rename' | 'commands';
 export class RuntimeService {
   private readonly gate: ConcurrencyGate;
 
-  constructor(@Inject(RUNTIME_MAX_CONCURRENT) maxConcurrent: number) {
-    this.gate = new ConcurrencyGate(maxConcurrent);
+  constructor(@Inject(ConfigService) config: ConfigService) {
+    this.gate = new ConcurrencyGate(config.maxConcurrent);
   }
 
   tryAcquire(): (() => void) | null {
@@ -23,7 +23,7 @@ export class RuntimeService {
     action: RuntimeAction,
     input: unknown,
     binaryUpdate?: Uint8Array,
-  ): Promise<unknown> {
+  ): Promise<CandidateResult> {
     return computeCandidate(action, input, binaryUpdate);
   }
 }
