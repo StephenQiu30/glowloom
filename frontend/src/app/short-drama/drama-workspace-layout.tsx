@@ -88,6 +88,7 @@ export function DramaWorkspaceLayout({
   return (
     <Collapsible
       className={styles.workspace}
+      data-canvas-chrome={canvasAssistant || undefined}
       open={open}
       onOpenChange={onOpenChange}
     >

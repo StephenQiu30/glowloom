@@ -59,7 +59,7 @@ export function AssetTree({
         type="button"
         variant="secondary"
         size="sm"
-        className="absolute start-4 top-2 z-10"
+        className="absolute start-4 top-[calc(var(--drama-canvas-header-height,0px)+0.5rem)] z-10"
         data-canvas-asset-library
         aria-label="打开资产库"
         aria-expanded={false}
@@ -77,7 +77,7 @@ export function AssetTree({
       id={panelID}
       data-canvas-asset-library
       aria-label="画布资产库"
-      className="absolute start-2 top-1 bottom-16 z-10 w-[21.25rem] max-w-[calc(100%-1rem)]"
+      className="absolute start-2 top-[calc(var(--drama-canvas-header-height,0px)+0.25rem)] bottom-16 z-10 w-[21.25rem] max-w-[calc(100%-1rem)]"
     >
       <Card size="sm" className="h-full min-h-0 gap-2">
         <CardHeader className="flex flex-col items-stretch gap-2">

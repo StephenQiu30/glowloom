@@ -64,6 +64,46 @@
   gap: 0.5rem;
   padding: 0 0.75rem;
 }
+.workspace[data-canvas-chrome] {
+  --drama-canvas-header-height: 3.25rem;
+}
+.workspace[data-canvas-chrome] .projectHeader {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 20;
+  min-height: var(--drama-canvas-header-height);
+  background: transparent;
+  pointer-events: none;
+}
+.workspace[data-canvas-chrome] .projectHeader > * {
+  pointer-events: auto;
+}
+:global(.dark) .workspace[data-canvas-chrome] .rail {
+  background: var(--canvas-reference-background);
+  border-right: 0;
+}
+@media (width >= 48rem) {
+  .workspace[data-canvas-chrome] .rail > [data-slot="sidebar-header"] {
+    justify-content: flex-start;
+    padding-block-start: 0.5rem;
+  }
+  .workspace[data-canvas-chrome] .rail [data-slot="sidebar-header"] a {
+    inline-size: 2.5rem;
+  }
+  .workspace[data-canvas-chrome] .rail [data-slot="sidebar-menu"] {
+    gap: 0.25rem;
+  }
+  .workspace[data-canvas-chrome] .rail [data-project-stage] {
+    inline-size: 3rem;
+    block-size: 3rem;
+    border-radius: var(--radius-xl);
+  }
+  .workspace[data-canvas-chrome] .rail [data-project-stage] > svg {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+}
 .accountToolbar,
 .collaborationToolbar {
   margin-inline-start: auto;
@@ -228,6 +268,9 @@
   }
 }
 @media (width < 48rem) {
+  .workspace[data-canvas-chrome] {
+    --drama-canvas-header-height: 3rem;
+  }
   .scriptViewport {
     scrollbar-gutter: auto;
   }
@@ -318,7 +361,6 @@
   padding-inline: 0.75rem;
 }
 
-/* The stage already excludes the project toolbar and the announcement. */
 .workspace .content :global(.canvas-workspace) {
   height: 100%;
   min-height: 0;
