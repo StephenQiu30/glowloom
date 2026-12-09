@@ -11,6 +11,7 @@ import (
 )
 
 var moduleInclude = regexp.MustCompile(`^\\ir (schema/[0-9]{2}-[a-z][a-z0-9-]*\.sql)$`)
+var relativeInclude = regexp.MustCompile(`^\\ir ((?:[a-z0-9-]+/)*[a-z0-9-]+\.sql)$`)
 
 // Modules validates and returns the ordered files relative to the manifest.
 func Modules(manifest string) ([]string, error) {
@@ -45,21 +46,45 @@ func Read(manifest string) ([]byte, error) {
 		return nil, err
 	}
 	var sql strings.Builder
+	active := make(map[string]bool)
 	for _, module := range modules {
-		file := filepath.Join(filepath.Dir(manifest), module)
-		info, err := os.Lstat(file)
-		if err != nil {
+		if err := appendSQL(&sql, filepath.Join(filepath.Dir(manifest), module), active); err != nil {
 			return nil, err
 		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("schema module is not a regular file: %s", file)
-		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return nil, err
-		}
-		sql.Write(data)
-		sql.WriteByte('\n')
 	}
 	return []byte(sql.String()), nil
+}
+
+func appendSQL(sql *strings.Builder, file string, active map[string]bool) error {
+	if active[file] {
+		return fmt.Errorf("schema include cycle: %s", file)
+	}
+	info, err := os.Lstat(file)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("schema module is not a regular file: %s", file)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	active[file] = true
+	defer delete(active, file)
+	for _, line := range strings.SplitAfter(string(data), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "\\ir ") {
+			sql.WriteString(line)
+			continue
+		}
+		match := relativeInclude.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil {
+			return fmt.Errorf("invalid relative schema module in %s: %q", file, line)
+		}
+		if err := appendSQL(sql, filepath.Join(filepath.Dir(file), match[1]), active); err != nil {
+			return err
+		}
+	}
+	sql.WriteByte('\n')
+	return nil
 }
