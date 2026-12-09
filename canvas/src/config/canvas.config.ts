@@ -13,7 +13,7 @@ function parsePositiveInt(
   min: number,
   max: number,
 ): number {
-  if (raw === undefined || raw.trim() === "") return fallback;
+  if (raw === undefined || raw.trim() === '') return fallback;
   const trimmed = raw.trim();
   const value = Number(trimmed);
   if (
@@ -28,19 +28,19 @@ function parsePositiveInt(
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): CanvasConfig {
-  const token = env.GLOWLOOM_COLLAB_RUNTIME_TOKEN?.trim() ?? "";
+  const token = env.GLOWLOOM_COLLAB_RUNTIME_TOKEN?.trim() ?? '';
   if (Buffer.byteLength(token) < 32) {
-    throw new Error("RUNTIME_TOKEN_REQUIRED");
+    throw new Error('RUNTIME_TOKEN_REQUIRED');
   }
-  const host = env.HOST?.trim() || "127.0.0.1";
-  const port = parsePositiveInt(env.PORT, 4400, "PORT", 1, 65535);
-  const grpcAddress = env.GLOWLOOM_CANVAS_GRPC_ADDR?.trim() || "0.0.0.0:4402";
+  const host = env.HOST?.trim() || '127.0.0.1';
+  const port = parsePositiveInt(env.PORT, 4400, 'PORT', 1, 65535);
+  const grpcAddress = env.GLOWLOOM_CANVAS_GRPC_ADDR?.trim() || '0.0.0.0:4402';
   const maxConcurrent = parsePositiveInt(
     env.GLOWLOOM_CANVAS_MAX_CONCURRENT,
     4,
-    "MAX_CONCURRENT",
+    'MAX_CONCURRENT',
     1,
     64,
   );
-  return { host, port, grpcAddress, token, maxConcurrent };
+  return {host, port, grpcAddress, token, maxConcurrent};
 }

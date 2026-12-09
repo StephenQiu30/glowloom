@@ -1,11 +1,11 @@
-import type * as Y from "yjs";
+import type * as Y from 'yjs';
 
 export const reviewedCanvasOrigin: unique symbol;
 
 export type CanvasGraphShape = {
   schemaVersion: number;
-  nodes: { id: string }[];
-  connections: { id: string }[];
+  nodes: {id: string}[];
+  connections: {id: string}[];
 };
 export function canvasGraphHash(graph: CanvasGraphShape): Promise<string>;
 export type CanvasSnapshot<G extends CanvasGraphShape = CanvasGraphShape> = {
@@ -21,7 +21,7 @@ export type NodeTextBinding = {
 };
 export type CanvasTextDraft = {
   schemaVersion: 1;
-  content: import("@tiptap/core").JSONContent;
+  content: import('@tiptap/core').JSONContent;
 };
 export function createCanvasDocument<G extends CanvasGraphShape>(
   value: CanvasSnapshot<G>,
@@ -57,9 +57,9 @@ export type CanvasRestoration = {
 export function applyCanvasHistory(
   doc: Y.Doc,
   manager: Y.UndoManager,
-  direction: "undo" | "redo",
-  scope: { epoch: string; commitSeq: string },
-): { nodes: string[]; connections: string[] };
+  direction: 'undo' | 'redo',
+  scope: {epoch: string; commitSeq: string},
+): {nodes: string[]; connections: string[]};
 export function inspectCanvasDocument(doc: Y.Doc): unknown;
 export function validateCanvasTransition(
   before: unknown,

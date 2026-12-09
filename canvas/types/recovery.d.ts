@@ -1,20 +1,20 @@
-import type { CanvasGraphShape, CanvasSnapshot } from "./model.js";
+import type {CanvasGraphShape, CanvasSnapshot} from './model.js';
 import type {
   CommittedState,
   RecoveryRecord,
   RecoverySource,
   RecoverySelection,
   SemanticIntent,
-} from "./session.js";
+} from './session.js';
 export type RecoveryField = SemanticIntent & {
   key: string;
   targetId: string;
-  current: { exists: boolean; value?: unknown };
+  current: {exists: boolean; value?: unknown};
   copyRequired: boolean;
   copyNode?: boolean;
 };
 export function intentKey(
-  intent: Pick<SemanticIntent, "collection" | "id" | "field">,
+  intent: Pick<SemanticIntent, 'collection' | 'id' | 'field'>,
 ): string;
 export function archiveRecovery<G extends CanvasGraphShape>(
   record: RecoveryRecord<G>,

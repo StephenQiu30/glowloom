@@ -8,15 +8,24 @@
   },
   "packageManager": "pnpm@12.4.2",
   "scripts": {
-    "build": "node --input-type=module -e 'import { rmSync } from \"node:fs\"; rmSync(\"dist\", { recursive: true, force: true })' && tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node --enable-source-maps dist/server.js",
+    "proto:generate": "protoc -I ../backend/api/proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=src/generated/proto --ts_proto_opt=nestJs=true,addGrpcMetadata=true,esModuleInterop=true,importSuffix=.js,useOptionals=messages,snakeToCamel=false,env=node ../backend/api/proto/glowloom/canvas/runtime.proto",
+    "dev": "pnpm start:dev",
+    "start": "nest start",
+    "typecheck": "tsc --noEmit",
+    "build": "nest build",
+    "lint": "eslint .",
+    "format:check": "prettier --check src types tests package.json nest-cli.json tsconfig*.json eslint.config.js",
     "test": "pnpm build && node --test --test-concurrency=1 tests/*.test.mjs",
-    "check": "prettier --check src types tests package.json tsconfig.json"
+    "start:dev": "nest start --watch",
+    "start:prod": "node --enable-source-maps dist/main.js"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.8.1",
+    "@nestjs/common": "11.2.12",
+    "@nestjs/core": "11.2.12",
+    "@nestjs/microservices": "11.2.12",
+    "@nestjs/platform-fastify": "11.2.12",
     "@tiptap/core": "3.32.0",
     "@tiptap/extension-mention": "3.32.0",
     "@tiptap/extension-text-align": "3.32.0",
@@ -24,14 +33,22 @@
     "@tiptap/starter-kit": "3.32.0",
     "@tiptap/y-tiptap": "3.0.10",
     "fastify": "5.12.8",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
     "yjs": "13.6.33"
   },
   "devDependencies": {
+    "@nestjs/cli": "11.0.24",
+    "@nestjs/schematics": "11.1.0",
     "@tiptap/extension-collaboration": "3.32.0",
     "@types/node": "24.19.2",
+    "ajv": "8.20.0",
+    "eslint": "10.14.0",
     "happy-dom": "20.14.5",
     "prettier": "3.9.9",
-    "typescript": "6.0.3"
+    "ts-proto": "2.23.11",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1"
   },
   "exports": {
     "./recovery": {

@@ -1,13 +1,13 @@
-import * as Y from "yjs";
-import { digest, MAX_UPDATE_BYTES } from "./admission.js";
-import { canonicalJson } from "../document/canonical.js";
-import { serviceSnapshot, serviceProjection } from "../document/projection.js";
+import * as Y from 'yjs';
+import {digest, MAX_UPDATE_BYTES} from './admission.js';
+import {canonicalJson} from '../document/canonical.js';
+import {serviceSnapshot, serviceProjection} from '../document/projection.js';
 import {
   readCanvasDocument,
   applyCommandCanvasChanges,
-} from "../document/model.js";
+} from '../document/model.js';
 const fail = (code: string) =>
-  Object.assign(new Error(code), { code, definitive: true });
+  Object.assign(new Error(code), {code, definitive: true});
 // Go persists these identity-addressed collections ordered by UUID; the shared
 // model retains insertion order. Order is not a business field (z_index is).
 function comparableProjection(value: any) {
@@ -22,23 +22,23 @@ function comparableProjection(value: any) {
 export function prepareCommands(request: any, state: Uint8Array) {
   if (
     [
-      "id",
-      "project_id",
-      "name",
-      "schema_version",
-      "operation_version",
-      "revision",
-      "kind",
-      "scope",
-      "permissions",
-      "read_only_reason",
+      'id',
+      'project_id',
+      'name',
+      'schema_version',
+      'operation_version',
+      'revision',
+      'kind',
+      'scope',
+      'permissions',
+      'read_only_reason',
     ].some(
-      (key) =>
+      key =>
         canonicalJson(request.projection[key] ?? null) !==
         canonicalJson(request.document[key] ?? null),
     )
   )
-    throw fail("INVALID_COMMAND_PROJECTION");
+    throw fail('INVALID_COMMAND_PROJECTION');
   const doc = new Y.Doc();
   try {
     Y.applyUpdate(doc, state);
@@ -48,13 +48,13 @@ export function prepareCommands(request: any, state: Uint8Array) {
         comparableProjection(serviceProjection(before, request.document)),
       ) !== canonicalJson(comparableProjection(request.document))
     )
-      throw fail("PROJECTION_DRIFT");
+      throw fail('PROJECTION_DRIFT');
     const vector = Y.encodeStateVector(doc),
       clients = Y.decodeStateVector(vector),
       limit = 2n ** 53n - 1n;
     let identity =
       (BigInt(
-        "0x" +
+        '0x' +
           digest(`canvas-command:${request.epoch}:${request.updateId}`).slice(
             0,
             14,
@@ -63,13 +63,13 @@ export function prepareCommands(request: any, state: Uint8Array) {
         limit) +
       1n;
     for (let attempt = 0; clients.has(Number(identity)); attempt++) {
-      if (attempt >= 64) throw fail("CLIENT_IDENTITY_BUDGET");
+      if (attempt >= 64) throw fail('CLIENT_IDENTITY_BUDGET');
       identity = (identity % limit) + 1n;
     }
     doc.clientID = Number(identity);
     const target = serviceSnapshot(request.projection);
     // A sorted SQL read does not request changes to committed shared order.
-    for (const collection of ["nodes", "connections"] as const) {
+    for (const collection of ['nodes', 'connections'] as const) {
       const order = new Map<string, number>(
         (before.graph as any)[collection].map((item: any, index: number) => [
           item.id,
@@ -84,9 +84,9 @@ export function prepareCommands(request: any, state: Uint8Array) {
     }
     applyCommandCanvasChanges(doc, before, target);
     const update = Y.encodeStateAsUpdate(doc, vector);
-    if (update.byteLength > MAX_UPDATE_BYTES) throw fail("UPDATE_TOO_LARGE");
+    if (update.byteLength > MAX_UPDATE_BYTES) throw fail('UPDATE_TOO_LARGE');
     return {
-      update: Buffer.from(update).toString("base64"),
+      update: Buffer.from(update).toString('base64'),
       payloadHash: digest(update),
     };
   } finally {

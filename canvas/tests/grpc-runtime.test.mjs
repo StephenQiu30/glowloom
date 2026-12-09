@@ -1,46 +1,51 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
-import * as grpc from "@grpc/grpc-js";
-import * as protoLoader from "@grpc/proto-loader";
-import { startGrpcServer } from "../dist/transport/grpc-server.js";
-import { createHttpServer } from "../dist/transport/http-server.js";
-import { ConcurrencyGate } from "../dist/transport/concurrency.js";
-import { digest, MAX_UPDATE_BYTES } from "../dist/runtime/admission.js";
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {createServer} from 'node:net';
+import * as grpc from '@grpc/grpc-js';
+import * as protoLoader from '@grpc/proto-loader';
+import {
+  resolveRuntimeProtoPath,
+  startCanvasHybridServer,
+} from '../dist/bootstrap.js';
+import {RuntimeService} from '../dist/runtime/runtime.service.js';
+import {digest, MAX_UPDATE_BYTES} from '../dist/runtime/admission.js';
 
-const token = "canvas-grpc-test-token-at-least-32-bytes-long";
+const token = 'canvas-grpc-test-token-at-least-32-bytes-long';
 
-test("Canvas gRPC enforces Bearer auth and shares payload validation with HTTP", async (t) => {
-  const gate = new ConcurrencyGate(4);
-  const srv = await startGrpcServer({ address: "127.0.0.1:0", token, gate });
-  t.after(() => srv.close());
-  const http = createHttpServer({ token, gate });
-  const origin = await http.listen({ port: 0, host: "127.0.0.1" });
-  t.after(() => http.close());
+test('Canvas gRPC enforces Bearer auth and shares payload validation with HTTP', async t => {
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const address = `127.0.0.1:${socket.address().port}`;
+  await new Promise(resolve => socket.close(resolve));
+  const {
+    app,
+    httpAddress: origin,
+    close,
+  } = await startCanvasHybridServer({
+    token,
+    maxConcurrent: 1,
+    host: '127.0.0.1',
+    port: 0,
+    grpcAddress: address,
+  });
+  t.after(close);
 
-  const def = protoLoader.loadSync(
-    fileURLToPath(
-      new URL(
-        "../../backend/api/proto/glowloom/canvas/runtime.proto",
-        import.meta.url,
-      ),
-    ),
-    {
-      keepCase: true,
-      longs: String,
-      enums: String,
-      defaults: true,
-      oneofs: true,
-    },
-  );
+  const def = protoLoader.loadSync(resolveRuntimeProtoPath(), {
+    keepCase: true,
+    longs: String,
+    enums: String,
+    defaults: true,
+    oneofs: true,
+  });
   const loaded = grpc.loadPackageDefinition(def);
   const client = new loaded.glowloom.canvas.CanvasRuntime(
-    srv.address,
+    address,
     grpc.credentials.createInsecure(),
   );
   const meta = new grpc.Metadata();
-  meta.add("authorization", `Bearer ${token}`);
+  meta.add('authorization', `Bearer ${token}`);
   const call = (name, data, metadata = meta) =>
     new Promise((resolve, reject) =>
       client[name](data, metadata, (err, resp) =>
@@ -56,12 +61,12 @@ test("Canvas gRPC enforces Bearer auth and shares payload validation with HTTP",
   const input = {
     documentId,
     epoch: randomUUID(),
-    writerTerm: "1",
-    commitSeq: "0",
+    writerTerm: '1',
+    commitSeq: '0',
     document: {
       id: documentId,
       project_id: randomUUID(),
-      name: "画布",
+      name: '画布',
       schema_version: 1,
       operation_version: 1,
       nodes: [],
@@ -69,24 +74,41 @@ test("Canvas gRPC enforces Bearer auth and shares payload validation with HTTP",
     },
   };
   try {
-    assert.deepEqual(await call("CheckHealth", {}, new grpc.Metadata()), {
-      status: "ok",
+    assert.deepEqual(await call('CheckHealth', {}, new grpc.Metadata()), {
+      status: 'ok',
     });
     await assert.rejects(
       call(
-        "Initialize",
-        { payload_json: Buffer.from("{}") },
+        'Initialize',
+        {payload_json: Buffer.from('{}')},
         new grpc.Metadata(),
       ),
-      { code: grpc.status.UNAUTHENTICATED },
+      {code: grpc.status.UNAUTHENTICATED},
     );
     await assert.rejects(
-      call("Initialize", { payload_json: Buffer.from("not-json") }),
-      { code: grpc.status.INVALID_ARGUMENT },
+      call('Initialize', {payload_json: Buffer.from('not-json')}),
+      {code: grpc.status.INVALID_ARGUMENT},
     );
 
-    const initial = await send("Initialize", input);
-    const { state } = JSON.parse(initial.payload_json);
+    const release = app.get(RuntimeService).tryAcquire();
+    assert.ok(release);
+    try {
+      await assert.rejects(send('Initialize', input), {
+        code: grpc.status.RESOURCE_EXHAUSTED,
+      });
+      const busy = await fetch(`${origin}/v1/initialize`, {
+        method: 'POST',
+        headers: {authorization: `Bearer ${token}`},
+        body: JSON.stringify(input),
+      });
+      assert.equal(busy.status, 503);
+      assert.deepEqual(await busy.json(), {code: 'BUSY', definitive: false});
+    } finally {
+      release();
+    }
+
+    const initial = await send('Initialize', input);
+    const {state} = JSON.parse(initial.payload_json);
     const delta = Buffer.from([0, 0]);
     const prepare = {
       ...input,
@@ -94,34 +116,34 @@ test("Canvas gRPC enforces Bearer auth and shares payload validation with HTTP",
       updateId: randomUUID(),
       payloadHash: digest(delta),
     };
-    const accepted = await send("Prepare", prepare, delta);
-    assert.equal(JSON.parse(accepted.payload_json).effect, "NO_CHANGE");
+    const accepted = await send('Prepare', prepare, delta);
+    assert.equal(JSON.parse(accepted.payload_json).effect, 'NO_CHANGE');
 
     const overLimit = Buffer.alloc(MAX_UPDATE_BYTES + 1);
     for (const [action, payload, code, binary] of [
-      ["Initialize", null, "INVALID_BINDING"],
-      ["Prepare", [], "INVALID_BINDING", delta],
-      ["Initialize", { ...input, writerTerm: 1 }, "INVALID_BINDING"],
+      ['Initialize', null, 'INVALID_BINDING'],
+      ['Prepare', [], 'INVALID_BINDING', delta],
+      ['Initialize', {...input, writerTerm: 1}, 'INVALID_BINDING'],
       [
-        "Initialize",
-        { ...input, document: { ...input.document, nodes: [null] } },
-        "UNSUPPORTED_SERVICE_DOCUMENT",
+        'Initialize',
+        {...input, document: {...input.document, nodes: [null]}},
+        'UNSUPPORTED_SERVICE_DOCUMENT',
       ],
       [
-        "Commands",
-        { ...input, state, updateId: randomUUID(), projection: [] },
-        "INVALID_COMMAND_PROJECTION",
+        'Commands',
+        {...input, state, updateId: randomUUID(), projection: []},
+        'INVALID_COMMAND_PROJECTION',
       ],
       [
-        "Prepare",
-        { ...prepare, update: delta.toString("base64"), restorationNodes: {} },
-        "INVALID_RESTORATION",
+        'Prepare',
+        {...prepare, update: delta.toString('base64'), restorationNodes: {}},
+        'INVALID_RESTORATION',
         delta,
       ],
       [
-        "Prepare",
-        { ...prepare, update: overLimit.toString("base64") },
-        "INVALID_UPDATE",
+        'Prepare',
+        {...prepare, update: overLimit.toString('base64')},
+        'INVALID_UPDATE',
         overLimit,
       ],
     ]) {
@@ -129,12 +151,12 @@ test("Canvas gRPC enforces Bearer auth and shares payload validation with HTTP",
       assert.equal(response.error_code, code);
       assert.equal(response.definitive, true);
       const httpResponse = await fetch(`${origin}/v1/${action.toLowerCase()}`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}` },
+        method: 'POST',
+        headers: {authorization: `Bearer ${token}`},
         body: JSON.stringify(payload),
       });
       assert.equal(httpResponse.status, 422);
-      assert.deepEqual(await httpResponse.json(), { code, definitive: true });
+      assert.deepEqual(await httpResponse.json(), {code, definitive: true});
     }
   } finally {
     client.close();

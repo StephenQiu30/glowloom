@@ -1,11 +1,11 @@
-import { canonicalJson } from "./canonical.js";
-import { normalizeRichText } from "./rich-text-schema.js";
+import {canonicalJson} from './canonical.js';
+import {normalizeRichText} from './rich-text-schema.js';
 
 // In-memory editor DTOs include absent optional properties as undefined. Match
 // the wire JSON representation before entering the canonical shared graph.
 const clone = (v: any): any => {
-  if (Array.isArray(v)) return v.map((item) => clone(item ?? null));
-  if (v && typeof v === "object")
+  if (Array.isArray(v)) return v.map(item => clone(item ?? null));
+  if (v && typeof v === 'object')
     return Object.fromEntries(
       Object.entries(v)
         .filter(([, item]) => item !== undefined)
@@ -14,23 +14,23 @@ const clone = (v: any): any => {
   return v;
 };
 const equal = (a: any, b: any) => canonicalJson(a) === canonicalJson(b);
-const serverFields = ["content_version", "input_revision", "last_operation_id"];
-const emptyDocument = () => ({ type: "doc", content: [{ type: "paragraph" }] });
+const serverFields = ['content_version', 'input_revision', 'last_operation_id'];
+const emptyDocument = () => ({type: 'doc', content: [{type: 'paragraph'}]});
 function textDocument(node: any) {
   const stored = node.config?.rich_text ?? node.config?.editor?.document;
   if (stored)
-    return { schemaVersion: 1, content: normalizeRichText(stored.content) };
-  if (node.node_type !== "text") return undefined;
+    return {schemaVersion: 1, content: normalizeRichText(stored.content)};
+  if (node.node_type !== 'text') return undefined;
   const content = node.config?.composer?.document ?? {
-    type: "doc",
-    content: String(node.config?.text ?? "")
-      .split("\n")
-      .map((text) => ({
-        type: "paragraph",
-        ...(text ? { content: [{ type: "text", text }] } : {}),
+    type: 'doc',
+    content: String(node.config?.text ?? '')
+      .split('\n')
+      .map(text => ({
+        type: 'paragraph',
+        ...(text ? {content: [{type: 'text', text}]} : {}),
       })),
   };
-  return { schemaVersion: 1, content: normalizeRichText(content) };
+  return {schemaVersion: 1, content: normalizeRichText(content)};
 }
 /** Go controls authorization/revisions; only graph fields enter the shared document. */
 export function serviceSnapshot(dto: any) {
@@ -40,7 +40,7 @@ export function serviceSnapshot(dto: any) {
     !Array.isArray(dto.nodes) ||
     !Array.isArray(dto.edges)
   )
-    throw new Error("UNSUPPORTED_SERVICE_DOCUMENT");
+    throw new Error('UNSUPPORTED_SERVICE_DOCUMENT');
   return {
     title: dto.name,
     graph: {
@@ -54,18 +54,18 @@ export function serviceSnapshot(dto: any) {
           editor = config.editor;
         for (const key of [
           ...serverFields,
-          "id",
-          "title",
-          "x",
-          "y",
-          "width",
-          "height",
-          "parent_id",
-          "z_index",
+          'id',
+          'title',
+          'x',
+          'y',
+          'width',
+          'height',
+          'parent_id',
+          'z_index',
         ])
           delete native[key];
         const body = textDocument(source);
-        for (const key of ["rich_text", "text", "format", "format_version"])
+        for (const key of ['rich_text', 'text', 'format', 'format_version'])
           delete config[key];
         if (config.composer) {
           delete config.composer.document;
@@ -79,12 +79,12 @@ export function serviceSnapshot(dto: any) {
         }
         return {
           id: source.id,
-          type: source.node_type === "generation" ? "config" : source.node_type,
+          type: source.node_type === 'generation' ? 'config' : source.node_type,
           nodeTypeVersion: 1,
           title: source.title,
-          position: { x: source.x, y: source.y },
-          ...(source.width !== undefined ? { width: source.width } : {}),
-          ...(source.height !== undefined ? { height: source.height } : {}),
+          position: {x: source.x, y: source.y},
+          ...(source.width !== undefined ? {width: source.width} : {}),
+          ...(source.height !== undefined ? {height: source.height} : {}),
           parentId: source.parent_id ?? null,
           zIndex: source.z_index,
           native,
@@ -102,9 +102,9 @@ export function serviceSnapshot(dto: any) {
               }
             : {}),
           ...(source.config?.editor?.parameters
-            ? { parameters: clone(source.config.editor.parameters) }
+            ? {parameters: clone(source.config.editor.parameters)}
             : {}),
-          ...(body ? { textDocument: body } : {}),
+          ...(body ? {textDocument: body} : {}),
         };
       }),
       connections: dto.edges.map((edge: any) => ({
@@ -127,35 +127,35 @@ function composerProjection(content: any, original?: any) {
     mode: null,
     params: {},
     labelState: {
-      highWater: { image: 0, video: 0, audio: 0, subject: 0 },
+      highWater: {image: 0, video: 0, audio: 0, subject: 0},
       allocations: {},
     },
     ...clone(original ?? {}),
   };
-  const paragraphs: import("@tiptap/core").JSONContent[] = [];
-  let inline: import("@tiptap/core").JSONContent[] = [];
+  const paragraphs: import('@tiptap/core').JSONContent[] = [];
+  let inline: import('@tiptap/core').JSONContent[] = [];
   const flush = () => {
     if (inline.length) {
-      paragraphs.push({ type: "paragraph", content: inline });
+      paragraphs.push({type: 'paragraph', content: inline});
       inline = [];
     }
   };
   const visit = (part: any) => {
-    if (part.type === "text" && part.text)
-      inline.push({ type: "text", text: part.text });
-    else if (part.type === "hardBreak") inline.push({ type: "hardBreak" });
-    else if (part.type === "reference")
+    if (part.type === 'text' && part.text)
+      inline.push({type: 'text', text: part.text});
+    else if (part.type === 'hardBreak') inline.push({type: 'hardBreak'});
+    else if (part.type === 'reference')
       inline.push({
-        type: "reference",
-        attrs: { referenceId: part.attrs.referenceId },
+        type: 'reference',
+        attrs: {referenceId: part.attrs.referenceId},
       });
-    else if (part.type === "mention") {
-      const text = String(part.attrs?.token ?? part.attrs?.label ?? "");
-      if (text) inline.push({ type: "text", text });
+    else if (part.type === 'mention') {
+      const text = String(part.attrs?.token ?? part.attrs?.label ?? '');
+      if (text) inline.push({type: 'text', text});
     } else {
       for (const child of part.content ?? []) visit(child);
       if (
-        ["paragraph", "heading", "codeBlock", "horizontalRule"].includes(
+        ['paragraph', 'heading', 'codeBlock', 'horizontalRule'].includes(
           part.type,
         )
       )
@@ -165,8 +165,8 @@ function composerProjection(content: any, original?: any) {
   visit(content);
   flush();
   composer.document = {
-    type: "doc",
-    content: paragraphs.length ? paragraphs : [{ type: "paragraph" }],
+    type: 'doc',
+    content: paragraphs.length ? paragraphs : [{type: 'paragraph'}],
   };
   return composer;
 }
@@ -177,7 +177,7 @@ export function serviceProjection(snapshot: any, base: any) {
     snapshot.graph.documentId !== base.id ||
     snapshot.graph.projectId !== base.project_id
   )
-    throw new Error("DOCUMENT_IDENTITY_MISMATCH");
+    throw new Error('DOCUMENT_IDENTITY_MISMATCH');
   const previous = new Map<string, any>(base.nodes.map((n: any) => [n.id, n]));
   const nodes = snapshot.graph.nodes.map((node: any) => {
     const original = previous.get(node.id),
@@ -189,8 +189,8 @@ export function serviceProjection(snapshot: any, base: any) {
       title: node.title,
       x: node.position.x,
       y: node.position.y,
-      ...(node.width !== undefined ? { width: node.width } : {}),
-      ...(node.height !== undefined ? { height: node.height } : {}),
+      ...(node.width !== undefined ? {width: node.width} : {}),
+      ...(node.height !== undefined ? {height: node.height} : {}),
       parent_id: node.parentId ?? null,
       z_index: node.zIndex,
       config,
@@ -200,7 +200,7 @@ export function serviceProjection(snapshot: any, base: any) {
       if (original && Object.hasOwn(original, key)) result[key] = original[key];
     }
     if (node.referenceLabels) {
-      config.editor ??= { schemaVersion: 1 };
+      config.editor ??= {schemaVersion: 1};
       config.editor.metadata ??= {};
       config.editor.metadata.referenceLabels = clone(node.referenceLabels);
     }
@@ -216,7 +216,7 @@ export function serviceProjection(snapshot: any, base: any) {
       config.composer.labelState = clone(original.config.composer.labelState);
     }
     if (node.parameters) {
-      config.editor ??= { schemaVersion: 1 };
+      config.editor ??= {schemaVersion: 1};
       config.editor.parameters = clone(node.parameters);
     }
     if (node.textDocument) {
@@ -226,7 +226,7 @@ export function serviceProjection(snapshot: any, base: any) {
         equal(old, node.textDocument) &&
         (!node.references || original.config?.composer)
       ) {
-        for (const key of ["text", "format", "format_version"])
+        for (const key of ['text', 'format', 'format_version'])
           if (Object.hasOwn(original.config, key))
             config[key] = clone(original.config[key]);
         if (!config.composer && original.config.composer)
@@ -236,12 +236,12 @@ export function serviceProjection(snapshot: any, base: any) {
         if (original.config.rich_text)
           config.rich_text = clone(original.config.rich_text);
         if (original.config.editor?.document) {
-          config.editor ??= { schemaVersion: 1 };
+          config.editor ??= {schemaVersion: 1};
           config.editor.document = clone(original.config.editor.document);
         }
-      } else if (result.node_type === "text") {
+      } else if (result.node_type === 'text') {
         delete config.text;
-        config.format = "tiptap";
+        config.format = 'tiptap';
         config.format_version = 1;
         config.rich_text = clone(node.textDocument);
         config.composer = composerProjection(
@@ -249,7 +249,7 @@ export function serviceProjection(snapshot: any, base: any) {
           config.composer,
         );
       } else {
-        config.editor ??= { schemaVersion: 1 };
+        config.editor ??= {schemaVersion: 1};
         config.editor.document = clone(node.textDocument);
       }
     }

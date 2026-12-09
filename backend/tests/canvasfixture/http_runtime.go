@@ -31,10 +31,12 @@ func RuntimeURL(t testing.TB) string {
 		t.Fatal("resolve Canvas fixture path")
 	}
 	const script = `
-import { createHttpServer } from './dist/transport/http-server.js';
-import { ConcurrencyGate } from './dist/transport/concurrency.js';
-const server = createHttpServer({ token: process.argv[1], gate: new ConcurrencyGate(4) });
-console.log(await server.listen({ port: 0, host: '127.0.0.1' }));
+import { startCanvasHybridServer } from './dist/bootstrap.js';
+const { httpAddress } = await startCanvasHybridServer({
+  token: process.argv[1], maxConcurrent: 4, host: '127.0.0.1',
+  port: 0, grpcAddress: '127.0.0.1:0',
+});
+console.log(httpAddress);
 `
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)

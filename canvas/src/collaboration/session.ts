@@ -10,44 +10,44 @@ import type {
   ControlCommand,
   SessionTransport,
   JournalWriter,
-} from "../../types/session.js";
+} from '../../types/session.js';
 import type {
   CanvasRestoration,
   CanvasSnapshot,
   CanvasTextDraft,
-} from "../../types/model.js";
-import * as Y from "yjs";
+} from '../../types/model.js';
+import * as Y from 'yjs';
 import {
   applyCanvasChanges,
   applyRecoveredCanvasChanges,
   readCanvasDocument,
   reviewedCanvasOrigin,
-} from "../document/model.js";
+} from '../document/model.js';
 import {
   archiveRecovery,
   planRecovery,
   settleRecovery,
   recoveryFields,
-} from "./recovery.js";
+} from './recovery.js';
 import {
   trackIntents,
   acknowledgeIntents,
   applyReadableIntents,
-} from "./intents.js";
+} from './intents.js';
 import {
   base64 as binary,
   unbase64 as decode,
   sha256 as hash,
-} from "../protocol/binary.js";
+} from '../protocol/binary.js';
 
-const REMOTE = Symbol("committed");
-const problem = (code: string) => Object.assign(new Error(code), { code });
+const REMOTE = Symbol('committed');
+const problem = (code: string) => Object.assign(new Error(code), {code});
 
 /** One optimistic document and one committed document; no unaccepted cross-tab channel. */
 export class CollaborationSession {
   declare readonly scope: CollaborationScope;
-  declare private storage: "journal" | "memory";
-  declare private journal: Pick<JournalWriter, "put">;
+  declare private storage: 'journal' | 'memory';
+  declare private journal: Pick<JournalWriter, 'put'>;
   declare private allowParallelDraftWrite: boolean;
   declare private hasRestoredPending: boolean;
   private parallelUpdate: FrozenUpdate | null = null;
@@ -55,9 +55,9 @@ export class CollaborationSession {
   declare private changed: (session: CollaborationSession) => void;
   declare confirmed: CommittedState;
   declare pending: Uint8Array[];
-  private pendingBaseSeq?: string;
-  private editBaseSeq?: string;
-  private lastAcceptedUpdate?: string;
+  private pendingBaseSeq: string | undefined;
+  private editBaseSeq: string | undefined;
+  private lastAcceptedUpdate: string | undefined;
   declare inFlight: FrozenUpdate | null;
   declare acceptedReceipt: DurableReceipt | null;
   declare recoverySources: RecoverySource[];
@@ -65,11 +65,11 @@ export class CollaborationSession {
   declare private intents: SemanticIntent[];
   declare private inFlightIntents: SemanticIntent[];
   declare automaticReplayAttempts: number;
-  declare sealed: RecoveryRecord["sealed"];
+  declare sealed: RecoveryRecord['sealed'];
   declare forms: Record<string, unknown>;
   declare textDrafts: Record<string, CanvasTextDraft>;
   declare control: ControlCommand | null;
-  declare status: "CLEAN" | "DIRTY" | "SAVING" | "UNKNOWN" | "REJECTED";
+  declare status: 'CLEAN' | 'DIRTY' | 'SAVING' | 'UNKNOWN' | 'REJECTED';
   declare protected: boolean;
   declare closed: boolean;
   declare generation: number;
@@ -84,7 +84,7 @@ export class CollaborationSession {
     scope,
     initial,
     journal,
-    storage = "journal" as "journal" | "memory",
+    storage = 'journal' as 'journal' | 'memory',
     allowParallelDraftWrite = false,
     transport,
     changed = () => {},
@@ -92,22 +92,22 @@ export class CollaborationSession {
   }: {
     scope: CollaborationScope;
     initial: CommittedState;
-    journal?: Pick<JournalWriter, "put">;
-    storage?: "journal" | "memory";
+    journal?: Pick<JournalWriter, 'put'>;
+    storage?: 'journal' | 'memory';
     allowParallelDraftWrite?: boolean;
     transport: SessionTransport;
     changed?: (session: CollaborationSession) => void;
     recovery?: RecoveryRecord | null;
   }) {
-    this.scope = Object.freeze({ ...scope, epoch: initial.epoch });
-    if (storage !== "memory" && !journal) throw problem("JOURNAL_REQUIRED");
+    this.scope = Object.freeze({...scope, epoch: initial.epoch});
+    if (storage !== 'memory' && !journal) throw problem('JOURNAL_REQUIRED');
     this.storage = storage;
-    this.journal = journal as Pick<JournalWriter, "put">;
+    this.journal = journal as Pick<JournalWriter, 'put'>;
     this.allowParallelDraftWrite = allowParallelDraftWrite;
     this.hasRestoredPending = !!recovery?.pending.length;
     this.transport = transport;
     this.changed = changed;
-    this.confirmed = { ...initial };
+    this.confirmed = {...initial};
     this.pending = [];
     this.inFlight = null;
     this.acceptedReceipt = structuredClone(recovery?.acceptedReceipt ?? null);
@@ -122,7 +122,7 @@ export class CollaborationSession {
     this.forms = recovery?.forms ?? {};
     this.textDrafts = recovery?.textDrafts ?? {};
     this.control = recovery?.control ?? null;
-    this.status = "CLEAN";
+    this.status = 'CLEAN';
     this.protected = false;
     this.closed = false;
     this.generation = recovery?.generation ?? 0;
@@ -133,12 +133,12 @@ export class CollaborationSession {
     if (recovery) {
       if (
         recovery.version !== 2 ||
-        ["origin", "actorKey", "canvasId", "sessionId", "epoch"].some(
-          (key) => (recovery.scope as any)[key] !== (this.scope as any)[key],
+        ['origin', 'actorKey', 'canvasId', 'sessionId', 'epoch'].some(
+          key => (recovery.scope as any)[key] !== (this.scope as any)[key],
         ) ||
         recovery.confirmed.epoch !== initial.epoch
       )
-        throw problem("RECOVERY_SCOPE_CHANGED");
+        throw problem('RECOVERY_SCOPE_CHANGED');
       this.inFlight = recovery.inFlight;
       this.pending = recovery.pending.map(decode);
       if (this.pending.length)
@@ -155,13 +155,13 @@ export class CollaborationSession {
         for (const update of this.pending) Y.applyUpdate(this.doc, update);
       this.status = this.sealed
         ? this.inFlight
-          ? "UNKNOWN"
-          : "REJECTED"
+          ? 'UNKNOWN'
+          : 'REJECTED'
         : this.inFlight
-          ? "UNKNOWN"
+          ? 'UNKNOWN'
           : this.pending.length || Object.keys(this.textDrafts).length
-            ? "DIRTY"
-            : "CLEAN";
+            ? 'DIRTY'
+            : 'CLEAN';
     }
     this.watch();
   }
@@ -174,7 +174,7 @@ export class CollaborationSession {
 
   watch() {
     this.observedSnapshot = this.snapshot;
-    this.doc.on("update", (update, origin) => {
+    this.doc.on('update', (update, origin) => {
       if (this.closed) return;
       const before = this.observedSnapshot,
         after = this.snapshot;
@@ -187,7 +187,7 @@ export class CollaborationSession {
           before,
           after,
           this.generation,
-        ).map((intent) => ({ ...intent, originalOnly: true }));
+        ).map(intent => ({...intent, originalOnly: true}));
       } else {
         const baseSeq = this.editBaseSeq ?? this.confirmed.commitSeq;
         if (
@@ -204,7 +204,7 @@ export class CollaborationSession {
         );
       }
       this.protected = false;
-      if (this.status === "CLEAN") this.status = "DIRTY";
+      if (this.status === 'CLEAN') this.status = 'DIRTY';
       this.changed(this);
     });
   }
@@ -225,8 +225,8 @@ export class CollaborationSession {
   }
 
   change(after: any, before = this.snapshot, baseSeq?: string) {
-    if (this.closed || this.sealed || this.status === "REJECTED")
-      throw problem("RECOVERY_REQUIRED");
+    if (this.closed || this.sealed || this.status === 'REJECTED')
+      throw problem('RECOVERY_REQUIRED');
     this.editBaseSeq = baseSeq;
     try {
       applyCanvasChanges(this.doc, before, after);
@@ -240,9 +240,9 @@ export class CollaborationSession {
     before: CanvasSnapshot,
     reason: string,
   ) {
-    if (this.closed || this.sealed) throw problem("RECOVERY_REQUIRED");
+    if (this.closed || this.sealed) throw problem('RECOVERY_REQUIRED');
     if (this.recoverySources.length >= 16)
-      throw problem("RECOVERY_SOURCE_BUDGET");
+      throw problem('RECOVERY_SOURCE_BUDGET');
     const intents = trackIntents([], before, after, this.generation + 1);
     if (!intents.length) return;
     this.generation++;
@@ -269,32 +269,32 @@ export class CollaborationSession {
 
   /** Prepare an isolated delta so the journal first sees it with its final hash and fence. */
   async prepareReviewedChange(after: CanvasSnapshot, before = this.snapshot) {
-    const { generation } = this;
-    const { epoch, commitSeq } = this.confirmed;
+    const {generation} = this;
+    const {epoch, commitSeq} = this.confirmed;
     const requireBaseline = () => {
       if (
         this.closed ||
         this.sealed ||
-        this.status !== "CLEAN" ||
+        this.status !== 'CLEAN' ||
         this.inFlight ||
         this.pending.length ||
         this.generation !== generation ||
         this.confirmed.epoch !== epoch ||
         this.confirmed.commitSeq !== commitSeq
       )
-        throw problem("REVIEW_STALE");
+        throw problem('REVIEW_STALE');
     };
     requireBaseline();
     const preview = this.freshDocument();
     const updates: Uint8Array[] = [];
     try {
-      preview.once("update", (update: Uint8Array) => updates.push(update));
+      preview.once('update', (update: Uint8Array) => updates.push(update));
       applyCanvasChanges(preview, before, after);
     } finally {
       preview.destroy();
     }
     const [update] = updates;
-    if (!update) throw problem("REVIEW_CHANGE_EMPTY");
+    if (!update) throw problem('REVIEW_CHANGE_EMPTY');
     const request = this.freezeUpdate(update, commitSeq);
     request.payloadHash = await hash(update);
     return () => {
@@ -328,7 +328,7 @@ export class CollaborationSession {
       recoverySources: this.recoverySources,
       recoverySelection:
         preparing && this.recoverySelection
-          ? { ...this.recoverySelection, updateId: null }
+          ? {...this.recoverySelection, updateId: null}
           : this.recoverySelection,
       intents: preparing
         ? trackIntents(
@@ -347,7 +347,7 @@ export class CollaborationSession {
         ...(preparing ? [preparing.update] : []),
         ...this.pending.map(binary),
       ],
-      ...(pendingBaseSeq === undefined ? {} : { pendingBaseSeq }),
+      ...(pendingBaseSeq === undefined ? {} : {pendingBaseSeq}),
       snapshot: this.snapshot,
       sealed: this.sealed,
       forms: this.forms,
@@ -378,14 +378,14 @@ export class CollaborationSession {
     else delete this.textDrafts[nodeId];
     if (!exists && document) {
       this.sealed ??= {
-        reason: "REMOTE_DELETED",
+        reason: 'REMOTE_DELETED',
         snapshot,
         inFlight: this.inFlight,
         pending: this.pending.map(binary),
         nodeIds: [nodeId],
       };
       const readable = this.sealed.snapshot.graph.nodes;
-      const old = readable.findIndex((node) => node.id === nodeId);
+      const old = readable.findIndex(node => node.id === nodeId);
       const node = old >= 0 ? readable[old] : source;
       if (node) {
         const retained = {
@@ -395,15 +395,15 @@ export class CollaborationSession {
         if (old >= 0) readable[old] = retained;
         else readable.push(retained);
       }
-      if (!this.inFlight) this.status = "REJECTED";
-    } else if (this.status === "CLEAN" && document) this.status = "DIRTY";
+      if (!this.inFlight) this.status = 'REJECTED';
+    } else if (this.status === 'CLEAN' && document) this.status = 'DIRTY';
     else if (
-      this.status === "DIRTY" &&
+      this.status === 'DIRTY' &&
       !this.pending.length &&
       !this.inFlight &&
       !Object.keys(this.textDrafts).length
     )
-      this.status = "CLEAN";
+      this.status = 'CLEAN';
     this.generation++;
     this.protected = false;
     this.changed(this);
@@ -415,7 +415,7 @@ export class CollaborationSession {
     const write = this.persistence
       .catch(() => {})
       .then(() =>
-        this.storage === "memory" ? undefined : this.journal.put(record),
+        this.storage === 'memory' ? undefined : this.journal.put(record),
       );
     this.persistence = write;
     await write;
@@ -434,18 +434,18 @@ export class CollaborationSession {
     if (
       this.closed ||
       this.sealed ||
-      this.status !== "CLEAN" ||
+      this.status !== 'CLEAN' ||
       this.control ||
       this.recoverySelection ||
       Object.keys(this.forms).length ||
       Object.keys(this.textDrafts).length
     ) {
-      throw problem("RECOVERY_REQUIRED");
+      throw problem('RECOVERY_REQUIRED');
     }
     const source = this.recoverySources.find(
       (value: any) => value.id === sourceId,
     );
-    if (!source) throw problem("RECOVERY_SOURCE_MISSING");
+    if (!source) throw problem('RECOVERY_SOURCE_MISSING');
     const before = this.snapshot,
       allocations: Record<string, string> = {};
     // A rejected creation never allocated its ID on the server. Rebuild a new
@@ -456,24 +456,24 @@ export class CollaborationSession {
     ) {
       for (const intent of source.sealed.intents ?? []) {
         if (
-          intent.field !== "entity" ||
+          intent.field !== 'entity' ||
           intent.before.exists ||
           !intent.after.exists ||
-          !["nodes", "connections"].includes(intent.collection) ||
+          !['nodes', 'connections'].includes(intent.collection) ||
           before.graph[intent.collection].some(
             (entity: any) => entity.id === intent.id,
           )
         )
           continue;
         allocations[
-          intent.collection === "connections"
+          intent.collection === 'connections'
             ? `connection:${intent.id}`
             : intent.id
         ] = intent.id;
       }
     }
     const plan = planRecovery(source, before, selected, allocations);
-    this.recoverySelection = { ...plan.selection, forms: plan.forms };
+    this.recoverySelection = {...plan.selection, forms: plan.forms};
     this.generation++;
     try {
       await this.persist();
@@ -486,13 +486,13 @@ export class CollaborationSession {
     try {
       if (
         this.closed ||
-        this.status !== "CLEAN" ||
+        this.status !== 'CLEAN' ||
         this.inFlight ||
         this.pending.length ||
         this.control ||
         this.sealed
       )
-        throw problem("RECOVERY_REVIEW_CHANGED");
+        throw problem('RECOVERY_REVIEW_CHANGED');
       const latest = planRecovery(
         source,
         this.snapshot,
@@ -506,7 +506,7 @@ export class CollaborationSession {
       throw error;
     }
     if (!this.pending.length) {
-      this.forms = { ...this.forms, ...plan.forms };
+      this.forms = {...this.forms, ...plan.forms};
       this.recoverySources = settleRecovery(
         this.recoverySources,
         this.recoverySelection,
@@ -531,8 +531,8 @@ export class CollaborationSession {
     const source = this.recoverySources.find(
       (value: any) =>
         (!sourceId || value.id === sourceId) &&
-        ["origin", "actorKey", "canvasId", "epoch", "sessionId"].every(
-          (key) => (value.scope as any)[key] === (scope as any)[key],
+        ['origin', 'actorKey', 'canvasId', 'epoch', 'sessionId'].every(
+          key => (value.scope as any)[key] === (scope as any)[key],
         ),
     );
     if (!source) return false;
@@ -565,14 +565,14 @@ export class CollaborationSession {
       !document ||
       record.inFlight ||
       record.control ||
-      !["origin", "actorKey", "canvasId"].every(
-        (key) => (record.scope as any)[key] === (this.scope as any)[key],
+      !['origin', 'actorKey', 'canvasId'].every(
+        key => (record.scope as any)[key] === (this.scope as any)[key],
       )
     )
       return;
     const existing = this.recoverySources.find((source: any) =>
-      ["origin", "actorKey", "canvasId", "epoch", "sessionId"].every(
-        (key) => (source.scope as any)[key] === (record.scope as any)[key],
+      ['origin', 'actorKey', 'canvasId', 'epoch', 'sessionId'].every(
+        key => (source.scope as any)[key] === (record.scope as any)[key],
       ),
     );
     if (existing) {
@@ -606,7 +606,7 @@ export class CollaborationSession {
 
   async discardRecoverySource(sourceId: string) {
     if (this.closed || this.recoverySelection?.sourceId === sourceId)
-      throw problem("ORIGINAL_UNCONFIRMED");
+      throw problem('ORIGINAL_UNCONFIRMED');
     const previous = this.recoverySources;
     this.recoverySources = previous.filter(
       (value: any) => value.id !== sourceId,
@@ -624,7 +624,7 @@ export class CollaborationSession {
   releaseResolvedSources(retainedIds: string[] = []) {
     const retained = new Set(retainedIds);
     const next = this.recoverySources.filter(
-      (source) =>
+      source =>
         retained.has(source.id) ||
         this.recoverySelection?.sourceId === source.id ||
         recoveryFields(source, source.sealed.snapshot).length,
@@ -670,23 +670,23 @@ export class CollaborationSession {
       sessionId: this.scope.sessionId,
       updateId: crypto.randomUUID(),
       update: binary(update),
-      payloadHash: "",
+      payloadHash: '',
       guard: {
         baseSeq,
         ...(this.lastAcceptedUpdate
-          ? { afterUpdateId: this.lastAcceptedUpdate }
+          ? {afterUpdateId: this.lastAcceptedUpdate}
           : {}),
       },
-      ...(reviewSeq === undefined ? {} : { reviewSeq }),
+      ...(reviewSeq === undefined ? {} : {reviewSeq}),
     };
   }
 
-  async send({ automatic = false, queryOnly = false } = {}) {
-    if (this.closed || this.status === "REJECTED")
-      throw problem("RECOVERY_REQUIRED");
+  async send({automatic = false, queryOnly = false} = {}) {
+    if (this.closed || this.status === 'REJECTED')
+      throw problem('RECOVERY_REQUIRED');
     if (Object.keys(this.textDrafts).length && !this.inFlight)
-      throw problem("UNAPPLIED_TEXT");
-    const unknown = this.status === "UNKNOWN";
+      throw problem('UNAPPLIED_TEXT');
+    const unknown = this.status === 'UNKNOWN';
     const fresh = !this.inFlight && !this.hasRestoredPending;
     if (!this.inFlight) {
       if (!this.pending.length) return null;
@@ -724,34 +724,34 @@ export class CollaborationSession {
     }
     const protection = this.protect();
     if (!parallel && !(await protection) && this.recoverySelection)
-      throw problem("RECOVERY_UNPROTECTED");
+      throw problem('RECOVERY_UNPROTECTED');
     if (this.closed) return null;
     if (parallel) this.parallelUpdate = request;
-    this.status = "SAVING";
+    this.status = 'SAVING';
     this.changed(this);
     let acknowledged = false;
-    let phase = unknown ? "QUERY" : "SUBMIT";
+    let phase = unknown ? 'QUERY' : 'SUBMIT';
     try {
       let receipt = this.acceptedReceipt;
       if (unknown && !receipt) {
         for (const delay of automatic ? [0, 1000, 2000] : [0]) {
-          if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+          if (delay) await new Promise(resolve => setTimeout(resolve, delay));
           if (this.closed) return null;
           receipt = await this.transport.query(request);
           if (receipt) break;
         }
       }
       if (!receipt) {
-        if (this.sealed || queryOnly) throw problem("ORIGINAL_UNCONFIRMED");
+        if (this.sealed || queryOnly) throw problem('ORIGINAL_UNCONFIRMED');
         if (unknown && automatic) {
-          if (this.automaticReplayAttempts >= 2) throw problem("REPLAY_BUDGET");
+          if (this.automaticReplayAttempts >= 2) throw problem('REPLAY_BUDGET');
           this.automaticReplayAttempts++;
           this.generation++;
           this.protected = false;
-          if (!(await this.protect())) throw problem("RECOVERY_UNPROTECTED");
+          if (!(await this.protect())) throw problem('RECOVERY_UNPROTECTED');
           if (this.closed) return null;
         }
-        phase = "SUBMIT";
+        phase = 'SUBMIT';
         receipt = await this.transport.submit(structuredClone(request));
       }
       if (this.closed) return null;
@@ -760,7 +760,7 @@ export class CollaborationSession {
         receipt.epoch !== request.epoch ||
         receipt.payloadHash !== request.payloadHash
       )
-        throw problem("INVALID_RECEIPT");
+        throw problem('INVALID_RECEIPT');
       await this.receive(
         {
           ...receipt,
@@ -780,16 +780,14 @@ export class CollaborationSession {
         // Only this exact original receipt can prove a single accepted causal predecessor.
         this.doc.transact(
           () =>
-            this.doc.getMap("canvas").set("restoration", {
+            this.doc.getMap('canvas').set('restoration', {
               ...restoration,
               sourceCommitSeq: receipt.commitSeq,
             }),
-          "local-restoration",
+          'local-restoration',
         );
       }
-      let projection:
-          import("../../types/model.js").CanvasSnapshot | undefined =
-          this.committedSnapshot,
+      let projection: CanvasSnapshot | undefined = this.committedSnapshot,
         verified = true;
       if (
         this.inFlightIntents.length &&
@@ -823,24 +821,24 @@ export class CollaborationSession {
         );
         if (verified) {
           const unresolved = new Set(
-            meaning.unapplied.map((value) =>
+            meaning.unapplied.map(value =>
               JSON.stringify([value.collection, value.id, value.field]),
             ),
           );
           const appliedForms = Object.fromEntries(
             Object.entries(selection.forms ?? {}).filter(
               ([id]) =>
-                !unresolved.has(JSON.stringify(["nodes", id, "entity"])),
+                !unresolved.has(JSON.stringify(['nodes', id, 'entity'])),
             ),
           );
-          this.forms = { ...this.forms, ...appliedForms };
+          this.forms = {...this.forms, ...appliedForms};
         }
         const selectedKeys = new Set(
-          selection.mappings.map((value) => value.targetKey),
+          selection.mappings.map(value => value.targetKey),
         );
         // A losing explicit recovery stays in its source; it is never rebased and submitted again automatically.
         meaning.unapplied = meaning.unapplied.filter(
-          (value) =>
+          value =>
             !selectedKeys.has(
               JSON.stringify([value.collection, value.id, value.field]),
             ),
@@ -850,7 +848,7 @@ export class CollaborationSession {
       if (meaning.unapplied.length) {
         const retained = [...meaning.unapplied, ...meaning.pending];
         this.sealed ??= {
-          reason: verified ? "UNAPPLIED_FIELDS" : "INTENT_PROOF_UNAVAILABLE",
+          reason: verified ? 'UNAPPLIED_FIELDS' : 'INTENT_PROOF_UNAVAILABLE',
           snapshot: applyReadableIntents(this.snapshot, retained),
           inFlight: null,
           pending: this.pending.map(binary),
@@ -858,14 +856,14 @@ export class CollaborationSession {
         this.sealed.intents = retained;
       }
       if (this.sealed) {
-        this.sealed.originalOutcome = "COMMITTED";
+        this.sealed.originalOutcome = 'COMMITTED';
         this.sealed.originalReceipt = structuredClone(receipt);
       }
       this.status = this.sealed
-        ? "REJECTED"
+        ? 'REJECTED'
         : this.pending.length || Object.keys(this.textDrafts).length
-          ? "DIRTY"
-          : "CLEAN";
+          ? 'DIRTY'
+          : 'CLEAN';
       this.generation++;
       this.protected = false;
       if (parallel && !this.sealed) {
@@ -898,11 +896,11 @@ export class CollaborationSession {
       };
       if (
         rejection.definitive &&
-        (phase === "SUBMIT" || rejection.originalOutcome === "REJECTED")
+        (phase === 'SUBMIT' || rejection.originalOutcome === 'REJECTED')
       ) {
         // Persist the entire dependent chain before discarding its CRDT client identity.
         this.sealed ??= {
-          reason: rejection.code ?? "REJECTED_UPDATE",
+          reason: rejection.code ?? 'REJECTED_UPDATE',
           snapshot: applyReadableIntents(this.snapshot, [
             ...this.inFlightIntents,
             ...this.intents,
@@ -911,10 +909,10 @@ export class CollaborationSession {
           inFlight: this.inFlight,
           pending: this.pending.map(binary),
         };
-        this.sealed.failureReason = rejection.code ?? "REJECTED_UPDATE";
+        this.sealed.failureReason = rejection.code ?? 'REJECTED_UPDATE';
         this.sealed.originalRejected =
-          !unknown || rejection.originalOutcome === "REJECTED";
-        this.status = this.sealed.originalRejected ? "REJECTED" : "UNKNOWN";
+          !unknown || rejection.originalOutcome === 'REJECTED';
+        this.status = this.sealed.originalRejected ? 'REJECTED' : 'UNKNOWN';
         if (await this.protect()) {
           this.doc.destroy();
           this.doc = this.freshDocument();
@@ -925,7 +923,7 @@ export class CollaborationSession {
           if (this.sealed.originalRejected) this.inFlight = null;
           this.watch();
         }
-      } else this.status = "UNKNOWN";
+      } else this.status = 'UNKNOWN';
       this.changed(this);
       throw error;
     }
@@ -933,11 +931,11 @@ export class CollaborationSession {
 
   async receive(message: any, persist = true) {
     if (this.closed) return;
-    if (message.epoch !== this.confirmed.epoch) throw problem("EPOCH_CHANGED");
+    if (message.epoch !== this.confirmed.epoch) throw problem('EPOCH_CHANGED');
     const incoming = BigInt(message.commitSeq),
       current = BigInt(this.confirmed.commitSeq);
     if (incoming > current + 1n && !message.snapshot)
-      throw problem("RESYNC_REQUIRED");
+      throw problem('RESYNC_REQUIRED');
     const update = decode(message.update);
     const local = this.snapshot;
     const previous = readCanvasDocument(this.committed);
@@ -951,7 +949,7 @@ export class CollaborationSession {
         graphHash: message.graphHash,
         update: committedUpdate,
       };
-    } else this.confirmed = { ...this.confirmed, update: committedUpdate };
+    } else this.confirmed = {...this.confirmed, update: committedUpdate};
     this.generation++;
     const alive = new Set(
       readCanvasDocument(this.committed).graph.nodes.map(
@@ -966,11 +964,11 @@ export class CollaborationSession {
     const privateNodes = new Set(
       privateIntents
         .filter(
-          (intent) =>
-            intent.collection === "nodes" &&
-            (intent.field !== "entity" || intent.after.exists),
+          intent =>
+            intent.collection === 'nodes' &&
+            (intent.field !== 'entity' || intent.after.exists),
         )
-        .map((intent) => intent.id),
+        .map(intent => intent.id),
     );
     const lost = local.graph.nodes.filter(
       (node: any) =>
@@ -984,7 +982,7 @@ export class CollaborationSession {
     if (lost.length) {
       const readable = applyReadableIntents(local, privateIntents);
       this.sealed ??= {
-        reason: "REMOTE_DELETED",
+        reason: 'REMOTE_DELETED',
         snapshot: {
           ...readable,
           graph: {
@@ -1004,7 +1002,7 @@ export class CollaborationSession {
         pending: this.pending.map(binary),
         nodeIds: lost.map((node: any) => node.id),
       };
-      if (!this.inFlight) this.status = "REJECTED";
+      if (!this.inFlight) this.status = 'REJECTED';
       // Keep the readable preimage before Yjs is allowed to GC a deleted shared subtree.
       await this.protect();
     }
@@ -1021,11 +1019,11 @@ export class CollaborationSession {
   }
   pendingRestoration() {
     const current = this.doc
-        .getMap<CanvasRestoration>("canvas")
-        .get("restoration"),
+        .getMap<CanvasRestoration>('canvas')
+        .get('restoration'),
       committed = this.committed
-        .getMap<CanvasRestoration>("canvas")
-        .get("restoration");
+        .getMap<CanvasRestoration>('canvas')
+        .get('restoration');
     return current && current.id !== committed?.id ? current : null;
   }
 }

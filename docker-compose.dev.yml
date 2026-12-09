@@ -38,6 +38,10 @@ services:
         - action: rebuild
           path: ./canvas/tsconfig.json
         - action: rebuild
+          path: ./canvas/tsconfig.build.json
+        - action: rebuild
+          path: ./canvas/nest-cli.json
+        - action: rebuild
           path: ./backend/internal/creation/prompt/domain/cinema_catalog.json
 
   backend:

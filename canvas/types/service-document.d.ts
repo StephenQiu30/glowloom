@@ -1,4 +1,4 @@
-import type { CanvasSnapshot, CanvasGraphShape } from "./model.js";
+import type {CanvasSnapshot, CanvasGraphShape} from './model.js';
 export type ServiceDocument = {
   id: string;
   project_id: string;
@@ -18,7 +18,7 @@ export type ServiceGraph = CanvasGraphShape & {
     type: string;
     nodeTypeVersion: 1;
     title: string;
-    position: { x: number; y: number };
+    position: {x: number; y: number};
     width?: number;
     height?: number;
     parentId: string | null;
@@ -27,7 +27,7 @@ export type ServiceGraph = CanvasGraphShape & {
     references?: Record<string, unknown>[];
     labelState?: Record<string, unknown>;
     parameters?: Record<string, unknown>;
-    textDocument?: import("./model.js").CanvasTextDraft;
+    textDocument?: import('./model.js').CanvasTextDraft;
   }[];
   connections: {
     id: string;

@@ -6,7 +6,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 FROM base AS build
 RUN pnpm install --frozen-lockfile --ignore-scripts
-COPY tsconfig.json ./
+COPY nest-cli.json tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY types ./types
 RUN pnpm build
@@ -18,4 +18,4 @@ COPY --from=build /app/dist ./dist
 COPY --from=proto glowloom/canvas/runtime.proto ./proto/runtime.proto
 USER node
 EXPOSE 4400 4402
-CMD ["node", "--enable-source-maps", "dist/server.js"]
+CMD ["node", "--enable-source-maps", "dist/main.js"]

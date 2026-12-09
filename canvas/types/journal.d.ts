@@ -1,13 +1,13 @@
-import type { CanvasGraphShape } from "./model.js";
+import type {CanvasGraphShape} from './model.js';
 import type {
   CollaborationScope,
   JournalWriter,
   RecoveryRecord,
-} from "./session.js";
+} from './session.js';
 
-export type JournalAccount = Pick<CollaborationScope, "origin" | "actorKey">;
+export type JournalAccount = Pick<CollaborationScope, 'origin' | 'actorKey'>;
 export type JournalCanvas = JournalAccount &
-  Pick<CollaborationScope, "canvasId">;
+  Pick<CollaborationScope, 'canvasId'>;
 export class CollaborationJournal {
   open<G extends CanvasGraphShape>(
     scope: CollaborationScope,
@@ -25,7 +25,7 @@ export class CollaborationJournal {
   ): Promise<
     {
       canvasId: string;
-      scope: "USER";
+      scope: 'USER';
       count: number;
       bytes: number;
       unsupported: false;

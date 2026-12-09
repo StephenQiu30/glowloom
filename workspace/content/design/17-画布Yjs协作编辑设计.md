@@ -71,12 +71,14 @@ flowchart LR
 
 | 位置 | 职责 |
 | --- | --- |
-| `canvas/src/server.ts` | 进程入口，读取配置、监听并响应关闭信号 |
-| `canvas/src/transport/` | Fastify HTTP、gRPC、共享服务身份及并发门禁 |
-| `canvas/src/runtime/` | 候选计算、更新准入、提交状态和内部命令 |
+| `canvas/src/main.ts`、`app.module.ts` | NestJS Standard mode 入口及根模块，启动 HTTP 与 gRPC |
+| `canvas/src/runtime/` | Canvas 候选计算功能模块，维护 HTTP 与 gRPC 控制器、鉴权、更新准入和共用并发上限 |
+| `canvas/src/health/` | HTTP 健康探针 |
+| `canvas/src/config/` | 运行时环境配置 |
 | `canvas/src/document/` | Yjs 文档模型、共享根、富文本 Schema 和投影 |
 | `canvas/src/collaboration/` | 会话、日志、意图和重连恢复 |
-| `canvas/src/protocol/` | 二进制和分帧编解码 |
+| `canvas/src/protocol/` | 二进制与分帧编解码 |
+| `canvas/src/generated/proto/` | 由 Go 的 RPC 合同经 ts-proto 生成的类型及控制器绑定 |
 | `canvas/types/` | 包导出所用的共享 TypeScript 声明 |
 
 私有 HTTP 和 gRPC 共用候选运行时。运行时和浏览器会话分别复用文档与编解码。共享包导出只包含浏览器可用的模块，由[包边界测试](../../../canvas/tests/architecture.test.mjs)验证。

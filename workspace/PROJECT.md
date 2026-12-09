@@ -33,6 +33,21 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 
 页面与页面独有组件放在对应 App Router 页面目录：`src/app/<路由>/page.tsx` 负责入口与元数据，`src/app/<路由>/_components/` 存放页面实现、局部状态和私有组件；首页使用 `src/app/_components/`。不额外建立 `src/features/` 或另一套 Pages Router。共享认证视图服务登录、注册和重置密码三个页面；公共灵感素材在 `components/inspiration/`，个人素材合同和预览在 `components/media/`。复用组件不得反向导入路由页面或页面私有组件；页面不得从其他页面模块导入共用数据或控件。
 
+### NestJS 服务
+
+NestJS 的组织基准以服务实际锁定的框架主版本和本地 CLI 为准。仓库里的多语言工程可以分别使用 Nest CLI 的 Standard mode。只有由 Nest CLI 统一管理多应用或库时，才启用其 Monorepo mode。目录名 `modules/`、`common/`、`infrastructure/` 和 `generated/` 各有项目用途，框架通过模块元数据确定依赖关系。 [官方 CLI 工作区说明](https://docs.nestjs.com/v11/cli/monorepo)
+
+| 范围 | 可核对的规范 |
+| --- | --- |
+| 框架要求 | NestJS 11 从根模块构建应用依赖图。`@Module()` 的 `controllers` 注册控制器，`providers` 注册依赖注入对象。`imports` 引入其他模块，`exports` 显式声明供其他模块注入的 provider。可配置模块可使用 `DynamicModule` 补充注册。 [官方模块说明](https://docs.nestjs.com/v11/modules) · [动态模块](https://docs.nestjs.com/v11/fundamentals/dynamic-modules) |
+| 官方组织建议 | 按功能把相关的 Controller、Service 与 Module 放在一起。Controller 处理请求、协议转换及响应，Provider 承担用例、业务规则和外部依赖。一个功能同时提供 HTTP 和 gRPC 时，控制器可以同属一个功能模块。 [控制器](https://docs.nestjs.com/v11/controllers) · [Provider](https://docs.nestjs.com/v11/providers) · [功能模块](https://docs.nestjs.com/v11/modules#feature-modules) |
+| CLI 默认结构 | 已用 `@nestjs/cli@11.0.24` 验证。`nest new <name> --package-manager pnpm --strict` 在 Standard mode 生成 `src/main.ts`、`src/app.module.ts`、示例 Controller 与 Service，以及 `nest-cli.json`、TypeScript 和测试配置。在项目根运行 `nest generate module runtime`、`nest generate controller runtime`、`nest generate service runtime` 会生成同一个 `src/runtime/` 下的文件。Starter 的示例路由、Jest 与 `test/` 属于模板选项。 [官方快速开始](https://docs.nestjs.com/v11/first-steps) · [CLI 命令](https://docs.nestjs.com/v11/cli/usages) |
+| 多协议启动 | HTTP 与 gRPC 共进程时，通过 `NestFactory` 创建应用，以 `connectMicroservice()` 注册 `Transport.GRPC`，再启动微服务和 HTTP 监听。每个传输的鉴权、验证和错误映射在注册时明确配置。Hybrid 微服务默认独立于 HTTP 应用的全局配置。 [Hybrid 应用](https://docs.nestjs.com/v11/faq/hybrid-application) · [gRPC](https://docs.nestjs.com/v11/microservices/grpc) · [生命周期](https://docs.nestjs.com/v11/fundamentals/lifecycle-events) |
+
+本仓库新建或重构 NestJS 服务时，优先采用 Standard mode 的功能目录布局 `src/<feature>/`。模块使用 `<feature>.module.ts`，按职责就近放置所需的 `.controller.ts`、`.service.ts`、DTO 和守卫等文件。跨功能共享实现放在最小共同拥有者下。新增功能用相同主版本的本地 `pnpm exec nest generate`，生成后核对模块注册与 NodeNext 相对导入的 `.js` 后缀。按 CLI 的 `nest build`、`nest start --watch` 约定构建和开发，部署运行已编译的入口。
+
+NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeNext 约定。TypeScript 编码以 Google TS 指南为准，使用命名导出、明确区分值与类型导入、在外部边界验证 `unknown`，格式采用 Google GTS 的 Prettier 参数。生成文件由源合同和生成命令维护。供浏览器使用的共享包入口只触达可在浏览器运行的代码，具体包导出由所属服务的边界测试校验。 [Google TypeScript 指南](https://google.github.io/styleguide/tsguide.html) · [GTS 格式配置](https://github.com/google/gts/blob/main/.prettierrc.json)
+
 ## 3. 数据与契约
 
 - 业务规则由对应后端模块维护。授权、业务校验、状态与可用操作、日期边界、结果分组、排序、筛选和分页由服务端确定，接口返回前端可直接消费的结果。前端采集输入、管理交互与请求生命周期、渲染回执。跨批追加只按服务端标识拼接回执。共享规则的变更先修改业务拥有者和接口合同。

@@ -317,7 +317,8 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           if [[ "$FULL_REGRESSION" == true ]]; then
-            pnpm check
+            pnpm lint
+            pnpm format:check
             pnpm test
           else
             pnpm build

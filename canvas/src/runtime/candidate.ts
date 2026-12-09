@@ -1,21 +1,21 @@
-import * as Y from "yjs";
-import { prepareCommands } from "./commands.js";
-import { conflictGroups, observeConflictGroups } from "./conflicts.js";
-import { AdmissionGate, digest, MAX_UPDATE_BYTES } from "./admission.js";
-import { canonicalJson, canonicalGraphJson } from "../document/canonical.js";
-import { prepareTitle } from "./metadata.js";
+import * as Y from 'yjs';
+import {prepareCommands} from './commands.js';
+import {conflictGroups, observeConflictGroups} from './conflicts.js';
+import {AdmissionGate, digest, MAX_UPDATE_BYTES} from './admission.js';
+import {canonicalJson, canonicalGraphJson} from '../document/canonical.js';
+import {prepareTitle} from './metadata.js';
 import {
   createCanvasDocument,
   readCanvasDocument,
   inspectCanvasDocument,
   validateCanvasTransition,
-} from "../document/model.js";
-import { validateCanvasRoots } from "../document/canvas-roots.js";
-import { serviceSnapshot, serviceProjection } from "../document/projection.js";
+} from '../document/model.js';
+import {validateCanvasRoots} from '../document/canvas-roots.js';
+import {serviceSnapshot, serviceProjection} from '../document/projection.js';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const decimal = /^(0|[1-9][0-9]{0,18})$/;
 const failure = (code: string) =>
-  Object.assign(new Error(code), { code, definitive: true });
+  Object.assign(new Error(code), {code, definitive: true});
 // The transport carries the binary as base64 together with its public projection.
 // Reserve 1 MiB for bindings, the accepted delta and control envelopes.
 function requireSnapshotCapacity(state: Uint8Array, projection: any) {
@@ -25,18 +25,18 @@ function requireSnapshotCapacity(state: Uint8Array, projection: any) {
       Buffer.byteLength(JSON.stringify(projection)) >
       15 * 1024 * 1024
   )
-    throw failure("STATE_TOO_LARGE");
+    throw failure('STATE_TOO_LARGE');
 }
 export function decodeBinary(value: unknown, limit: number) {
   if (
-    typeof value !== "string" ||
+    typeof value !== 'string' ||
     value.length > Math.ceil(limit / 3) * 4 ||
     /[^A-Za-z0-9+/=]/.test(value)
   )
-    throw failure("INVALID_UPDATE");
-  const bytes = Buffer.from(value, "base64");
-  if (bytes.length > limit || bytes.toString("base64") !== value)
-    throw failure("INVALID_UPDATE");
+    throw failure('INVALID_UPDATE');
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.length > limit || bytes.toString('base64') !== value)
+    throw failure('INVALID_UPDATE');
   return bytes;
 }
 interface DocumentEntry extends Record<string, unknown> {
@@ -57,11 +57,11 @@ interface RuntimeRequest extends Record<string, unknown> {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isDocumentEntry(value: unknown): value is DocumentEntry {
-  return isRecord(value) && typeof value.id === "string";
+  return isRecord(value) && typeof value.id === 'string';
 }
 
 function isDocumentList(value: unknown): value is DocumentEntry[] {
@@ -71,8 +71,8 @@ function isDocumentList(value: unknown): value is DocumentEntry[] {
 function isRuntimeDocument(value: unknown): value is RuntimeDocument {
   return (
     isDocumentEntry(value) &&
-    typeof value.name === "string" &&
-    typeof value.project_id === "string" &&
+    typeof value.name === 'string' &&
+    typeof value.project_id === 'string' &&
     value.schema_version === 1 &&
     value.operation_version === 1 &&
     isDocumentList(value.nodes) &&
@@ -81,11 +81,11 @@ function isRuntimeDocument(value: unknown): value is RuntimeDocument {
 }
 
 function isUuid(value: unknown): value is string {
-  return typeof value === "string" && uuid.test(value);
+  return typeof value === 'string' && uuid.test(value);
 }
 
 function isDecimal(value: unknown): value is string {
-  return typeof value === "string" && decimal.test(value);
+  return typeof value === 'string' && decimal.test(value);
 }
 
 function validateBinding(request: unknown): asserts request is RuntimeRequest {
@@ -98,9 +98,9 @@ function validateBinding(request: unknown): asserts request is RuntimeRequest {
     !isDocumentEntry(request.document) ||
     request.document.id !== request.documentId
   )
-    throw failure("INVALID_BINDING");
+    throw failure('INVALID_BINDING');
   if (!isRuntimeDocument(request.document))
-    throw failure("UNSUPPORTED_SERVICE_DOCUMENT");
+    throw failure('UNSUPPORTED_SERVICE_DOCUMENT');
 }
 // Garbage-collected subtrees identify deleted container lifetimes in the public
 // update encoding. Deleted characters within a live XmlText remain Items and
@@ -111,14 +111,14 @@ function rejectDeletedTargets(state: Uint8Array, update: Uint8Array) {
   try {
     incoming = Y.decodeUpdate(update);
   } catch {
-    throw failure("INVALID_UPDATE");
+    throw failure('INVALID_UPDATE');
   }
   const rangeCount = [...incoming.ds.clients.values()].reduce(
     (sum, ranges) => sum + ranges.length,
     0,
   );
   if (incoming.structs.length + rangeCount > 20000)
-    throw failure("UPDATE_TOO_COMPLEX");
+    throw failure('UPDATE_TOO_COMPLEX');
   const garbage = new Map(),
     removedParents = new Set();
   for (const item of baseline.structs) {
@@ -144,7 +144,7 @@ function rejectDeletedTargets(state: Uint8Array, update: Uint8Array) {
     return low < ranges.length && ranges[low][0] < end;
   };
   const deleted = (id: any) =>
-    id && typeof id === "object" && overlaps(id.client, id.clock, id.clock + 1);
+    id && typeof id === 'object' && overlaps(id.client, id.clock, id.clock + 1);
   const known = Y.decodeStateVector(Y.encodeStateVectorFromUpdate(state));
   for (const item of incoming.structs) {
     const it = item as any;
@@ -152,12 +152,12 @@ function rejectDeletedTargets(state: Uint8Array, update: Uint8Array) {
       it.id.clock + it.length > (known.get(it.id.client) ?? 0) &&
       (deleted(it.parent) ||
         (it.parent &&
-          typeof it.parent === "object" &&
+          typeof it.parent === 'object' &&
           removedParents.has(`${it.parent.client}:${it.parent.clock}`)) ||
         deleted(it.origin) ||
         deleted(it.rightOrigin))
     )
-      throw failure("TARGET_DELETED");
+      throw failure('TARGET_DELETED');
   }
   // Delete sets in state-vector deltas are cumulative. Already committed
   // tombstones are idempotent, not evidence of a new stale edit. Missing clocks
@@ -171,21 +171,21 @@ export async function computeCandidate(
   binaryUpdate?: Uint8Array,
 ): Promise<any> {
   validateBinding(request);
-  const { documentId, epoch, writerTerm, commitSeq } = request;
-  const bound = { documentId, epoch, writerTerm, commitSeq };
-  if (action === "initialize") {
+  const {documentId, epoch, writerTerm, commitSeq} = request;
+  const bound = {documentId, epoch, writerTerm, commitSeq};
+  if (action === 'initialize') {
     const doc = createCanvasDocument(serviceSnapshot(request.document));
     try {
       const snapshot = readCanvasDocument(doc),
         state = Y.encodeStateAsUpdate(doc);
-      if (state.byteLength > 8 * 1024 * 1024) throw failure("STATE_TOO_LARGE");
+      if (state.byteLength > 8 * 1024 * 1024) throw failure('STATE_TOO_LARGE');
       const projection = serviceProjection(snapshot, request.document);
       requireSnapshotCapacity(state, projection);
       if (canonicalJson(projection) !== canonicalJson(request.document))
-        throw failure("MIGRATION_NOT_LOSSLESS");
+        throw failure('MIGRATION_NOT_LOSSLESS');
       return {
         ...bound,
-        state: Buffer.from(state).toString("base64"),
+        state: Buffer.from(state).toString('base64'),
         stateHash: digest(state),
         graphHash: digest(canonicalJson(snapshot)),
         projection,
@@ -194,27 +194,27 @@ export async function computeCandidate(
       doc.destroy();
     }
   }
-  if (action === "commands") {
+  if (action === 'commands') {
     if (!isUuid(request.updateId) || !isRuntimeDocument(request.projection))
-      throw failure("INVALID_COMMAND_PROJECTION");
+      throw failure('INVALID_COMMAND_PROJECTION');
     const prepared = prepareCommands(
       request,
       decodeBinary(request.state, 8 * 1024 * 1024),
     );
     return {
-      ...(await computeCandidate("prepare", { ...request, ...prepared })),
+      ...(await computeCandidate('prepare', {...request, ...prepared})),
       commandUpdate: prepared.update,
     };
   }
-  if (action === "rename") {
+  if (action === 'rename') {
     if (
       !isUuid(request.updateId) ||
-      typeof request.name !== "string" ||
+      typeof request.name !== 'string' ||
       request.name.trim() !== request.name ||
       !request.name.length ||
       [...request.name].length > 50
     )
-      throw failure("INVALID_RENAME");
+      throw failure('INVALID_RENAME');
     const state = decodeBinary(request.state, 8 * 1024 * 1024);
     const doc = new Y.Doc();
     try {
@@ -224,14 +224,14 @@ export async function computeCandidate(
         canonicalJson(serviceProjection(before, request.document)) !==
         canonicalJson(request.document)
       )
-        throw failure("PROJECTION_DRIFT");
+        throw failure('PROJECTION_DRIFT');
       const prepared = prepareTitle({
         title: request.name,
         commandId: request.updateId,
         state: {
           epoch: request.epoch,
           modelVersion: 1,
-          lifecycle: "ACTIVE",
+          lifecycle: 'ACTIVE',
           commitSeq: request.commitSeq,
           checkpointSeq: request.commitSeq,
           checkpoint: request.state,
@@ -240,7 +240,7 @@ export async function computeCandidate(
           tail: [],
         },
       });
-      return await computeCandidate("prepare", {
+      return await computeCandidate('prepare', {
         ...request,
         update: prepared.update,
         payloadHash: prepared.payloadHash,
@@ -249,34 +249,34 @@ export async function computeCandidate(
       doc.destroy();
     }
   }
-  if (action !== "prepare") throw failure("UNKNOWN_ACTION");
+  if (action !== 'prepare') throw failure('UNKNOWN_ACTION');
   const state = decodeBinary(request.state, 8 * 1024 * 1024);
   const update = binaryUpdate?.byteLength
     ? binaryUpdate
     : decodeBinary(request.update, MAX_UPDATE_BYTES);
-  if (update.byteLength > MAX_UPDATE_BYTES) throw failure("INVALID_UPDATE");
+  if (update.byteLength > MAX_UPDATE_BYTES) throw failure('INVALID_UPDATE');
   if (!isUuid(request.updateId) || digest(update) !== request.payloadHash)
-    throw failure("IDENTITY_MISMATCH");
+    throw failure('IDENTITY_MISMATCH');
   const restorationNodes = request.restorationNodes ?? [];
-  if (!isDocumentList(restorationNodes)) throw failure("INVALID_RESTORATION");
+  if (!isDocumentList(restorationNodes)) throw failure('INVALID_RESTORATION');
   rejectDeletedTargets(state, update);
   const baseSeq = request.guardBaseSeq;
   if (baseSeq !== undefined && !isDecimal(baseSeq))
-    throw failure("INVALID_WRITE_BASE");
+    throw failure('INVALID_WRITE_BASE');
   let conflictTargets: ReturnType<typeof observeConflictGroups>;
   let previous: ReturnType<typeof readCanvasDocument>;
   let result,
     projectionBase = request.document;
   const gate = new AdmissionGate({
-    allowedRoots: ["canvas"],
+    allowedRoots: ['canvas'],
     validateRoots: validateCanvasRoots,
-    inspectDocument: (doc) => {
+    inspectDocument: doc => {
       previous = readCanvasDocument(doc);
       conflictTargets = observeConflictGroups(
         doc,
         state,
         update,
-        typeof baseSeq === "string" && BigInt(baseSeq) < BigInt(commitSeq),
+        typeof baseSeq === 'string' && BigInt(baseSeq) < BigInt(commitSeq),
       );
       return inspectCanvasDocument(doc);
     },
@@ -288,9 +288,9 @@ export async function computeCandidate(
           nodes: [
             ...request.document.nodes,
             ...restorationNodes.filter(
-              (node) =>
+              node =>
                 transition.nodes.includes(node.id) &&
-                !request.document.nodes.some((live) => live.id === node.id),
+                !request.document.nodes.some(live => live.id === node.id),
             ),
           ],
         };
@@ -300,7 +300,7 @@ export async function computeCandidate(
     },
     project: readCanvasDocument,
     authorize: async () => true,
-    validate: async (snapshot) => {
+    validate: async snapshot => {
       serviceProjection(snapshot, projectionBase);
     },
     store: {
@@ -320,12 +320,12 @@ export async function computeCandidate(
           Y.encodeStateVectorFromUpdate(state),
         );
         if (appliedUpdate.byteLength > MAX_UPDATE_BYTES)
-          throw failure("UPDATE_TOO_LARGE");
+          throw failure('UPDATE_TOO_LARGE');
         result = {
           ...bound,
           updateId: request.updateId,
           payloadHash: request.payloadHash,
-          state: Buffer.from(candidate.state).toString("base64"),
+          state: Buffer.from(candidate.state).toString('base64'),
           stateHash: digest(candidate.state),
           graphHash: digest(canonicalJson(candidate.graph)),
           effect: candidate.effect,
@@ -335,16 +335,16 @@ export async function computeCandidate(
             previous,
             candidate.graph,
           ),
-          appliedUpdate: Buffer.from(appliedUpdate).toString("base64"),
+          appliedUpdate: Buffer.from(appliedUpdate).toString('base64'),
           projection: serviceProjection(candidate.graph, projectionBase),
         };
-        return { committed: true, receipt: result };
+        return {committed: true, receipt: result};
       },
     },
   });
   await gate.submit(
-    { epoch: request.epoch },
-    { epoch: request.epoch, updateId: request.updateId, update },
+    {epoch: request.epoch},
+    {epoch: request.epoch, updateId: request.updateId, update},
   );
   return result;
 }
@@ -355,7 +355,7 @@ function normalizeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
     string,
     {
       highWater: Record<string, number>;
-      allocations: Record<string, { labelKind: string; ordinal: number }>;
+      allocations: Record<string, {labelKind: string; ordinal: number}>;
     }
   >(base.nodes.map((n: any) => [n.id, n.config?.composer?.labelState]));
   for (const node of readCanvasDocument(doc).graph.nodes) {
@@ -364,34 +364,36 @@ function normalizeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
       if (!previous.has(node.id) || !previous.get(node.id)) continue;
       // Undoing the first promotion may remove the registry container marker.
       // Keep an empty registry and its accepted label tombstones in Yjs itself.
-      (doc.getMap("canvas").get("nodes") as any)
+      (doc.getMap('canvas').get('nodes') as any)
         .get(node.id)
-        .get("data")
-        .set("referencesPresent", true);
+        .get('data')
+        .set('referencesPresent', true);
       node.references = [];
     }
     const labels = structuredClone(
       previous.get(node.id) ?? {
-        highWater: { image: 0, video: 0, audio: 0, subject: 0 },
+        highWater: {image: 0, video: 0, audio: 0, subject: 0},
         allocations: {},
       },
     );
     for (const reference of node.references) {
-      const kind = ["subject", "canvas_subject"].includes(
+      const kind = ['subject', 'canvas_subject'].includes(
         reference.source?.kind,
       )
-        ? "subject"
+        ? 'subject'
         : reference.mediaKind;
-      if (!["image", "video", "audio", "subject"].includes(kind))
-        throw failure("INVALID_REFERENCE");
+      if (!['image', 'video', 'audio', 'subject'].includes(kind))
+        throw failure('INVALID_REFERENCE');
       const old = labels.allocations[reference.id];
       if (old && old.labelKind !== kind)
-        throw failure("REFERENCE_IDENTITY_CHANGED");
+        throw failure('REFERENCE_IDENTITY_CHANGED');
       if (!old) {
-        if (labels.highWater[kind] >= Number.MAX_SAFE_INTEGER)
-          throw failure("REFERENCE_LABEL_LIMIT");
+        const ordinal = labels.highWater[kind]!;
+        if (ordinal >= Number.MAX_SAFE_INTEGER)
+          throw failure('REFERENCE_LABEL_LIMIT');
+        labels.highWater[kind] = ordinal + 1;
         Object.defineProperty(labels.allocations, reference.id, {
-          value: { labelKind: kind, ordinal: ++labels.highWater[kind] },
+          value: {labelKind: kind, ordinal: ordinal + 1},
           enumerable: true,
           writable: true,
           configurable: true,
@@ -399,10 +401,10 @@ function normalizeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
       }
     }
     if (canonicalJson(labels) !== canonicalJson(node.labelState ?? {}))
-      (doc.getMap("canvas").get("nodes") as any)
+      (doc.getMap('canvas').get('nodes') as any)
         .get(node.id)
-        .get("data")
-        .set("labelState", labels);
+        .get('data')
+        .set('labelState', labels);
   }
 }
 
@@ -410,7 +412,7 @@ function normalizeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
 // registries. Both public editor paths receive server-assigned display numbers.
 function normalizeNodeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
   const graph = readCanvasDocument(doc).graph,
-    byId = new Map<string, { type: string }>(
+    byId = new Map<string, {type: string}>(
       graph.nodes.map((n: any) => [n.id, n]),
     );
   for (const target of graph.nodes) {
@@ -419,15 +421,15 @@ function normalizeNodeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
     if (transition?.nodes.includes(target.id)) continue;
     const previous = base.nodes.find((n: any) => n.id === target.id)?.config
       ?.editor?.metadata?.referenceLabels;
-    const labels: Record<string, { kind: string; ordinal: number }> =
+    const labels: Record<string, {kind: string; ordinal: number}> =
         structuredClone(previous ?? {}),
-      high: Record<string, number> = { image: 0, video: 0, audio: 0, text: 0 };
+      high: Record<string, number> = {image: 0, video: 0, audio: 0, text: 0};
     for (const value of Object.values(labels))
       high[value.kind] = Math.max(high[value.kind] ?? 0, value.ordinal);
     const sourceIDs = graph.connections
       .filter((e: any) => e.toNodeId === target.id)
       .flatMap((e: any) =>
-        byId.get(e.fromNodeId)?.type === "group"
+        byId.get(e.fromNodeId)?.type === 'group'
           ? graph.nodes
               .filter((n: any) => n.parentId === e.fromNodeId)
               .map((n: any) => n.id)
@@ -438,44 +440,47 @@ function normalizeNodeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
       const kind = byId.get(id)?.type;
       if (kind === undefined || !Object.hasOwn(high, kind)) continue;
       if (!Object.hasOwn(labels, id)) {
-        if (high[kind] >= Number.MAX_SAFE_INTEGER)
-          throw failure("REFERENCE_LABEL_LIMIT");
-        labels[id] = { kind, ordinal: ++high[kind] };
+        const ordinal = high[kind]!;
+        if (ordinal >= Number.MAX_SAFE_INTEGER)
+          throw failure('REFERENCE_LABEL_LIMIT');
+        high[kind] = ordinal + 1;
+        labels[id] = {kind, ordinal: ordinal + 1};
       }
     }
     if (Object.keys(labels).length > 10000)
-      throw failure("REFERENCE_LABEL_LIMIT");
-    const shared: any = (doc.getMap("canvas").get("nodes") as any)?.get(
+      throw failure('REFERENCE_LABEL_LIMIT');
+    const shared: any = (doc.getMap('canvas').get('nodes') as any)?.get(
       target.id,
     );
     const labelPrefix: Record<string, string> = {
-      image: "图片",
-      video: "参考视频",
-      audio: "参考音频",
-      text: "文本",
+      image: '图片',
+      video: '参考视频',
+      audio: '参考音频',
+      text: '文本',
     };
     const walk = (element: any) => {
-      if (element instanceof Y.XmlElement && element.nodeName === "mention") {
-        const allocation = labels[element.getAttribute("id")];
+      if (element instanceof Y.XmlElement && element.nodeName === 'mention') {
+        const id = element.getAttribute('id');
+        const allocation = id === undefined ? undefined : labels[id];
         if (allocation) {
-          const label = labelPrefix[allocation.kind] + allocation.ordinal;
-          if (element.getAttribute("label") !== label)
-            element.setAttribute("label", label);
-          if (element.getAttribute("token") !== label)
-            element.setAttribute("token", label);
+          const label = labelPrefix[allocation.kind]! + allocation.ordinal;
+          if (element.getAttribute('label') !== label)
+            element.setAttribute('label', label);
+          if (element.getAttribute('token') !== label)
+            element.setAttribute('token', label);
         }
       }
       if (element instanceof Y.XmlElement || element instanceof Y.XmlFragment)
         for (const child of element.toArray()) walk(child);
     };
-    if (shared?.get("body")) walk(shared.get("body"));
+    if (shared?.get('body')) walk(shared.get('body'));
     if (
       (Object.keys(labels).length || target.referenceLabels) &&
       canonicalJson(labels) !== canonicalJson(target.referenceLabels ?? {})
     )
-      (doc.getMap("canvas").get("nodes") as any)
+      (doc.getMap('canvas').get('nodes') as any)
         ?.get(target.id)
-        ?.get("data")
-        ?.set("referenceLabels", labels);
+        ?.get('data')
+        ?.set('referenceLabels', labels);
   }
 }

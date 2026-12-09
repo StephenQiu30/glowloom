@@ -1,53 +1,53 @@
-import assert from "node:assert/strict";
-import test from "node:test";
-import * as Y from "yjs";
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as Y from 'yjs';
 import {
   serviceSnapshot,
   serviceProjection,
-} from "../dist/document/projection.js";
+} from '../dist/document/projection.js';
 import {
   createCanvasDocument,
   canvasGraphHash,
   readCanvasDocument,
   nodeTextBinding,
   applyCanvasChanges,
-} from "../dist/document/model.js";
+} from '../dist/document/model.js';
 const source = () => ({
-  id: "00000000-0000-4000-8000-000000000001",
-  project_id: "00000000-0000-4000-8000-000000000002",
-  name: "协作",
-  revision: "9007199254740994",
+  id: '00000000-0000-4000-8000-000000000001',
+  project_id: '00000000-0000-4000-8000-000000000002',
+  name: '协作',
+  revision: '9007199254740994',
   schema_version: 1,
   operation_version: 1,
-  permissions: { read: true, write: true },
-  scope: { type: "independent" },
+  permissions: {read: true, write: true},
+  scope: {type: 'independent'},
   nodes: [
     {
-      id: "00000000-0000-4000-8000-000000000003",
-      node_type: "text",
-      node_action: "manual",
-      title: "正文",
+      id: '00000000-0000-4000-8000-000000000003',
+      node_type: 'text',
+      node_action: 'manual',
+      title: '正文',
       x: 10,
       y: 20,
       width: 300,
       height: 200,
       parent_id: null,
       z_index: 1,
-      content_version: "8",
+      content_version: '8',
       config: {
-        text: "你好🌏",
-        format: "plain",
+        text: '你好🌏',
+        format: 'plain',
         format_version: 1,
         editor: {
           version: 1,
-          parameters: { mode: "MANUAL", values: { seed: 12, strength: 0.4 } },
-          metadata: { fontSize: 20 },
+          parameters: {mode: 'MANUAL', values: {seed: 12, strength: 0.4}},
+          metadata: {fontSize: 20},
           files: [
             {
-              fileId: "asset",
-              referenceKey: "asset",
-              version: "2",
-              purpose: "CONTENT",
+              fileId: 'asset',
+              referenceKey: 'asset',
+              version: '2',
+              purpose: 'CONTENT',
             },
           ],
         },
@@ -56,7 +56,7 @@ const source = () => ({
   ],
   edges: [],
 });
-test("native DTO round trip preserves fields and server-only revision without numeric conversion", () => {
+test('native DTO round trip preserves fields and server-only revision without numeric conversion', () => {
   const dto = source();
   const d = createCanvasDocument(serviceSnapshot(dto));
   try {
@@ -65,7 +65,7 @@ test("native DTO round trip preserves fields and server-only revision without nu
     d.destroy();
   }
 });
-test("two users share one paragraph, independent parameter keys, and a third page reloads accepted bytes", () => {
+test('two users share one paragraph, independent parameter keys, and a third page reloads accepted bytes', () => {
   const dto = source();
   const initial = createCanvasDocument(serviceSnapshot(dto));
   const bytes = Y.encodeStateAsUpdate(initial);
@@ -77,8 +77,8 @@ test("two users share one paragraph, independent parameter keys, and a third pag
     Y.applyUpdate(b, bytes);
     const ta = nodeTextBinding(a, dto.nodes[0].id).fragment.get(0).get(0);
     const tb = nodeTextBinding(b, dto.nodes[0].id).fragment.get(0).get(0);
-    ta.insert(2, "甲");
-    tb.insert(2, "乙");
+    ta.insert(2, '甲');
+    tb.insert(2, '乙');
     const pa = readCanvasDocument(a),
       pb = readCanvasDocument(b),
       na = structuredClone(pa),
@@ -109,59 +109,59 @@ test("two users share one paragraph, independent parameter keys, and a third pag
     for (const d of [initial, a, b, c]) d.destroy();
   }
 });
-test("legacy empty subject file lists match the stored projection", () => {
+test('legacy empty subject file lists match the stored projection', () => {
   const dto = source();
   const node = dto.nodes[0];
-  node.node_type = "subject";
-  node.node_action = "resource";
-  node.config = { subject: { version: 1 }, editor: { schemaVersion: 1 } };
+  node.node_type = 'subject';
+  node.node_action = 'resource';
+  node.config = {subject: {version: 1}, editor: {schemaVersion: 1}};
   const snapshot = serviceSnapshot(dto);
   snapshot.graph.nodes[0].native.config.editor.files = [];
   assert.deepEqual(serviceProjection(snapshot, dto), dto);
 });
 
-test("unknown DTO node/config fields survive mapping so Go can reject them rather than silently dropping data", () => {
+test('unknown DTO node/config fields survive mapping so Go can reject them rather than silently dropping data', () => {
   const dto = source();
-  dto.nodes[0].config.future = { value: 42 };
-  dto.nodes[0].future = "kept";
+  dto.nodes[0].config.future = {value: 42};
+  dto.nodes[0].future = 'kept';
   assert.deepEqual(serviceProjection(serviceSnapshot(dto), dto), dto);
 });
 
-test("editor optional parameter fields never enter shared canonical JSON as undefined", () => {
+test('editor optional parameter fields never enter shared canonical JSON as undefined', () => {
   const dto = source();
   dto.nodes[0].config.editor = {
     schemaVersion: 1,
-    parameters: { mode: "GENERATE", modelSelection: undefined },
+    parameters: {mode: 'GENERATE', modelSelection: undefined},
     metadata: {},
   };
   dto.edges.push({
-    id: "00000000-0000-4000-8000-000000000004",
+    id: '00000000-0000-4000-8000-000000000004',
     source_node_id: dto.nodes[0].id,
-    target_node_id: "00000000-0000-4000-8000-000000000005",
-    edge_type: "annotation",
-    binding: { schemaVersion: 1, order: 0, optional: undefined },
+    target_node_id: '00000000-0000-4000-8000-000000000005',
+    edge_type: 'annotation',
+    binding: {schemaVersion: 1, order: 0, optional: undefined},
   });
   const snapshot = serviceSnapshot(dto);
   const doc = createCanvasDocument(snapshot);
   assert.doesNotThrow(() => canvasGraphHash(readCanvasDocument(doc).graph));
   assert.equal(
-    Object.hasOwn(snapshot.graph.nodes[0].parameters, "modelSelection"),
+    Object.hasOwn(snapshot.graph.nodes[0].parameters, 'modelSelection'),
     false,
   );
   assert.equal(
-    Object.hasOwn(snapshot.graph.connections[0].native.binding, "optional"),
+    Object.hasOwn(snapshot.graph.connections[0].native.binding, 'optional'),
     false,
   );
   doc.destroy();
 });
 
-test("reprojecting an accepted rich-text state preserves its derived composer for restoration", () => {
+test('reprojecting an accepted rich-text state preserves its derived composer for restoration', () => {
   const dto = source(),
     doc = createCanvasDocument(serviceSnapshot(dto));
   nodeTextBinding(doc, dto.nodes[0].id)
     .fragment.get(0)
     .get(0)
-    .insert(0, "新正文");
+    .insert(0, '新正文');
   const snapshot = readCanvasDocument(doc),
     accepted = serviceProjection(snapshot, dto);
   assert.ok(accepted.nodes[0].config.composer);
@@ -169,14 +169,14 @@ test("reprojecting an accepted rich-text state preserves its derived composer fo
   doc.destroy();
 });
 
-test("graph edits after plain-text promotion retain the derived composer registry", () => {
+test('graph edits after plain-text promotion retain the derived composer registry', () => {
   const dto = source(),
     doc = createCanvasDocument(serviceSnapshot(dto));
   try {
     nodeTextBinding(doc, dto.nodes[0].id)
       .fragment.get(0)
       .get(0)
-      .insert(0, "中文");
+      .insert(0, '中文');
     const accepted = serviceProjection(readCanvasDocument(doc), dto);
     const before = serviceSnapshot(accepted),
       after = structuredClone(before);
@@ -194,7 +194,7 @@ test("graph edits after plain-text promotion retain the derived composer registr
     nodeTextBinding(doc, dto.nodes[0].id)
       .fragment.get(0)
       .get(0)
-      .insert(0, "再次");
+      .insert(0, '再次');
     const edited = serviceProjection(readCanvasDocument(doc), projected);
     assert.deepEqual(edited.nodes[0].config.composer.references, []);
     assert.deepEqual(
@@ -206,21 +206,21 @@ test("graph edits after plain-text promotion retain the derived composer registr
   }
 });
 
-test("sticky note collaborators edit one body and independent reactions, then reopen accepted bytes", () => {
+test('sticky note collaborators edit one body and independent reactions, then reopen accepted bytes', () => {
   const dto = source();
   const node = dto.nodes[0];
-  node.node_type = "sticky_note";
-  node.node_action = "tool";
+  node.node_type = 'sticky_note';
+  node.node_action = 'tool';
   node.config = {
     editor: {
       schemaVersion: 1,
-      parameters: { mode: "MANUAL", values: { author: "编导" } },
+      parameters: {mode: 'MANUAL', values: {author: '编导'}},
       document: {
         schemaVersion: 1,
         content: {
-          type: "doc",
+          type: 'doc',
           content: [
-            { type: "paragraph", content: [{ type: "text", text: "镜头" }] },
+            {type: 'paragraph', content: [{type: 'text', text: '镜头'}]},
           ],
         },
       },
@@ -235,21 +235,21 @@ test("sticky note collaborators edit one body and independent reactions, then re
     Y.applyUpdate(a, saved);
     Y.applyUpdate(b, saved);
     for (const [doc, actor, text, emoji] of [
-      [a, "11111111-1111-4111-8111-111111111111", "甲", "👍"],
-      [b, "22222222-2222-4222-8222-222222222222", "乙", "🎉"],
+      [a, '11111111-1111-4111-8111-111111111111', '甲', '👍'],
+      [b, '22222222-2222-4222-8222-222222222222', '乙', '🎉'],
     ]) {
       nodeTextBinding(doc, node.id).fragment.get(0).get(0).insert(2, text);
       const base = readCanvasDocument(doc),
         next = structuredClone(base);
-      next.graph.nodes[0].parameters.values["reaction:" + actor] = [emoji];
-      if (doc === a) next.graph.nodes[0].parameters.values.color = "indigo";
+      next.graph.nodes[0].parameters.values['reaction:' + actor] = [emoji];
+      if (doc === a) next.graph.nodes[0].parameters.values.color = 'indigo';
       if (doc === b) next.graph.nodes[0].parameters.values.showAuthor = true;
       applyCanvasChanges(doc, base, next);
     }
     Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
     Y.applyUpdate(reopened, Y.encodeStateAsUpdate(a));
     const note = serviceProjection(readCanvasDocument(reopened), dto).nodes[0];
-    assert.equal(note.node_type, "sticky_note");
+    assert.equal(note.node_type, 'sticky_note');
     assert.match(
       note.config.editor.document.content.content[0].content[0].text,
       /甲/,
@@ -259,11 +259,11 @@ test("sticky note collaborators edit one body and independent reactions, then re
       /乙/,
     );
     assert.deepEqual(note.config.editor.parameters.values, {
-      author: "编导",
-      color: "indigo",
+      author: '编导',
+      color: 'indigo',
       showAuthor: true,
-      "reaction:11111111-1111-4111-8111-111111111111": ["👍"],
-      "reaction:22222222-2222-4222-8222-222222222222": ["🎉"],
+      'reaction:11111111-1111-4111-8111-111111111111': ['👍'],
+      'reaction:22222222-2222-4222-8222-222222222222': ['🎉'],
     });
   } finally {
     for (const doc of [initial, a, b, reopened]) doc.destroy();

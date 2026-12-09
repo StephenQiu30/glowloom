@@ -6,7 +6,7 @@ WORKDIR /app
 
 FROM base AS collaboration
 WORKDIR /canvas
-COPY canvas/package.json canvas/pnpm-lock.yaml canvas/pnpm-workspace.yaml canvas/tsconfig.json ./
+COPY canvas/package.json canvas/pnpm-lock.yaml canvas/pnpm-workspace.yaml canvas/nest-cli.json canvas/tsconfig.json canvas/tsconfig.build.json ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY canvas/src ./src
 COPY canvas/types ./types

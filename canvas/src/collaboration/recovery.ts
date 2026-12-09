@@ -1,9 +1,14 @@
-import * as Y from "yjs";
-import type { SemanticIntent } from "../../types/session.js";
-import { canonicalJson } from "../document/canonical.js";
-import { unbase64 } from "../protocol/binary.js";
-import { readCanvasDocument } from "../document/model.js";
-import { trackIntents, readIntent, applyReadableIntents } from "./intents.js";
+import * as Y from 'yjs';
+import type {
+  RecoverySelection,
+  RecoverySource,
+  SemanticIntent,
+} from '../../types/session.js';
+import type {RecoveryField} from '../../types/recovery.js';
+import {canonicalJson} from '../document/canonical.js';
+import {unbase64} from '../protocol/binary.js';
+import {readCanvasDocument} from '../document/model.js';
+import {trackIntents, readIntent, applyReadableIntents} from './intents.js';
 
 const copy = structuredClone;
 const equal = (a: any, b: any) => canonicalJson(a) === canonicalJson(b);
@@ -11,9 +16,7 @@ export const intentKey = (intent: any) =>
   JSON.stringify([intent.collection, intent.id, intent.field]);
 const fail = (code: string) => new Error(code);
 const cell = (value: any) =>
-  value === undefined
-    ? { exists: false }
-    : { exists: true, value: copy(value) };
+  value === undefined ? {exists: false} : {exists: true, value: copy(value)};
 
 function snapshotOf(initial: any) {
   const doc = new Y.Doc();
@@ -27,7 +30,7 @@ function snapshotOf(initial: any) {
 
 /** A device-local atomic handoff, never a binary replay into a different epoch. */
 export function archiveRecovery(record: any, initial: any) {
-  if (record.inFlight || record.control) throw fail("ORIGINAL_UNCONFIRMED");
+  if (record.inFlight || record.control) throw fail('ORIGINAL_UNCONFIRMED');
   const sources = copy(record.recoverySources ?? []);
   const privateInput =
     record.sealed ||
@@ -60,10 +63,10 @@ export function archiveRecovery(record: any, initial: any) {
       textDrafts: copy(record.textDrafts),
     };
   } else if (privateInput) {
-    if (sources.length >= 16) throw fail("RECOVERY_SOURCE_BUDGET");
+    if (sources.length >= 16) throw fail('RECOVERY_SOURCE_BUDGET');
     const sealed = copy(
       record.sealed ?? {
-        reason: "EXPLICIT_RECOVERY",
+        reason: 'EXPLICIT_RECOVERY',
         snapshot: record.snapshot,
         inFlight: null,
         pending: record.pending,
@@ -94,7 +97,7 @@ export function archiveRecovery(record: any, initial: any) {
   return {
     version: 2,
     generation: record.generation + 1,
-    scope: { ...record.scope, epoch: initial.epoch },
+    scope: {...record.scope, epoch: initial.epoch},
     confirmed: copy(initial),
     inFlight: null,
     acceptedReceipt: null,
@@ -117,9 +120,9 @@ export function archiveRecovery(record: any, initial: any) {
 export function recoveryFields(source: any, current: any) {
   const retained: SemanticIntent[] = source.sealed.intents ?? [];
   const present = new Set([
-    ...current.graph.nodes.map((node: { id: string }) => `nodes:${node.id}`),
+    ...current.graph.nodes.map((node: {id: string}) => `nodes:${node.id}`),
     ...current.graph.connections.map(
-      (edge: { id: string }) => `connections:${edge.id}`,
+      (edge: {id: string}) => `connections:${edge.id}`,
     ),
   ]);
   // Later private edits cannot resurrect an entity created by a write that
@@ -127,43 +130,43 @@ export function recoveryFields(source: any, current: any) {
   const reviewCreations = new Set(
     retained
       .filter(
-        (intent) =>
+        intent =>
           intent.originalOnly &&
-          intent.field === "entity" &&
+          intent.field === 'entity' &&
           !intent.before.exists &&
           intent.after.exists,
       )
-      .map((intent) => `${intent.collection}:${intent.id}`)
-      .filter((identity) => !present.has(identity)),
+      .map(intent => `${intent.collection}:${intent.id}`)
+      .filter(identity => !present.has(identity)),
   );
   const intents = new Map<string, SemanticIntent>(
     retained
-      .filter((intent) => {
+      .filter(intent => {
         if (
           intent.originalOnly ||
           reviewCreations.has(`${intent.collection}:${intent.id}`)
         )
           return false;
-        if (intent.collection !== "connections" || !intent.after.exists)
+        if (intent.collection !== 'connections' || !intent.after.exists)
           return true;
         const edge = intent.after.value as {
           fromNodeId?: string;
           toNodeId?: string;
         };
         return ![edge?.fromNodeId, edge?.toNodeId].some(
-          (id) => id && reviewCreations.has(`nodes:${id}`),
+          id => id && reviewCreations.has(`nodes:${id}`),
         );
       })
-      .map((intent) => [intentKey(intent), copy(intent)]),
+      .map(intent => [intentKey(intent), copy(intent)]),
   );
   for (const [id, document] of Object.entries(
-    source.textDrafts as import("../../types/session.js").RecoverySource["textDrafts"],
+    source.textDrafts as RecoverySource['textDrafts'],
   )) {
     if (reviewCreations.has(`nodes:${id}`)) continue;
     const identity = {
-      collection: "nodes" as const,
+      collection: 'nodes' as const,
       id,
-      field: "textDocument",
+      field: 'textDocument',
     };
     intents.set(intentKey(identity), {
       ...identity,
@@ -174,7 +177,7 @@ export function recoveryFields(source: any, current: any) {
   }
   for (const [id, form] of Object.entries(source.forms)) {
     if (reviewCreations.has(`nodes:${id}`)) continue;
-    const identity = { collection: "nodes" as const, id, field: "form" };
+    const identity = {collection: 'nodes' as const, id, field: 'form'};
     intents.set(intentKey(identity), {
       ...identity,
       generation: source.generation,
@@ -184,18 +187,18 @@ export function recoveryFields(source: any, current: any) {
   }
   return [...intents.values()].map((intent: any) => {
     const targetId = source.locations[intent.id] ?? intent.id;
-    const target = { ...intent, id: targetId };
+    const target = {...intent, id: targetId};
     const alive = current.graph.nodes.some((node: any) => node.id === targetId);
     return {
       ...intent,
       key: intentKey(intent),
       targetId,
       current:
-        intent.field === "form" ? cell(undefined) : readIntent(current, target),
+        intent.field === 'form' ? cell(undefined) : readIntent(current, target),
       copyRequired:
-        intent.collection === "nodes" &&
+        intent.collection === 'nodes' &&
         intent.after.exists &&
-        (!alive || intent.field === "entity"),
+        (!alive || intent.field === 'entity'),
     };
   });
 }
@@ -209,12 +212,12 @@ function remapNode(node: any, locations: any, alive: any) {
     else result.parentId = parent;
   }
   const visit = (value: any) => {
-    if (!value || typeof value !== "object") return;
-    if (value.type === "mention" && typeof value.attrs?.id === "string") {
+    if (!value || typeof value !== 'object') return;
+    if (value.type === 'mention' && typeof value.attrs?.id === 'string') {
       const old = value.attrs.id;
       if (locations[old]) value.attrs.id = locations[old];
-      else if (old.startsWith("canvas:") && locations[old.slice(7)])
-        value.attrs.id = "canvas:" + locations[old.slice(7)];
+      else if (old.startsWith('canvas:') && locations[old.slice(7)])
+        value.attrs.id = 'canvas:' + locations[old.slice(7)];
     }
     if (Array.isArray(value.content)) value.content.forEach(visit);
   };
@@ -228,11 +231,10 @@ export function planRecovery(
   selected: any[],
   allocations: any = {},
 ) {
-  if (!selected.length) throw fail("RECOVERY_SELECTION_EMPTY");
-  const actual = new Map<
-    string,
-    import("../../types/recovery.js").RecoveryField
-  >(recoveryFields(source, current).map((field: any) => [field.key, field]));
+  if (!selected.length) throw fail('RECOVERY_SELECTION_EMPTY');
+  const actual = new Map<string, RecoveryField>(
+    recoveryFields(source, current).map((field: any) => [field.key, field]),
+  );
   const keys = new Set();
   for (const chosen of selected) {
     const field = actual.get(chosen.key);
@@ -244,19 +246,18 @@ export function planRecovery(
       !equal(field.current, chosen.current) ||
       field.targetId !== chosen.targetId
     ) {
-      throw fail("RECOVERY_REVIEW_CHANGED");
+      throw fail('RECOVERY_REVIEW_CHANGED');
     }
     if (field.copyRequired && !chosen.copyNode)
-      throw fail("RECOVERY_COPY_REQUIRED");
+      throw fail('RECOVERY_COPY_REQUIRED');
     keys.add(chosen.key);
   }
   const snapshot = copy(current),
     locations = copy(source.locations),
-    mappings: import("../../types/session.js").RecoverySelection["mappings"] =
-      [],
+    mappings: RecoverySelection['mappings'] = [],
     forms: Record<string, any> = {};
   const copied = new Set(),
-    retainedNodes: ({ id: string; textDocument?: unknown } & Record<
+    retainedNodes: ({id: string; textDocument?: unknown} & Record<
       string,
       unknown
     >)[] = [];
@@ -266,7 +267,7 @@ export function planRecovery(
       const node = source.sealed.snapshot.graph.nodes.find(
         (value: any) => value.id === field.id,
       );
-      if (!node) throw fail("RECOVERY_NODE_UNAVAILABLE");
+      if (!node) throw fail('RECOVERY_NODE_UNAVAILABLE');
       locations[field.id] = allocations[field.id] ?? crypto.randomUUID();
       copied.add(field.id);
       const retained = copy(node);
@@ -282,33 +283,38 @@ export function planRecovery(
   snapshot.graph.nodes.push(
     ...retainedNodes.map((node: any) => remapNode(node, locations, alive)),
   );
-  const changes: import("../../types/session.js").SemanticIntent[] = [];
+  const changes: SemanticIntent[] = [];
   for (const chosen of selected) {
     const field = actual.get(chosen.key)!,
       targetId = locations[field.id] ?? field.id;
     let targetKey;
-    if (field.field === "form") {
-      if (!alive.has(targetId)) throw fail("RECOVERY_TARGET_DELETED");
+    if (field.field === 'form') {
+      if (!alive.has(targetId)) throw fail('RECOVERY_TARGET_DELETED');
       forms[targetId] = copy(field.after.value);
       targetKey = JSON.stringify([
-        "nodes",
+        'nodes',
         targetId,
-        copied.has(field.id) ? "entity" : "form",
+        copied.has(field.id) ? 'entity' : 'form',
       ]);
-    } else if (copied.has(field.id) && field.collection === "nodes") {
-      targetKey = JSON.stringify(["nodes", targetId, "entity"]);
+    } else if (copied.has(field.id) && field.collection === 'nodes') {
+      targetKey = JSON.stringify(['nodes', targetId, 'entity']);
     } else {
-      const intent = { ...field, id: targetId };
-      if (field.collection === "connections" && field.after.exists) {
+      const intent = {...field, id: targetId};
+      if (field.collection === 'connections' && field.after.exists) {
         intent.id =
-          allocations["connection:" + field.id] ?? crypto.randomUUID();
-        locations["connection:" + field.id] = intent.id;
+          allocations['connection:' + field.id] ?? crypto.randomUUID();
+        locations['connection:' + field.id] = intent.id;
         intent.after = copy(field.after);
         const edge = intent.after.value as Record<string, string>;
         edge.id = intent.id;
-        for (const name of ["fromNodeId", "toNodeId"]) {
-          const id = locations[edge[name]] ?? edge[name];
-          if (!alive.has(id)) throw fail("RECOVERY_TARGET_DELETED");
+        for (const name of ['fromNodeId', 'toNodeId']) {
+          const original = edge[name];
+          const id =
+            original === undefined
+              ? undefined
+              : (locations[original] ?? original);
+          if (id === undefined || !alive.has(id))
+            throw fail('RECOVERY_TARGET_DELETED');
           edge[name] = id;
         }
       }
@@ -317,13 +323,13 @@ export function planRecovery(
     }
     mappings.push({
       targetKey,
-      sourceKeys: [{ key: field.key, generation: field.generation }],
+      sourceKeys: [{key: field.key, generation: field.generation}],
     });
   }
   return {
     snapshot: applyReadableIntents(snapshot, changes),
     forms,
-    selection: { sourceId: source.id, updateId: null, mappings, locations },
+    selection: {sourceId: source.id, updateId: null, mappings, locations},
   };
 }
 
@@ -352,11 +358,11 @@ export function settleRecovery(
     (intent: any) => !clear.has(intentKey(intent)),
   );
   for (const id of Object.keys(source.textDrafts))
-    if (clear.has(JSON.stringify(["nodes", id, "textDocument"])))
+    if (clear.has(JSON.stringify(['nodes', id, 'textDocument'])))
       delete source.textDrafts[id];
   for (const id of Object.keys(source.forms))
-    if (clear.has(JSON.stringify(["nodes", id, "form"])))
+    if (clear.has(JSON.stringify(['nodes', id, 'form'])))
       delete source.forms[id];
-  source.locations = { ...source.locations, ...selection.locations };
+  source.locations = {...source.locations, ...selection.locations};
   return result;
 }
