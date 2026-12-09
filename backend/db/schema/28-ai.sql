@@ -120,6 +120,7 @@ CREATE TABLE ai.request (
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(scope_id,idempotency_key),UNIQUE(project_id,id)
 );
+CREATE INDEX ai_request_settled_model_history ON ai.request(model_id,created_at DESC) WHERE state='settled';
 CREATE TABLE ai.hold (
  request_id uuid PRIMARY KEY REFERENCES ai.request(id),amount bigint NOT NULL CHECK(amount>=0),
  charged bigint NOT NULL DEFAULT 0 CHECK(charged>=0),released bigint NOT NULL DEFAULT 0 CHECK(released>=0),
@@ -339,20 +340,22 @@ ALTER TABLE media.media_asset ADD CONSTRAINT fk_media_source_ai_request_project
  FOREIGN KEY(project_id,source_ai_request_id) REFERENCES ai.request(project_id,id);
 
 CREATE TABLE ai.output (
- request_id uuid PRIMARY KEY REFERENCES ai.request(id),
+ request_id uuid NOT NULL REFERENCES ai.request(id),
+ ordinal integer NOT NULL DEFAULT 1 CHECK(ordinal BETWEEN 1 AND 32),
  asset_id uuid NOT NULL UNIQUE,
  receipt_sha256 text NOT NULL CHECK(receipt_sha256 ~ '^[a-f0-9]{64}$'),
  sha256 text NOT NULL CHECK(sha256 ~ '^[a-f0-9]{64}$'),
  manifest_sha256 text NOT NULL CHECK(manifest_sha256 ~ '^[a-f0-9]{64}$'),
  manifest jsonb NOT NULL,
- kind text NOT NULL CHECK(kind IN ('image','video','audio')),
+ kind text NOT NULL CHECK(kind IN ('image','video','audio','document')),
  state text NOT NULL DEFAULT 'preparing' CHECK(state IN ('preparing','pending','ready')),
  lease_id uuid,lease_until timestamptz,
  summary jsonb,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  CHECK((lease_id IS NULL)=(lease_until IS NULL)),
- CHECK((state='preparing')=(summary IS NULL))
+ CHECK((state='preparing')=(summary IS NULL)),
+ PRIMARY KEY(request_id,ordinal)
 );
 CREATE TABLE ai.voice_intent (
  request_id uuid PRIMARY KEY REFERENCES ai.quote(id),
@@ -401,8 +404,8 @@ END $$;
 CREATE TRIGGER ai_creation_identity BEFORE UPDATE ON ai.creation FOR EACH ROW EXECUTE FUNCTION ai.creation_identity();
 CREATE FUNCTION ai.output_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF (OLD.request_id,OLD.asset_id,OLD.receipt_sha256,OLD.sha256,OLD.manifest_sha256,OLD.manifest,OLD.kind,OLD.created_at)
- IS DISTINCT FROM (NEW.request_id,NEW.asset_id,NEW.receipt_sha256,NEW.sha256,NEW.manifest_sha256,NEW.manifest,NEW.kind,NEW.created_at)
+ IF (OLD.request_id,OLD.ordinal,OLD.asset_id,OLD.receipt_sha256,OLD.sha256,OLD.manifest_sha256,OLD.manifest,OLD.kind,OLD.created_at)
+ IS DISTINCT FROM (NEW.request_id,NEW.ordinal,NEW.asset_id,NEW.receipt_sha256,NEW.sha256,NEW.manifest_sha256,NEW.manifest,NEW.kind,NEW.created_at)
  OR (OLD.summary IS NOT NULL AND (OLD.summary,OLD.state) IS DISTINCT FROM (NEW.summary,NEW.state))
  THEN RAISE EXCEPTION 'AI archived output identity is immutable'; END IF;
  RETURN NEW;

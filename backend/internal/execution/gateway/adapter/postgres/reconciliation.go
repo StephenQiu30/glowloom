@@ -75,7 +75,7 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 			return err
 		}
 		if !in.NotCharged && (model.VideoMetering != nil ||
-			model.Price.MediaTariff != nil && model.Price.MediaTariff.UsesAuthorizedCeiling()) {
+			model.Price.MediaTariff != nil && (model.Price.MediaTariff.UsesAuthorizedCeiling() || model.Price.MediaTariff.ArkAudio != nil || model.Price.MediaTariff.Image != nil)) {
 			var saved bool
 			if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.attempt WHERE id=? AND request_id=? AND state='received')", in.Attempt, in.Request).Row().Scan(&saved); err != nil {
 				return err

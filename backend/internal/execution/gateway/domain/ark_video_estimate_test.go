@@ -35,3 +35,33 @@ func TestArkVideoEstimateFloorsPerOutputAndRoundsAfterCounting(t *testing.T) {
 		})
 	}
 }
+
+func TestArkVideoPublishedRatePricesTheSelectedResolutionAndReference(t *testing.T) {
+	profile := ArkVideoEstimateProfile{
+		FramesPerSecond: 24, PixelsPerToken: 1024, ReferenceFloorNumerator: 2, ReferenceFloorDenominator: 3,
+		MinReferenceSeconds: 2, MaxReferenceSeconds: 30, MinOutputSeconds: 4, MaxOutputSeconds: 30,
+		Resolutions: map[string]ArkVideoEstimateRate{
+			"720p":  {CNYPerMillionWithoutVideo: 70, CNYPerMillionWithVideo: 42, Geometries: map[string]VideoGeometry{"16:9": {Width: 1280, Height: 720}}},
+			"1080p": {CNYPerMillionWithoutVideo: 77, CNYPerMillionWithVideo: 46, Geometries: map[string]VideoGeometry{"16:9": {Width: 1920, Height: 1080}}},
+		},
+	}
+	onboard := ArkQuickOnboarding{Resolution: "720p", Ratio: "16:9", TestPrompt: "test", TestDurationSeconds: 5}
+	model, price, _, err := onboard.SeedanceDraft("ark", "doubao-seedance-2-5-260628", profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := MediaInput{Mode: "omni_reference", Params: map[string]any{"resolution": "1080p", "ratio": "16:9", "duration": float64(5)},
+		References: []Reference{{Role: "reference_video", DurationMS: 4500}}}
+	terms, err := model.VideoTokenTerms(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := terms.Estimate()
+	if err != nil || tokens != 461700 {
+		t.Fatalf("1080p forecast = %d, %v", tokens, err)
+	}
+	amount, err := price.Cost(in.VideoUsage(459000))
+	if err != nil || amount != 21114000 {
+		t.Fatalf("1080p with video receipt = %d, %v", amount, err)
+	}
+}

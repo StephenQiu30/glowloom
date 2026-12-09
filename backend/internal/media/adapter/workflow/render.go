@@ -81,7 +81,7 @@ func (FFRenderer) Render(ctx context.Context, source *application.Downloaded, pr
 				"-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
 			}},
 		}
-	case domain.KindAudio:
+	case domain.KindAudio, domain.KindDocument:
 		return nil, nil
 	default:
 		return nil, ErrUnsupportedMedia

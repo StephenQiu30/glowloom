@@ -235,7 +235,7 @@ func TestFinalCacheAliasPresence(t *testing.T) {
 
 type unavailableArchiver struct{}
 
-func (unavailableArchiver) ArchiveGatewaySource(context.Context, mediaapp.SourceOperation, uuid.UUID, *mediaapp.Downloaded) (media.MediaAsset, []media.Rendition, error) {
+func (unavailableArchiver) ArchiveGatewaySource(context.Context, mediaapp.SourceOperation, uuid.UUID, uuid.UUID, *mediaapp.Downloaded) (media.MediaAsset, []media.Rendition, error) {
 	return media.MediaAsset{}, nil, mediaapp.ErrUnavailable
 }
 

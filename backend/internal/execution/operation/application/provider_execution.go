@@ -77,6 +77,16 @@ type GeneratedAudio struct {
 	MediaType string
 }
 
+// GeneratedArtifact describes one ordered supplier result. URLs and raw media
+// stay in the original receipt until archived.
+type GeneratedArtifact struct {
+	Kind      string
+	URL       string
+	Bytes     []byte
+	MediaType string
+	Metadata  json.RawMessage
+}
+
 // GenerationResult distinguishes transport ambiguity from confirmed rejection.
 type GenerationResult struct {
 	HTTPStatus           int            `json:"http_status,omitempty"`
@@ -90,8 +100,24 @@ type GenerationResult struct {
 	Images               []GeneratedImage
 	Audio                []GeneratedAudio
 	URLs                 []string
+	Artifacts            []GeneratedArtifact `json:"artifacts,omitempty"`
 	Usage                json.RawMessage
 	ErrorCode            string
+}
+
+// MediaArtifacts is the single ordered stream consumed by durable delivery.
+func (r GenerationResult) MediaArtifacts(defaultKind string) []GeneratedArtifact {
+	out := make([]GeneratedArtifact, 0, len(r.Images)+len(r.Audio)+len(r.URLs)+len(r.Artifacts))
+	for _, asset := range r.Images {
+		out = append(out, GeneratedArtifact{Kind: "image", Bytes: asset.Bytes, MediaType: asset.MediaType})
+	}
+	for _, asset := range r.Audio {
+		out = append(out, GeneratedArtifact{Kind: "audio", Bytes: asset.Bytes, MediaType: asset.MediaType})
+	}
+	for _, rawURL := range r.URLs {
+		out = append(out, GeneratedArtifact{Kind: defaultKind, URL: rawURL})
+	}
+	return append(out, r.Artifacts...)
 }
 
 // GenerationProvider performs exactly one provider request per call. The caller

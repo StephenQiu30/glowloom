@@ -55,10 +55,12 @@ func exampleUsage(model domain.Model) (string, domain.Usage) {
 		case domain.ImageTokens:
 			return "文本输入 100 Token、图像输出 1000 Token", domain.Usage{Input: 100, Output: 1000}
 		case domain.ArkImagePixels:
-			return "1 张 1024 × 1024 图像、无参考图", domain.Usage{Pixels: 1024 * 1024}
+			return "1 张 1024 × 1024 图像、无参考图", domain.Usage{ImagePixels: [32]int64{1024 * 1024}}
 		case domain.OutputVideoSeconds:
 			seconds := min(5, tariff.MaxQuantity)
 			return fmt.Sprintf("交付视频 %d 秒", seconds), domain.Usage{VideoDurationMS: seconds * 1000}
+		case domain.ArkAudioDuration:
+			return "原始音频 10 秒", domain.Usage{AudioMode: model.Modes[0], AudioDurationMS: 10000}
 		case domain.OriginalAudioSeconds:
 			seconds := min(10, tariff.MaxQuantity)
 			return fmt.Sprintf("原始音频 %d 秒", seconds), domain.Usage{OriginalSeconds: json.Number(strconv.FormatInt(seconds, 10))}

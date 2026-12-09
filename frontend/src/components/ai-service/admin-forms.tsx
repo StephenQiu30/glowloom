@@ -1423,7 +1423,12 @@ export function ReconciliationForm({
                     characters: num(data, "characters") || undefined,
                     original_seconds:
                       text(data, "original_seconds") || undefined,
-                    pixels: num(data, "pixels") || undefined,
+                    image_pixels: text(data, "image_pixels")
+                      .split(/[，,]/)
+                      .filter(Boolean)
+                      .map((value) => Number(value.trim())),
+                    audio_duration_ms:
+                      num(data, "audio_duration_ms") || undefined,
                     reference_images:
                       num(data, "reference_images") || undefined,
                     billing_started_at: evidenceTime,
@@ -1514,11 +1519,10 @@ export function ReconciliationForm({
                 : pending.tariff_meter === "speech_characters_v1"
                   ? [["characters", "实际计费字符数"]]
                   : pending.tariff_meter === "ark_image_pixels_v1"
-                    ? [
-                        ["pixels", "实际输出像素数"],
-                        ["reference_images", "提交的参考图数"],
-                      ]
-                    : []
+                    ? [["reference_images", "提交的参考图数"]]
+                    : pending.tariff_meter === "ark_audio_duration_v1"
+                      ? [["audio_duration_ms", "实际计费时长（毫秒）"]]
+                      : []
             ).map(([name, label]) => (
               <InputField
                 key={name}
@@ -1530,6 +1534,13 @@ export function ReconciliationForm({
                 value={0}
               />
             ))}
+            {pending?.tariff_meter === "ark_image_pixels_v1" && (
+              <InputField
+                name="image_pixels"
+                label="每张输出的像素数（逗号分隔）"
+                required
+              />
+            )}
             {(videoInvoice ||
               pending?.tariff_meter === "reported_image_amount_v1") && (
               <InputField

@@ -96,7 +96,8 @@ func validateRoute(model domain.Model, route domain.Route, concurrency, rpm int)
 			model.VideoMetering != nil && config.AdapterKey != "volcengine_ark" || model.Price.MediaTariff != nil && !model.Price.MediaTariff.MatchesAdapter(config.AdapterKey) {
 			return domain.ErrInvalid
 		}
-		if model.Capability == "audio.generate" && slices.Contains(model.Modes, "text2audio") && config.AdapterKey != "volcengine_speech" {
+		if model.Capability == "audio.generate" && slices.Contains(model.Modes, "text2audio") && config.AdapterKey != "volcengine_speech" &&
+			(model.Price.MediaTariff == nil || model.Price.MediaTariff.ArkAudio == nil) {
 			return domain.ErrInvalid
 		}
 		if config.AdapterKey == "volcengine_ark" && strings.HasPrefix(route.UpstreamModel, "doubao-seedance-2-5-") && slices.Contains(model.Modes, "image2video") {

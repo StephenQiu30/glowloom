@@ -3,6 +3,8 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -328,39 +330,62 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 		out.BillingOutcome.DeliveryState = "recoverable"
 		out.Status = "failed"
 	}
-	var artifact struct {
+	var artifacts []struct {
 		AssetID       uuid.UUID
+		Ordinal       int
 		State, SHA256 string
 		Kind          mediadomain.Kind
 		Summary       []byte
 	}
-	if err := tx.Raw("SELECT asset_id,state,kind,sha256,summary FROM ai.output WHERE request_id=?", id).Scan(&artifact).Error; err != nil {
+	if err := tx.Raw("SELECT asset_id,ordinal,state,kind,sha256,summary FROM ai.output WHERE request_id=? ORDER BY ordinal", id).Scan(&artifacts).Error; err != nil {
 		return err
 	}
-	if len(artifact.Summary) > 0 {
+	expected := 1
+	if record.Receipt != nil {
+		var result operation.GenerationResult
+		if json.Unmarshal(record.Receipt.Body, &result) == nil {
+			expected = max(expected, len(result.MediaArtifacts(strings.TrimSuffix(out.Capability, ".generate"))))
+		}
+	}
+	allReady := len(artifacts) == expected
+	for _, artifact := range artifacts {
+		if len(artifact.Summary) == 0 {
+			allReady = false
+			continue
+		}
 		var summary OutputSummary
-		if json.Unmarshal(artifact.Summary, &summary) != nil {
+		if json.Unmarshal(artifact.Summary, &summary) != nil || summary.AssetID != artifact.AssetID ||
+			summary.Kind != string(artifact.Kind) || summary.SHA256 != artifact.SHA256 {
 			return domain.ErrInvalid
 		}
-		status := "pending"
+		sequence := artifact.Ordinal - 1
+		item := operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/"+strconv.Itoa(sequence))),
+			Sequence: int32(sequence), Kind: summary.Kind, MediaAssetID: &artifact.AssetID,
+			ModerationStatus: "pending", CreateTime: record.Created, Metadata: summary.Metadata}
 		if artifact.State == "ready" {
-			out.Status = "completed"
-			out.BillingOutcome.DeliveryState = "ready"
-			status = "passed"
 			read := media.GatewayDeliveryIdentity{ProjectID: project, RequestID: id, AssetID: artifact.AssetID, Kind: artifact.Kind, SHA256: artifact.SHA256}
 			_, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(tx.Statement.Context, read)
 			if err != nil {
 				return err
 			}
-			if !readable || summary.AssetID != read.AssetID || summary.SHA256 != read.SHA256 || summary.Kind != string(read.Kind) {
+			if !readable {
+				allReady = false
 				out.BillingOutcome.DeliveryState = "unrecoverable"
-				out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, ModerationStatus: "unavailable", CreateTime: record.Created})
-				return nil
+				item.ModerationStatus, item.MediaAssetID, item.Metadata = "unavailable", nil, nil
+			} else {
+				item.ModerationStatus = "passed"
 			}
+		} else {
+			allReady = false
 		}
-		aid := summary.AssetID
-		out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, MediaAssetID: &aid, ModerationStatus: status, CreateTime: record.Created})
-		out.CanvasResults = []operation.CanvasHistoryResult{{AssetID: aid, Kind: summary.Kind}}
+		out.Outputs = append(out.Outputs, item)
+		if item.MediaAssetID != nil {
+			out.CanvasResults = append(out.CanvasResults, operation.CanvasHistoryResult{AssetID: *item.MediaAssetID, Kind: item.Kind})
+		}
+	}
+	if allReady {
+		out.Status = "completed"
+		out.BillingOutcome.DeliveryState = "ready"
 	}
 	return nil
 }

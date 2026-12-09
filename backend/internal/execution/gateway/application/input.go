@@ -20,7 +20,7 @@ func Prepare(model domain.Model, actor, scope, project, run uuid.UUID, key, orig
 // Go continues to validate the model, the input and the published confirmation limit.
 func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.UUID, key, origin string, raw json.RawMessage, estimateVideo func(domain.VideoTokenTerms) (int64, error)) (domain.Call, error) {
 	now := time.Now()
-	c := domain.Call{ID: uuid.New(), Actor: actor, Scope: scope, Project: project, Run: run, Key: key, Origin: origin, Model: model, Deadline: now.Add(180 * time.Second)}
+	c := domain.Call{ID: uuid.New(), Actor: actor, Scope: scope, Project: project, Run: run, Key: key, Origin: origin, Model: model, Deadline: now.Add(model.DispatchWindow())}
 	if model.Validate() != nil || len(raw) > 1<<20 || key == "" || len(key) > 160 {
 		return c, domain.ErrInvalid
 	}

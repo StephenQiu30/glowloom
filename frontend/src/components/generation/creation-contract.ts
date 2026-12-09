@@ -5,9 +5,15 @@ import {
 import type { GenerationSeed } from "./generation-input";
 
 const modes: Record<string, string[]> = {
-  image: ["text2image", "image2image", "text_to_image"],
+  image: ["text2image", "image2image", "image_layers", "text_to_image"],
   video: ["text2video", "image2video", "omni_reference"],
-  audio: ["text2audio", "omni_audio"],
+  audio: [
+    "text2audio",
+    "omni_audio",
+    "video_dubbing",
+    "video_translation",
+    "audio_separation",
+  ],
   music: ["music_song", "music_instrumental"],
   avatar: ["avatar"],
   motion: ["motion"],
@@ -30,6 +36,10 @@ export function creationModeLabel(mode: string) {
       {
         text2audio: "文本朗读",
         omni_audio: "全能配音",
+        video_dubbing: "视频配音",
+        video_translation: "视频翻配",
+        audio_separation: "音频分轨",
+        image_layers: "图层拆分",
         text2image: "文生图",
         image2image: "图生图",
         text2video: "文生视频",

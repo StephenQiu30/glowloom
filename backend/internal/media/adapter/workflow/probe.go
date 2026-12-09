@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -20,6 +23,9 @@ type FFProber struct{}
 
 // Probe validates the downloaded bytes with ffprobe before storage.
 func (FFProber) Probe(ctx context.Context, file *application.Downloaded) (application.ProbeResult, error) {
+	if file != nil && file.MIMEType == domain.MIMEText {
+		return probeSubRip(ctx, file)
+	}
 	return probeFile(ctx, file, false)
 }
 
@@ -221,4 +227,21 @@ func frameRate(raw string) (float64, bool) {
 		return 0, false
 	}
 	return fps, true
+}
+
+var subRipTime = regexp.MustCompile(`(?m)^\d{2,}:\d{2}:\d{2},\d{3}[ \t]+-->[ \t]+\d{2,}:\d{2}:\d{2},\d{3}`)
+
+func probeSubRip(ctx context.Context, file *application.Downloaded) (application.ProbeResult, error) {
+	if file.File == nil || file.Size < 1 || file.Size > 2<<20 {
+		return application.ProbeResult{}, ErrUnsupportedMedia
+	}
+	data, err := io.ReadAll(io.NewSectionReader(file.File, 0, file.Size))
+	if err != nil {
+		return application.ProbeResult{}, err
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 || !subRipTime.Match(data) {
+		return application.ProbeResult{}, ErrUnsupportedMedia
+	}
+	codec := "subrip"
+	return application.ProbeResult{Kind: domain.KindDocument, Extension: "srt", Codec: &codec}, ctx.Err()
 }

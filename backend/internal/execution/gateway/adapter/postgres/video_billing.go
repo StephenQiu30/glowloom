@@ -122,7 +122,29 @@ func (s *Store) reconcileSavedUsage(ctx context.Context, tx *gorm.DB, model doma
 		original.UpstreamID != "" && in.Reference != original.UpstreamID || json.Unmarshal(attempt.Contract, &route) != nil {
 		return domain.Record{}, domain.ErrConflict
 	}
-	cost, err := route.Purchase.Cost(*in.Usage)
+	var raw []byte
+	if err := tx.Raw("SELECT contract->'Raw' FROM ai.quote WHERE id=?", in.Request).Row().Scan(&raw); err != nil {
+		return domain.Record{}, err
+	}
+	var frozen domain.MediaInput
+	if json.Unmarshal(raw, &frozen) != nil {
+		return domain.Record{}, domain.ErrConflict
+	}
+	usage := *in.Usage
+	if model.VideoMetering != nil {
+		usage = frozen.VideoUsage(usage.Output)
+	}
+	if tariff := model.Price.MediaTariff; tariff != nil {
+		if tariff.ArkAudio != nil {
+			usage.AudioMode = frozen.Mode
+		}
+		if tariff.Image != nil {
+			usage.ImageLayers = frozen.Mode == "image_layers"
+			usage.ReferenceImages = int64(len(frozen.References))
+		}
+	}
+	in.Usage = &usage
+	cost, err := route.Purchase.Cost(usage)
 	if err != nil {
 		return domain.Record{}, err
 	}

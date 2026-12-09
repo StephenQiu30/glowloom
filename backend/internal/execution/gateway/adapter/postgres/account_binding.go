@@ -115,6 +115,9 @@ func (p accountPreset) initialModel(route domain.Route, price domain.Price) (dom
 		m.Capability = p.Capability
 		m.Modes = p.Modes
 		m.MaxInput, m.MaxOutput = 1, 1
+		if price.MediaTariff != nil && (price.MediaTariff.ArkAudio != nil || price.MediaTariff.Image != nil) {
+			m.OutputPolicy = "provider_success_v1"
+		}
 	default:
 		// Use the same conservative release limits as the individual onboarding form.
 		m.MaxInput, m.MaxOutput = 32768, 4096

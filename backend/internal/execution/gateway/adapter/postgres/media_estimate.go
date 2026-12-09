@@ -3,8 +3,10 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
@@ -13,6 +15,11 @@ import (
 // supplier evidence. It leaves the quote and the wallet untouched.
 func (s *Store) PreviewMediaCredits(ctx context.Context, call domain.Call) (domain.MediaCreditEstimate, error) {
 	if call.Model.VideoMetering != nil {
+		tokens, err := s.estimatedVideoUsage(ctx, call)
+		if err != nil {
+			return domain.MediaCreditEstimate{}, err
+		}
+		call.EstimatedVideoTokens = tokens
 		credits, err := call.VideoEstimatedCredits()
 		return domain.MediaCreditEstimate{
 			Credits: credits, Kind: "estimate", Basis: "video_tokens", Quantity: strconv.FormatInt(call.EstimatedVideoTokens, 10), Variable: true,
@@ -25,10 +32,27 @@ func (s *Store) PreviewMediaCredits(ctx context.Context, call domain.Call) (doma
 	if tariff.Meter == domain.OutputVideoSeconds {
 		return s.previewDrivenVideo(ctx, call)
 	}
+	if tariff.ArkAudio != nil {
+		return previewArkAudio(call)
+	}
 	if call.Model.Capability != "image.generate" {
 		basis := "per_second"
 		if tariff.Meter == domain.SpeechCharacters {
-			basis = "per_1k_chars"
+			var in domain.MediaInput
+			if err := json.Unmarshal(call.Raw, &in); err != nil {
+				return domain.MediaCreditEstimate{}, err
+			}
+			chars := int64(utf8.RuneCountInString(in.Prompt))
+			if chars == 0 {
+				chars = min(100, tariff.MaxQuantity)
+			}
+			amount, err := call.Model.Price.Cost(domain.Usage{Characters: chars})
+			if err != nil {
+				return domain.MediaCreditEstimate{}, err
+			}
+			credits, err := domain.Credits(amount)
+			return domain.MediaCreditEstimate{Credits: credits, Kind: "estimate", Basis: "per_1k_chars",
+				Quantity: strconv.FormatInt(chars, 10), Variable: true}, err
 		}
 		return domain.MediaCreditEstimate{Credits: call.Limit, Kind: "maximum", Basis: basis}, nil
 	}
@@ -41,8 +65,21 @@ func (s *Store) PreviewMediaCredits(ctx context.Context, call domain.Call) (doma
 	quality, _ := in.Params["quality"].(string)
 	estimate := domain.MediaCreditEstimate{Credits: call.Limit, Kind: "maximum", Basis: "per_image", Quantity: "1", Variable: true}
 	if tariff.Meter == domain.ArkImagePixels {
+		if in.Mode == "image_layers" {
+			size, _ = in.Params["layer_size"].(string)
+		}
 		if pixels, ok := domain.ImagePixels(size); ok {
-			cost, err := call.Model.Price.Cost(domain.Usage{Pixels: pixels, ReferenceImages: int64(len(in.References))})
+			count := in.OutputCount
+			layers := in.Mode == "image_layers"
+			if layers {
+				count = min(3, in.ImageLayerCount(*tariff.Image))
+			}
+			usage := domain.Usage{ImageLayers: layers, ReferenceImages: int64(len(in.References))}
+			for i := 0; i < count; i++ {
+				usage.ImagePixels[i] = pixels
+			}
+			estimate.Quantity = strconv.Itoa(count)
+			cost, err := call.Model.Price.Cost(usage)
 			if err != nil {
 				return estimate, err
 			}
@@ -66,6 +103,77 @@ func (s *Store) PreviewMediaCredits(ctx context.Context, call domain.Call) (doma
 		estimate.Kind = "estimate"
 	}
 	return estimate, err
+}
+
+func previewArkAudio(call domain.Call) (domain.MediaCreditEstimate, error) {
+	var in domain.MediaInput
+	if err := json.Unmarshal(call.Raw, &in); err != nil {
+		return domain.MediaCreditEstimate{}, err
+	}
+	target, _ := in.Params["target_duration_ms"].(float64)
+	if target == 0 {
+		target = 10000
+	}
+	for _, reference := range in.References {
+		switch reference.Role {
+		case "reference_video", "dubbing_video", "separate_audio":
+			if reference.DurationMS > 0 {
+				target = float64(reference.DurationMS)
+			}
+		}
+	}
+	if in.Mode == domain.ArkAudioSeparate {
+		if tracks, ok := in.Params["expected_tracks"].(float64); ok && tracks > 0 {
+			target *= tracks
+		}
+	}
+	amount, err := call.Model.Price.Cost(domain.Usage{AudioMode: in.Mode, AudioDurationMS: int64(target)})
+	if err != nil {
+		return domain.MediaCreditEstimate{}, err
+	}
+	credits, err := domain.Credits(amount)
+	return domain.MediaCreditEstimate{Credits: credits, Kind: "estimate", Basis: "per_second",
+		Quantity: strconv.FormatFloat(target/1000, 'f', -1, 64), Variable: true}, err
+}
+
+// Use recent, comparable Ark receipts to account for differences between the
+// public frame formula and the frames actually billed for fixed text-to-video.
+func (s *Store) estimatedVideoUsage(ctx context.Context, call domain.Call) (int64, error) {
+	var in domain.MediaInput
+	if err := json.Unmarshal(call.Raw, &in); err != nil {
+		return 0, err
+	}
+	if in.Mode != "text2video" || len(in.References) != 0 {
+		return call.EstimatedVideoTokens, nil
+	}
+	var samples []struct{ Usage json.RawMessage }
+	q := s.db.WithContext(ctx).Raw(`
+SELECT a.receipt->'usage' AS usage
+FROM ai.request r JOIN ai.quote q ON q.id=r.id
+JOIN ai.attempt a ON a.request_id=r.id
+JOIN ai.output o ON o.request_id=r.id AND o.ordinal=1 AND o.state='ready'
+WHERE r.model_id=? AND r.state='settled' AND a.state='received'
+  AND a.contract->>'protocol'='media'
+  AND a.contract->'driver_config'->>'adapter_key'='volcengine_ark'
+  AND a.receipt->'usage' IS NOT NULL
+  AND q.contract->'Raw'->>'mode'='text2video'
+  AND q.contract->'Raw'->'params'=?::jsonb
+ORDER BY r.created_at DESC LIMIT 21`, call.Model.ID, string(mustJSON(in.Params))).Scan(&samples)
+	if q.Error != nil {
+		return 0, fmt.Errorf("read comparable video usage: %w", q.Error)
+	}
+	tokens := make([]int64, 0, len(samples))
+	for _, sample := range samples {
+		var usage domain.Usage
+		if json.Unmarshal(sample.Usage, &usage) == nil && usage.IsVideoUsage() && usage.Output <= call.Model.MaxOutput {
+			tokens = append(tokens, usage.Output)
+		}
+	}
+	if len(tokens) < 3 {
+		return call.EstimatedVideoTokens, nil
+	}
+	slices.Sort(tokens)
+	return tokens[len(tokens)/2], nil
 }
 
 func (s *Store) previewDrivenVideo(ctx context.Context, call domain.Call) (domain.MediaCreditEstimate, error) {

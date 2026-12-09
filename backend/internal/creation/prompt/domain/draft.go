@@ -392,7 +392,7 @@ func (d Draft) Compile() (CompiledDraft, error) {
 		}
 	}
 	out.Prompt = text.String()
-	if d.Mode != nil && *d.Mode == "motion" {
+	if d.Mode != nil && (*d.Mode == "motion" || *d.Mode == "video_translation" || *d.Mode == "image_layers") {
 		out.Prompt = ""
 	}
 	visualInput := d.Mode != nil && (*d.Mode == "avatar" || *d.Mode == "motion" || *d.Mode == "omni_audio")

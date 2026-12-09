@@ -10,6 +10,7 @@ const (
 	VolcengineAvatarModel    = "jimeng_realman_avatar_picture_omni_v15"
 	VolcengineMotionModel    = "jimeng_dreamactor_m20_gen_video"
 	VolcengineOmniAudioModel = "seed-audio-1.0"
+	VolcengineArkAudioModel  = "doubao-seed-audio-1-5-261128"
 )
 
 // AdapterSpecification declares the protocol invariants, endpoint rules,
@@ -104,12 +105,13 @@ func init() {
 		AdapterKey:     "volcengine_ark",
 		AllowedBaseURL: "https://ark.cn-beijing.volces.com/api/v3",
 		AllowedRegion:  RegionDomestic,
-		Capabilities:   []string{"text", "image", "video"},
+		Capabilities:   []string{"text", "image", "video", "audio"},
 		IsManagedCloud: true,
 		ParameterFields: map[string][]string{
 			"text.generate":  append(slices.Clone(standardTextParams), "thinking"),
-			"image.generate": {"size", "seed", "watermark", "quality"},
+			"image.generate": {"size", "seed", "watermark", "quality", "max_layers", "layer_size", "text_recognition"},
 			"video.generate": {"duration", "duration_ms", "resolution", "ratio", "aspect_ratio", "generate_audio", "seed", "watermark", "camera_fixed"},
+			"audio.generate": {"target_duration_ms", "expected_tracks", "target_language", "include_subtitles", "output_format", "speech_rate", "loudness_rate", "pitch_rate"},
 		},
 	})
 

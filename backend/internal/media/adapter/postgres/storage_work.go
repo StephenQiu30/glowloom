@@ -94,6 +94,37 @@ func (s *StorageRoutes) PinStorageWork(ctx context.Context, owner application.St
 	return intent, err
 }
 
+// SplitOperationStorageWork freezes an output's storage on the parent request's destination.
+func (s *StorageRoutes) SplitOperationStorageWork(ctx context.Context, parent application.StorageWorkOwner, output uuid.UUID) error {
+	if parent.Kind != application.StorageWorkKindOperation || output == uuid.Nil || output == parent.WorkID {
+		return application.ErrStorageIdentityConflict
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, found, err := readStorageWork(tx, parent)
+		if err != nil {
+			return err
+		}
+		if !found || current.State == application.StorageWorkCancelled {
+			return application.ErrStorageRouteConflict
+		}
+		owner := parent
+		owner.WorkID = output
+		candidate := storageWorkRow{ID: uuid.New(), Kind: owner.Kind, OwnerID: owner.OwnerID, WorkID: output,
+			ProfileID: current.ProfileID, Bucket: current.Bucket, ConfigRevision: current.ConfigRevision, State: application.StorageWorkOpen}
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "kind"}, {Name: "owner_id"}, {Name: "work_id"}}, DoNothing: true}).Create(&candidate).Error; err != nil {
+			return err
+		}
+		child, found, err := readStorageWork(tx, owner)
+		if err != nil {
+			return err
+		}
+		if !found || child.ConfigRevision != current.ConfigRevision || child.Bucket != current.Bucket || child.ProfileID != current.ProfileID {
+			return application.ErrStorageRouteConflict
+		}
+		return nil
+	})
+}
+
 // ReadStorageWork never creates a new target during execution or recovery.
 func (s *StorageRoutes) ReadStorageWork(ctx context.Context, owner application.StorageWorkOwner) (application.StorageWorkIntent, error) {
 	if s == nil || s.db == nil {

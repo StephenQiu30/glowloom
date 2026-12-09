@@ -22,7 +22,17 @@ func NormalizeGenerationParams(model domain.Model, mode string, params json.RawM
 		if json.Unmarshal(encoded, &scalars) != nil {
 			return nil, domain.ErrInvalid
 		}
-		raw, _ = json.Marshal(domain.MediaInput{Model: model.Name, Capability: model.Capability, Mode: mode, Prompt: "parameter verification", Params: scalars, OutputCount: 1})
+		count, err := editorOutputCount(scalars, model)
+		if err != nil {
+			return nil, err
+		}
+		delete(scalars, "output_count")
+		raw, _ = json.Marshal(domain.MediaInput{Model: model.Name, Capability: model.Capability, Mode: mode, Params: scalars, OutputCount: count})
+		call, err := application.PreviewMedia(model, uuid.New(), raw)
+		if err != nil {
+			return nil, err
+		}
+		return generationParams(call), nil
 	} else {
 		if mode != "text_to_text" {
 			return nil, domain.ErrInvalid
@@ -51,6 +61,9 @@ func generationParams(call domain.Call) json.RawMessage {
 	if call.Model.Protocol == "media" {
 		var in domain.MediaInput
 		_ = json.Unmarshal(call.Raw, &in)
+		if in.OutputCount > 1 {
+			in.Params["output_count"] = in.OutputCount
+		}
 		return canonical(in.Params)
 	}
 	var fields map[string]json.RawMessage

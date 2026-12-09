@@ -347,7 +347,17 @@ export function mediaTariffSummary(
   currency: string,
 ) {
   if (tariff.meter === "ark_image_pixels_v1") {
-    return `${tariff.unit_price}–${tariff.high_price} ${currency} / 张 · 第 2 张起参考图 ${tariff.extra_reference_price} ${currency} / 张`;
+    const image = tariff.image;
+    if (!image) return "价格暂不可用";
+    const output = image.tiers.map((tier) => tier.unit_price).join(" / ");
+    const free = image.free_reference_images ?? 0;
+    const input = free > 0 ? `前 ${free} 张免费，之后` : "";
+    return `输出 ${output} ${currency} / 张 · 参考图 ${input}${image.reference_unit_price} ${currency} / 张`;
+  }
+  if (tariff.meter === "ark_audio_duration_v1") {
+    const rates = tariff.ark_audio;
+    if (!rates) return "价格暂不可用";
+    return `音频生成 ${rates.generation} · 视频配音 ${rates.video_dubbing} · 翻配 ${rates.translation} · 分轨 ${rates.separation} ${currency} / 分钟`;
   }
   if (tariff.meter === "reported_image_amount_v1") return "按供应商实际账单";
   if (tariff.meter === "image_tokens_v1")
@@ -371,8 +381,12 @@ function basePriceSummary(price: GatewayPrice, protocol: string) {
   }
   if (protocol === arkEmbedding.protocol)
     return `输入 ${money(price.input, price.currency)} / 百万 token`;
-  if (protocol === "media" && price.output > 0 && price.request === 0)
-    return `${money(price.output, price.currency)} / 百万视频 Token`;
+  if (protocol === "media" && price.output > 0 && price.request === 0) {
+    const base = money(price.output, price.currency);
+    return price.video_reference_output
+      ? `无视频参考 ${base} · 有视频参考 ${money(price.video_reference_output, price.currency)} / 百万 Token`
+      : `${base} / 百万视频 Token`;
+  }
   return protocol === "media"
     ? `${money(price.request, price.currency)} / 次`
     : `输入 ${money(price.input, price.currency)} · 输出 ${money(price.output, price.currency)} / 百万 token`;

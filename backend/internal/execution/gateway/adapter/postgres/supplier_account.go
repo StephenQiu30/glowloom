@@ -223,6 +223,9 @@ func (p accountPreset) probeRoute() domain.Route {
 	if r.Protocol == "media" {
 		driver := p.Driver
 		driver.Capabilities = []string{strings.TrimSuffix(p.Capability, ".generate")}
+		if p.Adapter == "volcengine_ark" && p.Upstream == catalog.VolcengineArkAudioModel {
+			driver.TimeoutSeconds = 720
+		}
 		r.DriverConfig = mustJSON(driver)
 	}
 	return r

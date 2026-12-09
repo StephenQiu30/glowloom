@@ -43,19 +43,21 @@ var (
 // Price holds immutable micro-currency rates per million tokens and per request.
 // Input includes both cache buckets. Output includes reasoning tokens.
 type Price struct {
-	Source       *PriceSource `json:"source,omitempty"`
-	ExplicitFree bool         `json:"explicit_free,omitempty"`
-	Input        int64        `json:"input"`
-	CacheRead    int64        `json:"cache_read"`
-	CacheWrite   int64        `json:"cache_write"`
-	Output       int64        `json:"output"`
-	Request      int64        `json:"request"`
-	Currency     string       `json:"currency"`
-	FX           string       `json:"fx"`
-	Multiplier   string       `json:"multiplier"`
-	Discount     string       `json:"discount"`
-	TextTariff   *TextTariff  `json:"text_tariff,omitempty"`
-	MediaTariff  *MediaTariff `json:"media_tariff,omitempty"`
+	Source               *PriceSource          `json:"source,omitempty"`
+	ExplicitFree         bool                  `json:"explicit_free,omitempty"`
+	Input                int64                 `json:"input"`
+	CacheRead            int64                 `json:"cache_read"`
+	CacheWrite           int64                 `json:"cache_write"`
+	Output               int64                 `json:"output"`
+	VideoReferenceOutput int64                 `json:"video_reference_output,omitempty"`
+	VideoRates           map[string]VideoRates `json:"video_rates,omitempty"`
+	Request              int64                 `json:"request"`
+	Currency             string                `json:"currency"`
+	FX                   string                `json:"fx"`
+	Multiplier           string                `json:"multiplier"`
+	Discount             string                `json:"discount"`
+	TextTariff           *TextTariff           `json:"text_tariff,omitempty"`
+	MediaTariff          *MediaTariff          `json:"media_tariff,omitempty"`
 }
 
 // Usage contains normalized disjoint billing evidence, with cache within Input.
@@ -64,9 +66,14 @@ type Usage struct {
 	CacheRead         int64       `json:"cache_read"`
 	CacheWrite        int64       `json:"cache_write"`
 	Output            int64       `json:"output"`
+	VideoResolution   string      `json:"video_resolution,omitempty"`
+	VideoReference    bool        `json:"video_reference,omitempty"`
 	VideoDurationMS   int64       `json:"video_duration_ms,omitempty"`
+	AudioDurationMS   int64       `json:"audio_duration_ms,omitempty"`
+	AudioMode         string      `json:"audio_mode,omitempty"`
 	ProviderAmount    json.Number `json:"provider_amount,omitempty"`
-	Pixels            int64       `json:"pixels,omitempty"`
+	ImagePixels       [32]int64   `json:"image_pixels,omitzero"`
+	ImageLayers       bool        `json:"image_layers,omitempty"`
 	ReferenceImages   int64       `json:"reference_images,omitempty"`
 	Characters        int64       `json:"characters,omitempty"`
 	OriginalSeconds   json.Number `json:"original_seconds,omitempty"`
@@ -78,11 +85,21 @@ type Usage struct {
 // Validate checks exact rates, currency and commercial multipliers.
 func (p Price) Validate() error {
 	structured := p.TextTariff != nil || p.MediaTariff != nil
+	if (p.VideoReferenceOutput != 0 || len(p.VideoRates) > 0) && (structured || p.Currency != "CNY" || p.VideoReferenceOutput < 0 ||
+		p.VideoReferenceOutput > p.Output || p.Input != 0 || p.CacheRead != 0 || p.CacheWrite != 0 || p.Request != 0) {
+		return ErrInvalid
+	}
+	for resolution, rate := range p.VideoRates {
+		if !slices.Contains([]string{"480p", "720p", "1080p", "4k"}, resolution) ||
+			rate.Output <= 0 || rate.Reference < 0 || rate.Reference > rate.Output {
+			return ErrInvalid
+		}
+	}
 	if structured && (p.ExplicitFree || p.Input != 0 || p.Output != 0 || p.CacheRead != 0 || p.CacheWrite != 0 || p.Request != 0) {
 		return ErrInvalid
 	}
 	if p.TextTariff != nil && !p.TextTariff.valid() || p.MediaTariff != nil &&
-		(p.TextTariff != nil || !p.MediaTariff.valid() || (p.MediaTariff.Meter == ReportedImageAmount || p.MediaTariff.Meter == ImageTokens) && p.Currency != "USD" || p.MediaTariff.Meter == OutputVideoSeconds && p.Currency != "CNY") {
+		(p.TextTariff != nil || !p.MediaTariff.valid() || (p.MediaTariff.Meter == ReportedImageAmount || p.MediaTariff.Meter == ImageTokens) && p.Currency != "USD" || (p.MediaTariff.Meter == OutputVideoSeconds || p.MediaTariff.Meter == ArkAudioDuration || p.MediaTariff.Meter == ArkImagePixels) && p.Currency != "CNY") {
 		return ErrInvalid
 	}
 	if (!structured && !p.ExplicitFree && p.Input == 0 && p.CacheRead == 0 && p.CacheWrite == 0 && p.Output == 0 && p.Request == 0) || p.Currency == "" || p.Input < 0 || p.CacheRead < 0 || p.CacheWrite < 0 || p.Output < 0 || p.Request < 0 {
@@ -128,8 +145,12 @@ func (p Price) Cost(u Usage) (int64, error) {
 		}
 		return p.convert(rates.amountMicros(u, false))
 	}
+	outputRate, err := p.VideoUnitPrice(u)
+	if err != nil {
+		return 0, err
+	}
 	sum := new(big.Int).SetInt64(0)
-	for _, v := range [][2]int64{{u.Input - u.CacheRead - u.CacheWrite, p.Input}, {u.CacheRead, p.CacheRead}, {u.CacheWrite, p.CacheWrite}, {u.Output, p.Output}} {
+	for _, v := range [][2]int64{{u.Input - u.CacheRead - u.CacheWrite, p.Input}, {u.CacheRead, p.CacheRead}, {u.CacheWrite, p.CacheWrite}, {u.Output, outputRate}} {
 		sum.Add(sum, new(big.Int).Mul(big.NewInt(v[0]), big.NewInt(v[1])))
 	}
 	amount := new(big.Rat).SetFrac(sum, big.NewInt(1000000))
@@ -192,9 +213,17 @@ type Model struct {
 	Stream        bool                 `json:"stream"`
 }
 
+// DispatchWindow bounds the native request while it is on the wire.
+func (m Model) DispatchWindow() time.Duration {
+	if m.Price.MediaTariff != nil && m.Price.MediaTariff.ArkAudio != nil {
+		return 12 * time.Minute
+	}
+	return 180 * time.Second
+}
+
 // Validate checks the declared native protocol and bounded product contract.
 func (m Model) Validate() error {
-	if len(m.PresetKey) > 200 || m.ID == uuid.Nil || m.Name == "" || !Protocol(m.Protocol) || m.Price.Validate() != nil || m.MaxInput < 1 || m.MaxInput > 1<<20 || m.MaxOutput < 1 || m.MaxOutput > 1<<20 || m.PurchaseCap < 0 {
+	if len(m.PresetKey) > 200 || m.ID == uuid.Nil || m.Name == "" || !Protocol(m.Protocol) || m.Price.Validate() != nil || m.MaxInput < 1 || m.MaxInput > 1<<20 || m.MaxOutput < 1 || m.MaxOutput > 1<<24 || (m.VideoMetering == nil && m.MaxOutput > 1<<20) || m.PurchaseCap < 0 {
 		return ErrInvalid
 	}
 	if t := m.Price.TextTariff; t != nil && (m.Protocol == "media" || m.Protocol == EmbeddingProtocol || t.VercelProvider != "" && m.Protocol != "chat" || t.MaxInput > 0 && m.MaxInput > t.MaxInput) {
@@ -308,11 +337,12 @@ type Record struct {
 
 // Parameter is the small scalar parameter contract actually consumed by a media driver.
 type Parameter struct {
-	Type    string            `json:"type"`
-	Min     *float64          `json:"min,omitempty"`
-	Max     *float64          `json:"max,omitempty"`
-	Enum    []json.RawMessage `json:"enum,omitempty"`
-	Default json.RawMessage   `json:"default,omitempty"`
+	Type     string            `json:"type"`
+	Min      *float64          `json:"min,omitempty"`
+	Max      *float64          `json:"max,omitempty"`
+	Enum     []json.RawMessage `json:"enum,omitempty"`
+	ForModes []string          `json:"for_modes,omitempty"`
+	Default  json.RawMessage   `json:"default,omitempty"`
 }
 
 // Validate rejects unbounded or unsupported schema features before publication.
@@ -325,16 +355,17 @@ func (p Parameter) Validate() error {
 
 // Reference identifies an owned input; URLs are resolved inside the trusted worker.
 type Reference struct {
-	ID        uuid.UUID `json:"id"`
-	BindingID uuid.UUID `json:"binding_id,omitempty"`
-	Version   string    `json:"version,omitempty"`
-	Role      string    `json:"role"`
+	ID         uuid.UUID `json:"id"`
+	BindingID  uuid.UUID `json:"binding_id,omitempty"`
+	Version    string    `json:"version,omitempty"`
+	Role       string    `json:"role"`
+	DurationMS int64     `json:"duration_ms,omitempty"`
 }
 
 // MaxMediaReferences bounds the number of assets the gateway can resolve for one invocation.
 const MaxMediaReferences = 16
 
-// MediaInput is the gateway's immutable single-output media intent.
+// MediaInput is the gateway's immutable media generation intent.
 type MediaInput struct {
 	Model       string         `json:"model"`
 	Capability  string         `json:"capability"`

@@ -3,6 +3,29 @@
 import { request } from "@/lib/request";
 import type { RequestOptions } from "@/lib/request";
 
+/** 读取 Agent 积分提醒设置 GET /api/me/agent/reminder-settings */
+export async function getAgentReminderSettings(options?: RequestOptions) {
+  return request<API.ReminderSettings>("/api/me/agent/reminder-settings", {
+    method: "GET",
+    ...(options || {}),
+  });
+}
+
+/** 保存 Agent 积分提醒设置 PUT /api/me/agent/reminder-settings */
+export async function saveAgentReminderSettings(
+  body: API.ReminderSettingsUpdate,
+  options?: RequestOptions,
+) {
+  return request<API.ReminderSettings>("/api/me/agent/reminder-settings", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 读取整集分场与跨场设定 GET /api/projects/${param0}/agent/episodes/${param1}/production */
 export async function getAgentEpisodeProduction(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
@@ -604,29 +627,6 @@ export async function setAgentSkillEnabled(
 export async function listExploreSkills(options?: RequestOptions) {
   return request<API.SkillVersion[]>("/api/skills/catalog", {
     method: "GET",
-    ...(options || {}),
-  });
-}
-
-/** 读取 Agent 积分提醒设置 GET /api/me/agent/reminder-settings */
-export async function getAgentReminderSettings(options?: RequestOptions) {
-  return request<API.ReminderSettings>("/api/me/agent/reminder-settings", {
-    method: "GET",
-    ...(options || {}),
-  });
-}
-
-/** 保存 Agent 积分提醒设置 PUT /api/me/agent/reminder-settings */
-export async function saveAgentReminderSettings(
-  body: API.ReminderSettingsUpdate,
-  options?: RequestOptions,
-) {
-  return request<API.ReminderSettings>("/api/me/agent/reminder-settings", {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
     ...(options || {}),
   });
 }

@@ -66,7 +66,8 @@ type TaskInput struct {
 
 // TaskOutput describes a candidate; preview authorization remains with media.
 type TaskOutput struct {
-	TextTruncated bool `json:"text_truncated,omitempty"`
+	Metadata      json.RawMessage `json:"metadata,omitempty"`
+	TextTruncated bool            `json:"text_truncated,omitempty"`
 	// OutputPolicy explicitly distinguishes usable unreviewed text from moderation approval.
 	OutputPolicy     string     `json:"output_policy,omitempty"`
 	Text             *string    `json:"text,omitempty"`

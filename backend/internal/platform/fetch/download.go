@@ -51,6 +51,7 @@ type IPResolver interface {
 type DownloadPolicy struct {
 	AllowedOrigins       []string
 	AcceptedMIME         []string
+	PlainTextTypes       []string
 	Resolver             IPResolver
 	TLSRootCAs           *x509.CertPool
 	MaxBytes             int64
@@ -78,11 +79,11 @@ func (d *Downloaded) Close() error {
 
 // SecureDownloader pins each connection to already checked public IP addresses.
 type SecureDownloader struct {
-	allowed, acceptedMIME map[string]struct{}
-	resolver              IPResolver
-	maxBytes              int64
-	allowTestLoopback     bool
-	client                *http.Client
+	allowed, acceptedMIME, plainTextTypes map[string]struct{}
+	resolver                              IPResolver
+	maxBytes                              int64
+	allowTestLoopback                     bool
+	client                                *http.Client
 }
 
 // NewSecureDownloader validates explicit policy without reading routes or credentials.
@@ -110,11 +111,19 @@ func NewSecureDownloader(policy DownloadPolicy) (*SecureDownloader, error) {
 		}
 		accepted[value] = struct{}{}
 	}
+	plainTextTypes := make(map[string]struct{}, len(policy.PlainTextTypes))
+	for _, value := range policy.PlainTextTypes {
+		parsed, _, err := mime.ParseMediaType(value)
+		if err != nil || parsed != value {
+			return nil, ErrUnsupportedMedia
+		}
+		plainTextTypes[value] = struct{}{}
+	}
 	resolver := policy.Resolver
 	if resolver == nil {
 		resolver = net.DefaultResolver
 	}
-	d := &SecureDownloader{allowed: allowed, acceptedMIME: accepted, resolver: resolver, maxBytes: maxBytes, allowTestLoopback: policy.AllowTestLoopbackTLS}
+	d := &SecureDownloader{allowed: allowed, acceptedMIME: accepted, plainTextTypes: plainTextTypes, resolver: resolver, maxBytes: maxBytes, allowTestLoopback: policy.AllowTestLoopbackTLS}
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: policy.TLSRootCAs}, ResponseHeaderTimeout: 30 * time.Second, DialContext: d.dialChecked}
 	d.client = httpclient.NewHTTPClient(
 		httpclient.WithTransport(transport),
@@ -254,12 +263,13 @@ func (d *SecureDownloader) download(ctx context.Context, rawURL, authorization s
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("inspect media result: %w", err)
 	}
-	detected := http.DetectContentType(head[:count])
+	detected, _, _ := mime.ParseMediaType(http.DetectContentType(head[:count]))
 	if _, ok := d.acceptedMIME[detected]; !ok {
 		return nil, ErrUnsupportedMedia
 	}
 	declared, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if declared != "" && declared != "application/octet-stream" && declared != detected {
+	_, textAlias := d.plainTextTypes[declared]
+	if declared != "" && declared != "application/octet-stream" && declared != detected && !(detected == "text/plain" && textAlias) {
 		return nil, ErrUnsupportedMedia
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {

@@ -55,7 +55,8 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		}
 		refs = append(refs, ref)
 	}
-	if in.OutputCount > 1 || in.OutputCount < 0 {
+	count := max(1, int(in.OutputCount))
+	if in.OutputCount < 0 {
 		return model, nil, nil, domain.ErrInvalid
 	}
 	switch {
@@ -90,6 +91,10 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 			return model, nil, nil, err
 		}
 		params = canonical(values)
+		count, err = editorOutputCount(d.Params, model)
+		if err != nil {
+			return model, nil, nil, err
+		}
 	case name == "":
 		defaults, err := pgworkspace.NewStore(tx).ReadProjectModelDefaults(ctx, p, a.ScopeID)
 		if err != nil {
@@ -147,6 +152,9 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		}
 		text = prepared.FinalPrompt
 	}
+	if count > model.MaxMediaOutputs() {
+		return model, nil, nil, domain.ErrInvalid
+	}
 	if model.Protocol == "media" {
 		values := map[string]any{}
 		if len(params) > 0 && json.Unmarshal(params, &values) != nil {
@@ -156,7 +164,7 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		if err != nil {
 			return model, nil, nil, err
 		}
-		return model, canonical(domain.MediaInput{Model: name, Capability: capability, Mode: mode, Prompt: text, Params: values, References: resolved, OutputCount: 1}), editor, nil
+		return model, canonical(domain.MediaInput{Model: name, Capability: capability, Mode: mode, Prompt: text, Params: values, References: resolved, OutputCount: count}), editor, nil
 	}
 	if len(refs) > 0 || mode != "text_to_text" || text == "" {
 		return model, nil, nil, domain.ErrInvalid

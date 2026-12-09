@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -24,33 +23,30 @@ import (
 
 // deliveryInput prefers our exact original after responsibility was frozen. A
 // supplier URL is needed only while no complete owned original can be recovered.
-func (r *Runtime) deliveryInput(ctx context.Context, s deliverySource) (*media.Downloaded, outputManifest, error) {
+func (r *Runtime) deliveryInput(ctx context.Context, s deliverySource, result operation.GenerationResult, artifact operation.GeneratedArtifact, ordinal int) (*media.Downloaded, outputManifest, error) {
 	var manifest outputManifest
 	var row struct {
 		Manifest                                    []byte
 		ManifestSHA256, SHA256, ReceiptSHA256, Kind string
 		AssetID                                     uuid.UUID
 	}
-	q := r.DB.WithContext(ctx).Raw("SELECT manifest,manifest_sha256,sha256,receipt_sha256,kind,asset_id FROM ai.output WHERE request_id=? AND state='preparing'", s.Call.ID).Scan(&row)
+	q := r.DB.WithContext(ctx).Raw("SELECT manifest,manifest_sha256,sha256,receipt_sha256,kind,asset_id FROM ai.output WHERE request_id=? AND ordinal=? AND state='preparing'", s.Call.ID, ordinal).Scan(&row)
 	if q.Error != nil {
 		return nil, manifest, q.Error
 	}
 	if q.RowsAffected == 1 {
-		if json.Unmarshal(row.Manifest, &manifest) != nil || domain.Digest(canonical(manifest)) != row.ManifestSHA256 || manifest.RequestID != s.Call.ID || manifest.AssetID != outputAssetID(s.Call.ID) || manifest.AssetID != row.AssetID || manifest.ReceiptSHA != s.ReceiptSHA || manifest.ReceiptSHA != row.ReceiptSHA256 || manifest.SHA256 != row.SHA256 || manifest.Kind != row.Kind || manifest.Kind != strings.TrimSuffix(s.Call.Model.Capability, ".generate") || manifest.Policy != s.Call.Model.OutputPolicy || manifest.ByteSize < 1 || manifest.ByteSize > 512<<20 || len(manifest.SHA256) != 64 || mediaExtension(manifest.MIMEType) == ".bin" {
+		if json.Unmarshal(row.Manifest, &manifest) != nil || domain.Digest(canonical(manifest)) != row.ManifestSHA256 || manifest.RequestID != s.Call.ID || manifest.AssetID != outputAssetID(s.Call.ID, ordinal) || manifest.AssetID != row.AssetID || manifest.ReceiptSHA != s.ReceiptSHA || manifest.ReceiptSHA != row.ReceiptSHA256 || manifest.SHA256 != row.SHA256 || manifest.Kind != row.Kind || manifest.Kind != artifact.Kind || manifest.Policy != s.Call.Model.OutputPolicy || manifest.ByteSize < 1 || manifest.ByteSize > 512<<20 || len(manifest.SHA256) != 64 || mediaExtension(manifest.MIMEType) == ".bin" {
 			return nil, manifest, domain.ErrConflict
 		}
-		var result operation.GenerationResult
-		if json.Unmarshal(s.Receipt.Body, &result) != nil || result.Outcome != operation.ProviderOutcomeCompleted || result.State != operation.ProviderTaskSucceeded || len(result.Images)+len(result.Audio)+len(result.URLs) != 1 {
-			return nil, manifest, domain.ErrInvalid
-		}
-		if len(result.URLs) == 1 {
+		manifest.Ordinal = ordinal
+		if artifact.URL != "" {
 			file, found, err := r.recoverOriginal(ctx, s, manifest)
 			if err != nil || found {
 				return file, manifest, err
 			}
 		}
 	}
-	file, err := r.deliveryBytes(ctx, s)
+	file, err := r.deliveryBytes(ctx, s, result, artifact)
 	if err != nil {
 		return nil, manifest, err
 	}
@@ -66,7 +62,15 @@ func (r *Runtime) deliveryInput(ctx context.Context, s deliverySource) (*media.D
 		_ = file.Close()
 		return nil, manifest, err
 	}
-	manifest = outputManifest{RequestID: s.Call.ID, AssetID: outputAssetID(s.Call.ID), ReceiptSHA: s.ReceiptSHA, SHA256: file.SHA256, MIMEType: file.MIMEType, ByteSize: file.Size, Kind: strings.TrimSuffix(s.Call.Model.Capability, ".generate"), Policy: s.Call.Model.OutputPolicy, AspectRatio: aspect}
+	if artifact.Kind == "video" && s.Call.Model.VideoMetering != nil {
+		var frozen domain.MediaInput
+		if json.Unmarshal(s.Call.Raw, &frozen) == nil {
+			if ratio, ok := frozen.Params["ratio"].(string); ok && ratio != "" {
+				aspect = ratio
+			}
+		}
+	}
+	manifest = outputManifest{Ordinal: ordinal, RequestID: s.Call.ID, AssetID: outputAssetID(s.Call.ID, ordinal), ReceiptSHA: s.ReceiptSHA, SHA256: file.SHA256, MIMEType: file.MIMEType, ByteSize: file.Size, Kind: artifact.Kind, Policy: s.Call.Model.OutputPolicy, AspectRatio: aspect, Metadata: artifact.Metadata}
 	return file, manifest, nil
 }
 
@@ -78,7 +82,7 @@ func (r *Runtime) recoverOriginal(ctx context.Context, s deliverySource, m outpu
 	if reader == nil {
 		return nil, false, nil
 	}
-	owner := media.StorageWorkOwner{Kind: media.StorageWorkKindOperation, OwnerID: s.Call.Project, WorkID: s.Call.ID}
+	owner := media.StorageWorkOwner{Kind: media.StorageWorkKindOperation, OwnerID: s.Call.Project, WorkID: outputWorkID(s.Call.ID, m.AssetID, m.Ordinal)}
 	key := path.Join("projects", s.Call.Project.String(), m.Kind, s.Created.UTC().Format("2006/01"), m.AssetID.String()+mediaExtension(m.MIMEType))
 	if s.Call.Project == uuid.Nil {
 		var voice voiceIntentRow
@@ -94,6 +98,9 @@ func (r *Runtime) recoverOriginal(ctx context.Context, s deliverySource, m outpu
 		key = path.Join("personal", personal.PersonalOrgID.String(), s.Call.Actor.String(), "audio", s.Created.UTC().Format("2006/01"), m.AssetID.String()+mediaExtension(m.MIMEType))
 	}
 	intent, err := pgmedia.NewStorageRoutes(r.DB).ReadStorageWork(ctx, owner)
+	if errors.Is(err, media.ErrStorageNotReady) && m.Ordinal > 1 {
+		return nil, false, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}

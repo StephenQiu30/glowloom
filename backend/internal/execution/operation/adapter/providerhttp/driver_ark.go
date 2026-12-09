@@ -23,7 +23,17 @@ func init() {
 
 // Submit sends generation input using this adapter's provider protocol.
 func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input application.GenerationRequest, key string) (application.GenerationResult, error) {
-	if !validKey(key) || !validateCommonInput(input) {
+	if input.Capability == "audio.generate" {
+		return submitArkAudio(ctx, c, input, key)
+	}
+	checked := input
+	if checked.Capability == "image.generate" && checked.Config.AdapterKey == "volcengine_ark" {
+		checked.OutputCount = 1
+		if input.Mode == "image_layers" && input.Prompt == "" {
+			checked.Prompt = "layers"
+		}
+	}
+	if !validKey(key) || !validateCommonInput(checked) {
 		return invalidSubmissionResult(), nil
 	}
 	payload := map[string]any{"model": input.ModelID, "prompt": input.Prompt}
@@ -46,7 +56,8 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 		payload["stream"] = false
 
 	case "image.generate":
-		if input.OutputCount != 1 {
+		if input.OutputCount < 1 || input.OutputCount > 15 ||
+			input.Config.AdapterKey != "volcengine_ark" && (input.OutputCount != 1 || input.Mode == "image_layers") {
 			return invalidSubmissionResult(), nil
 		}
 		path = "/images/generations"
@@ -71,6 +82,14 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 				images = append(images, ref.URL)
 			}
 			payload["image"] = images
+		}
+		if input.OutputCount > 1 {
+			if len(input.References)+input.OutputCount > 15 || !arkSupportsImageGroup(input.ModelID) {
+				return invalidSubmissionResult(), nil
+			}
+			payload["response_format"] = "url"
+			payload["sequential_image_generation"] = "auto"
+			payload["sequential_image_generation_options"] = map[string]int{"max_images": input.OutputCount}
 		}
 
 	case "video.generate":
@@ -125,6 +144,13 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 	if !applyAllowedParameters(input, payload, input.Capability == "video.generate") {
 		return invalidSubmissionResult(), nil
 	}
+	if input.Mode == "image_layers" {
+		if !applyArkLayerOptions(input, payload) {
+			return invalidSubmissionResult(), nil
+		}
+	} else if _, present := input.Params["max_layers"]; present {
+		delete(payload, "max_layers")
+	}
 	if value, present := input.Params["thinking"]; present {
 		mode, ok := value.(string)
 		if input.Config.AdapterKey != "volcengine_ark" || input.Capability != "text.generate" || !ok || mode != "disabled" {
@@ -132,8 +158,13 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 		}
 		payload["thinking"] = map[string]string{"type": mode}
 	}
-	if strings.HasPrefix(input.ModelID, "doubao-seedance-2-5-") && input.Mode == "image2video" && input.Capability == "video.generate" {
-		payload["ratio"] = "adaptive"
+	if strings.HasPrefix(input.ModelID, "doubao-seedance-2-5-") && input.Capability == "video.generate" {
+		switch input.Mode {
+		case "image2video":
+			payload["ratio"] = "adaptive"
+		case "omni_reference":
+			payload["omni_reference_task_type"] = "reference"
+		}
 	}
 
 	validMode := false
@@ -141,7 +172,7 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 	case "text.generate":
 		validMode = input.Mode == "text_to_text"
 	case "image.generate":
-		validMode = input.Mode == "text2image" && len(input.References) == 0 || input.Mode == "image2image" && len(input.References) > 0
+		validMode = input.Mode == "text2image" && len(input.References) == 0 || input.Mode == "image2image" && len(input.References) > 0 || input.Mode == "image_layers" && len(input.References) == 1
 	case "video.generate":
 		validMode = input.Mode == "text2video" && len(input.References) == 0 || input.Mode == "image2video" && seenFrames["first_frame"] || input.Mode == "omni_reference" && len(references) > 0
 	}
@@ -159,6 +190,9 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 		return application.GenerationResult{Outcome: application.ProviderOutcomeUnknown, HTTPStatus: status, ProviderLogID: requestID, ErrorCode: arkSubmitError(status, data)}, nil
 	}
 	result, ok := parseStandardGenerationResponse(input, data)
+	if input.Mode == "image_layers" || input.Capability == "image.generate" && input.OutputCount > 1 {
+		result, ok = parseArkImageArtifacts(input, data)
+	}
 	if !ok {
 		result = unknownResult()
 	}

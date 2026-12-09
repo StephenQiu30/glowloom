@@ -39,7 +39,11 @@ func (c ProviderConfig) Validate() error {
 	if c.BaseURL != spec.AllowedBaseURL && (c.AdapterKey != "openai" || ValidateGatewayBaseURL(c.BaseURL) != nil) {
 		return ErrInvalidPreset
 	}
-	if c.TimeoutSeconds < 5 || c.TimeoutSeconds > 300 || c.ConcurrencyLimit < 1 || c.ConcurrencyLimit > 1000 || c.RateLimitPerMin < 1 || c.RateLimitPerMin > 100000 || len(c.Capabilities) == 0 {
+	maxTimeout := 300
+	if c.AdapterKey == "volcengine_ark" && slices.Equal(c.Capabilities, []string{"audio"}) {
+		maxTimeout = 720
+	}
+	if c.TimeoutSeconds < 5 || c.TimeoutSeconds > maxTimeout || c.ConcurrencyLimit < 1 || c.ConcurrencyLimit > 1000 || c.RateLimitPerMin < 1 || c.RateLimitPerMin > 100000 || len(c.Capabilities) == 0 {
 		return ErrInvalidPreset
 	}
 	seen := make(map[string]bool)

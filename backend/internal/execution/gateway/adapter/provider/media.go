@@ -95,6 +95,8 @@ func (c *Client) WithLookup(lookup func(context.Context, string, string) ([]neti
 // that call http.Client directly. A dispatch can never issue a second request.
 type mediaTransport struct {
 	operation, taskID string
+	callMode          string
+	outputCount       int
 	fence             fenced
 	calls             atomic.Int32
 	notSent           atomic.Bool
@@ -123,7 +125,8 @@ func (t *mediaTransport) useSDK(r *http.Request) bool {
 	case "openai":
 		return base == "https://api.openai.com/v1" && r.URL.String() == base+"/images/generations"
 	case "volcengine_ark":
-		return base == "https://ark.cn-beijing.volces.com/api/v3" && r.URL.String() == base+"/images/generations"
+		return t.callMode != "image_layers" && t.outputCount == 1 &&
+			base == "https://ark.cn-beijing.volces.com/api/v3" && r.URL.String() == base+"/images/generations"
 	case "openrouter":
 		return base == "https://openrouter.ai/api/v1" && r.URL.String() == base+"/images"
 	}
@@ -175,7 +178,8 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 		model.VideoMetering != nil && config.AdapterKey != "volcengine_ark" || d.Call.Stream {
 		return domain.Receipt{}, mediaPreflightError(d)
 	}
-	if model.Capability == "audio.generate" && slices.Contains(model.Modes, "text2audio") && config.AdapterKey != "volcengine_speech" {
+	if model.Capability == "audio.generate" && slices.Contains(model.Modes, "text2audio") && config.AdapterKey != "volcengine_speech" &&
+		(model.Price.MediaTariff == nil || model.Price.MediaTariff.ArkAudio == nil) {
 		return domain.Receipt{}, mediaPreflightError(d)
 	}
 	if model.Price.MediaTariff != nil && !model.Price.MediaTariff.MatchesAdapter(config.AdapterKey) {
@@ -195,6 +199,7 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 		if inputErr != nil {
 			return domain.Receipt{}, application.ErrNotSent
 		}
+		transport.callMode, transport.outputCount = input.Mode, input.OutputCount
 		if tariff := model.Price.MediaTariff; tariff != nil && tariff.Meter == domain.ReportedImageAmount && tariff.Adapter == "vercel" {
 			result, err = submitVercelImage(ctx, transport, input)
 		} else {
@@ -222,7 +227,7 @@ func (c *Client) mediaRequest(ctx context.Context, d application.Dispatch, confi
 	var in domain.MediaInput
 	decoder := json.NewDecoder(bytes.NewReader(d.Call.Raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || in.Model != d.Call.Model.Name || in.Capability != d.Call.Model.Capability || !slices.Contains(d.Call.Model.Modes, in.Mode) || in.OutputCount != 1 || len(in.References) > domain.MaxMediaReferences {
+	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || in.Model != d.Call.Model.Name || in.Capability != d.Call.Model.Capability || !slices.Contains(d.Call.Model.Modes, in.Mode) || (in.OutputCount < 1 || in.OutputCount > d.Call.Model.MaxMediaOutputs()) || len(in.References) > domain.MaxMediaReferences {
 		return operation.GenerationRequest{}, application.ErrNotSent
 	}
 	// The installed Ark driver forces adaptive for this native model/mode.
@@ -234,7 +239,7 @@ func (c *Client) mediaRequest(ctx context.Context, d application.Dispatch, confi
 			}
 		}
 	}
-	input := operation.GenerationRequest{Config: config, ModelID: d.Route.UpstreamModel, Capability: in.Capability, Mode: in.Mode, Prompt: in.Prompt, Params: in.Params, OutputCount: 1, ProviderRequestID: d.Call.ID.String(), StrictSpeechTerminal: true, RequireSpeechTerminalUsage: d.Call.Model.Price.MediaTariff != nil && d.Call.Model.Price.MediaTariff.Meter == domain.SpeechCharacters}
+	input := operation.GenerationRequest{Config: config, ModelID: d.Route.UpstreamModel, Capability: in.Capability, Mode: in.Mode, Prompt: in.Prompt, Params: in.Params, OutputCount: in.OutputCount, ProviderRequestID: d.Call.ID.String(), StrictSpeechTerminal: true, RequireSpeechTerminalUsage: d.Call.Model.Price.MediaTariff != nil && d.Call.Model.Price.MediaTariff.Meter == domain.SpeechCharacters}
 	if len(in.References) > 0 {
 		if c.mediaReferences == nil {
 			return input, application.ErrNotSent
@@ -248,8 +253,17 @@ func (c *Client) mediaRequest(ctx context.Context, d application.Dispatch, confi
 			if ref.Role != in.References[i].Role || ref.URL == "" && len(ref.ImageBytes) == 0 {
 				return input, application.ErrNotSent
 			}
-			if d.Call.Model.VideoMetering != nil && ref.MediaKind != "image" {
-				return input, application.ErrNotSent
+			if d.Call.Model.VideoMetering != nil {
+				expectedKind := "image"
+				switch ref.Role {
+				case "reference_video":
+					expectedKind = "video"
+				case "reference_audio":
+					expectedKind = "audio"
+				}
+				if ref.MediaKind != expectedKind {
+					return input, application.ErrNotSent
+				}
 			}
 		}
 	}
@@ -269,7 +283,11 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 		receipt.Pending = true
 		result.Outcome = operation.ProviderOutcomeAccepted
 	case operation.ProviderTaskSucceeded:
-		if d.PollTask == "" && result.Outcome != operation.ProviderOutcomeCompleted || len(result.Images)+len(result.Audio)+len(result.URLs) != 1 {
+		count := len(result.MediaArtifacts(strings.TrimSuffix(d.Call.Model.Capability, ".generate")))
+		if d.PollTask == "" && result.Outcome != operation.ProviderOutcomeCompleted || count < 1 || count > 32 {
+			return receipt, domain.ErrUnknown
+		}
+		if tariff := d.Call.Model.Price.MediaTariff; count > 1 && (tariff == nil || tariff.ArkAudio == nil && tariff.Image == nil) {
 			return receipt, domain.ErrUnknown
 		}
 		result.Outcome = operation.ProviderOutcomeCompleted
@@ -299,7 +317,11 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 				CompletionTokens int64 `json:"completion_tokens"`
 			}
 			if json.Unmarshal(result.Usage, &usage) == nil {
-				receipt.Usage = domain.Usage{Output: usage.CompletionTokens}
+				var intent domain.MediaInput
+				if json.Unmarshal(d.Call.Raw, &intent) != nil {
+					return receipt, domain.ErrUnknown
+				}
+				receipt.Usage = intent.VideoUsage(usage.CompletionTokens)
 			}
 			if !receipt.Usage.IsVideoUsage() {
 				receipt.Usage = domain.Usage{}
@@ -317,21 +339,30 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 				receipt.Usage = usage
 			}
 			var usage map[string]json.RawMessage
-			if !tariff.UsesAuthorizedCeiling() && tariff.Meter != domain.ArkImagePixels && json.Unmarshal(result.Usage, &usage) != nil {
+			usageErr := json.Unmarshal(result.Usage, &usage)
+			if usageErr != nil && !tariff.UsesAuthorizedCeiling() && tariff.Meter != domain.ArkImagePixels && tariff.ArkAudio == nil {
 				return receipt, domain.ErrUnknown
 			}
 			switch tariff.Meter {
+			case domain.ArkAudioDuration:
+				var intent domain.MediaInput
+				if json.Unmarshal(d.Call.Raw, &intent) != nil ||
+					json.Unmarshal(usage["duration_ms"], &receipt.Usage.AudioDurationMS) != nil ||
+					receipt.Usage.AudioDurationMS <= 0 {
+					receipt.PurchasePending = true
+					return receipt, nil
+				}
+				receipt.Usage.AudioMode = intent.Mode
 			case domain.ArkImagePixels:
 				var intent domain.MediaInput
-				if len(result.Images) != 1 || json.Unmarshal(d.Call.Raw, &intent) != nil {
+				if json.Unmarshal(d.Call.Raw, &intent) != nil {
 					return receipt, domain.ErrUnknown
 				}
-				config, _, err := image.DecodeConfig(bytes.NewReader(result.Images[0].Bytes))
-				if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > 32768 || config.Height > 32768 {
-					return receipt, domain.ErrUnknown
+				receipt.Usage, err = arkImageUsage(result, intent, *tariff.Image)
+				if err != nil {
+					receipt.PurchasePending = true
+					return receipt, nil
 				}
-				receipt.Usage.Pixels = int64(config.Width) * int64(config.Height)
-				receipt.Usage.ReferenceImages = int64(len(intent.References))
 			case domain.SpeechCharacters:
 				if result.ProviderTerminalCode != 20000000 || json.Unmarshal(usage["text_words"], &receipt.Usage.Characters) != nil {
 					return receipt, domain.ErrUnknown
@@ -348,7 +379,7 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 		if err == nil && d.Call.Model.Price.MediaTariff != nil {
 			_, err = d.Call.Model.Price.Cost(receipt.Usage)
 		}
-		if err != nil && d.Call.Model.Price.MediaTariff != nil && d.Call.Model.Price.MediaTariff.UsesAuthorizedCeiling() {
+		if tariff := d.Call.Model.Price.MediaTariff; err != nil && tariff != nil && (tariff.UsesAuthorizedCeiling() || tariff.ArkAudio != nil || tariff.Image != nil) {
 			receipt.Usage = domain.Usage{}
 			receipt.PurchasePending = true
 			receipt.PurchaseMicros = 0
@@ -356,4 +387,39 @@ func mediaReceipt(d application.Dispatch, result operation.GenerationResult) (do
 		}
 	}
 	return receipt, err
+}
+
+func arkImageUsage(result operation.GenerationResult, in domain.MediaInput, tariff domain.ImagePixelTariff) (domain.Usage, error) {
+	usage := domain.Usage{ImageLayers: in.Mode == "image_layers", ReferenceImages: int64(len(in.References))}
+	if len(result.Images) == 1 && !usage.ImageLayers && in.OutputCount == 1 {
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(result.Images[0].Bytes))
+		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 32768 || cfg.Height > 32768 {
+			return domain.Usage{}, domain.ErrUnknown
+		}
+		usage.ImagePixels[0] = int64(cfg.Width) * int64(cfg.Height)
+		return usage, nil
+	}
+	var measured struct {
+		GeneratedImages int    `json:"generated_images"`
+		InputImages     *int64 `json:"input_images"`
+	}
+	if json.Unmarshal(result.Usage, &measured) != nil || measured.GeneratedImages != len(result.Artifacts) ||
+		measured.GeneratedImages < 1 || measured.GeneratedImages > in.ImageLayerCount(tariff) ||
+		measured.InputImages != nil && *measured.InputImages != usage.ReferenceImages {
+		return domain.Usage{}, domain.ErrUnknown
+	}
+	for i, item := range result.Artifacts {
+		var metadata struct {
+			Size string `json:"size"`
+		}
+		if json.Unmarshal(item.Metadata, &metadata) != nil {
+			return domain.Usage{}, domain.ErrUnknown
+		}
+		pixels, ok := domain.ImagePixels(metadata.Size)
+		if !ok {
+			return domain.Usage{}, domain.ErrUnknown
+		}
+		usage.ImagePixels[i] = pixels
+	}
+	return usage, nil
 }

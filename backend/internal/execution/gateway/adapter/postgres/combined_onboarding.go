@@ -76,7 +76,7 @@ func (s *Store) PrepareModelOnboarding(ctx context.Context, in application.Prepa
 func setOnboardingPrices(tx *gorm.DB, in *application.PrepareOnboardingInput) error {
 	purchase := domain.CustomPrice(in.Route.Purchase)
 	if in.Model.PresetKey != "" {
-		rows, err := modelPresetDocuments(tx, in.Model.PresetKey)
+		rows, err := readModelPresetDocuments(tx, in.Model.PresetKey, true)
 		if err != nil {
 			return err
 		}
@@ -91,6 +91,14 @@ func setOnboardingPrices(tx *gorm.DB, in *application.PrepareOnboardingInput) er
 		in.Route.UpstreamModel = cmp.Or(in.Route.UpstreamModel, preset.Upstream)
 		if in.Route.Protocol == "media" && len(in.Route.DriverConfig) == 0 {
 			in.Route.DriverConfig = preset.probeRoute().DriverConfig
+		}
+		if preset.Upstream == catalog.VolcengineArkAudioModel {
+			var config catalog.ProviderConfig
+			if decodeRouteDriver(in.Route.DriverConfig, &config) != nil {
+				return domain.ErrInvalid
+			}
+			config.TimeoutSeconds = 720
+			in.Route.DriverConfig = mustJSON(config)
 		}
 		if err := preset.bindContract(&in.Model, in.Route); err != nil {
 			return err
@@ -261,7 +269,10 @@ func (p onboardingPreset) approvesVideo(model *domain.Model) bool {
 	meter := model.VideoMetering
 	rate, ok := p.Video.Resolutions[meter.Resolution]
 	if !ok || meter.FramesPerSecond != p.Video.FramesPerSecond || meter.PixelsPerToken != p.Video.PixelsPerToken ||
-		meter.MinimumTokens != 0 || len(meter.Geometries) == 0 {
+		meter.MinimumTokens != 0 || len(meter.Geometries) == 0 ||
+		meter.MaxReferenceSeconds != 0 && (meter.MinReferenceSeconds != p.Video.MinReferenceSeconds ||
+			meter.MaxReferenceSeconds != p.Video.MaxReferenceSeconds || meter.ReferenceFloorNumerator != p.Video.ReferenceFloorNumerator ||
+			meter.ReferenceFloorDenominator != p.Video.ReferenceFloorDenominator) {
 		return false
 	}
 	for ratio, geometry := range meter.Geometries {
@@ -273,8 +284,24 @@ func (p onboardingPreset) approvesVideo(model *domain.Model) bool {
 	resolution := model.Parameters["resolution"]
 	ratio := model.Parameters["ratio"]
 	if duration.Min == nil || duration.Max == nil || *duration.Min < float64(p.Video.MinOutputSeconds) || *duration.Max > float64(p.Video.MaxOutputSeconds) ||
-		len(resolution.Enum) != 1 || string(resolution.Enum[0]) != string(mustJSON(meter.Resolution)) || len(ratio.Enum) != len(meter.Geometries) {
+		len(ratio.Enum) != len(meter.Geometries) {
 		return false
+	}
+	if len(meter.Resolutions) == 0 {
+		if len(resolution.Enum) != 1 || string(resolution.Enum[0]) != string(mustJSON(meter.Resolution)) {
+			return false
+		}
+	} else {
+		if len(resolution.Enum) != len(meter.Resolutions) {
+			return false
+		}
+		for _, option := range resolution.Enum {
+			var name string
+			if json.Unmarshal(option, &name) != nil || p.Video.Resolutions[name].Geometries == nil ||
+				!bytes.Equal(mustJSON(meter.Resolutions[name]), mustJSON(p.Video.Resolutions[name].Geometries)) {
+				return false
+			}
+		}
 	}
 	for _, option := range ratio.Enum {
 		var name string

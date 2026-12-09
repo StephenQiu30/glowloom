@@ -76,7 +76,7 @@ func (s *Service) ExecuteDispatch(ctx context.Context, d Dispatch, emit func(jso
 		return s.store.ReleaseNotSent(ctx, d, nil)
 	}
 	deadline := call.Deadline
-	if latest := time.Now().Add(180 * time.Second); deadline.After(latest) {
+	if latest := time.Now().Add(call.Model.DispatchWindow()); deadline.After(latest) {
 		deadline = latest
 	}
 	sendCtx, cancel := context.WithDeadline(ctx, deadline)

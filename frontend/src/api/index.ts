@@ -13,6 +13,7 @@ import * as canvases from "./canvases";
 import * as canvasAssistant from "./canvasAssistant";
 import * as projects from "./projects";
 import * as script from "./script";
+import * as agent from "./agent";
 import * as mediaDepths from "./mediaDepths";
 import * as mediaExports from "./mediaExports";
 import * as models from "./models";
@@ -21,7 +22,6 @@ import * as dataCenter from "./dataCenter";
 import * as diagnostics from "./diagnostics";
 import * as logCenter from "./logCenter";
 import * as projectCopies from "./projectCopies";
-import * as agent from "./agent";
 import * as bible from "./bible";
 import * as projectKnowledge from "./projectKnowledge";
 import * as projectMemory from "./projectMemory";
@@ -44,6 +44,7 @@ export default {
   canvasAssistant,
   projects,
   script,
+  agent,
   mediaDepths,
   mediaExports,
   models,
@@ -52,7 +53,6 @@ export default {
   diagnostics,
   logCenter,
   projectCopies,
-  agent,
   bible,
   projectKnowledge,
   projectMemory,

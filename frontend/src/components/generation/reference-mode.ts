@@ -63,6 +63,10 @@ export function referenceMode(
       "motion",
       "omni_audio",
       "text2audio",
+      "image_layers",
+      "video_dubbing",
+      "video_translation",
+      "audio_separation",
     ].includes(draft.mode) &&
     modes.includes(draft.mode)
   )

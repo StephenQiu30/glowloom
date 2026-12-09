@@ -89,17 +89,21 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			require.NoError(t, err)
 			objects := &durableBytes{t: t, db: db, routes: pgmedia.NewStorageRoutes(db), files: map[string][]byte{}}
 			var submissions, polls int
+			taskID := "video-billing-fixture"
 			client := mediaClient(func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodPost {
 					submissions++
-					return mediaResponse(200, `{"id":"video-billing-fixture"}`), nil
+					if submissions > 1 {
+						taskID = fmt.Sprintf("video-billing-fixture-%d", submissions)
+					}
+					return mediaResponse(200, fmt.Sprintf(`{"id":%q}`, taskID)), nil
 				}
 				polls++
-				require.Equal(t, "/api/v3/contents/generations/tasks/video-billing-fixture", req.URL.Path)
+				require.Equal(t, "/api/v3/contents/generations/tasks/"+taskID, req.URL.Path)
 				if tc.state == "released" {
-					return mediaResponse(200, fmt.Sprintf(`{"id":"video-billing-fixture","status":"failed","usage":%s}`, tc.usage)), nil
+					return mediaResponse(200, fmt.Sprintf(`{"id":%q,"status":"failed","usage":%s}`, taskID, tc.usage)), nil
 				}
-				return mediaResponse(200, fmt.Sprintf(`{"id":"video-billing-fixture","status":"succeeded","content":{"video_url":"https://fixture.tos-cn-beijing.volces.com/out.mp4"},"usage":%s}`, tc.usage)), nil
+				return mediaResponse(200, fmt.Sprintf(`{"id":%q,"status":"succeeded","content":{"video_url":"https://fixture.tos-cn-beijing.volces.com/out.mp4"},"usage":%s}`, taskID, tc.usage)), nil
 			})
 			runtime := &aigateway.Runtime{DB: db, Objects: fixtureMediaStorage(t, db), Provider: client,
 				ResultDownloads: videoBillingDownload{output},
@@ -223,6 +227,29 @@ func TestVideoTokenBillingThroughCreationAndOriginalPoll(t *testing.T) {
 			}
 			require.Equal(t, 1, submissions)
 			require.Equal(t, 1, polls)
+			if tc.name == "above-estimate" {
+				input.Params = json.RawMessage(`{"duration":4}`)
+				for range 2 {
+					require.NoError(t, store.Grant(t.Context(), actor.ScopeID, uuid.NewString(), 100))
+					next, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
+					require.NoError(t, err)
+					require.EqualValues(t, 8700000, next.QuoteMicros, "wait for three delivered samples")
+					_, err = creation.Confirm(t.Context(), actor, project, next.OperationID, "video-confirm")
+					require.NoError(t, err)
+					_, err = creation.Execute(t.Context(), taskruntime.Job{Kind: pg.ExecutionKind, BusinessID: next.OperationID.String()})
+					require.NoError(t, err)
+					for _, kind := range []string{"ai.poll", "ai.deliver", "ai.settle"} {
+						_, err = handlers[kind](t.Context(), taskruntime.Job{Kind: kind, BusinessID: next.OperationID.String()})
+						require.NoError(t, err, kind)
+					}
+				}
+				calibrated, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
+				require.NoError(t, err)
+				require.EqualValues(t, 9400000, calibrated.QuoteMicros)
+				require.Contains(t, string(calibrated.QuoteDetail), `"estimated_tokens":93600`)
+				require.Equal(t, 3, submissions, "quote must not call the provider")
+				require.Equal(t, 3, polls)
+			}
 		})
 	}
 }

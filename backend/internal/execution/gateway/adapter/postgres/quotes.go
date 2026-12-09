@@ -112,7 +112,7 @@ func (s *Store) LoadQuote(ctx context.Context, scope, id uuid.UUID) (domain.Call
 				return domain.ErrInvalid
 			}
 		}
-		result.Deadline = time.Now().Add(180 * time.Second)
+		result.Deadline = time.Now().Add(result.Model.DispatchWindow())
 		return nil
 	})
 	return result, err

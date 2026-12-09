@@ -74,15 +74,41 @@ func TestOfficialMediaTariffCostsAndCaps(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2000000, bound)
 
-	price.MediaTariff = &MediaTariff{Meter: ArkImagePixels, UnitPrice: "0.30", UnitSize: 1, MaxQuantity: 8, CutoffPixels: 2610000, HighPrice: "0.60", ExtraReferencePrice: "0.02"}
-	amount, err = price.Cost(Usage{Pixels: 2610000, ReferenceImages: 3})
+	price.MediaTariff = &MediaTariff{Meter: ArkImagePixels, MaxQuantity: 8, Image: &ImagePixelTariff{
+		Tiers:               []ImagePixelTier{{MaxPixels: 2610000, UnitPrice: "0.30"}, {UnitPrice: "0.60"}},
+		FreeReferenceImages: 1, ReferenceUnitPrice: "0.02",
+	}}
+	amount, err = price.Cost(Usage{ImagePixels: [32]int64{2610000}, ReferenceImages: 3})
 	require.NoError(t, err)
 	require.EqualValues(t, 340000, amount)
-	bound, err = price.ImageUpperCost(3)
+	bound, err = price.ImageUpperCost(3, 1, false)
 	require.NoError(t, err)
 	require.EqualValues(t, 640000, bound)
 	_, err = price.Cost(Usage{ReferenceImages: 3})
 	require.ErrorIs(t, err, ErrUnknown)
+}
+
+func TestArkImageTariffIncludesFirstReferenceAndThirdPixelTier(t *testing.T) {
+	price := Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", MediaTariff: &MediaTariff{
+		Meter: ArkImagePixels, MaxQuantity: 10, Image: &ImagePixelTariff{
+			Tiers:              []ImagePixelTier{{MaxPixels: 2610000, UnitPrice: "0.13"}, {MaxPixels: 4630000, UnitPrice: "0.23"}, {MaxPixels: 8300000, UnitPrice: "0.52"}},
+			ReferenceUnitPrice: "0.05",
+		},
+	}}
+	for _, tc := range []struct{ pixels, refs, micros int64 }{
+		{2610000, 0, 130000},
+		{2610000, 1, 180000},
+		{2610001, 2, 330000},
+		{4630000, 0, 230000},
+		{4630001, 10, 1020000},
+	} {
+		cost, err := price.Cost(Usage{ImagePixels: [32]int64{tc.pixels}, ReferenceImages: tc.refs})
+		require.NoError(t, err)
+		require.Equal(t, tc.micros, cost)
+	}
+	bound, err := price.ImageUpperCost(10, 1, false)
+	require.NoError(t, err)
+	require.EqualValues(t, 1020000, bound)
 }
 
 func TestImageTariffCountsClassifiedUsageOrProviderAmount(t *testing.T) {

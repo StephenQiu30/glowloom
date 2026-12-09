@@ -46,7 +46,11 @@ func (c Creation) Estimate(ctx context.Context, a identity.Principal, p uuid.UUI
 			if err != nil {
 				return err
 			}
-			raw := canonical(domain.MediaInput{Model: m.Name, Capability: m.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: params, References: refs, OutputCount: 1})
+			count, err := editorOutputCount(d.Params, m)
+			if err != nil {
+				return err
+			}
+			raw := canonical(domain.MediaInput{Model: m.Name, Capability: m.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: params, References: refs, OutputCount: count})
 			call, err := application.PreviewMedia(m, p, raw)
 			if err != nil {
 				return err
@@ -60,6 +64,9 @@ func (c Creation) Estimate(ctx context.Context, a identity.Principal, p uuid.UUI
 		}
 		if len(compiled.Media) > 0 || *d.Mode != "text_to_text" {
 			return domain.ErrInvalid
+		}
+		if _, err := editorOutputCount(d.Params, m); err != nil {
+			return err
 		}
 		editorValues, err := editorParams(d.Params)
 		if err != nil {

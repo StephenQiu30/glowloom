@@ -17,7 +17,7 @@ import (
 
 // AcceptGatewayOutput accepts only real, verified locations in the caller's result
 // transaction. The source request/project FK is independent of old operations.
-func (s *Store) AcceptGatewayOutput(ctx context.Context, actor application.Actor, a domain.MediaAsset, rends []domain.Rendition) error {
+func (s *Store) AcceptGatewayOutput(ctx context.Context, actor application.Actor, a domain.MediaAsset, rends []domain.Rendition, workID uuid.UUID) error {
 	if s == nil || s.db == nil || s.db.Statement == nil {
 		return application.ErrUnavailable
 	}
@@ -54,7 +54,7 @@ func (s *Store) AcceptGatewayOutput(ctx context.Context, actor application.Actor
 	if e := requireNoNewMediaPurge(tx, []uuid.UUID{a.ID}); e != nil {
 		return e
 	}
-	if err := acceptIngestLocations(tx, a, rends); err != nil {
+	if err := acceptWorkLocations(tx, a, rends, workID); err != nil {
 		return err
 	}
 	record := mediaAssetRecordFromDomain(a)
@@ -69,7 +69,7 @@ func (s *Store) AcceptGatewayOutput(ctx context.Context, actor application.Actor
 		}
 		ids = append(ids, r.ObjectLocation.ID)
 	}
-	intent, err := NewStorageRoutes(tx).ReadStorageWork(ctx, application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: a.ProjectID, WorkID: *a.SourceAIRequestID})
+	intent, err := NewStorageRoutes(tx).ReadStorageWork(ctx, application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: a.ProjectID, WorkID: workID})
 	if err != nil {
 		return err
 	}

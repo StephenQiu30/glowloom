@@ -131,6 +131,10 @@ func (f fenced) Do(r *http.Request) (*http.Response, error) {
 	port := effectivePort(base)
 	clone.URL.Host = net.JoinHostPort(addresses[0].Unmap().String(), port)
 	c := f.client.client
+	if f.mediaAdapter == "volcengine_ark" && clone.Method == http.MethodPost && clone.URL.Path == "/api/v3/contents/generations" {
+		// The validated native driver already bounds this synchronous request.
+		c.Timeout = 0
+	}
 	transport := c.Transport
 	if transport == nil {
 		transport = http.DefaultTransport

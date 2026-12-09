@@ -12,7 +12,7 @@ const (
 	SpeechCharacters = "speech_characters_v1"
 	// OriginalAudioSeconds meters the provider's original duration before playback speed changes.
 	OriginalAudioSeconds = "original_audio_seconds_v1"
-	// ArkImagePixels meters one delivered image and its additional supplied images.
+	// ArkImagePixels meters each delivered image and the billable input images.
 	ArkImagePixels = "ark_image_pixels_v1"
 	// ImageTokens bills the Images API text input and image output token buckets.
 	ImageTokens = "image_tokens_v1"
@@ -24,29 +24,86 @@ const (
 
 // MediaTariff stores a price per official billing unit and an explicit quantity ceiling.
 type MediaTariff struct {
-	Meter               string `json:"meter"`
-	UnitPrice           string `json:"unit_price"`
-	UnitSize            int64  `json:"unit_size"`
-	MaxQuantity         int64  `json:"max_quantity"`
-	CutoffPixels        int64  `json:"cutoff_pixels,omitempty"`
-	HighPrice           string `json:"high_price,omitempty"`
-	ExtraReferencePrice string `json:"extra_reference_price,omitempty"`
-	SourceURL           string `json:"source_url,omitempty"`
-	Observed            string `json:"observed_on,omitempty"`
-	Adapter             string `json:"adapter,omitempty"`
-	OutputTokenPrice    string `json:"output_token_price,omitempty"`
+	Meter            string            `json:"meter"`
+	UnitPrice        string            `json:"unit_price"`
+	UnitSize         int64             `json:"unit_size"`
+	MaxQuantity      int64             `json:"max_quantity"`
+	Image            *ImagePixelTariff `json:"image,omitempty"`
+	ArkAudio         *ArkAudioTariff   `json:"ark_audio,omitempty"`
+	SourceURL        string            `json:"source_url,omitempty"`
+	Observed         string            `json:"observed_on,omitempty"`
+	Adapter          string            `json:"adapter,omitempty"`
+	OutputTokenPrice string            `json:"output_token_price,omitempty"`
+}
+
+// ImagePixelTariff prices delivered pixels and counts only billable references.
+type ImagePixelTariff struct {
+	Tiers               []ImagePixelTier `json:"tiers" binding:"required"`
+	LayerTiers          []ImagePixelTier `json:"layer_tiers,omitempty"`
+	GroupMax            int              `json:"group_max,omitempty"`
+	LayerMax            int              `json:"layer_max,omitempty"`
+	FreeReferenceImages int64            `json:"free_reference_images"`
+	ReferenceUnitPrice  string           `json:"reference_unit_price" binding:"required"`
+}
+
+type ImagePixelTier struct {
+	// Zero marks a final tier without a supplier-defined upper boundary.
+	MaxPixels int64  `json:"max_pixels"`
+	UnitPrice string `json:"unit_price" binding:"required"`
+}
+
+func (p ImagePixelTariff) valid(maxReferences int64) bool {
+	if len(p.Tiers) == 0 || len(p.Tiers) > 16 || p.FreeReferenceImages < 0 ||
+		p.FreeReferenceImages > maxReferences || !decimalRate.MatchString(p.ReferenceUnitPrice) {
+		return false
+	}
+	return validImageTiers(p.Tiers) && p.GroupMax >= 0 && p.GroupMax <= 15 && p.LayerMax >= 0 && p.LayerMax <= 32 &&
+		(len(p.LayerTiers) == 0 || p.LayerMax > 0 && validImageTiers(p.LayerTiers))
+}
+
+func validImageTiers(tiers []ImagePixelTier) bool {
+	var previous int64
+	for i, tier := range tiers {
+		unbounded := tier.MaxPixels == 0 && i == len(tiers)-1
+		if !positiveRate(tier.UnitPrice) || (!unbounded && (tier.MaxPixels <= previous || tier.MaxPixels > 1<<30)) {
+			return false
+		}
+		previous = tier.MaxPixels
+	}
+	return true
 }
 
 func (m MediaTariff) valid() bool {
+	if (m.Meter == ArkAudioDuration) != (m.ArkAudio != nil) {
+		return false
+	}
+	if m.ArkAudio != nil {
+		if m.Image != nil || m.UnitSize != 0 || m.UnitPrice != "" || m.MaxQuantity != 0 || m.OutputTokenPrice != "" || m.Adapter != "" {
+			return false
+		}
+		for _, rate := range m.ArkAudio.rates() {
+			if !positiveRate(rate) {
+				return false
+			}
+		}
+		return true
+	}
+	if m.Meter == ArkImagePixels {
+		return m.Image != nil && m.UnitPrice == "" && m.UnitSize == 0 && m.OutputTokenPrice == "" &&
+			m.Adapter == "" && m.MaxQuantity > 0 && m.MaxQuantity <= 16 && m.Image.valid(m.MaxQuantity)
+	}
+	if m.Image != nil {
+		return false
+	}
 	if m.Meter == ReportedImageAmount {
 		return m.MatchesAdapter(m.Adapter) && m.UnitPrice == "" && m.UnitSize == 0 &&
 			(m.Adapter == "openrouter" && m.MaxQuantity >= 0 && m.MaxQuantity <= 16 ||
 				m.Adapter == "vercel" && m.MaxQuantity == 0) &&
-			m.CutoffPixels == 0 && m.HighPrice == "" && m.ExtraReferencePrice == "" && m.OutputTokenPrice == ""
+			m.OutputTokenPrice == ""
 	}
 	if m.Meter == ImageTokens {
 		return m.UnitSize == 1000000 && m.MaxQuantity == 0 && positiveRate(m.UnitPrice) && positiveRate(m.OutputTokenPrice) &&
-			m.Adapter == "" && m.CutoffPixels == 0 && m.HighPrice == "" && m.ExtraReferencePrice == ""
+			m.Adapter == ""
 	}
 	if !decimalRate.MatchString(m.UnitPrice) || m.MaxQuantity <= 0 || m.MaxQuantity > 1<<20 ||
 		m.UnitSize <= 0 || m.UnitSize > 1<<20 || m.rate().Sign() <= 0 {
@@ -57,13 +114,9 @@ func (m MediaTariff) valid() bool {
 	}
 	switch m.Meter {
 	case OutputVideoSeconds:
-		return m.MatchesAdapter(m.Adapter) && m.UnitSize == 1 && m.MaxQuantity <= 600 &&
-			m.CutoffPixels == 0 && m.HighPrice == "" && m.ExtraReferencePrice == ""
+		return m.MatchesAdapter(m.Adapter) && m.UnitSize == 1 && m.MaxQuantity <= 600
 	case SpeechCharacters, OriginalAudioSeconds:
-		return m.CutoffPixels == 0 && m.HighPrice == "" && m.ExtraReferencePrice == ""
-	case ArkImagePixels:
-		return m.UnitSize == 1 && m.MaxQuantity <= 16 && m.CutoffPixels > 0 && m.CutoffPixels <= 1<<30 &&
-			decimalRate.MatchString(m.HighPrice) && decimalRate.MatchString(m.ExtraReferencePrice)
+		return true
 	default:
 		return false
 	}
@@ -89,6 +142,8 @@ func (m MediaTariff) rate() *big.Rat {
 
 func (m MediaTariff) cost(u Usage) (*big.Rat, error) {
 	switch m.Meter {
+	case ArkAudioDuration:
+		return m.ArkAudio.cost(u.AudioMode, u.AudioDurationMS)
 	case OutputVideoSeconds:
 		// The quote's ceiling limits the user's debit. An overlong original
 		// result still carries a measurable procurement cost.
@@ -111,10 +166,27 @@ func (m MediaTariff) cost(u Usage) (*big.Rat, error) {
 		return input.Add(input, output.Mul(output, big.NewRat(u.Output, 1))), nil
 	}
 	if m.Meter == ArkImagePixels {
-		if u.Pixels <= 0 || u.Pixels > 1<<30 || u.ReferenceImages < 0 || u.ReferenceImages > m.MaxQuantity {
+		if u.ReferenceImages < 0 || u.ReferenceImages > m.MaxQuantity || u.ImagePixels[0] == 0 {
 			return nil, ErrUnknown
 		}
-		return m.imageCost(u.Pixels > m.CutoffPixels, u.ReferenceImages), nil
+		total := m.Image.cost("0", u.ReferenceImages)
+		tiers, limit := m.Image.tiers(u.ImageLayers)
+		for index, pixels := range u.ImagePixels {
+			if pixels == 0 {
+				continue
+			}
+			if index >= limit || pixels < 0 || pixels > 1<<30 {
+				return nil, ErrUnknown
+			}
+			tier := slices.IndexFunc(tiers, func(tier ImagePixelTier) bool {
+				return tier.MaxPixels == 0 || pixels <= tier.MaxPixels
+			})
+			if tier < 0 {
+				return nil, ErrUnknown
+			}
+			total.Add(total, m.Image.cost(tiers[tier].UnitPrice, 0))
+		}
+		return total, nil
 	}
 	var q *big.Rat
 	if m.Meter == SpeechCharacters {
@@ -128,39 +200,87 @@ func (m MediaTariff) cost(u Usage) (*big.Rat, error) {
 	return q.Mul(q, m.rate()), nil
 }
 
-func (m MediaTariff) imageCost(high bool, references int64) *big.Rat {
-	base := m.UnitPrice
-	if high {
-		base = m.HighPrice
-	}
-	price, _ := new(big.Rat).SetString(base)
-	ref, _ := new(big.Rat).SetString(m.ExtraReferencePrice)
-	price.Add(price, ref.Mul(ref, big.NewRat(max(0, references-1), 1)))
+func (p ImagePixelTariff) cost(unitPrice string, references int64) *big.Rat {
+	price, _ := new(big.Rat).SetString(unitPrice)
+	input, _ := new(big.Rat).SetString(p.ReferenceUnitPrice)
+	billable := max(0, references-p.FreeReferenceImages)
+	price.Add(price, input.Mul(input, big.NewRat(billable, 1)))
 	return price.Mul(price, big.NewRat(1000000, 1))
 }
 
 func (m MediaTariff) upperMicros() *big.Rat {
+	if m.ArkAudio != nil {
+		upper := new(big.Rat)
+		for mode := range m.ArkAudio.rates() {
+			cost, _ := m.ArkAudio.cost(mode, m.ArkAudio.limitMS(mode))
+			if cost.Cmp(upper) > 0 {
+				upper = cost
+			}
+		}
+		return upper
+	}
 	if m.Meter == ArkImagePixels {
-		return m.imageUpperMicros(m.MaxQuantity)
+		upper := m.imageUpperMicros(m.MaxQuantity, max(1, m.Image.GroupMax), false)
+		if m.Image.LayerMax > 0 {
+			layers := m.imageUpperMicros(1, m.Image.LayerMax, true)
+			if layers.Cmp(upper) > 0 {
+				return layers
+			}
+		}
+		return upper
 	}
 	return new(big.Rat).Mul(m.rate(), big.NewRat(m.MaxQuantity, 1))
 }
 
-func (m MediaTariff) imageUpperMicros(refs int64) *big.Rat {
-	low, high := m.imageCost(false, refs), m.imageCost(true, refs)
-	if low.Cmp(high) > 0 {
-		return low
+func (p ImagePixelTariff) tiers(layers bool) ([]ImagePixelTier, int) {
+	if layers {
+		if len(p.LayerTiers) != 0 {
+			return p.LayerTiers, p.LayerMax
+		}
+		return p.Tiers, p.LayerMax
 	}
-	return high
+	return p.Tiers, max(1, p.GroupMax)
+}
+
+func (m MediaTariff) imageUpperMicros(refs int64, count int, layers bool) *big.Rat {
+	upper := new(big.Rat)
+	tiers, _ := m.Image.tiers(layers)
+	for _, tier := range tiers {
+		if cost := m.Image.cost(tier.UnitPrice, 0); cost.Cmp(upper) > 0 {
+			upper = cost
+		}
+	}
+	return upper.Mul(upper, big.NewRat(int64(count), 1)).Add(upper, m.Image.cost("0", refs))
 }
 
 // ImageUpperCost bounds a single delivery for the already verified reference count.
-func (p Price) ImageUpperCost(refs int64) (int64, error) {
+func (p Price) ImageUpperCost(refs int64, count int, layers bool) (int64, error) {
 	m := p.MediaTariff
 	if m == nil || m.Meter != ArkImagePixels || p.Validate() != nil || refs < 0 || refs > m.MaxQuantity {
 		return 0, ErrInvalid
 	}
-	return p.convert(m.imageUpperMicros(refs))
+	_, limit := m.Image.tiers(layers)
+	if count < 1 || count > limit {
+		return 0, ErrInvalid
+	}
+	return p.convert(m.imageUpperMicros(refs, count, layers))
+}
+
+func (m Model) MaxMediaOutputs() int {
+	if t := m.Price.MediaTariff; t != nil && t.Image != nil {
+		return max(1, t.Image.GroupMax)
+	}
+	return 1
+}
+
+func (in MediaInput) ImageLayerCount(tariff ImagePixelTariff) int {
+	if in.Mode != "image_layers" {
+		return in.OutputCount
+	}
+	if count, ok := in.Params["max_layers"].(float64); ok {
+		return int(count)
+	}
+	return tariff.LayerMax
 }
 
 // ImagePixels resolves the explicit output size used by the image tariff.
@@ -193,6 +313,11 @@ func (p Price) EstimateFromSupplierMicros(micros int64) (int64, error) {
 }
 
 func (m MediaTariff) accepts(model Model) bool {
+	if m.ArkAudio != nil {
+		return model.Capability == "audio.generate" && !slices.ContainsFunc(model.Modes, func(mode string) bool {
+			return m.ArkAudio.rates()[mode] == ""
+		})
+	}
 	if m.UsesAuthorizedCeiling() {
 		if model.Capability != "image.generate" || model.PurchaseCap <= 0 || len(model.Modes) == 0 {
 			return false
@@ -208,7 +333,9 @@ func (m MediaTariff) accepts(model Model) bool {
 	}
 	if m.Meter == ArkImagePixels {
 		return model.Capability == "image.generate" && len(model.Modes) > 0 &&
-			!slices.ContainsFunc(model.Modes, func(mode string) bool { return mode != "text2image" && mode != "image2image" })
+			!slices.ContainsFunc(model.Modes, func(mode string) bool {
+				return mode != "text2image" && mode != "image2image" && (mode != "image_layers" || m.Image.LayerMax == 0)
+			})
 	}
 	if model.Capability != "audio.generate" || len(model.Modes) != 1 {
 		return false
@@ -226,7 +353,7 @@ func (m MediaTariff) MatchesAdapter(adapter string) bool {
 		return m.Adapter == adapter && (adapter == "openrouter" || adapter == "vercel")
 	case OutputVideoSeconds:
 		return m.Adapter == adapter && (adapter == "volcengine_avatar" || adapter == "volcengine_motion")
-	case ArkImagePixels:
+	case ArkImagePixels, ArkAudioDuration:
 		return adapter == "volcengine_ark"
 	case SpeechCharacters, OriginalAudioSeconds:
 		return adapter == "volcengine_speech"

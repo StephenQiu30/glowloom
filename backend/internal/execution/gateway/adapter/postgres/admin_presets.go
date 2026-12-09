@@ -126,7 +126,7 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
  AND m.payload->>'lifecycle' IN ('active','alias')
  AND m.payload->>'provider_model_id'<>''
  AND m.payload->>'requires_model_selection'='false'
- AND (m.payload->>'capability'<>'audio.generate' OR m.payload->>'adapter_key'='volcengine_speech')
+ AND (m.payload->>'capability'<>'audio.generate' OR m.payload->>'adapter_key' IN ('volcengine_speech','volcengine_ark'))
  AND (?='' OR v.id::text || '/' || m.model_key=?)
  ORDER BY starter.ordinal NULLS LAST,p.slug,m.ordinal,m.model_key`, forAccount, domain.EmbeddingCapability, domain.EmbeddingBaseURL, domain.EmbeddingModel, key, key).Scan(&rows).Error
 	if err != nil {

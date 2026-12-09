@@ -30,16 +30,16 @@ func NewGeneratedOutputArchiver(routes StorageWorkAdmission, objects RoutedInges
 
 // ArchiveGatewaySource archives saved AI receipt bytes without creating an old operation or write-fence command.
 // SourceOperation is used only as immutable source metadata; its ID is the new AI request.
-func (a *GeneratedOutputArchiver) ArchiveGatewaySource(ctx context.Context, source SourceOperation, assetID uuid.UUID, file *Downloaded) (domain.MediaAsset, []domain.Rendition, error) {
-	if a == nil || a.routes == nil || a.objects == nil || a.prober == nil || a.renderer == nil || source.ID == uuid.Nil || source.ProjectID == uuid.Nil || source.CreateTime.IsZero() || source.ProviderKey == "" || source.ModelKey == "" || (source.Region != "domestic" && source.Region != "overseas") || assetID == uuid.Nil || file == nil || file.File == nil {
+func (a *GeneratedOutputArchiver) ArchiveGatewaySource(ctx context.Context, source SourceOperation, assetID, workID uuid.UUID, file *Downloaded) (domain.MediaAsset, []domain.Rendition, error) {
+	if a == nil || a.routes == nil || a.objects == nil || a.prober == nil || a.renderer == nil || source.ID == uuid.Nil || source.ProjectID == uuid.Nil || source.CreateTime.IsZero() || source.ProviderKey == "" || source.ModelKey == "" || (source.Region != "domestic" && source.Region != "overseas") || assetID == uuid.Nil || workID == uuid.Nil || file == nil || file.File == nil {
 		return domain.MediaAsset{}, nil, ErrInvalidIngest
 	}
-	return a.archiveSource(ctx, source, assetID, file, true)
+	return a.archiveSource(ctx, source, assetID, workID, file, true)
 }
 
-func (a *GeneratedOutputArchiver) archiveSource(ctx context.Context, source SourceOperation, assetID uuid.UUID, file *Downloaded, gateway bool) (domain.MediaAsset, []domain.Rendition, error) {
+func (a *GeneratedOutputArchiver) archiveSource(ctx context.Context, source SourceOperation, assetID, workID uuid.UUID, file *Downloaded, gateway bool) (domain.MediaAsset, []domain.Rendition, error) {
 	var asset domain.MediaAsset
-	owner := StorageWorkOwner{Kind: StorageWorkKindOperation, OwnerID: source.ProjectID, WorkID: source.ID}
+	owner := StorageWorkOwner{Kind: StorageWorkKindOperation, OwnerID: source.ProjectID, WorkID: workID}
 	intent, err := a.routes.ReadStorageWork(ctx, owner)
 	if err != nil {
 		return asset, nil, err
@@ -90,6 +90,9 @@ func (a *GeneratedOutputArchiver) archiveSource(ctx context.Context, source Sour
 		asset.SourceOperationID = nil
 		asset.SourceAIRequestID = &source.ID
 		asset.AIGCMarked = true
+		if probe.Kind == domain.KindDocument {
+			asset.FileName = "subtitles." + probe.Extension
+		}
 	}
 	if err := asset.Validate(); err != nil {
 		return asset, nil, err

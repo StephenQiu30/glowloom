@@ -83,11 +83,14 @@ func (p presetPrice) price(resolution string) (domain.Price, error) {
 		if p.Video == nil || p.Quick == nil || p.Revision != "" || p.Currency != "CNY" || p.Adapter != "volcengine_ark" || !catalog.IsSeedanceTokenModel(p.Upstream) {
 			return domain.Price{}, domain.ErrUnavailable
 		}
-		rate := p.Video.Resolutions[resolution].CNYPerMillionWithoutVideo
-		if rate <= 0 || rate > math.MaxInt64/1_000_000 {
+		rates := p.Video.Resolutions[resolution]
+		rate := rates.CNYPerMillionWithoutVideo
+		if rate <= 0 || rate > math.MaxInt64/1_000_000 || rates.CNYPerMillionWithVideo <= 0 || rates.CNYPerMillionWithVideo > rate {
 			return domain.Price{}, domain.ErrUnavailable
 		}
 		price.Output = rate * 1_000_000
+		price.VideoReferenceOutput = rates.CNYPerMillionWithVideo * 1_000_000
+		price.VideoRates = domain.ArkVideoPublishedRates(*p.Video)
 		unit = "per_million_video_tokens"
 	case p.Text != nil:
 		price.TextTariff = p.Text

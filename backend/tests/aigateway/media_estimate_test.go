@@ -22,8 +22,17 @@ func TestImageEstimateOnAnEmptyDraftUsesPublishedSpecifications(t *testing.T) {
 		credits           string
 	}{
 		{"volcengine_ark", "doubao-seedream-5-0-pro-260628",
-			&domain.MediaTariff{Meter: domain.ArkImagePixels, UnitPrice: "0.30", UnitSize: 1, MaxQuantity: 8, CutoffPixels: 2610000, HighPrice: "0.60", ExtraReferencePrice: "0.02"},
+			&domain.MediaTariff{Meter: domain.ArkImagePixels, MaxQuantity: 8, Image: &domain.ImagePixelTariff{
+				Tiers:               []domain.ImagePixelTier{{MaxPixels: 2610000, UnitPrice: "0.30"}, {UnitPrice: "0.60"}},
+				FreeReferenceImages: 1, ReferenceUnitPrice: "0.02",
+			}},
 			map[string]any{"size": "1K"}, "3"},
+		{"volcengine_ark", "doubao-seedream-5-5-261028",
+			&domain.MediaTariff{Meter: domain.ArkImagePixels, MaxQuantity: 10, Image: &domain.ImagePixelTariff{
+				Tiers:              []domain.ImagePixelTier{{MaxPixels: 2610000, UnitPrice: "0.13"}, {MaxPixels: 4630000, UnitPrice: "0.23"}, {MaxPixels: 8300000, UnitPrice: "0.52"}},
+				ReferenceUnitPrice: "0.05",
+			}},
+			map[string]any{"size": "1536x1536"}, "2"},
 		{"openai", "gpt-image-2.5-flare",
 			&domain.MediaTariff{Meter: domain.ImageTokens, UnitPrice: "5", UnitSize: 1000000, OutputTokenPrice: "30"},
 			map[string]any{"size": "1024x1024", "quality": "medium"}, "1"},

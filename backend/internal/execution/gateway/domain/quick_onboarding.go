@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
@@ -26,7 +27,7 @@ type ArkQuickOnboarding struct {
 	RPM                  int    `json:"rpm"`
 }
 
-// SeedanceDraft freezes the reviewed public tariff for a fixed video release.
+// SeedanceDraft freezes the reviewed rates and geometries for a native release.
 // An explicitly reviewed sale rate can override the initial procurement rate.
 func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEstimateProfile) (Model, Price, MediaInput, error) {
 	rates := profile.Resolutions[p.Resolution]
@@ -37,33 +38,77 @@ func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEsti
 		strings.TrimSpace(p.TestPrompt) == "" {
 		return Model{}, Price{}, MediaInput{}, ErrInvalid
 	}
-	limit, err := ceil(videoFrameTokens(profile.MaxOutputSeconds, size, profile.FramesPerSecond, profile.PixelsPerToken))
+	modes := []string{"text2video"}
+	if strings.HasPrefix(name, "doubao-seedance-2-0-") {
+		modes = append(modes, "image2video")
+	}
+	maxSeconds := profile.MaxOutputSeconds
+	if rates.CNYPerMillionWithVideo > 0 && profile.MaxReferenceSeconds > 0 {
+		modes = append(modes, "omni_reference")
+		maxSeconds += profile.MaxReferenceSeconds
+	}
+	var largest VideoGeometry
+	options := make([]string, 0, len(rates.Geometries))
+	resolutions := make(map[string]map[string]VideoGeometry, len(profile.Resolutions))
+	resolutionNames := make([]string, 0, len(profile.Resolutions))
+	for res, rate := range profile.Resolutions {
+		resolutions[res] = rate.Geometries
+		resolutionNames = append(resolutionNames, res)
+		for _, geometry := range rate.Geometries {
+			if geometry.Width*geometry.Height > largest.Width*largest.Height {
+				largest = geometry
+			}
+		}
+	}
+	sort.Strings(resolutionNames)
+	resolutionOptions := make([]json.RawMessage, 0, len(resolutionNames))
+	for _, option := range resolutionNames {
+		raw, _ := json.Marshal(option)
+		resolutionOptions = append(resolutionOptions, raw)
+	}
+	for key := range rates.Geometries {
+		options = append(options, key)
+	}
+	sort.Strings(options)
+	ratios := make([]json.RawMessage, 0, len(options))
+	for _, key := range options {
+		value, _ := json.Marshal(key)
+		ratios = append(ratios, value)
+	}
+	limit, err := ceil(videoFrameTokens(maxSeconds, largest, profile.FramesPerSecond, profile.PixelsPerToken))
 	if err != nil {
 		return Model{}, Price{}, MediaInput{}, err
 	}
-	purchase := Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", Output: rates.CNYPerMillionWithoutVideo * 1_000_000}
+	purchase := Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", Output: rates.CNYPerMillionWithoutVideo * 1_000_000, VideoReferenceOutput: rates.CNYPerMillionWithVideo * 1_000_000, VideoRates: ArkVideoPublishedRates(profile)}
 	sale := purchase
 	if p.SaleMicrosPerMillion > 0 {
 		sale.Output = p.SaleMicrosPerMillion
+		sale.VideoReferenceOutput = p.SaleMicrosPerMillion
+		sale.VideoRates = ArkVideoPublishedRates(profile)
+		for resolution := range sale.VideoRates {
+			sale.VideoRates[resolution] = VideoRates{Output: p.SaleMicrosPerMillion, Reference: p.SaleMicrosPerMillion}
+		}
 	}
-	purchaseCap, err := purchase.Cost(Usage{Output: limit})
+	purchaseCap, err := purchase.UpperCost(0, limit)
 	if err != nil {
 		return Model{}, Price{}, MediaInput{}, err
 	}
 	resolution, _ := json.Marshal(p.Resolution)
 	ratio, _ := json.Marshal(p.Ratio)
 	duration, _ := json.Marshal(p.TestDurationSeconds)
-	minSeconds, maxSeconds := float64(profile.MinOutputSeconds), float64(profile.MaxOutputSeconds)
+	minimum, maximum := float64(profile.MinOutputSeconds), float64(profile.MaxOutputSeconds)
 	m := Model{
-		PresetKey: key, Name: name, Protocol: "media", Capability: "video.generate", Modes: []string{"text2video"},
+		PresetKey: key, Name: name, Protocol: "media", Capability: "video.generate", Modes: modes,
 		Price: sale, MaxInput: 1, MaxOutput: limit, PurchaseCap: purchaseCap, OutputPolicy: "provider_success_v1",
 		Parameters: map[string]Parameter{
-			"resolution": {Type: "string", Default: resolution, Enum: []json.RawMessage{resolution}},
-			"ratio":      {Type: "string", Default: ratio, Enum: []json.RawMessage{ratio}},
-			"duration":   {Type: "integer", Default: duration, Min: &minSeconds, Max: &maxSeconds},
+			"resolution": {Type: "string", Default: resolution, Enum: resolutionOptions},
+			"ratio":      {Type: "string", Default: ratio, Enum: ratios},
+			"duration":   {Type: "integer", Default: duration, Min: &minimum, Max: &maximum},
 		},
 		VideoMetering: &VideoMetering{Resolution: p.Resolution, FramesPerSecond: profile.FramesPerSecond,
-			PixelsPerToken: profile.PixelsPerToken, Geometries: map[string]VideoGeometry{p.Ratio: size}},
+			PixelsPerToken: profile.PixelsPerToken, Geometries: rates.Geometries, Resolutions: resolutions,
+			ReferenceFloorNumerator: profile.ReferenceFloorNumerator, ReferenceFloorDenominator: profile.ReferenceFloorDenominator,
+			MinReferenceSeconds: profile.MinReferenceSeconds, MaxReferenceSeconds: profile.MaxReferenceSeconds},
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {

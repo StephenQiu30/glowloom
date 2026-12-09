@@ -43,9 +43,6 @@ func editorReferences(media []promptdomain.CompiledMedia) ([]domain.Reference, e
 }
 
 func editorParams(draftParams map[string]any) (map[string]any, error) {
-	if count, ok := draftParams["output_count"]; ok && count != float64(1) {
-		return nil, domain.ErrInvalid
-	}
 	params := make(map[string]any, len(draftParams))
 	for name, value := range draftParams {
 		if name != "output_count" {
@@ -53,4 +50,16 @@ func editorParams(draftParams map[string]any) (map[string]any, error) {
 		}
 	}
 	return params, nil
+}
+
+func editorOutputCount(params map[string]any, model domain.Model) (int, error) {
+	value, present := params["output_count"]
+	if !present {
+		return 1, nil
+	}
+	number, ok := value.(float64)
+	if !ok || number < 1 || number > float64(model.MaxMediaOutputs()) || number != float64(int(number)) {
+		return 0, domain.ErrInvalid
+	}
+	return int(number), nil
 }

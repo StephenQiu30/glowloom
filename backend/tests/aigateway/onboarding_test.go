@@ -761,7 +761,7 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		Presets []preset `json:"model_presets"`
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
-	require.Len(t, result.Presets, 86)
+	require.Len(t, result.Presets, 88)
 	for index, upstream := range []string{"deepseek-flash", "deepseek-v4-pro", "gpt-6-luna", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "doubao-seedance-2-0-mini-260615"} {
 		require.Equal(t, upstream, result.Presets[index].Upstream)
 	}
@@ -830,6 +830,13 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 	require.Equal(t, "ark_weekday_cn", arkFlash.Schedule)
 	require.Equal(t, "0.02", arkFlash.OffPeak.CacheRead)
 	require.Equal(t, domain.ArkImagePixels, supplierRates["volcengine_ark/doubao-seedream-5-0-pro-260628"].MediaTariff.Meter)
+	seedream := supplierRates["volcengine_ark/doubao-seedream-5-5-261028"]
+	require.NotNil(t, seedream.MediaTariff)
+	require.Equal(t, domain.ArkImagePixels, seedream.MediaTariff.Meter)
+	require.Len(t, seedream.MediaTariff.Image.Tiers, 3)
+	cost, err := (domain.Price{Currency: seedream.Currency, FX: "1", Multiplier: "1", Discount: "1", MediaTariff: seedream.MediaTariff}).Cost(domain.Usage{ImagePixels: [32]int64{2610000}})
+	require.NoError(t, err)
+	require.EqualValues(t, 130000, cost)
 	require.Equal(t, domain.OriginalAudioSeconds, supplierRates["volcengine_speech/seed-audio-1.0"].MediaTariff.Meter)
 	require.Equal(t, domain.SpeechCharacters, supplierRates["volcengine_speech/seed-tts-2.0"].MediaTariff.Meter)
 	require.Equal(t, "xai", supplierRates["vercel/spacexai/grok-4.20-reasoning"].TextTariff.VercelProvider)
@@ -877,7 +884,7 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 	// onboarding. The verifier records calls without reaching a supplier.
 	mac := testProviderKeyMAC(t)
 	checks := make(map[string]map[string]bool)
-	require.Len(t, generationPresets, 85)
+	require.Len(t, generationPresets, 87)
 	for _, row := range generationPresets {
 		t.Run(row.Adapter+"/"+row.Upstream, func(t *testing.T) {
 			var routeID uuid.UUID
@@ -934,6 +941,10 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 						}
 					}
 				}
+				if price.MediaTariff != nil && (price.MediaTariff.ArkAudio != nil || price.MediaTariff.Image != nil) {
+					model.PurchaseCap, err = price.UpperCost(model.MaxInput, model.MaxOutput)
+					require.NoError(t, err)
+				}
 				require.NoError(t, store.StageModel(ctx, model))
 				require.NoError(t, store.PrepareOnboarding(ctx, application.Onboarding{
 					Scope: actor.ScopeID, Route: route, Concurrency: 2, RPM: 30, Verification: application.ReadOnlyKeyVerification,
@@ -976,7 +987,7 @@ FROM ai.available_model m
 JOIN ai.route_current r ON r.id=m.route_id
 JOIN ai.onboarding o ON o.id=m.route_id
 WHERE o.document->>'scope_id'=?`, actor.ScopeID.String()).Row().Scan(&published, &usingSupplierPrice))
-	require.EqualValues(t, 85, published, "same-name models from different suppliers must coexist")
+	require.EqualValues(t, len(generationPresets), published, "same-name models from different suppliers must coexist")
 	require.EqualValues(t, published, usingSupplierPrice, "default sale terms must match procurement")
 }
 

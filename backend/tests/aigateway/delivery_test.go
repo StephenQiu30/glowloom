@@ -79,7 +79,7 @@ func (o *durableBytes) write(ctx context.Context, intent mediaapp.StorageWorkInt
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	var n int64
-	require.NoError(o.t, o.db.WithContext(ctx).Raw("SELECT count(*) FROM ai.output WHERE request_id=? AND state='preparing' AND sha256 ~ '^[a-f0-9]{64}$' AND manifest_sha256 ~ '^[a-f0-9]{64}$'", intent.Owner.WorkID).Scan(&n).Error)
+	require.NoError(o.t, o.db.WithContext(ctx).Raw("SELECT count(*) FROM ai.output WHERE (request_id=? OR asset_id=?) AND state='preparing' AND sha256 ~ '^[a-f0-9]{64}$' AND manifest_sha256 ~ '^[a-f0-9]{64}$'", intent.Owner.WorkID, intent.Owner.WorkID).Scan(&n).Error)
 	require.EqualValues(o.t, 1, n, "manifest must commit before every object write")
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()

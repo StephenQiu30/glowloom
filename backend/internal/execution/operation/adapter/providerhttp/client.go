@@ -108,7 +108,14 @@ func (c *Client) requestWithID(ctx context.Context, config catalogdomain.Provide
 		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
 		request = request.WithContext(httptrace.WithClientTrace(request.Context(), trace))
 	}
-	response, err := c.do(config, request)
+	var response *http.Response
+	if config.AdapterKey == "volcengine_ark" && path == "/contents/generations" {
+		audioClient := c.client
+		audioClient.Timeout = time.Duration(config.TimeoutSeconds) * time.Second
+		response, err = audioClient.Do(request)
+	} else {
+		response, err = c.do(config, request)
+	}
 	if err != nil {
 		var networkErr *net.OpError
 		if method == http.MethodPost && ctx.Err() == nil && !connected.Load() && errors.As(err, &networkErr) && networkErr.Op == "dial" {

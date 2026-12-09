@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ type GatewayObjectReads interface {
 
 // GatewayArchiver receives only saved bytes and source metadata, never paid send authority.
 type GatewayArchiver interface {
-	ArchiveGatewaySource(context.Context, media.SourceOperation, uuid.UUID, *media.Downloaded) (mediadomain.MediaAsset, []mediadomain.Rendition, error)
+	ArchiveGatewaySource(context.Context, media.SourceOperation, uuid.UUID, uuid.UUID, *media.Downloaded) (mediadomain.MediaAsset, []mediadomain.Rendition, error)
 }
 
 // VoiceMediaPreparer is the existing personal Media byte pipeline.
@@ -51,6 +52,7 @@ type OutputSummary struct {
 	Status    string                  `json:"status"`
 	SHA256    string                  `json:"sha256"`
 	Voice     *subject.VoiceJobResult `json:"voice,omitempty"`
+	Metadata  json.RawMessage         `json:"metadata,omitempty"`
 }
 
 type deliverySource struct {
@@ -61,19 +63,28 @@ type deliverySource struct {
 	Created    time.Time
 }
 type outputManifest struct {
-	RequestID   uuid.UUID `json:"request_id"`
-	AssetID     uuid.UUID `json:"asset_id"`
-	ReceiptSHA  string    `json:"receipt_sha256"`
-	SHA256      string    `json:"sha256"`
-	MIMEType    string    `json:"mime_type"`
-	ByteSize    int64     `json:"byte_size"`
-	Kind        string    `json:"kind"`
-	Policy      string    `json:"policy"`
-	AspectRatio string    `json:"aspect_ratio"`
+	Ordinal     int             `json:"-"`
+	RequestID   uuid.UUID       `json:"request_id"`
+	AssetID     uuid.UUID       `json:"asset_id"`
+	ReceiptSHA  string          `json:"receipt_sha256"`
+	SHA256      string          `json:"sha256"`
+	MIMEType    string          `json:"mime_type"`
+	ByteSize    int64           `json:"byte_size"`
+	Kind        string          `json:"kind"`
+	Policy      string          `json:"policy"`
+	AspectRatio string          `json:"aspect_ratio"`
+	Metadata    json.RawMessage `json:"metadata,omitempty"`
 }
 
-func outputAssetID(id uuid.UUID) uuid.UUID {
-	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("ai-output/"+id.String()+"/1"))
+func outputAssetID(id uuid.UUID, ordinal int) uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("ai-output/"+id.String()+"/"+strconv.Itoa(ordinal)))
+}
+
+func outputWorkID(request, asset uuid.UUID, ordinal int) uuid.UUID {
+	if ordinal == 1 {
+		return request
+	}
+	return asset
 }
 
 // PinMediaOutput is called before Queue in the very same admission transaction.
@@ -93,7 +104,7 @@ func (r *Runtime) PinMediaOutput(ctx context.Context, tx *gorm.DB, call domain.C
 	if intent.State != media.StorageWorkOpen {
 		return domain.ErrConflict
 	}
-	key := "projects/" + call.Project.String() + "/" + strings.TrimSuffix(call.Model.Capability, ".generate") + "/admission/" + outputAssetID(call.ID).String()
+	key := "projects/" + call.Project.String() + "/" + strings.TrimSuffix(call.Model.Capability, ".generate") + "/admission/" + outputAssetID(call.ID, 1).String()
 	return r.Objects.CheckWrite(ctx, objectplatform.Ref{ProfileID: intent.ProfileID, Bucket: intent.Bucket, Key: key})
 }
 
@@ -139,17 +150,35 @@ func (r *Runtime) Deliver(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
+	var result operation.GenerationResult
+	if json.Unmarshal(source.Receipt.Body, &result) != nil || result.State != operation.ProviderTaskSucceeded || result.Outcome != operation.ProviderOutcomeCompleted {
+		return domain.ErrInvalid
+	}
+	artifacts := result.MediaArtifacts(strings.TrimSuffix(source.Call.Model.Capability, ".generate"))
+	if len(artifacts) == 0 || len(artifacts) > 32 {
+		return domain.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	for i, artifact := range artifacts {
+		if err := r.deliverArtifact(ctx, source, result, artifact, i+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Runtime) deliverArtifact(ctx context.Context, source deliverySource, result operation.GenerationResult, artifact operation.GeneratedArtifact, ordinal int) error {
+	id := source.Call.ID
 	var existing struct{ Summary []byte }
-	q := r.DB.WithContext(ctx).Raw("SELECT summary FROM ai.output WHERE request_id=? AND state IN ('pending','ready')", id).Scan(&existing)
+	q := r.DB.WithContext(ctx).Raw("SELECT summary FROM ai.output WHERE request_id=? AND ordinal=? AND state IN ('pending','ready')", id, ordinal).Scan(&existing)
 	if q.Error != nil {
 		return q.Error
 	}
 	if q.RowsAffected == 1 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	file, manifest, err := r.deliveryInput(ctx, source)
+	file, manifest, err := r.deliveryInput(ctx, source, result, artifact, ordinal)
 	if err != nil {
 		return err
 	}
@@ -192,9 +221,20 @@ func (r *Runtime) Deliver(ctx context.Context, id uuid.UUID) error {
 	}
 	region := string(config.Region)
 	facts := media.SourceOperation{ID: id, ProjectID: source.Call.Project, ProviderKey: source.Route.Supplier.String(), ModelKey: source.Call.Model.Name, Region: region, AspectRatio: manifest.AspectRatio, OutputKind: mediadomain.Kind(kind), CreateTime: source.Created}
-	asset, rends, err := archive.ArchiveGatewaySource(ctx, facts, manifest.AssetID, file)
+	workID := outputWorkID(id, manifest.AssetID, ordinal)
+	if ordinal > 1 {
+		parent := media.StorageWorkOwner{Kind: media.StorageWorkKindOperation, OwnerID: source.Call.Project, WorkID: id}
+		if err := pgmedia.NewStorageRoutes(r.DB).SplitOperationStorageWork(ctx, parent, workID); err != nil {
+			return err
+		}
+	}
+	asset, rends, err := archive.ArchiveGatewaySource(ctx, facts, manifest.AssetID, workID, file)
 	if err != nil {
 		return err
+	}
+	if kind == "image" && source.Receipt.Usage.ImagePixels[ordinal-1] > 0 && (asset.Width == nil || asset.Height == nil ||
+		int64(*asset.Width)*int64(*asset.Height) != source.Receipt.Usage.ImagePixels[ordinal-1]) {
+		return media.ErrObjectMismatch
 	}
 	if asset.SourceAIRequestID == nil || *asset.SourceAIRequestID != id || asset.SHA256 == nil || *asset.SHA256 != manifest.SHA256 || asset.ByteSize != manifest.ByteSize || asset.MimeType != manifest.MIMEType {
 		return media.ErrObjectMismatch
@@ -206,7 +246,7 @@ func (r *Runtime) Deliver(ctx context.Context, id uuid.UUID) error {
 		asset.ModerationDetail = canonical(map[string]any{"method": "ai_gateway_provider_success_v1", "request_id": id, "receipt_sha256": manifest.ReceiptSHA, "output_sha256": manifest.SHA256})
 		state = "ready"
 	}
-	summary := OutputSummary{RequestID: id, AssetID: asset.ID, Kind: kind, Status: string(asset.Status), SHA256: manifest.SHA256}
+	summary := OutputSummary{RequestID: id, AssetID: asset.ID, Kind: kind, Status: string(asset.Status), SHA256: manifest.SHA256, Metadata: manifest.Metadata}
 	if state == "ready" && source.Call.MediaEstimate != nil && source.Call.MediaEstimate.Variable && source.Call.Model.UsesVideoDeliveryMeter() {
 		asset.Status = mediadomain.StatusProcessing
 	}
@@ -218,7 +258,7 @@ func (r *Runtime) Deliver(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		if err := pgmedia.NewScopedStore(tx, mediawire.NewMediaWorkerScopeAccess).AcceptGatewayOutput(ctx, actor, asset, rends); err != nil {
+		if err := pgmedia.NewScopedStore(tx, mediawire.NewMediaWorkerScopeAccess).AcceptGatewayOutput(ctx, actor, asset, rends, workID); err != nil {
 			return err
 		}
 		if err := finishDelivery(tx, id, token, state, summary); err != nil {
@@ -245,14 +285,14 @@ func (r *Runtime) claimDelivery(ctx context.Context, m outputManifest) (uuid.UUI
 	raw := canonical(m)
 	hash := domain.Digest(raw)
 	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("INSERT INTO ai.output(request_id,asset_id,receipt_sha256,sha256,manifest_sha256,manifest,kind) VALUES(?,?,?,?,?,?::jsonb,?) ON CONFLICT DO NOTHING", m.RequestID, m.AssetID, m.ReceiptSHA, m.SHA256, hash, string(raw), m.Kind).Error; err != nil {
+		if err := tx.Exec("INSERT INTO ai.output(request_id,ordinal,asset_id,receipt_sha256,sha256,manifest_sha256,manifest,kind) VALUES(?,?,?,?,?,?,?::jsonb,?) ON CONFLICT DO NOTHING", m.RequestID, m.Ordinal, m.AssetID, m.ReceiptSHA, m.SHA256, hash, string(raw), m.Kind).Error; err != nil {
 			return err
 		}
 		var row struct {
 			ManifestSHA256, State string
 			LeaseUntil            *time.Time
 		}
-		q := tx.Raw("SELECT manifest_sha256,state,lease_until FROM ai.output WHERE request_id=? FOR UPDATE", m.RequestID).Scan(&row)
+		q := tx.Raw("SELECT manifest_sha256,state,lease_until FROM ai.output WHERE request_id=? AND ordinal=? FOR UPDATE", m.RequestID, m.Ordinal).Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -262,7 +302,7 @@ func (r *Runtime) claimDelivery(ctx context.Context, m outputManifest) (uuid.UUI
 		if row.State != "preparing" || row.LeaseUntil != nil && row.LeaseUntil.After(time.Now()) {
 			return domain.ErrUnavailable
 		}
-		return tx.Exec("UPDATE ai.output SET lease_id=?,lease_until=clock_timestamp()+interval '11 minutes' WHERE request_id=?", token, m.RequestID).Error
+		return tx.Exec("UPDATE ai.output SET lease_id=?,lease_until=clock_timestamp()+interval '11 minutes' WHERE request_id=? AND ordinal=?", token, m.RequestID, m.Ordinal).Error
 	})
 	return token, err
 }
@@ -287,36 +327,22 @@ func finishDelivery(tx *gorm.DB, id, token uuid.UUID, state string, summary Outp
 	return nil
 }
 
-func (r *Runtime) deliveryBytes(ctx context.Context, s deliverySource) (*media.Downloaded, error) {
-	var result operation.GenerationResult
-	if json.Unmarshal(s.Receipt.Body, &result) != nil || result.State != operation.ProviderTaskSucceeded || result.Outcome != operation.ProviderOutcomeCompleted || len(result.Images)+len(result.Audio)+len(result.URLs) != 1 {
-		return nil, domain.ErrInvalid
-	}
-	var data []byte
-	var mime string
-	if len(result.Images) == 1 {
-		data = result.Images[0].Bytes
-		mime = result.Images[0].MediaType
-	}
-	if len(result.Audio) == 1 {
-		data = result.Audio[0].Bytes
-		mime = result.Audio[0].MediaType
-	}
-	if len(data) > 0 {
-		file, err := media.ReadUpload(ctx, bytes.NewReader(data), "output"+mediaExtension(mime))
+func (r *Runtime) deliveryBytes(ctx context.Context, s deliverySource, result operation.GenerationResult, artifact operation.GeneratedArtifact) (*media.Downloaded, error) {
+	if len(artifact.Bytes) > 0 {
+		file, err := media.ReadUpload(ctx, bytes.NewReader(artifact.Bytes), "output"+mediaExtension(artifact.MediaType))
 		if err != nil {
 			return nil, err
 		}
-		if file.MIMEType != mime {
+		if file.MIMEType != artifact.MediaType {
 			_ = file.Close()
 			return nil, media.ErrObjectMismatch
 		}
 		return file, nil
 	}
-	if len(result.URLs) != 1 {
+	if artifact.URL == "" {
 		return nil, domain.ErrInvalid
 	}
-	return r.downloadResult(ctx, s, result, result.URLs[0])
+	return r.downloadResult(ctx, s, result, artifact)
 }
 func mediaExtension(mime string) string {
 	switch mime {
@@ -336,6 +362,10 @@ func mediaExtension(mime string) string {
 		return ".ogg"
 	case "video/mp4":
 		return ".mp4"
+	case "video/quicktime":
+		return ".mov"
+	case "text/plain":
+		return ".srt"
 	default:
 		return ".bin"
 	}
@@ -355,7 +385,7 @@ func deliveryProjectActor(ctx context.Context, tx *gorm.DB, call domain.Call) (m
 
 func (r *Runtime) deliveryAspect(ctx context.Context, id, project uuid.UUID) (string, error) {
 	var row struct{ Aspect string }
-	q := r.DB.WithContext(ctx).Raw("SELECT manifest->>'aspect_ratio' AS aspect FROM ai.output WHERE request_id=?", id).Scan(&row)
+	q := r.DB.WithContext(ctx).Raw("SELECT manifest->>'aspect_ratio' AS aspect FROM ai.output WHERE request_id=? AND ordinal=1", id).Scan(&row)
 	if q.Error != nil {
 		return "", q.Error
 	}

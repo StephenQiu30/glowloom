@@ -69,7 +69,7 @@ func (s *Store) PendingDispatch(ctx context.Context, id uuid.UUID) (application.
 		var row struct {
 			ScopeID, ActorID uuid.UUID
 			ProjectID, RunID *uuid.UUID
-			Model            []byte
+			Model, Raw       []byte
 			Deadline         time.Time
 			State            string
 			Attempt          uuid.UUID
@@ -79,7 +79,7 @@ func (s *Store) PendingDispatch(ctx context.Context, id uuid.UUID) (application.
 			Ciphertext       []byte
 			HasReceipt       bool
 		}
-		q := tx.Raw(`SELECT r.scope_id,r.actor_id,r.project_id,r.run_id,r.contract AS model,r.deadline,r.state,p.attempt_id AS attempt,p.task_id,a.contract AS route,k.key_id,k.ciphertext,a.receipt IS NOT NULL AS has_receipt FROM ai.request r JOIN ai.pending p ON p.request_id=r.id JOIN ai.attempt a ON a.id=p.attempt_id JOIN ai.credential k ON k.id=a.credential_id WHERE r.id=?`, id).Scan(&row)
+		q := tx.Raw(`SELECT r.scope_id,r.actor_id,r.project_id,r.run_id,r.contract AS model,q.contract->'Raw' AS raw,r.deadline,r.state,p.attempt_id AS attempt,p.task_id,a.contract AS route,k.key_id,k.ciphertext,a.receipt IS NOT NULL AS has_receipt FROM ai.request r JOIN ai.quote q ON q.id=r.id JOIN ai.pending p ON p.request_id=r.id JOIN ai.attempt a ON a.id=p.attempt_id JOIN ai.credential k ON k.id=a.credential_id WHERE r.id=?`, id).Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -89,7 +89,7 @@ func (s *Store) PendingDispatch(ctx context.Context, id uuid.UUID) (application.
 		if err := s.check(ctx, tx, row.ScopeID, uuid.Nil, false); err != nil {
 			return err
 		}
-		d.Call = domain.Call{ID: id, Scope: row.ScopeID, Actor: row.ActorID, Deadline: row.Deadline}
+		d.Call = domain.Call{ID: id, Scope: row.ScopeID, Actor: row.ActorID, Deadline: row.Deadline, Raw: row.Raw}
 		if row.ProjectID != nil {
 			d.Call.Project = *row.ProjectID
 		}

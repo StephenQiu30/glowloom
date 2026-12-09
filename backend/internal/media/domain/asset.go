@@ -203,7 +203,7 @@ func (a MediaAsset) Validate() error {
 }
 
 func (a MediaAsset) validDocumentFacts() bool {
-	if a.Origin == OriginGenerated || a.ByteSize < 1 || a.ByteSize > MaxDocumentBytes ||
+	if a.ByteSize < 1 || a.ByteSize > MaxDocumentBytes ||
 		a.SHA256 == nil || a.Codec == nil || a.Width != nil || a.Height != nil ||
 		a.DurationMS != nil || a.FPS != nil || a.AudioChannels != nil ||
 		a.FileName == "" || strings.TrimSpace(a.FileName) != a.FileName || len(a.FileName) > 255 ||
@@ -221,6 +221,10 @@ func (a MediaAsset) validDocumentFacts() bool {
 	}
 	ext := strings.ToLower(path.Ext(a.FileName))
 	objectExt := path.Ext(a.ObjectKey)
+	if a.Origin == OriginGenerated {
+		return a.SourceAIRequestID != nil && a.MimeType == MIMEText && *a.Codec == "subrip" &&
+			ext == ".srt" && objectExt == ".srt" && a.ByteSize <= 2<<20
+	}
 	return a.MimeType == MIMEText && *a.Codec == "txt" && ext == ".txt" && objectExt == ".txt" ||
 		a.MimeType == MIMEMarkdown && *a.Codec == "md" && ext == ".md" && objectExt == ".md" ||
 		a.MimeType == MIMEDOCX && *a.Codec == "docx" && ext == ".docx" && objectExt == ".docx"

@@ -214,7 +214,7 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 		if err != nil {
 			return err
 		}
-		checkKey := "personal/" + owner.PersonalOrgID.String() + "/" + a.ID.String() + "/audio/" + time.Now().UTC().Format("2006/01") + "/" + outputAssetID(call.ID).String() + ".mp3"
+		checkKey := "personal/" + owner.PersonalOrgID.String() + "/" + a.ID.String() + "/audio/" + time.Now().UTC().Format("2006/01") + "/" + outputAssetID(call.ID, 1).String() + ".mp3"
 		if intent.State != media.StorageWorkOpen {
 			return subject.ErrVoiceUnavailable
 		}

@@ -1,6 +1,7 @@
 package aigateway_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -11,6 +12,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"math/big"
 	"net"
@@ -100,6 +103,29 @@ func TestMediaImageCompletedUsesSelectedRouteAndFixedPrice(t *testing.T) {
 	require.Len(t, result.Images, 1)
 	require.JSONEq(t, `{"input_tokens":9,"output_tokens":2}`, string(result.Usage))
 	require.NotContains(t, string(receipt.Body), "fixture-only")
+}
+
+func TestArkImageSettlementUsesDeliveredPixelTier(t *testing.T) {
+	d := mediaDispatch(t, "volcengine_ark", "image.generate", "text2image", "doubao-seedream-5-5-261028")
+	price := domain.Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", MediaTariff: &domain.MediaTariff{
+		Meter: domain.ArkImagePixels, MaxQuantity: 10, Image: &domain.ImagePixelTariff{
+			Tiers:              []domain.ImagePixelTier{{MaxPixels: 2610000, UnitPrice: "0.13"}, {MaxPixels: 4630000, UnitPrice: "0.23"}, {MaxPixels: 8300000, UnitPrice: "0.52"}},
+			ReferenceUnitPrice: "0.05",
+		},
+	}}
+	d.Call.Model.Price, d.Route.Purchase = price, price
+	mediaChange(t, &d, func(in *domain.MediaInput) { in.Params["size"] = "1.5K" })
+	var imageBytes bytes.Buffer
+	require.NoError(t, png.Encode(&imageBytes, image.NewGray(image.Rect(0, 0, 2048, 1280))))
+	encoded := base64.StdEncoding.EncodeToString(imageBytes.Bytes())
+	client := mediaClient(func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, "/api/v3/images/generations", req.URL.Path)
+		return mediaResponse(200, fmt.Sprintf(`{"data":[{"b64_json":%q}],"usage":{"generated_images":1,"input_images":0}}`, encoded)), nil
+	})
+	receipt, err := client.Send(t.Context(), d, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 2048*1280, receipt.Usage.ImagePixels[0])
+	require.EqualValues(t, 230000, receipt.PurchaseMicros)
 }
 
 func TestMediaArkAcceptedAndQueryNeverResubmits(t *testing.T) {

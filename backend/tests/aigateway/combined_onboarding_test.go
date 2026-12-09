@@ -299,7 +299,7 @@ func TestCombinedOnboardingCatalogueActivatesEveryGenerationPreset(t *testing.T)
 				if row.TextTariff != nil && row.TextTariff.MaxInput > 0 {
 					model.MaxInput = min(model.MaxInput, row.TextTariff.MaxInput)
 				}
-				if row.MediaTariff != nil && row.MediaTariff.Meter == domain.OutputVideoSeconds {
+				if row.MediaTariff != nil && (row.MediaTariff.Meter == domain.OutputVideoSeconds || row.MediaTariff.Image != nil || row.MediaTariff.ArkAudio != nil) {
 					price := domain.Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", MediaTariff: row.MediaTariff}
 					purchaseLimit, err := price.UpperCost(model.MaxInput, model.MaxOutput)
 					require.NoError(t, err)

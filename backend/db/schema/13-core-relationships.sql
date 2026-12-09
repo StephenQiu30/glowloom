@@ -347,7 +347,24 @@ ALTER TABLE ONLY media.library
     ADD CONSTRAINT library_pkey PRIMARY KEY (id);
 
 ALTER TABLE media.media_asset
-    ADD CONSTRAINT media_asset_document_facts_check CHECK (((kind <> 'document'::text) OR ((origin = ANY (ARRAY['upload'::text, 'system'::text])) AND ((byte_size >= 1) AND (byte_size <= 20971520)) AND (sha256 IS NOT NULL) AND (sha256 ~ '^[0-9a-f]{64}$'::text) AND (codec IS NOT NULL) AND (width IS NULL) AND (height IS NULL) AND (duration_ms IS NULL) AND (fps IS NULL) AND (audio_channels IS NULL) AND (file_name IS NOT NULL) AND ((octet_length(file_name) >= 1) AND (octet_length(file_name) <= 255)) AND (file_name = btrim(file_name)) AND (file_name !~ '[[:cntrl:]/\\]'::text) AND (((mime_type = 'text/plain'::text) AND (codec = 'txt'::text) AND (lower(file_name) ~~ '%.txt'::text) AND (object_key ~~ '%.txt'::text)) OR ((mime_type = 'text/markdown'::text) AND (codec = 'md'::text) AND (lower(file_name) ~~ '%.md'::text) AND (object_key ~~ '%.md'::text)) OR ((mime_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'::text) AND (codec = 'docx'::text) AND (lower(file_name) ~~ '%.docx'::text) AND (object_key ~~ '%.docx'::text)))))) NOT VALID;
+    ADD CONSTRAINT media_asset_document_facts_check CHECK (
+      kind <> 'document' OR (
+        byte_size BETWEEN 1 AND 20971520 AND sha256 IS NOT NULL AND sha256 ~ '^[0-9a-f]{64}$'
+        AND codec IS NOT NULL AND width IS NULL AND height IS NULL AND duration_ms IS NULL AND fps IS NULL AND audio_channels IS NULL
+        AND file_name IS NOT NULL AND octet_length(file_name) BETWEEN 1 AND 255
+        AND file_name = btrim(file_name) AND file_name !~ '[[:cntrl:]/\\]'
+        AND (
+          (origin IN ('upload','system') AND (
+            (mime_type = 'text/plain' AND codec = 'txt' AND lower(file_name) LIKE '%.txt' AND object_key LIKE '%.txt')
+            OR (mime_type = 'text/markdown' AND codec = 'md' AND lower(file_name) LIKE '%.md' AND object_key LIKE '%.md')
+            OR (mime_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' AND codec = 'docx'
+                AND lower(file_name) LIKE '%.docx' AND object_key LIKE '%.docx')
+          ))
+          OR (origin = 'generated' AND source_ai_request_id IS NOT NULL AND byte_size <= 2097152
+              AND mime_type = 'text/plain' AND codec = 'subrip' AND lower(file_name) LIKE '%.srt' AND object_key LIKE '%.srt')
+        )
+      )
+    ) NOT VALID;
 
 ALTER TABLE ONLY media.media_asset
     ADD CONSTRAINT media_asset_object_key_key UNIQUE (object_key);

@@ -36,6 +36,7 @@ export type GatewayMediaTariff = {
     | "speech_characters_v1"
     | "original_audio_seconds_v1"
     | "ark_image_pixels_v1"
+    | "ark_audio_duration_v1"
     | "image_tokens_v1"
     | "reported_image_amount_v1"
     | "output_video_seconds_v1";
@@ -44,9 +45,8 @@ export type GatewayMediaTariff = {
   max_quantity?: number;
   output_token_price?: string;
   adapter?: string;
-  cutoff_pixels?: number;
-  high_price?: string;
-  extra_reference_price?: string;
+  image?: API.ImagePixelTariff;
+  ark_audio?: API.ArkAudioTariff;
   source_url?: string;
   observed_on?: string;
 };
@@ -59,6 +59,8 @@ export type GatewayPrice = {
   cache_read: number;
   cache_write: number;
   output: number;
+  video_reference_output?: number;
+  video_rates?: Record<string, { output: number; reference: number }>;
   request: number;
   currency: string;
   fx: string;
@@ -967,7 +969,10 @@ export async function reconcileGateway(value: {
     characters?: number;
     original_seconds?: string;
     provider_amount?: string;
-    pixels?: number;
+    image_pixels?: number[];
+    image_layers?: boolean;
+    audio_duration_ms?: number;
+    audio_mode?: string;
     reference_images?: number;
     billing_started_at?: string;
     billing_received_at?: string;
@@ -993,7 +998,8 @@ export async function reconcileGateway(value: {
         u.output,
         u.reasoning ?? 0,
         u.characters ?? 0,
-        u.pixels ?? 0,
+        ...(u.image_pixels ?? []),
+        u.audio_duration_ms ?? 0,
         u.reference_images ?? 0,
       ].every((n) => integer(n, 0, 2 ** 40)) &&
         (u.reasoning ?? 0) <= u.output &&
@@ -1009,7 +1015,9 @@ export type SaleUsage = {
   output?: number;
   characters?: number;
   original_seconds?: string;
-  pixels?: number;
+  image_pixels?: number[];
+  audio_duration_ms?: number;
+  audio_mode?: string;
   reference_images?: number;
   video_duration_ms?: number;
   provider_amount?: string;

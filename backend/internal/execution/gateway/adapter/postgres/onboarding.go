@@ -442,7 +442,11 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 			}
 			if purchaseEstimateAvailable {
 				// Use the frozen supplier tariff, not the creator-facing sale price.
-				amount, err := work.Input.Route.Purchase.Cost(domain.Usage{Output: call.EstimatedVideoTokens})
+				var input domain.MediaInput
+				if json.Unmarshal(call.Raw, &input) != nil {
+					return domain.ErrInvalid
+				}
+				amount, err := work.Input.Route.Purchase.Cost(input.VideoUsage(call.EstimatedVideoTokens))
 				if err != nil || amount > work.Plan.PurchaseMicros-estimatedPurchase {
 					purchaseEstimateAvailable = false
 				} else {

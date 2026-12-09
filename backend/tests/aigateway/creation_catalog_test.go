@@ -58,6 +58,11 @@ func assertPublishedReferenceRoles(t *testing.T, model domain.Model, item catalo
 			require.EqualValues(t, 30000, video.MaxMS)
 			require.NotContains(t, item.InputRoles, "driving_audio")
 		case "omni_audio":
+			if model.Price.MediaTariff != nil && model.Price.MediaTariff.ArkAudio != nil {
+				rule("reference_image", mode, "image", 1)
+				rule("reference_audio", mode, "audio", 0)
+				break
+			}
 			picture, audio := rule("reference_image", mode, "image", 1), rule("reference_audio", mode, "audio", 3)
 			require.EqualValues(t, 10000000, picture.MaxBytes)
 			require.EqualValues(t, 30000, audio.MaxMS)
@@ -162,7 +167,7 @@ func TestCreationCatalogBoundsImportedReferenceModes(t *testing.T) {
 	}
 }
 
-func TestCreationCatalogProjectsOnlyFirstFrameForVideoTokens(t *testing.T) {
+func TestCreationCatalogProjectsDeclaredFrameRolesForVideoTokens(t *testing.T) {
 	db, store, _, actor := fixture(t)
 	project := entrypointProject(t, db, actor)
 	entrypointSession(t, db, actor)
@@ -177,6 +182,6 @@ func TestCreationCatalogProjectsOnlyFirstFrameForVideoTokens(t *testing.T) {
 	page, err := catalog.NewListModelsQuery(aigateway.Catalog{DB: db}).Execute(t.Context(), actor, catalog.ListModelsInput{ProjectID: project, ModelKey: model.Name})
 	require.NoError(t, err)
 	require.Len(t, page.Models, 1)
-	require.Equal(t, []string{"prompt", "first_frame"}, page.Models[0].InputRoles)
-	require.JSONEq(t, `{"max_outputs":1,"roles":{"first_frame":{"types":["image"],"for_modes":["image2video"],"min_count":1,"max_count":1}}}`, string(page.Models[0].CurrentVersion.Limits))
+	require.Equal(t, []string{"prompt", "first_frame", "last_frame"}, page.Models[0].InputRoles)
+	require.JSONEq(t, `{"max_outputs":1,"roles":{"first_frame":{"types":["image"],"for_modes":["image2video"],"min_count":1,"max_count":1},"last_frame":{"types":["image"],"for_modes":["image2video"],"max_count":1}}}`, string(page.Models[0].CurrentVersion.Limits))
 }

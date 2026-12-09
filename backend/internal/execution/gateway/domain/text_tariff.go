@@ -163,6 +163,11 @@ func (p Price) UpperCost(input, output int64) (int64, error) {
 		return p.convert(m.upperMicros())
 	}
 	if p.TextTariff == nil {
+		for resolution, rates := range p.VideoRates {
+			if current, _ := p.videoRates(usage.VideoResolution); rates.Output > current.Output {
+				usage.VideoResolution = resolution
+			}
+		}
 		p.Input = max(p.Input, p.CacheRead, p.CacheWrite)
 		return p.Cost(usage)
 	}

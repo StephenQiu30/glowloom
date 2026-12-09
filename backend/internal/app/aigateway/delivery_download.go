@@ -11,6 +11,7 @@ import (
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	workflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/fetch"
 )
 
 // GatewayResultDownloads is a bounded read-only result transport. URL and original
@@ -22,7 +23,8 @@ type GatewayResultDownloads interface {
 
 // downloadResult uses only the original supplier's frozen allowlist. Authenticated
 // video content reads retain the original task and credential and refuse redirects.
-func (r *Runtime) downloadResult(ctx context.Context, s deliverySource, result operation.GenerationResult, raw string) (*media.Downloaded, error) {
+func (r *Runtime) downloadResult(ctx context.Context, s deliverySource, result operation.GenerationResult, artifact operation.GeneratedArtifact) (*media.Downloaded, error) {
+	raw := artifact.URL
 	var config catalog.ProviderConfig
 	if json.Unmarshal(s.Route.DriverConfig, &config) != nil || config.Validate() != nil || config.BaseURL != s.Route.BaseURL {
 		return nil, domain.ErrInvalid
@@ -41,7 +43,15 @@ func (r *Runtime) downloadResult(ctx context.Context, s deliverySource, result o
 	}
 	downloader := r.ResultDownloads
 	if downloader == nil {
-		configured, err := workflow.NewSecureDownloader(workflow.DownloadPolicy{AllowedOrigins: []string{"https://" + u.Host}, MaxBytes: 512 << 20})
+		policy := workflow.DownloadPolicy{AllowedOrigins: []string{"https://" + u.Host}, MaxBytes: 512 << 20}
+		factory := workflow.NewSecureDownloader
+		if artifact.Kind == "document" && config.AdapterKey == "volcengine_ark" {
+			policy.AcceptedMIME = []string{"text/plain"}
+			policy.PlainTextTypes = []string{"application/x-subrip", "text/srt"}
+			policy.MaxBytes = 2 << 20
+			factory = fetch.NewSecureDownloader
+		}
+		configured, err := factory(policy)
 		if err != nil {
 			return nil, err
 		}

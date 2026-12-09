@@ -14,6 +14,13 @@ import (
 )
 
 func acceptIngestLocations(tx *gorm.DB, asset domain.MediaAsset, rends []domain.Rendition) error {
+	if asset.SourceOperationID == nil {
+		return application.ErrStorageIdentityConflict
+	}
+	return acceptWorkLocations(tx, asset, rends, *asset.SourceOperationID)
+}
+
+func acceptWorkLocations(tx *gorm.DB, asset domain.MediaAsset, rends []domain.Rendition, workID uuid.UUID) error {
 	if asset.ObjectLocation == nil {
 		for _, r := range rends {
 			if r.ObjectLocation != nil {
@@ -22,14 +29,7 @@ func acceptIngestLocations(tx *gorm.DB, asset domain.MediaAsset, rends []domain.
 		}
 		return nil
 	}
-	if asset.SourceOperationID == nil && asset.SourceAIRequestID == nil {
-		return application.ErrStorageIdentityConflict
-	}
-	source := asset.SourceOperationID
-	if asset.SourceAIRequestID != nil {
-		source = asset.SourceAIRequestID
-	}
-	owner := application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: asset.ProjectID, WorkID: *source}
+	owner := application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: asset.ProjectID, WorkID: workID}
 	intent, found, err := readStorageWork(tx, owner)
 	if err != nil {
 		return err

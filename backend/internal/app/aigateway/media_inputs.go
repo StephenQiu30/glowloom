@@ -68,6 +68,10 @@ func (r *Runtime) freezeReferences(ctx context.Context, tx *gorm.DB, a identity.
 		if !matchesMeterReference(model, fact) {
 			return nil, domain.ErrInvalid
 		}
+		if tariff := model.Price.MediaTariff; fact.DurationMS != nil &&
+			(tariff != nil && tariff.ArkAudio != nil || model.VideoMetering != nil && fact.Role == "reference_video") {
+			resolved.DurationMS = *fact.DurationMS
+		}
 		result = append(result, resolved)
 	}
 	return result, nil
@@ -100,7 +104,8 @@ func (r *Runtime) mediaReferences(ctx context.Context, d application.Dispatch, r
 			if err != nil {
 				return err
 			}
-			if current.Version != ref.Version || !matchesMeterReference(d.Call.Model, fact) {
+			if current.Version != ref.Version || !matchesMeterReference(d.Call.Model, fact) ||
+				ref.DurationMS != 0 && (fact.DurationMS == nil || ref.DurationMS != *fact.DurationMS) {
 				return domain.ErrConflict
 			}
 			facts = append(facts, fact)
@@ -123,8 +128,28 @@ func (r *Runtime) mediaReferences(ctx context.Context, d application.Dispatch, r
 }
 
 func matchesMeterReference(model domain.Model, fact operation.ProjectMediaObject) bool {
-	if model.VideoMetering != nil {
-		return fact.Kind == "image"
+	if tariff := model.Price.MediaTariff; tariff != nil && tariff.ArkAudio != nil {
+		switch fact.Role {
+		case "reference_image":
+			return fact.Kind == "image"
+		case "reference_audio", "separate_audio":
+			return fact.Kind == "audio" && fact.DurationMS != nil && *fact.DurationMS >= 2000 && *fact.DurationMS <= domain.ArkAudioMaxDurationMS
+		case "reference_video", "dubbing_video":
+			return fact.Kind == "video" && fact.DurationMS != nil && *fact.DurationMS >= 2000 && *fact.DurationMS <= domain.ArkAudioMaxDurationMS
+		default:
+			return false
+		}
+	}
+	if meter := model.VideoMetering; meter != nil {
+		switch fact.Role {
+		case "reference_video":
+			return meter.MaxReferenceSeconds > 0 && fact.Kind == "video" && fact.DurationMS != nil &&
+				*fact.DurationMS >= meter.MinReferenceSeconds*1000 && *fact.DurationMS <= meter.MaxReferenceSeconds*1000
+		case "reference_audio":
+			return meter.MaxReferenceSeconds > 0 && fact.Kind == "audio"
+		default:
+			return fact.Kind == "image"
+		}
 	}
 	if !model.UsesOutputVideoDuration() {
 		return true

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -551,13 +552,14 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 			return saveVideoReceipt(ctx, tx, request, attempt, row.State, route, model.UsesOutputVideoDuration(), receipt, raw, hash)
 		}
 		if receipt.PurchasePending {
-			if tariff := model.Price.MediaTariff; tariff == nil || !tariff.UsesAuthorizedCeiling() ||
+			if tariff := model.Price.MediaTariff; tariff == nil || !(tariff.UsesAuthorizedCeiling() || tariff.ArkAudio != nil || tariff.Image != nil) ||
 				receipt.Usage != (domain.Usage{}) || receipt.PurchaseMicros != 0 || receipt.DeliveryFailed {
 				return domain.ErrInvalid
 			}
 			var result operation.GenerationResult
 			if json.Unmarshal(receipt.Body, &result) != nil || result.Outcome != operation.ProviderOutcomeCompleted ||
-				result.State != operation.ProviderTaskSucceeded || len(result.Images) != 1 || len(result.Audio)+len(result.URLs) != 0 {
+				result.State != operation.ProviderTaskSucceeded ||
+				len(result.MediaArtifacts(strings.TrimSuffix(model.Capability, ".generate"))) == 0 {
 				return domain.ErrInvalid
 			}
 			if err := tx.Exec("UPDATE ai.attempt SET receipt=?::jsonb,digest=?,state='received' WHERE id=?", string(raw), hash, attempt).Error; err != nil {

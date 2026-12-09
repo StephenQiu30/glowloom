@@ -101,7 +101,7 @@ func safeUsage(raw json.RawMessage) json.RawMessage {
 		return nil
 	}
 	allowed := map[string]json.RawMessage{}
-	for _, key := range []string{"cost", "prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens"} {
+	for _, key := range []string{"cost", "prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens", "generated_images", "input_images", "duration_ms", "final_duration_ms"} {
 		if value, ok := fields[key]; ok {
 			var number json.Number
 			if json.Unmarshal(value, &number) == nil {

@@ -201,8 +201,19 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			price := call.Model.Price
 			details["unit"] = "per_million_video_tokens"
 			details["currency"] = price.Currency
-			details["unit_price_micros"] = price.Output
+			var input domain.MediaInput
+			if err := json.Unmarshal(call.Raw, &input); err != nil {
+				return err
+			}
+			rate, err := price.VideoUnitPrice(input.VideoUsage(call.EstimatedVideoTokens))
+			if err != nil {
+				return err
+			}
+			details["unit_price_micros"] = rate
 			details["estimated_tokens"] = call.EstimatedVideoTokens
+			if variable {
+				details["estimated_tokens"] = json.Number(quote.Call.MediaEstimate.Quantity)
+			}
 			details["estimated_credits"] = quote.Credits
 			if !variable {
 				details["max_charge_credits"] = strconv.FormatInt(quote.Credits, 10)

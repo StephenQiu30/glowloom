@@ -745,7 +745,19 @@ function EditorWorkspace({
     (m) => m.current_version?.id === draft.modelVersion,
   );
   const issues = editorIssues(draft, model);
-  const estimateIssues = editorIssues(draft, model, { allowEmptyPrompt: true });
+  const estimateIssues = editorIssues(draft, model, {
+    allowEmptyPrompt: true,
+    allowMissingReferences: [
+      "image2image",
+      "image_layers",
+      "image2video",
+      "omni_reference",
+      "omni_audio",
+      "video_dubbing",
+      "video_translation",
+      "audio_separation",
+    ].includes(draft.mode ?? ""),
+  });
 
   const pendingMode = session?.pendingTarget;
   const creditPreview = useGenerationCredits({
@@ -1380,8 +1392,12 @@ function EditorWorkspace({
     onOpen(serverConflict.draft_id);
   }
   const textOnlyAudio =
-    seed.capability === "audio" && draft.mode !== "omni_audio";
+    seed.capability === "audio" && draft.mode === "text2audio";
   const motionInput = seed.creationType === "motion";
+  const hidePrompt =
+    motionInput ||
+    draft.mode === "video_translation" ||
+    draft.mode === "image_layers";
   const creativeType = seed.creationType ?? seed.capability;
   const pairedReferences =
     inConversation && (creativeType === "avatar" || creativeType === "motion");
@@ -1403,9 +1419,9 @@ function EditorWorkspace({
   };
   const promptControl = (
     <div
-      hidden={motionInput}
-      aria-hidden={motionInput || undefined}
-      className={motionInput ? "hidden" : "contents"}
+      hidden={hidePrompt}
+      aria-hidden={hidePrompt || undefined}
+      className={hidePrompt ? "hidden" : "contents"}
     >
       <PromptEditor
         onSkillShortcut={
@@ -1905,10 +1921,19 @@ function EditorWorkspace({
         : model
           ? availableModelModes(model)
           : undefined
-      : inConversation && creativeType === "audio"
-        ? ["omni_audio", "text2audio"]
+      : creativeType === "audio"
+        ? Array.from(new Set(models.flatMap(availableModelModes))).filter(
+            (mode) =>
+              [
+                "omni_audio",
+                "text2audio",
+                "video_dubbing",
+                "video_translation",
+                "audio_separation",
+              ].includes(mode),
+          )
         : undefined;
-  const audioModeControl = audioVariants && (
+  const audioModeControl = !!audioVariants?.length && (
     <GenerationModeSelect
       label={creativeType === "music" ? "音乐模式" : "音频模式"}
       value={draft.mode ?? audioVariants[0]}
@@ -1933,6 +1958,21 @@ function EditorWorkspace({
       }}
     />
   );
+  const imageModeControl =
+    creativeType === "image" &&
+    model?.current_version?.id &&
+    availableModelModes(model).includes("image_layers") ? (
+      <GenerationModeSelect
+        label="图像模式"
+        value={draft.mode ?? "text2image"}
+        options={availableModelModes(model).map((mode) => ({ mode }))}
+        disabled={!session || frozen || pending || !!pendingMode}
+        onChange={(mode) => {
+          if (model.current_version?.id)
+            void selectMode(model.current_version.id, mode);
+        }}
+      />
+    ) : null;
   const videoModes = directVideo ? availableModelModes(model) : [];
   const referenceVariant = videoModes.includes("omni_reference")
     ? "omni_reference"
@@ -1941,10 +1981,10 @@ function EditorWorkspace({
     videoModes.includes("image2video") &&
     model?.input_roles?.includes("first_frame");
   const videoReferenceControl =
-    frameModeAvailable && model ? (
+    videoModes.length > 1 && model ? (
       <GenerationModeSelect
         label="视频参考模式"
-        value={draft.mode === "image2video" ? "image2video" : referenceVariant}
+        value={draft.mode ?? "text2video"}
         options={[
           ...(videoModes.includes(referenceVariant)
             ? [
@@ -1957,15 +1997,24 @@ function EditorWorkspace({
                 },
               ]
             : []),
-          {
-            mode: "image2video",
-            label: model.input_roles?.includes("last_frame")
-              ? "首尾帧"
-              : "首帧",
-            disabled: draft.references.some(
-              (ref) => ref.role !== "first_frame" && ref.role !== "last_frame",
-            ),
-          },
+          ...(videoModes.includes("text2video") &&
+          referenceVariant !== "text2video"
+            ? [{ mode: "text2video", disabled: draft.references.length > 0 }]
+            : []),
+          ...(frameModeAvailable
+            ? [
+                {
+                  mode: "image2video",
+                  label: model.input_roles?.includes("last_frame")
+                    ? "首尾帧"
+                    : "首帧",
+                  disabled: draft.references.some(
+                    (ref) =>
+                      ref.role !== "first_frame" && ref.role !== "last_frame",
+                  ),
+                },
+              ]
+            : []),
         ]}
         disabled={!session || frozen || pending || !!pendingMode}
         onChange={(mode) => {
@@ -2310,6 +2359,7 @@ function EditorWorkspace({
                 {entryLayout && headerActions}
                 {modelControl}
               </div>
+              {imageModeControl}
               {videoReferenceControl}
               {inConversation && voiceControls}
               {toolbarParameters}

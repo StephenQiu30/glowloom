@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"math/big"
 	"reflect"
 	"slices"
 )
@@ -51,9 +52,47 @@ func (p Price) SameSaleMeter(next Price) bool {
 		a.SourceURL, b.SourceURL, a.Observed, b.Observed = "", "", "", ""
 		a.UnitPrice, b.UnitPrice = "", ""
 		a.OutputTokenPrice, b.OutputTokenPrice = "", ""
-		a.HighPrice, b.HighPrice = "", ""
-		a.ExtraReferencePrice, b.ExtraReferencePrice = "", ""
 		return reflect.DeepEqual(a, b)
 	}
 	return true
+}
+
+// CoversArkProcurement checks the official metered route before authorizing a paid request.
+func (m Model) CoversArkProcurement(purchase Price) bool {
+	sale := m.Price
+	if m.VideoMetering == nil && (sale.MediaTariff == nil || sale.MediaTariff.ArkAudio == nil && sale.MediaTariff.Image == nil) {
+		return true
+	}
+	if purchase.Validate() != nil || sale.Validate() != nil || !sale.SameSaleMeter(purchase) {
+		return false
+	}
+	if sale.MediaTariff != nil {
+		return priceScale(sale).Cmp(priceScale(purchase)) >= 0
+	}
+	standard := new(big.Rat).Mul(priceScale(sale), big.NewRat(sale.Output, 1))
+	standardCost := new(big.Rat).Mul(priceScale(purchase), big.NewRat(purchase.Output, 1))
+	reference := new(big.Rat).Mul(priceScale(sale), big.NewRat(sale.VideoReferenceOutput, 1))
+	referenceCost := new(big.Rat).Mul(priceScale(purchase), big.NewRat(purchase.VideoReferenceOutput, 1))
+	if standard.Cmp(standardCost) < 0 || reference.Cmp(referenceCost) < 0 {
+		return false
+	}
+	for resolution, cost := range purchase.VideoRates {
+		rate, err := sale.videoRates(resolution)
+		if err != nil || new(big.Rat).Mul(priceScale(sale), big.NewRat(rate.Output, 1)).Cmp(
+			new(big.Rat).Mul(priceScale(purchase), big.NewRat(cost.Output, 1))) < 0 ||
+			new(big.Rat).Mul(priceScale(sale), big.NewRat(rate.Reference, 1)).Cmp(
+				new(big.Rat).Mul(priceScale(purchase), big.NewRat(cost.Reference, 1))) < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func priceScale(price Price) *big.Rat {
+	scale := big.NewRat(1, 1)
+	for _, part := range []string{price.FX, price.Multiplier, price.Discount} {
+		value, _ := new(big.Rat).SetString(part)
+		scale.Mul(scale, value)
+	}
+	return scale
 }

@@ -5,7 +5,7 @@ import { referenceRoleLabel } from "./reference-source";
 export function editorIssues(
   draft: PromptDraft,
   model?: API.ModelResponse,
-  { allowEmptyPrompt = false } = {},
+  { allowEmptyPrompt = false, allowMissingReferences = false } = {},
 ): string[] {
   const issues: string[] = [];
   if (
@@ -69,7 +69,7 @@ export function editorIssues(
     ).length;
     if (count > (role.max_count ?? 255))
       issues.push(`${referenceRoleLabel(name)}超出参考数量上限。`);
-    if (count < (role.min_count ?? 0))
+    if (!allowMissingReferences && count < (role.min_count ?? 0))
       issues.push(`请添加${referenceRoleLabel(name)}。`);
   }
   try {
@@ -111,7 +111,9 @@ export function editorIssues(
     issues.push("候选数量超出当前模型范围。");
   if (
     !allowEmptyPrompt &&
-    !["avatar", "motion"].includes(draft.mode ?? "") &&
+    !["avatar", "motion", "video_translation", "image_layers"].includes(
+      draft.mode ?? "",
+    ) &&
     !draft.document.content.some((p) =>
       p.content?.some(
         (n) => n.type === "reference" || (n.type === "text" && n.text.trim()),

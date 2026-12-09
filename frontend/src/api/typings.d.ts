@@ -188,6 +188,13 @@ declare namespace API {
     id: string;
   };
 
+  type ArkAudioTariff = {
+    generation: string;
+    separation: string;
+    translation: string;
+    video_dubbing: string;
+  };
+
   type ArkVideoEstimate = {
     amount_cny?: string;
   };
@@ -3567,6 +3574,21 @@ declare namespace API {
     updatedAt: string;
   };
 
+  type ImagePixelTariff = {
+    free_reference_images?: number;
+    group_max?: number;
+    layer_max?: number;
+    layer_tiers?: ImagePixelTier[];
+    reference_unit_price: string;
+    tiers: ImagePixelTier[];
+  };
+
+  type ImagePixelTier = {
+    /** Zero marks a final tier without a supplier-defined upper boundary. */
+    max_pixels?: number;
+    unit_price: string;
+  };
+
   type ImageReference = {
     media?: MediaFact;
     role?: ImageRole;
@@ -4840,9 +4862,8 @@ declare namespace API {
 
   type MediaTariff = {
     adapter?: string;
-    cutoff_pixels?: number;
-    extra_reference_price?: string;
-    high_price?: string;
+    ark_audio?: ArkAudioTariff;
+    image?: ImagePixelTariff;
     max_quantity?: number;
     meter?: string;
     observed_on?: string;
@@ -5306,6 +5327,7 @@ declare namespace API {
   type Parameter = {
     default?: number[];
     enum?: number[][];
+    for_modes?: string[];
     max?: number;
     min?: number;
     type?: string;
@@ -5400,6 +5422,7 @@ declare namespace API {
     id?: string;
     kind?: string;
     media_asset_id?: string | null;
+    metadata?: number[];
     metadata_revision?: number;
     moderation_status?: string;
     /** OutputPolicy explicitly distinguishes usable unreviewed text from moderation approval. */
@@ -5707,6 +5730,8 @@ declare namespace API {
     request?: number;
     source?: PriceSource;
     text_tariff?: TextTariff;
+    video_rates?: Record<string, any>;
+    video_reference_output?: number;
   };
 
   type PriceSource = {
@@ -6652,6 +6677,22 @@ declare namespace API {
   type RegistrationVerifyView = {
     outcome: string;
     registration_grant: string;
+  };
+
+  type ReminderSettings = {
+    credit_mode?: string;
+    credit_threshold?: number;
+    model_change?: boolean;
+    reference_video?: boolean;
+    revision?: number;
+  };
+
+  type ReminderSettingsUpdate = {
+    credit_mode: string;
+    credit_threshold: number;
+    model_change: boolean;
+    reference_video: boolean;
+    revision: number;
   };
 
   type removeTeamMemberParams = {
@@ -7980,6 +8021,7 @@ declare namespace API {
     id?: string;
     kind?: string;
     media_asset_id?: string | null;
+    metadata?: number[];
     moderation_status?: string;
     /** OutputPolicy explicitly distinguishes usable unreviewed text from moderation approval. */
     output_policy?: string;
@@ -8492,19 +8534,24 @@ declare namespace API {
   };
 
   type Usage = {
+    audio_duration_ms?: number;
+    audio_mode?: string;
     billing_received_at?: string;
     billing_started_at?: string;
     cache_read?: number;
     cache_write?: number;
     characters?: number;
+    image_layers?: boolean;
+    image_pixels?: number[];
     input?: number;
     original_seconds?: string;
     output?: number;
-    pixels?: number;
     provider_amount?: string;
     reasoning?: number;
     reference_images?: number;
     video_duration_ms?: number;
+    video_reference?: boolean;
+    video_resolution?: string;
   };
 
   type UserCommandReceipt = {
@@ -8615,9 +8662,19 @@ declare namespace API {
   type VideoMetering = {
     frames_per_second?: number;
     geometries?: Record<string, any>;
+    max_reference_seconds?: number;
+    min_reference_seconds?: number;
     minimum_tokens?: number;
     pixels_per_token?: number;
+    reference_floor_denominator?: number;
+    reference_floor_numerator?: number;
     resolution?: string;
+    resolutions?: Record<string, any>;
+  };
+
+  type VideoRates = {
+    output?: number;
+    reference?: number;
   };
 
   type Voice = {
@@ -8830,21 +8887,5 @@ declare namespace API {
     current_actor_id?: string;
     current_org_id?: string;
     state?: ProjectState;
-  };
-
-  type ReminderSettings = {
-    credit_mode?: string;
-    credit_threshold?: number;
-    model_change?: boolean;
-    reference_video?: boolean;
-    revision?: number;
-  };
-
-  type ReminderSettingsUpdate = {
-    credit_mode: string;
-    credit_threshold: number;
-    model_change: boolean;
-    reference_video: boolean;
-    revision: number;
   };
 }

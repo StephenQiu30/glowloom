@@ -1,6 +1,7 @@
 package aigateway_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -68,7 +69,7 @@ func newPresetExecution(t *testing.T, db *gorm.DB, actor identity.Principal, pro
 		key := "projects/" + project.String() + "/" + source.kind + "/" + id.String() + "/" + source.name
 		digest := domain.Digest(source.body)
 		require.NoError(t, db.Exec(`INSERT INTO media.object_location(id,profile_id,bucket,object_key,state,byte_size,sha256,mime_type) VALUES(?,'ai-delivery-fixture','ai-delivery-fixture-1250000000',?,'accepted',?,?,?)`, location, key, len(source.body), digest, source.mime).Error)
-		require.NoError(t, db.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,moderation_status,duration_ms,width,height) VALUES(?,?,?,'upload','ready',?,?,?,?,?,?,'passed',1000,1280,720)`, id, project, source.kind, key, location, source.name, source.mime, len(source.body), digest).Error)
+		require.NoError(t, db.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,moderation_status,duration_ms,width,height) VALUES(?,?,?,'upload','ready',?,?,?,?,?,?,'passed',4000,1280,720)`, id, project, source.kind, key, location, source.name, source.mime, len(source.body), digest).Error)
 		f.references[source.kind] = id
 	}
 	private, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -99,7 +100,7 @@ func newPresetExecution(t *testing.T, db *gorm.DB, actor identity.Principal, pro
 		}
 		return resolved, nil
 	})
-	runtime := &aigateway.Runtime{DB: db, Objects: registry, Provider: f.client, ResultDownloads: videoBillingDownload{video}, MediaArchive: mediaapp.NewGeneratedOutputArchiver(objects.routes, objects, mediaflow.FFProber{}, mediaflow.FFRenderer{})}
+	runtime := &aigateway.Runtime{DB: db, Objects: registry, Provider: f.client, ResultDownloads: presetMediaDownload{image: photo, audio: speech, video: video}, MediaArchive: mediaapp.NewGeneratedOutputArchiver(objects.routes, objects, mediaflow.FFProber{}, mediaflow.FFRenderer{})}
 	f.creation = aigateway.Creation{Runtime: runtime}
 	runtime.RegisterWorker(f.handlers)
 	return f
@@ -114,7 +115,31 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 	ref := func(kind, role string) {
 		input.MediaInputs = append(input.MediaInputs, operationhttp.QuoteMediaInput{MediaAssetID: f.references[kind], Role: role})
 	}
+	if mode == domain.ArkAudioTranslate {
+		input.Params = json.RawMessage(`{"include_subtitles":true}`)
+	}
 	switch mode {
+	case "image_layers":
+		ref("image", "reference_image")
+		input.Prompt = ""
+	case "omni_reference":
+		if model.VideoMetering != nil {
+			ref("video", "reference_video")
+		} else {
+			ref("image", "reference_image")
+		}
+	case domain.ArkAudioReference:
+		if model.Price.MediaTariff != nil && model.Price.MediaTariff.ArkAudio != nil {
+			ref("image", "reference_image")
+		}
+	case domain.ArkAudioVideo, domain.ArkAudioTranslate:
+		role := "reference_video"
+		if mode == domain.ArkAudioTranslate {
+			role, input.Prompt = "dubbing_video", ""
+		}
+		ref("video", role)
+	case domain.ArkAudioSeparate:
+		ref("audio", "separate_audio")
 	case "image2image":
 		ref("image", "reference_image")
 	case "image2video":
@@ -151,8 +176,28 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 	require.Equal(t, "completed", string(task.Status), "%+v", task)
 	require.Equal(t, before+1, f.sent, "one original supplier generation")
 	if model.Protocol == "media" {
-		require.Len(t, task.Outputs, 1)
-		require.NotNil(t, task.Outputs[0].MediaAssetID)
+		count := 1
+		if mode == "image_layers" || mode == domain.ArkAudioSeparate {
+			count = 2
+		}
+		if mode == domain.ArkAudioTranslate {
+			count = 3
+		}
+		require.Len(t, task.Outputs, count)
+		for _, result := range task.Outputs {
+			require.NotNil(t, result.MediaAssetID)
+		}
+	}
+	if tariff := model.Price.MediaTariff; tariff != nil && tariff.ArkAudio != nil {
+		var charged int64
+		require.NoError(t, f.db.Raw("SELECT spent_delta FROM ai.money_event WHERE request_id=? AND kind='settle'", quote.OperationID).Row().Scan(&charged))
+		want := map[string]int64{domain.ArkAudioText: 1, domain.ArkAudioReference: 1, domain.ArkAudioVideo: 5, domain.ArkAudioTranslate: 4, domain.ArkAudioSeparate: 1}
+		require.Equal(t, want[mode], charged, "charge must use original duration_ms")
+	}
+	if model.VideoMetering != nil && mode == "omni_reference" {
+		var amount int64
+		require.NoError(t, f.db.Raw("SELECT (receipt->>'purchase_micros')::bigint FROM ai.attempt WHERE request_id=?", quote.OperationID).Row().Scan(&amount))
+		require.EqualValues(t, model.Price.VideoReferenceOutput*30000/1000000, amount, "reference video must select its own rate")
 	}
 	var charges int
 	require.NoError(t, f.db.Raw("SELECT count(*) FROM ai.money_event WHERE request_id=? AND kind='settle'", quote.OperationID).Row().Scan(&charges))
@@ -205,12 +250,28 @@ func (f *presetExecution) respond(req *http.Request) (*http.Response, error) {
 		return mediaResponse(200, fmt.Sprintf(`{"id":"resp_test","model":%q,"status":"completed","object":"response","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}],"usage":{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":2},"output_tokens_details":{"reasoning_tokens":1}}}`, f.upstream)), nil
 	case strings.HasSuffix(path, "/images/generations"), strings.HasSuffix(path, "/images"):
 		require.Equal(t, f.upstream, body["model"])
+		if body["layer_decomposition"] == true {
+			return mediaResponse(200, fmt.Sprintf(`{"model":%q,"data":[{"url":"https://fixture.tos-cn-beijing.volces.com/layer-0.png","size":"32x32","z_index":0},{"url":"https://fixture.tos-cn-beijing.volces.com/layer-1.png","size":"32x32","z_index":1}],"usage":{"generated_images":2,"input_images":1}}`, f.upstream)), nil
+		}
 		out := mediaResponse(200, fmt.Sprintf(`{"data":[{"b64_json":%q}],"usage":{"cost":0.06,"input_tokens":19,"input_tokens_details":{"text_tokens":19,"image_tokens":0},"output_tokens":1173,"output_tokens_details":{"text_tokens":0,"image_tokens":1173},"total_tokens":1192}}`, f.image))
 		out.Header.Set("X-Request-Id", "test-original-image")
 		return out, nil
 	case path == "/v4/ai/image-model":
 		require.Equal(t, f.upstream, req.Header.Get("ai-model-id"))
 		return mediaResponse(200, fmt.Sprintf(`{"images":[%q],"providerMetadata":{"gateway":{"generationId":"gen_01ARZ3NDEKTSV4RRFFQ69G5FAV","cost":"0.0605"}}}`, f.image)), nil
+	case strings.HasSuffix(path, "/contents/generations"):
+		require.Equal(t, f.upstream, body["model"])
+		tracks := `[{"url":"https://fixture.tos-cn-beijing.volces.com/track.mp3"}]`
+		for _, item := range body["content"].([]any) {
+			if item.(map[string]any)["role"] == "separate_audio" {
+				tracks = `[{"url":"https://fixture.tos-cn-beijing.volces.com/speaker.mp3","type":"speaker"},{"url":"https://fixture.tos-cn-beijing.volces.com/bgm.mp3","type":"bgm"}]`
+			}
+		}
+		subtitles := ""
+		if _, translated := body["dubbing_config"]; translated {
+			subtitles = `,"subtitles":[{"format":"srt","url":"https://fixture.tos-cn-beijing.volces.com/generated.srt"}],"subtitles_source":[{"format":"srt","url":"https://fixture.tos-cn-beijing.volces.com/source.srt"}]`
+		}
+		return mediaResponse(200, fmt.Sprintf(`{"model":%q,"id":"ark-audio-fixture","content":{"audios":%s%s},"usage":{"duration_ms":5000,"final_duration_ms":6000}}`, f.upstream, tracks, subtitles)), nil
 	case strings.HasSuffix(path, "/contents/generations/tasks"):
 		require.Equal(t, f.upstream, body["model"])
 		return mediaResponse(200, `{"id":"preset-video"}`), nil
@@ -229,4 +290,23 @@ func (f *presetExecution) respond(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected supplier path %s%s", req.Host, path)
 		return nil, nil
 	}
+}
+
+type presetMediaDownload struct{ image, audio, video []byte }
+
+func (s presetMediaDownload) Download(ctx context.Context, url string) (*mediaapp.Downloaded, error) {
+	switch {
+	case strings.HasSuffix(url, ".mp3"):
+		return mediaapp.ReadUpload(ctx, bytes.NewReader(s.audio), "fixture.mp3")
+	case strings.HasSuffix(url, ".png"):
+		return mediaapp.ReadUpload(ctx, bytes.NewReader(s.image), "fixture.png")
+	case strings.HasSuffix(url, ".srt"):
+		return mediaapp.ReadUpload(ctx, strings.NewReader("1\n00:00:00,000 --> 00:00:02,000\n测试对白\n"), "fixture.txt")
+	default:
+		return mediaapp.ReadUpload(ctx, bytes.NewReader(s.video), "fixture.mp4")
+	}
+}
+
+func (s presetMediaDownload) DownloadAuthenticated(context.Context, string, string) (*mediaapp.Downloaded, error) {
+	return nil, domain.ErrInvalid
 }

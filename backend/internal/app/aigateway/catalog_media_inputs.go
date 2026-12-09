@@ -26,14 +26,14 @@ func catalogMediaReferences(m domain.Model, adapter, upstream string, raw json.R
 	if m.PresetKey != "" && json.Unmarshal(raw, &source) != nil {
 		return []string{"prompt"}, json.RawMessage(`{"max_outputs":1}`)
 	}
-	limits := map[string]any{"max_outputs": 1}
+	limits := map[string]any{"max_outputs": m.MaxMediaOutputs()}
 	roles := map[string]any{}
 	names := []string{}
 	kinds := map[string]bool{}
 	assetLimit := domain.MaxMediaReferences
 	tariff := m.Price.MediaTariff
-	if m.VideoMetering != nil {
-		assetLimit = 1
+	if m.VideoMetering != nil && m.VideoMetering.MaxReferenceSeconds == 0 {
+		assetLimit = 2
 	} else if tariff != nil && (tariff.Meter == domain.ArkImagePixels || tariff.UsesAuthorizedCeiling()) {
 		assetLimit = min(assetLimit, int(tariff.MaxQuantity))
 	}
@@ -61,6 +61,8 @@ func catalogMediaReferences(m domain.Model, adapter, upstream string, raw json.R
 				existing.Modes = append(existing.Modes, mode)
 			}
 			rule.Types, rule.Modes = existing.Types, existing.Modes
+			rule.MinCount = min(rule.MinCount, existing.MinCount)
+			rule.MaxCount = max(rule.MaxCount, existing.MaxCount)
 		} else {
 			names = append(names, key)
 		}
@@ -69,7 +71,26 @@ func catalogMediaReferences(m domain.Model, adapter, upstream string, raw json.R
 	}
 	ark := adapter == "volcengine_ark" || adapter == "byteplus"
 	for _, mode := range m.Modes {
+		if tariff != nil && tariff.ArkAudio != nil && adapter == "volcengine_ark" {
+			switch mode {
+			case domain.ArkAudioReference:
+				add(mode, "reference_image", "image", 0, 1)
+				add(mode, "reference_audio", "audio", 0, domain.ArkAudioMaxTracks)
+			case domain.ArkAudioVideo:
+				add(mode, "reference_video", "video", 1, 1)
+				add(mode, "reference_audio", "audio", 0, domain.ArkAudioMaxTracks)
+			case domain.ArkAudioTranslate:
+				add(mode, "dubbing_video", "video", 1, 1)
+			case domain.ArkAudioSeparate:
+				add(mode, "separate_audio", "audio", 1, 1)
+			}
+			continue
+		}
 		switch mode {
+		case "image_layers":
+			if tariff != nil && tariff.Image != nil && tariff.Image.LayerMax > 0 {
+				add(mode, "reference_image", "image", 1, 1)
+			}
 		case "image2image":
 			if m.Capability == "image.generate" && (ark || adapter == "openrouter") {
 				if tariff != nil && tariff.Meter == domain.ArkImagePixels {
@@ -82,18 +103,20 @@ func catalogMediaReferences(m domain.Model, adapter, upstream string, raw json.R
 		case "image2video":
 			if m.Capability == "video.generate" && (ark || adapter == "openrouter") {
 				add(mode, "first_frame", "image", 1, 1)
-				if m.VideoMetering == nil {
-					add(mode, "last_frame", "image", 0, 1)
-				}
+				add(mode, "last_frame", "image", 0, 1)
 			}
 		case "omni_reference":
-			if m.Capability == "video.generate" && m.VideoMetering == nil && (ark || adapter == "openrouter") {
+			if m.Capability == "video.generate" && (ark || adapter == "openrouter") {
 				add(mode, "reference_image", "image", 0, assetLimit)
-				add(mode, "subject", "image", 0, assetLimit)
+				if m.VideoMetering == nil {
+					add(mode, "subject", "image", 0, assetLimit)
+				}
 				if ark && m.PresetKey != "" {
 					for _, kind := range []string{"audio", "video"} {
 						add(mode, "reference_"+kind, kind, 0, assetLimit)
-						add(mode, "subject", kind, 0, assetLimit)
+						if m.VideoMetering == nil {
+							add(mode, "subject", kind, 0, assetLimit)
+						}
 					}
 				}
 			}

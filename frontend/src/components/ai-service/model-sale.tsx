@@ -58,8 +58,6 @@ const tokenRates = [
 const mediaRates = [
   ["unit_price", "基础单价"],
   ["output_token_price", "输出 Token 单价"],
-  ["high_price", "高分辨率单价"],
-  ["extra_reference_price", "额外参考图单价"],
 ] as const;
 
 function rateFields(rates: TextRates, prefix: string) {
@@ -116,8 +114,7 @@ function readSale(form: FormData, current: GatewayPrice): GatewayPrice {
   } else if (current.media_tariff) {
     next.media_tariff = { ...current.media_tariff };
     for (const [key] of mediaRates) {
-      if (current.media_tariff[key] !== undefined)
-        next.media_tariff[key] = text(form, key);
+      if (current.media_tariff[key]) next.media_tariff[key] = text(form, key);
     }
   } else {
     for (const key of [
@@ -146,6 +143,10 @@ function usageFields(model: GatewayModel): {
   switch (model.price.media_tariff?.meter) {
     case "speech_characters_v1":
       return [{ key: "characters", label: "字符数", sample: "100" }];
+    case "ark_audio_duration_v1":
+      return [
+        { key: "audio_duration_ms", label: "原始音频毫秒数", sample: "10000" },
+      ];
     case "original_audio_seconds_v1":
       return [
         {
@@ -161,7 +162,7 @@ function usageFields(model: GatewayModel): {
       ];
     case "ark_image_pixels_v1":
       return [
-        { key: "pixels", label: "像素总数", sample: "1048576" },
+        { key: "image_pixels", label: "单张图像像素数", sample: "1048576" },
         { key: "reference_images", label: "参考图数量", sample: "0" },
       ];
     case "reported_image_amount_v1":
@@ -251,7 +252,9 @@ export function ModelPrice({
   const flatFields =
     model.protocol === "media"
       ? model.video_metering
-        ? ([["output", "每百万视频 Token"]] as const)
+        ? price.video_rates
+          ? ([] as const)
+          : ([["output", "每百万视频 Token"]] as const)
         : ([["request", "每次调用"]] as const)
       : model.protocol === "ark_embedding"
         ? ([["input", "每百万输入 Token"]] as const)
@@ -295,11 +298,15 @@ export function ModelPrice({
                 const sample: SaleUsage = Object.fromEntries(
                   usage.map(({ key, decimal }) => [
                     key,
-                    decimal
-                      ? text(form, `usage.${key}`)
-                      : num(form, `usage.${key}`),
+                    key === "image_pixels"
+                      ? [num(form, `usage.${key}`)]
+                      : decimal
+                        ? text(form, `usage.${key}`)
+                        : num(form, `usage.${key}`),
                   ]),
                 );
+                if (model.price.media_tariff?.meter === "ark_audio_duration_v1")
+                  sample.audio_mode = "text2audio";
                 const restore = action.value === "restore";
                 const next = restore
                   ? { ...price, multiplier: "1", discount: "1" }
@@ -349,7 +356,21 @@ export function ModelPrice({
             />
           </FieldGroup>
           <FormDetails label={`基础费率 · ${price.currency}`}>
-            {price.text_tariff ? (
+            {price.video_rates ? (
+              <div className="grid gap-2 text-sm text-muted-foreground">
+                <p>每百万 Token（无视频参考 / 有视频参考）</p>
+                {Object.entries(price.video_rates)
+                  .sort(([a], [b]) =>
+                    a.localeCompare(b, "en", { numeric: true }),
+                  )
+                  .map(([resolution, rate]) => (
+                    <p key={resolution}>
+                      {resolution} · {rate.output / 1_000_000} /{" "}
+                      {rate.reference / 1_000_000} {price.currency}
+                    </p>
+                  ))}
+              </div>
+            ) : price.text_tariff ? (
               <FieldGroup>
                 {price.text_tariff.tiers.map((tier, i) => (
                   <FieldSet key={tier.from_input}>
@@ -375,7 +396,7 @@ export function ModelPrice({
                 {price.media_tariff
                   ? mediaRates.map(
                       ([key, label]) =>
-                        price.media_tariff?.[key] !== undefined && (
+                        price.media_tariff?.[key] && (
                           <InputField
                             key={key}
                             label={label}
