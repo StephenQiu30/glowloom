@@ -1,5 +1,4 @@
 "use client";
-import { PageBar } from "@/components/layout/page-toolbar";
 import Image from "next/image";
 import { ReferenceCover } from "./reference-cover";
 import { BrandMark } from "@/components/brand/brand";
@@ -146,13 +145,9 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
   const [localQuery, setQuery] = useState("");
   const query = searchQuery ?? localQuery;
   const matches = homeWorks.filter(
-    (w) =>
-      (category === "精选" ||
-        works.some(
-          (item) =>
-            item.image === w.image && item.categories.includes(category),
-        )) &&
-      w.title.includes(query.trim()),
+    (work) =>
+      (category === "精选" || work.categories.includes(category)) &&
+      work.title.includes(query.trim()),
   );
   return (
     <section className="inspiration" aria-labelledby="gallery-title">
@@ -169,10 +164,8 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
         className="gap-0"
       >
         <StickyCategoryBar>
-          <PageBar
-            inline
-            label="灵感操作"
-            filters={
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="min-w-0 flex-[1_1_32rem]">
               <OverflowNavigation label="创作灵感分类">
                 <TabsList variant="pill" aria-label="创作灵感分类">
                   {homeCategories.map((c) => (
@@ -182,10 +175,9 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
                   ))}
                 </TabsList>
               </OverflowNavigation>
-            }
-          >
+            </div>
             {searchQuery === undefined && (
-              <InputGroup className="gallery-search">
+              <InputGroup className="ml-auto h-(--ui-control-size-default) w-full rounded-xl max-md:min-h-11 @min-[52rem]/home-page:w-60">
                 <InputGroupAddon>
                   <Search />
                 </InputGroupAddon>
@@ -197,7 +189,7 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
                 />
               </InputGroup>
             )}
-          </PageBar>
+          </div>
         </StickyCategoryBar>
         <TabsContent value={category}>
           <ReferenceGrid items={matches} />
@@ -215,16 +207,14 @@ function ReferenceGrid({ items }: { items: Preview[] }) {
         <InspirationPreview key={w.title} item={w}>
           <Button
             variant="ghost"
-            className="work-entry h-auto p-0 whitespace-normal"
+            className="group/work block h-full min-w-0 rounded-xl p-0 text-start whitespace-normal"
           >
-            <Card data-variant="media" className="w-full">
-              <CardContent>
-                <div className="work-cover">
-                  <ReferenceCover image={w.image} />
-                </div>
+            <Card appearance="plain" className="h-full w-full gap-2">
+              <CardContent className="work-cover bg-muted motion-safe:[&_img]:transition-transform motion-safe:group-hover/work:[&_img]:scale-[1.025]">
+                <ReferenceCover image={w.image} loading="lazy" />
               </CardContent>
               <CardHeader>
-                <CardTitle>{w.title}</CardTitle>
+                <CardTitle className="text-sm break-words">{w.title}</CardTitle>
               </CardHeader>
             </Card>
           </Button>

@@ -38,6 +38,37 @@ const destinations = [
   },
 ];
 
+function HomeDestinationCard({
+  id,
+  label,
+  description,
+  href,
+  cover,
+}: (typeof destinations)[number]) {
+  return (
+    <Button variant="ghost" asChild className="home-destination-link">
+      <Link
+        href={href}
+        aria-label={label}
+        aria-describedby={`home-destination-${id}`}
+      >
+        <span className="home-destination-cover bg-muted">
+          <Image src={cover} alt="" fill unoptimized className="object-cover" />
+        </span>
+        <span className="home-destination-copy">
+          <span className="text-sm leading-snug font-medium">{label}</span>
+          <span
+            id={`home-destination-${id}`}
+            className="text-xs leading-snug text-muted-foreground"
+          >
+            {description}
+          </span>
+        </span>
+      </Link>
+    </Button>
+  );
+}
+
 export function HomePage({
   initialType = "image",
 }: {
@@ -61,54 +92,27 @@ export function HomePage({
             </Button>
           </div>
           <div className="home-destination-grid">
-            <Card data-variant="feature" className="home-feature">
-              <CardContent>
-                <ReferenceCover image="amber-perfume" />
-              </CardContent>
-              <CardHeader>
-                <CardTitle>探索创作灵感</CardTitle>
-              </CardHeader>
-              <Link
-                href="/explore"
-                className="home-feature-link"
-                aria-label="探索创作灵感"
-              >
-                <ArrowUpRight aria-hidden="true" />
-              </Link>
-            </Card>
+            <Link
+              href="/explore"
+              className="group/explore rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Card className="home-feature h-full gap-0 rounded-2xl bg-(--surface-1) py-0 transition-colors group-hover/explore:bg-(--surface-2)">
+                <CardContent className="relative min-h-0 flex-1 bg-muted px-0">
+                  <ReferenceCover image="amber-perfume" loading="lazy" />
+                </CardContent>
+                <CardHeader className="flex items-center justify-between gap-3 border-t border-border/50 px-4 py-3">
+                  <CardTitle className="text-sm">探索创作灵感</CardTitle>
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0"
+                  />
+                </CardHeader>
+              </Card>
+            </Link>
             <ul className="home-destination-links">
-              {destinations.map(({ id, label, description, href, cover }) => (
-                <li key={href} className="min-w-0">
-                  <Button
-                    variant="ghost"
-                    asChild
-                    className="home-destination-link"
-                  >
-                    <Link
-                      href={href}
-                      aria-label={label}
-                      aria-describedby={`home-destination-${id}`}
-                    >
-                      <span className="home-destination-cover">
-                        <Image
-                          src={cover}
-                          alt=""
-                          fill
-                          unoptimized
-                          className="object-cover"
-                        />
-                      </span>
-                      <span className="home-destination-copy">
-                        <span className="home-destination-title">{label}</span>
-                        <span
-                          className="home-destination-description"
-                          id={`home-destination-${id}`}
-                        >
-                          {description}
-                        </span>
-                      </span>
-                    </Link>
-                  </Button>
+              {destinations.map((destination) => (
+                <li key={destination.href} className="min-w-0">
+                  <HomeDestinationCard {...destination} />
                 </li>
               ))}
             </ul>

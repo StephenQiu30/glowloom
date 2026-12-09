@@ -1,11 +1,5 @@
 /* Explore gallery, creation workflows, responsive shell overrides, and notifications. */
 
-.inspiration .gallery-search {
-  inline-size: min(28cqi, 19.5rem);
-  min-inline-size: 0;
-  block-size: var(--ui-control-size-default);
-  border-radius: var(--radius-xl);
-}
 .inspiration-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -26,30 +20,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.work-entry {
-  min-width: 0;
-  text-align: left;
-}
 .work-cover {
   position: relative;
   aspect-ratio: 3/2;
   overflow: hidden;
   border-radius: 12px;
-}
-.work-cover img {
-  object-fit: cover;
-  transition: transform 0.2s;
-}
-.work-entry:hover img {
-  transform: scale(1.025);
-}
-@media (prefers-reduced-motion: reduce) {
-  .work-cover img {
-    transition: none;
-  }
-  .work-entry:hover img {
-    transform: none;
-  }
 }
 [data-slot="card"][data-variant="media"] [data-slot="card-content"],
 [data-slot="card"][data-variant="media"] [data-slot="card-header"] {
@@ -137,13 +112,6 @@
   justify-content: center;
   gap: 4px;
   min-height: 32px;
-}
-.work-entry [data-slot="card-description"] svg {
-  display: inline;
-  width: 14px;
-  height: 14px;
-  margin-left: 4px;
-  vertical-align: -2px;
 }
 .auth-dialog > [data-slot="dialog-close"] {
   top: 32px;
@@ -341,9 +309,6 @@
     flex-basis: min(308px, 100%);
     min-width: 0;
     height: 216px;
-  }
-  .inspiration .gallery-search {
-    min-height: var(--ui-control-size-touch);
   }
   .inspiration-grid {
     gap: 24px 12px;
