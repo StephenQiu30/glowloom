@@ -18,7 +18,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-const arkPresetVersion = "6da07a12-0000-4000-8000-000000000001/"
+const arkPresetVersion = "6da07a13-0000-4000-8000-000000000001/"
 
 func TestSeedancePresetsCheckKeyAndEnableWithoutGeneratingOrCharging(t *testing.T) {
 	for _, item := range []struct{ key, upstream string }{
