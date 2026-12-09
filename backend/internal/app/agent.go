@@ -100,6 +100,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	if runtime != nil {
 		builtinSkills = runtime.ListBuiltinSkills
 	}
+	agenthttp.RegisterReminderSettings(protected, boundary.Store)
 	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
 	agenthttp.RegisterSkillCatalog(api, builtinSkills)
 	agenthttp.RegisterAdminGovernance(protected, options.Origin, options.ServiceToken)

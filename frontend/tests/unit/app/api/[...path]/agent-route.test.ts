@@ -16,6 +16,8 @@ const context = (path: string) => ({
 afterEach(() => restoreGlobals());
 
 it.each([
+  ["GET", "me/agent/reminder-settings", ""],
+  ["PUT", "me/agent/reminder-settings", ""],
   ["GET", `${base}/episodes/${id}/production`, ""],
   ["PUT", `${base}/episodes/${id}/production`, ""],
   ["POST", `${base}/episodes/${id}/storyboard`, ""],

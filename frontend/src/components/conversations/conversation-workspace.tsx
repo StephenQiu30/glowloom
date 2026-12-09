@@ -25,21 +25,12 @@ import {
 } from "./conversation-state";
 import { cn } from "cn";
 import { ConversationThread } from "./conversation-thread";
-import { ConversationMediaSettings } from "./conversation-media-settings";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
 import type { ProjectSource } from "./project-citation";
 import { CircleAlert } from "lucide-react";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { ConversationMessageSkeleton } from "@/components/layout/loading-state";
-import {
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { ModelPicker } from "@/components/generation/model-picker";
 import { Button } from "@/components/ui/button";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import { PersonalMemoryDialog } from "./personal-memory-dialog";
@@ -56,7 +47,6 @@ export function ConversationWorkspace({
   ref,
   onChooseProject,
   onSessionTitleChange,
-  panelSettings,
   headerActions,
   projectControl,
   projectSetting,
@@ -83,7 +73,6 @@ export function ConversationWorkspace({
 }: ConversationOptions & {
   ref?: Ref<ConversationWorkspaceHandle>;
   onChooseProject: () => void;
-  panelSettings?: boolean;
   onSessionTitleChange?: (title?: string) => void;
   headerActions?: ReactNode;
   projectControl?: ReactNode;
@@ -301,53 +290,6 @@ export function ConversationWorkspace({
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >
-      {panel && panelSettings && (
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Agent 设置</DialogTitle>
-          </DialogHeader>
-          <Field>
-            <FieldLabel>对话模型</FieldLabel>
-            <ModelPicker
-              label="对话模型"
-              models={c.models}
-              value={c.model?.current_version?.id}
-              disabled={
-                !authorized ||
-                c.phase !== "idle" ||
-                c.modelCatalogLoading ||
-                !!c.modelCatalogError
-              }
-              onSelect={(model) =>
-                c.changeSettings({ ...c.settings, modelKey: model.key })
-              }
-            />
-          </Field>
-          <ConversationMediaSettings
-            projectID={options.projectID}
-            authorized={authorized}
-            disabled={c.phase !== "idle"}
-            value={c.settings.mediaPreferences ?? {}}
-            onChange={(mediaPreferences) =>
-              c.changeSettings({ ...c.settings, mediaPreferences })
-            }
-          />
-          <Field>
-            <FieldLabel htmlFor="project-assistant-budget">
-              本轮预算上限（元）
-            </FieldLabel>
-            <Input
-              id="project-assistant-budget"
-              inputMode="decimal"
-              disabled={!authorized || c.phase !== "idle"}
-              value={c.settings.budget}
-              onChange={(e) =>
-                c.changeSettings({ ...c.settings, budget: e.target.value })
-              }
-            />
-          </Field>
-        </DialogContent>
-      )}
       {c.evidenceSource && readable && (
         <div className="flex items-center gap-2 px-2 text-sm">
           <span>本轮引用 · {c.evidenceSource.title}</span>

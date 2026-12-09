@@ -607,3 +607,26 @@ export async function listExploreSkills(options?: RequestOptions) {
     ...(options || {}),
   });
 }
+
+/** 读取 Agent 积分提醒设置 GET /api/me/agent/reminder-settings */
+export async function getAgentReminderSettings(options?: RequestOptions) {
+  return request<API.ReminderSettings>("/api/me/agent/reminder-settings", {
+    method: "GET",
+    ...(options || {}),
+  });
+}
+
+/** 保存 Agent 积分提醒设置 PUT /api/me/agent/reminder-settings */
+export async function saveAgentReminderSettings(
+  body: API.ReminderSettingsUpdate,
+  options?: RequestOptions,
+) {
+  return request<API.ReminderSettings>("/api/me/agent/reminder-settings", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}

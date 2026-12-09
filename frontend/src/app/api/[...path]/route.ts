@@ -505,6 +505,11 @@ const identityRoutes: {
     query: [],
   },
   {
+    pattern: `me/agent/reminder-settings`,
+    methods: ["GET", "PUT"],
+    query: [],
+  },
+  {
     pattern: `me/invitations/preview`,
     methods: ["POST"],
     query: [],

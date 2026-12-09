@@ -8831,4 +8831,20 @@ declare namespace API {
     current_org_id?: string;
     state?: ProjectState;
   };
+
+  type ReminderSettings = {
+    credit_mode?: string;
+    credit_threshold?: number;
+    model_change?: boolean;
+    reference_video?: boolean;
+    revision?: number;
+  };
+
+  type ReminderSettingsUpdate = {
+    credit_mode: string;
+    credit_threshold: number;
+    model_change: boolean;
+    reference_video: boolean;
+    revision: number;
+  };
 }

@@ -853,6 +853,11 @@ export function ConversationThread({
                             <p>
                               {isBatch ? "请确认生成清单" : "请确认创作方案"}
                             </p>
+                            <GenerationReminder
+                              reasons={
+                                state.proposal.candidate.reminder_reasons
+                              }
+                            />
                             {batch ? (
                               <ol
                                 aria-label="待确认的生成任务"
@@ -1154,5 +1159,25 @@ function DraftDeliveryLinks({
           />
         )}
     </nav>
+  );
+}
+
+function GenerationReminder({ reasons }: { reasons: unknown }) {
+  if (!Array.isArray(reasons)) return null;
+  const labels: Record<string, string> = {
+    reference_video: "此方案使用参考视频",
+    model_change: "此方案更改了模型或分辨率",
+    credit_threshold: "预计积分达到提醒阈值",
+  };
+  const messages = reasons.flatMap((reason: unknown) =>
+    typeof reason === "string" && Object.hasOwn(labels, reason)
+      ? [labels[reason]]
+      : [],
+  );
+  if (!messages.length) return null;
+  return (
+    <Alert>
+      <AlertDescription>{messages.join("。")}</AlertDescription>
+    </Alert>
   );
 }

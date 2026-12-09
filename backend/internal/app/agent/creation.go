@@ -352,10 +352,28 @@ func (b *Boundary) proposeOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	return b.submitCreationProposal(tx, key, in.Grant, candidate, revision, version.String(), quoted.QuoteMicros)
+	return b.submitCreationProposal(tx, s, key, in.Grant, candidate, revision, version.String(), quoted.QuoteMicros, []uuid.UUID{requested.OperationID})
 }
 
-func (b *Boundary) submitCreationProposal(tx *gorm.DB, key uuid.UUID, grant domain.Grant, candidate json.RawMessage, revision int64, priceVersion string, amount int64) (domain.CallResult, error) {
+func (b *Boundary) submitCreationProposal(tx *gorm.DB, scope domain.Scope, key uuid.UUID, grant domain.Grant, candidate json.RawMessage, revision int64, priceVersion string, amount int64, operations []uuid.UUID) (domain.CallResult, error) {
+	reasons, err := generationReminders(tx, scope, grant.RootRunID, operations, amount)
+	if err != nil {
+		return domain.CallResult{}, err
+	}
+	if len(reasons) > 0 {
+		var snapshot map[string]json.RawMessage
+		if err := json.Unmarshal(candidate, &snapshot); err != nil {
+			return domain.CallResult{}, err
+		}
+		snapshot["reminder_reasons"], err = json.Marshal(reasons)
+		if err != nil {
+			return domain.CallResult{}, err
+		}
+		candidate, err = json.Marshal(snapshot)
+		if err != nil {
+			return domain.CallResult{}, err
+		}
+	}
 	proposal, err := b.Store.ProposeInTransaction(tx, domain.ProposalInput{Grant: grant, RequestID: uuid.NewSHA1(key, []byte("proposal")), CandidateHash: domain.Hash(candidate), CanvasRevision: revision, PriceVersion: priceVersion, BudgetMicros: amount, Candidate: candidate})
 	if err != nil {
 		return domain.CallResult{}, err

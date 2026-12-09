@@ -36,3 +36,4 @@
 \ir schema/30-diagnostics.sql
 \ir schema/31-analytics.sql
 \ir schema/32-canvas-authority.sql
+\ir schema/33-agent-settings.sql

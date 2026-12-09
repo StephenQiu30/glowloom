@@ -602,7 +602,8 @@ function ProjectWorkspace({
       scopeID={scopeID}
       locked={locked}
       stageActions={
-        tab === "assets" && assetView === "list" && (
+        tab === "assets" &&
+        assetView === "list" && (
           <div
             className={styles.workflowFooter}
             role="group"
@@ -790,7 +791,6 @@ function ProjectWorkspace({
           writable={canWrite}
           onSelect={switchConversation}
           onRename={setConversationTitle}
-          settingsAvailable={!referenceState}
         />
       }
       assistant={
@@ -837,7 +837,6 @@ function ProjectWorkspace({
                 scriptExcerpt={excerpt}
                 panel
                 compactEntry
-                panelSettings
                 onSessionTitleChange={setConversationTitle}
                 onCanvasSceneApplied={(scene) => {
                   if (

@@ -31,6 +31,7 @@ import {
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { readErrorMessage } from "@/lib/read-error";
+import { DramaAgentSettings } from "./drama-agent-settings";
 
 export function DramaAssistantToolbar({
   projectID,
@@ -40,7 +41,6 @@ export function DramaAssistantToolbar({
   title,
   locked,
   writable,
-  settingsAvailable,
   onSelect,
   onRename,
 }: {
@@ -51,7 +51,6 @@ export function DramaAssistantToolbar({
   title: string;
   locked: boolean;
   writable: boolean;
-  settingsAvailable: boolean;
   onSelect: (id?: string) => void;
   onRename: (title: string) => void;
 }) {
@@ -194,12 +193,9 @@ export function DramaAssistantToolbar({
         onClick={() => onSelect()}
       />
       <DialogTrigger asChild>
-        <IconAction
-          label="Agent 设置"
-          icon={Settings2}
-          disabled={!settingsAvailable}
-        />
+        <IconAction label="Agent 设置" icon={Settings2} />
       </DialogTrigger>
+      <DramaAgentSettings actorID={actorID} />
       <Dialog
         open={rename !== null}
         onOpenChange={(v) => {

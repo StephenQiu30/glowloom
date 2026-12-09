@@ -106,11 +106,12 @@ type batchItem struct {
 }
 
 type batchCandidate struct {
-	Kind           string      `json:"kind"`
-	BatchID        uuid.UUID   `json:"batch_id"`
-	Items          []batchItem `json:"items"`
-	TotalMicros    int64       `json:"total_micros"`
-	CanvasRevision int64       `json:"canvas_revision"`
+	Kind            string      `json:"kind"`
+	BatchID         uuid.UUID   `json:"batch_id"`
+	Items           []batchItem `json:"items"`
+	TotalMicros     int64       `json:"total_micros"`
+	CanvasRevision  int64       `json:"canvas_revision"`
+	ReminderReasons []string    `json:"reminder_reasons,omitempty"`
 }
 
 func (b *Boundary) quoteBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
@@ -211,6 +212,7 @@ func (v proposalValidator) validateBatch(ctx context.Context, s domain.Scope, p 
 	if err != nil {
 		return frozen, err
 	}
+	frozen.ReminderReasons = nil
 	if !reflect.DeepEqual(current, frozen) || p.BudgetMicros != current.TotalMicros || p.CanvasRevision != current.CanvasRevision || p.PriceVersion != current.BatchID.String() {
 		return frozen, domain.ErrConflict
 	}
@@ -236,7 +238,11 @@ func (b *Boundary) proposeBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	return b.submitCreationProposal(tx, key, in.Grant, raw, candidate.CanvasRevision, candidate.BatchID.String(), candidate.TotalMicros)
+	operations := make([]uuid.UUID, 0, len(candidate.Items))
+	for _, item := range candidate.Items {
+		operations = append(operations, item.OperationID)
+	}
+	return b.submitCreationProposal(tx, s, key, in.Grant, raw, candidate.CanvasRevision, candidate.BatchID.String(), candidate.TotalMicros, operations)
 }
 
 type confirmedBatchItem struct {
