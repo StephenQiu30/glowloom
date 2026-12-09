@@ -1,7 +1,7 @@
 "use client";
 import Image from "next/image";
 import { useMemo, useState } from "react";
-import { FileText, ImageIcon, RotateCw } from "lucide-react";
+import { FileText, ImageIcon, RotateCw, Video } from "lucide-react";
 import { downloadDocumentAsset } from "@/api/media";
 import { DownloadButton } from "./download-button";
 import { useSpace } from "@/components/spaces/space-context";
@@ -14,6 +14,7 @@ import {
   type RequestContext,
 } from "@/lib/request";
 import { useProjectPreview } from "./use-project-preview";
+import { NearViewport } from "./near-viewport";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import dynamic from "next/dynamic";
@@ -27,7 +28,26 @@ type PreviewProps = {
   interactive?: boolean;
   playOnOpen?: boolean;
   compact?: boolean;
+  thumbnailKind?: "image" | "video";
 };
+export function ProjectMediaThumbnail({
+  kind,
+  ...props
+}: Pick<PreviewProps, "projectID" | "id" | "fit"> & {
+  kind: "image" | "video";
+}) {
+  return (
+    <NearViewport inline className="relative block size-full">
+      <ProjectMediaPreview
+        {...props}
+        kind={kind}
+        thumbnailKind={kind}
+        compact
+      />
+    </NearViewport>
+  );
+}
+
 export function ProjectMediaPreview({
   owner,
   ...props
@@ -39,6 +59,7 @@ export function ProjectMediaPreview({
     props.id,
     props.kind,
     props.revision,
+    props.thumbnailKind,
   ]);
   return owner ? (
     <AuthorizedProjectMedia key={key} {...props} {...owner} />
@@ -115,11 +136,17 @@ function AuthorizedProjectMedia({
       {...props}
     />
   ) : (
-    <PreviewSkeleton />
+    <PreviewSkeleton inline={!!props.thumbnailKind} />
   );
 }
 
-function PreviewSkeleton() {
+function PreviewSkeleton({ inline = false }: { inline?: boolean }) {
+  if (inline)
+    return (
+      <Skeleton asChild className="block size-full" aria-hidden>
+        <span />
+      </Skeleton>
+    );
   return (
     <div className="size-full" role="status">
       <Skeleton className="size-full" aria-hidden="true" />
@@ -139,6 +166,7 @@ function PlayableProjectPreview({
   fit = large ? "contain" : "cover",
   interactive = large,
   compact = false,
+  thumbnailKind,
   playOnOpen = false,
 }: PreviewProps & { context: RequestContext; signal?: AbortSignal }) {
   const { url, error, bindSource, playback, fail, retry } = useProjectPreview(
@@ -148,18 +176,23 @@ function PlayableProjectPreview({
     id,
     {
       allowDevelopmentURL: true,
+      thumbnailKind,
       expected: revision === undefined ? undefined : { kind, revision },
       signal,
     },
   );
   const [decoded, setDecoded] = useState(false);
+  const PlaceholderIcon = kind === "video" ? Video : ImageIcon;
   if (error)
     return (
       <span
         className="media-unavailable flex h-full items-center justify-center gap-2 text-xs text-muted-foreground"
         title="预览暂时不可用"
       >
-        <ImageIcon className="size-4 shrink-0" />
+        <PlaceholderIcon
+          className={thumbnailKind ? "size-8 shrink-0" : "size-4 shrink-0"}
+          aria-hidden
+        />
         <span className={compact ? "sr-only" : undefined}>预览暂时不可用</span>
         {large && (
           <Button
@@ -175,8 +208,8 @@ function PlayableProjectPreview({
         )}
       </span>
     );
-  if (!url) return <PreviewSkeleton />;
-  if (kind === "video")
+  if (!url) return <PreviewSkeleton inline={!!thumbnailKind} />;
+  if (kind === "video" && !thumbnailKind)
     return (
       <video
         {...playback}
@@ -209,13 +242,18 @@ function PlayableProjectPreview({
     );
   return (
     <>
-      {!decoded && <Skeleton className="absolute inset-0" aria-hidden />}
+      {!decoded && (
+        <Skeleton asChild className="absolute inset-0" aria-hidden>
+          <span />
+        </Skeleton>
+      )}
       <Image
         ref={bindSource}
         src={url}
         onLoad={() => setDecoded(true)}
-        alt="素材预览"
+        alt={thumbnailKind ? "" : "素材预览"}
         fill
+        loading={thumbnailKind ? "lazy" : undefined}
         sizes={large ? "80vw" : "280px"}
         unoptimized
         className={fit === "contain" ? "object-contain" : "object-cover"}

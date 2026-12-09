@@ -27,7 +27,7 @@ import {
 import { applyCanvasAssetCommand, listAssetCanvases } from "@/api/canvases";
 import { publishProjectInvalidation } from "@/components/projects/project-presentation-store";
 import { CanvasDeleteConfirmation } from "@/components/projects/canvas-delete-confirmation";
-import { ProjectMediaPreview } from "@/components/media/project-media";
+import { ProjectMediaThumbnail } from "@/components/media/project-media";
 import { useSpace } from "@/components/spaces/space-context";
 import { ContentState } from "@/components/layout/content-state";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
@@ -66,6 +66,7 @@ import { AssetCreateProject } from "@/components/projects/asset-create-project";
 import { ProjectCreationStatus } from "@/components/projects/project-creation";
 import { AssetTemplateList, type AssetTemplate } from "./asset-template-list";
 import {
+  AssetCardActions,
   AssetCardCover,
   AssetCardTitle,
   AssetCardMeta,
@@ -610,11 +611,7 @@ export function AssetCanvasList({
               {batch || locked ? (
                 <span className="contents">
                   <CanvasCover item={item} />
-                  <CanvasText
-                    item={item}
-                    sort={filters.sort}
-                    reserveAction={!batch}
-                  />
+                  <CanvasText item={item} sort={filters.sort} />
                 </span>
               ) : (
                 <Link
@@ -625,7 +622,7 @@ export function AssetCanvasList({
                   }
                 >
                   <CanvasCover item={item} />
-                  <CanvasText item={item} sort={filters.sort} reserveAction />
+                  <CanvasText item={item} sort={filters.sort} />
                 </Link>
               )}
             </Button>
@@ -638,11 +635,11 @@ export function AssetCanvasList({
                 onCheckedChange={() => toggle(item.id)}
               />
             ) : (
-              <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 motion-reduce:transition-none max-md:opacity-100 pointer-coarse:opacity-100">
+              <AssetCardActions>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="absolute top-2 right-2 max-md:size-11"
+                  className="max-md:size-11"
                   disabled={locked}
                   aria-pressed={item.favorite}
                   aria-label={`${item.favorite ? "取消收藏" : "收藏"}${item.name}`}
@@ -660,7 +657,7 @@ export function AssetCanvasList({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="absolute right-1 bottom-1 max-md:size-11"
+                      className="max-md:size-11"
                       disabled={locked}
                       onPointerDown={rememberDialogTrigger}
                       onFocus={rememberDialogTrigger}
@@ -725,7 +722,7 @@ export function AssetCanvasList({
                     </DropdownMenuGroup>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
+              </AssetCardActions>
             )}
           </article>
         ))}
@@ -890,13 +887,11 @@ function CanvasCover({ item }: { item: AssetCanvasItem }) {
   return (
     <AssetCardCover>
       {item.cover_asset_id && !item.cover_unavailable ? (
-        <ProjectMediaPreview
+        <ProjectMediaThumbnail
           projectID={item.project_id}
           id={item.cover_asset_id}
           kind="image"
-          compact
           fit="contain"
-          interactive={false}
         />
       ) : undefined}
     </AssetCardCover>
@@ -905,20 +900,15 @@ function CanvasCover({ item }: { item: AssetCanvasItem }) {
 function CanvasText({
   item,
   sort,
-  reserveAction,
 }: {
   item: AssetCanvasItem;
   sort: AssetFilters["sort"];
-  reserveAction: boolean;
 }) {
   const time = sort === "created" ? item.created_at : item.updated_at;
   return (
     <>
-      <AssetCardTitle reserveAction={reserveAction}>{item.name}</AssetCardTitle>
-      <AssetCardMeta
-        reserveAction={reserveAction}
-        title={new Date(time).toLocaleString("zh-CN")}
-      >
+      <AssetCardTitle>{item.name}</AssetCardTitle>
+      <AssetCardMeta title={new Date(time).toLocaleString("zh-CN")}>
         {item.collection === "legacy" ? "画布 · " : ""}
         {formatAssetTime(time)}
         {sort === "created" ? "创建" : "修改"}

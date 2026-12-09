@@ -722,7 +722,7 @@ function Library({
                     )}
                     <CardHeader className="px-0">
                       <CardTitle
-                        className="min-w-0 self-center truncate"
+                        className="line-clamp-2 min-w-0 self-center [overflow-wrap:anywhere] whitespace-normal"
                         title={item.title}
                       >
                         {item.title}

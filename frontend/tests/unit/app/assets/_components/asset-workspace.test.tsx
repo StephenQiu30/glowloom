@@ -135,6 +135,7 @@ jest.doMock("@/components/projects/project-picker", () => ({
 
 jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => <span>媒体预览</span>,
+  ProjectMediaThumbnail: () => <span>媒体预览</span>,
 }));
 
 jest.doMock("@/components/generation/task-detail", () => ({
@@ -359,7 +360,7 @@ const task = {
   id: "33333333-3333-4333-8333-333333333333",
   project_id: "44444444-4444-4444-8444-444444444444",
   capability: "image.generate",
-  status: "completed",
+  status: "completed" as const,
   model_name: "真实模型",
   create_time: "2026-10-28T01:00:00Z",
   prompt_preview: "本人的创作记录",

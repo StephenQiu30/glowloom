@@ -1,13 +1,14 @@
-import { getMediaPreview } from "@/api/media";
+import { getMediaPreview, previewLibraryMediaAsset } from "@/api/media";
 import {
   RequestError,
   type RequestContext,
   type RequestOptions,
 } from "@/lib/request";
-import { requirePreview } from "./library";
+import { requireLibraryThumbnail, requirePreview } from "./library";
 
 export type ProjectPreviewSelection = {
   expected?: { kind: string; revision?: number };
+  thumbnailKind?: "image" | "video";
   allowDevelopmentURL?: boolean;
 };
 
@@ -20,9 +21,41 @@ export async function readProjectMediaPreview(
   projectID: string,
   assetID: string,
   signal?: RequestOptions["signal"],
-  { expected, allowDevelopmentURL }: ProjectPreviewSelection = {},
-) {
+  {
+    expected,
+    thumbnailKind,
+    allowDevelopmentURL,
+  }: ProjectPreviewSelection = {},
+): Promise<ProjectPreviewGrant> {
   checkPreviewSignal(signal);
+  if (thumbnailKind) {
+    const value = await previewLibraryMediaAsset(
+      { scope: "project", project_id: projectID, item_id: assetID },
+      { signal },
+    );
+    checkPreviewSignal(signal);
+    const { url, expiresAt } = requireLibraryThumbnail(
+      value,
+      assetID,
+      thumbnailKind,
+      allowDevelopmentURL,
+    );
+    if (
+      expected?.revision !== undefined &&
+      value.asset?.revision !== expected.revision
+    )
+      throw new RequestError("invalid_receipt");
+    return {
+      asset: {
+        id: assetID,
+        project_id: projectID,
+        kind: thumbnailKind,
+        revision: value.asset?.revision,
+      },
+      url,
+      expiresAt,
+    };
+  }
   const value = await getMediaPreview(
     { pid: projectID, asset_id: assetID },
     { signal },
@@ -47,9 +80,11 @@ export async function readProjectMediaPreview(
   };
 }
 
-export type ProjectPreviewGrant = Awaited<
-  ReturnType<typeof readProjectMediaPreview>
->;
+export type ProjectPreviewGrant = {
+  asset: API.AssetSummary;
+  url: string;
+  expiresAt: number;
+};
 
 export function requireLiveProjectMediaPreview(
   grant: Pick<ProjectPreviewGrant, "expiresAt">,
@@ -122,6 +157,7 @@ export function retainProjectPreview(
     assetID,
     selection.expected?.revision,
     selection.expected?.kind,
+    selection.thumbnailKind,
     selection.allowDevelopmentURL === true,
   ]);
   let entry = entries.get(key);

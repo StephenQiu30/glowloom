@@ -109,3 +109,24 @@ it("来源变化后继续确认已入队的原批，复用原解码和结果", a
   expect(f.submit).toHaveBeenCalledTimes(1);
   expect(derive).toHaveBeenCalledTimes(1);
 });
+
+it("用方向键移动裁剪区域后仍提交原有的比例坐标", async () => {
+  const getBounds = HTMLElement.prototype.getBoundingClientRect;
+  jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("ReactCrop__child-wrapper")
+        ? new DOMRect(0, 0, 200, 100)
+        : getBounds.call(this);
+    });
+  setup();
+  fireEvent.keyDown(await screen.findByLabelText(/裁剪区域/), {
+    key: "ArrowRight",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "确认裁剪" }));
+  await waitFor(() => expect(derive).toHaveBeenCalled());
+  expect(derive).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+    kind: "crop",
+    params: { x: 0.125, y: 0.12, width: 0.76, height: 0.76 },
+  });
+});

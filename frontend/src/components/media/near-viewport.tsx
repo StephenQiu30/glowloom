@@ -2,19 +2,28 @@
 
 import { inView } from "motion";
 import { useCallback, useState, type ReactNode } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 /** Keep the reserved space while deferring private reads and player mounts. */
 export function NearViewport({
   children,
-  placeholder,
   className,
+  inline = false,
+  placeholder = inline ? (
+    <Skeleton asChild className="block size-full" aria-hidden>
+      <span />
+    </Skeleton>
+  ) : (
+    <Skeleton className="size-full" aria-hidden />
+  ),
 }: {
   children: ReactNode;
-  placeholder: ReactNode;
+  placeholder?: ReactNode;
   className?: string;
+  inline?: boolean;
 }) {
   const [ready, setReady] = useState(false);
-  const observe = useCallback((element: HTMLDivElement | null) => {
+  const observe = useCallback((element: HTMLElement | null) => {
     if (!element) return;
     if (!window.IntersectionObserver) {
       setReady(true);
@@ -22,9 +31,10 @@ export function NearViewport({
     }
     return inView(element, () => setReady(true), { margin: "160px" });
   }, []);
+  const Container = inline ? "span" : "div";
   return (
-    <div ref={observe} className={className}>
+    <Container ref={observe} className={className}>
       {ready ? children : placeholder}
-    </div>
+    </Container>
   );
 }

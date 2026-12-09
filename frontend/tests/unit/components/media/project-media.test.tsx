@@ -12,14 +12,19 @@ import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn } from "../../../test-mocks";
 
-const api = (() => ({ preview: mockFn(), download: mockFn() }))();
+const api = (() => ({
+  preview: mockFn(),
+  library: mockFn(),
+  download: mockFn(),
+}))();
 
 jest.doMock("@/api/media", () => ({
   getMediaPreview: api.preview,
+  previewLibraryMediaAsset: api.library,
   downloadDocumentAsset: api.download,
 }));
 
-const { ProjectMediaPreview } =
+const { ProjectMediaPreview, ProjectMediaThumbnail } =
   require("@/components/media/project-media") as typeof import("@/components/media/project-media");
 const { SpaceContext } =
   require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
@@ -78,8 +83,93 @@ afterEach(() => {
   setCSRFToken(null);
   setCreationScope(null);
   api.preview.mockReset();
+  api.library.mockReset();
   api.download.mockReset();
   jest.restoreAllMocks();
+});
+
+it.each([
+  ["image", "thumb_256"],
+  ["video", "poster"],
+] as const)(
+  "列表的 %s 卡片进入可视区域才授权并读取 %s",
+  async (kind, variant) => {
+    const originalObserver = globalThis.IntersectionObserver;
+    let enter: (() => void) | undefined;
+    globalThis.IntersectionObserver = class {
+      constructor(private notify: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        enter = () =>
+          this.notify(
+            [{ target, isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    const thumbnail = `https://fixture.test/${variant}.png`;
+    const { expires_at } = receipt();
+    api.preview.mockResolvedValue(receipt());
+    api.library.mockResolvedValue({
+      ...receipt(),
+      asset: { id: "asset", kind, revision: 1 },
+      renditions: [
+        {
+          kind: "thumb_640",
+          url: "https://fixture.test/larger.png",
+          expires_at,
+        },
+        { kind: variant, url: thumbnail, expires_at },
+      ],
+    });
+    try {
+      const { container } = render(
+        <ProjectMediaThumbnail projectID="project" id="asset" kind={kind} />,
+      );
+      await act(async () => {});
+      expect(enter).toBeDefined();
+      expect(api.library).not.toHaveBeenCalled();
+      expect(container.querySelector("img, video")).toBeNull();
+      expect(
+        container.querySelector('span[data-slot="skeleton"]'),
+      ).not.toBeNull();
+      await act(async () => enter?.());
+      expect(api.library).toHaveBeenCalledWith(
+        { scope: "project", project_id: "project", item_id: "asset" },
+        expect.anything(),
+      );
+      expect(container.querySelector("img")?.getAttribute("src")).toBe(
+        thumbnail,
+      );
+      expect(container.querySelector("video")).toBeNull();
+      expect(api.preview).not.toHaveBeenCalled();
+
+      render(preview(kind));
+      await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
+      const detail =
+        kind === "video"
+          ? screen.getByLabelText("视频素材")
+          : screen.getByRole("img", { name: "素材预览" });
+      expect(detail.getAttribute("src")).toBe(url);
+    } finally {
+      globalThis.IntersectionObserver = originalObserver;
+    }
+  },
+);
+
+it("素材缺少视频封面时保留占位且不读取原视频", async () => {
+  api.library.mockResolvedValue({
+    ...receipt(),
+    asset: { id: "asset", kind: "video" },
+    renditions: [],
+  });
+  const { container } = render(
+    <ProjectMediaThumbnail projectID="project" id="asset" kind="video" />,
+  );
+  await screen.findByText("预览暂时不可用");
+  expect(container.querySelector("img, video")).toBeNull();
+  expect(api.preview).not.toHaveBeenCalled();
 });
 
 it("多个项目预览共用读取，空间退休同步移除仍挂载的媒体地址", async () => {

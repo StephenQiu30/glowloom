@@ -24,6 +24,14 @@ import {
   RotateCw,
   Trash2,
 } from "lucide-react";
+import { Card } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -33,6 +41,7 @@ import {
   PopoverAnchor,
 } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -514,8 +523,9 @@ export function CanvasLayerEditor({
         }
       >
         <PopoverAnchor asChild>
-          <div
-            className="layer-node"
+          <Card
+            appearance="plain"
+            className="layer-node gap-0"
             data-canvas-no-zoom
             data-canvas-shortcuts-ignore
             onPointerDown={(e) => {
@@ -544,14 +554,18 @@ export function CanvasLayerEditor({
                 </div>
               </>
             ) : (
-              <div className="layer-empty">
-                <Layers />
-                <p>添加图片，创作融合画面</p>
-                {addMenu}
-              </div>
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Layers />
+                  </EmptyMedia>
+                  <EmptyDescription>添加图片，创作融合画面</EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>{addMenu}</EmptyContent>
+              </Empty>
             )}
             {error && !editing && <p role="alert">{error}</p>}
-          </div>
+          </Card>
         </PopoverAnchor>
         <PopoverContent
           className="layer-node-popover"
@@ -614,211 +628,215 @@ export function CanvasLayerEditor({
             </DialogHeader>
             <div className="layer-workspace">
               <div className="layer-workarea">{stage(true)}</div>
-              <aside className="layer-inspector">
-                {addMenu}
-                <h3>图层 {board.images.length}</h3>
-                <div className="layer-list">
-                  {board.images.toReversed().map((i) => (
-                    <div key={i.key}>
-                      <Button
-                        variant={i.key === selected ? "secondary" : "ghost"}
-                        onClick={() => setSelected(i.key)}
-                      >
-                        {i.name}
-                      </Button>
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        disabled={!writable}
-                        aria-label={
-                          i.hidden ? "显示" + i.name : "隐藏" + i.name
-                        }
-                        onClick={() =>
-                          transform({ ...i, hidden: !i.hidden }, i)
-                        }
-                      >
-                        {i.hidden ? <EyeOff /> : <Eye />}
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-                {chosen && (
-                  <div className="layer-transforms">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="裁剪"
-                      title="裁剪"
-                      disabled={!writable || busy || !chosenFile}
-                      onClick={() =>
-                        void run(async (signal) => {
-                          if (!chosenFile) return;
-                          const grant = await readProjectMediaPreview(
-                            projectID,
-                            chosenFile.fileId,
-                            signal,
-                            {
-                              expected: {
-                                kind: "image",
-                                revision: Number(chosenFile.version),
-                              },
-                            },
-                          );
-                          signal.throwIfAborted();
-                          setCropTarget({
-                            layer: chosen,
-                            url: grant.url,
-                            width: grant.asset.width || board.width,
-                            height: grant.asset.height || board.height,
-                          });
-                        })
-                      }
-                    >
-                      <Crop />
-                    </Button>
-                    {[
-                      {
-                        name: "上移图层",
-                        icon: ArrowUp,
-                        act: () => reorder(1),
-                      },
-                      {
-                        name: "下移图层",
-                        icon: ArrowDown,
-                        act: () => reorder(-1),
-                      },
-                      {
-                        name: "旋转 90°",
-                        icon: RotateCw,
-                        act: () =>
-                          transform(
-                            {
-                              ...chosen,
-                              rotation: (chosen.rotation + 90) % 360,
-                            },
-                            chosen,
-                          ),
-                      },
-                      {
-                        name: "水平翻转",
-                        icon: FlipHorizontal2,
-                        act: () =>
-                          transform(
-                            { ...chosen, flipX: !chosen.flipX },
-                            chosen,
-                          ),
-                      },
-                      {
-                        name: "垂直翻转",
-                        icon: FlipVertical2,
-                        act: () =>
-                          transform(
-                            { ...chosen, flipY: !chosen.flipY },
-                            chosen,
-                          ),
-                      },
-                      {
-                        name: "适应画板",
-                        icon: Maximize2,
-                        act: () => {
-                          const portrait = chosen.rotation % 180 !== 0;
-                          const factor = Math.min(
-                            board.width /
-                              (portrait
-                                ? chosen.height * board.height
-                                : chosen.width * board.width),
-                            board.height /
-                              (portrait
-                                ? chosen.width * board.width
-                                : chosen.height * board.height),
-                          );
-                          transform(
-                            {
-                              ...chosen,
-                              x: 0.5,
-                              y: 0.5,
-                              width: chosen.width * factor,
-                              height: chosen.height * factor,
-                            },
-                            chosen,
-                          );
-                        },
-                      },
-                      {
-                        name: "删除图层",
-                        icon: Trash2,
-                        act: () =>
-                          changeBoard((b) => ({
-                            ...b,
-                            images: b.images.filter(
-                              (i) => i.key !== chosen.key,
-                            ),
-                          })),
-                      },
-                    ].map(({ name, icon: Icon, act }) => (
-                      <Button
-                        key={name}
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={name}
-                        title={name}
-                        disabled={!writable || busy}
-                        onClick={act}
-                      >
-                        <Icon />
-                      </Button>
-                    ))}
-                    {chosenFile && (
-                      <DownloadButton
-                        signal={requestContext.signal}
-                        filename={chosen.name}
-                        load={() =>
-                          readProjectImageBytes(
-                            projectID,
-                            chosenFile.fileId,
-                            chosenFile.version,
-                            requestContext.signal,
-                          )
-                        }
-                      >
-                        <Download />
-                        下载原图
-                      </DownloadButton>
-                    )}
-                  </div>
-                )}
-                <div className="layer-dimensions">
-                  {(["width", "height"] as const).map((key, index) => (
-                    <Label key={key}>
-                      {index ? "高度" : "宽度"}
-                      <Input
-                        type="number"
-                        min={1}
-                        max={4096}
-                        defaultValue={board[key]}
-                        key={board[key]}
-                        disabled={!writable || busy}
-                        onBlur={(e) => {
-                          const n = Number(e.currentTarget.value);
-                          if (!Number.isInteger(n) || n < 1 || n > 4096) {
-                            e.currentTarget.value = String(board[key]);
-                            return;
+              <ScrollArea className="layer-inspector-scroll" type="auto">
+                <aside className="layer-inspector" aria-label="图层设置">
+                  {addMenu}
+                  <h3>图层 {board.images.length}</h3>
+                  <div className="layer-list">
+                    {board.images.toReversed().map((i) => (
+                      <div key={i.key}>
+                        <Button
+                          variant={i.key === selected ? "secondary" : "ghost"}
+                          title={i.name}
+                          aria-pressed={i.key === selected}
+                          onClick={() => setSelected(i.key)}
+                        >
+                          {i.name}
+                        </Button>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          disabled={!writable}
+                          aria-label={
+                            i.hidden ? "显示" + i.name : "隐藏" + i.name
                           }
-                          if (n !== board[key])
+                          onClick={() =>
+                            transform({ ...i, hidden: !i.hidden }, i)
+                          }
+                        >
+                          {i.hidden ? <EyeOff /> : <Eye />}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  {chosen && (
+                    <div className="layer-transforms">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="裁剪"
+                        title="裁剪"
+                        disabled={!writable || busy || !chosenFile}
+                        onClick={() =>
+                          void run(async (signal) => {
+                            if (!chosenFile) return;
+                            const grant = await readProjectMediaPreview(
+                              projectID,
+                              chosenFile.fileId,
+                              signal,
+                              {
+                                expected: {
+                                  kind: "image",
+                                  revision: Number(chosenFile.version),
+                                },
+                              },
+                            );
+                            signal.throwIfAborted();
+                            setCropTarget({
+                              layer: chosen,
+                              url: grant.url,
+                              width: grant.asset.width || board.width,
+                              height: grant.asset.height || board.height,
+                            });
+                          })
+                        }
+                      >
+                        <Crop />
+                      </Button>
+                      {[
+                        {
+                          name: "上移图层",
+                          icon: ArrowUp,
+                          act: () => reorder(1),
+                        },
+                        {
+                          name: "下移图层",
+                          icon: ArrowDown,
+                          act: () => reorder(-1),
+                        },
+                        {
+                          name: "旋转 90°",
+                          icon: RotateCw,
+                          act: () =>
+                            transform(
+                              {
+                                ...chosen,
+                                rotation: (chosen.rotation + 90) % 360,
+                              },
+                              chosen,
+                            ),
+                        },
+                        {
+                          name: "水平翻转",
+                          icon: FlipHorizontal2,
+                          act: () =>
+                            transform(
+                              { ...chosen, flipX: !chosen.flipX },
+                              chosen,
+                            ),
+                        },
+                        {
+                          name: "垂直翻转",
+                          icon: FlipVertical2,
+                          act: () =>
+                            transform(
+                              { ...chosen, flipY: !chosen.flipY },
+                              chosen,
+                            ),
+                        },
+                        {
+                          name: "适应画板",
+                          icon: Maximize2,
+                          act: () => {
+                            const portrait = chosen.rotation % 180 !== 0;
+                            const factor = Math.min(
+                              board.width /
+                                (portrait
+                                  ? chosen.height * board.height
+                                  : chosen.width * board.width),
+                              board.height /
+                                (portrait
+                                  ? chosen.width * board.width
+                                  : chosen.height * board.height),
+                            );
+                            transform(
+                              {
+                                ...chosen,
+                                x: 0.5,
+                                y: 0.5,
+                                width: chosen.width * factor,
+                                height: chosen.height * factor,
+                              },
+                              chosen,
+                            );
+                          },
+                        },
+                        {
+                          name: "删除图层",
+                          icon: Trash2,
+                          act: () =>
                             changeBoard((b) => ({
                               ...b,
-                              [key]: n,
-                              images: b.images.map((i) => ({
-                                ...i,
-                                [key]: (i[key] * b[key]) / n,
-                              })),
-                            }));
-                        }}
-                      />
-                    </Label>
-                  ))}
-                </div>
-              </aside>
+                              images: b.images.filter(
+                                (i) => i.key !== chosen.key,
+                              ),
+                            })),
+                        },
+                      ].map(({ name, icon: Icon, act }) => (
+                        <Button
+                          key={name}
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={name}
+                          title={name}
+                          disabled={!writable || busy}
+                          onClick={act}
+                        >
+                          <Icon />
+                        </Button>
+                      ))}
+                      {chosenFile && (
+                        <DownloadButton
+                          signal={requestContext.signal}
+                          filename={chosen.name}
+                          load={() =>
+                            readProjectImageBytes(
+                              projectID,
+                              chosenFile.fileId,
+                              chosenFile.version,
+                              requestContext.signal,
+                            )
+                          }
+                        >
+                          <Download />
+                          下载原图
+                        </DownloadButton>
+                      )}
+                    </div>
+                  )}
+                  <div className="layer-dimensions">
+                    {(["width", "height"] as const).map((key, index) => (
+                      <Label key={key}>
+                        {index ? "高度" : "宽度"}
+                        <Input
+                          type="number"
+                          min={1}
+                          max={4096}
+                          defaultValue={board[key]}
+                          key={board[key]}
+                          disabled={!writable || busy}
+                          onBlur={(e) => {
+                            const n = Number(e.currentTarget.value);
+                            if (!Number.isInteger(n) || n < 1 || n > 4096) {
+                              e.currentTarget.value = String(board[key]);
+                              return;
+                            }
+                            if (n !== board[key])
+                              changeBoard((b) => ({
+                                ...b,
+                                [key]: n,
+                                images: b.images.map((i) => ({
+                                  ...i,
+                                  [key]: (i[key] * b[key]) / n,
+                                })),
+                              }));
+                          }}
+                        />
+                      </Label>
+                    ))}
+                  </div>
+                </aside>
+              </ScrollArea>
             </div>
             <div className="layer-annotation-tools" ref={setToolbar} />
             {options}

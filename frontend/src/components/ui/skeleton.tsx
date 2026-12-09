@@ -1,8 +1,14 @@
 import { cn } from "cn";
+import { Slot } from "radix-ui";
 
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
+function Skeleton({
+  className,
+  asChild = false,
+  ...props
+}: React.ComponentProps<"div"> & { asChild?: boolean }) {
+  const Component = asChild ? Slot.Root : "div";
   return (
-    <div
+    <Component
       data-slot="skeleton"
       className={cn("animate-pulse rounded-md bg-muted", className)}
       {...props}

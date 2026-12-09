@@ -115,6 +115,30 @@ export function requirePreview(
     throw new RequestError("invalid_receipt");
   return u;
 }
+export function requireLibraryThumbnail(
+  value: API.LibraryMediaPreview,
+  id: string,
+  kind: "image" | "video",
+  allowDevelopmentURL = false,
+) {
+  if (value.asset?.kind !== kind) throw new RequestError("invalid_receipt");
+  const renditions = value.renditions ?? [];
+  const thumbnail =
+    kind === "video"
+      ? renditions.find((item) => item.kind === "poster")
+      : (renditions.find((item) => item.kind === "thumb_256") ??
+        renditions.find((item) => item.kind === "thumb_640"));
+  const url = requirePreview(
+    {
+      asset: value.asset,
+      url: thumbnail?.url,
+      expires_at: thumbnail?.expires_at,
+    },
+    id,
+    allowDevelopmentURL,
+  );
+  return { url, expiresAt: Date.parse(thumbnail!.expires_at!) };
+}
 export function mediaError(error: unknown) {
   if (error instanceof RequestError) {
     if (error.status === 401) return "登录已失效，请重新登录后重试。";

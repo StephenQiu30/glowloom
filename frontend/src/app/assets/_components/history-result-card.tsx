@@ -9,7 +9,13 @@ import {
   Music,
   Video,
 } from "lucide-react";
-import { ProjectMediaPreview } from "@/components/media/project-media";
+import { ProjectMediaThumbnail } from "@/components/media/project-media";
+import {
+  AssetCardActions,
+  AssetCardCover,
+  AssetCardMeta,
+  AssetCardTitle,
+} from "@/components/assets/asset-card-parts";
 import { generationStatusLabel } from "@/components/generation/contracts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -73,13 +79,12 @@ export function HistoryResultCard({
           ? Music
           : FileText;
   const title = historyCardTitle(card);
-  const media =
-    output?.media_asset_id &&
-    output.moderation_status === "passed" &&
-    ["image", "video"].includes(output.kind ?? "");
   const metadata = [output?.resolution, output?.ratio, card.task.model_name]
     .filter(Boolean)
     .join(" · ");
+  const caption =
+    [generationStatusLabel(card.task), metadata].filter(Boolean).join(" · ") ||
+    new Date(card.task.create_time).toLocaleString("zh-CN");
   return (
     <article
       className="group relative min-w-0 [contain-intrinsic-size:auto_16rem] [content-visibility:auto]"
@@ -89,36 +94,26 @@ export function HistoryResultCard({
         ref={previewTrigger}
         variant="ghost"
         data-variant="asset-card"
+        data-size="asset-card"
         disabled={disabled}
         aria-pressed={batch ? checked : undefined}
-        className="h-auto w-full min-w-0 flex-col items-stretch gap-2 overflow-hidden p-0 text-left font-normal"
         onClick={batch ? onToggle : openPreview}
       >
-        <span
-          data-asset-cover
-          className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-card ring-1 ring-border/70"
-        >
-          {media ? (
-            <ProjectMediaPreview
+        <AssetCardCover shape="square">
+          {output?.media_asset_id &&
+          output.moderation_status === "passed" &&
+          (output.kind === "image" || output.kind === "video") ? (
+            <ProjectMediaThumbnail
               projectID={card.task.project_id}
-              id={output.media_asset_id!}
+              id={output.media_asset_id}
               kind={output.kind}
-              compact
-              interactive={false}
             />
           ) : (
             <Icon className="size-8 text-muted-foreground" aria-hidden="true" />
           )}
-        </span>
-        <span className="line-clamp-1 w-full truncate text-xs font-medium text-foreground">
-          {title}
-        </span>
-        <span className="w-full truncate text-[11px] text-muted-foreground">
-          {[generationStatusLabel(card.task), metadata]
-            .filter(Boolean)
-            .join(" · ") ||
-            new Date(card.task.create_time).toLocaleString("zh-CN")}
-        </span>
+        </AssetCardCover>
+        <AssetCardTitle>{title}</AssetCardTitle>
+        <AssetCardMeta title={caption}>{caption}</AssetCardMeta>
       </Button>
       {batch ? (
         <Checkbox
@@ -129,7 +124,7 @@ export function HistoryResultCard({
           onCheckedChange={onToggle}
         />
       ) : (
-        <div className="absolute top-2 right-2 flex gap-1 rounded-lg bg-popover/90 p-1 text-popover-foreground opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none max-md:opacity-100">
+        <AssetCardActions>
           <Button
             size="icon"
             variant="ghost"
@@ -187,7 +182,7 @@ export function HistoryResultCard({
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
+        </AssetCardActions>
       )}
     </article>
   );

@@ -6,7 +6,6 @@ import { parseAspectRatio } from "@/components/canvas/runtime/lib/media/media-si
 import { NearViewport } from "@/components/media/near-viewport";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 
 export function ResultFrame({
   kind,
@@ -67,12 +66,5 @@ export function ResultMediaPreview({
     />
   );
   if (play) return preview;
-  return (
-    <NearViewport
-      className="relative size-full"
-      placeholder={<Skeleton className="size-full" aria-hidden />}
-    >
-      {preview}
-    </NearViewport>
-  );
+  return <NearViewport className="relative size-full">{preview}</NearViewport>;
 }

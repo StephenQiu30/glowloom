@@ -4,7 +4,13 @@ import Image from "next/image";
 import { File, ImageIcon, Music, Video, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { previewLibraryMediaAsset } from "@/api/media";
-import { requirePreview, type LibraryItem } from "./library";
+import {
+  requireLibraryThumbnail,
+  requirePreview,
+  type LibraryItem,
+} from "./library";
+import { NearViewport } from "./near-viewport";
+
 export function AssetPreview({
   item,
   large = false,
@@ -12,17 +18,39 @@ export function AssetPreview({
   item: LibraryItem;
   large?: boolean;
 }) {
+  if (large) return <LibraryMediaPreview item={item} large />;
+  return (
+    <NearViewport inline className="relative grid size-full place-items-center">
+      <LibraryMediaPreview item={item} large={false} />
+    </NearViewport>
+  );
+}
+
+function LibraryMediaPreview({
+  item,
+  large,
+}: {
+  item: LibraryItem;
+  large: boolean;
+}) {
+  const kind = item.kind;
+  const visual = kind === "image" || kind === "video";
+  const readable = visual || (large && kind === "audio");
   const [url, setURL] = useState("");
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!["image", "video", "audio"].includes(item.kind)) return;
+    if (!readable) return;
     const controller = new AbortController();
     previewLibraryMediaAsset(
       { item_id: item.id, scope: "personal" },
       { signal: controller.signal },
     )
-      .then((v) => requirePreview(v, item.id))
+      .then((v) =>
+        !large && visual
+          ? requireLibraryThumbnail(v, item.id, kind).url
+          : requirePreview(v, item.id),
+      )
       .then((u) => {
         if (!controller.signal.aborted) setURL(u);
       })
@@ -30,7 +58,7 @@ export function AssetPreview({
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [item.id, item.kind, retry]);
+  }, [item.id, kind, large, readable, retry, visual]);
   const Icon =
     item.kind === "image"
       ? ImageIcon
@@ -39,18 +67,18 @@ export function AssetPreview({
         : item.kind === "audio"
           ? Music
           : File;
-  if (!["image", "video", "audio"].includes(item.kind))
+  if (!readable)
     return (
-      <div className="asset-placeholder">
+      <span className="asset-placeholder">
         <Icon size={36} strokeWidth={1.2} />
-        <span>下载原件以查看</span>
-      </div>
+        {large && <span>下载原件以查看</span>}
+      </span>
     );
   if (failed)
     return (
-      <div className="asset-placeholder">
+      <span className="asset-placeholder">
         <Icon />
-        <span>预览暂不可用</span>
+        <span className={large ? undefined : "sr-only"}>预览暂不可用</span>
         {large && (
           <Button
             variant="ghost"
@@ -64,13 +92,13 @@ export function AssetPreview({
             重试预览
           </Button>
         )}
-      </div>
+      </span>
     );
-  if (url && item.kind === "image")
+  if (url && (kind === "image" || (!large && kind === "video")))
     return (
       <Image
         src={url}
-        alt={item.title}
+        alt={large ? item.title : ""}
         fill
         unoptimized
         sizes="(max-width:700px) 50vw,25vw"
@@ -98,11 +126,9 @@ export function AssetPreview({
       />
     );
   return (
-    <div className="asset-placeholder">
+    <span className="asset-placeholder">
       <Icon size={36} strokeWidth={1.2} />
-      <span>
-        {url ? (item.kind === "video" ? "查看视频" : "播放音频") : "加载预览…"}
-      </span>
-    </div>
+      <span className={large ? undefined : "sr-only"}>加载预览…</span>
+    </span>
   );
 }

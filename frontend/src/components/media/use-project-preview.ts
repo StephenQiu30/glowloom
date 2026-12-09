@@ -37,6 +37,7 @@ export function useProjectPreview(
   assetID: string,
   {
     expected,
+    thumbnailKind,
     allowDevelopmentURL,
     renderSource,
     signal: viewSignal,
@@ -62,6 +63,7 @@ export function useProjectPreview(
     if (!available || sourceSignal.aborted) return;
     const lease = retainProjectPreview(context, projectID, assetID, {
       expected: kind === undefined ? undefined : { kind, revision },
+      thumbnailKind,
       allowDevelopmentURL,
     });
     const controller = new AbortController();
@@ -100,6 +102,7 @@ export function useProjectPreview(
     assetID,
     revision,
     kind,
+    thumbnailKind,
     allowDevelopmentURL,
     renderSource,
     sourceSignal,
@@ -117,6 +120,7 @@ export function useProjectPreview(
     assetID,
     revision,
     kind,
+    thumbnailKind,
     allowDevelopmentURL,
     renderSource,
     sourceSignal,
