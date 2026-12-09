@@ -19,18 +19,6 @@ services:
       retries: 3
       start_period: 15s
 
-  temporal:
-    image: temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e
-    command: ["server", "start-dev", "--ip", "0.0.0.0", "--headless", "--db-filename", "/home/temporal/temporal.db"]
-    restart: unless-stopped
-    volumes:
-      - temporal-data:/home/temporal
-    healthcheck:
-      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
-      interval: 5s
-      timeout: 4s
-      retries: 20
-
   agent:
     container_name: glowloom-agent
     build:
@@ -38,9 +26,6 @@ services:
       additional_contexts:
         proto: ./backend/api/proto
     image: glowloom/agent:current
-    depends_on:
-      temporal:
-        condition: service_healthy
     init: true
     restart: unless-stopped
     read_only: true
@@ -59,7 +44,7 @@ services:
       GLOWLOOM_AGENT_DB_DSN: ${GLOWLOOM_AGENT_DB_DSN:?Set the restricted glowloom_agent PostgreSQL DSN}
       GLOWLOOM_AGENT_SERVICE_TOKEN: ${GLOWLOOM_AGENT_SERVICE_TOKEN:?Set a separate Go-to-Agent token of at least 32 bytes}
       GLOWLOOM_AGENT_BUSINESS_TOKEN: ${GLOWLOOM_AGENT_BUSINESS_TOKEN:?Set a separate Agent-to-Go token of at least 32 bytes}
-      GLOWLOOM_AGENT_TEMPORAL_ADDRESS: ${GLOWLOOM_AGENT_TEMPORAL_ADDRESS:-temporal:7233}
+      GLOWLOOM_AGENT_TEMPORAL_ADDRESS: ${GLOWLOOM_AGENT_TEMPORAL_ADDRESS:-host.docker.internal:7233}
       GLOWLOOM_AGENT_TEMPORAL_NAMESPACE: ${GLOWLOOM_AGENT_TEMPORAL_NAMESPACE:-default}
       GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE: ${GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE:-glowloom-agent}
       GLOWLOOM_AGENT_POOL_MAX: "12"
@@ -242,6 +227,3 @@ services:
       timeout: 5s
       retries: 3
       start_period: 90s
-
-volumes:
-  temporal-data:

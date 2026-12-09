@@ -1,13 +1,8 @@
 # Single-host production overlay. HTTPS terminates at a host reverse proxy.
 # Requires Docker Compose 2.32+ for the merge tags below.
 services:
-  # Production must use an independently configured Temporal cluster, never start-dev.
-  temporal:
-    profiles: [local]
-
   agent:
     image: "glowloom/agent:${GLOWLOOM_RELEASE_TAG:?Set a unique release tag}"
-    depends_on: !reset []
     environment:
       GLOWLOOM_AGENT_TEMPORAL_ADDRESS: ${GLOWLOOM_AGENT_TEMPORAL_ADDRESS:?Set the production Temporal address}
       GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE: /run/secrets/temporal/ca.pem

@@ -41,7 +41,7 @@ cd glowloom
 
 启动前，按 [.env.example](.env.example) 与 [PROJECT](workspace/PROJECT.md) 准备本地配置：
 
-1. 可用的 PostgreSQL 18、Redis、Kafka 与对象存储。启用项目语义检索时，由环境负责人在外部 Milvus 离线准备并加载 `agent_project_evidence`，只给 Agent 配置可访问的 REST 地址及受限运行凭据。Go 不连接 Milvus。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
+1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。启用项目语义检索时，由环境负责人在外部 Milvus 离线准备并加载 `agent_project_evidence`，只给 Agent 配置可访问的 REST 地址及受限运行凭据。Go 不连接 Milvus。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
 2. `.env` 中的依赖连接、身份与会话密钥、协作令牌、两个方向独立的 Agent 服务令牌与受限 PostgreSQL DSN，模型接入另需凭据加密与请求 MAC 密钥。
 3. 与运行版本匹配的 PostgreSQL 结构。空库使用 [schema.sql](backend/db/schema.sql) 初始化。已有库在部署前核对实际结构。
 
@@ -114,7 +114,7 @@ chmod 600 .env.production
 
 生产 Compose 在宿主机从当前源码构建带唯一 `GLOWLOOM_RELEASE_TAG` 的应用镜像，Go 使用 `backend/Dockerfile` 的 `production` target；PostgreSQL、Redis、Kafka、对象存储和 Temporal 必须由外部生产服务提供。Agent 连接外部 Temporal 时强制挂载 CA、客户端证书和私钥，并以只读方式挂入容器。证书文件路径只写在未跟踪的 `.env.production` 中；证书需让 Agent 容器 UID 1000 可读，同时限制客户端私钥权限，不得设为全局可读。
 
-对公网的 HTTPS 应由宿主机反向代理终止，并转发到仅绑定回环地址的前端 `127.0.0.1:1122`；Workspace 仅在 `127.0.0.1:1130`。生产配置不发布 Go 后端端口，也不会启动 Temporal `start-dev`。设置好 `.env.production` 后运行：
+对公网的 HTTPS 应由宿主机反向代理终止，并转发到仅绑定回环地址的前端 `127.0.0.1:1122`；Workspace 仅在 `127.0.0.1:1130`。生产配置不发布 Go 后端端口，并通过 TLS 连接外部 Temporal 集群。设置好 `.env.production` 后运行：
 
 ```bash
 docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml config --quiet
@@ -170,7 +170,7 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 
 | 文件 | 用途 | 使用方式与现状 |
 | --- | --- | --- |
-| [`docker-compose.yml`](docker-compose.yml) | 本地应用栈入口，复用外部 PostgreSQL、Redis、Kafka 和对象存储；不负责部署基础设施或数据库结构。 | 仓库根目录执行 `docker compose up -d --build --wait`。默认配置含本地构建、回环地址和 Temporal `start-dev`。 |
+| [`docker-compose.yml`](docker-compose.yml) | 本地应用栈入口，复用外部 PostgreSQL、Redis、Kafka、Temporal 和对象存储；不负责部署基础设施或数据库结构。 | 仓库根目录执行 `docker compose up -d --build --wait`。默认配置含本地构建、回环地址，并通过 `host.docker.internal` 连接宿主机 Temporal。 |
 | [`docker-compose.dev.yml`](docker-compose.dev.yml) | Compose Watch 开发覆盖层，定义源码同步与镜像重建规则；不会自动叠加。 | 显式组合使用：`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch`。 |
 | [`docker-compose.prod.yml`](docker-compose.prod.yml) | 单机 Docker 生产覆盖层；使用 Go production 镜像、唯一发布标签和外部 mTLS Temporal，不发布后端宿主端口。 | 用 `--env-file .env.production` 与基础配置一起启动；宿主反向代理负责 HTTPS。该文件不部署数据库、Kafka、Redis 或 Temporal 集群。 |
 | [`.env.example`](.env.example)、[`.env.production.example`](.env.production.example) 与本地 `.env` / `.env.production` | 本地及生产环境变量模板和实际值。Compose 默认读取项目目录下的 `.env` 做插值；只有显式映射到服务 `environment`/`env_file` 的变量才会进入容器。 | 生产启动时显式传入 `--env-file .env.production`。`.env` 和 `.env.*` 被忽略；模板不放真实凭据。 |
@@ -183,7 +183,7 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Kafka、Temporal、Milvus 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
 | `agent/resources/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
 
-目前根目录三份 Compose 分别负责默认本地栈、开发热更新和单机生产覆盖；生产覆盖依赖已有 HTTPS 反向代理及外部数据/Temporal 服务，不等于完整生产平台。生产配置隐藏 Temporal `start-dev` 容器，并要求 `.env.production` 提供 TLS CA、客户端证书与私钥路径；证书只读挂载到 Agent 容器。`docker-compose-env.yml` 不需要创建，环境变量用 `.env` / `.env.production` 管理。
+目前根目录三份 Compose 分别负责默认本地栈、开发热更新和单机生产覆盖；生产覆盖依赖已有 HTTPS 反向代理及外部数据/Temporal 服务，不等于完整生产平台。生产配置要求 `.env.production` 提供 TLS CA、客户端证书与私钥路径；证书只读挂载到 Agent 容器。`docker-compose-env.yml` 不需要创建，环境变量用 `.env` / `.env.production` 管理。
 
 截图中的 `alerts.yaml` 只在外部 Prometheus 加载后才生效。Buf 配置目前没有 CI 门禁；技能元数据和 pnpm 策略则分别由技能发布流程和 pnpm 安装流程消费。
 
