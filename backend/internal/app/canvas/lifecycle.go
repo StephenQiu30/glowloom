@@ -19,6 +19,7 @@ const lifecycleAudience = "canvas-service"
 type LifecycleStore interface {
 	RegisterProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
 	AbortProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
+	ReadDocumentBinding(context.Context, uuid.UUID) (app.Location, error)
 	InvalidateAuthority(context.Context, uuid.UUID, []app.AuthorityVersion) error
 	PrepareAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
 	CancelAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
@@ -41,6 +42,24 @@ func (s *LifecycleServer) RegisterProject(ctx context.Context, req *pb.ProjectRe
 
 func (s *LifecycleServer) AbortProject(ctx context.Context, req *pb.ProjectRegistrationRequest) (*pb.ProjectRegistrationReceipt, error) {
 	return s.project(ctx, req, s.store.AbortProject)
+}
+
+func (s *LifecycleServer) GetDocumentBinding(ctx context.Context, req *pb.DocumentBindingRequest) (*pb.DocumentBinding, error) {
+	if err := authenticateInternalCanvas(ctx, s.token, lifecycleAudience); err != nil {
+		return nil, err
+	}
+	id, err := uuid.Parse(req.GetCanvasId())
+	if err != nil || id == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid Canvas document")
+	}
+	binding, err := s.store.ReadDocumentBinding(ctx, id)
+	if errors.Is(err, app.ErrNotFound) {
+		return nil, status.Error(codes.NotFound, "Canvas document unavailable")
+	}
+	if err != nil {
+		return nil, lifecycleError(err)
+	}
+	return &pb.DocumentBinding{CanvasId: binding.CanvasID.String(), ProjectId: binding.ProjectID.String(), ScopeId: binding.ScopeID.String()}, nil
 }
 
 func (s *LifecycleServer) project(ctx context.Context, req *pb.ProjectRegistrationRequest, action func(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)) (*pb.ProjectRegistrationReceipt, error) {
@@ -162,6 +181,22 @@ func NewLifecycleClient(origin, token string) (*LifecycleClient, error) {
 }
 
 func (c *LifecycleClient) Close() error { return c.conn.Close() }
+
+func (c *LifecycleClient) ReadDocumentBinding(ctx context.Context, canvasID uuid.UUID) (app.Location, error) {
+	var binding app.Location
+	out, err := c.Client.GetDocumentBinding(ctx, &pb.DocumentBindingRequest{CanvasId: canvasID.String()})
+	if status.Code(err) == codes.NotFound {
+		return binding, app.ErrNotFound
+	}
+	if err != nil {
+		return binding, err
+	}
+	if !readUUIDs([]string{out.GetCanvasId(), out.GetProjectId(), out.GetScopeId()}, []*uuid.UUID{&binding.CanvasID, &binding.ProjectID, &binding.ScopeID}) ||
+		binding.CanvasID != canvasID {
+		return binding, app.ErrServiceConflict
+	}
+	return binding, nil
+}
 
 func (c *LifecycleClient) RegisterProject(ctx context.Context, input app.ProjectRegistration) (app.ProjectRegistrationState, error) {
 	return lifecycleProject(ctx, input, c.Client.RegisterProject)

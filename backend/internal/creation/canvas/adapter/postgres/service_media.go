@@ -1,0 +1,52 @@
+package postgres
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+)
+
+type preparedMediaReader struct{}
+
+func (preparedMediaReader) Reference(ctx context.Context, actor identity.Principal, project, asset uuid.UUID) (media.AssetSummary, error) {
+	if _, err := admissionForProject(ctx, actor, project); err != nil {
+		return media.AssetSummary{}, err
+	}
+	value, ok := application.ReadPreparedMedia(ctx, asset)
+	if !ok || value.ProjectID != project || value.ID != asset {
+		return media.AssetSummary{}, media.ErrNotFound
+	}
+	return value, nil
+}
+
+// PrepareYjsMedia reads only the candidate's referenced identities while no
+// Canvas transaction is open. The commit validates the resulting facts and the
+// local purge fence against the exact candidate baseline.
+func (s *Store) PrepareYjsMedia(ctx context.Context, document application.DocumentDTO) (map[uuid.UUID]media.AssetSummary, error) {
+	if !s.independent {
+		return nil, nil
+	}
+	nodes := make([]domain.Node, 0, len(document.Nodes))
+	for _, item := range document.Nodes {
+		node := domain.Node{Config: item.Config, RefType: item.RefType, RefID: item.RefID}
+		if item.MediaRef != nil && !item.MediaRef.Empty {
+			node.RefType = domain.RefTypeMediaAsset
+			node.RefID = &item.MediaRef.AssetID
+		}
+		nodes = append(nodes, node)
+	}
+	ids, err := projectionRetainedMedia(domain.Document{Nodes: nodes})
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	access, ok := application.ReadAccessAdmission(ctx)
+	if !ok || access.DocumentID != document.ID || access.ProjectID != document.ProjectID || !access.Writable || access.MediaFacts == nil {
+		return nil, media.ErrUnavailable
+	}
+	return access.MediaFacts(ctx, ids)
+}

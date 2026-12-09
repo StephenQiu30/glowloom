@@ -312,6 +312,13 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 		if err != nil {
 			return YjsReceipt{}, err
 		}
+		if candidate != nil {
+			facts, err := s.prepareMedia(commitCtx, candidate.Projection)
+			if err != nil {
+				return YjsReceipt{}, err
+			}
+			commitCtx = context.WithValue(commitCtx, preparedMediaKey{}, facts)
+		}
 		result, err := s.store.CommitYjs(commitCtx, a, base, update, candidate, code)
 		if errors.Is(err, ErrYjsContention) {
 			continue

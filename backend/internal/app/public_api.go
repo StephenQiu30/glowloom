@@ -333,8 +333,17 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		agentOptions.CanvasAuthority = func(grants agentwireCanvasGrants) canvaspb.CanvasAuthorityServer {
 			return canvaswire.NewAuthorityServer(grants, canvaswire.SocketAuthority(database, auth), cfg.CanvasAuthorityToken, cfg.PublicOrigin).
 				WithProjectSocketAuthority(canvaswire.WorkspaceProjectSocketAuthority(database, auth)).
-				WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(database))
+				WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(database)).
+				WithMediaFacts(database)
 		}
+	}
+	if cfg.CanvasLifecycleOrigin != "" {
+		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+		if err != nil {
+			return nil, err
+		}
+		context.AfterFunc(socketLifetime, func() { _ = lifecycle.Close() })
+		agentOptions.CanvasBindings = lifecycle
 	}
 	deliverAgentControls, err := registerAgentBoundary(socketLifetime, router, api, protected, database, agentOptions, logger)
 	if err != nil {

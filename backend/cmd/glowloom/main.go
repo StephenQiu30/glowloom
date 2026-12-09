@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/canvascutover"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/evidenceoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopyoperator"
@@ -30,6 +31,9 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "canvas-cutover" {
+		return canvascutover.Run(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "project-copy-primary" {
 		return projectcopyoperator.Run(os.Args[2:])
 	}

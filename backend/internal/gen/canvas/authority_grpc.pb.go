@@ -22,6 +22,7 @@ const (
 	CanvasAuthority_ResolveGrant_FullMethodName          = "/glowloom.canvas.CanvasAuthority/ResolveGrant"
 	CanvasAuthority_AuthorizeSocket_FullMethodName       = "/glowloom.canvas.CanvasAuthority/AuthorizeSocket"
 	CanvasAuthority_AuthorizeGrantProject_FullMethodName = "/glowloom.canvas.CanvasAuthority/AuthorizeGrantProject"
+	CanvasAuthority_ResolveMediaFacts_FullMethodName     = "/glowloom.canvas.CanvasAuthority/ResolveMediaFacts"
 )
 
 // CanvasAuthorityClient is the client API for CanvasAuthority service.
@@ -31,6 +32,7 @@ type CanvasAuthorityClient interface {
 	ResolveGrant(ctx context.Context, in *ResolveGrantRequest, opts ...grpc.CallOption) (*ResolveGrantResponse, error)
 	AuthorizeSocket(ctx context.Context, in *AuthorizeSocketRequest, opts ...grpc.CallOption) (*AuthorizeSocketResponse, error)
 	AuthorizeGrantProject(ctx context.Context, in *AuthorizeGrantProjectRequest, opts ...grpc.CallOption) (*AuthorizeGrantProjectResponse, error)
+	ResolveMediaFacts(ctx context.Context, in *ResolveMediaFactsRequest, opts ...grpc.CallOption) (*ResolveMediaFactsResponse, error)
 }
 
 type canvasAuthorityClient struct {
@@ -71,6 +73,16 @@ func (c *canvasAuthorityClient) AuthorizeGrantProject(ctx context.Context, in *A
 	return out, nil
 }
 
+func (c *canvasAuthorityClient) ResolveMediaFacts(ctx context.Context, in *ResolveMediaFactsRequest, opts ...grpc.CallOption) (*ResolveMediaFactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveMediaFactsResponse)
+	err := c.cc.Invoke(ctx, CanvasAuthority_ResolveMediaFacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CanvasAuthorityServer is the server API for CanvasAuthority service.
 // All implementations must embed UnimplementedCanvasAuthorityServer
 // for forward compatibility.
@@ -78,6 +90,7 @@ type CanvasAuthorityServer interface {
 	ResolveGrant(context.Context, *ResolveGrantRequest) (*ResolveGrantResponse, error)
 	AuthorizeSocket(context.Context, *AuthorizeSocketRequest) (*AuthorizeSocketResponse, error)
 	AuthorizeGrantProject(context.Context, *AuthorizeGrantProjectRequest) (*AuthorizeGrantProjectResponse, error)
+	ResolveMediaFacts(context.Context, *ResolveMediaFactsRequest) (*ResolveMediaFactsResponse, error)
 	mustEmbedUnimplementedCanvasAuthorityServer()
 }
 
@@ -96,6 +109,9 @@ func (UnimplementedCanvasAuthorityServer) AuthorizeSocket(context.Context, *Auth
 }
 func (UnimplementedCanvasAuthorityServer) AuthorizeGrantProject(context.Context, *AuthorizeGrantProjectRequest) (*AuthorizeGrantProjectResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AuthorizeGrantProject not implemented")
+}
+func (UnimplementedCanvasAuthorityServer) ResolveMediaFacts(context.Context, *ResolveMediaFactsRequest) (*ResolveMediaFactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveMediaFacts not implemented")
 }
 func (UnimplementedCanvasAuthorityServer) mustEmbedUnimplementedCanvasAuthorityServer() {}
 func (UnimplementedCanvasAuthorityServer) testEmbeddedByValue()                         {}
@@ -172,6 +188,24 @@ func _CanvasAuthority_AuthorizeGrantProject_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CanvasAuthority_ResolveMediaFacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveMediaFactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasAuthorityServer).ResolveMediaFacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasAuthority_ResolveMediaFacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasAuthorityServer).ResolveMediaFacts(ctx, req.(*ResolveMediaFactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CanvasAuthority_ServiceDesc is the grpc.ServiceDesc for CanvasAuthority service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -190,6 +224,10 @@ var CanvasAuthority_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AuthorizeGrantProject",
 			Handler:    _CanvasAuthority_AuthorizeGrantProject_Handler,
+		},
+		{
+			MethodName: "ResolveMediaFacts",
+			Handler:    _CanvasAuthority_ResolveMediaFacts_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

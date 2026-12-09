@@ -10,6 +10,26 @@ service CanvasAuthority {
   rpc ResolveGrant(ResolveGrantRequest) returns (ResolveGrantResponse);
   rpc AuthorizeSocket(AuthorizeSocketRequest) returns (AuthorizeSocketResponse);
   rpc AuthorizeGrantProject(AuthorizeGrantProjectRequest) returns (AuthorizeGrantProjectResponse);
+  rpc ResolveMediaFacts(ResolveMediaFactsRequest) returns (ResolveMediaFactsResponse);
+}
+
+message ResolveMediaFactsRequest {
+  oneof caller {
+    AuthorizeSocketRequest socket = 1;
+    AuthorizeGrantProjectRequest grant = 2;
+  }
+  repeated string asset_ids = 3;
+}
+
+message ResolveMediaFactsResponse {
+  repeated MediaFact assets = 1;
+}
+
+message MediaFact {
+  string asset_id = 1;
+  string kind = 2;
+  int64 revision = 3;
+  optional int32 duration_ms = 4;
 }
 
 message AuthorizeGrantProjectRequest {

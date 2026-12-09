@@ -32,6 +32,10 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/kafkaconn"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox"
+	kafkaoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/kafka"
+	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/postgres"
 )
 
 type canvasServiceAuthority interface {
@@ -67,6 +71,7 @@ func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin s
 	api := router.Group("/api")
 	live.Register(ctx, api)
 	canvaswire.RegisterIndependentLocation(api, origin, store, authority)
+	canvaswire.RegisterIndependentDocuments(api, database, origin, store, authority, live.Notify)
 	router.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(database, authority, runtime, live.Notify)))
 	return router
 }
@@ -153,7 +158,27 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 	defer grpcServer.Stop()
 	server := &http.Server{Addr: addr, Handler: NewIndependentCanvasRouter(ctx, connection.DB, cfg.PublicOrigin, authority, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	defer server.Close()
-	result := make(chan error, 2)
+	result := make(chan error, 3)
+	if cfg.KafkaBrokers != "" {
+		broker, err := kafkaconn.Open(cfg.KafkaBrokers)
+		if err != nil {
+			return fmt.Errorf("configure Canvas outbox broker: %w", err)
+		}
+		defer broker.Close()
+		relayCtx, cancelRelay := context.WithCancel(ctx)
+		finished := make(chan struct{})
+		defer func() {
+			cancelRelay()
+			<-finished
+		}()
+		relay := outbox.NewRelay(pgoutbox.NewStore(connection.DB), kafkaoutbox.NewPublisher(broker.Client))
+		go func() {
+			defer close(finished)
+			if err := relay.Run(relayCtx); err != nil {
+				result <- fmt.Errorf("publish Canvas outbox: %w", err)
+			}
+		}()
+	}
 	go func() { result <- grpcServer.Serve(links) }()
 	go func() { result <- server.ListenAndServe() }()
 	logger.Info("Canvas service listening", zap.String("addr", addr), zap.String("lifecycle", links.Addr().String()))

@@ -98,28 +98,31 @@ func canvasTargetScope(ctx context.Context, db *gorm.DB, source domain.Scope) (d
 		if err != nil {
 			return businessError(err)
 		}
-		target = source
-		if location.ProjectID == source.ProjectID && location.ScopeID == source.ScopeID {
-			return nil
-		}
-		// Only the author's independent personal project may be reached across
-		// scopes. Membership in another team cannot make that team a target.
-		var owner struct{ OrgID uuid.UUID }
-		row := tx.Raw(`SELECT p.org_id FROM workspace.project p
-			JOIN workspace.creation_scope s ON s.id=p.owner_scope_id
-			WHERE p.id=? AND s.id=? AND s.kind='personal' AND s.owner_user_id=?
-			AND p.independent_media AND p.status='active' AND NOT p.is_delete`,
-			location.ProjectID, location.ScopeID, source.ActorID).Scan(&owner)
-		if row.Error != nil {
-			return row.Error
-		}
-		if row.RowsAffected != 1 {
-			return domain.ErrNotFound
-		}
-		target.ProjectID, target.ScopeID, target.OrgID = location.ProjectID, location.ScopeID, owner.OrgID
-		return nil
+		target, err = authorizedCanvasScope(tx, source, location)
+		return err
 	})
 	return target, err
+}
+
+func authorizedCanvasScope(tx *gorm.DB, source domain.Scope, location canvas.Location) (domain.Scope, error) {
+	if location.ProjectID == source.ProjectID && location.ScopeID == source.ScopeID {
+		return source, nil
+	}
+	// Only the author's independent personal project can cross scopes.
+	var owner struct{ OrgID uuid.UUID }
+	row := tx.Raw(`SELECT p.org_id FROM workspace.project p
+		JOIN workspace.creation_scope s ON s.id=p.owner_scope_id
+		WHERE p.id=? AND s.id=? AND s.kind='personal' AND s.owner_user_id=?
+		AND p.independent_media AND p.status='active' AND NOT p.is_delete`,
+		location.ProjectID, location.ScopeID, source.ActorID).Scan(&owner)
+	if row.Error != nil {
+		return domain.Scope{}, row.Error
+	}
+	if row.RowsAffected != 1 {
+		return domain.Scope{}, domain.ErrNotFound
+	}
+	source.ProjectID, source.ScopeID, source.OrgID = location.ProjectID, location.ScopeID, owner.OrgID
+	return source, nil
 }
 
 // Project mutations require the bound work and its source project to coincide.

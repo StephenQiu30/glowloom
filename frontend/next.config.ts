@@ -66,11 +66,15 @@ const nextConfig: NextConfig = {
         },
         ...(process.env.GLOWLOOM_CANVAS_LIVE_ORIGIN
           ? [
-              {
-                source: "/api/canvas-locations/:id",
-                destination: `${getCanvasLiveOrigin()}/api/canvas-locations/:id`,
-              },
-            ]
+              "/api/canvas-locations/:id",
+              "/api/projects/:pid/canvases",
+              "/api/canvases/:id",
+              "/api/canvases/:id/director-recovery/:nid",
+              "/api/canvases/:id/assistant-sessions/:path*",
+            ].map((source) => ({
+              source,
+              destination: `${getCanvasLiveOrigin()}${source}`,
+            }))
           : []),
       ],
       afterFiles: [{ source: "/favicon.ico", destination: "/brand/logo.svg" }],

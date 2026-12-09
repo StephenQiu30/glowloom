@@ -35,6 +35,7 @@ type Boundary struct {
 	db                         *gorm.DB
 	canvasRuntime              canvas.YjsCommandRuntime
 	canvasNotify               func(uuid.UUID)
+	canvasBindings             CanvasBindingReader
 	mediaObjects               media.ObjectReader
 	documentExtractor          script.SourceExtractor
 	sourceObjects              script.PrivateObjects
@@ -45,6 +46,16 @@ type Boundary struct {
 // WithCanvasNotification wakes collaboration subscribers after a committed tool write.
 func (b *Boundary) WithCanvasNotification(notify func(uuid.UUID)) *Boundary {
 	b.canvasNotify = notify
+	return b
+}
+
+// CanvasBindingReader reads the owning service's current document binding.
+type CanvasBindingReader interface {
+	ReadDocumentBinding(context.Context, uuid.UUID) (canvas.Location, error)
+}
+
+func (b *Boundary) WithCanvasBindings(reader CanvasBindingReader) *Boundary {
+	b.canvasBindings = reader
 	return b
 }
 
@@ -309,11 +320,30 @@ func NewCanvasBoundary(database *gorm.DB) *Boundary {
 
 // CheckCanvas checks current access to the scoped canvas.
 func (b *Boundary) CheckCanvas(ctx context.Context, a identity.Principal, project, id uuid.UUID) error {
-	return b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := scopewire.ProvideProjectContentAccess(tx).Authorize(ctx, a, project, false); err != nil {
+	source := domain.Scope{ActorID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, ProjectID: project, CanvasID: &id}
+	var binding canvas.Location
+	if b.canvasBindings != nil {
+		var err error
+		binding, err = b.canvasBindings.ReadDocumentBinding(ctx, id)
+		if err != nil {
 			return businessError(err)
 		}
-		_, err := canvasTargetScope(ctx, tx, domain.Scope{ActorID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, ProjectID: project, CanvasID: &id})
-		return err
+	}
+	return b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		access := scopewire.ProvideProjectContentAccess(tx)
+		if _, err := access.Authorize(ctx, a, project, false); err != nil {
+			return businessError(err)
+		}
+		if b.canvasBindings == nil {
+			_, err := canvasTargetScope(ctx, tx, source)
+			return err
+		}
+		target, err := authorizedCanvasScope(tx, source, binding)
+		if err != nil {
+			return err
+		}
+		a.OrgID, a.ScopeID = target.OrgID, target.ScopeID
+		_, err = access.Authorize(ctx, a, target.ProjectID, false)
+		return businessError(err)
 	})
 }

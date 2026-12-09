@@ -7,10 +7,21 @@ option go_package = "github.com/StephenQiu30/glowloom-server/backend/internal/ge
 service CanvasLifecycle {
   rpc RegisterProject(ProjectRegistrationRequest) returns (ProjectRegistrationReceipt);
   rpc AbortProject(ProjectRegistrationRequest) returns (ProjectRegistrationReceipt);
+  rpc GetDocumentBinding(DocumentBindingRequest) returns (DocumentBinding);
   rpc InvalidateAuthority(AuthorityInvalidationRequest) returns (AuthorityInvalidationReceipt);
   rpc PrepareAssetPurge(AssetPurgeRequest) returns (AssetPurgeReceipt);
   rpc CancelAssetPurge(AssetPurgeRequest) returns (AssetPurgeReceipt);
   rpc CompleteAssetPurge(AssetPurgeRequest) returns (AssetPurgeReceipt);
+}
+
+message DocumentBindingRequest {
+  string canvas_id = 1;
+}
+
+message DocumentBinding {
+  string canvas_id = 1;
+  string project_id = 2;
+  string scope_id = 3;
 }
 
 message ProjectRegistrationRequest {

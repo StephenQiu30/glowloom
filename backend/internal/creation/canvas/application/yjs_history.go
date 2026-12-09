@@ -116,7 +116,11 @@ func (s *YjsService) RestoreVersion(ctx context.Context, a identity.Principal, i
 	if err != nil {
 		return YjsRestoreResult{}, err
 	}
-	return store.CommitYjsRestore(commitCtx, a, base, input, candidate)
+	facts, err := s.prepareMedia(commitCtx, candidate.Projection)
+	if err != nil {
+		return YjsRestoreResult{}, err
+	}
+	return store.CommitYjsRestore(context.WithValue(commitCtx, preparedMediaKey{}, facts), a, base, input, candidate)
 }
 
 // ResolveRestore permits original-outcome lookup after losing write access.

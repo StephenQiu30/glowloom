@@ -8,6 +8,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
 
 // YjsCommandInput contains semantic business operations; transport identities
@@ -27,6 +28,7 @@ type PreparedYjsCommands struct {
 	Update         YjsUpdate
 	Candidate      YjsCandidate
 	Initialization *YjsCandidate
+	mediaFacts     map[uuid.UUID]media.AssetSummary
 }
 
 // YjsCommandRuntime applies a domain-evaluated candidate through native shared
@@ -107,6 +109,10 @@ func (s *YjsService) prepareCommands(ctx context.Context, a identity.Principal, 
 	result.Base = base
 	result.Update = update
 	result.Candidate = candidate
+	result.mediaFacts, err = s.prepareMedia(ctx, candidate.Projection)
+	if err != nil {
+		return PreparedYjsCommands{}, err
+	}
 	return result, nil
 }
 
@@ -128,5 +134,5 @@ func (s *YjsService) CommitCommands(ctx context.Context, a identity.Principal, i
 	if !ok {
 		return YjsReceipt{}, fmt.Errorf("atomic canvas command store unavailable")
 	}
-	return store.CommitYjsCommands(ctx, a, in)
+	return store.CommitYjsCommands(context.WithValue(ctx, preparedMediaKey{}, in.mediaFacts), a, in)
 }

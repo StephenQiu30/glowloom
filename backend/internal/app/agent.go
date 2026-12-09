@@ -36,6 +36,7 @@ type AgentBoundaryOptions struct {
 	ModelRecover                                          agentapp.RecoverCapability
 	CanvasRuntime                                         canvas.YjsCommandRuntime
 	CanvasNotify                                          func(uuid.UUID)
+	CanvasBindings                                        agentwire.CanvasBindingReader
 	CanvasAuthorityToken                                  string
 	CanvasAuthority                                       func(agentwireCanvasGrants) canvaspb.CanvasAuthorityServer
 	MediaObjects                                          media.ObjectReader
@@ -85,6 +86,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	if runtime != nil {
 		quotes = runtime
 	}
+	boundary.WithCanvasBindings(options.CanvasBindings)
 	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithEpisodeProduction(boundary).WithSceneTimeline(boundary.SceneTimeline).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithProjectMemory(boundary.ActiveProjectMemory).WithProjectEvidenceVersion(boundary.ActiveProjectEvidenceVersion).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
 	business := boundary.BusinessHandler(options.BusinessToken)
 	if options.CanvasAuthority != nil {

@@ -217,7 +217,7 @@ func (h *EmailAuthHandler) refreshCSRF(c *gin.Context) bool {
 }
 func (h *EmailAuthHandler) setPrincipal(c *gin.Context, r application.AuthResult) {
 	u := r.User
-	c.Set("principal", application.Principal{ID: u.ID, OrgID: u.OrgID, SessionID: r.Session.ID, CredentialEpoch: u.SessionEpoch, PlatformEpoch: u.PlatformEpoch, PlatformRole: u.PlatformRole, LoginName: u.LoginName, DisplayName: u.DisplayName})
+	SetPrincipal(c, application.Principal{ID: u.ID, OrgID: u.OrgID, SessionID: r.Session.ID, CredentialEpoch: u.SessionEpoch, PlatformEpoch: u.PlatformEpoch, PlatformRole: u.PlatformRole, LoginName: u.LoginName, DisplayName: u.DisplayName})
 	c.Set("email_session", r)
 }
 

@@ -14,9 +14,15 @@ END $$;
 CREATE SCHEMA canvas;
 CREATE SCHEMA infra;
 CREATE FUNCTION infra.runtime_owner() RETURNS text LANGUAGE sql IMMUTABLE AS $$SELECT 'creation'::text$$;
+\ir schema/idempotency-table.sql
+ALTER TABLE infra.idempotency_record ADD PRIMARY KEY(service_owner,id);
+ALTER TABLE infra.idempotency_record ADD UNIQUE(service_owner,actor_id,idem_key);
 \ir schema/outbox-table.sql
 ALTER TABLE infra.outbox ADD PRIMARY KEY(service_owner,id,create_time);
 CREATE TABLE infra.outbox_canvas PARTITION OF infra.outbox DEFAULT;
+CREATE INDEX outbox_canvas_pending ON infra.outbox(next_attempt_at,create_time,id)
+ WHERE published_at IS NULL AND dead_lettered_at IS NULL AND NOT is_delete;
+\ir schema/outbox-failures.sql
 \ir schema/canvas/graph.sql
 \ir schema/canvas/collaboration.sql
 \ir schema/canvas/features.sql
@@ -24,7 +30,11 @@ CREATE TABLE infra.outbox_canvas PARTITION OF infra.outbox DEFAULT;
 
 GRANT USAGE ON SCHEMA canvas TO glowloom_canvas;
 GRANT USAGE ON SCHEMA infra TO glowloom_canvas;
-GRANT INSERT ON infra.outbox TO glowloom_canvas;
+GRANT SELECT,INSERT ON infra.outbox TO glowloom_canvas;
+GRANT UPDATE(attempt_count,claim_token,lease_until,published_at,dead_lettered_at,next_attempt_at,last_error_class,update_time)
+ ON infra.outbox TO glowloom_canvas;
+GRANT SELECT,INSERT,UPDATE ON infra.outbox_dead_letter TO glowloom_canvas;
+GRANT SELECT,INSERT,UPDATE ON infra.idempotency_record TO glowloom_canvas;
 GRANT SELECT ON ALL TABLES IN SCHEMA canvas TO glowloom_canvas;
 GRANT INSERT,UPDATE ON canvas.document,canvas.node,canvas.edge,
  canvas.collab_document,canvas.collab_field_version,canvas.asset_preference,

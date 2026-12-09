@@ -424,8 +424,12 @@ func receipt(tx *gorm.DB, actor uuid.UUID, key, hash string, status int, respons
 	 ON CONFLICT(service_owner,actor_id,idem_key) DO UPDATE SET request_hash=excluded.request_hash,status_code=excluded.status_code,response_body=excluded.response_body,expires_at=excluded.expires_at,is_delete=false,update_time=now()`, uuid.New(), actor, key, hash, status, string(body)).Error
 }
 func changed(tx *gorm.DB, a identityapp.Principal, id, p uuid.UUID, revision int64) error {
+	return documentChanged(tx, a, id, p, revision, false)
+}
+
+func documentChanged(tx *gorm.DB, a identityapp.Principal, id, p uuid.UUID, revision int64, projectContent bool) error {
 	eventID := uuid.New()
-	payload, err := json.Marshal(map[string]any{"event_id": eventID, "event_type": "glowloom.canvas.document_changed", "occurred_at": time.Now().UTC(), "org_id": a.OrgID, "project_id": p, "actor": map[string]any{"kind": "user", "id": a.ID}, "aggregate": map[string]any{"type": "canvas_document", "id": id, "revision": revision}, "data": map[string]any{"document_id": id, "revision": revision}})
+	payload, err := json.Marshal(map[string]any{"event_id": eventID, "event_type": "glowloom.canvas.document_changed", "occurred_at": time.Now().UTC(), "org_id": a.OrgID, "project_id": p, "actor": map[string]any{"kind": "user", "id": a.ID}, "aggregate": map[string]any{"type": "canvas_document", "id": id, "revision": revision}, "data": map[string]any{"document_id": id, "revision": revision, "project_content_changed": projectContent}})
 	if err != nil {
 		return err
 	}

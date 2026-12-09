@@ -21,6 +21,208 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ResolveMediaFactsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Caller:
+	//
+	//	*ResolveMediaFactsRequest_Socket
+	//	*ResolveMediaFactsRequest_Grant
+	Caller        isResolveMediaFactsRequest_Caller `protobuf_oneof:"caller"`
+	AssetIds      []string                          `protobuf:"bytes,3,rep,name=asset_ids,json=assetIds,proto3" json:"asset_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveMediaFactsRequest) Reset() {
+	*x = ResolveMediaFactsRequest{}
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveMediaFactsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveMediaFactsRequest) ProtoMessage() {}
+
+func (x *ResolveMediaFactsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveMediaFactsRequest.ProtoReflect.Descriptor instead.
+func (*ResolveMediaFactsRequest) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ResolveMediaFactsRequest) GetCaller() isResolveMediaFactsRequest_Caller {
+	if x != nil {
+		return x.Caller
+	}
+	return nil
+}
+
+func (x *ResolveMediaFactsRequest) GetSocket() *AuthorizeSocketRequest {
+	if x != nil {
+		if x, ok := x.Caller.(*ResolveMediaFactsRequest_Socket); ok {
+			return x.Socket
+		}
+	}
+	return nil
+}
+
+func (x *ResolveMediaFactsRequest) GetGrant() *AuthorizeGrantProjectRequest {
+	if x != nil {
+		if x, ok := x.Caller.(*ResolveMediaFactsRequest_Grant); ok {
+			return x.Grant
+		}
+	}
+	return nil
+}
+
+func (x *ResolveMediaFactsRequest) GetAssetIds() []string {
+	if x != nil {
+		return x.AssetIds
+	}
+	return nil
+}
+
+type isResolveMediaFactsRequest_Caller interface {
+	isResolveMediaFactsRequest_Caller()
+}
+
+type ResolveMediaFactsRequest_Socket struct {
+	Socket *AuthorizeSocketRequest `protobuf:"bytes,1,opt,name=socket,proto3,oneof"`
+}
+
+type ResolveMediaFactsRequest_Grant struct {
+	Grant *AuthorizeGrantProjectRequest `protobuf:"bytes,2,opt,name=grant,proto3,oneof"`
+}
+
+func (*ResolveMediaFactsRequest_Socket) isResolveMediaFactsRequest_Caller() {}
+
+func (*ResolveMediaFactsRequest_Grant) isResolveMediaFactsRequest_Caller() {}
+
+type ResolveMediaFactsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Assets        []*MediaFact           `protobuf:"bytes,1,rep,name=assets,proto3" json:"assets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveMediaFactsResponse) Reset() {
+	*x = ResolveMediaFactsResponse{}
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveMediaFactsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveMediaFactsResponse) ProtoMessage() {}
+
+func (x *ResolveMediaFactsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveMediaFactsResponse.ProtoReflect.Descriptor instead.
+func (*ResolveMediaFactsResponse) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ResolveMediaFactsResponse) GetAssets() []*MediaFact {
+	if x != nil {
+		return x.Assets
+	}
+	return nil
+}
+
+type MediaFact struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AssetId       string                 `protobuf:"bytes,1,opt,name=asset_id,json=assetId,proto3" json:"asset_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Revision      int64                  `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"`
+	DurationMs    *int32                 `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3,oneof" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MediaFact) Reset() {
+	*x = MediaFact{}
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MediaFact) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MediaFact) ProtoMessage() {}
+
+func (x *MediaFact) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MediaFact.ProtoReflect.Descriptor instead.
+func (*MediaFact) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *MediaFact) GetAssetId() string {
+	if x != nil {
+		return x.AssetId
+	}
+	return ""
+}
+
+func (x *MediaFact) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *MediaFact) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *MediaFact) GetDurationMs() int32 {
+	if x != nil && x.DurationMs != nil {
+		return *x.DurationMs
+	}
+	return 0
+}
+
 type AuthorizeGrantProjectRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	GrantId       string                 `protobuf:"bytes,1,opt,name=grant_id,json=grantId,proto3" json:"grant_id,omitempty"`
@@ -32,7 +234,7 @@ type AuthorizeGrantProjectRequest struct {
 
 func (x *AuthorizeGrantProjectRequest) Reset() {
 	*x = AuthorizeGrantProjectRequest{}
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[0]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -44,7 +246,7 @@ func (x *AuthorizeGrantProjectRequest) String() string {
 func (*AuthorizeGrantProjectRequest) ProtoMessage() {}
 
 func (x *AuthorizeGrantProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[0]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57,7 +259,7 @@ func (x *AuthorizeGrantProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizeGrantProjectRequest.ProtoReflect.Descriptor instead.
 func (*AuthorizeGrantProjectRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{0}
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AuthorizeGrantProjectRequest) GetGrantId() string {
@@ -98,7 +300,7 @@ type AuthorizeGrantProjectResponse struct {
 
 func (x *AuthorizeGrantProjectResponse) Reset() {
 	*x = AuthorizeGrantProjectResponse{}
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[1]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -110,7 +312,7 @@ func (x *AuthorizeGrantProjectResponse) String() string {
 func (*AuthorizeGrantProjectResponse) ProtoMessage() {}
 
 func (x *AuthorizeGrantProjectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[1]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -123,7 +325,7 @@ func (x *AuthorizeGrantProjectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizeGrantProjectResponse.ProtoReflect.Descriptor instead.
 func (*AuthorizeGrantProjectResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{1}
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *AuthorizeGrantProjectResponse) GetGrant() *ResolveGrantResponse {
@@ -198,7 +400,7 @@ type ResolveGrantRequest struct {
 
 func (x *ResolveGrantRequest) Reset() {
 	*x = ResolveGrantRequest{}
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[2]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -210,7 +412,7 @@ func (x *ResolveGrantRequest) String() string {
 func (*ResolveGrantRequest) ProtoMessage() {}
 
 func (x *ResolveGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[2]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -223,7 +425,7 @@ func (x *ResolveGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveGrantRequest.ProtoReflect.Descriptor instead.
 func (*ResolveGrantRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{2}
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ResolveGrantRequest) GetGrantId() string {
@@ -252,7 +454,7 @@ type ResolveGrantResponse struct {
 
 func (x *ResolveGrantResponse) Reset() {
 	*x = ResolveGrantResponse{}
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[3]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -264,7 +466,7 @@ func (x *ResolveGrantResponse) String() string {
 func (*ResolveGrantResponse) ProtoMessage() {}
 
 func (x *ResolveGrantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[3]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -277,7 +479,7 @@ func (x *ResolveGrantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveGrantResponse.ProtoReflect.Descriptor instead.
 func (*ResolveGrantResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{3}
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ResolveGrantResponse) GetGrantId() string {
@@ -372,7 +574,7 @@ type AuthorizeSocketRequest struct {
 
 func (x *AuthorizeSocketRequest) Reset() {
 	*x = AuthorizeSocketRequest{}
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[4]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -384,7 +586,7 @@ func (x *AuthorizeSocketRequest) String() string {
 func (*AuthorizeSocketRequest) ProtoMessage() {}
 
 func (x *AuthorizeSocketRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[4]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -397,7 +599,7 @@ func (x *AuthorizeSocketRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizeSocketRequest.ProtoReflect.Descriptor instead.
 func (*AuthorizeSocketRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{4}
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AuthorizeSocketRequest) GetCanvasId() string {
@@ -474,7 +676,7 @@ type AuthorizeSocketResponse struct {
 
 func (x *AuthorizeSocketResponse) Reset() {
 	*x = AuthorizeSocketResponse{}
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[5]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -486,7 +688,7 @@ func (x *AuthorizeSocketResponse) String() string {
 func (*AuthorizeSocketResponse) ProtoMessage() {}
 
 func (x *AuthorizeSocketResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_canvas_authority_proto_msgTypes[5]
+	mi := &file_glowloom_canvas_authority_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -499,7 +701,7 @@ func (x *AuthorizeSocketResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizeSocketResponse.ProtoReflect.Descriptor instead.
 func (*AuthorizeSocketResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{5}
+	return file_glowloom_canvas_authority_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AuthorizeSocketResponse) GetActorId() string {
@@ -625,7 +827,21 @@ var File_glowloom_canvas_authority_proto protoreflect.FileDescriptor
 
 const file_glowloom_canvas_authority_proto_rawDesc = "" +
 	"\n" +
-	"\x1fglowloom/canvas/authority.proto\x12\x0fglowloom.canvas\x1a\x1fglowloom/canvas/lifecycle.proto\"u\n" +
+	"\x1fglowloom/canvas/authority.proto\x12\x0fglowloom.canvas\x1a\x1fglowloom/canvas/lifecycle.proto\"\xcb\x01\n" +
+	"\x18ResolveMediaFactsRequest\x12A\n" +
+	"\x06socket\x18\x01 \x01(\v2'.glowloom.canvas.AuthorizeSocketRequestH\x00R\x06socket\x12E\n" +
+	"\x05grant\x18\x02 \x01(\v2-.glowloom.canvas.AuthorizeGrantProjectRequestH\x00R\x05grant\x12\x1b\n" +
+	"\tasset_ids\x18\x03 \x03(\tR\bassetIdsB\b\n" +
+	"\x06caller\"O\n" +
+	"\x19ResolveMediaFactsResponse\x122\n" +
+	"\x06assets\x18\x01 \x03(\v2\x1a.glowloom.canvas.MediaFactR\x06assets\"\x8c\x01\n" +
+	"\tMediaFact\x12\x19\n" +
+	"\basset_id\x18\x01 \x01(\tR\aassetId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\x03R\brevision\x12$\n" +
+	"\vduration_ms\x18\x04 \x01(\x05H\x00R\n" +
+	"durationMs\x88\x01\x01B\x0e\n" +
+	"\f_duration_ms\"u\n" +
 	"\x1cAuthorizeGrantProjectRequest\x12\x19\n" +
 	"\bgrant_id\x18\x01 \x01(\tR\agrantId\x12\x1b\n" +
 	"\tcanvas_id\x18\x02 \x01(\tR\bcanvasId\x12\x1d\n" +
@@ -689,11 +905,12 @@ const file_glowloom_canvas_authority_proto_rawDesc = "" +
 	"\x0emain_canvas_id\x18\x0e \x01(\tR\fmainCanvasId\x12!\n" +
 	"\fproject_name\x18\x0f \x01(\tR\vprojectName\x12,\n" +
 	"\x12project_owner_name\x18\x10 \x01(\tR\x10projectOwnerName\x12)\n" +
-	"\x10project_archived\x18\x11 \x01(\bR\x0fprojectArchived2\xcc\x02\n" +
+	"\x10project_archived\x18\x11 \x01(\bR\x0fprojectArchived2\xb8\x03\n" +
 	"\x0fCanvasAuthority\x12[\n" +
 	"\fResolveGrant\x12$.glowloom.canvas.ResolveGrantRequest\x1a%.glowloom.canvas.ResolveGrantResponse\x12d\n" +
 	"\x0fAuthorizeSocket\x12'.glowloom.canvas.AuthorizeSocketRequest\x1a(.glowloom.canvas.AuthorizeSocketResponse\x12v\n" +
-	"\x15AuthorizeGrantProject\x12-.glowloom.canvas.AuthorizeGrantProjectRequest\x1a..glowloom.canvas.AuthorizeGrantProjectResponseBNZLgithub.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspbb\x06proto3"
+	"\x15AuthorizeGrantProject\x12-.glowloom.canvas.AuthorizeGrantProjectRequest\x1a..glowloom.canvas.AuthorizeGrantProjectResponse\x12j\n" +
+	"\x11ResolveMediaFacts\x12).glowloom.canvas.ResolveMediaFactsRequest\x1a*.glowloom.canvas.ResolveMediaFactsResponseBNZLgithub.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspbb\x06proto3"
 
 var (
 	file_glowloom_canvas_authority_proto_rawDescOnce sync.Once
@@ -707,31 +924,39 @@ func file_glowloom_canvas_authority_proto_rawDescGZIP() []byte {
 	return file_glowloom_canvas_authority_proto_rawDescData
 }
 
-var file_glowloom_canvas_authority_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_glowloom_canvas_authority_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_glowloom_canvas_authority_proto_goTypes = []any{
-	(*AuthorizeGrantProjectRequest)(nil),  // 0: glowloom.canvas.AuthorizeGrantProjectRequest
-	(*AuthorizeGrantProjectResponse)(nil), // 1: glowloom.canvas.AuthorizeGrantProjectResponse
-	(*ResolveGrantRequest)(nil),           // 2: glowloom.canvas.ResolveGrantRequest
-	(*ResolveGrantResponse)(nil),          // 3: glowloom.canvas.ResolveGrantResponse
-	(*AuthorizeSocketRequest)(nil),        // 4: glowloom.canvas.AuthorizeSocketRequest
-	(*AuthorizeSocketResponse)(nil),       // 5: glowloom.canvas.AuthorizeSocketResponse
-	(*AuthorityVersion)(nil),              // 6: glowloom.canvas.AuthorityVersion
+	(*ResolveMediaFactsRequest)(nil),      // 0: glowloom.canvas.ResolveMediaFactsRequest
+	(*ResolveMediaFactsResponse)(nil),     // 1: glowloom.canvas.ResolveMediaFactsResponse
+	(*MediaFact)(nil),                     // 2: glowloom.canvas.MediaFact
+	(*AuthorizeGrantProjectRequest)(nil),  // 3: glowloom.canvas.AuthorizeGrantProjectRequest
+	(*AuthorizeGrantProjectResponse)(nil), // 4: glowloom.canvas.AuthorizeGrantProjectResponse
+	(*ResolveGrantRequest)(nil),           // 5: glowloom.canvas.ResolveGrantRequest
+	(*ResolveGrantResponse)(nil),          // 6: glowloom.canvas.ResolveGrantResponse
+	(*AuthorizeSocketRequest)(nil),        // 7: glowloom.canvas.AuthorizeSocketRequest
+	(*AuthorizeSocketResponse)(nil),       // 8: glowloom.canvas.AuthorizeSocketResponse
+	(*AuthorityVersion)(nil),              // 9: glowloom.canvas.AuthorityVersion
 }
 var file_glowloom_canvas_authority_proto_depIdxs = []int32{
-	3, // 0: glowloom.canvas.AuthorizeGrantProjectResponse.grant:type_name -> glowloom.canvas.ResolveGrantResponse
-	6, // 1: glowloom.canvas.AuthorizeGrantProjectResponse.versions:type_name -> glowloom.canvas.AuthorityVersion
-	6, // 2: glowloom.canvas.AuthorizeSocketResponse.versions:type_name -> glowloom.canvas.AuthorityVersion
-	2, // 3: glowloom.canvas.CanvasAuthority.ResolveGrant:input_type -> glowloom.canvas.ResolveGrantRequest
-	4, // 4: glowloom.canvas.CanvasAuthority.AuthorizeSocket:input_type -> glowloom.canvas.AuthorizeSocketRequest
-	0, // 5: glowloom.canvas.CanvasAuthority.AuthorizeGrantProject:input_type -> glowloom.canvas.AuthorizeGrantProjectRequest
-	3, // 6: glowloom.canvas.CanvasAuthority.ResolveGrant:output_type -> glowloom.canvas.ResolveGrantResponse
-	5, // 7: glowloom.canvas.CanvasAuthority.AuthorizeSocket:output_type -> glowloom.canvas.AuthorizeSocketResponse
-	1, // 8: glowloom.canvas.CanvasAuthority.AuthorizeGrantProject:output_type -> glowloom.canvas.AuthorizeGrantProjectResponse
-	6, // [6:9] is the sub-list for method output_type
-	3, // [3:6] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	7,  // 0: glowloom.canvas.ResolveMediaFactsRequest.socket:type_name -> glowloom.canvas.AuthorizeSocketRequest
+	3,  // 1: glowloom.canvas.ResolveMediaFactsRequest.grant:type_name -> glowloom.canvas.AuthorizeGrantProjectRequest
+	2,  // 2: glowloom.canvas.ResolveMediaFactsResponse.assets:type_name -> glowloom.canvas.MediaFact
+	6,  // 3: glowloom.canvas.AuthorizeGrantProjectResponse.grant:type_name -> glowloom.canvas.ResolveGrantResponse
+	9,  // 4: glowloom.canvas.AuthorizeGrantProjectResponse.versions:type_name -> glowloom.canvas.AuthorityVersion
+	9,  // 5: glowloom.canvas.AuthorizeSocketResponse.versions:type_name -> glowloom.canvas.AuthorityVersion
+	5,  // 6: glowloom.canvas.CanvasAuthority.ResolveGrant:input_type -> glowloom.canvas.ResolveGrantRequest
+	7,  // 7: glowloom.canvas.CanvasAuthority.AuthorizeSocket:input_type -> glowloom.canvas.AuthorizeSocketRequest
+	3,  // 8: glowloom.canvas.CanvasAuthority.AuthorizeGrantProject:input_type -> glowloom.canvas.AuthorizeGrantProjectRequest
+	0,  // 9: glowloom.canvas.CanvasAuthority.ResolveMediaFacts:input_type -> glowloom.canvas.ResolveMediaFactsRequest
+	6,  // 10: glowloom.canvas.CanvasAuthority.ResolveGrant:output_type -> glowloom.canvas.ResolveGrantResponse
+	8,  // 11: glowloom.canvas.CanvasAuthority.AuthorizeSocket:output_type -> glowloom.canvas.AuthorizeSocketResponse
+	4,  // 12: glowloom.canvas.CanvasAuthority.AuthorizeGrantProject:output_type -> glowloom.canvas.AuthorizeGrantProjectResponse
+	1,  // 13: glowloom.canvas.CanvasAuthority.ResolveMediaFacts:output_type -> glowloom.canvas.ResolveMediaFactsResponse
+	10, // [10:14] is the sub-list for method output_type
+	6,  // [6:10] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_glowloom_canvas_authority_proto_init() }
@@ -740,13 +965,18 @@ func file_glowloom_canvas_authority_proto_init() {
 		return
 	}
 	file_glowloom_canvas_lifecycle_proto_init()
+	file_glowloom_canvas_authority_proto_msgTypes[0].OneofWrappers = []any{
+		(*ResolveMediaFactsRequest_Socket)(nil),
+		(*ResolveMediaFactsRequest_Grant)(nil),
+	}
+	file_glowloom_canvas_authority_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_glowloom_canvas_authority_proto_rawDesc), len(file_glowloom_canvas_authority_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

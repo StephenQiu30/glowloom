@@ -113,12 +113,13 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 		if err != nil {
 			return 0, err
 		}
-		if id == presentation.MainCanvasID && domain.HasContentChanges(doc, updated) {
+		projectContent := id == presentation.MainCanvasID && domain.HasContentChanges(doc, updated)
+		if projectContent && !s.independent {
 			if err := s.project(tx).MarkProjectContentChanged(ctx, a, p); err != nil {
 				return 0, err
 			}
 		}
-		if err := changed(tx, a, id, p, updated.Revision); err != nil {
+		if err := documentChanged(tx, a, id, p, updated.Revision, projectContent && s.independent); err != nil {
 			return 0, err
 		}
 		if len(candidate.Inputs) > 0 {

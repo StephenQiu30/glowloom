@@ -58,6 +58,7 @@ type AccessAdmission struct {
 	ExpiresAt    time.Time
 	Versions     []AuthorityVersion
 	Presentation ProjectPresentation
+	MediaFacts   MediaFactsResolver
 }
 
 type accessAdmissionKey struct{}

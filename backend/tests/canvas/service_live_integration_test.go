@@ -37,10 +37,13 @@ import (
 	kafkainbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/kafka"
 	pginbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/postgres"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/kafkaconn"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox"
 	kafkaoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/kafka"
+	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+	"gorm.io/gorm"
 )
 
 func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
@@ -84,6 +87,8 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	require.NoError(t, backendDB.Raw(`SELECT count(*) FROM canvas.document WHERE id=?`, project.CanvasID).Scan(&legacyDocuments).Error)
 	require.Zero(t, legacyDocuments)
 	business := agentwire.NewBoundary(backendDB, nil)
+	require.NoError(t, business.WithCanvasBindings(lifecycle).CheckCanvas(ctx, actor, project.ID, project.CanvasID))
+	require.ErrorIs(t, business.CheckCanvas(ctx, actor, project.ID, uuid.New()), agentdomain.ErrNotFound)
 	run := agentdomain.Admission{
 		RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: agentdomain.Hash([]byte("create independent canvas cards")),
 		Scope: agentdomain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project.ID, CanvasID: &project.CanvasID},
@@ -101,7 +106,8 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	auth := identityhttp.NewEmailAuthHandler(loginService, origin, false)
 	pb.RegisterCanvasAuthorityServer(grpcServer, canvaswire.NewAuthorityServer(business.Store, nil, token, origin).
 		WithProjectSocketAuthority(canvaswire.WorkspaceProjectSocketAuthority(backendDB, auth)).
-		WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(backendDB)))
+		WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(backendDB)).
+		WithMediaFacts(backendDB))
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Stop)
 	authority, err := canvaswire.NewAuthorityClient("grpc://"+listener.Addr().String(), token)
@@ -189,6 +195,10 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	require.NoError(t, backendDB.Raw(`SELECT count(*) FROM canvas.node WHERE document_id=? AND id=?`, project.CanvasID, card.ID).Scan(&oldNodes).Error)
 	require.Equal(t, 1, localNodes)
 	require.Zero(t, oldNodes)
+	publishCanvasActivity(t, db, events, project.ID)
+	var activity string
+	require.NoError(t, backendDB.Raw(`SELECT basis FROM workspace.project_activity WHERE project_id=?`, project.ID).Row().Scan(&activity))
+	require.Equal(t, "content", activity)
 	if browser == "" && os.Getenv("GLOWLOOM_TEST_CANVAS_AGENT_LOOP") == "1" {
 		output, err := runPi(ctx, "浏览器实时验收节点")
 		require.NoError(t, err, "%s", output)
@@ -218,6 +228,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 		require.NoError(t, backendDB.Raw(`SELECT count(*) FROM agent_business.call_receipt WHERE root_run_id=?`, run.RootRunID).Scan(&count).Error)
 		require.Zero(t, count)
 	}
+	verifyIndependentMediaReference(t, backendDB, db, store, authority, lifecycle, runtime, business, run.RootRunID, admission)
 	require.NoError(t, backendDB.Exec(`UPDATE identity.user_session SET revoked_at=clock_timestamp() WHERE id=?`, login.Session.ID).Error)
 	var revocation struct {
 		ID      uuid.UUID
@@ -240,10 +251,120 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rejected.Status)
 }
 
+func verifyIndependentMediaReference(t *testing.T, backendDB, canvasDB *gorm.DB, store *pgcanvas.Store, authority *canvaswire.AuthorityClient, lifecycle *canvaswire.LifecycleClient, runtime canvasapp.YjsCommandRuntime, business *agentwire.Boundary, run uuid.UUID, admission canvasapp.AccessAdmission) {
+	t.Helper()
+	ctx := t.Context()
+	seedAsset := func() uuid.UUID {
+		asset := uuid.New()
+		key := "projects/" + admission.ProjectID.String() + "/image/2026/12/" + asset.String() + ".png"
+		location := seedCanvasMetadataLocation(t, backendDB, key)
+		require.NoError(t, backendDB.Exec(`INSERT INTO media.media_asset
+(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,width,height,moderation_status)
+VALUES(?,?,'image','upload','ready',?,?,'fixture.png','image/png',16,1,1,'passed')`,
+			asset, admission.ProjectID, key, location).Error)
+		return asset
+	}
+	asset := seedAsset()
+	grant, err := business.IssueCanvasGrant(ctx, run)
+	require.NoError(t, err)
+	_, agentAccess, err := authority.AuthorizeGrantProject(ctx, grant.GrantID, admission.DocumentID, admission.ProjectID)
+	require.NoError(t, err)
+	missing := uuid.New()
+	for _, proof := range []canvasapp.AccessAdmission{admission, agentAccess} {
+		facts, err := proof.MediaFacts(ctx, []uuid.UUID{asset, missing})
+		require.NoError(t, err)
+		require.Len(t, facts, 1)
+		require.Equal(t, "image", facts[asset].Kind)
+		require.EqualValues(t, 1, facts[asset].Revision)
+	}
+	request := canvasapp.WithAccessAdmission(ctx, admission)
+	service := canvasapp.NewYjsService(store, runtime)
+	prepare := func(asset uuid.UUID) (canvasapp.PreparedYjsCommands, uuid.UUID) {
+		base, err := service.Load(request, admission.Actor, admission.DocumentID)
+		require.NoError(t, err)
+		node := resourceNode("image")
+		node.RefID = &asset
+		prepared, err := service.PrepareCommands(request, admission.Actor, admission.DocumentID, canvasapp.YjsCommandInput{
+			CommandID: uuid.New(), SessionID: uuid.New(), ExpectedRevision: int64(base.Document.Revision), ExpectedCommitSeq: &base.CommitSeq,
+			Operations: []canvasdomain.Operation{{Type: "create_node", Node: &node}},
+		})
+		require.NoError(t, err)
+		return prepared, node.ID
+	}
+	prepared, node := prepare(asset)
+	outcome, err := service.CommitCommands(request, admission.Actor, prepared)
+	require.NoError(t, err)
+	require.Equal(t, canvasapp.YjsReceiptStatusAccepted, outcome.Status, outcome.Code)
+	var stored uuid.UUID
+	require.NoError(t, canvasDB.Raw(`SELECT ref_id FROM canvas.node WHERE id=? AND document_id=?`, node, admission.DocumentID).Row().Scan(&stored))
+	require.Equal(t, asset, stored)
+	fenced := seedAsset()
+	stale, late := prepare(fenced)
+	fence, err := lifecycle.PrepareAssetPurge(ctx, mediawire.AssetPurge{AssetID: fenced, PurgeID: uuid.New(), Revision: 1})
+	require.NoError(t, err)
+	require.Equal(t, mediawire.AssetPurgePrepared, fence)
+	rejected, err := service.CommitCommands(request, admission.Actor, stale)
+	require.NoError(t, err)
+	require.Equal(t, canvasapp.YjsReceiptStatusRejected, rejected.Status)
+	require.Equal(t, "source_unavailable", rejected.Code)
+	var lateCount int
+	require.NoError(t, canvasDB.Raw(`SELECT count(*) FROM canvas.node WHERE id=?`, late).Row().Scan(&lateCount))
+	require.Zero(t, lateCount)
+}
+
 type canvasEventHandler func(context.Context, inbox.Record) error
 
 func (h canvasEventHandler) Handle(ctx context.Context, record inbox.Record) error {
 	return h(ctx, record)
+}
+
+func publishCanvasActivity(t *testing.T, canvasDB *gorm.DB, sink inbox.Handler, project uuid.UUID) {
+	t.Helper()
+	const topic = canvaswire.DocumentChangedTopic
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	var event struct {
+		ID      uuid.UUID
+		Payload []byte
+	}
+	require.NoError(t, canvasDB.Raw(`SELECT id,payload FROM infra.outbox
+WHERE topic=? AND partition_key=? AND payload->'data'->>'project_content_changed'='true'`, topic, project.String()).
+		Row().Scan(&event.ID, &event.Payload))
+	brokers := os.Getenv("GLOWLOOM_TEST_CANVAS_KAFKA_BROKERS")
+	if brokers == "" {
+		require.NoError(t, sink.Handle(ctx, inbox.Record{Topic: topic, Key: []byte(project.String()), Value: event.Payload}))
+		return
+	}
+	producer, err := kafkaconn.Open(brokers)
+	require.NoError(t, err)
+	defer producer.Close()
+	relay := outbox.NewRelay(pgoutbox.NewStore(canvasDB), kafkaoutbox.NewPublisher(producer.Client))
+	for {
+		var published bool
+		require.NoError(t, canvasDB.Raw(`SELECT published_at IS NOT NULL FROM infra.outbox WHERE id=?`, event.ID).Row().Scan(&published))
+		if published {
+			break
+		}
+		sent, err := relay.RunOnce(ctx)
+		require.NoError(t, err)
+		require.True(t, sent, "Canvas must publish its own committed outbox")
+	}
+	applied := false
+	handler := canvasEventHandler(func(ctx context.Context, record inbox.Record) error {
+		if string(record.Key) != project.String() || string(record.Value) != string(event.Payload) {
+			return nil
+		}
+		applied = true
+		return sink.Handle(ctx, record)
+	})
+	consumer, err := kafkainbox.NewConsumer(brokers, "canvas-activity-test-"+event.ID.String(), []string{topic}, handler)
+	require.NoError(t, err)
+	defer consumer.Close()
+	for !applied {
+		_, err := consumer.RunOnce(ctx)
+		require.NoError(t, err)
+	}
+	t.Log("Canvas published its committed activity over Kafka and Backend applied it")
 }
 
 func deliverCanvasEvent(t *testing.T, sink inbox.Handler, id uuid.UUID, record inbox.Record) {

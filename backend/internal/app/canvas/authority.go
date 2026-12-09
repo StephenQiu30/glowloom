@@ -41,6 +41,7 @@ type AuthorityServer struct {
 	socket       canvaslive.Authorize
 	project      ProjectSocketAuthority
 	grantProject GrantProjectAuthority
+	mediaFacts   mediaFactReader
 	token        string
 	secure       bool
 }
@@ -293,6 +294,7 @@ func (c *AuthorityClient) AuthorizeGrantProject(ctx context.Context, id, documen
 		return agent.Grant{}, canvas.AccessAdmission{}, agent.ErrGrant
 	}
 	access.Versions, err = readAuthorityVersions(result.Versions)
+	access.MediaFacts = c.grantMediaFacts(id, documentID, projectID)
 	return grant, access, err
 }
 
@@ -356,6 +358,7 @@ func (c *AuthorityClient) authorizeSocket(ctx context.Context, r *http.Request, 
 	}
 	admission.Presentation = canvas.ProjectPresentation{MainCanvasID: main, Name: out.ProjectName, OwnerName: out.ProjectOwnerName, Archived: out.ProjectArchived}
 	admission.Versions, err = readAuthorityVersions(out.Versions)
+	admission.MediaFacts = c.socketMediaFacts(projectID, req)
 	return admission, err
 }
 

@@ -277,12 +277,13 @@ func (s *Store) CommitYjsRestore(ctx context.Context, a identity.Principal, base
 		if err != nil {
 			return err
 		}
-		if id == presentation.MainCanvasID && domain.HasContentChanges(current, target) {
+		projectContent := id == presentation.MainCanvasID && domain.HasContentChanges(current, target)
+		if projectContent && !s.independent {
 			if err = s.project(tx).MarkProjectContentChanged(ctx, a, p); err != nil {
 				return err
 			}
 		}
-		if err = changed(tx, a, id, p, target.Revision); err != nil {
+		if err = documentChanged(tx, a, id, p, target.Revision, projectContent && s.independent); err != nil {
 			return err
 		}
 		effects := domain.DocumentEffects(current, target)

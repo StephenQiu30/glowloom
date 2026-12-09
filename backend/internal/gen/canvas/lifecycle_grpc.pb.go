@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	CanvasLifecycle_RegisterProject_FullMethodName     = "/glowloom.canvas.CanvasLifecycle/RegisterProject"
 	CanvasLifecycle_AbortProject_FullMethodName        = "/glowloom.canvas.CanvasLifecycle/AbortProject"
+	CanvasLifecycle_GetDocumentBinding_FullMethodName  = "/glowloom.canvas.CanvasLifecycle/GetDocumentBinding"
 	CanvasLifecycle_InvalidateAuthority_FullMethodName = "/glowloom.canvas.CanvasLifecycle/InvalidateAuthority"
 	CanvasLifecycle_PrepareAssetPurge_FullMethodName   = "/glowloom.canvas.CanvasLifecycle/PrepareAssetPurge"
 	CanvasLifecycle_CancelAssetPurge_FullMethodName    = "/glowloom.canvas.CanvasLifecycle/CancelAssetPurge"
@@ -33,6 +34,7 @@ const (
 type CanvasLifecycleClient interface {
 	RegisterProject(ctx context.Context, in *ProjectRegistrationRequest, opts ...grpc.CallOption) (*ProjectRegistrationReceipt, error)
 	AbortProject(ctx context.Context, in *ProjectRegistrationRequest, opts ...grpc.CallOption) (*ProjectRegistrationReceipt, error)
+	GetDocumentBinding(ctx context.Context, in *DocumentBindingRequest, opts ...grpc.CallOption) (*DocumentBinding, error)
 	InvalidateAuthority(ctx context.Context, in *AuthorityInvalidationRequest, opts ...grpc.CallOption) (*AuthorityInvalidationReceipt, error)
 	PrepareAssetPurge(ctx context.Context, in *AssetPurgeRequest, opts ...grpc.CallOption) (*AssetPurgeReceipt, error)
 	CancelAssetPurge(ctx context.Context, in *AssetPurgeRequest, opts ...grpc.CallOption) (*AssetPurgeReceipt, error)
@@ -61,6 +63,16 @@ func (c *canvasLifecycleClient) AbortProject(ctx context.Context, in *ProjectReg
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ProjectRegistrationReceipt)
 	err := c.cc.Invoke(ctx, CanvasLifecycle_AbortProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) GetDocumentBinding(ctx context.Context, in *DocumentBindingRequest, opts ...grpc.CallOption) (*DocumentBinding, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DocumentBinding)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_GetDocumentBinding_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +125,7 @@ func (c *canvasLifecycleClient) CompleteAssetPurge(ctx context.Context, in *Asse
 type CanvasLifecycleServer interface {
 	RegisterProject(context.Context, *ProjectRegistrationRequest) (*ProjectRegistrationReceipt, error)
 	AbortProject(context.Context, *ProjectRegistrationRequest) (*ProjectRegistrationReceipt, error)
+	GetDocumentBinding(context.Context, *DocumentBindingRequest) (*DocumentBinding, error)
 	InvalidateAuthority(context.Context, *AuthorityInvalidationRequest) (*AuthorityInvalidationReceipt, error)
 	PrepareAssetPurge(context.Context, *AssetPurgeRequest) (*AssetPurgeReceipt, error)
 	CancelAssetPurge(context.Context, *AssetPurgeRequest) (*AssetPurgeReceipt, error)
@@ -132,6 +145,9 @@ func (UnimplementedCanvasLifecycleServer) RegisterProject(context.Context, *Proj
 }
 func (UnimplementedCanvasLifecycleServer) AbortProject(context.Context, *ProjectRegistrationRequest) (*ProjectRegistrationReceipt, error) {
 	return nil, status.Error(codes.Unimplemented, "method AbortProject not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) GetDocumentBinding(context.Context, *DocumentBindingRequest) (*DocumentBinding, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDocumentBinding not implemented")
 }
 func (UnimplementedCanvasLifecycleServer) InvalidateAuthority(context.Context, *AuthorityInvalidationRequest) (*AuthorityInvalidationReceipt, error) {
 	return nil, status.Error(codes.Unimplemented, "method InvalidateAuthority not implemented")
@@ -198,6 +214,24 @@ func _CanvasLifecycle_AbortProject_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(CanvasLifecycleServer).AbortProject(ctx, req.(*ProjectRegistrationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_GetDocumentBinding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DocumentBindingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).GetDocumentBinding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_GetDocumentBinding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).GetDocumentBinding(ctx, req.(*DocumentBindingRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -288,6 +322,10 @@ var CanvasLifecycle_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AbortProject",
 			Handler:    _CanvasLifecycle_AbortProject_Handler,
+		},
+		{
+			MethodName: "GetDocumentBinding",
+			Handler:    _CanvasLifecycle_GetDocumentBinding_Handler,
 		},
 		{
 			MethodName: "InvalidateAuthority",

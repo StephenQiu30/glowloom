@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -32,6 +33,16 @@ func (s *Store) MarkProjectContentChanged(ctx context.Context, actor identity.Pr
 		return workspacesource.ErrProjectNotFound
 	}
 	return markProjectActivity(s.db.WithContext(ctx), id, "content")
+}
+
+// ApplyCanvasProjectActivity records an already accepted event without
+// replacing a newer project activity timestamp or its basis.
+func ApplyCanvasProjectActivity(ctx context.Context, tx *gorm.DB, project, document, org uuid.UUID, when time.Time) error {
+	return tx.WithContext(ctx).Exec(`INSERT INTO workspace.project_activity(project_id,modified_at,basis)
+SELECT p.id,?,'content' FROM workspace.project p
+WHERE p.id=? AND p.initial_canvas_id=? AND p.org_id=? AND NOT p.is_delete
+ON CONFLICT(project_id) DO UPDATE SET modified_at=EXCLUDED.modified_at,basis=EXCLUDED.basis
+WHERE workspace.project_activity.modified_at<EXCLUDED.modified_at`, when.UTC(), project, document, org).Error
 }
 
 func markProjectActivity(tx *gorm.DB, id uuid.UUID, basis string) error {

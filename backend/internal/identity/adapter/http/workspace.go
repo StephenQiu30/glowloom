@@ -13,3 +13,8 @@ func Principal(c *gin.Context) application.Principal {
 	principal, _ := value.(application.Principal)
 	return principal
 }
+
+// SetPrincipal passes an already authenticated actor to a shared HTTP handler.
+func SetPrincipal(c *gin.Context, principal application.Principal) {
+	c.Set("principal", principal)
+}

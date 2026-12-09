@@ -197,7 +197,7 @@ func provideRelayRuntime(ctx context.Context, cfg config.Config, dbConn *db.Conn
 		worker := workspaceapp.NewProjectProvisioningWorker(workspacewire.ProvideWorkspaceLifecycleStore(dbConn.DB), lifecycle)
 		events := canvaswire.NewLifecycleEvents(workspaceevent.NewProjectProvisioningHandler(worker), lifecycle, processed)
 		consumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, "glowloom-canvas-lifecycle",
-			[]string{workspaceapp.ProjectCanvasProvisionTopic, canvaswire.AuthorityInvalidationTopic}, events)
+			[]string{workspaceapp.ProjectCanvasProvisionTopic, canvaswire.AuthorityInvalidationTopic, canvaswire.DocumentChangedTopic}, events)
 		if err != nil {
 			_ = lifecycle.Close()
 			auditConsumer.Close()

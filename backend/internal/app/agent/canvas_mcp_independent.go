@@ -28,8 +28,21 @@ func NewIndependentCanvasMCP(db *gorm.DB, authority CanvasGrantProjectClient, ru
 	runner := canvasToolRunner{
 		store: receipts, db: db, graph: func(tx *gorm.DB) *pgcanvas.Store { return pgcanvas.NewIndependentStore(tx, nil) },
 		target: independentCanvasTarget, runtime: runtime, notify: notify,
-		verifyMedia: func(context.Context, domain.Scope) mediaAssetVerifier {
-			return func(uuid.UUID, string) error { return errors.New("素材授权服务不可用") }
+		verifyMedia: func(ctx context.Context, scope domain.Scope) mediaAssetVerifier {
+			return func(id uuid.UUID, kind string) error {
+				access, ok := canvas.ReadAccessAdmission(ctx)
+				if !ok || access.ProjectID != scope.ProjectID || access.Actor.ID != scope.ActorID || access.MediaFacts == nil {
+					return errors.New("素材授权服务不可用")
+				}
+				facts, err := access.MediaFacts(ctx, []uuid.UUID{id})
+				if err != nil {
+					return err
+				}
+				if fact, ok := facts[id]; !ok || fact.Kind != kind {
+					return errors.New("素材不可引用或类型不匹配")
+				}
+				return nil
+			}
 		},
 	}
 	return agenthttp.NewCanvasServiceMCP(canvasMCPToolCatalog(), authority.ResolveCanvasGrant,
