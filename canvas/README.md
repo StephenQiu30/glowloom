@@ -12,9 +12,9 @@
 
 ## NestJS 运行时开发
 
-Canvas 使用 Nest CLI Standard mode。`src/main.ts` 启动应用，`AppModule` 装配 `RuntimeModule` 和 `HealthModule`。`src/runtime/` 内的 HTTP 和 gRPC Controller 调用同一个候选计算 Service，`src/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
+Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织：`src/main.ts` 启动应用，`AppModule`（`@Module({})` + `DynamicModule`）装配 `ConfigModule`、`HealthModule` 和 `RuntimeModule`。`src/config/` 校验并导出全局配置，`src/common/` 沉淀横切守卫（`RuntimeAuthGuard`）与错误分类（`RuntimeError`），`src/modules/runtime/` 内的 `http/`、`grpc/` Controller 协同 `RuntimeService` 调用 `engine/` 无状态 Yjs 候选准入核心，`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
 
-在 `canvas/` 设置 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `pnpm start:dev`。新增功能用 `pnpm exec nest generate module <feature>`，再按需生成同名 Controller 或 Service。RPC 定义使用 `pnpm proto:generate` 生成 TypeScript 绑定。运行 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 验证改动。
+在 `canvas/` 设置 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `pnpm start:dev`。新增功能用 `pnpm exec nest generate module modules/<feature>`，再按需生成 Controller 或 Service。RPC 定义使用 `pnpm proto:generate` 生成 TypeScript 绑定。运行 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 验证改动。
 
 ## 浏览器编辑器与应用宿主
 
