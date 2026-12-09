@@ -32,6 +32,7 @@ export function DramaWorkspaceLayout({
   navigation,
   projectToolbar,
   assistantToolbar,
+  stageActions,
   assistant,
   children,
   stageRef,
@@ -45,6 +46,7 @@ export function DramaWorkspaceLayout({
   navigation: ReactNode;
   projectToolbar: ReactNode;
   assistantToolbar: ReactNode;
+  stageActions?: ReactNode;
   assistant: ReactNode;
   children: ReactNode;
   stageRef: Ref<HTMLDivElement>;
@@ -55,6 +57,7 @@ export function DramaWorkspaceLayout({
   locked: boolean;
 }) {
   const assistantTrigger = useRef<HTMLButtonElement>(null);
+  const assistantClose = useRef<HTMLButtonElement>(null);
   const assistantID = useId();
   const [assistantWidth, setAssistantWidth] = useState(412);
   const [editorElement, setEditorElement] = useState<HTMLDivElement | null>(
@@ -106,20 +109,26 @@ export function DramaWorkspaceLayout({
           <div ref={stageRef} className={styles.content}>
             {children}
           </div>
-          {!open && (
-            <div className={styles.assistantFloating}>
-              <CollapsibleTrigger asChild>
-                <Button
-                  ref={assistantTrigger}
-                  variant="secondary"
-                  size="sm"
-                  aria-label="展开短剧助手"
-                  className="rounded-full px-3.5 shadow-md"
-                >
-                  <Sparkles data-icon="inline-start" />与 AI 对话
-                </Button>
-              </CollapsibleTrigger>
-            </div>
+          {(stageActions || !open) && (
+            <footer className={styles.stageFooter}>
+              {stageActions}
+              {!open && (
+                <CollapsibleTrigger asChild>
+                  <Button
+                    ref={assistantTrigger}
+                    variant="secondary"
+                    size="default"
+                    aria-label="展开短剧助手"
+                    className="shrink-0 rounded-full px-3.5 shadow-md"
+                    onClick={() =>
+                      requestAnimationFrame(() => assistantClose.current?.focus())
+                    }
+                  >
+                    <Sparkles data-icon="inline-start" />与 AI 对话
+                  </Button>
+                </CollapsibleTrigger>
+              )}
+            </footer>
           )}
         </section>
         <CollapsibleContent asChild forceMount>
@@ -145,6 +154,7 @@ export function DramaWorkspaceLayout({
                   {assistantToolbar}
                   <CollapsibleTrigger asChild>
                     <IconAction
+                      ref={assistantClose}
                       label="关闭助手"
                       icon={PanelRightClose}
                       onClick={() =>

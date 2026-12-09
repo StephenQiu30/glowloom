@@ -601,6 +601,37 @@ function ProjectWorkspace({
       stageRef={content}
       scopeID={scopeID}
       locked={locked}
+      stageActions={
+        tab === "assets" && assetView === "list" && (
+          <div
+            className={styles.workflowFooter}
+            role="group"
+            aria-label="制作流程"
+          >
+            <p className={styles.workflowHint}>
+              角色和场景设定图会应用到整部剧集，请确认后再生成视频。
+            </p>
+            <div className={styles.workflowActions}>
+              <Button
+                disabled={assetsLocked}
+                variant="secondary"
+                onClick={() => {
+                  openScript();
+                  selectTab("script");
+                }}
+              >
+                回到剧本页
+              </Button>
+              <Button
+                disabled={assetsLocked}
+                onClick={() => selectTab("episodes")}
+              >
+                生成分集视频
+              </Button>
+            </div>
+          </div>
+        )
+      }
       navigation={
         <Sidebar
           role="navigation"
@@ -1233,11 +1264,6 @@ function ProjectWorkspace({
             setChooseSkill(false);
             setAssistantOpen(true);
           }}
-          onScript={() => {
-            openScript();
-            selectTab("script");
-          }}
-          onEpisodes={() => selectTab("episodes")}
           active={tab === "assets" && assetView === "list"}
           tab={assetTab}
           onTabChange={setAssetTab}

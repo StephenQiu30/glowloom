@@ -109,8 +109,6 @@ export function ProductionAssets({
   episodes,
   onGenerate,
   onCanvas,
-  onScript,
-  onEpisodes,
   active,
   tab,
   onTabChange,
@@ -129,8 +127,6 @@ export function ProductionAssets({
     request?: LibraryCreation,
     targetCanvasID?: string,
   ) => void;
-  onScript: () => void;
-  onEpisodes: () => void;
   active: boolean;
   tab: ProductionAssetTab;
   onTabChange: (tab: ProductionAssetTab) => void;
@@ -1295,17 +1291,6 @@ export function ProductionAssets({
           </AlertDialogContent>
         </AlertDialog>
       )}
-      <footer className={styles.workflowFooter}>
-        <span className="px-2 text-xs text-muted-foreground">
-          角色和场景设定图会应用到整部剧集，请确认后再生成视频。
-        </span>
-        <Button disabled={write.locked} variant="secondary" onClick={onScript}>
-          回到剧本页
-        </Button>
-        <Button disabled={write.locked} onClick={onEpisodes}>
-          生成分集视频
-        </Button>
-      </footer>
       <Input
         className="hidden"
         type="file"
