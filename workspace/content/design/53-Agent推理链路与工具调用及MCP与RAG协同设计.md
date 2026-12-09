@@ -245,9 +245,11 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 
 #### 4.4.1 官方 MCP 会话管理与独立 Canvas MCP 服务（`McpModule`）
 
+以下画布工具描述记录当前 Backend 实现。目标合同由[独立 Canvas 服务设计 §4.6](59-独立Canvas服务架构设计.md#46-canvas-mcp-与-agent-自主调用)统一维护。Agent、Skill 与前端同批切换到 Canvas 端点和单一结构化回执，旧工具适配、旧端点和地址回退同批退役。
+
 - **双内部 MCP 客户端实现**：`agent/src/infrastructure/go-business/mcp-business.client.ts`（基于 `@modelcontextprotocol/sdk` 的 `Client` + `StreamableHTTPClientTransport`）与 `agent/src/modules/mcp/mcp-session.service.ts`（`McpSessionManagerService`），每次运行统一管理两个内部 Streamable HTTP MCP 会话，并在运行 `finally` 阶段保证断开所有连接：
   - **业务 MCP（`serverId = "glowloom"` → Go `/internal/agent-mcp`）**：承载项目证据取证、剧本/主体/媒体资产查询、模型目录与计费提案等业务工具。
-  - **独立画布 MCP（`serverId = "canvas"` → Go `/internal/canvas-mcp`）**：将无限画布注册为标准声明式 MCP Server（借鉴 `drawcast.me` 的渐进式指南、紧凑场景 DSL 与强校验自修复闭环），向 Agent 暴露 5 个高内聚工具：
+  - **画布 MCP（`serverId = "canvas"`，现行端点为 Go Backend `/internal/canvas-mcp`）**：将无限画布注册为标准声明式 MCP Server（借鉴 `drawcast.me` 的渐进式指南、紧凑场景 DSL 与强校验自修复闭环），向 Agent 暴露 5 个高内聚工具：
     - `canvas_read_guide`（`read`）：按 topic（`quickstart`/`nodes`/`layout`/`grouping`/`edges`/`media`）按需返回紧凑指南，避免膨胀 System Prompt；
     - `canvas_inspect`（`read`）：返回修订基线、`bounds` 外接框、节点索引（完整保留 `node_type`）与按 `node_ids` 下钻详情；省略 `canvas_id` 时自动定位当前会话或短剧工作室项目主画布（`project.initial_canvas_id`）；
     - `canvas_create_scene`（`write`）：接收短 `ref`、`kind`（`group`/`text`/`sticky_note`/`image`/`video`/`audio`，不含已退役的 `storyboard` 历史概念）、`parent_ref`、`edges` 与自动布局策略（`auto_right`/`auto_below`/`origin` + `grid`/`flow_horizontal`/`flow_vertical`/`manual`），由 Go 编译器预校验引用、6 色便签规范、项目媒体归属与禁连便签等规则后编译为闭集 `[]canvasdomain.Operation`；校验失败时返回结构化 `{ errors, warnings }` 供模型自修复重调；
