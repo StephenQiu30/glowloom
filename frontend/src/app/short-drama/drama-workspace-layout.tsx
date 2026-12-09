@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { PanelRightClose, Sparkles } from "lucide-react";
+import { Minimize2, Sparkles } from "lucide-react";
 import { DramaAccountToolbar } from "./drama-account-toolbar";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
 import { Button } from "@/components/ui/button";
@@ -117,9 +117,9 @@ export function DramaWorkspaceLayout({
                   <Button
                     ref={assistantTrigger}
                     variant="secondary"
-                    size="default"
+                    size="lg"
                     aria-label="展开短剧助手"
-                    className="shrink-0 rounded-full px-3.5 shadow-md"
+                    className={styles.assistantLauncher}
                     onClick={() =>
                       requestAnimationFrame(() => assistantClose.current?.focus())
                     }
@@ -150,13 +150,13 @@ export function DramaWorkspaceLayout({
             />
             <Dialog>
               <Card id={assistantID} size="sm" className={styles.assistant}>
-                <CardHeader className="flex h-13 min-w-0 shrink-0 items-center gap-1 px-2">
+                <CardHeader className="flex h-14 min-w-0 shrink-0 items-center gap-1 px-3">
                   {assistantToolbar}
                   <CollapsibleTrigger asChild>
                     <IconAction
                       ref={assistantClose}
                       label="关闭助手"
-                      icon={PanelRightClose}
+                      icon={Minimize2}
                       onClick={() =>
                         requestAnimationFrame(() =>
                           assistantTrigger.current?.focus(),

@@ -14,6 +14,7 @@ import {
 import {
   ArrowUp,
   AtSign,
+  Box,
   LoaderCircle,
   SlidersHorizontal,
   Sparkles,
@@ -295,31 +296,76 @@ export function ConversationComposer({
         : !hasInput;
   const inlineReferences = Boolean(compactEntry || textReference);
   const shortAgentHint = homeGeneration && !standalone;
+  const modelPicker = (
+    <ModelPicker
+      compact
+      label="对话模型"
+      triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
+      unavailableLabel={
+        c.modelCatalogLoading
+          ? "正在读取模型…"
+          : c.modelCatalogError
+            ? "模型目录不可用"
+            : compactEntry
+              ? "不可用"
+              : undefined
+      }
+      models={c.models}
+      value={c.model?.current_version?.id}
+      disabled={
+        c.denied ||
+        c.historyLoading ||
+        c.modelCatalogLoading ||
+        c.checkingSubmission ||
+        Boolean(c.modelCatalogError)
+      }
+      onChooseProject={authorized ? undefined : onChooseProject}
+      onSelect={(model) =>
+        c.changeSettings({ ...c.settings, modelKey: model.key })
+      }
+    />
+  );
+  const preferencesLabel = drama ? "模型与偏好" : "创作设置";
   const preferences = (
     <ComposerHoverPopover
       width="media-preferences"
-      className="gap-3"
-      aria-label="创作设置"
+      className={cn(
+        "gap-3",
+        drama && "max-h-(--radix-popover-content-available-height) overflow-y-auto",
+      )}
+      aria-label={preferencesLabel}
+      hover={!drama}
       trigger={
         <ComposerToolbarButton
           type="button"
           variant="ghost"
           size="sm"
-          aria-label="创作设置"
+          aria-label={preferencesLabel}
+          data-drama-tool={drama || undefined}
         >
-          <SlidersHorizontal aria-hidden="true" />
+          {drama ? (
+            <Box aria-hidden="true" />
+          ) : (
+            <SlidersHorizontal aria-hidden="true" />
+          )}
           <span
             className={cn(
-              "max-sm:sr-only",
-              (textReference || panel) && "sr-only",
+              !drama && "max-sm:sr-only",
+              !drama && (textReference || panel) && "sr-only",
             )}
           >
-            创作设置
+            {drama ? "模型" : "创作设置"}
           </span>
         </ComposerToolbarButton>
       }
     >
-      <PopoverTitle>创作设置</PopoverTitle>
+      <PopoverTitle>{preferencesLabel}</PopoverTitle>
+      {drama && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm">对话模型</span>
+          {modelPicker}
+        </div>
+      )}
       <ConversationMediaSettings
         projectID={projectID}
         authorized={authorized && !c.denied}
@@ -348,36 +394,6 @@ export function ConversationComposer({
         生成方案会列出模型、参数和预计费用，实际费用以任务回执为准。
       </p>
     </ComposerHoverPopover>
-  );
-  const modelPicker = (
-    <ModelPicker
-      compact
-      label="对话模型"
-      shortLabel={drama ? "模型" : undefined}
-      triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
-      unavailableLabel={
-        c.modelCatalogLoading
-          ? "正在读取模型…"
-          : c.modelCatalogError
-            ? "模型目录不可用"
-            : compactEntry
-              ? "不可用"
-              : undefined
-      }
-      models={c.models}
-      value={c.model?.current_version?.id}
-      disabled={
-        c.denied ||
-        c.historyLoading ||
-        c.modelCatalogLoading ||
-        c.checkingSubmission ||
-        Boolean(c.modelCatalogError)
-      }
-      onChooseProject={authorized ? undefined : onChooseProject}
-      onSelect={(model) =>
-        c.changeSettings({ ...c.settings, modelKey: model.key })
-      }
-    />
   );
   const referenceControls = session ? (
     <ReferenceControls
@@ -675,7 +691,7 @@ export function ConversationComposer({
           role="group"
         >
           {inlineReferences && referenceControls}
-          {inlineReferences && !panel && modelPicker}
+          {!drama && inlineReferences && !panel && modelPicker}
           {headerActions ?? (
             <span
               className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground"
@@ -701,7 +717,8 @@ export function ConversationComposer({
               <ComposerToolbarButton
                 type="button"
                 variant="ghost"
-                aria-label="选择技能或专家"
+                aria-label={drama ? "使用技能" : "选择技能或专家"}
+                data-drama-tool={drama || undefined}
                 size="sm"
               >
                 <WandSparkles aria-hidden="true" />
@@ -766,7 +783,7 @@ export function ConversationComposer({
               />
             </PopoverContent>
           </Popover>
-          {drama && modelPicker}
+          {drama && preferences}
           {(!inlineReferences || panel) && (
             <ComposerToolbarButton
               type="button"
@@ -775,7 +792,9 @@ export function ConversationComposer({
               aria-label={
                 c.canvasMentions
                   ? "引用画布节点、主体或素材"
-                  : "添加主体或素材引用"
+                  : drama
+                    ? "引用素材"
+                    : "添加主体或素材引用"
               }
               disabled={!session}
               onClick={mention}
@@ -783,7 +802,6 @@ export function ConversationComposer({
               <AtSign aria-hidden="true" />
             </ComposerToolbarButton>
           )}
-          {drama && preferences}
           {homeGeneration && projectControl}
           <ComposerToolbarActions
             appearance="plain"

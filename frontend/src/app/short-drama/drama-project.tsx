@@ -613,6 +613,7 @@ function ProjectWorkspace({
             </p>
             <div className={styles.workflowActions}>
               <Button
+                size="sm"
                 disabled={assetsLocked}
                 variant="secondary"
                 onClick={() => {
@@ -623,6 +624,7 @@ function ProjectWorkspace({
                 回到剧本页
               </Button>
               <Button
+                size="sm"
                 disabled={assetsLocked}
                 onClick={() => selectTab("episodes")}
               >
