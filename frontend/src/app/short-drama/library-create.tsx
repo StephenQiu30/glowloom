@@ -1,12 +1,12 @@
 "use client";
-import { Plus, Upload, FolderOpen, PanelsTopLeft } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Plus, X, Upload, FolderOpen, PanelsTopLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "@/components/ui/popover";
 import styles from "./project-workspace.module.css";
 
 export function LibraryCreate({
@@ -27,45 +27,122 @@ export function LibraryCreate({
   id?: string;
 }) {
   const name = "新建" + (label === "3D 导演台" ? " " : "") + label;
+  const [open, setOpen] = useState(false);
+  const pointerOpened = useRef(false);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const content = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [offset, setOffset] = useState(4);
+  const hasOptions = !!upload && !!pick;
+  const expanded = hasOptions && open && !disabled;
+  const cancelClose = () => clearTimeout(leaveTimer.current);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+
+  function measureAnchor() {
+    if (trigger.current)
+      setOffset(6 - Math.round(trigger.current.offsetHeight * 0.54));
+  }
+
+  function openOnHover(event: React.PointerEvent) {
+    if (event.pointerType !== "mouse" || disabled) return;
+    cancelClose();
+    if (!open) {
+      pointerOpened.current = true;
+      measureAnchor();
+      setOpen(true);
+    }
+  }
+  function closeOnLeave(event: React.PointerEvent) {
+    if (event.pointerType !== "mouse" || !pointerOpened.current) return;
+    cancelClose();
+    leaveTimer.current = setTimeout(() => {
+      if (!content.current?.contains(document.activeElement)) setOpen(false);
+    }, 160);
+  }
+  function run(action: () => void) {
+    cancelClose();
+    setOpen(false);
+    action();
+  }
+
   const tile = (
     <Button
       id={id}
+      ref={trigger}
       disabled={disabled}
       type="button"
       variant="ghost"
       className={styles.assetCard}
       aria-label={upload && !caption ? "上传素材" : name}
-      onClick={upload ? undefined : create}
+      onClick={hasOptions ? undefined : create}
     >
-      <span className={styles.assetCover}>
-        <Plus />
-      </span>
+      <span className={styles.assetCover}>{expanded ? <X /> : <Plus />}</span>
       <span>{name}</span>
       {caption && <span>{caption}</span>}
     </Button>
   );
-  if (!upload || !pick) return tile;
+  if (!hasOptions) return tile;
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>{tile}</DropdownMenuTrigger>
-      <DropdownMenuContent
-        aria-label={name + "操作"}
-        align="start"
-        className="w-56 rounded-xl border-0 p-1 [&_[role=menuitem]]:h-9 [&_[role=menuitem]]:rounded-lg [&_[role=menuitem]]:text-[13px]"
+    <Popover
+      open={expanded}
+      onOpenChange={(value) => {
+        cancelClose();
+        if (value) {
+          pointerOpened.current = false;
+          measureAnchor();
+        }
+        setOpen(value);
+      }}
+    >
+      <div
+        className={styles.createSlot}
+        onPointerEnter={openOnHover}
+        onPointerLeave={closeOnLeave}
       >
-        <DropdownMenuItem onSelect={upload}>
-          <Upload />
+        <PopoverTrigger asChild>{tile}</PopoverTrigger>
+      </div>
+      <PopoverContent
+        ref={content}
+        sideOffset={offset}
+        aria-label={name + "操作"}
+        className="w-52 gap-0 p-1.5"
+        onOpenAutoFocus={(event) => {
+          if (pointerOpened.current) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (pointerOpened.current) event.preventDefault();
+        }}
+        onPointerEnter={cancelClose}
+        onPointerLeave={closeOnLeave}
+      >
+        <Button
+          variant="ghost"
+          className="justify-start"
+          onClick={() => run(upload)}
+        >
+          <Upload data-icon="inline-start" />
           上传本地文件
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={pick}>
-          <FolderOpen />
+        </Button>
+        <Button
+          variant="ghost"
+          className="justify-start"
+          onClick={() => run(pick)}
+        >
+          <FolderOpen data-icon="inline-start" />
           从资产库选择
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={create}>
-          <PanelsTopLeft />
+        </Button>
+        <Button
+          variant="ghost"
+          className="justify-start"
+          onClick={() => run(create)}
+        >
+          <PanelsTopLeft data-icon="inline-start" />
           在画布中创建
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </Button>
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -32,6 +32,7 @@ import {
   Clapperboard,
   Cuboid,
   Ellipsis,
+  Trash2,
   GalleryVerticalEnd,
   AudioLines,
   FileText,
@@ -46,6 +47,7 @@ import {
   getBibleEntry,
   confirmBibleEntry,
   createBibleEntry,
+  deleteBibleEntry,
   replaceBibleReferences,
   listBibleEntries,
 } from "@/api/bible";
@@ -54,7 +56,15 @@ import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
 import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { impactProof } from "@/components/subjects/contracts";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import {
   InputGroup,
@@ -245,23 +255,11 @@ export function ProductionAssets({
     onCanvas(undefined, request);
   }
   const [preview, setPreview] = useState<string>();
-  const [creating, setCreating] = useState<Kind>();
+  const [removing, setRemoving] = useState<{
+    kind: Kind;
+    entry: API.Summary;
+  }>();
   const assetButtonID = useId();
-  const createButtonID = useId();
-  const [drafts, setDrafts] = useState<
-    Partial<Record<Kind, { name: string; description: string }>>
-  >({});
-  const draft = tab === "media" ? undefined : drafts[tab];
-  const { name = "", description = "" } = draft ?? {};
-  function editDraft(
-    kind: Kind,
-    change: { name?: string; description?: string },
-  ) {
-    setDrafts((current) => ({
-      ...current,
-      [kind]: { name: "", description: "", ...current[kind], ...change },
-    }));
-  }
   const write = useScriptWrite();
   useEffect(() => {
     onLock(write.locked);
@@ -502,24 +500,37 @@ export function ProductionAssets({
       (item.file_name ?? "").toLowerCase().includes(query.trim().toLowerCase()),
   );
   const visible = matching.slice((page - 1) * pageSize, page * pageSize);
-  function create(kind: Kind) {
-    if (!name.trim() || !writable || write.locked) return;
-    const key = crypto.randomUUID();
-    const body = {
-      expected_revision: 0,
-      [kind]: { name: name.trim(), description: description.trim() },
-    };
+  function removeEntry() {
+    const head = removing?.entry.head;
+    if (!removing || !head?.id || head.revision == null || write.locked) return;
+    const params = { pid: projectID, kind: removing.kind, id: head.id };
+    const revision = head.revision;
+    let key = crypto.randomUUID();
+    let body: API.ControlRequest = { expected_revision: revision };
     void write.submit(async ({ signal }) => {
-      const receipt = await createBibleEntry({ pid: projectID, kind }, body, {
-        signal,
-        headers: { "Idempotency-Key": key },
+      const send = () =>
+        deleteBibleEntry(params, body, {
+          signal,
+          headers: { "Idempotency-Key": key },
+        });
+      const receipt = await send().catch((error: unknown) => {
+        const proof =
+          error instanceof RequestError &&
+          error.code === "impact_acknowledgment_required"
+            ? impactProof(error.meta)
+            : undefined;
+        if (!proof || body.acknowledged_impact) throw error;
+        signal.throwIfAborted();
+        // Keep the confirmed request stable when recovering an uncertain response.
+        body = { ...body, acknowledged_impact: proof };
+        key = crypto.randomUUID();
+        return send();
       });
-      if (!isProjectID(receipt.entry_id) || receipt.kind !== kind)
+      if (receipt.entry_id !== params.id || receipt.revision !== revision + 1)
         throw new RequestError("invalid_receipt");
       if (signal.aborted) return;
-      editDraft(kind, { name: "", description: "" });
-      setCreating(undefined);
-      void entities.mutate();
+      setRemoving(undefined);
+      await entities.mutate();
     });
   }
 
@@ -571,7 +582,7 @@ export function ProductionAssets({
           label="资产操作"
           filters={
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <OverflowNavigation label="制作资产分类">
+              <OverflowNavigation label="制作资产分类" overlay>
                 <TabsList variant="pill" aria-label="资产库类型">
                   {kinds.map(({ id, label }) => (
                     <TabsTrigger key={id} value={id} disabled={write.locked}>
@@ -940,69 +951,6 @@ export function ProductionAssets({
         </TabsContent>
         {kinds.map(({ id, label }) => (
           <TabsContent key={id} value={id}>
-            {writable && creating === id && (
-              <Dialog
-                open
-                onOpenChange={(open) => {
-                  if (!open && !write.locked) setCreating(undefined);
-                }}
-              >
-                <DialogContent
-                  onCloseAutoFocus={(event) => {
-                    event.preventDefault();
-                    document.getElementById(createButtonID)?.focus();
-                  }}
-                >
-                  <DialogTitle>新建{label}</DialogTitle>
-                  <DialogDescription className="sr-only">
-                    填写名称和外观设定。
-                  </DialogDescription>
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      create(id);
-                    }}
-                  >
-                    <FieldGroup>
-                      <Field>
-                        <FieldLabel htmlFor={`asset-name-${id}`}>
-                          {label}名称
-                        </FieldLabel>
-                        <Input
-                          id={`asset-name-${id}`}
-                          maxLength={80}
-                          value={name}
-                          disabled={write.locked}
-                          onChange={(event) =>
-                            editDraft(id, { name: event.target.value })
-                          }
-                        />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor={`asset-description-${id}`}>
-                          外观设定
-                        </FieldLabel>
-                        <Input
-                          id={`asset-description-${id}`}
-                          value={description}
-                          onChange={(e) =>
-                            editDraft(id, { description: e.target.value })
-                          }
-                          disabled={write.locked}
-                        />
-                      </Field>
-                      <Button
-                        className="justify-self-end"
-                        disabled={write.locked || !name.trim()}
-                      >
-                        新建{label}
-                      </Button>
-                    </FieldGroup>
-                  </form>
-                  {writeFeedback}
-                </DialogContent>
-              </Dialog>
-            )}
             {entities.isLoading && (
               <ContentState
                 state="loading"
@@ -1061,7 +1009,7 @@ export function ProductionAssets({
                           )
                         }
                       >
-                        生成
+                        批量生成
                       </Button>
                     </div>
                   )}
@@ -1072,7 +1020,7 @@ export function ProductionAssets({
                       <span className={styles.libraryEmpty}>暂无素材</span>
                     )}
                   {cards.map(
-                    ({ entry, image, count, role, display, cardID }) => (
+                    ({ entry, image, count, role, display, cardID, looks }) => (
                       <div className={styles.assetSlot} key={cardID}>
                         <Button
                           className={styles.assetCard}
@@ -1096,6 +1044,7 @@ export function ProductionAssets({
                                 kind="image"
                                 compact
                                 interactive={false}
+                                fit="contain"
                               />
                             ) : id === "character" ? (
                               <UserRound />
@@ -1107,6 +1056,11 @@ export function ProductionAssets({
                             {role && <Badge>{role}</Badge>}
                           </span>
                           <span>{display}</span>
+                          {id === "character" &&
+                            count === 0 &&
+                            layout !== "expanded" && (
+                              <span>{Math.max(1, looks.length)} 个形象</span>
+                            )}
                           {(id === "location" ||
                             (id === "character" && details.data)) &&
                             count > 0 && (
@@ -1116,72 +1070,80 @@ export function ProductionAssets({
                               </span>
                             )}
                         </Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              aria-label={"打开" + entry.name + "操作菜单"}
-                              size="icon-sm"
-                              variant="secondary"
-                            >
-                              <Ellipsis />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {writable && (
-                              <DropdownMenuItem
-                                onSelect={() => setCreating(id)}
+                        {writable && entry.head?.id && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                aria-label={"打开" + entry.name + "操作菜单"}
+                                size="icon-sm"
+                                variant="ghost"
                               >
-                                新建{label}设定
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onSelect={() => onCanvas()}>
-                              打开画布
-                            </DropdownMenuItem>
-                            {writable &&
-                              entry.head?.id &&
-                              entry.head.confirmed_version_id !==
-                                entry.head.current_version_id && (
-                                <DropdownMenuItem
-                                  disabled={write.locked}
-                                  onSelect={() => {
-                                    const key = crypto.randomUUID();
-                                    const head = entry.head!;
-                                    void write.submit(async ({ signal }) => {
-                                      const result = await confirmBibleEntry(
-                                        {
-                                          pid: projectID,
-                                          kind: id,
-                                          id: head.id!,
-                                        },
-                                        { expected_revision: head.revision },
-                                        {
-                                          signal,
-                                          headers: { "Idempotency-Key": key },
-                                        },
-                                      );
-                                      if (
-                                        result.entry_id !== head.id ||
-                                        result.version_id !==
-                                          head.current_version_id
-                                      )
-                                        throw new RequestError(
-                                          "invalid_receipt",
+                                <Ellipsis />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent
+                              align="end"
+                              sideOffset={6}
+                              className="w-44 p-1.5"
+                            >
+                              {id !== "character" &&
+                                writable &&
+                                entry.head?.id &&
+                                entry.head.confirmed_version_id !==
+                                  entry.head.current_version_id && (
+                                  <DropdownMenuItem
+                                    disabled={write.locked}
+                                    onSelect={() => {
+                                      const key = crypto.randomUUID();
+                                      const head = entry.head!;
+                                      void write.submit(async ({ signal }) => {
+                                        const result = await confirmBibleEntry(
+                                          {
+                                            pid: projectID,
+                                            kind: id,
+                                            id: head.id!,
+                                          },
+                                          { expected_revision: head.revision },
+                                          {
+                                            signal,
+                                            headers: { "Idempotency-Key": key },
+                                          },
                                         );
-                                      await entities.mutate();
-                                    });
-                                  }}
+                                        if (
+                                          result.entry_id !== head.id ||
+                                          result.version_id !==
+                                            head.current_version_id
+                                        )
+                                          throw new RequestError(
+                                            "invalid_receipt",
+                                          );
+                                        await entities.mutate();
+                                      });
+                                    }}
+                                  >
+                                    确认{label}设定
+                                  </DropdownMenuItem>
+                                )}
+                              {writable && entry.head?.id && (
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  disabled={write.locked}
+                                  onSelect={() =>
+                                    setRemoving({ kind: id, entry })
+                                  }
                                 >
-                                  确认{label}设定
+                                  <Trash2 data-icon="inline-start" />
+                                  删除
                                 </DropdownMenuItem>
                               )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </div>
                     ),
                   )}
                   {allowCreate && id !== "prop" && (
                     <LibraryCreate
-                      id={createButtonID}
                       disabled={write.locked}
                       label={label}
                       caption={
@@ -1207,7 +1169,35 @@ export function ProductionAssets({
           generate={writable ? onGenerate : undefined}
         />
       )}
-      {!creating && writeFeedback}
+      {!removing && writeFeedback}
+      {removing && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !write.locked) setRemoving(undefined);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogTitle>删除「{removing.entry.name}」？</AlertDialogTitle>
+            <AlertDialogDescription>
+              该设定将从资产库移除。
+            </AlertDialogDescription>
+            {writeFeedback}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={write.locked}>
+                取消
+              </AlertDialogCancel>
+              <Button
+                variant="destructive"
+                disabled={write.locked}
+                onClick={removeEntry}
+              >
+                {write.pending ? "处理中…" : "删除"}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
       <footer className={styles.workflowFooter}>
         <span className="px-2 text-xs text-muted-foreground">
           角色和场景设定图会应用到整部剧集，请确认后再生成视频。
