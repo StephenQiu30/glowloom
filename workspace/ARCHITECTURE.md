@@ -17,7 +17,7 @@ Glowloom 为个人和团队提供剧本、主体、画布、分镜、媒体生�
 | ---------------------- | -------------------------------------------------------- |
 | 创作者与项目维护者     | 编辑内容、采用创作结果、管理项目资料与共享约定           |
 | Go 业务后端            | 核验项目范围和权限，接受正式版本，执行后台任务并记录费用 |
-| Canvas 与 Agent 运行时 | 分别处理协作候选和多 Agent 编排，由 Go 复核业务操作      |
+| Canvas 与 Agent 运行时 | Canvas 保存画布并广播更新，Agent 编排创作任务和受权调用  |
 | 研发与运维             | 维护 Git 知识、架构、工程规范和运行证据                  |
 
 ## 3. 当前部署拓扑
@@ -26,13 +26,15 @@ Glowloom 为个人和团队提供剧本、主体、画布、分镜、媒体生�
 flowchart LR
   Browser["浏览器"]
   Frontend["Frontend<br/>Next.js · 1122"]
-  Backend["Backend<br/>Go 模块化单体 · 1123"]
-  Canvas["Canvas<br/>Yjs 协作计算"]
+  Backend["Backend<br/>Go 模块化单体"]
+  Canvas["Canvas<br/>独立 Go 服务"]
+  Yjs["Canvas 内部<br/>Yjs CRDT"]
   Agent["Agent 独立服务<br/>NestJS 11 · Pi · Vercel AI SDK · Prisma 7"]
   Temporal["Temporal"]
   Workspace["Workspace<br/>Fumadocs · 1130"]
   Git["Git 项目文档"]
   Postgres[("PostgreSQL")]
+  CanvasDB[("Canvas 独立数据库")]
   Infra["Redis、Kafka、对象存储"]
   Providers["模型供应商"]
 
@@ -40,16 +42,21 @@ flowchart LR
   Browser --> Workspace
   Git -->|构建文档与索引| Workspace
   Frontend -->|HTTP、SSE、WebSocket| Backend
-  Backend -->|gRPC| Canvas
-  Backend <-->|gRPC、MCP、AI 网关| Agent
+  Frontend -->|画布 HTTP、WebSocket| Canvas
+  Backend <-->|生命周期与鉴权 gRPC| Canvas
+  Canvas -->|gRPC| Yjs
+  Agent -->|Canvas MCP| Canvas
+  Backend <-->|gRPC、AI 网关| Agent
   Backend --> Postgres
+  Canvas --> CanvasDB
+  Canvas -->|提交事件| Infra
   Agent -->|受限 Agent 数据| Postgres
   Agent -->|长任务与审批恢复| Temporal
   Backend --> Infra
   Backend -->|统一模型接入与计费| Providers
 ```
 
-端口为 Compose 宿主机入口。Go 容器在 `18080` 提供 HTTP；Canvas 和 Agent 的 gRPC 位于各自容器的 `4402`。Go 的 `--role=all` 同进程运行 API、Worker 与 Kafka Relay。Workspace 通过独立的 Next.js 构建提供文档与搜索。 [部署配置](https://github.com/StephenQiu30/glowloom/blob/20e02016a7235c6b46f60b3d5002a7d4a5f09865/docker-compose.yml) · [Go 运行入口](https://github.com/StephenQiu30/glowloom/blob/20e02016a7235c6b46f60b3d5002a7d4a5f09865/backend/internal/app/all.go)
+Frontend 和 Workspace 使用宿主回环端口。Backend 的 API、Canvas 的 HTTP 与 MCP、各服务的 gRPC 都使用 Compose 私有网络。`--role=all` 进程运行 Backend API、Worker 与 Kafka Relay，`--role=canvas` 进程接收画布命令、保存并广播修订。[应用入口](../docker-compose.yml) · [基础设施入口](../docker-compose-env.yml)
 
 ## 4. 业务域与权威数据
 
@@ -57,7 +64,7 @@ flowchart LR
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 身份与空间           | 账号、会话、个人空间、团队成员资格及项目访问范围                                                                                                                            | [用户系统](./content/design/01-用户系统总体设计.md) · [团队创作](./content/design/01-用户系统总体设计.md)                                                                                                                                                                                                                         |
 | 创作与媒体           | 项目、画布、正式剧本、主体及媒体资产的当前版本和采用关系。媒体域维护对象定位与可见性                                                                                        | [项目与画布](./content/design/13-项目与画布创建及一致性详细设计.md) · [主体库](./content/design/25-统一主体库与创作引用设计.md) · [文件与对象存储](./content/design/08-文件上传服务调研与架构设计.md)                                                                                                                             |
-| Canvas               | 无状态计算 Yjs 协作候选。Go 接受并持久化修订，负责 WebSocket 广播                                                                                                           | [画布协作](./content/design/17-画布Yjs协作编辑设计.md)                                                                                                                                                                                                                                                                            |
+| Canvas               | 独立 Go 服务接收 MCP 调用，在独立库保存修订并通过 WebSocket 广播。同容器的 Yjs 进程生成协作候选                                                                              | [独立 Canvas](./content/design/59-独立Canvas服务架构设计.md)                                                                                                                                                                                                                                                                       |
 | Agent 与执行         | 独立 `agent/` 服务以 Prisma 7（`agent` schema）保存会话、运行、记忆与网关派发轨迹，通过 Vercel AI SDK 执行模型选路与流式推理。Go 校验授权、业务工具、模型目录与唯一钱包写入 | [Agent 架构](./content/design/48-Agent服务Pi架构与技术选型设计.md) · [AI 运行时网关与 Prisma](./content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md) · [短剧编排](./content/design/49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [模型号池与采购对账](./content/design/40-模型号池与路由设计.md#procurement-metering) |
 | Workspace 与项目知识 | Workspace 发布 Git 工程文档；登录后的项目知识由 Go 受权读取，项目证据由来源业务维护                                                                                         | [Workspace 设计](./content/design/45-Workspace官方Fumadocs设计.md) · [创作项目知识库](./content/design/50-创作项目知识库设计.md)                                                                                                                                                                                                  |
 

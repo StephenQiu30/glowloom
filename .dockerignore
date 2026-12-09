@@ -5,7 +5,9 @@
 !canvas/package.json
 !canvas/pnpm-lock.yaml
 !canvas/pnpm-workspace.yaml
+!canvas/nest-cli.json
 !canvas/tsconfig.json
+!canvas/tsconfig.build.json
 !canvas/types/
 !canvas/types/**
 !canvas/src/

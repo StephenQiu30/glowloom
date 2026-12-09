@@ -42,8 +42,8 @@ cd glowloom
 启动前，按 [.env.example](.env.example) 与 [PROJECT](workspace/PROJECT.md) 准备本地配置：
 
 1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。启用项目语义检索时，由环境负责人在外部 Milvus 离线准备并加载 `agent_project_evidence`，只给 Agent 配置可访问的 REST 地址及受限运行凭据。Go 不连接 Milvus。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
-2. `.env` 中的依赖连接、身份与会话密钥、协作令牌、两个方向独立的 Agent 服务令牌与受限 PostgreSQL DSN，模型接入另需凭据加密与请求 MAC 密钥。
-3. 与运行版本匹配的 PostgreSQL 结构。空库使用 [schema.sql](backend/db/schema.sql) 初始化。已有库在部署前核对实际结构。
+2. 按 [.env.example](.env.example) 填写依赖连接、身份与 Access 会话密钥、Agent 服务凭据、Canvas 的三个服务令牌及受限 DSN。模型接入还需要凭据加密与请求 MAC 密钥。
+3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/design/59-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
 
 发布随仓库维护的内置技能时，构建 Agent 并通过有权写入技能目录的运维连接执行离线同步。运行中的 Agent 动态读取已发布版本，创作入口根据项目上下文解析和锁定版本。
 
@@ -58,10 +58,11 @@ cd ..
 
 本地需要验证工作区中的技能包时，可启用 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true`。内置包位于 `agent/resources/skills/`，修改已发布内容时递增包版本。
 
-确认端口可用后，在仓库根目录启动：
+在仓库根目录先启动基础设施。首次运行时，由管理员准备业务库和独立 Canvas 库，再启动应用。
 
 ```sh
-lsof -nP -iTCP:1122 -iTCP:1123 -iTCP:1130 -sTCP:LISTEN
+docker compose -f docker-compose-env.yml up -d --wait
+# 首次启动先按下方说明初始化数据库结构和运行角色。
 docker compose up -d --build --wait
 docker compose ps
 ```
@@ -69,18 +70,18 @@ docker compose ps
 | 服务       | 本地地址                                                              |
 | ---------- | --------------------------------------------------------------------- |
 | 前端工作台 | [localhost:1122](http://localhost:1122)                               |
-| Go 单体后端 | [127.0.0.1:1123](http://127.0.0.1:1123)（容器内 `:18080`，`--role=all`） |
+| Go 单体后端 | Compose 内部 `backend:8080`（业务 API）与 `backend:4403`（内部 gRPC） |
 | Workspace  | [localhost:1130/docs](http://localhost:1130/docs)                     |
 | Agent      | Compose 内部 `agent:4402`（gRPC）/ `4401`（健康），无宿主端口         |
-| Canvas     | Compose 内部 `canvas:4402`（gRPC）/ `4400`（健康），无宿主端口        |
+| Canvas     | Compose 内部 `canvas:4410`（HTTP、MCP、WebSocket）与 `canvas:4411`（生命周期 gRPC） |
 
 首次启动成功后，打开工作台；需要私人素材、主体、画布或生成时，使用有效账号登录，并按对象权限访问。容器健康不等于真实生成能力已验收。
 
-`docker-compose.yml` 是当前本地应用栈配置，包含 5 个应用服务：`frontend`、`backend`、`canvas`、`agent` 与 `workspace`（架构合同见 [设计47](workspace/content/design/47-Go模块化单体架构与RPC集成设计.md) 与 [设计48](workspace/content/design/48-Agent服务Pi架构与技术选型设计.md)）。Go 后端以模块化单体 `backend/cmd/glowloom --role=all` 运行，统一承接公开 HTTP/SSE/WebSocket API、后台任务 Worker、Kafka 事件 Relay 与进程内有界并发的文档提取及 FFmpeg 规范化，通过强类型 gRPC 与 `canvas` / `agent` 通信。更新后端镜像时执行：
+正式应用入口是 `docker-compose.yml`。Canvas 镜像运行 Go 业务进程与 Yjs CRDT 进程。Go 连接独立 PostgreSQL 并发布 Kafka outbox，Yjs 负责合并并发更新。Backend 的 `--role=all` 继续承接业务 API、Worker 与 Relay，并通过私有 gRPC 与 Canvas 交换鉴权和生命周期请求。Agent 通过私有 HTTP MCP 调用 Canvas，前端将画布 WebSocket 转发到同一个 Canvas 服务。更新涉及双方的 Go 源码后重建两个镜像：
 
 ```sh
-docker compose up -d --build --wait backend
-docker compose logs --tail=100 backend
+docker compose up -d --build --wait canvas backend
+docker compose logs --tail=100 canvas backend
 ```
 
 后端已健康时，可单独更新前端：
@@ -89,60 +90,33 @@ docker compose logs --tail=100 backend
 docker compose up -d --build --no-deps --wait frontend
 ```
 
-已有可用镜像时，单独启动前端可用 `docker compose up -d --no-build --no-deps --wait frontend`。在当前服务上执行 `docker compose ps` 并访问两个端口的 `/healthz` 即可确认启动状态。
+日常检查用 `docker compose ps`。基础设施状态用 `docker compose -f docker-compose-env.yml ps` 检查。两个项目通过 `GLOWLOOM_DOCKER_NETWORK` 指定的私有网络通信，基础设施维护独立的持久卷。
 
-### 本地开发与热更新
-
-在仓库根目录使用 Docker Compose 2.32.0 或更高版本启动开发模式：
-
-```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch
-```
-
-保存 `frontend/src` 或 `frontend/public` 下的文件后，Compose 将改动同步到 Next.js 开发容器。页面组件由 Fast Refresh 更新。前端依赖、配置或共享画布包变更时重建前端镜像。Go、Agent 和画布协作的源码变更会重建对应镜像并替换容器，期间该服务会短暂中断。
-
-开发模式沿用同一个 Compose 项目和本地端口。结束开发模式后，执行 `docker compose up -d --build --wait` 可切回普通镜像。
-
-### 单机 Docker 生产部署
-
-生产部署在基础服务定义上显式叠加 `docker-compose.prod.yml`，不要叠加 `docker-compose.dev.yml`。先复制并填写环境模板（不要覆盖已有文件）：
-
-```bash
-cp -n .env.production.example .env.production
-chmod 600 .env.production
-```
-
-生产 Compose 在宿主机从当前源码构建带唯一 `GLOWLOOM_RELEASE_TAG` 的应用镜像，Go 使用 `backend/Dockerfile` 的 `production` target；PostgreSQL、Redis、Kafka、对象存储和 Temporal 必须由外部生产服务提供。Agent 连接外部 Temporal 时强制挂载 CA、客户端证书和私钥，并以只读方式挂入容器。证书文件路径只写在未跟踪的 `.env.production` 中；证书需让 Agent 容器 UID 1000 可读，同时限制客户端私钥权限，不得设为全局可读。
-
-对公网的 HTTPS 应由宿主机反向代理终止，并转发到仅绑定回环地址的前端 `127.0.0.1:1122`；Workspace 仅在 `127.0.0.1:1130`。生产配置不发布 Go 后端端口，并通过 TLS 连接外部 Temporal 集群。设置好 `.env.production` 后运行：
-
-```bash
-docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml config --quiet
-docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
-```
-
-该 Compose 文件提供单机服务拓扑，不替代反向代理、外部数据服务、Temporal 集群持久化/备份或数据库结构升级流程。
+独立 Canvas 的生产启动仍受服务端限制。公网切换条件见[独立 Canvas 发布设计](workspace/content/design/59-独立Canvas服务架构设计.md)。
 
 <details>
 <summary>配置、数据库初始化与运行注意事项</summary>
 
-两端的浏览器 Origin 同步固定为 `http://localhost:1122`，忽略 `.env` 中旧的 Origin，避免端口切换后登录或写入被 Origin 校验拒绝。worker/relay 健康检查在容器内执行，不额外开放宿主端口。
+Backend、Canvas 和前端复用同一个 `GLOWLOOM_PUBLIC_ORIGIN`，本地默认为 `http://localhost:1122`。Canvas、Agent、Yjs 计算及 worker/relay 的健康检查使用容器内端口。
 
-现有 PostgreSQL、Redis、Kafka、COS、身份密钥及 `.env` 须提前准备。Compose 复用这些资源，数据库结构在部署前独立核对。
+基础设施入口启动 PostgreSQL、Redis、Kafka 和 Temporal。COS 和可选的 Milvus 由环境提供。部署前核对 `.env`、身份密钥和数据库结构。
 
-部署管理员预建 `glowloom_app NOLOGIN NOSUPERUSER` 和独立的受限 `glowloom_agent LOGIN NOSUPERUSER`，通过受保护的渠道配置登录凭据。由结构所有者执行一次空库初始化：
+部署管理员创建空业务库 `glowloom`、`glowloom_app NOLOGIN NOSUPERUSER`、加入该组的业务运行账号及独立的受限 `glowloom_agent LOGIN NOSUPERUSER`，再配置登录凭据。由结构所有者执行一次空库初始化：
 
 ```sh
-psql "$GLOWLOOM_SCHEMA_DB_DSN" -X --single-transaction -v ON_ERROR_STOP=1 -f backend/db/schema.sql
+docker compose -f docker-compose-env.yml exec postgres \
+  psql -U postgres -d glowloom -X --single-transaction -v ON_ERROR_STOP=1 -f /schema/schema.sql
 ```
 
 应用启动依赖已初始化的业务结构。配置 `GLOWLOOM_AGENT_DB_DSN` 使用该受限角色，`GLOWLOOM_AGENT_SERVICE_TOKEN` 和 `GLOWLOOM_AGENT_BUSINESS_TOKEN` 为两个不同的至少32字节凭据；Go 不能把自己的业务库账号复用于 Agent。
+
+Canvas 管理员单独创建受限的 `glowloom_canvas` NOLOGIN 组、专用运行账号和空库 `glowloom_canvas`，通过同一个 PostgreSQL 容器执行 `psql -U postgres -d glowloom_canvas -X --single-transaction -v ON_ERROR_STOP=1 -f /schema/canvas.sql`。应用使用受限账号的 `GLOWLOOM_CANVAS_DB_DSN`。若环境关闭 Kafka 自动建主题，部署前创建 `glowloom.workspace.project_canvas_provision`、`glowloom.canvas.authority_invalidated`、`glowloom.canvas.document_changed` 和 `glowloom.canvas.collaboration_committed`。
 
 分模块定义保存在 `backend/db/schema/`。使用 `psql -f` 加载入口，保留各模块的相对路径。CI 使用同一个入口。
 
 已有业务库以 PostgreSQL 中的实际结构为准。部署前从相同版本的 `schema.sql` 建立隔离参考库，再用同版本的 PostgreSQL 18 客户端对两库分别执行 `pg_dump --schema-only --restrict-key=GlowloomSchemaCompare`，核对表、约束、索引、触发器和授权。按实际时间核对月分区，按环境核对所有者。发现结构差异时暂停部署并由数据库管理员处理。完整 schema 仅允许用于空库。详见 [PostgreSQL pg_dump 文档](https://www.postgresql.org/docs/18/app-pgdump.html)。
 
-启动前确认1122和1123未被占用：`lsof -nP -iTCP:1122 -iTCP:1123 -sTCP:LISTEN`。若被其他进程占用，应先协调端口冲突，再启动应用。启动后使用 `docker compose ps` 查看状态，使用 `docker compose logs --tail=100 backend` 排查启动错误；可分别请求前端、后端的 `/healthz` 检查访问链路。
+启动前确认回环端口 1122 和 1130 可用。启动错误可用 `docker compose logs --tail=100 canvas backend agent frontend` 排查。
 
 身份与会话密钥由 `.env` 直接注入，配置名及格式见 `.env.example`：`GLOWLOOM_IDENTITY_KEY`、`GLOWLOOM_IDENTITY_JWT_PRIVATE_KEY`、`GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS`、`GLOWLOOM_IDENTITY_JWT_ACTIVE_KID`、`GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY`。JWT 私钥使用 Base64 PEM，验证映射为 KID 到 Base64 公钥 PEM 的 JSON，回执密钥为独立32字节 Base64值；运行时不加载独立密钥文件或 Compose secret 挂载。已有密钥不得随启动重新生成，缺失密钥按恢复授权处理，身份主密钥必须保留。
 
@@ -170,10 +144,9 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 
 | 文件 | 用途 | 使用方式与现状 |
 | --- | --- | --- |
-| [`docker-compose.yml`](docker-compose.yml) | 本地应用栈入口，复用外部 PostgreSQL、Redis、Kafka、Temporal 和对象存储；不负责部署基础设施或数据库结构。 | 仓库根目录执行 `docker compose up -d --build --wait`。默认配置含本地构建、回环地址，并通过 `host.docker.internal` 连接宿主机 Temporal。 |
-| [`docker-compose.dev.yml`](docker-compose.dev.yml) | Compose Watch 开发覆盖层，定义源码同步与镜像重建规则；不会自动叠加。 | 显式组合使用：`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch`。 |
-| [`docker-compose.prod.yml`](docker-compose.prod.yml) | 单机 Docker 生产覆盖层；使用 Go production 镜像、唯一发布标签和外部 mTLS Temporal，不发布后端宿主端口。 | 用 `--env-file .env.production` 与基础配置一起启动；宿主反向代理负责 HTTPS。该文件不部署数据库、Kafka、Redis 或 Temporal 集群。 |
-| [`.env.example`](.env.example)、[`.env.production.example`](.env.production.example) 与本地 `.env` / `.env.production` | 本地及生产环境变量模板和实际值。Compose 默认读取项目目录下的 `.env` 做插值；只有显式映射到服务 `environment`/`env_file` 的变量才会进入容器。 | 生产启动时显式传入 `--env-file .env.production`。`.env` 和 `.env.*` 被忽略；模板不放真实凭据。 |
+| [`docker-compose.yml`](docker-compose.yml) | 正式应用入口，启动前端、Backend、Canvas、Agent 和 Workspace。 | `docker compose up -d --build --wait` |
+| [`docker-compose-env.yml`](docker-compose-env.yml) | 环境启动入口，启动 PostgreSQL、Redis、Kafka 和 Temporal，管理私有网络及持久卷。 | `docker compose -f docker-compose-env.yml up -d --wait` |
+| [`.env.example`](.env.example) 与本地 `.env` | 两个入口共用的变量模板和实例配置。 | 配置实际连接和密钥后启动。 |
 | [`backend/buf.yaml`](backend/buf.yaml)、[`backend/buf.gen.yaml`](backend/buf.gen.yaml) | Proto 模块 lint/breaking 规则，以及 Go 和 gRPC 代码生成插件配置。 | 可在 `backend/` 手动执行 `buf lint`、`buf generate`；当前 CI 工作流没有执行 Buf 校验或生成一致性检查。 |
 | [`backend/.golangci.yml`](backend/.golangci.yml) | Go lint/format 规则；由 `golangci-lint` 自动发现。 | CI 在 `backend/` 执行 `golangci-lint run ./...`，会读取此配置。 |
 | [`backend/observability/alerts.yaml`](backend/observability/alerts.yaml) | Prometheus 告警规则，引用 Go 日志投影、拒绝和未确认投递指标；仓库内没有 Prometheus 服务或自动加载配置。 | 接入外部 Prometheus 的规则加载配置后才生效；可用 `promtool check rules backend/observability/alerts.yaml` 校验。 |
@@ -183,7 +156,6 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Kafka、Temporal、Milvus 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
 | `agent/resources/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
 
-目前根目录三份 Compose 分别负责默认本地栈、开发热更新和单机生产覆盖；生产覆盖依赖已有 HTTPS 反向代理及外部数据/Temporal 服务，不等于完整生产平台。生产配置要求 `.env.production` 提供 TLS CA、客户端证书与私钥路径；证书只读挂载到 Agent 容器。`docker-compose-env.yml` 不需要创建，环境变量用 `.env` / `.env.production` 管理。
 
 截图中的 `alerts.yaml` 只在外部 Prometheus 加载后才生效。Buf 配置目前没有 CI 门禁；技能元数据和 pnpm 策略则分别由技能发布流程和 pnpm 安装流程消费。
 

@@ -10,8 +10,8 @@
   "scripts": {
     "proto:generate": "protoc -I ../backend/api/proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=src/generated/proto --ts_proto_opt=nestJs=true,addGrpcMetadata=true,esModuleInterop=true,importSuffix=.js,useOptionals=messages,snakeToCamel=false,env=node ../backend/api/proto/glowloom/canvas/runtime.proto",
     "build": "nest build",
-    "format": "prettier --write src types tests package.json nest-cli.json tsconfig*.json eslint.config.mjs",
-    "format:check": "prettier --check src types tests package.json nest-cli.json tsconfig*.json eslint.config.mjs",
+    "format": "prettier --write src types tests package.json nest-cli.json tsconfig*.json eslint.config.mjs start-service.mjs",
+    "format:check": "prettier --check src types tests package.json nest-cli.json tsconfig*.json eslint.config.mjs start-service.mjs",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",

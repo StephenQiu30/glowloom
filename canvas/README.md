@@ -2,7 +2,7 @@
 
 提供 Yjs 文档、Tiptap 绑定、增量接受、协作会话、个人撤销、journal、重连查证和版本恢复原语。
 
-生产运行时由 `pnpm start:prod` 启动编译后的 `dist/main.js`。Compose 服务名是 `canvas`，Go 通过 `grpc://canvas:4402` 计算协作候选，`canvas:4400` 只提供 HTTP 健康检查。前端消费 `@glowloom/canvas` 的共享子路径。架构与职责见[设计 17](../workspace/content/design/17-画布Yjs协作编辑设计.md)。
+Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Yjs CRDT。Yjs 合并并发更新、校验协作候选，Go 负责鉴权、持久化、广播和 MCP。Go 通过容器内 `grpc://127.0.0.1:4402` 调用 Yjs。前端从 `@glowloom/canvas` 的共享子路径使用同一数据合同。架构与职责见[设计 17](../workspace/content/design/17-画布Yjs协作编辑设计.md)。
 
 在本目录执行 `pnpm install --frozen-lockfile` 和 `pnpm build`，再安装前端本地依赖或运行 Go 协作集成测试。`pnpm test` 会先编译，再对产物运行测试。
 
@@ -39,6 +39,8 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 | Go Canvas | 在 `backend` 运行 `go run ./cmd/glowloom --role=canvas`。配置独立 `GLOWLOOM_CANVAS_DB_DSN`、两个方向与 Backend 匹配的令牌、`GLOWLOOM_CANVAS_AUTHORITY_ORIGIN`、同源前台 `GLOWLOOM_PUBLIC_ORIGIN` 及 Node Yjs 地址和令牌。HTTP/MCP 默认监听 `127.0.0.1:4410`，生命周期 gRPC 默认监听 `127.0.0.1:4411` |
 | Agent | 启动时设置 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN=http://127.0.0.1:4410`，从绑定了明确画布的会话发起运行 |
 | 前端 | 启动开发服务器前设置 `GLOWLOOM_CANVAS_LIVE_ORIGIN=http://127.0.0.1:4410`，浏览器继续通过原同源 WebSocket 地址连接 |
+
+也可按[仓库本地部署说明](../README.md)启动基础设施并准备独立库、Access 会话和令牌，再从仓库根目录执行 `docker compose up -d --build --wait`。Compose 接入 `canvas:4410` 的 MCP 与同源实时代理、`canvas:4411` 的生命周期 RPC 和 `backend:4403` 的鉴权 RPC。
 
 在 `backend` 运行 `go test -race ./tests/canvas -run '^TestIndependentCanvas' -count=1 -v`。设置 `GLOWLOOM_TEST_CANVAS_DB_DSN`、`GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN`、`GLOWLOOM_TEST_CANVAS_AUTHORITY_DB_DSN`、`GLOWLOOM_TEST_CANVAS_REDIS_URL` 和隔离的测试存储配置，Canvas 测试库名为 `canvas_service_test`。浏览器验收时在 `frontend` 启动 `pnpm canvas:browser`，设置 `GLOWLOOM_TEST_CANVAS_BROWSER_VITE=http://127.0.0.1:5198` 和 `GLOWLOOM_TEST_CANVAS_BROWSER_EXE` 指向 Chrome。设置 `GLOWLOOM_TEST_CANVAS_KAFKA_BROKERS` 可验收创建和撤权事件的真实 Kafka 重放。实际 Pi 工具循环使用脚本化模型，执行前需安装 Canvas、Agent 与前端依赖，并编译 Node Yjs 运行时。
 

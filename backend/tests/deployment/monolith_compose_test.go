@@ -17,27 +17,87 @@ func repoRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
 }
 
-func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
+func composeConfig(t *testing.T, name string) *viper.Viper {
+	t.Helper()
 	v := viper.New()
-	v.SetConfigFile(filepath.Join(repoRoot(t), "docker-compose.yml"))
+	v.SetConfigFile(filepath.Join(repoRoot(t), name))
 	if err := v.ReadInConfig(); err != nil {
-		t.Fatalf("read docker-compose.yml: %v", err)
+		t.Fatalf("read %s: %v", name, err)
 	}
+	return v
+}
+
+func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
+	v := composeConfig(t, "docker-compose.yml")
 	services := v.GetStringMap("services")
 	for _, expected := range []string{"frontend", "backend", "canvas", "agent", "workspace"} {
 		if _, ok := services[expected]; !ok {
 			t.Errorf("expected service %q in docker-compose.yml", expected)
 		}
 	}
-	for _, retired := range []string{"gateway", "creation", "media", "worker", "relay"} {
+	for _, retired := range []string{"gateway", "creation", "media", "worker", "relay", "canvas-runtime"} {
 		if _, ok := services[retired]; ok {
 			t.Errorf("retired microservice container %q must not remain in docker-compose.yml", retired)
 		}
 	}
-	if got := v.GetString("services.backend.environment.GLOWLOOM_CANVAS_RUNTIME_URL"); got != "grpc://canvas:4402" {
-		t.Errorf("backend canvas URL = %q, want grpc://canvas:4402", got)
+	for key, want := range map[string]string{
+		"services.backend.environment.GLOWLOOM_CANVAS_RUNTIME_URL":       "grpc://canvas:4402",
+		"services.backend.environment.GLOWLOOM_AGENT_ORIGIN":             "grpc://agent:4402",
+		"services.backend.environment.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR": "0.0.0.0:4403",
+		"services.agent.environment.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR":   "backend:4403",
+	} {
+		if got := v.GetString(key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
 	}
-	if got := v.GetString("services.backend.environment.GLOWLOOM_AGENT_ORIGIN"); got != "grpc://agent:4402" {
-		t.Errorf("backend agent origin = %q, want grpc://agent:4402", got)
+}
+
+func TestComposeRoutesCanvasThroughIndependentService(t *testing.T) {
+	v := composeConfig(t, "docker-compose.yml")
+	for key, want := range map[string]string{
+		"services.canvas.build.context":                                     "./canvas",
+		"services.canvas.build.additional_contexts.backend":                 "service:backend",
+		"services.canvas.environment.GLOWLOOM_CANVAS_RUNTIME_URL":           "grpc://127.0.0.1:4402",
+		"services.canvas.environment.GLOWLOOM_CANVAS_AUTHORITY_ORIGIN":      "grpc://backend:4403",
+		"services.backend.environment.GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN":     "grpc://canvas:4411",
+		"services.backend.environment.GLOWLOOM_IDENTITY_SESSION_V2_ENABLED": "true",
+		"services.agent.environment.GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN":       "http://canvas:4410",
+		"services.frontend.build.args.GLOWLOOM_CANVAS_LIVE_ORIGIN":          "http://canvas:4410",
+		"services.frontend.environment.GLOWLOOM_CANVAS_LIVE_ORIGIN":         "http://canvas:4410",
+	} {
+		if got := v.GetString(key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	if v.IsSet("services.canvas.ports") || v.IsSet("services.canvas.environment.GLOWLOOM_DB_DSN") {
+		t.Error("Canvas must use its own database and remain on the private Compose network")
+	}
+	for _, name := range []string{"GLOWLOOM_COLLAB_RUNTIME_TOKEN", "GLOWLOOM_CANVAS_AUTHORITY_TOKEN", "GLOWLOOM_CANVAS_SERVICE_TOKEN"} {
+		canvas := v.GetString("services.canvas.environment." + name)
+		backend := v.GetString("services.backend.environment." + name)
+		if canvas == "" || canvas != backend {
+			t.Errorf("Canvas and Backend must receive the same configured %s", name)
+		}
+	}
+}
+
+func TestComposeUsesSeparateInfrastructureEntryPoint(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(repoRoot(t), "docker-compose*.yml"))
+	if err != nil || len(files) != 2 {
+		t.Fatalf("expected only application and infrastructure Compose files, got %v: %v", files, err)
+	}
+	applications := composeConfig(t, "docker-compose.yml")
+	environment := composeConfig(t, "docker-compose-env.yml")
+	if !applications.GetBool("networks.default.external") || applications.GetString("networks.default.name") != environment.GetString("networks.default.name") {
+		t.Fatal("applications must join the network owned by the infrastructure project")
+	}
+	for _, service := range []string{"postgres", "redis", "kafka", "temporal"} {
+		path := "services." + service
+		if !environment.IsSet(path) || applications.IsSet(path) {
+			t.Errorf("%s must run only in the infrastructure project", service)
+		}
+		if environment.IsSet(path+".ports") || !environment.IsSet(path+".volumes") {
+			t.Errorf("%s must keep its data on a volume and listen on the private network", service)
+		}
 	}
 }

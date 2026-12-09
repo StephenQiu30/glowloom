@@ -12,10 +12,11 @@ COPY types ./types
 RUN pnpm build
 
 FROM base
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=4400
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 COPY --from=build /app/dist ./dist
 COPY --from=proto glowloom/canvas/runtime.proto ./proto/runtime.proto
+COPY --from=backend /usr/local/bin/glowloom /usr/local/bin/glowloom
+COPY start-service.mjs ./
 USER node
-EXPOSE 4400 4402
-CMD ["node", "--enable-source-maps", "dist/main.js"]
+EXPOSE 4402 4410 4411
+CMD ["node", "start-service.mjs"]

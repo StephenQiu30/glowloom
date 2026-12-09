@@ -1,7 +1,10 @@
-# Local application stack; existing host middleware retains its data.
-# Single project entry point: docker compose up -d --build --wait
-# Fixed host ports: frontend 1122, monolith backend 1123, workspace 1130.
+# Application entry point. Infrastructure is started independently.
 name: glowloom
+
+x-canvas-credentials: &canvas-credentials
+  GLOWLOOM_COLLAB_RUNTIME_TOKEN: ${GLOWLOOM_COLLAB_RUNTIME_TOKEN:?Set the collaboration runtime token}
+  GLOWLOOM_CANVAS_AUTHORITY_TOKEN: ${GLOWLOOM_CANVAS_AUTHORITY_TOKEN:?Set the Canvas-to-Backend authority token}
+  GLOWLOOM_CANVAS_SERVICE_TOKEN: ${GLOWLOOM_CANVAS_SERVICE_TOKEN:?Set the Backend-to-Canvas lifecycle token}
 
 services:
   workspace:
@@ -20,6 +23,9 @@ services:
       start_period: 15s
 
   agent:
+    depends_on:
+      backend:
+        condition: service_healthy
     container_name: glowloom-agent
     build:
       context: ./agent
@@ -32,19 +38,18 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     stop_grace_period: 35s
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
     environment:
       GLOWLOOM_AGENT_HTTP_ADDR: 0.0.0.0:4401
       GLOWLOOM_AGENT_GRPC_ADDR: 0.0.0.0:4402
-      GLOWLOOM_AGENT_BUSINESS_ORIGIN: http://backend:18080
-      GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: ${GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR:-backend:4403}
+      GLOWLOOM_AGENT_BUSINESS_ORIGIN: http://backend:8080
+      GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN: http://canvas:4410
+      GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: backend:4403
       GLOWLOOM_AGENT_DB_DSN: ${GLOWLOOM_AGENT_DB_DSN:?Set the restricted glowloom_agent PostgreSQL DSN}
       GLOWLOOM_AGENT_SERVICE_TOKEN: ${GLOWLOOM_AGENT_SERVICE_TOKEN:?Set a separate Go-to-Agent token of at least 32 bytes}
       GLOWLOOM_AGENT_BUSINESS_TOKEN: ${GLOWLOOM_AGENT_BUSINESS_TOKEN:?Set a separate Agent-to-Go token of at least 32 bytes}
-      GLOWLOOM_AGENT_TEMPORAL_ADDRESS: ${GLOWLOOM_AGENT_TEMPORAL_ADDRESS:-host.docker.internal:7233}
+      GLOWLOOM_AGENT_TEMPORAL_ADDRESS: ${GLOWLOOM_AGENT_TEMPORAL_ADDRESS:-temporal:7233}
       GLOWLOOM_AGENT_TEMPORAL_NAMESPACE: ${GLOWLOOM_AGENT_TEMPORAL_NAMESPACE:-default}
       GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE: ${GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE:-glowloom-agent}
       GLOWLOOM_AGENT_POOL_MAX: "12"
@@ -66,7 +71,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:4401/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+          "fetch('http://127.0.0.1:4401/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
         ]
       interval: 10s
       timeout: 3s
@@ -80,29 +85,36 @@ services:
     build:
       context: ./canvas
       additional_contexts:
+        backend: service:backend
         proto: ./backend/api/proto
     init: true
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    stop_grace_period: 35s
     environment:
-      GLOWLOOM_CANVAS_GRPC_ADDR: 0.0.0.0:4402
-      GLOWLOOM_COLLAB_RUNTIME_TOKEN: ${GLOWLOOM_COLLAB_RUNTIME_TOKEN:?Set an internal collaboration token of at least 32 bytes}
-    expose: ["4400", "4402"]
+      <<: *canvas-credentials
+      GLOWLOOM_ENV: ${GLOWLOOM_ENV:-local}
+      GLOWLOOM_LOG_LEVEL: ${GLOWLOOM_LOG_LEVEL:-info}
+      GLOWLOOM_PUBLIC_ORIGIN: ${GLOWLOOM_PUBLIC_ORIGIN:-http://localhost:1122}
+      GLOWLOOM_CANVAS_HTTP_ADDR: "0.0.0.0:4410"
+      GLOWLOOM_CANVAS_GRPC_ADDR: "0.0.0.0:4411"
+      GLOWLOOM_CANVAS_DB_DSN: ${GLOWLOOM_CANVAS_DB_DSN:?Set the restricted Canvas database DSN}
+      GLOWLOOM_CANVAS_RUNTIME_URL: grpc://127.0.0.1:4402
+      GLOWLOOM_CANVAS_MAX_CONCURRENT: ${GLOWLOOM_CANVAS_MAX_CONCURRENT:-4}
+      GLOWLOOM_CANVAS_AUTHORITY_ORIGIN: grpc://backend:4403
+      GLOWLOOM_KAFKA_BROKERS: ${GLOWLOOM_KAFKA_BROKERS:?Set GLOWLOOM_KAFKA_BROKERS for Canvas events}
+    expose: ["4402", "4410", "4411"]
     healthcheck:
       test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:4400/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
-        ]
-      interval: 10s
+        - CMD
+        - node
+        - -e
+        - Promise.all([4400,4410].map(port=>fetch('http://127.0.0.1:'+port+'/healthz'))).then(results=>{if(results.some(r=>!r.ok))process.exit(1)}).catch(()=>process.exit(1))
+      interval: 5s
       timeout: 3s
-      retries: 3
-    mem_limit: 512m
-    cpus: 1
+      retries: 6
 
   backend:
     depends_on:
@@ -111,17 +123,12 @@ services:
     container_name: glowloom-backend
     build:
       context: ./backend
-      target: compose
     image: glowloom/backend:latest
     init: true
     restart: unless-stopped
     stop_grace_period: 45s
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "127.0.0.1:1123:18080"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18080/healthz"]
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/readyz"]
       interval: 10s
       timeout: 3s
       retries: 3
@@ -130,16 +137,15 @@ services:
     tmpfs:
       - /work:rw,noexec,nosuid,size=8g,uid=65532,gid=65532,mode=0700
     environment:
-      GLOWLOOM_COMPOSE_API_PROXY: "true"
+      <<: *canvas-credentials
+      GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN: grpc://canvas:4411
       GLOWLOOM_CANVAS_RUNTIME_URL: grpc://canvas:4402
       GLOWLOOM_AGENT_ORIGIN: grpc://agent:4402
       GLOWLOOM_AGENT_VIDEO_METERING_ENABLED: ${GLOWLOOM_AGENT_VIDEO_METERING_ENABLED:-false}
       GLOWLOOM_AGENT_GATEWAY_ENABLED: ${GLOWLOOM_AGENT_GATEWAY_ENABLED:-true}
       GLOWLOOM_AGENT_SERVICE_TOKEN: ${GLOWLOOM_AGENT_SERVICE_TOKEN:?Set a separate Go-to-Agent token}
       GLOWLOOM_AGENT_BUSINESS_TOKEN: ${GLOWLOOM_AGENT_BUSINESS_TOKEN:?Set a separate Agent-to-Go token}
-      GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: ${GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR:-0.0.0.0:4403}
-      GLOWLOOM_COLLAB_RUNTIME_TOKEN: ${GLOWLOOM_COLLAB_RUNTIME_TOKEN:?Set an internal collaboration token of at least 32 bytes}
-      GLOWLOOM_HOST_SERVICE_PORTS: ${GLOWLOOM_HOST_SERVICE_PORTS-5432 6379 9092}
+      GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: 0.0.0.0:4403
       GLOWLOOM_ENV: ${GLOWLOOM_ENV:-local}
       GLOWLOOM_LOG_INGEST_TOKEN: ${GLOWLOOM_LOG_INGEST_TOKEN:-}
       GLOWLOOM_LOG_MODE: ${GLOWLOOM_LOG_MODE:-}
@@ -156,15 +162,15 @@ services:
       GLOWLOOM_KAFKA_BROKERS: ${GLOWLOOM_KAFKA_BROKERS:?Set GLOWLOOM_KAFKA_BROKERS for async Kafka events}
       GLOWLOOM_MEDIA_RESULT_ALLOWED_ORIGINS: ${GLOWLOOM_MEDIA_RESULT_ALLOWED_ORIGINS:-}
       GLOWLOOM_MEDIA_ALLOW_TEST_LOOPBACK_TLS: ${GLOWLOOM_MEDIA_ALLOW_TEST_LOOPBACK_TLS:-false}
-      GLOWLOOM_HTTP_ADDR: "127.0.0.1:8080"
-      GLOWLOOM_PUBLIC_ORIGIN: "http://localhost:1122"
-      GLOWLOOM_IDENTITY_SESSION_V2_ENABLED: ${GLOWLOOM_IDENTITY_SESSION_V2_ENABLED:-false}
-      GLOWLOOM_IDENTITY_LEGACY_UPGRADE_UNTIL: ${GLOWLOOM_IDENTITY_LEGACY_UPGRADE_UNTIL:-}
+      GLOWLOOM_HTTP_ADDR: "127.0.0.1:18080"
+      GLOWLOOM_PUBLIC_ORIGIN: ${GLOWLOOM_PUBLIC_ORIGIN:-http://localhost:1122}
+      GLOWLOOM_IDENTITY_SESSION_V2_ENABLED: "true"
+      GLOWLOOM_IDENTITY_LEGACY_UPGRADE_UNTIL: ${GLOWLOOM_IDENTITY_LEGACY_UPGRADE_UNTIL:?Set the session upgrade deadline}
       GLOWLOOM_IDENTITY_KEY: ${GLOWLOOM_IDENTITY_KEY:?Set GLOWLOOM_IDENTITY_KEY JSON in .env}
-      GLOWLOOM_IDENTITY_JWT_PRIVATE_KEY: ${GLOWLOOM_IDENTITY_JWT_PRIVATE_KEY:-}
-      GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS: ${GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS:-}
-      GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY: ${GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY:-}
-      GLOWLOOM_IDENTITY_JWT_ACTIVE_KID: ${GLOWLOOM_IDENTITY_JWT_ACTIVE_KID:-}
+      GLOWLOOM_IDENTITY_JWT_PRIVATE_KEY: ${GLOWLOOM_IDENTITY_JWT_PRIVATE_KEY:?Set the session signing key}
+      GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS: ${GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS:?Set the session verification keys}
+      GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY: ${GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY:?Set the session refresh receipt key}
+      GLOWLOOM_IDENTITY_JWT_ACTIVE_KID: ${GLOWLOOM_IDENTITY_JWT_ACTIVE_KID:?Set the active signing key ID}
       GLOWLOOM_IDENTITY_TERMS_VERSION: ${GLOWLOOM_IDENTITY_TERMS_VERSION:-}
       GLOWLOOM_IDENTITY_MAIL_SOURCE_HOURLY_LIMIT: ${GLOWLOOM_IDENTITY_MAIL_SOURCE_HOURLY_LIMIT:-0}
       GLOWLOOM_IDENTITY_MAIL_GLOBAL_HOURLY_LIMIT: ${GLOWLOOM_IDENTITY_MAIL_GLOBAL_HOURLY_LIMIT:-0}
@@ -191,7 +197,7 @@ services:
       GLOWLOOM_STORAGE_SESSION_TOKEN: ${GLOWLOOM_STORAGE_SESSION_TOKEN:-}
       GLOWLOOM_STORAGE_MAINTENANCE_DSN: ${GLOWLOOM_STORAGE_MAINTENANCE_DSN:-}
       GLOWLOOM_OTEL_ENDPOINT: ${GLOWLOOM_OTEL_ENDPOINT:-}
-    expose: ["18080"]
+    expose: ["8080", "4403"]
 
   frontend:
     container_name: glowloom-frontend
@@ -199,7 +205,8 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        GLOWLOOM_BACKEND_ORIGIN: &backend-origin http://backend:18080
+        GLOWLOOM_BACKEND_ORIGIN: http://backend:8080
+        GLOWLOOM_CANVAS_LIVE_ORIGIN: http://canvas:4410
     image: glowloom/frontend:latest
     depends_on:
       backend:
@@ -209,9 +216,10 @@ services:
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
       GLOWLOOM_LOG_MODE: ${GLOWLOOM_LOG_MODE:-}
-      GLOWLOOM_BACKEND_ORIGIN: *backend-origin
+      GLOWLOOM_BACKEND_ORIGIN: http://backend:8080
+      GLOWLOOM_CANVAS_LIVE_ORIGIN: http://canvas:4410
       GLOWLOOM_LOG_INGEST_TOKEN: ${GLOWLOOM_LOG_INGEST_TOKEN:-}
-      GLOWLOOM_PUBLIC_ORIGIN: "http://localhost:1122"
+      GLOWLOOM_PUBLIC_ORIGIN: ${GLOWLOOM_PUBLIC_ORIGIN:-http://localhost:1122}
       NODE_OPTIONS: "--max-old-space-size=2048"
     ports:
       - "127.0.0.1:1122:3000"
@@ -227,3 +235,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 90s
+
+networks:
+  default:
+    name: ${GLOWLOOM_DOCKER_NETWORK:-glowloom-services}
+    external: true

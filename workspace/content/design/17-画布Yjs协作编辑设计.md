@@ -67,7 +67,7 @@ flowchart LR
 
 画布编辑由外部 WebSocket 进入 Go。Go 调用协作运行时计算候选，在事务中接受后再投递。失败时沿原提交身份查证。内部调用绑定文档、epoch、writerTerm、基线 commitSeq、原提交身份和哈希。
 
-协作运行时独立部署于 `canvas/`。Compose 中 Go 通过 `grpc://canvas:4402` 计算候选，`canvas:4400` 只提供 HTTP 健康检查。强类型字段及二进制传输见[设计47 §7.4.2](47-Go模块化单体架构与RPC集成设计.md#742-go--canvas-rpc-合同glowloomcanvascanvasruntime)。frontend 从 `@glowloom/canvas` 的明确子路径消费共享模块，浏览器使用 HTTP、WebSocket 和 Yjs 数据合同。
+Yjs 是 Canvas 的 CRDT 实现，代码由 `canvas/` 维护。Docker 中 Go 与 Yjs 在同一 Canvas 容器，Go 通过 `grpc://127.0.0.1:4402` 获取协作候选。强类型字段及二进制传输见[设计47 §7.4.2](47-Go模块化单体架构与RPC集成设计.md#742-go--canvas-rpc-合同glowloomcanvascanvasruntime)。frontend 从 `@glowloom/canvas` 的明确子路径消费共享模块，浏览器使用 HTTP、WebSocket 和 Yjs 数据合同。
 
 | 位置 | 职责 |
 | --- | --- |

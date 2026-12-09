@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | Agent 自主操作画布 | Agent 注册 Canvas MCP 后按任务选择工具，能创建节点、分组和连线，也能读取和增量修改；提交后编辑器实时看到结果 | [Agent 服务需求](../requirement/33-Agent服务架构重构与技术选型需求.md) · [Agent MCP 设计](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#441-官方-mcp-会话管理与独立-canvas-mcp-服务mcpmodule) |
 | 单一数据权威 | Canvas 独占文档、节点、修订、协作历史及回执。Backend 通过 gRPC 访问，Agent 通过 MCP 访问。两个入口使用同一套领域规则与提交事务 | [项目创建需求](../requirement/07-项目与画布创建原始需求.md) · [画布数据需求](../requirement/08-画布数据库持久化与DAG需求.md) |
-| 独立部署与扩容 | Canvas 服务与 Backend 分别发布、扩容和恢复。协作连接与提交在 Canvas 服务中运行，Yjs 候选计算可独立按负载扩容 | [实时同步需求](../requirement/09-画布WebSocket实时同步需求.md) · [协作编辑需求](../requirement/10-画布协作编辑需求.md) |
+| 独立部署与扩容 | Canvas 服务与 Backend 分别发布、扩容和恢复。协作连接、提交与 Yjs CRDT 作为 Canvas 服务部署和扩容 | [实时同步需求](../requirement/09-画布WebSocket实时同步需求.md) · [协作编辑需求](../requirement/10-画布协作编辑需求.md) |
 | 一次切换 | 新版 Frontend、Backend、Agent 与 Canvas 同批切换。旧接口、工具别名、数据写路径和配置回退同批退役。已保存画布、产品历史和仍有业务用途的提交结果离线迁入目标结构 | [PRD06](../prd/06-项目与画布创建及继续创作.md) · [PRD07](../prd/07-画布数据库持久化与DAG.md) · [PRD09](../prd/09-画布协作编辑.md) |
 
 现行实现中，Backend 拥有 Go 画布存储与 MCP，现有 `canvas` 容器仅计算候选。创建项目、复制、Agent 证据和统计涉及直接读取画布表。迁移要把领域实现和调用者一起改到新所有者。 [现行 MCP](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/agent/adapter/http/mcp.go#L364-L482) · [接受事务](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/canvas/adapter/postgres/yjs.go) · [项目创建](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/create_project.go)
@@ -45,7 +45,7 @@ flowchart LR
 
 ## 3. 备选方案与取舍
 
-现有 Go 实现已包含画布领域、修订和回执规则，TypeScript 已包含 Yjs 与共享文档模型。目标方案迁移并收敛这两份现有实现。业务 RPC、MCP 和 WebSocket 部署在同一个 Canvas Go 服务中，随 Canvas 扩容。私有 Yjs 进程只做状态候选计算，可独立扩容。独立协作网关、消息中继和通用宿主插件框架退出本次设计。
+现有 Go 实现已包含画布领域、修订和回执规则，TypeScript 已包含 Yjs 与共享文档模型。目标方案迁移并收敛这两份现有实现。业务 RPC、MCP 和 WebSocket 部署在同一个 Canvas Go 服务中，随 Canvas 扩容。Yjs 进程在 Canvas 镜像内执行 CRDT 状态候选计算，随 Canvas 一起发布与扩容。独立协作网关、消息中继和通用宿主插件框架退出本次设计。
 
 | 决策 | 目标合同 |
 | --- | --- |
