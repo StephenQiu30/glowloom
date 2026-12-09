@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { CanvasEditorState } from "../lib/canvas-document-adapter.ts";
 import type { CanvasGenerationProjection } from "../lib/canvas-generation-projection.ts";
 import type { CanvasPendingForms } from "./canvas-recovery.ts";
@@ -35,6 +35,8 @@ export type CanvasDocumentIntegration = {
   ) => ReactNode;
   onOpenAssistant?: (nodeIDs: string[]) => void;
   assistantOpen?: boolean;
+  assistantPanelID?: string;
+  assistantTrigger?: Ref<HTMLButtonElement>;
   onTransferSelection?: (
     selection: import("../lib/canvas-clipboard.ts").CanvasClipboard,
   ) => void;

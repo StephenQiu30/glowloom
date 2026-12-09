@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   ChevronDown,
   FolderOpen,
@@ -12,6 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -40,49 +41,85 @@ export function AssetTree({
       ids.push(node.id);
       groups.set(node.kind ?? "未分组", ids);
     }
+  const panelID = useId();
+  const restoreFocus = useRef(false);
+  function toggle() {
+    restoreFocus.current = true;
+    setOpen(!open);
+  }
+  function focusToggle(button: HTMLButtonElement | null) {
+    if (button && restoreFocus.current) {
+      button.focus();
+      restoreFocus.current = false;
+    }
+  }
+  if (!open) {
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="absolute start-4 top-2 z-10"
+        data-canvas-asset-library
+        aria-label="打开资产库"
+        aria-expanded={false}
+        aria-controls={panelID}
+        ref={focusToggle}
+        onClick={toggle}
+      >
+        资产库{" "}
+        <PanelLeft data-icon="inline-end" className="text-muted-foreground" />
+      </Button>
+    );
+  }
   return (
     <aside
+      id={panelID}
+      data-canvas-asset-library
       aria-label="画布资产库"
-      className="absolute top-2 left-2 z-10 max-h-[calc(100%-5rem)] max-w-[80%] overflow-auto rounded-2xl bg-popover p-2 text-popover-foreground"
+      className="absolute start-2 top-1 bottom-16 z-10 w-[21.25rem] max-w-[calc(100%-1rem)]"
     >
-      <div className="flex items-center gap-2">
-        {open && (
-          <>
-            <h2 className="mr-auto pl-2 text-sm font-semibold">资产库</h2>
-            <ToggleGroup
-              type="single"
-              size="sm"
-              value={view}
-              onValueChange={(v) => v && setView(v)}
-              aria-label="资产展示方式"
+      <Card size="sm" className="h-full min-h-0 gap-2">
+        <CardHeader className="flex flex-col items-stretch gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">资产库</h2>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="收起资产库"
+              aria-expanded={true}
+              aria-controls={panelID}
+              ref={focusToggle}
+              onClick={toggle}
             >
-              <ToggleGroupItem value="list" aria-label="树形列表">
-                <List />
-              </ToggleGroupItem>
-              <ToggleGroupItem value="grid" aria-label="网格">
-                <LayoutGrid />
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </>
-        )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={open ? "收起资产库" : "展开资产库"}
-          onClick={() => setOpen(!open)}
-        >
-          <PanelLeft />
-        </Button>
-      </div>
-      {open && (
-        <div className="mt-3 grid w-72 max-w-full gap-2">
+              <PanelLeft />
+            </Button>
+          </div>
           <Input
             type="search"
             aria-label="搜索画布资产"
-            placeholder="搜索资产"
+            placeholder="搜索资产库"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <ToggleGroup
+            type="single"
+            size="sm"
+            value={view}
+            onValueChange={(v) => v && setView(v)}
+            aria-label="资产展示方式"
+            className="self-end"
+          >
+            <ToggleGroupItem value="list" aria-label="树形列表">
+              <List />
+            </ToggleGroupItem>
+            <ToggleGroupItem value="grid" aria-label="网格">
+              <LayoutGrid />
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </CardHeader>
+        <CardContent className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {Array.from(groups, ([kind, ids]) => (
             <Collapsible key={kind} defaultOpen>
               <CollapsibleTrigger asChild>
@@ -118,8 +155,8 @@ export function AssetTree({
               {search ? "没有匹配的资产" : "暂无资产"}
             </p>
           )}
-        </div>
-      )}
+        </CardContent>
+      </Card>
     </aside>
   );
 }

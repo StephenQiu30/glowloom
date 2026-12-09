@@ -481,7 +481,7 @@
     display: none;
   }
 }
-.content:has(> aside[aria-label="画布资产库"]) {
+.content:has(> [data-canvas-asset-library]) {
   position: relative;
 }
 .rail {

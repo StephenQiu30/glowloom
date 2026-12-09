@@ -3,7 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import useSWR, { useSWRConfig } from "swr";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { listAgentSkills } from "@/api/agent";
 import { AssetTree } from "./asset-tree";
 import { listCanvases } from "@/api/canvases";
@@ -27,6 +27,7 @@ import {
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import { useConversationContext } from "@/components/conversations/conversation-context";
 import { DramaWorkspaceLayout } from "./drama-workspace-layout";
+import type { ConversationWorkspaceHandle } from "@/components/conversations/conversation-workspace";
 import { DramaAssistantToolbar } from "./drama-assistant-toolbar";
 import { BrandMark } from "@/components/brand/brand";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -327,6 +328,9 @@ function ProjectWorkspace({
     initialTab === "create" || initialSession ? true : undefined,
   );
   const assistantOpen = assistantOverride ?? !isMobile;
+  const assistantID = useId();
+  const assistantTrigger = useRef<HTMLButtonElement>(null);
+  const assistantConversation = useRef<ConversationWorkspaceHandle>(null);
   const [canvasSelection, setCanvasSelection] = useState<CanvasSelection>();
   const [canvasMentions, setCanvasMentions] = useState<CanvasMentionContext>();
   const [collaborationSlot, setCollaborationSlot] =
@@ -595,6 +599,9 @@ function ProjectWorkspace({
 
   return (
     <DramaWorkspaceLayout
+      assistantID={assistantID}
+      assistantTrigger={assistantTrigger}
+      canvasAssistant={canvasMode === "canvas" && !!mainCanvasID}
       open={assistantOpen}
       onOpenChange={setAssistantOpen}
       mobile={isMobile}
@@ -820,6 +827,7 @@ function ProjectWorkspace({
                 </p>
               )}
               <ConversationWorkspace
+                ref={assistantConversation}
                 initialSkillsOpen={chooseSkill && !sessionID && !method}
                 requiredPackage={method}
                 studioContext={
@@ -962,9 +970,21 @@ function ProjectWorkspace({
             collaborationSlot={collaborationSlot}
             onBusyChange={setCanvasBusy}
             onCanvasMentionsChange={setCanvasMentions}
+            projectAssistant={
+              canvasMode === "canvas"
+                ? {
+                    open: assistantOpen,
+                    panelID: assistantID,
+                    trigger: assistantTrigger,
+                  }
+                : undefined
+            }
             onOpenProjectAgent={(selection) => {
               setCanvasSelection(selection);
               setAssistantOpen(true);
+              requestAnimationFrame(() =>
+                assistantConversation.current?.focusPrompt(),
+              );
             }}
           />
         </>

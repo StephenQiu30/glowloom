@@ -3,7 +3,13 @@ import {
   CanvasToolbarButton,
   CanvasToolbarGroup,
 } from "./canvas-toolbar-primitives.tsx";
-import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { ThemeToggle } from "@/components/controls/theme-controls";
 import { Button } from "@/components/ui/button";
 import { CanvasGuideDialog } from "./canvas-guide-dialog.tsx";
@@ -122,6 +128,7 @@ export type CanvasMoreControl = (options?: {
 export function CanvasToolbar({
   header,
   viewControls,
+  bottomDockWidth,
   canEdit = true,
   selectedCount,
   canUndo,
@@ -135,6 +142,8 @@ export function CanvasToolbar({
   onBrowseAssets,
   onOpenAssistant,
   assistantOpen,
+  assistantPanelID,
+  assistantTrigger,
   onDelete,
   onClear,
   onBackgroundModeChange,
@@ -142,6 +151,7 @@ export function CanvasToolbar({
 }: {
   header?: ReactNode | ((more: CanvasMoreControl) => ReactNode);
   viewControls?: ReactNode;
+  bottomDockWidth?: number;
   canEdit?: boolean;
   selectedCount: number;
   canvasTool: "select" | "pan";
@@ -156,6 +166,8 @@ export function CanvasToolbar({
   onBrowseAssets: () => void;
   onOpenAssistant?: () => void;
   assistantOpen?: boolean;
+  assistantPanelID?: string;
+  assistantTrigger?: Ref<HTMLButtonElement>;
   onDelete: () => void;
   onClear: () => void;
   onCanvasToolChange: (tool: "select" | "pan") => void;
@@ -164,6 +176,9 @@ export function CanvasToolbar({
 }) {
   useNodeRegistryVersion();
   const isMobile = useIsMobile();
+  const bottomDock = bottomDockWidth !== undefined;
+  const compactDock = isMobile || (bottomDock && bottomDockWidth < 940);
+  const moreInCreationMenu = bottomDock && bottomDockWidth < 400;
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [toolboxOpen, setToolboxOpen] = useState(false);
@@ -188,8 +203,8 @@ export function CanvasToolbar({
   ];
   const dock = (
     <CanvasToolbarGroup
-      layout={isMobile ? "grid" : "rail"}
-      className={isMobile ? undefined : "canvas-creation-rail"}
+      layout={compactDock ? "grid" : bottomDock ? "row" : "rail"}
+      className={compactDock || bottomDock ? undefined : "canvas-creation-rail"}
       data-canvas-no-zoom
       aria-label="画布工具栏"
     >
@@ -218,7 +233,7 @@ export function CanvasToolbar({
                   </CanvasCreationTool>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
-                  side="right"
+                  side={bottomDock && !compactDock ? "top" : "right"}
                   align="center"
                   sideOffset={8}
                   collisionPadding={12}
@@ -273,7 +288,14 @@ export function CanvasToolbar({
             </CanvasCreationTool>
           ),
         )}
-      <Separator className="canvas-dock-divider" />
+      <Separator
+        orientation={bottomDock && !compactDock ? "vertical" : "horizontal"}
+        className={
+          bottomDock && !compactDock
+            ? "canvas-toolbar-divider"
+            : "canvas-dock-divider"
+        }
+      />
       <CanvasCreationTool
         label="素材库"
         aria-label="从素材库添加"
@@ -352,7 +374,7 @@ export function CanvasToolbar({
             </CanvasToolbarButton>
           </PopoverTrigger>
           <PopoverContent
-            side="bottom"
+            side={bottomDock ? "top" : "bottom"}
             align="end"
             sideOffset={12}
             collisionPadding={12}
@@ -534,42 +556,56 @@ export function CanvasToolbar({
       )}
     </CanvasToolbarGroup>
   );
+  const creationMenu = (
+    <Popover open={createOpen} onOpenChange={setCreateOpen}>
+      <PopoverTrigger asChild>
+        <CanvasToolbarButton aria-label="添加节点" disabled={!canEdit}>
+          <Plus />
+        </CanvasToolbarButton>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="end"
+        collisionPadding={12}
+        className="canvas-mobile-create-menu w-auto max-w-[calc(100dvw-24px)]"
+        aria-label="添加画布节点和素材"
+        data-canvas-no-zoom
+      >
+        {dock}
+        {moreInCreationMenu && renderMore()}
+      </PopoverContent>
+    </Popover>
+  );
   return (
-    <div className="canvas-controls-layout" data-canvas-controls>
+    <div
+      className="canvas-controls-layout"
+      data-canvas-controls
+      data-bottom-dock={bottomDock || undefined}
+    >
       <header className="canvas-control-header" data-canvas-no-zoom>
         {typeof header === "function" ? (
-          (header(renderMore) ?? renderMore())
+          (header(renderMore) ?? (!bottomDock && renderMore()))
         ) : (
           <>
             {header}
-            {renderMore()}
+            {!bottomDock && renderMore()}
           </>
         )}
       </header>
-      {!isMobile && <div className="canvas-action-dock">{dock}</div>}
+      {!bottomDock && !compactDock && (
+        <div className="canvas-action-dock">{dock}</div>
+      )}
       <footer className="canvas-control-footer" data-canvas-no-zoom>
         <div className="flex min-w-0 items-center gap-1">
           {viewControls}
-          {isMobile && (
-            <Popover open={createOpen} onOpenChange={setCreateOpen}>
-              <PopoverTrigger asChild>
-                <CanvasToolbarButton aria-label="添加节点" disabled={!canEdit}>
-                  <Plus />
-                </CanvasToolbarButton>
-              </PopoverTrigger>
-              <PopoverContent
-                side="top"
-                align="end"
-                collisionPadding={12}
-                className="canvas-mobile-create-menu w-auto max-w-[calc(100dvw-24px)]"
-                aria-label="添加画布节点和素材"
-                data-canvas-no-zoom
-              >
-                {dock}
-              </PopoverContent>
-            </Popover>
-          )}
+          {!bottomDock && compactDock && creationMenu}
         </div>
+        {bottomDock && (
+          <div className="canvas-bottom-creation flex items-center gap-1">
+            {compactDock ? creationMenu : dock}
+            {!moreInCreationMenu && renderMore()}
+          </div>
+        )}
         <CanvasToolbarGroup
           appearance="plain"
           className={assistantOpen ? "invisible" : undefined}
@@ -588,8 +624,10 @@ export function CanvasToolbar({
                   aria-label="与 AI 对话"
                   aria-expanded={assistantOpen}
                   aria-controls={
-                    assistantOpen ? "canvas-conversation-panel" : undefined
+                    assistantPanelID ??
+                    (assistantOpen ? "canvas-conversation-panel" : undefined)
                   }
+                  ref={assistantTrigger}
                   onClick={onOpenAssistant}
                   disabled={!onOpenAssistant}
                   className="canvas-conversation-launcher max-md:size-(--ui-control-size-touch)"

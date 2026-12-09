@@ -2,12 +2,12 @@
 
 import {
   useEffect,
-  useId,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react";
 import { Minimize2, Sparkles } from "lucide-react";
 import { DramaAccountToolbar } from "./drama-account-toolbar";
@@ -32,6 +32,9 @@ export function DramaWorkspaceLayout({
   navigation,
   projectToolbar,
   assistantToolbar,
+  assistantID,
+  assistantTrigger,
+  canvasAssistant,
   stageActions,
   assistant,
   children,
@@ -46,6 +49,9 @@ export function DramaWorkspaceLayout({
   navigation: ReactNode;
   projectToolbar: ReactNode;
   assistantToolbar: ReactNode;
+  assistantID: string;
+  assistantTrigger: RefObject<HTMLButtonElement | null>;
+  canvasAssistant: boolean;
   stageActions?: ReactNode;
   assistant: ReactNode;
   children: ReactNode;
@@ -56,9 +62,8 @@ export function DramaWorkspaceLayout({
   scopeID: string;
   locked: boolean;
 }) {
-  const assistantTrigger = useRef<HTMLButtonElement>(null);
   const assistantClose = useRef<HTMLButtonElement>(null);
-  const assistantID = useId();
+  const showAssistantLauncher = !open && !canvasAssistant;
   const [assistantWidth, setAssistantWidth] = useState(412);
   const [editorElement, setEditorElement] = useState<HTMLDivElement | null>(
     null,
@@ -109,19 +114,22 @@ export function DramaWorkspaceLayout({
           <div ref={stageRef} className={styles.content}>
             {children}
           </div>
-          {(stageActions || !open) && (
+          {(stageActions || showAssistantLauncher) && (
             <footer className={styles.stageFooter}>
               {stageActions}
-              {!open && (
+              {showAssistantLauncher && (
                 <CollapsibleTrigger asChild>
                   <Button
                     ref={assistantTrigger}
                     variant="secondary"
                     size="lg"
                     aria-label="展开短剧助手"
+                    aria-controls={assistantID}
                     className={styles.assistantLauncher}
                     onClick={() =>
-                      requestAnimationFrame(() => assistantClose.current?.focus())
+                      requestAnimationFrame(() =>
+                        assistantClose.current?.focus(),
+                      )
                     }
                   >
                     <Sparkles data-icon="inline-start" />与 AI 对话

@@ -7756,6 +7756,9 @@ function InfiniteCanvasPage({
         ) : null}
 
         <CanvasToolbar
+          bottomDockWidth={
+            documentIntegration?.assistantPanelID ? size.width : undefined
+          }
           header={(renderMore) =>
             documentIntegration ? (
               documentIntegration.toolbar({
@@ -7830,6 +7833,8 @@ function InfiniteCanvasPage({
               : undefined
           }
           assistantOpen={documentIntegration?.assistantOpen}
+          assistantPanelID={documentIntegration?.assistantPanelID}
+          assistantTrigger={documentIntegration?.assistantTrigger}
           onCreateNode={createNode}
           onUndo={undoCanvas}
           onRedo={redoCanvas}

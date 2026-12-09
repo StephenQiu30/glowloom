@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
+  type Ref,
 } from "react";
 import { createPortal } from "react-dom";
 import { CloudOff, Forward } from "lucide-react";
@@ -196,6 +197,11 @@ type ProjectCanvasOptions = {
   dramaView?: "canvas" | "edit";
   collaborationSlot?: HTMLElement | null;
   onOpenProjectAgent?: (selection?: CanvasSelection) => void;
+  projectAssistant?: {
+    open: boolean;
+    panelID: string;
+    trigger: Ref<HTMLButtonElement>;
+  };
   onCanvasMentionsChange?: (context: CanvasMentionContext | undefined) => void;
   onBusyChange?: (busy: boolean) => void;
 };
@@ -246,6 +252,7 @@ function CollaborativeEditor({
   dramaView,
   collaborationSlot,
   onOpenProjectAgent,
+  projectAssistant,
   onCanvasMentionsChange,
   onBusyChange,
 }: ProjectCanvasOptions & {
@@ -742,7 +749,9 @@ function CollaborativeEditor({
               renderReferenceAssets: (refreshKey) => (
                 <ReferenceLibrary embedded refreshKey={refreshKey} />
               ),
-              assistantOpen: conversationOpen,
+              assistantOpen: projectAssistant?.open ?? conversationOpen,
+              assistantPanelID: projectAssistant?.panelID,
+              assistantTrigger: projectAssistant?.trigger,
               onOpenAssistant: openConversation,
               onTransferSelection: setTransfer,
               canNavigate: !view.unsafeToLeave,
