@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"github.com/google/uuid"
+	"testing"
+)
 
 func TestArkVideoEstimateFloorsPerOutputAndRoundsAfterCounting(t *testing.T) {
 	profile := ArkVideoEstimateProfile{
@@ -63,5 +66,32 @@ func TestArkVideoPublishedRatePricesTheSelectedResolutionAndReference(t *testing
 	amount, err := price.Cost(in.VideoUsage(459000))
 	if err != nil || amount != 21114000 {
 		t.Fatalf("1080p with video receipt = %d, %v", amount, err)
+	}
+}
+
+func TestSeedance25FrameGeometryUsesTheFrozenFirstFrame(t *testing.T) {
+	profile := ArkVideoEstimateProfile{
+		FramesPerSecond: 24, PixelsPerToken: 1024, MinOutputSeconds: 4, MaxOutputSeconds: 30,
+		Resolutions: map[string]ArkVideoEstimateRate{
+			"720p": {CNYPerMillionWithoutVideo: 70, Geometries: map[string]VideoGeometry{
+				"16:9": {Width: 1280, Height: 720},
+				"3:4":  {Width: 834, Height: 1112},
+			}},
+		},
+	}
+	preset := ArkQuickOnboarding{Resolution: "720p", Ratio: "16:9", TestDurationSeconds: 5, TestPrompt: "sample"}
+	model, _, _, err := preset.SeedanceDraft("ark", "doubao-seedance-2-5-260628", profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := MediaInput{Mode: "image2video", Params: map[string]any{"resolution": "720p", "duration": float64(5)},
+		References: []Reference{{Role: "first_frame", Geometry: &VideoGeometry{Width: 900, Height: 1200}}}}
+	terms, err := model.VideoTokenTerms(in)
+	if err != nil || terms.Geometry != (VideoGeometry{Width: 834, Height: 1112}) {
+		t.Fatalf("adaptive estimate = %+v, %v", terms, err)
+	}
+	in.References[0].Role = "last_frame"
+	if model.ValidateVideoInput(uuid.New(), in, false) == nil {
+		t.Fatal("accepted a last frame without a first frame")
 	}
 }

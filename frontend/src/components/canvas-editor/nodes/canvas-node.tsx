@@ -14,6 +14,8 @@ import {
 import type { CanvasColorTag } from "../lib/canvas-color-tags.ts";
 import { canvasTextBackground } from "../lib/canvas-text-background.ts";
 import { useBoundReferences } from "@/components/canvas/hooks/use-bound-references";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import { cn } from "cn";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import type { CanvasMediaDimensions } from "../hooks/use-canvas-media-size.ts";
@@ -601,8 +603,9 @@ export const CanvasNode = React.memo(function CanvasNode({
               </div>
             )}
 
-            <div
-              className="canvas-node-body relative h-full w-full overflow-visible rounded-xl border"
+            <Card
+              appearance="plain"
+              className="canvas-node-body relative h-full w-full gap-0 overflow-visible rounded-xl border"
               data-media-frame={isMedia ? "" : undefined}
               data-selection-frame={
                 isMedia && isSelected && !isConnectionTarget ? "" : undefined
@@ -680,44 +683,6 @@ export const CanvasNode = React.memo(function CanvasNode({
                 event.stopPropagation();
                 onPanelClose?.(data.id);
                 setIsEditingContent(true);
-              }}
-              role={
-                data.type === CanvasNodeType.Text &&
-                !isEditingContent &&
-                !readOnly &&
-                !referenceSelectionState
-                  ? "button"
-                  : undefined
-              }
-              tabIndex={
-                data.type === CanvasNodeType.Text &&
-                !isEditingContent &&
-                !readOnly &&
-                !referenceSelectionState
-                  ? 0
-                  : undefined
-              }
-              aria-label={
-                data.type === CanvasNodeType.Text &&
-                !isEditingContent &&
-                !readOnly &&
-                !referenceSelectionState
-                  ? "编辑文本节点内容"
-                  : undefined
-              }
-              onKeyDown={(event) => {
-                if (
-                  !readOnly &&
-                  !referenceSelectionState &&
-                  data.type === CanvasNodeType.Text &&
-                  !isEditingContent &&
-                  (event.key === "Enter" || event.key === " ")
-                ) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onPanelClose?.(data.id);
-                  setIsEditingContent(true);
-                }
               }}
             >
               <div
@@ -798,6 +763,24 @@ export const CanvasNode = React.memo(function CanvasNode({
                 )}
               </div>
 
+              {data.type === CanvasNodeType.Text &&
+                !isEditingContent &&
+                !readOnly &&
+                !referenceSelectionState && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label="编辑文本节点内容"
+                    data-canvas-text-edit
+                    className="pointer-events-none absolute inset-0 size-full opacity-0"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onPanelClose?.(data.id);
+                      setIsEditingContent(true);
+                    }}
+                  />
+                )}
+
               {showImageInfo && hasImageContent ? (
                 <ImageInfoBar node={data} />
               ) : null}
@@ -815,17 +798,11 @@ export const CanvasNode = React.memo(function CanvasNode({
                   }}
                 >
                   {referenceSelectionState !== "disabled" ? (
-                    <span
-                      className="rounded-lg px-3 py-2 text-sm font-medium shadow-sm"
-                      style={{
-                        background: theme.toolbar.panel,
-                        color: theme.node.text,
-                      }}
-                    >
+                    <Badge variant="secondary">
                       {referenceSelectionState === "target"
                         ? "正在添加参考"
                         : "选择"}
-                    </span>
+                    </Badge>
                   ) : null}
                 </div>
               ) : null}
@@ -885,7 +862,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                   }}
                 />
               ) : null}
-            </div>
+            </Card>
 
             {!referenceSelectionState &&
             !isGroup &&
@@ -1234,7 +1211,11 @@ function TextContent({
           <TextSlotStatus text={primaryText} />
         ) : (
           <Empty aria-label="空文本节点">
-            <FileText aria-hidden />
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FileText aria-hidden />
+              </EmptyMedia>
+            </EmptyHeader>
           </Empty>
         )}
       </div>

@@ -451,7 +451,7 @@ func TestMediaSeedance25ImageToVideoRejectsRatioOverride(t *testing.T) {
 	for _, field := range []string{"ratio", "aspect_ratio"} {
 		for _, ratio := range []string{"16:9", "adaptive", ""} {
 			t.Run(adapter+"/"+field+"/"+ratio, func(t *testing.T) {
-				d := mediaDispatch(t, adapter, "video.generate", "image2video", "doubao-seedance-2-5-pro-fixture")
+				d := mediaDispatch(t, adapter, "video.generate", "image2video", "doubao-seedance-2-5-260628")
 				mediaChange(t, &d, func(in *domain.MediaInput) {
 					in.References = []domain.Reference{{ID: uuid.New(), Role: "first_frame"}}
 					if ratio != "" {

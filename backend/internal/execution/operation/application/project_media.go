@@ -15,6 +15,7 @@ type ProjectMediaObject struct {
 	ProfileID, Bucket, Key, SHA256, Kind, Role string
 	ByteSize                                   int64
 	DurationMS                                 *int64
+	Width, Height                              *int32
 }
 
 // ProjectMediaSigner consumes proven same-project media, never client-selected keys.

@@ -562,6 +562,46 @@ it("renders live streaming reasoning, active tool label, and streaming assistant
   expect(screen.getByText("这里是正在生成的回复内容")).toBeTruthy();
 });
 
+it("uses the step status and public output summary in the short-drama thread", () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  run.snapshot = {
+    ...run.snapshot,
+    state: { ...run.snapshot.state, status: "waiting_approval" },
+  };
+  run.taskPlan = {
+    plan_id: "storyboard",
+    version: 1,
+    replan_count: 0,
+    steps: [
+      {
+        step_id: "review",
+        title: "核对分镜",
+        kind: "review",
+        role: "producer",
+        depends_on: [],
+        status: "waiting_approval",
+        output_summary: "已整理三场分镜，等待确认。",
+      },
+    ],
+  };
+  run.streaming = {
+    reasoning: "内部推理片段",
+    reasoningActive: false,
+    text: "",
+    activeTools: [],
+    activeDelegation: null,
+  };
+
+  render(<ConversationThread conversation={c} projectID="project" drama />);
+
+  expect(
+    screen.getByRole("button", { name: /等待确认：核对分镜/ }),
+  ).toBeTruthy();
+  expect(screen.getByText("已整理三场分镜，等待确认。")).toBeTruthy();
+  expect(screen.queryByText("内部推理片段")).toBeNull();
+});
+
 it("displays automatic canvas sync summary from persisted run.completed and opens canvas on click", () => {
   const c = controller();
   c.runMap.old!.snapshot = {

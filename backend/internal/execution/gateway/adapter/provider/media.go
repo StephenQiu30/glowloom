@@ -227,12 +227,13 @@ func (c *Client) mediaRequest(ctx context.Context, d application.Dispatch, confi
 	var in domain.MediaInput
 	decoder := json.NewDecoder(bytes.NewReader(d.Call.Raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || in.Model != d.Call.Model.Name || in.Capability != d.Call.Model.Capability || !slices.Contains(d.Call.Model.Modes, in.Mode) || (in.OutputCount < 1 || in.OutputCount > d.Call.Model.MaxMediaOutputs()) || len(in.References) > domain.MaxMediaReferences {
+	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || in.Model != d.Call.Model.Name || in.Capability != d.Call.Model.Capability || !slices.Contains(d.Call.Model.Modes, in.Mode) || (in.OutputCount < 1 || in.OutputCount > d.Call.Model.MaxMediaOutputs()) || len(in.References) > d.Call.Model.MediaReferenceLimit() {
 		return operation.GenerationRequest{}, application.ErrNotSent
 	}
 	// The installed Ark driver forces adaptive for this native model/mode.
 	// Refuse a conflicting confirmed ratio before resolving or sending inputs.
-	if config.AdapterKey == "volcengine_ark" && strings.HasPrefix(d.Route.UpstreamModel, "doubao-seedance-2-5-") && in.Capability == "video.generate" && in.Mode == "image2video" {
+	if config.AdapterKey == "volcengine_ark" && catalog.IsSeedance25Model(d.Route.UpstreamModel) && in.Capability == "video.generate" &&
+		(in.Mode == "image2video" || in.Mode == "video_edit" || in.Mode == "video_extend") {
 		for _, name := range []string{"ratio", "aspect_ratio"} {
 			if value, present := in.Params[name]; present && value != "adaptive" {
 				return operation.GenerationRequest{}, application.ErrNotSent

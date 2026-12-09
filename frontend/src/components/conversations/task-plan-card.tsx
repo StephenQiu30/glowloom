@@ -8,6 +8,7 @@ import {
   SkipForward,
   XCircle,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import {
   Trace,
   TraceCollapsible,
@@ -119,8 +120,9 @@ export function TaskPlanCard({
   const completedCount = plan.steps.filter(
     (step) => step.status === "completed",
   ).length;
-  const runningStep = plan.steps.find(
-    (step) => step.status === "running" || step.status === "waiting_approval",
+  const runningStep = plan.steps.find((step) => step.status === "running");
+  const waitingStep = plan.steps.find(
+    (step) => step.status === "waiting_approval",
   );
   const failedCount = plan.steps.filter(
     (step) => step.status === "failed",
@@ -128,36 +130,41 @@ export function TaskPlanCard({
   const domainLabel = intent
     ? (domainLabels[intent.primary_domain] ?? intent.primary_domain)
     : undefined;
-  const isInProgress = active || Boolean(runningStep);
-
-  const summaryTitle = runningStep
-    ? `执行计划（${completedCount}/${plan.steps.length}）· 正在${runningStep.title}`
-    : failedCount > 0
-      ? `执行计划（已完成 ${completedCount}/${plan.steps.length}，${failedCount} 项未完成）`
-      : `执行计划（已完成 ${completedCount}/${plan.steps.length}）`;
+  const progress = `${completedCount}/${plan.steps.length}`;
+  let summaryTitle = `执行计划（已完成 ${progress}）`;
+  if (waitingStep) {
+    summaryTitle = `执行计划（${progress}）· 等待确认：${waitingStep.title}`;
+  } else if (runningStep) {
+    summaryTitle = `执行计划（${progress}）· 正在${runningStep.title}`;
+  } else if (failedCount) {
+    summaryTitle = `执行计划（已完成 ${progress}，${failedCount} 项未完成）`;
+  }
 
   return (
-    <Trace aria-label="任务执行计划">
-      <TraceCollapsible defaultOpen={isInProgress}>
+    <Trace
+      aria-label="任务执行计划"
+      className="rounded-2xl bg-muted/30 px-3.5 py-2.5"
+    >
+      <TraceCollapsible defaultOpen={active || Boolean(waitingStep)}>
         <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
-          <TraceLine status={isInProgress ? "running" : undefined}>
-            <TraceTitle>
-              {summaryTitle}
+          <TraceLine status={active && !waitingStep ? "running" : undefined}>
+            <TraceTitle className="flex flex-wrap items-center gap-2">
+              <span>{summaryTitle}</span>
               {domainLabel ? (
-                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                <Badge variant="secondary" className="text-[11px] font-normal">
                   {domainLabel}
-                </span>
+                </Badge>
               ) : null}
               {plan.replan_count > 0 ? (
-                <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                  · 已局部重规划
-                </span>
+                <Badge variant="outline" className="text-[11px] font-normal">
+                  已局部重规划
+                </Badge>
               ) : null}
             </TraceTitle>
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
-          <ol className="space-y-2 text-xs">
+          <ol className="flex flex-col gap-2 text-xs">
             {plan.steps.map((step, index) => {
               const roleLabel = stepRoleLabels[step.role] ?? step.role;
               const duration = formatDuration(step.duration_ms);
@@ -172,7 +179,7 @@ export function TaskPlanCard({
                       <span className="font-medium text-foreground">
                         {index + 1}. {step.title}
                       </span>
-                      <span className="text-muted-foreground">
+                      <span className="text-muted-foreground tabular-nums">
                         {roleLabel} · {stepStatusLabels[step.status]}
                         {duration ? ` · ${duration}` : ""}
                       </span>

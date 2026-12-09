@@ -65,7 +65,9 @@ func (r *Runtime) deliveryInput(ctx context.Context, s deliverySource, result op
 	if artifact.Kind == "video" && s.Call.Model.VideoMetering != nil {
 		var frozen domain.MediaInput
 		if json.Unmarshal(s.Call.Raw, &frozen) == nil {
-			if ratio, ok := frozen.Params["ratio"].(string); ok && ratio != "" {
+			if s.Call.Model.AdaptiveVideoMode(frozen.Mode) {
+				aspect = "auto"
+			} else if ratio, ok := frozen.Params["ratio"].(string); ok && ratio != "" {
 				aspect = ratio
 			}
 		}

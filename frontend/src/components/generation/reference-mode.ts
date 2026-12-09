@@ -64,6 +64,8 @@ export function referenceMode(
       "omni_audio",
       "text2audio",
       "image_layers",
+      "video_edit",
+      "video_extend",
       "video_dubbing",
       "video_translation",
       "audio_separation",

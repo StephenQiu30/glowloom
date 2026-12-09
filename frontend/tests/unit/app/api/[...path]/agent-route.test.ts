@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import { GET, POST, PUT } from "@/app/api/[...path]/route";
+import { DELETE, GET, PATCH, POST, PUT } from "@/app/api/[...path]/route";
 
 import { afterEach, expect, it } from "@jest/globals";
 
@@ -10,14 +10,19 @@ const id = "00000000-0000-4000-8000-000000000001";
 const base = `projects/${id}/agent`;
 const session = `${base}/sessions/${id}`;
 const run = `${session}/runs/${id}`;
+const preferencePath = `${base}/memory/preferences`;
+const handlers = { DELETE, GET, PATCH, POST, PUT };
 const context = (path: string) => ({
   params: Promise.resolve({ path: path.split("/") }),
 });
 afterEach(() => restoreGlobals());
 
-it.each([
+it.each<[keyof typeof handlers, string, string]>([
   ["GET", "me/agent/reminder-settings", ""],
   ["PUT", "me/agent/reminder-settings", ""],
+  ["GET", preferencePath, ""],
+  ["PUT", preferencePath, ""],
+  ["DELETE", `${preferencePath}/${id}`, ""],
   ["GET", `${base}/episodes/${id}/production`, ""],
   ["PUT", `${base}/episodes/${id}/production`, ""],
   ["POST", `${base}/episodes/${id}/storyboard`, ""],
@@ -69,9 +74,7 @@ it.each([
         ...(method !== "GET" ? { body: '{"test":"input"}' } : {}),
       },
     );
-    const response = await (
-      method === "GET" ? GET : method === "PUT" ? PUT : POST
-    )(request, context(path));
+    const response = await handlers[method](request, context(path));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ accepted: true });
     const [url, init] = fetcher.mock.calls[0] as [URL, RequestInit];
@@ -81,6 +84,8 @@ it.each([
     expect(init.method).toBe(method);
     if (method === "POST") {
       expect(new Headers(init.headers).get("Idempotency-Key")).toBe(id);
+    }
+    if (method === "POST" || method === "PUT") {
       expect(init.body?.toString()).toBe('{"test":"input"}');
     }
   },

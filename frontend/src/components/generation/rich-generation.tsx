@@ -535,7 +535,9 @@ function EditorWorkspace({
     presentation === "home" && onOperationReady ? onOperationReady : null;
   const compact =
     presentation === "canvas" || entryLayout || presentation === "assistant";
-  const directVideo = entryLayout && seed.creationType === "video";
+  const directVideo =
+    (entryLayout || presentation === "canvas") &&
+    (seed.creationType ?? seed.capability) === "video";
   const directCanvasSubmission = presentation === "canvas" && !reviewQuote;
   const [quoteReviewOpen, setQuoteReviewOpen] = useState(
     presentation !== "assistant",
@@ -755,6 +757,8 @@ function EditorWorkspace({
       "image_layers",
       "image2video",
       "omni_reference",
+      "video_edit",
+      "video_extend",
       "omni_audio",
       "video_dubbing",
       "video_translation",
@@ -2009,6 +2013,15 @@ function EditorWorkspace({
                 },
               ]
             : []),
+          ...videoModes
+            .filter((mode) => mode === "video_edit" || mode === "video_extend")
+            .map((mode) => ({
+              mode,
+              disabled: draft.references.some(
+                (ref) =>
+                  ref.role === "first_frame" || ref.role === "last_frame",
+              ),
+            })),
         ]}
         disabled={!session || frozen || pending || !!pendingMode}
         onChange={(mode) => {

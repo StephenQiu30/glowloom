@@ -7182,6 +7182,12 @@ declare namespace API {
     team_id: string;
   };
 
+  type SeedanceReferenceLimits = {
+    audios?: number;
+    images?: number;
+    videos?: number;
+  };
+
   type SessionGovernanceRequest = {
     expected_revision?: string;
     reason?: string;
@@ -8660,6 +8666,7 @@ declare namespace API {
   };
 
   type VideoMetering = {
+    adaptive_inputs?: boolean;
     frames_per_second?: number;
     geometries?: Record<string, any>;
     max_reference_seconds?: number;
@@ -8668,6 +8675,7 @@ declare namespace API {
     pixels_per_token?: number;
     reference_floor_denominator?: number;
     reference_floor_numerator?: number;
+    references?: SeedanceReferenceLimits;
     resolution?: string;
     resolutions?: Record<string, any>;
   };

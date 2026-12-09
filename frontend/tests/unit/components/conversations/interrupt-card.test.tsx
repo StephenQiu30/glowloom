@@ -89,4 +89,62 @@ describe("InterruptCard (Design 58 Unified HITL)", () => {
     expect(screen.getByText("已处理 (provide_input)")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "提交并继续" })).toBeNull();
   });
+
+  it("submits a custom answer only for a field that permits it", () => {
+    const onRespond = jest.fn<(response: unknown) => void>();
+    render(
+      <InterruptCard
+        interrupt={{
+          id: "int-4",
+          kind: "clarification",
+          status: "pending",
+          title: "角色设定偏好",
+          allowedActions: ["provide_input", "cancel"],
+          schema: {
+            fields: [
+              {
+                name: "sheetStyle",
+                label: "角色设定使用哪种构图？",
+                type: "select",
+                required: true,
+                allowCustomOption: true,
+                options: [
+                  {
+                    value: "portrait",
+                    label: "全身立绘",
+                    description: "以单幅图呈现角色全身",
+                  },
+                  {
+                    value: "three_view",
+                    label: "角色三视图",
+                    description: "呈现正面、侧面和背面",
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+        onRespond={onRespond}
+      />,
+    );
+
+    expect(screen.getByRole("radio", { name: /全身立绘/ })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: /角色三视图/ })).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "提交并继续" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "添加选项" }));
+    const customInput = screen.getByPlaceholderText("输入自定义选项");
+    fireEvent.change(customInput, { target: { value: "水墨写意设定图" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    fireEvent.click(screen.getByRole("button", { name: "提交并继续" }));
+
+    expect(onRespond).toHaveBeenCalledWith({
+      action: "provide_input",
+      data: { sheetStyle: "水墨写意设定图" },
+    });
+  });
 });

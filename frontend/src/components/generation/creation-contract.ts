@@ -6,7 +6,13 @@ import type { GenerationSeed } from "./generation-input";
 
 const modes: Record<string, string[]> = {
   image: ["text2image", "image2image", "image_layers", "text_to_image"],
-  video: ["text2video", "image2video", "omni_reference"],
+  video: [
+    "text2video",
+    "image2video",
+    "omni_reference",
+    "video_edit",
+    "video_extend",
+  ],
   audio: [
     "text2audio",
     "omni_audio",
@@ -45,6 +51,8 @@ export function creationModeLabel(mode: string) {
         text2video: "文生视频",
         image2video: "首尾帧",
         omni_reference: "全能参考",
+        video_edit: "视频编辑",
+        video_extend: "视频延长",
         music_song: "歌曲",
         music_instrumental: "纯音乐",
         avatar: "数字人",

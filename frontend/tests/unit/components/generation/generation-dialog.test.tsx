@@ -415,13 +415,14 @@ async function compactWorkspace(
   withReference = false,
   sources: CanvasReferenceSource[] = [],
   recovered = false,
+  capability: "image" | "video" = "image",
 ) {
   const draft = emptyPromptDraft();
   draft.document.content[0].content = [
     { type: "text", text: "保留同一富文本会话" },
   ];
   draft.modelVersion = version;
-  draft.mode = "text_to_image";
+  draft.mode = capability === "video" ? "text2video" : "text_to_image";
   draft.params = { output_count: 1, aspect_ratio: "16:9" };
   const models = await api.models();
   if (withReference) {
@@ -473,7 +474,7 @@ async function compactWorkspace(
     seed: {
       project,
       prompt: "",
-      capability: "image" as const,
+      capability,
       source: {
         canvas_id: project.canvas_id,
         node_id: id,
@@ -605,19 +606,24 @@ it("已选项目但没有可用模型时，参数入口显示模型前提且不�
   expect(api.quote).not.toHaveBeenCalled();
 });
 
-it("默认全能参考来自真实目录合同，无模式切换且不重建正文或触发生成", async () => {
+it("画布视频按目录展示全能参考，保留文生视频提交模式和原正文", async () => {
   const models = await api.models();
-  models.items[0].current_version.modes.push("omni_reference");
-  models.items[0].mode_availability.push({
-    mode: "omni_reference",
+  const video = models.items[0];
+  const modes = ["text2video", "omni_reference"];
+  video.capability = "video.generate";
+  video.current_version.modes = modes;
+  video.mode_availability = modes.map((mode) => ({
+    mode,
     available: true,
-  });
+  }));
   api.models.mockResolvedValue(models);
-  const { canvas } = await compactWorkspace();
+  const { canvas } = await compactWorkspace(false, [], false, "video");
   const editor = screen.getByRole("textbox", { name: "创作提示词" });
-  expect(screen.queryByRole("combobox", { name: "生成模式" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "视频参考模式" }).textContent,
+  ).toContain("全能参考");
   expect(screen.queryByText("需要调整")).toBeNull();
-  expect(screen.getByText("全能参考")).toBeTruthy();
+  expect(canvas.draft.mode).toBe("text2video");
   expect(canvas.onChange).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
   expect(editor.textContent).toContain("保留同一富文本会话");
@@ -2252,6 +2258,105 @@ it.each(["provider_empty_text", "provider_output_refused"])(
     expect(screen.queryByRole("button", { name: "采用结果到画布" })).toBeNull();
   },
 );
+
+it("画布视频可切换首尾帧与视频编辑，并使用各模式发布的参数", async () => {
+  const modes = ["text2video", "image2video", "video_edit", "video_extend"];
+  api.models.mockResolvedValue({
+    items: [
+      {
+        id,
+        available: true,
+        display_name: "Seedance 2.5",
+        capability: "video.generate",
+        input_roles: ["prompt", "first_frame", "last_frame", "reference_video"],
+        mode_availability: modes.map((mode) => ({ mode, available: true })),
+        current_version: {
+          id: version,
+          modes,
+          param_schema: [
+            {
+              field: "duration",
+              label: "视频时长",
+              type: "integer",
+              component: "input",
+              min: 4,
+              max: 30,
+              default: 5,
+              for_modes: ["text2video", "image2video", "video_extend"],
+            },
+          ],
+          limits: {
+            max_outputs: 1,
+            roles: {
+              first_frame: {
+                types: ["image"],
+                min_count: 1,
+                max_count: 1,
+                for_modes: ["image2video"],
+              },
+              last_frame: {
+                types: ["image"],
+                max_count: 1,
+                for_modes: ["image2video"],
+              },
+              reference_video: {
+                types: ["video"],
+                max_count: 1,
+                for_modes: ["video_edit", "video_extend"],
+              },
+            },
+          },
+        },
+      },
+    ],
+  });
+  const draft = {
+    ...emptyPromptDraft(),
+    modelVersion: version,
+    mode: "text2video",
+  };
+  const onChange = mockFn();
+  render(
+    <RichGeneration
+      projectID={project.id}
+      seed={{
+        project,
+        prompt: "",
+        capability: "video",
+        source: { canvas_id: project.canvas_id, node_id: id },
+      }}
+      presentation="canvas"
+      canvas={{
+        contextKey: `canvas/${id}`,
+        draft,
+        onChange,
+        flush: async () => ({
+          kind: "canvas_input",
+          canvas_id: project.canvas_id,
+          node_id: id,
+          canvas_revision: 1,
+          input_revision: 1,
+        }),
+      }}
+    />,
+  );
+  const modeMenu = await screen.findByRole("button", { name: "视频参考模式" });
+  await waitFor(() => expect(modeMenu.hasAttribute("disabled")).toBe(false));
+  fireEvent.keyDown(modeMenu, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "首尾帧" }));
+  await screen.findByRole("button", { name: "尾帧" });
+  expect(screen.getByRole("button", { name: "首帧" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "视频时长" })).toBeTruthy();
+  await waitFor(() => expect(modeMenu.hasAttribute("disabled")).toBe(false));
+  fireEvent.keyDown(modeMenu, { key: "ArrowDown" });
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: "视频编辑" }),
+  );
+  await waitFor(() => expect(modeMenu.textContent).toContain("视频编辑"));
+  expect(screen.queryByRole("button", { name: "视频时长" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "首帧" })).toBeNull();
+  expect(api.confirm).not.toHaveBeenCalled();
+});
 
 it.each(["home", "conversation"] as const)(
   "%s 视频在当前模型的全能参考与首帧间切换，只显示发布的帧角色",

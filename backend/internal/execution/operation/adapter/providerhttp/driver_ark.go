@@ -40,9 +40,10 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 	path := ""
 
 	var (
-		frames     []map[string]any
-		references []map[string]any
-		seenFrames = map[string]bool{}
+		frames          []map[string]any
+		references      []map[string]any
+		referenceVideos int
+		seenFrames      = map[string]bool{}
 	)
 
 	switch input.Capability {
@@ -105,9 +106,12 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 			}
 			if ref.MediaKind != "" && ref.MediaKind != "image" {
 				kind := ref.MediaKind
-				if input.Mode != "omni_reference" || (kind != "video" && kind != "audio") ||
+				if (input.Mode != "omni_reference" && input.Mode != "video_edit" && input.Mode != "video_extend") || (kind != "video" && kind != "audio") ||
 					(ref.Role != "subject" && ref.Role != "reference" && ref.Role != "reference_"+kind) {
 					return invalidSubmissionResult(), nil
+				}
+				if kind == "video" {
+					referenceVideos++
 				}
 				item := map[string]any{"type": kind + "_url", kind + "_url": map[string]string{"url": ref.URL}, "role": "reference_" + kind}
 				references = append(references, item)
@@ -158,12 +162,20 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 		}
 		payload["thinking"] = map[string]string{"type": mode}
 	}
-	if strings.HasPrefix(input.ModelID, "doubao-seedance-2-5-") && input.Capability == "video.generate" {
+	seedance25 := input.Config.AdapterKey == "volcengine_ark" && catalogdomain.IsSeedance25Model(input.ModelID)
+	if seedance25 && input.Capability == "video.generate" {
 		switch input.Mode {
 		case "image2video":
 			payload["ratio"] = "adaptive"
 		case "omni_reference":
 			payload["omni_reference_task_type"] = "reference"
+		case "video_edit":
+			payload["omni_reference_task_type"] = "edit"
+			payload["ratio"] = "adaptive"
+			payload["duration"] = -1
+		case "video_extend":
+			payload["omni_reference_task_type"] = "extend"
+			payload["ratio"] = "adaptive"
 		}
 	}
 
@@ -174,7 +186,8 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 	case "image.generate":
 		validMode = input.Mode == "text2image" && len(input.References) == 0 || input.Mode == "image2image" && len(input.References) > 0 || input.Mode == "image_layers" && len(input.References) == 1
 	case "video.generate":
-		validMode = input.Mode == "text2video" && len(input.References) == 0 || input.Mode == "image2video" && seenFrames["first_frame"] || input.Mode == "omni_reference" && len(references) > 0
+		validMode = input.Mode == "text2video" && len(input.References) == 0 || input.Mode == "image2video" && seenFrames["first_frame"] || input.Mode == "omni_reference" && len(references) > 0 ||
+			seedance25 && (input.Mode == "video_edit" || input.Mode == "video_extend") && referenceVideos == 1
 	}
 	if !validMode {
 		return invalidSubmissionResult(), nil

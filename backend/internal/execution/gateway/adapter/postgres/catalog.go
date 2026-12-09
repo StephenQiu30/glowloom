@@ -100,26 +100,15 @@ func validateRoute(model domain.Model, route domain.Route, concurrency, rpm int)
 			(model.Price.MediaTariff == nil || model.Price.MediaTariff.ArkAudio == nil) {
 			return domain.ErrInvalid
 		}
-		if config.AdapterKey == "volcengine_ark" && strings.HasPrefix(route.UpstreamModel, "doubao-seedance-2-5-") && slices.Contains(model.Modes, "image2video") {
-			for _, name := range []string{"ratio", "aspect_ratio"} {
-				if parameter, ok := model.Parameters[name]; ok {
-					if len(parameter.Enum) == 0 {
-						return domain.ErrInvalid
-					}
-					for _, value := range parameter.Enum {
-						var ratio string
-						if json.Unmarshal(value, &ratio) != nil || ratio != "adaptive" {
-							return domain.ErrInvalid
-						}
-					}
-					if len(parameter.Default) > 0 {
-						var ratio string
-						if json.Unmarshal(parameter.Default, &ratio) != nil || ratio != "adaptive" {
-							return domain.ErrInvalid
-						}
-					}
-				}
+		if meter := model.VideoMetering; meter != nil {
+			limits := catalog.SeedanceReferences(route.UpstreamModel)
+			if meter.AdaptiveInputs != catalog.IsSeedance25Model(route.UpstreamModel) ||
+				limits.Image > 0 && (meter.References == nil || *meter.References != limits) {
+				return domain.ErrInvalid
 			}
+		}
+		if config.AdapterKey == "volcengine_ark" && catalog.IsSeedance25Model(route.UpstreamModel) && model.VideoMetering == nil {
+			return domain.ErrInvalid
 		}
 		for name := range model.Parameters {
 			if !slices.Contains(config.ParameterFields(model.Capability), name) {

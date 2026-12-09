@@ -30,7 +30,7 @@ func catalogMediaReferences(m domain.Model, adapter, upstream string, raw json.R
 	roles := map[string]any{}
 	names := []string{}
 	kinds := map[string]bool{}
-	assetLimit := domain.MaxMediaReferences
+	assetLimit := m.MediaReferenceLimit()
 	tariff := m.Price.MediaTariff
 	if m.VideoMetering != nil && m.VideoMetering.MaxReferenceSeconds == 0 {
 		assetLimit = 2
@@ -105,7 +105,7 @@ func catalogMediaReferences(m domain.Model, adapter, upstream string, raw json.R
 				add(mode, "first_frame", "image", 1, 1)
 				add(mode, "last_frame", "image", 0, 1)
 			}
-		case "omni_reference":
+		case "omni_reference", "video_edit", "video_extend":
 			if m.Capability == "video.generate" && (ark || adapter == "openrouter") {
 				add(mode, "reference_image", "image", 0, assetLimit)
 				if m.VideoMetering == nil {

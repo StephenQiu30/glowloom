@@ -2,15 +2,22 @@ package domain
 
 import (
 	"encoding/json"
+	"maps"
+	"math"
 	"math/big"
 	"slices"
+	"sort"
 
 	"github.com/google/uuid"
+
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
 
 // VideoMetering contains the reviewed geometry and reference policy for a video model.
 // MaxOutput on the published model bounds supported estimates and procurement.
 type VideoMetering struct {
+	References                *catalog.SeedanceReferenceLimits    `json:"references,omitempty"`
+	AdaptiveInputs            bool                                `json:"adaptive_inputs,omitempty"`
 	Resolution                string                              `json:"resolution"`
 	FramesPerSecond           int64                               `json:"frames_per_second"`
 	PixelsPerToken            int64                               `json:"pixels_per_token"`
@@ -109,16 +116,40 @@ func (m Model) VideoTokenTerms(in MediaInput) (VideoTokenTerms, error) {
 	} else if resolution != v.Resolution {
 		return VideoTokenTerms{}, ErrInvalid
 	}
+	if m.AdaptiveVideoMode(in.Mode) && ratio != "" {
+		return VideoTokenTerms{}, ErrInvalid
+	}
+	if m.AdaptiveVideoMode(in.Mode) {
+		ratio = m.adaptiveEstimateRatio(in, geometry)
+	}
 	size, ok := geometry[ratio]
 	seconds, integer := in.Params["duration"].(float64)
+	if in.Mode == "video_edit" {
+		for _, ref := range in.References {
+			if ref.Role == "reference_video" {
+				seconds, integer = float64(ref.DurationMS)/1000, true
+				break
+			}
+		}
+		if len(in.References) == 0 {
+			integer = json.Unmarshal(m.Parameters["duration"].Default, &seconds) == nil
+		}
+	}
 	if !ok || !integer || seconds <= 0 ||
-		seconds > 1<<40 || seconds != float64(int64(seconds)) {
+		seconds > 1<<40 || in.Mode != "video_edit" && seconds != float64(int64(seconds)) {
 		return VideoTokenTerms{}, ErrInvalid
 	}
 	effectiveSeconds := int64(seconds)
-	var remainder int64
+	remainder := int64(math.Round(seconds*1000)) % 1000
 	if VideoHasReference(in) {
 		var ms int64
+		// Before a clip is selected, price edit and extension at their video-input rate.
+		if len(in.References) == 0 {
+			ms = v.MinReferenceSeconds * 1000
+			if in.Mode == "video_edit" {
+				ms = max(ms, int64(math.Round(seconds*1000)))
+			}
+		}
 		for _, ref := range in.References {
 			if ref.Role == "reference_video" {
 				if ref.DurationMS < 1 || ref.DurationMS > v.MaxReferenceSeconds*1000 {
@@ -130,15 +161,60 @@ func (m Model) VideoTokenTerms(in MediaInput) (VideoTokenTerms, error) {
 		if v.MaxReferenceSeconds == 0 || ms < v.MinReferenceSeconds*1000 || ms > v.MaxReferenceSeconds*1000 {
 			return VideoTokenTerms{}, ErrInvalid
 		}
-		floor := (effectiveSeconds*v.ReferenceFloorNumerator + v.ReferenceFloorDenominator - 1) / v.ReferenceFloorDenominator
-		billableMS := max(floor*1000, ms)
-		effectiveSeconds += billableMS / 1000
-		remainder = billableMS % 1000
+		floor := int64(math.Ceil(seconds * float64(v.ReferenceFloorNumerator) / float64(v.ReferenceFloorDenominator)))
+		totalMS := max(floor*1000, ms) + remainder
+		effectiveSeconds += totalMS / 1000
+		remainder = totalMS % 1000
 	}
 	return VideoTokenTerms{
 		Geometry: size, Seconds: effectiveSeconds, ReferenceRemainderMS: remainder, FramesPerSecond: v.FramesPerSecond,
 		PixelsPerToken: v.PixelsPerToken, MinimumTokens: v.MinimumTokens, MaximumTokens: m.MaxOutput,
 	}, nil
+}
+
+func (m Model) MediaReferenceLimit() int {
+	if m.VideoMetering == nil {
+		return MaxMediaReferences
+	}
+	if limits := m.VideoMetering.References; limits != nil {
+		return max(2, limits.Image+limits.Video+limits.Audio)
+	}
+	return MaxMediaReferences
+}
+
+func (m Model) AdaptiveVideoMode(mode string) bool {
+	return m.VideoMetering != nil && m.VideoMetering.AdaptiveInputs &&
+		slices.Contains([]string{"image2video", "video_edit", "video_extend"}, mode)
+}
+
+func (m Model) adaptiveEstimateRatio(in MediaInput, geometries map[string]VideoGeometry) string {
+	var defaultRatio string
+	_ = json.Unmarshal(m.Parameters["ratio"].Default, &defaultRatio)
+	role := "first_frame"
+	if in.Mode != "image2video" {
+		role = "reference_video"
+	}
+	for _, ref := range in.References {
+		if ref.Role != role || ref.Geometry == nil || ref.Geometry.Width <= 0 || ref.Geometry.Height <= 0 {
+			continue
+		}
+		input := float64(ref.Geometry.Width) / float64(ref.Geometry.Height)
+		var best float64 = math.Inf(1)
+		keys := slices.Collect(maps.Keys(geometries))
+		sort.Strings(keys)
+		for _, key := range keys {
+			size := geometries[key]
+			if size.Width <= 0 || size.Height <= 0 {
+				continue
+			}
+			difference := math.Abs(math.Log(input / (float64(size.Width) / float64(size.Height))))
+			if difference < best {
+				best, defaultRatio = difference, key
+			}
+		}
+		break
+	}
+	return defaultRatio
 }
 
 // Estimate calculates the estimate locally for callers still on the Go execution path.
@@ -169,8 +245,11 @@ func videoFrameTokens(seconds int64, size VideoGeometry, fps, divisor int64) *bi
 	return new(big.Rat).SetFrac(tokens, big.NewInt(divisor))
 }
 
+// VideoHasReference selects the video-input rate for tasks that require a clip,
+// including a preview before the clip is selected.
 func VideoHasReference(in MediaInput) bool {
-	return slices.ContainsFunc(in.References, func(ref Reference) bool { return ref.Role == "reference_video" })
+	return in.Mode == "video_edit" || in.Mode == "video_extend" ||
+		slices.ContainsFunc(in.References, func(ref Reference) bool { return ref.Role == "reference_video" })
 }
 
 // ValidateVideoInput admits only the reference roles of the selected native mode.
@@ -182,6 +261,27 @@ func (m Model) ValidateVideoInput(project uuid.UUID, in MediaInput, preview bool
 	if textInput || preview && len(in.References) == 0 {
 		return nil
 	}
+	if limits := m.VideoMetering.References; limits != nil {
+		var images, videos, audios int
+		var audioMS int64
+		for _, ref := range in.References {
+			switch ref.Role {
+			case "reference_image":
+				images++
+			case "reference_video":
+				videos++
+			case "reference_audio":
+				audios++
+				if ref.DurationMS < m.VideoMetering.MinReferenceSeconds*1000 || ref.DurationMS > m.VideoMetering.MaxReferenceSeconds*1000 {
+					return ErrInvalid
+				}
+				audioMS += ref.DurationMS
+			}
+		}
+		if images > limits.Image || videos > limits.Video || audios > limits.Audio || audioMS > m.VideoMetering.MaxReferenceSeconds*1000 {
+			return ErrInvalid
+		}
+	}
 	switch in.Mode {
 	case "image2video":
 		seen := make(map[string]bool)
@@ -192,6 +292,32 @@ func (m Model) ValidateVideoInput(project uuid.UUID, in MediaInput, preview bool
 			seen[reference.Role] = true
 		}
 		if seen["first_frame"] {
+			if m.AdaptiveVideoMode(in.Mode) && !slices.ContainsFunc(in.References, func(ref Reference) bool {
+				return ref.Role == "first_frame" && ref.Geometry != nil && ref.Geometry.Width > 0 && ref.Geometry.Height > 0
+			}) {
+				return ErrInvalid
+			}
+			return nil
+		}
+	case "video_edit", "video_extend":
+		if !m.AdaptiveVideoMode(in.Mode) {
+			return ErrInvalid
+		}
+		var videos int
+		for _, ref := range in.References {
+			switch ref.Role {
+			case "reference_video":
+				if ref.Geometry == nil || ref.Geometry.Width <= 0 || ref.Geometry.Height <= 0 ||
+					in.Mode == "video_edit" && ref.DurationMS < 4000 {
+					return ErrInvalid
+				}
+				videos++
+			case "reference_image", "reference_audio":
+			default:
+				return ErrInvalid
+			}
+		}
+		if videos == 1 {
 			return nil
 		}
 	case "omni_reference":
@@ -205,7 +331,7 @@ func (m Model) ValidateVideoInput(project uuid.UUID, in MediaInput, preview bool
 				return ErrInvalid
 			}
 		}
-		if visual {
+		if visual || m.VideoMetering.AdaptiveInputs && len(in.References) > 0 {
 			return nil
 		}
 	}
@@ -217,9 +343,12 @@ func (m Model) validVideoContract() bool {
 		m.VideoMetering.valid(m.MaxOutput) && m.Parameters["resolution"].Type == "string" &&
 		m.Parameters["ratio"].Type == "string" && m.Parameters["duration"].Type == "integer" &&
 		!slices.ContainsFunc(m.Modes, func(mode string) bool {
-			return mode != "text2video" && mode != "image2video" && (mode != "omni_reference" || m.VideoMetering.MaxReferenceSeconds == 0 || m.Price.VideoReferenceOutput == 0)
+			return mode != "text2video" && mode != "image2video" && !((mode == "omni_reference" || m.AdaptiveVideoMode(mode)) && m.VideoMetering.MaxReferenceSeconds > 0 && m.Price.VideoReferenceOutput > 0)
 		}) &&
-		m.Parameters["aspect_ratio"].Type == "" && m.Parameters["duration_ms"].Type == ""
+		m.Parameters["aspect_ratio"].Type == "" && m.Parameters["duration_ms"].Type == "" &&
+		(!m.VideoMetering.AdaptiveInputs ||
+			slices.Equal(m.Parameters["ratio"].ForModes, []string{"text2video", "omni_reference"}) &&
+				slices.Equal(m.Parameters["duration"].ForModes, []string{"text2video", "image2video", "omni_reference", "video_extend"}))
 }
 
 // ReservationCredits reads the frozen media estimate or the legacy reservation.

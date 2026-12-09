@@ -12,7 +12,14 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { Ellipsis, Copy, Quote, RefreshCw } from "lucide-react";
+import { Ellipsis, Copy, LayoutGrid, Quote, RefreshCw } from "lucide-react";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   Message,
@@ -24,6 +31,7 @@ import { Attachment, AttachmentMedia } from "@/components/ui/attachment";
 import {
   Trace,
   TraceLine,
+  TraceIcon,
   TraceTitle,
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -284,22 +292,24 @@ export function ConversationThread({
                   .map((p) => p.content)
                   .join(""),
               }));
-              const reasoningMessages = [
-                ...new Map(
-                  run.messages
-                    .filter((p) => p.kind === "reasoning")
-                    .map((p) => [p.message_id, p.message_id]),
-                ).keys(),
-              ]
-                .map((id) => ({
-                  id,
-                  text: run.messages
-                    .filter((p) => p.message_id === id)
-                    .sort((a, b) => a.part_index - b.part_index)
-                    .map((p) => p.content)
-                    .join(""),
-                }))
-                .filter((item) => item.text.trim().length > 0);
+              const reasoningMessages = drama
+                ? []
+                : [
+                    ...new Map(
+                      run.messages
+                        .filter((p) => p.kind === "reasoning")
+                        .map((p) => [p.message_id, p.message_id]),
+                    ).keys(),
+                  ]
+                    .map((id) => ({
+                      id,
+                      text: run.messages
+                        .filter((p) => p.message_id === id)
+                        .sort((a, b) => a.part_index - b.part_index)
+                        .map((p) => p.content)
+                        .join(""),
+                    }))
+                    .filter((item) => item.text.trim().length > 0);
               const completedPayload = s.events?.findLast(
                 (e) => e.event_type === "run.completed",
               )?.payload;
@@ -337,7 +347,7 @@ export function ConversationThread({
               );
               const hasReasoningTrace =
                 reasoningMessages.length > 0 ||
-                Boolean(streaming?.reasoning.trim()) ||
+                (!drama && Boolean(streaming?.reasoning.trim())) ||
                 liveThinking;
               const retryAction =
                 canRegenerateConversationRun(s) &&
@@ -558,25 +568,6 @@ export function ConversationThread({
                             </Button>
                           </div>
                         )}
-                        {canvasScene && canvasScene.createdCount > 0 && (
-                          <div
-                            role="status"
-                            className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
-                          >
-                            <span>
-                              已自动同步 {canvasScene.createdCount} 个节点到画布
-                            </span>
-                            {onOpenCanvasScene && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => onOpenCanvasScene(canvasScene)}
-                              >
-                                在画布中查看
-                              </Button>
-                            )}
-                          </div>
-                        )}
                         {memoryUpdates.length > 0 && (
                           <div className="space-y-1">
                             {memoryUpdates.map((item) => {
@@ -660,10 +651,26 @@ export function ConversationThread({
                           <TaskPlanCard
                             plan={taskPlan}
                             intent={intent}
-                            active={!terminalStatuses.has(state.status)}
+                            active={
+                              state.status === "running" ||
+                              state.status === "queued" ||
+                              state.status === "accepted"
+                            }
                           />
                         )}
-                        {hasReasoningTrace && (
+                        {drama && liveThinking && !taskPlan?.steps.length ? (
+                          <Trace>
+                            <TraceLine role="status" status="running">
+                              <TraceTitle>
+                                {streaming?.activeDelegation
+                                  ? `正在处理${roleLabels[streaming.activeDelegation.role] ?? "专业任务"}…`
+                                  : streaming?.activeTools.length
+                                    ? "正在处理创作任务…"
+                                    : "正在分析请求…"}
+                              </TraceTitle>
+                            </TraceLine>
+                          </Trace>
+                        ) : !drama && hasReasoningTrace ? (
                           <Trace>
                             <TraceCollapsible defaultOpen={liveThinking}>
                               <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
@@ -684,7 +691,7 @@ export function ConversationThread({
                               {(reasoningMessages.length > 0 ||
                                 Boolean(streaming?.reasoning.trim())) && (
                                 <TraceCollapsibleContent>
-                                  <div className="space-y-2 text-xs whitespace-pre-wrap">
+                                  <div className="flex flex-col gap-2 text-xs whitespace-pre-wrap">
                                     {reasoningMessages.length > 0 ? (
                                       reasoningMessages.map((item) => (
                                         <p key={item.id}>{item.text}</p>
@@ -697,7 +704,7 @@ export function ConversationThread({
                               )}
                             </TraceCollapsible>
                           </Trace>
-                        )}
+                        ) : null}
                         {!messages.length && streaming?.text ? (
                           <article className="group min-w-0" aria-live="polite">
                             <MarkdownContent
@@ -847,103 +854,132 @@ export function ConversationThread({
                             执行恢复已暂停，请核对原任务记录后再继续。
                           </p>
                         )}
+                        {canvasScene && canvasScene.createdCount > 0 && (
+                          <Card size="sm">
+                            <CardContent className="flex flex-wrap items-center justify-between gap-2">
+                              <Trace className="w-auto flex-1">
+                                <TraceLine role="status">
+                                  <TraceIcon>
+                                    <LayoutGrid />
+                                  </TraceIcon>
+                                  <span>
+                                    已自动同步 {canvasScene.createdCount}{" "}
+                                    个节点到画布
+                                  </span>
+                                </TraceLine>
+                              </Trace>
+                              {onOpenCanvasScene && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => onOpenCanvasScene(canvasScene)}
+                                >
+                                  在画布中查看
+                                </Button>
+                              )}
+                            </CardContent>
+                          </Card>
+                        )}
                         {state.status === "waiting_approval" &&
                         state.proposal ? (
-                          <div className="space-y-3 rounded-xl border p-4">
-                            <p>
-                              {isBatch ? "请确认生成清单" : "请确认创作方案"}
-                            </p>
-                            <GenerationReminder
-                              reasons={
-                                state.proposal.candidate.reminder_reasons
-                              }
-                            />
-                            {batch ? (
-                              <ol
-                                aria-label="待确认的生成任务"
-                                className="divide-y"
-                              >
-                                {batch.items.map((item) => {
-                                  const label = creationModeLabel(item.mode);
-                                  return (
-                                    <li
-                                      key={item.id}
-                                      className="space-y-1 py-2 text-sm"
-                                    >
-                                      <div className="flex items-baseline justify-between gap-3">
-                                        <span className="min-w-0 font-medium wrap-anywhere">
-                                          {typeof label === "string"
-                                            ? label
-                                            : item.mode}{" "}
-                                          · {item.model}
-                                        </span>
-                                        <span className="shrink-0 tabular-nums">
-                                          {money(item.quote)}
-                                        </span>
-                                      </div>
-                                      <p className="wrap-anywhere whitespace-pre-wrap">
-                                        {item.prompt}
-                                      </p>
-                                      {item.parameters && (
-                                        <p className="text-xs wrap-anywhere text-muted-foreground">
-                                          {item.parameters}
+                          <Card size="sm" role="group" aria-label="创作确认">
+                            <CardHeader>
+                              <CardTitle>
+                                {isBatch ? "请确认生成清单" : "请确认创作方案"}
+                              </CardTitle>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-3">
+                              <GenerationReminder
+                                reasons={state.proposal.candidate.reminder_reasons}
+                              />
+                              {batch ? (
+                                <ol
+                                  aria-label="待确认的生成任务"
+                                  className="divide-y"
+                                >
+                                  {batch.items.map((item) => {
+                                    const label = creationModeLabel(item.mode);
+                                    return (
+                                      <li
+                                        key={item.id}
+                                        className="space-y-1 py-2 text-sm"
+                                      >
+                                        <div className="flex items-baseline justify-between gap-3">
+                                          <span className="min-w-0 font-medium wrap-anywhere">
+                                            {typeof label === "string"
+                                              ? label
+                                              : item.mode}{" "}
+                                            · {item.model}
+                                          </span>
+                                          <span className="shrink-0 tabular-nums">
+                                            {money(item.quote)}
+                                          </span>
+                                        </div>
+                                        <p className="wrap-anywhere whitespace-pre-wrap">
+                                          {item.prompt}
                                         </p>
-                                      )}
-                                    </li>
-                                  );
-                                })}
-                              </ol>
-                            ) : isBatch ? (
-                              <Alert role="alert">
-                                <AlertDescription>
-                                  生成清单或报价不完整，请驳回后重新生成。
-                                </AlertDescription>
-                              </Alert>
-                            ) : delivery ? (
-                              <>
-                                <div className="aspect-video max-w-md overflow-hidden rounded-lg">
-                                  <ProjectMediaPreview
-                                    projectID={projectID}
-                                    id={delivery.assetID}
-                                    kind="video"
-                                    large
-                                    interactive
-                                  />
-                                </div>
-                                <p className="text-sm">
-                                  裁剪起点 {delivery.sourceStartMS / 1000} 秒 ·
-                                  时长 {delivery.durationMS / 1000} 秒
+                                        {item.parameters && (
+                                          <p className="text-xs wrap-anywhere text-muted-foreground">
+                                            {item.parameters}
+                                          </p>
+                                        )}
+                                      </li>
+                                    );
+                                  })}
+                                </ol>
+                              ) : isBatch ? (
+                                <Alert role="alert">
+                                  <AlertDescription>
+                                    生成清单或报价不完整，请驳回后重新生成。
+                                  </AlertDescription>
+                                </Alert>
+                              ) : delivery ? (
+                                <>
+                                  <div className="aspect-video max-w-md overflow-hidden rounded-lg">
+                                    <ProjectMediaPreview
+                                      projectID={projectID}
+                                      id={delivery.assetID}
+                                      kind="video"
+                                      large
+                                      interactive
+                                    />
+                                  </div>
+                                  <p className="text-sm">
+                                    裁剪起点 {delivery.sourceStartMS / 1000} 秒
+                                    · 时长 {delivery.durationMS / 1000} 秒
+                                  </p>
+                                  <p className="text-sm">
+                                    {delivery.aspectRatio} · {delivery.fps} fps
+                                    · {delivery.format} 工程
+                                  </p>
+                                </>
+                              ) : unreadableDelivery ? (
+                                <Alert role="alert">
+                                  <AlertDescription>
+                                    制作方案暂时无法读取，请重新生成方案。
+                                  </AlertDescription>
+                                </Alert>
+                              ) : null}
+                              {batch ? (
+                                <p className="text-sm font-medium tabular-nums">
+                                  预计预留合计 {money(batch.total)}
                                 </p>
-                                <p className="text-sm">
-                                  {delivery.aspectRatio} · {delivery.fps} fps ·{" "}
-                                  {delivery.format} 工程
-                                </p>
-                              </>
-                            ) : unreadableDelivery ? (
-                              <Alert role="alert">
-                                <AlertDescription>
-                                  制作方案暂时无法读取，请重新生成方案。
-                                </AlertDescription>
-                              </Alert>
-                            ) : null}
-                            {batch ? (
-                              <p className="text-sm font-medium tabular-nums">
-                                预计预留合计 {money(batch.total)}
-                              </p>
-                            ) : (
-                              !isBatch && (
-                                <p className="text-sm text-muted-foreground">
-                                  {delivery
-                                    ? "采用与导出不新增生成费用"
-                                    : typeof state.proposal.quote_micros ===
-                                        "number"
-                                      ? `预计费用 ${money(state.proposal.quote_micros)}`
-                                      : "费用以正式报价为准"}
-                                </p>
-                              )
-                            )}
-                            <div className="flex gap-2">
+                              ) : (
+                                !isBatch && (
+                                  <p className="text-sm text-muted-foreground">
+                                    {delivery
+                                      ? "采用与导出不新增生成费用"
+                                      : typeof state.proposal.quote_micros ===
+                                          "number"
+                                        ? `预计费用 ${money(state.proposal.quote_micros)}`
+                                        : "费用以正式报价为准"}
+                                  </p>
+                                )
+                              )}
+                            </CardContent>
+                            <CardFooter className="flex-wrap gap-2">
                               <Button
+                                size="sm"
                                 disabled={
                                   !writable ||
                                   !latest ||
@@ -959,13 +995,14 @@ export function ConversationThread({
                               </Button>
                               <Button
                                 variant="outline"
+                                size="sm"
                                 disabled={!writable || !latest || c.stopping}
                                 onClick={() => void c.command("reject")}
                               >
                                 驳回方案
                               </Button>
-                            </div>
-                          </div>
+                            </CardFooter>
+                          </Card>
                         ) : null}
                         {state.status === "paused" && latest ? (
                           <Button

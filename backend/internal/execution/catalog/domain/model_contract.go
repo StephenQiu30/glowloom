@@ -21,13 +21,38 @@ func IsSeedanceTokenModel(model string) bool {
 	return slices.Contains([]string{"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}, model)
 }
 
+// IsSeedance25Model identifies the SKUs that require adaptive video geometry.
+func IsSeedance25Model(model string) bool {
+	return model == "doubao-seedance-2-5-260628" || model == "doubao-seedance-2-5-flash-261115"
+}
+
+// SeedanceReferenceLimits are the per-kind limits of one installed SKU.
+type SeedanceReferenceLimits struct {
+	Image int `json:"images"`
+	Video int `json:"videos"`
+	Audio int `json:"audios"`
+}
+
+func SeedanceReferences(model string) SeedanceReferenceLimits {
+	switch model {
+	case "doubao-seedance-2-5-260628":
+		return SeedanceReferenceLimits{Image: 30, Video: 10, Audio: 10}
+	case "doubao-seedance-2-5-flash-261115":
+		return SeedanceReferenceLimits{Image: 10, Video: 5, Audio: 5}
+	case "doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615":
+		return SeedanceReferenceLimits{Image: 9, Video: 3, Audio: 3}
+	default:
+		return SeedanceReferenceLimits{}
+	}
+}
+
 // ModelParameterContract returns fresh data for the currently installed model
 // subsets. Unknown models retain generic validation and require explicit review.
 func ModelParameterContract(model string) (map[string]ParameterContract, bool) {
 	if IsSeedanceTokenModel(model) {
 		maxDuration := int64(15000)
-		resolutions := []string{"480p", "720p", "1080p"}
-		if model == "doubao-seedance-2-5-260628" || model == "doubao-seedance-2-5-flash-261115" {
+		resolutions := []string{"480p", "720p", "1080p", "4k"}
+		if IsSeedance25Model(model) {
 			maxDuration = 30000
 		}
 		if model == "doubao-seedance-2-0-fast-260128" || model == "doubao-seedance-2-0-mini-260615" || model == "doubao-seedance-2-5-flash-261115" {

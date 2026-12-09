@@ -67,9 +67,15 @@ export function editorIssues(
     const count = [...physical.keys()].filter((k) =>
       k.startsWith(name + "/"),
     ).length;
-    if (count > (role.max_count ?? 255))
+    const singleVideo =
+      name === "reference_video" &&
+      (draft.mode === "video_edit" || draft.mode === "video_extend");
+    if (count > (singleVideo ? 1 : (role.max_count ?? 255)))
       issues.push(`${referenceRoleLabel(name)}超出参考数量上限。`);
-    if (!allowMissingReferences && count < (role.min_count ?? 0))
+    if (
+      !allowMissingReferences &&
+      count < (singleVideo ? 1 : (role.min_count ?? 0))
+    )
       issues.push(`请添加${referenceRoleLabel(name)}。`);
   }
   try {

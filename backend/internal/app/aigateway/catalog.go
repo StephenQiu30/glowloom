@@ -110,6 +110,18 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 				for _, name := range names {
 					p := m.Parameters[name]
 					f := map[string]any{"field": name, "label": name, "type": p.Type, "component": "input"}
+					if len(p.ForModes) > 0 {
+						f["for_modes"] = p.ForModes
+					}
+					if p.Type == "boolean" {
+						f["component"] = "switch"
+						switch name {
+						case "generate_audio":
+							f["label"] = "生成声音"
+						case "watermark":
+							f["label"] = "视频水印"
+						}
+					}
 					if p.Min != nil {
 						f["min"] = *p.Min
 					}

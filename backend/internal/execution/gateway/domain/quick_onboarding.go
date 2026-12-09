@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
 
 // QuickOnboardingInput selects a versioned preset for an authorized administrator.
@@ -39,12 +41,16 @@ func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEsti
 		return Model{}, Price{}, MediaInput{}, ErrInvalid
 	}
 	modes := []string{"text2video"}
-	if strings.HasPrefix(name, "doubao-seedance-2-0-") {
+	adaptive := catalog.IsSeedance25Model(name)
+	if catalog.IsSeedanceTokenModel(name) {
 		modes = append(modes, "image2video")
 	}
 	maxSeconds := profile.MaxOutputSeconds
 	if rates.CNYPerMillionWithVideo > 0 && profile.MaxReferenceSeconds > 0 {
 		modes = append(modes, "omni_reference")
+		if adaptive {
+			modes = append(modes, "video_edit", "video_extend")
+		}
 		maxSeconds += profile.MaxReferenceSeconds
 	}
 	var largest VideoGeometry
@@ -109,6 +115,20 @@ func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEsti
 			PixelsPerToken: profile.PixelsPerToken, Geometries: rates.Geometries, Resolutions: resolutions,
 			ReferenceFloorNumerator: profile.ReferenceFloorNumerator, ReferenceFloorDenominator: profile.ReferenceFloorDenominator,
 			MinReferenceSeconds: profile.MinReferenceSeconds, MaxReferenceSeconds: profile.MaxReferenceSeconds},
+	}
+	if limits := catalog.SeedanceReferences(name); limits.Image != 0 {
+		m.VideoMetering.References = &limits
+		m.Parameters["generate_audio"] = Parameter{Type: "boolean", Default: json.RawMessage("true")}
+		m.Parameters["watermark"] = Parameter{Type: "boolean", Default: json.RawMessage("false")}
+	}
+	if adaptive {
+		ratioParameter := m.Parameters["ratio"]
+		ratioParameter.ForModes = []string{"text2video", "omni_reference"}
+		m.Parameters["ratio"] = ratioParameter
+		durationParameter := m.Parameters["duration"]
+		durationParameter.ForModes = []string{"text2video", "image2video", "omni_reference", "video_extend"}
+		m.Parameters["duration"] = durationParameter
+		m.VideoMetering.AdaptiveInputs = true
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {

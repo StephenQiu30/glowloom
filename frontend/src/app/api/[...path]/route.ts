@@ -544,6 +544,16 @@ const editorCatalogRoutes: typeof identityRoutes = [
     query: [],
   },
   {
+    pattern: `projects/${identityUUID}/agent/memory/preferences`,
+    methods: ["GET", "PUT"],
+    query: [],
+  },
+  {
+    pattern: `projects/${identityUUID}/agent/memory/preferences/${identityUUID}`,
+    methods: ["DELETE"],
+    query: [],
+  },
+  {
     pattern: `projects/${identityUUID}/agent/sessions`,
     methods: ["GET", "POST"],
     query: ["limit", "cursor"],

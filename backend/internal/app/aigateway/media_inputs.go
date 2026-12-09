@@ -55,11 +55,14 @@ func (r *Runtime) referenceFact(ctx context.Context, tx *gorm.DB, a identity.Pri
 	}
 	fact = operation.ProjectMediaObject{
 		AssetID: ref.ID, ProjectID: p, LocationID: &asset.LocationID, ProfileID: asset.Object.ProfileID, Bucket: asset.Object.Bucket, Key: asset.Object.Key,
-		SHA256: asset.SHA256, Kind: string(asset.Kind), Role: ref.Role, ByteSize: asset.ByteSize, DurationMS: asset.DurationMS,
+		SHA256: asset.SHA256, Kind: string(asset.Kind), Role: ref.Role, ByteSize: asset.ByteSize, DurationMS: asset.DurationMS, Width: asset.Width, Height: asset.Height,
 	}
 	return ref, fact, nil
 }
 func (r *Runtime) freezeReferences(ctx context.Context, tx *gorm.DB, a identity.Principal, p uuid.UUID, model domain.Model, refs []domain.Reference) ([]domain.Reference, error) {
+	if len(refs) > model.MediaReferenceLimit() {
+		return nil, domain.ErrInvalid
+	}
 	result := make([]domain.Reference, 0, len(refs))
 	for _, ref := range refs {
 		resolved, fact, err := r.referenceFact(ctx, tx, a, p, ref)
@@ -70,8 +73,12 @@ func (r *Runtime) freezeReferences(ctx context.Context, tx *gorm.DB, a identity.
 			return nil, domain.ErrInvalid
 		}
 		if tariff := model.Price.MediaTariff; fact.DurationMS != nil &&
-			(tariff != nil && tariff.ArkAudio != nil || model.VideoMetering != nil && fact.Role == "reference_video") {
+			(tariff != nil && tariff.ArkAudio != nil || model.VideoMetering != nil && (fact.Role == "reference_video" || fact.Role == "reference_audio")) {
 			resolved.DurationMS = *fact.DurationMS
+		}
+		if model.VideoMetering != nil && model.VideoMetering.AdaptiveInputs &&
+			(fact.Role == "first_frame" || fact.Role == "reference_video") && fact.Width != nil && fact.Height != nil {
+			resolved.Geometry = &domain.VideoGeometry{Width: int64(*fact.Width), Height: int64(*fact.Height)}
 		}
 		result = append(result, resolved)
 	}
@@ -106,7 +113,9 @@ func (r *Runtime) mediaReferences(ctx context.Context, d application.Dispatch, r
 				return err
 			}
 			if current.Version != ref.Version || !matchesMeterReference(d.Call.Model, fact) ||
-				ref.DurationMS != 0 && (fact.DurationMS == nil || ref.DurationMS != *fact.DurationMS) {
+				ref.DurationMS != 0 && (fact.DurationMS == nil || ref.DurationMS != *fact.DurationMS) ||
+				ref.Geometry != nil && (fact.Width == nil || fact.Height == nil ||
+					ref.Geometry.Width != int64(*fact.Width) || ref.Geometry.Height != int64(*fact.Height)) {
 				return domain.ErrConflict
 			}
 			facts = append(facts, fact)

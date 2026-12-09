@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/credentialseal"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
@@ -49,6 +51,7 @@ type presetExecution struct {
 	creation               aigateway.Creation
 	handlers               map[string]taskruntime.Handler
 	upstream, image, audio string
+	mode                   string
 	references             map[string]uuid.UUID
 	sent                   int
 }
@@ -109,6 +112,8 @@ func newPresetExecution(t *testing.T, db *gorm.DB, actor identity.Principal, pro
 
 func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode string) {
 	t.Helper()
+	f.mode = mode
+	defer func() { f.mode = "" }()
 	input := operationhttp.QuoteItemRequest{ModelKey: model.Name, Capability: capability, Mode: mode, Prompt: "目录验收", OutputCount: 1}
 	if capability == "text.generate" {
 		input = entrypointTextInput(model)
@@ -123,8 +128,10 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 	case "image_layers":
 		ref("image", "reference_image")
 		input.Prompt = ""
-	case "omni_reference":
-		if model.VideoMetering != nil {
+	case "omni_reference", "video_edit", "video_extend":
+		if f.upstream == "doubao-seedance-2-5-flash-261115" && mode == "omni_reference" {
+			ref("audio", "reference_audio")
+		} else if model.VideoMetering != nil {
 			ref("video", "reference_video")
 		} else {
 			ref("image", "reference_image")
@@ -145,6 +152,9 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 		ref("image", "reference_image")
 	case "image2video":
 		ref("image", "first_frame")
+		if model.AdaptiveVideoMode(mode) {
+			ref("image", "last_frame")
+		}
 	case "motion":
 		ref("image", "character_image")
 		ref("video", "driving_video")
@@ -153,6 +163,26 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 		ref("image", "character_image")
 		ref("audio", "driving_audio")
 		input.Prompt = ""
+	}
+	if model.AdaptiveVideoMode(mode) {
+		version := model.ID.String()
+		before := f.sent
+		estimate, err := f.creation.Estimate(t.Context(), f.actor, f.project, prompt.Draft{
+			SchemaVersion: 1, ModelVersion: &version, Mode: &mode,
+			Params:     map[string]any{},
+			Document:   prompt.Document{Type: "doc", Content: []prompt.Paragraph{{Type: "paragraph"}}},
+			References: []prompt.Reference{},
+			LabelState: prompt.LabelState{
+				HighWater:   map[string]int64{"image": 0, "video": 0, "audio": 0, "subject": 0},
+				Allocations: map[string]prompt.LabelAllocation{},
+			},
+		})
+		require.NoError(t, err)
+		require.NotEmpty(t, estimate.Credits)
+		require.NotEqual(t, "0", estimate.Credits)
+		expectedTokens := map[string]string{"image2video": "108000", "video_edit": "216000", "video_extend": "194400"}
+		require.Equal(t, expectedTokens[mode], estimate.Quantity)
+		require.Equal(t, before, f.sent, "empty-state estimates must not reach Ark")
 	}
 	quote, err := f.creation.Quote(t.Context(), f.actor, f.project, uuid.NewString(), input)
 	require.NoError(t, err)
@@ -195,10 +225,16 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 		want := map[string]int64{catalog.ArkAudioText: 1, catalog.ArkAudioReference: 1, catalog.ArkAudioVideo: 5, catalog.ArkAudioTranslate: 4, catalog.ArkAudioSeparate: 1}
 		require.Equal(t, want[mode], charged, "charge must use original duration_ms")
 	}
-	if model.VideoMetering != nil && mode == "omni_reference" {
+	if model.VideoMetering != nil {
+		rate := model.Price.Output
+		if slices.ContainsFunc(input.MediaInputs, func(ref operationhttp.QuoteMediaInput) bool {
+			return ref.Role == "reference_video"
+		}) {
+			rate = model.Price.VideoReferenceOutput
+		}
 		var amount int64
 		require.NoError(t, f.db.Raw("SELECT (receipt->>'purchase_micros')::bigint FROM ai.attempt WHERE request_id=?", quote.OperationID).Row().Scan(&amount))
-		require.EqualValues(t, model.Price.VideoReferenceOutput*30000/1000000, amount, "reference video must select its own rate")
+		require.EqualValues(t, rate*30000/1000000, amount, "settle supplier-reported video tokens at the input-specific rate")
 	}
 	var charges int
 	require.NoError(t, f.db.Raw("SELECT count(*) FROM ai.money_event WHERE request_id=? AND kind='settle'", quote.OperationID).Row().Scan(&charges))
@@ -275,6 +311,28 @@ func (f *presetExecution) respond(req *http.Request) (*http.Response, error) {
 		return mediaResponse(200, fmt.Sprintf(`{"model":%q,"id":"ark-audio-fixture","content":{"audios":%s%s},"usage":{"duration_ms":5000,"final_duration_ms":6000}}`, f.upstream, tracks, subtitles)), nil
 	case strings.HasSuffix(path, "/contents/generations/tasks"):
 		require.Equal(t, f.upstream, body["model"])
+		if catalog.IsSeedanceTokenModel(f.upstream) {
+			require.Equal(t, true, body["generate_audio"])
+			require.Equal(t, false, body["watermark"])
+		}
+		if catalog.IsSeedance25Model(f.upstream) {
+			switch f.mode {
+			case "image2video":
+				require.Equal(t, "adaptive", body["ratio"])
+				items := body["content"].([]any)
+				require.Len(t, items, 3)
+				require.Equal(t, "first_frame", items[1].(map[string]any)["role"])
+				require.Equal(t, "last_frame", items[2].(map[string]any)["role"])
+			case "omni_reference":
+				require.Equal(t, "reference", body["omni_reference_task_type"])
+			case "video_edit", "video_extend":
+				require.Equal(t, "adaptive", body["ratio"])
+				require.Equal(t, strings.TrimPrefix(f.mode, "video_"), body["omni_reference_task_type"])
+				if f.mode == "video_edit" {
+					require.EqualValues(t, -1, body["duration"])
+				}
+			}
+		}
 		return mediaResponse(200, `{"id":"preset-video"}`), nil
 	case strings.Contains(path, "/submit_task"):
 		require.Equal(t, f.upstream, body["req_key"])
