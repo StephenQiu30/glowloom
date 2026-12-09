@@ -113,6 +113,7 @@ type VoicePage struct {
 
 // Receipt is a small permanent successful command result, not the full immutable content.
 type Receipt struct {
+	CanvasIDs          []uuid.UUID `json:"canvas_ids,omitempty"`
 	EntryID            uuid.UUID   `json:"entry_id"`
 	Kind               domain.Kind `json:"kind"`
 	Revision           int64       `json:"revision"`

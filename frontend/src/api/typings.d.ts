@@ -1215,6 +1215,11 @@ declare namespace API {
     pid: string;
   };
 
+  type createLibraryRoleParams = {
+    /** Project UUID */
+    pid: string;
+  };
+
   type createMediaDepthParams = {
     /** Project UUID */
     pid: string;
@@ -1816,6 +1821,13 @@ declare namespace API {
     expected_revision?: string;
   };
 
+  type deleteLibraryRoleParams = {
+    /** Project UUID */
+    pid: string;
+    /** Role UUID */
+    id: string;
+  };
+
   type DeleteMemoryPreferenceResponse = {
     deleted?: boolean;
     id?: string;
@@ -1835,6 +1847,10 @@ declare namespace API {
     deleted?: boolean;
     id?: string;
     revision?: string;
+  };
+
+  type DeleteRoleRequest = {
+    expected_revision?: number;
   };
 
   type DeleteRoutesInput = {
@@ -3977,6 +3993,14 @@ declare namespace API {
     kind?: string;
     url?: string;
     width?: number | null;
+  };
+
+  type LibraryRoleInput = {
+    canvas_id?: string;
+    image_id?: string;
+    source?: string;
+    subject_id?: string;
+    subject_version_id?: string;
   };
 
   type LibraryScope = {
@@ -6466,6 +6490,7 @@ declare namespace API {
   };
 
   type Receipt = {
+    canvas_ids?: string[];
     confirmed_version_id?: string;
     content_sha256?: string;
     created_entry_id?: string;

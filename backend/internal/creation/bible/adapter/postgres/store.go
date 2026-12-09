@@ -16,12 +16,13 @@ import (
 
 // Factories bind each actual owner to the current Bible SQL transaction.
 type Factories struct {
-	Access  func(*gorm.DB) application.ProjectAccess
-	Media   func(*gorm.DB) application.MediaReferences
-	Voices  func(*gorm.DB) application.CatalogVoices
-	Scopes  func(*gorm.DB) application.ScriptScopes
-	Impacts func(*gorm.DB) application.Impacts
-	Results func(*gorm.DB) application.GeneratedResults
+	Access     func(*gorm.DB) application.ProjectAccess
+	Media      func(*gorm.DB) application.MediaReferences
+	Voices     func(*gorm.DB) application.CatalogVoices
+	Scopes     func(*gorm.DB) application.ScriptScopes
+	Impacts    func(*gorm.DB) application.Impacts
+	Results    func(*gorm.DB) application.GeneratedResults
+	RoleCanvas func(*gorm.DB) application.LibraryRoleCanvas
 }
 
 // Store owns only Bible tables and delegates foreign scope facts through explicit factories.
@@ -34,15 +35,16 @@ type Store struct {
 func NewStore(db *gorm.DB, factories Factories) *Store { return &Store{db: db, factories: factories} }
 
 type bound struct {
-	tx      *gorm.DB
-	actor   application.Actor
-	project application.ProjectFacts
-	access  application.ProjectAccess
-	media   application.MediaReferences
-	voices  application.CatalogVoices
-	scopes  application.ScriptScopes
-	impacts application.Impacts
-	results application.GeneratedResults
+	tx         *gorm.DB
+	actor      application.Actor
+	project    application.ProjectFacts
+	access     application.ProjectAccess
+	media      application.MediaReferences
+	voices     application.CatalogVoices
+	scopes     application.ScriptScopes
+	impacts    application.Impacts
+	results    application.GeneratedResults
+	roleCanvas application.LibraryRoleCanvas
 }
 
 func (s *Store) transaction(ctx context.Context, actor application.Actor, project uuid.UUID, write bool, f func(*bound) error) error {
@@ -76,6 +78,9 @@ func (s *Store) transaction(ctx context.Context, actor application.Actor, projec
 		}
 		if s.factories.Results != nil {
 			b.results = s.factories.Results(tx)
+		}
+		if s.factories.RoleCanvas != nil {
+			b.roleCanvas = s.factories.RoleCanvas(tx)
 		}
 		return f(b)
 	})
@@ -217,4 +222,36 @@ func (b *bound) Record(ctx context.Context, actor application.Actor, c applicati
 		return err
 	}
 	return exactlyOne(b.tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, id, topic, c.ProjectID.String(), string(data)))
+}
+
+// WithLibraryRoleCanvas binds short-drama projections to the current transaction.
+func (s *Store) WithLibraryRoleCanvas(factory func(*gorm.DB) application.LibraryRoleCanvas) *Store {
+	s.factories.RoleCanvas = factory
+	return s
+}
+
+func (b *bound) RoleCanvas() application.LibraryRoleCanvas { return b.roleCanvas }
+
+func (b *bound) NextRoleName(ctx context.Context) (string, error) {
+	const prefix = "未命名角色 "
+	var names []string
+	err := b.tx.WithContext(ctx).Raw(`
+		SELECT v.content->>'name' FROM bible.character h
+		JOIN bible.character_version v ON v.id=h.current_version_id
+		WHERE h.org_id=? AND h.project_id=? AND NOT h.is_delete
+		AND h.redirect_id IS NULL AND v.content->>'name' LIKE ?
+	`, b.project.OrgID, b.project.ProjectID, prefix+"%").Scan(&names).Error
+	if err != nil {
+		return "", err
+	}
+	used := make(map[string]bool, len(names))
+	for _, name := range names {
+		used[name] = true
+	}
+	for n := 1; ; n++ {
+		name := fmt.Sprintf("%s%d", prefix, n)
+		if !used[name] {
+			return name, nil
+		}
+	}
 }

@@ -41,7 +41,8 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 		var h domain.Head
 		var v domain.Version
 		var childHeadID, childVersionID *uuid.UUID
-		creating := c.Action == "create" || c.Action == "create_result"
+		creating := c.creating()
+		var canvasIDs []uuid.UUID
 		if creating {
 			h = domain.Head{ID: uuid.New(), OrgID: actor.OrgID, ProjectID: c.ProjectID, Kind: c.Kind, Revision: 1, CreatedAt: now, UpdatedAt: now}
 			v = domain.Version{ID: uuid.New(), EntryID: h.ID, OrgID: h.OrgID, ProjectID: h.ProjectID, Kind: h.Kind, Number: 1, ActorID: actor.ID, CreatedAt: now, Origin: domain.OriginManual}
@@ -96,6 +97,17 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 			}
 		}
 		switch c.Action {
+		case CreateLibraryRole:
+			if c.LibraryRole.CanvasID != uuid.Nil {
+				role, ok := tx.(libraryRoleTransaction)
+				if !ok || role.RoleCanvas() == nil {
+					return Receipt{}, ErrUnavailable
+				}
+				if err := role.RoleCanvas().CreateRoleNode(ctx, actor, c.ProjectID, c.Key, *c.LibraryRole, v); err != nil {
+					return Receipt{}, err
+				}
+				canvasIDs = []uuid.UUID{c.LibraryRole.CanvasID}
+			}
 		case "confirm":
 			if err := validateDependencies(ctx, tx, actor, c.ProjectID, v); err != nil {
 				return Receipt{}, err
@@ -104,9 +116,19 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 			if err := tx.Confirm(ctx, h.Kind, domain.Confirmation{ID: uuid.New(), EntryID: h.ID, VersionID: v.ID, Revision: h.Revision, ActorID: actor.ID, CreatedAt: now}); err != nil {
 				return Receipt{}, err
 			}
-		case "delete":
+		case "delete", DeleteLibraryRole:
 			if err := applyImpact(ctx, tx, actor, c, v); err != nil {
 				return Receipt{}, err
+			}
+			if c.Action == DeleteLibraryRole {
+				role, ok := tx.(libraryRoleTransaction)
+				if !ok || role.RoleCanvas() == nil {
+					return Receipt{}, ErrUnavailable
+				}
+				canvasIDs, err = role.RoleCanvas().DeleteRoleNodes(ctx, actor, c.ProjectID, h.ID, c.Key)
+				if err != nil {
+					return Receipt{}, err
+				}
 			}
 			h.Deleted = true
 		case "restore":
@@ -136,6 +158,7 @@ func (s *Service) Change(ctx context.Context, actor Actor, c Command) (Receipt, 
 			return Receipt{}, err
 		}
 		result := Receipt{EntryID: h.ID, Kind: h.Kind, Revision: h.Revision, VersionID: v.ID, VersionNumber: v.Number, ConfirmedVersionID: h.ConfirmedVersionID, ProjectRevision: projectRevision, ContentSHA256: v.ContentSHA256}
+		result.CanvasIDs = canvasIDs
 		result.CreatedEntryID = childHeadID
 		result.CreatedVersionID = childVersionID
 		result.RedirectID = h.RedirectID
@@ -183,6 +206,8 @@ func setContent(v *domain.Version, c Command) error {
 
 func changeVersion(ctx context.Context, tx Transaction, actor Actor, c Command, v *domain.Version) error {
 	switch c.Action {
+	case CreateLibraryRole:
+		return buildLibraryRole(ctx, tx, actor, c, v)
 	case "create":
 		return nil
 	case "update":
@@ -384,6 +409,9 @@ func applyImpact(ctx context.Context, tx Transaction, actor Actor, c Command, v 
 		return ErrUnavailable
 	}
 	input := ImpactInput{Kind: c.Kind, EntryID: v.EntryID, VersionID: v.ID, Action: c.Action, LookID: c.LookID}
+	if c.Action == DeleteLibraryRole {
+		input.Action = "delete"
+	}
 	if v.PreviousID != nil && actionMakesVersion(c.Action) {
 		input.VersionID = *v.PreviousID
 	}
@@ -391,7 +419,7 @@ func applyImpact(ctx context.Context, tx Transaction, actor Actor, c Command, v 
 	if err != nil {
 		return err
 	}
-	if c.AcknowledgedImpact == nil || *c.AcknowledgedImpact != proof {
+	if c.Action != DeleteLibraryRole && (c.AcknowledgedImpact == nil || *c.AcknowledgedImpact != proof) {
 		return &ImpactConflict{Proof: proof}
 	}
 	return tx.Impacts().Apply(ctx, actor, c.ProjectID, input, proof)

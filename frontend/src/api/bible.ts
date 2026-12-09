@@ -466,3 +466,44 @@ export async function createBibleEntryFromResult(
     },
   );
 }
+
+/** 此处后端没有提供注释 POST /api/projects/${param0}/short-drama/roles */
+export async function createLibraryRole(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.createLibraryRoleParams,
+  body: API.LibraryRoleInput,
+  options?: RequestOptions,
+) {
+  const { pid: param0, ...queryParams } = params;
+  return request<API.Receipt>(`/api/projects/${param0}/short-drama/roles`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    params: { ...queryParams },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 此处后端没有提供注释 DELETE /api/projects/${param0}/short-drama/roles/${param1} */
+export async function deleteLibraryRole(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.deleteLibraryRoleParams,
+  body: API.DeleteRoleRequest,
+  options?: RequestOptions,
+) {
+  const { pid: param0, id: param1, ...queryParams } = params;
+  return request<API.Receipt>(
+    `/api/projects/${param0}/short-drama/roles/${param1}`,
+    {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}

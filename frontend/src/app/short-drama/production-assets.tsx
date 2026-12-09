@@ -47,8 +47,9 @@ import {
   getBibleEntry,
   confirmBibleEntry,
   createBibleEntry,
+  createLibraryRole,
+  deleteLibraryRole,
   deleteBibleEntry,
-  replaceBibleReferences,
   listBibleEntries,
 } from "@/api/bible";
 import { listMediaAssets } from "@/api/media";
@@ -94,6 +95,7 @@ const kinds = [
   { id: "prop", label: "道具" },
 ] as const;
 type Kind = (typeof kinds)[number]["id"];
+type RemovalTarget = { kind: Kind; entry: API.Summary };
 export type ProductionAssetTab = Kind | "media";
 
 export function ProductionAssets({
@@ -150,11 +152,30 @@ export function ProductionAssets({
         ? ["mp4", "mov", "webm"]
         : ["jpg", "jpeg", "png", "webp"];
   const openFile = () => document.getElementById(inputID)?.click();
-  async function addDefinition(request: LibraryCreation, openCanvas = true) {
-    if (tab !== "character" && tab !== "location") return;
+  async function addRole(source: API.LibraryRoleInput) {
+    const key = crypto.randomUUID();
+    setPicking(false);
+    setUpload(undefined);
+    await write.submit(async ({ signal }) => {
+      const receipt = await createLibraryRole({ pid: projectID }, source, {
+        signal,
+        headers: { "Idempotency-Key": key },
+      });
+      if (!isProjectID(receipt.entry_id) || receipt.kind !== "character")
+        throw new RequestError("invalid_receipt");
+      if (signal.aborted) return;
+      await entities.mutate();
+      if (source.source !== "upload") {
+        await canvas.mutate();
+        onCanvas(receipt.entry_id);
+      }
+    });
+  }
+  async function addScene(request: LibraryCreation, openCanvas = true) {
+    if (tab !== "location") return;
     if (tab === "location" && !openCanvas && request.primary && !canvasID)
       throw new Error("项目画布尚未就绪，请稍后重试");
-    const prefix = tab === "character" ? "未命名角色 " : "未命名场景 ";
+    const prefix = "未命名场景 ";
     const names = new Set(entities.data?.entries.map((e) => e.name));
     let index = 1;
     while (names.has(prefix + index)) index++;
@@ -162,8 +183,6 @@ export function ProductionAssets({
     const key = crypto.randomUUID();
     setPicking(false);
     setUpload(undefined);
-    const referenceKey = crypto.randomUUID();
-    let binding: { look: string; body: API.ReferencesRequest } | undefined;
     await write.submit(async ({ signal }) => {
       const receipt = await createBibleEntry(
         { pid: projectID, kind: tab },
@@ -172,40 +191,6 @@ export function ProductionAssets({
       );
       if (!isProjectID(receipt.entry_id) || receipt.kind !== tab)
         throw new RequestError("invalid_receipt");
-      if (tab === "character" && request.primary) {
-        if (!binding) {
-          const entry = await getBibleEntry(
-            { pid: projectID, kind: tab, id: receipt.entry_id },
-            { signal },
-          );
-          const look = entry.current?.character?.looks?.find(
-            (value) => value.default,
-          )?.id;
-          if (!isProjectID(look) || entry.head?.revision == null)
-            throw new RequestError("invalid_receipt");
-          binding = {
-            look,
-            body: {
-              expected_revision: entry.head.revision,
-              references: [
-                { role: "primary", asset_id: request.primary.asset_id },
-              ],
-            },
-          };
-        }
-        const updated = await replaceBibleReferences(
-          {
-            pid: projectID,
-            kind: tab,
-            id: receipt.entry_id,
-            look: binding.look,
-          },
-          binding.body,
-          { signal, headers: { "Idempotency-Key": referenceKey } },
-        );
-        if (updated.entry_id !== receipt.entry_id)
-          throw new RequestError("invalid_receipt");
-      }
       if (tab === "location" && !openCanvas && request.primary && canvasID) {
         const document = await saveLibrarySceneCover(
           { actorID, scopeID, projectID, canvasID },
@@ -228,10 +213,16 @@ export function ProductionAssets({
         asset.kind !== kindForPicker)
     )
       throw new Error("素材与当前分类不符");
+    if (tab === "character") {
+      if (!canvasID) throw new Error("项目画布尚未就绪，请稍后重试");
+      return addRole(
+        asset?.id
+          ? { source: "library", canvas_id: canvasID, image_id: asset.id }
+          : { source: "canvas", canvas_id: canvasID },
+      );
+    }
     const request: LibraryCreation =
-      tab === "media"
-        ? { type: filter }
-        : { type: "subject", title: tab === "character" ? "角色" : "场景" };
+      tab === "media" ? { type: filter } : { type: "subject", title: "场景" };
     if (asset?.id) {
       if (tab !== "media")
         request.primary = projectSubjectMedia(asset, projectID);
@@ -249,16 +240,13 @@ export function ProductionAssets({
         request.media = canvasAssetPayload(asset, source);
       }
     }
-    if (tab !== "media") return addDefinition(request);
+    if (tab !== "media") return addScene(request);
     setPicking(false);
     setUpload(undefined);
     onCanvas(undefined, request);
   }
   const [preview, setPreview] = useState<string>();
-  const [removing, setRemoving] = useState<{
-    kind: Kind;
-    entry: API.Summary;
-  }>();
+  const [removing, setRemoving] = useState<RemovalTarget>();
   const assetButtonID = useId();
   const write = useScriptWrite();
   useEffect(() => {
@@ -500,10 +488,10 @@ export function ProductionAssets({
       (item.file_name ?? "").toLowerCase().includes(query.trim().toLowerCase()),
   );
   const visible = matching.slice((page - 1) * pageSize, page * pageSize);
-  function removeEntry() {
-    const head = removing?.entry.head;
-    if (!removing || !head?.id || head.revision == null || write.locked) return;
-    const params = { pid: projectID, kind: removing.kind, id: head.id };
+  function removeEntry({ kind, entry }: RemovalTarget) {
+    const head = entry.head;
+    if (!head?.id || head.revision == null || write.locked) return;
+    const params = { pid: projectID, kind, id: head.id };
     const revision = head.revision;
     let key = crypto.randomUUID();
     let body: API.ControlRequest = { expected_revision: revision };
@@ -513,24 +501,31 @@ export function ProductionAssets({
           signal,
           headers: { "Idempotency-Key": key },
         });
-      const receipt = await send().catch((error: unknown) => {
-        const proof =
-          error instanceof RequestError &&
-          error.code === "impact_acknowledgment_required"
-            ? impactProof(error.meta)
-            : undefined;
-        if (!proof || body.acknowledged_impact) throw error;
-        signal.throwIfAborted();
-        // Keep the confirmed request stable when recovering an uncertain response.
-        body = { ...body, acknowledged_impact: proof };
-        key = crypto.randomUUID();
-        return send();
-      });
+      const receipt =
+        params.kind === "character"
+          ? await deleteLibraryRole({ pid: projectID, id: params.id }, body, {
+              signal,
+              headers: { "Idempotency-Key": key },
+            })
+          : await send().catch((error: unknown) => {
+              const proof =
+                error instanceof RequestError &&
+                error.code === "impact_acknowledgment_required"
+                  ? impactProof(error.meta)
+                  : undefined;
+              if (!proof || body.acknowledged_impact) throw error;
+              signal.throwIfAborted();
+              // Keep the confirmed request stable when recovering an uncertain response.
+              body = { ...body, acknowledged_impact: proof };
+              key = crypto.randomUUID();
+              return send();
+            });
       if (receipt.entry_id !== params.id || receipt.revision !== revision + 1)
         throw new RequestError("invalid_receipt");
       if (signal.aborted) return;
       setRemoving(undefined);
       await entities.mutate();
+      if (params.kind === "character") await canvas.mutate();
     });
   }
 
@@ -1128,9 +1123,13 @@ export function ProductionAssets({
                                 <DropdownMenuItem
                                   variant="destructive"
                                   disabled={write.locked}
-                                  onSelect={() =>
-                                    setRemoving({ kind: id, entry })
-                                  }
+                                  onSelect={() => {
+                                    if (id === "character") {
+                                      removeEntry({ kind: id, entry });
+                                    } else {
+                                      setRemoving({ kind: id, entry });
+                                    }
+                                  }}
                                 >
                                   <Trash2 data-icon="inline-start" />
                                   删除
@@ -1190,7 +1189,7 @@ export function ProductionAssets({
               <Button
                 variant="destructive"
                 disabled={write.locked}
-                onClick={removeEntry}
+                onClick={() => removeEntry(removing)}
               >
                 {write.pending ? "处理中…" : "删除"}
               </Button>
@@ -1229,9 +1228,13 @@ export function ProductionAssets({
           onUnifiedSubject={
             tab === "character"
               ? (subject) => {
-                  return addDefinition({
-                    type: "subject",
-                    media: { kind: "subject", subject },
+                  if (!canvasID)
+                    throw new Error("项目画布尚未就绪，请稍后重试");
+                  return addRole({
+                    source: "library",
+                    canvas_id: canvasID,
+                    subject_id: subject.id,
+                    subject_version_id: subject.version_id,
                   });
                 }
               : undefined
@@ -1269,8 +1272,11 @@ export function ProductionAssets({
           onUploaded={async (asset) => {
             if (!asset) throw new Error("上传未返回素材");
             void media.mutate();
-            if (tab === "character" || tab === "location") {
-              await addDefinition(
+            if (tab === "character") {
+              if (!asset.id) throw new Error("上传未返回素材");
+              await addRole({ source: "upload", image_id: asset.id });
+            } else if (tab === "location") {
+              await addScene(
                 {
                   type: "subject",
                   primary: projectSubjectMedia(asset, projectID),

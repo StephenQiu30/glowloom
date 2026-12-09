@@ -1,0 +1,76 @@
+package bible_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+)
+
+type roleCanvasFixture struct {
+	err error
+}
+
+func (f roleCanvasFixture) CreateRoleNode(context.Context, app.Actor, uuid.UUID, uuid.UUID, app.LibraryRoleInput, domain.Version) error {
+	return f.err
+}
+
+func (f roleCanvasFixture) DeleteRoleNodes(context.Context, app.Actor, uuid.UUID, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
+	return nil, f.err
+}
+
+func TestLibraryRoleCanvasFailureRollsBackAndDeletionPersists(t *testing.T) {
+	db, owner := deletionDatabase(t)
+	actor, project := bibleActorProject(t, owner)
+	ctx := t.Context()
+	store := deletionStore(db)
+	canvas := roleCanvasFixture{err: errors.New("canvas unavailable")}
+	store.WithLibraryRoleCanvas(func(*gorm.DB) app.LibraryRoleCanvas { return canvas })
+	service := app.NewService(store, time.Now)
+	input := app.Command{
+		ProjectID: project, Key: uuid.New(), RequestID: uuid.New(),
+		Kind: domain.KindCharacter, Action: app.CreateLibraryRole,
+		LibraryRole: &app.LibraryRoleInput{Source: "canvas", CanvasID: uuid.New()},
+	}
+	if _, err := service.Change(ctx, bibleActor(actor), input); !errors.Is(err, canvas.err) {
+		t.Fatalf("canvas failure should abort creation: %v", err)
+	}
+	canvas.err = nil
+	created, err := service.Change(ctx, bibleActor(actor), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := app.ListInput{ProjectID: project, Kind: domain.KindCharacter}
+	page, err := service.List(ctx, bibleActor(actor), list)
+	if err != nil || len(page.Entries) != 1 || page.Entries[0].Name != "未命名角色 1" {
+		t.Fatalf("expected one role after retry: %+v %v", page.Entries, err)
+	}
+	deletion := app.Command{
+		ProjectID: project, Key: uuid.New(), RequestID: uuid.New(),
+		Kind: domain.KindCharacter, Action: app.DeleteLibraryRole,
+		EntryID: created.EntryID, ExpectedRevision: created.Revision,
+	}
+	canvas.err = errors.New("canvas removal unavailable")
+	if _, err := service.Change(ctx, bibleActor(actor), deletion); !errors.Is(err, canvas.err) {
+		t.Fatalf("canvas failure should abort deletion: %v", err)
+	}
+	page, err = service.List(ctx, bibleActor(actor), list)
+	if err != nil || len(page.Entries) != 1 {
+		t.Fatalf("expected role to remain after failure: %+v %v", page.Entries, err)
+	}
+	canvas.err = nil
+	deleted, err := service.Change(ctx, bibleActor(actor), deletion)
+	if err != nil || deleted.EntryID != created.EntryID || deleted.Revision != created.Revision+1 {
+		t.Fatalf("expected one successful deletion: %+v %v", deleted, err)
+	}
+	page, err = app.NewService(store, time.Now).List(ctx, bibleActor(actor), list)
+	if err != nil || len(page.Entries) != 0 {
+		t.Fatalf("role returned after reloading: %+v %v", page.Entries, err)
+	}
+}

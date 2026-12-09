@@ -262,6 +262,14 @@ export function serviceProjection(snapshot: any, base: any) {
     ) {
       delete config.editor.metadata;
     }
+    // Go omits empty file lists. Older subject editors stored an empty array.
+    if (
+      Array.isArray(config.editor?.files) &&
+      config.editor.files.length === 0 &&
+      original?.config?.editor?.files === undefined
+    ) {
+      delete config.editor.files;
+    }
     // TimelineClip serializes unbound nullable fields as null in Go. Older
     // browser editors could leave these keys absent in the shared document.
     if (Array.isArray(config.timeline?.clips)) {

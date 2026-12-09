@@ -299,7 +299,11 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if err != nil {
 		return nil, fmt.Errorf("configure model parameter validation: %w", err)
 	}
-	biblehttp.NewHandler(bibleapp.NewService(biblewire.ProvideBibleStoreWithObjects(database, subjectObjects.Registry(), parameterValidator), time.Now), resolveLegacyBibleActor).Register(protected)
+	bibleStore := biblewire.ProvideBibleStoreWithObjects(database, subjectObjects.Registry(), parameterValidator).
+		WithLibraryRoleCanvas(func(tx *gorm.DB) bibleapp.LibraryRoleCanvas {
+			return biblewire.NewLibraryRoleCanvas(tx, mediaFactory, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))
+		})
+	biblehttp.NewHandler(bibleapp.NewService(bibleStore, time.Now), resolveLegacyBibleActor).WithNotification(live.Notify).Register(protected)
 	mediahttp.NewAssetDownloadHandler(mediawire.ProvideAssetDownloads(database, subjectObjects.Routed), resolveLegacyMediaActor).Register(protected)
 	voiceJobs := aigateway.NewVoiceJobs(gatewayRuntime)
 	subjectStore := subjectwire.NewStore(database, subjectObjects, voiceJobs.CapabilityInTransaction)

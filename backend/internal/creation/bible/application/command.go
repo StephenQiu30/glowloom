@@ -65,6 +65,7 @@ type Command struct {
 	ExpectedTargetRevision *int64                  `json:"expected_target_revision,omitempty"`
 	OperationID            *uuid.UUID              `json:"operation_id,omitempty"`
 	OutputID               *uuid.UUID              `json:"output_id,omitempty"`
+	LibraryRole            *LibraryRoleInput       `json:"library_role,omitempty"`
 	AcknowledgedImpact     *ImpactProof            `json:"acknowledged_impact,omitempty"`
 }
 
@@ -73,7 +74,7 @@ func (c Command) Fingerprint() (string, error) {
 	if c.ProjectID == uuid.Nil || c.Key == uuid.Nil || !c.Kind.Valid() || c.ExpectedRevision < 0 || c.RequestID == uuid.Nil {
 		return "", domain.ErrInvalidContent
 	}
-	if c.Action == "create" || c.Action == "create_result" {
+	if c.creating() {
 		if c.EntryID != uuid.Nil || c.ExpectedRevision != 0 {
 			return "", domain.ErrInvalidContent
 		}
@@ -81,12 +82,20 @@ func (c Command) Fingerprint() (string, error) {
 		return "", domain.ErrInvalidContent
 	}
 	fields := 0
-	for _, present := range []bool{c.Character != nil, c.Location != nil, c.Prop != nil, c.Look != nil, c.References != nil, c.Voice != nil, c.TargetID != nil, c.OperationID != nil} {
+	for _, present := range []bool{c.Character != nil, c.Location != nil, c.Prop != nil, c.Look != nil, c.References != nil, c.Voice != nil, c.TargetID != nil, c.OperationID != nil, c.LibraryRole != nil} {
 		if present {
 			fields++
 		}
 	}
 	switch c.Action {
+	case CreateLibraryRole:
+		if c.Kind != domain.KindCharacter || fields != 1 || c.LibraryRole == nil || !c.LibraryRole.valid() {
+			return "", domain.ErrInvalidContent
+		}
+	case DeleteLibraryRole:
+		if c.Kind != domain.KindCharacter || fields != 0 || c.AcknowledgedImpact != nil {
+			return "", domain.ErrInvalidContent
+		}
 	case "create", "update", "split":
 		if c.Action == "split" && c.Kind != domain.KindCharacter {
 			return "", domain.ErrInvalidContent
@@ -137,4 +146,8 @@ func (c Command) Fingerprint() (string, error) {
 		return "", domain.ErrInvalidContent
 	}
 	return domain.ContentSHA(b), nil
+}
+
+func (c Command) creating() bool {
+	return c.Action == "create" || c.Action == "create_result" || c.Action == CreateLibraryRole
 }

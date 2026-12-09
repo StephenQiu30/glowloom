@@ -19,6 +19,7 @@ import (
 type Handler struct {
 	service *application.Service
 	resolve ActorResolver
+	notify  func(uuid.UUID)
 }
 
 // NewHandler injects the persistent service and server-side actor resolver.
@@ -26,8 +27,16 @@ func NewHandler(service *application.Service, resolve ActorResolver) *Handler {
 	return &Handler{service: service, resolve: resolve}
 }
 
+// WithNotification announces committed canvas changes to connected clients.
+func (h *Handler) WithNotification(notify func(uuid.UUID)) *Handler {
+	h.notify = notify
+	return h
+}
+
 // Register installs the complete typed content routes under the protected API group.
 func (h *Handler) Register(g *gin.RouterGroup) {
+	g.POST("/projects/:pid/short-drama/roles", h.CreateRole)
+	g.DELETE("/projects/:pid/short-drama/roles/:id", h.DeleteRole)
 	g.GET("/projects/:pid/bible/:kind", h.List)
 	g.POST("/projects/:pid/bible/:kind", h.Create)
 	g.POST("/projects/:pid/bible/:kind/adopt-result", h.CreateResult)
@@ -133,6 +142,9 @@ func readJSON(c *gin.Context, out any) bool { return httpapi.Decode(c, &strictRe
 func scope(c *gin.Context, entry bool) (uuid.UUID, domain.Kind, uuid.UUID, bool) {
 	pid, err := uuid.Parse(c.Param("pid"))
 	kind := domain.Kind(c.Param("kind"))
+	if kind == "" {
+		kind = domain.KindCharacter
+	}
 	if err != nil || pid == uuid.Nil || !kind.Valid() {
 		httpapi.WriteProblem(c, 422, "invalid_request", nil)
 		return uuid.Nil, "", uuid.Nil, false
@@ -148,7 +160,7 @@ func scope(c *gin.Context, entry bool) (uuid.UUID, domain.Kind, uuid.UUID, bool)
 	return pid, kind, id, true
 }
 func command(c *gin.Context, action string, revision *int64) (application.Command, bool) {
-	pid, kind, id, ok := scope(c, action != "create" && action != "create_result")
+	pid, kind, id, ok := scope(c, action != "create" && action != "create_result" && action != application.CreateLibraryRole)
 	if !ok {
 		return application.Command{}, false
 	}
@@ -178,6 +190,11 @@ func (h *Handler) change(c *gin.Context, input application.Command) {
 	if err != nil {
 		writeError(c, err)
 		return
+	}
+	if h.notify != nil {
+		for _, id := range result.CanvasIDs {
+			h.notify(id)
+		}
 	}
 	c.JSON(200, result)
 }
@@ -372,4 +389,53 @@ func (h *Handler) Version(c *gin.Context) {
 		return
 	}
 	c.JSON(200, result)
+}
+
+type DeleteRoleRequest struct {
+	ExpectedRevision *int64 `json:"expected_revision"`
+}
+
+// CreateRole Create a short-drama role with its source.
+// @ID createLibraryRole
+// @Tags bible
+// @Accept json
+// @Param pid path string true "Project UUID"
+// @Param Idempotency-Key header string true "Permanent UUID command key"
+// @Param body body application.LibraryRoleInput true "Role command"
+// @Success 200 {object} application.Receipt
+// @Failure 403,404,409,413,422,503 {object} httpapi.Problem
+// @Router /api/projects/{pid}/short-drama/roles [post]
+func (h *Handler) CreateRole(c *gin.Context) {
+	var body application.LibraryRoleInput
+	if !readJSON(c, &body) {
+		return
+	}
+	var revision int64
+	input, ok := command(c, application.CreateLibraryRole, &revision)
+	if ok {
+		input.LibraryRole = &body
+		h.change(c, input)
+	}
+}
+
+// DeleteRole Remove a short-drama role and its canvas projections.
+// @ID deleteLibraryRole
+// @Tags bible
+// @Accept json
+// @Param pid path string true "Project UUID"
+// @Param id path string true "Role UUID"
+// @Param Idempotency-Key header string true "Permanent UUID command key"
+// @Param body body DeleteRoleRequest true "Role command"
+// @Success 200 {object} application.Receipt
+// @Failure 403,404,409,413,422,503 {object} httpapi.Problem
+// @Router /api/projects/{pid}/short-drama/roles/{id} [delete]
+func (h *Handler) DeleteRole(c *gin.Context) {
+	var body DeleteRoleRequest
+	if !readJSON(c, &body) {
+		return
+	}
+	input, ok := command(c, application.DeleteLibraryRole, body.ExpectedRevision)
+	if ok {
+		h.change(c, input)
+	}
 }

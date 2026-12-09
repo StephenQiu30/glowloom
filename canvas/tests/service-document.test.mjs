@@ -109,6 +109,17 @@ test("two users share one paragraph, independent parameter keys, and a third pag
     for (const d of [initial, a, b, c]) d.destroy();
   }
 });
+test("legacy empty subject file lists match the stored projection", () => {
+  const dto = source();
+  const node = dto.nodes[0];
+  node.node_type = "subject";
+  node.node_action = "resource";
+  node.config = { subject: { version: 1 }, editor: { schemaVersion: 1 } };
+  const snapshot = serviceSnapshot(dto);
+  snapshot.graph.nodes[0].native.config.editor.files = [];
+  assert.deepEqual(serviceProjection(snapshot, dto), dto);
+});
+
 test("unknown DTO node/config fields survive mapping so Go can reject them rather than silently dropping data", () => {
   const dto = source();
   dto.nodes[0].config.future = { value: 42 };

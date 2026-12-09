@@ -773,3 +773,14 @@ func (s *Store) mutateDocument(ctx context.Context, a identityapp.Principal, id 
 func NewScopedStore(db *gorm.DB, media MediaReaderFactory, project ProjectAccessFactory) *Store {
 	return &Store{db: db, media: media, projectAuthority: projectAuthority{project: project}}
 }
+
+// RoleDocuments finds active projections of the stable Bible role ID.
+func (s *Store) RoleDocuments(ctx context.Context, project, node uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := s.db.WithContext(ctx).Raw(`
+		SELECT d.id FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id
+		WHERE d.project_id=? AND NOT d.is_delete
+		AND n.id=? AND n.node_type='subject' AND NOT n.is_delete ORDER BY d.id
+	`, project, node).Scan(&ids).Error
+	return ids, err
+}

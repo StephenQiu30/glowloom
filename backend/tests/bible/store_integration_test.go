@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -112,7 +113,7 @@ func TestBiblePGNoSeedImmutableVersionsPermanentReplayAndCAS(t *testing.T) {
 		t.Fatal("history rewritten", old, err)
 	}
 	replay, err := app.NewService(bibleStore(db), time.Now).Change(t.Context(), bibleActor(actor), input)
-	if err != nil || replay != first {
+	if err != nil || !reflect.DeepEqual(replay, first) {
 		t.Fatal("permanent receipt", replay, err)
 	}
 	input.Character.Name = "different"

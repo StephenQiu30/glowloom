@@ -1006,6 +1006,16 @@ async function forward(request: Request, resource: string, requestID?: string) {
                           : undefined;
   const boundedRoute = [
     {
+      pattern: `projects/${identityUUID}/short-drama/roles`,
+      methods: ["POST"],
+      query: [],
+    },
+    {
+      pattern: `projects/${identityUUID}/short-drama/roles/${identityUUID}`,
+      methods: ["DELETE"],
+      query: [],
+    },
+    {
       pattern: `operations/${identityUUID}/text`,
       methods: ["GET"],
       query: ["project_id"],
