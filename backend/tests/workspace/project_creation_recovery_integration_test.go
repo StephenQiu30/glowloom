@@ -1,6 +1,7 @@
 package workspace_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -16,7 +17,10 @@ func TestProjectCreationRecoveryNeverCreatesAndReadsCurrentTarget(t *testing.T) 
 	ctx, db := workspaceMigrationDB(t)
 	actor := insertWorkspaceActor(ctx, t, db, insertWorkspaceOrganization(ctx, t, db))
 	store := workspaceStore(db)
-	query := workspaceapp.NewProjectCreationRecoveryQuery(store)
+	var projectID, canvasID uuid.UUID
+	query := workspaceapp.NewProjectCreationRecoveryQuery(store.WithCreationCanvasCheck(func(_ context.Context, project, scope, canvas uuid.UUID) (bool, error) {
+		return project == projectID && scope == actor.ScopeID && canvas == canvasID, nil
+	}))
 	key := uuid.New()
 	before, err := query.Resolve(ctx, actor, key)
 	if err != nil || before.State != "unrecorded" || before.ProjectID != nil || before.CanvasID != nil || before.ProjectStatus != nil {
@@ -30,6 +34,7 @@ func TestProjectCreationRecoveryNeverCreatesAndReadsCurrentTarget(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	projectID, canvasID = created.ID, created.CanvasID
 	if err := db.Exec(`UPDATE workspace.project SET name='修改后',status='archived',archived_at=now(),revision=2 WHERE id=?`, created.ID).Error; err != nil {
 		t.Fatal(err)
 	}

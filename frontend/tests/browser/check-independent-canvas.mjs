@@ -13,6 +13,7 @@ const chrome = spawn(
   chromium,
   [
     "--headless",
+    ...(mode === "product" ? ["--window-size=1440,900"] : []),
     "--remote-debugging-port=0",
     `--user-data-dir=${profile}`,
     "--no-first-run",
@@ -101,15 +102,16 @@ try {
         ),
       "the product application",
     );
-    const login = await evaluate(`fetch("/api/sessions", {
+    const login = (email, password) =>
+      evaluate(`fetch("/api/sessions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
       },
       body: JSON.stringify(${JSON.stringify({
-        email: process.env.GLOWLOOM_TEST_CANVAS_PRODUCT_EMAIL,
-        password: process.env.GLOWLOOM_TEST_CANVAS_PRODUCT_PASSWORD,
+        email,
+        password,
         persistent: false,
       })}),
     }).then(async (response) => ({
@@ -117,10 +119,14 @@ try {
       code: response.ok ? undefined : (await response.json().catch(() => ({}))).code,
       csrf: response.ok ? (await response.json()).csrf_token : undefined,
     }))`);
+    const owner = await login(
+      process.env.GLOWLOOM_TEST_CANVAS_PRODUCT_EMAIL,
+      process.env.GLOWLOOM_TEST_CANVAS_PRODUCT_PASSWORD,
+    );
     assert.equal(
-      login.status,
+      owner.status,
       201,
-      `product login: ${login.code ?? "unexpected status"}`,
+      `product login: ${owner.code ?? "unexpected status"}`,
     );
     // Reload so the application hydrates from the session just issued by Backend.
     await request("Page.navigate", { url: start });
@@ -138,6 +144,35 @@ try {
         (await rendered()),
       "the migrated document after reloading the product Canvas",
     );
+    await waitFor(
+      () =>
+        evaluate(`(() => {
+          const summary = document.querySelector('button[aria-label^="节点统计"]');
+          if (!summary) return false;
+          summary.click();
+          return true;
+        })()`),
+      "the Canvas node statistics menu",
+    );
+    await waitFor(
+      () =>
+        evaluate(`(() => {
+          const information = [...document.querySelectorAll("button")].find(
+            (button) => button.textContent.trim() === "查看项目信息",
+          );
+          if (!information) return false;
+          information.click();
+          return true;
+        })()`),
+      "the action to open the Canvas information dialog",
+    );
+    await waitFor(
+      () =>
+        evaluate(`[...document.querySelectorAll('[role="dialog"] dt')].some(
+          (label) => label.textContent.trim() === "最新修改",
+        )`),
+      "metadata from the Canvas information dialog",
+    );
     const management = await evaluate(`(async () => {
       const source = new URLSearchParams(location.search).get("canvas_id");
       const result = await fetch("/api/canvas-locations/" + source);
@@ -147,7 +182,7 @@ try {
       const headers = {
         "Content-Type": "application/json",
         "X-Creation-Scope": locationInfo.scope_id,
-        "X-CSRF-Token": ${JSON.stringify(login.csrf)},
+        "X-CSRF-Token": ${JSON.stringify(owner.csrf)},
       };
       const send = async (url, method = "GET", body, key) => {
         const response = await fetch(url, {
@@ -157,6 +192,7 @@ try {
         });
         return { status: response.status, body: await response.json() };
       };
+      const recovery = await send(${JSON.stringify(`/api/project-creations/${process.env.GLOWLOOM_TEST_CANVAS_PRODUCT_CREATION_REQUEST}`)});
       const createKey = crypto.randomUUID();
       const child = { name: "浏览器创建的子画布", scope: {} };
       const created = await send(collection, "POST", child, createKey);
@@ -178,35 +214,101 @@ try {
         { name: "浏览器重命名的子画布", expected_revision: created.body.revision }, crypto.randomUUID());
       if (renamed.status !== 200) throw new Error("Canvas rename: " + JSON.stringify(renamed));
       const read = await send(url);
+      const information = await send(url + "/information?page=1&page_size=10");
+      const invalidPageSize = await send(url + "/information?page_size=0");
       const deleteKey = crypto.randomUUID();
       const deletion = { expected_revision: read.body.revision };
       const deleted = await send(url, "DELETE", deletion, deleteKey);
       const deletionReplay = await send(url, "DELETE", deletion, deleteKey);
       const gone = await send(url);
+      const goneInformation = await send(url + "/information");
       return {
         id,
+        recovered: recovery.status === 200 && recovery.body.state === "created" && recovery.body.canvas_id === source,
         createReplay: replay.status === 201 && replay.body.id === id,
         listed: list.status === 200 && list.body.items.some((item) => item.id === id),
         hidWrongScope: wrongScope.status === 404,
         rejectedMissingCSRF: withoutCSRF.status === 403,
         renamed: read.status === 200 && read.body.name === "浏览器重命名的子画布",
+        information: information.status === 200 && information.body.id === id &&
+          information.body.revision === read.body.revision && !!information.body.updated_at &&
+          information.body.usage?.settled_micros === "0",
+        rejectedPageSize: invalidPageSize.status === 422,
+        hidDeletedInformation: goneInformation.status === 404,
         deleted: deleted.status === 200 && deleted.body.deleted && gone.status === 404,
         deleteReplay: deletionReplay.status === 200 && deletionReplay.body.id === id,
       };
     })()`);
     const { id, ...passed } = management;
     assert.deepEqual(passed, {
+      recovered: true,
       createReplay: true,
       listed: true,
       hidWrongScope: true,
       rejectedMissingCSRF: true,
       renamed: true,
+      information: true,
+      rejectedPageSize: true,
+      hidDeletedInformation: true,
       deleted: true,
       deleteReplay: true,
     });
     process.stdout.write(`Product document lifecycle completed for ${id}.\n`);
     process.stdout.write(
       "The product Canvas loaded the migrated node and restored it after reload.\n",
+    );
+
+    const sharedCanvas = process.env.GLOWLOOM_TEST_CANVAS_INVITATION_DOCUMENT;
+    const invitedEmail = process.env.GLOWLOOM_TEST_CANVAS_INVITATION_EMAIL;
+    const invitation =
+      await evaluate(`fetch(${JSON.stringify(`/api/canvases/${sharedCanvas}/invitations`)}, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": ${JSON.stringify(owner.csrf)},
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body: JSON.stringify({ email: ${JSON.stringify(invitedEmail)} }),
+    }).then(async (response) => ({ status: response.status, ...await response.json() }))`);
+    assert.equal(invitation.status, 201, invitation.code);
+    assert.equal(new URL(invitation.url).pathname, "/invitations");
+    await request("Network.clearBrowserCookies");
+    const recipient = await login(
+      invitedEmail,
+      process.env.GLOWLOOM_TEST_CANVAS_INVITATION_PASSWORD,
+    );
+    assert.equal(recipient.status, 201, recipient.code);
+    await request("Page.navigate", { url: invitation.url });
+    await waitFor(
+      () =>
+        evaluate(`(() => {
+          const accept = [...document.querySelectorAll("button")].find(
+            (button) => button.textContent.trim() === "接受并进入画布" && !button.disabled,
+          );
+          if (!accept) return false;
+          accept.click();
+          return true;
+        })()`),
+      "the action to accept the team Canvas invitation",
+    );
+    await waitFor(
+      () =>
+        evaluate(`location.pathname === "/canvas" &&
+          new URLSearchParams(location.search).get("canvas_id") === ${JSON.stringify(sharedCanvas)} &&
+          !!document.querySelector('[data-canvas-sync="synced"]')`),
+      "the invited recipient to open the document in the product Canvas",
+    );
+    const taskList = await evaluate(`(async () => {
+      const location = await fetch(${JSON.stringify(`/api/canvas-locations/${sharedCanvas}`)}).then((response) => response.json());
+      const response = await fetch("/api/projects/" + location.project_id + "/operations?canvas_id=" + location.canvas_id, {
+        headers: { "X-Creation-Scope": location.scope_id },
+      });
+      return { status: response.status, body: await response.json() };
+    })()`);
+    assert.equal(taskList.status, 200);
+    assert.deepEqual(taskList.body.items, []);
+    process.stdout.write(
+      "The recipient accepted the invitation and opened the independent Canvas.\n",
     );
   } else {
     await waitFor(

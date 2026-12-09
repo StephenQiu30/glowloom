@@ -24,14 +24,13 @@ func NewCanvasServiceMCP(tools []app.Tool, resolve func(context.Context, uuid.UU
 	server := mcp.NewServer(&mcp.Implementation{Name: "glowloom-canvas", Version: "1.0.0"}, nil)
 	for _, tool := range tools {
 		desc := tool.Descriptor
-		switch desc.Name {
-		case "read_guide", "inspect", "create_scene":
-		default:
-			continue
+		annotations := annotationsForTool(desc)
+		if desc.Name == "delete_elements" {
+			annotations.DestructiveHint = boolPtr(true)
 		}
 		server.AddTool(&mcp.Tool{
 			Name: desc.Name, Description: desc.Description, InputSchema: desc.Parameters,
-			Annotations: annotationsForTool(desc),
+			Annotations: annotations,
 			Meta:        mcp.Meta{"effect": desc.Effect, "roles": desc.Roles, "billable": false},
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			grant, ok := ctx.Value(canvasGrantKey{}).(domain.Grant)

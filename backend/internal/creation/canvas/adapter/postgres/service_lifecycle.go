@@ -22,8 +22,8 @@ type ServiceLifecycle struct{ db *gorm.DB }
 
 func NewServiceLifecycle(db *gorm.DB) *ServiceLifecycle { return &ServiceLifecycle{db: db} }
 
-func (s *ServiceLifecycle) ReadDocumentBinding(ctx context.Context, id uuid.UUID) (application.Location, error) {
-	return (&Store{db: s.db}).DocumentRegistration(ctx, id)
+func (s *ServiceLifecycle) ReadDocumentBinding(ctx context.Context, id uuid.UUID) (application.DocumentBinding, error) {
+	return (&Store{db: s.db}).readDocumentBinding(ctx, id, false)
 }
 
 func (s *ServiceLifecycle) RegisterProject(ctx context.Context, input application.ProjectRegistration) (application.ProjectRegistrationState, error) {

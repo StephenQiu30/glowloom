@@ -172,6 +172,19 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if len(lifetime) > 0 && lifetime[0] != nil {
 		socketLifetime = lifetime[0]
 	}
+	var canvasBindings identityruntime.CanvasBindingReader
+	var canvasMetadata canvaswire.DocumentMetadataReader
+	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
+	if cfg.CanvasLifecycleOrigin != "" {
+		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+		if err != nil {
+			return nil, err
+		}
+		context.AfterFunc(socketLifetime, func() { _ = lifecycle.Close() })
+		canvasBindings = lifecycle
+		canvasMetadata = lifecycle
+		workspaceStore = workspaceStore.WithCanvasProvisioning().WithCreationCanvasCheck(lifecycle.HasDocument)
+	}
 	subjectObjects := subjectwire.UseRegistry(storage)
 	emailAuth, err := identityruntime.NewAuth(database, cfg, time.Now)
 	if err != nil {
@@ -180,7 +193,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if err := identityruntime.ConfigureSessionSecurity(emailAuth, cfg, sessions); err != nil {
 		return nil, fmt.Errorf("configure session security: %w", err)
 	}
-	auth, registerSelf, err := identityruntime.RegisterSelf(database, emailAuth, cfg, subjectObjects.Registry(), api, time.Now)
+	auth, registerSelf, err := identityruntime.RegisterSelf(database, emailAuth, cfg, subjectObjects.Registry(), api, time.Now, canvasBindings)
 	if err != nil {
 		return nil, fmt.Errorf("configure self account services: %w", err)
 	}
@@ -207,10 +220,6 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return nil, err
 	}
 	gatewayRuntime.Objects = subjectObjects.Registry()
-	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
-	if cfg.CanvasLifecycleOrigin != "" {
-		workspaceStore = workspaceStore.WithCanvasProvisioning()
-	}
 	protected.Use(workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(database)))
 	protected.Use(workspacehttp.RequireProjectAccess(workspaceStore))
 	billinghttp.NewWalletHandler(gatewayRuntime.Wallet, gatewayRuntime.PersonalCreditActivity, creditLimiter).Register(protected)
@@ -235,15 +244,20 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	mediahttp.NewStorageUsageHandler(usage, resolveLegacyMediaActor).Register(protected)
 	workspacehttp.NewProjectFolderHandler(workspaceapp.NewProjectFolders(workspacewire.ProvideProjectFolderStore(database), time.Now)).Register(protected)
 	canvasStore := workspaceCanvasStore(database)
-	canvasService := canvasapp.NewService(canvasStore)
-	canvashttp.NewHandler(canvasService).RegisterLocation(identityProtected)
 	live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)
-	if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
-		live.WithYjs(canvasapp.NewYjsService(canvasStore, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
-	}
 	socketRoutes := api.Group("")
 	socketRoutes.Use(auth.RequireSession())
-	live.Register(socketLifetime, socketRoutes)
+	documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(live.Notify)
+	canvashttp.RegisterInformation(protected, canvaswire.NewInformation(database, canvasMetadata))
+	if canvasBindings == nil {
+		if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
+			live.WithYjs(canvasapp.NewYjsService(canvasStore, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
+		}
+		live.Register(socketLifetime, socketRoutes)
+		documentsHandler.RegisterLocation(identityProtected)
+		documentsHandler.Register(protected)
+		canvashttp.NewAssistantHandler(canvasapp.NewAssistant(pgcanvas.NewAssistantStore(database, mediawire.NewCanvasProjectAccess))).Register(protected)
+	}
 	billinghttp.RegisterWalletLive(socketLifetime, socketRoutes, cfg.PublicOrigin, sessions.RedisClient, func(ctx context.Context, r *http.Request, scope uuid.UUID, csrf string) error {
 		actor, err := auth.AuthenticateSocket(ctx, r, csrf)
 		if err != nil {
@@ -252,8 +266,6 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		_, err = scopewire.ProvideRequestScopeAccess(database).Resolve(ctx, actor, scope, false)
 		return err
 	})
-	canvashttp.NewHandler(canvasService).WithNotification(live.Notify).Register(protected)
-	canvashttp.NewAssistantHandler(canvasapp.NewAssistant(pgcanvas.NewAssistantStore(database, mediawire.NewCanvasProjectAccess))).Register(protected)
 	canvashttp.NewAssetHandler(canvasapp.NewAssetQuery(pgcanvas.NewAssetStore(database, canvaswire.AssetAuthority))).Register(protected)
 	canvashttp.NewAssetCreationHandler(canvasapp.NewAssetCreator(pgcanvas.NewAssetCreationStore(database, canvaswire.AssetCreationAuthority))).Register(protected)
 	canvashttp.NewAssetCommandHandler(canvasapp.NewAssetCommands(pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))))).WithNotification(live.Notify).Register(protected)
@@ -337,19 +349,12 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 				WithMediaFacts(database)
 		}
 	}
-	if cfg.CanvasLifecycleOrigin != "" {
-		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
-		if err != nil {
-			return nil, err
-		}
-		context.AfterFunc(socketLifetime, func() { _ = lifecycle.Close() })
-		agentOptions.CanvasBindings = lifecycle
-	}
+	agentOptions.CanvasBindings = canvasBindings
 	deliverAgentControls, err := registerAgentBoundary(socketLifetime, router, api, protected, database, agentOptions, logger)
 	if err != nil {
 		return nil, fmt.Errorf("configure agent boundary: %w", err)
 	}
-	(aigateway.Creation{Runtime: gatewayRuntime}).RegisterCreation(protected)
+	(aigateway.Creation{Runtime: gatewayRuntime, CanvasBindings: canvasBindings}).RegisterCreation(protected)
 	rebuiltHistory := aigateway.History{Creation: aigateway.Creation{Runtime: gatewayRuntime}}
 	operationhttp.NewPersonalHistoryHandler(operationapp.NewPersonalHistoryQuery(rebuiltHistory)).Register(protected)
 	operationhttp.NewPersonalHistoryCommandHandler(operationapp.NewPersonalHistoryCommander(rebuiltHistory)).Register(protected)

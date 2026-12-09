@@ -170,12 +170,15 @@ func (x *DocumentBindingRequest) GetCanvasId() string {
 }
 
 type DocumentBinding struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CanvasId      string                 `protobuf:"bytes,1,opt,name=canvas_id,json=canvasId,proto3" json:"canvas_id,omitempty"`
-	ProjectId     string                 `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	ScopeId       string                 `protobuf:"bytes,3,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	CanvasId            string                 `protobuf:"bytes,1,opt,name=canvas_id,json=canvasId,proto3" json:"canvas_id,omitempty"`
+	ProjectId           string                 `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	ScopeId             string                 `protobuf:"bytes,3,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	Revision            int64                  `protobuf:"varint,4,opt,name=revision,proto3" json:"revision,omitempty"`
+	CreatedAtUnixMicros int64                  `protobuf:"varint,5,opt,name=created_at_unix_micros,json=createdAtUnixMicros,proto3" json:"created_at_unix_micros,omitempty"`
+	UpdatedAtUnixMicros int64                  `protobuf:"varint,6,opt,name=updated_at_unix_micros,json=updatedAtUnixMicros,proto3" json:"updated_at_unix_micros,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *DocumentBinding) Reset() {
@@ -227,6 +230,27 @@ func (x *DocumentBinding) GetScopeId() string {
 		return x.ScopeId
 	}
 	return ""
+}
+
+func (x *DocumentBinding) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *DocumentBinding) GetCreatedAtUnixMicros() int64 {
+	if x != nil {
+		return x.CreatedAtUnixMicros
+	}
+	return 0
+}
+
+func (x *DocumentBinding) GetUpdatedAtUnixMicros() int64 {
+	if x != nil {
+		return x.UpdatedAtUnixMicros
+	}
+	return 0
 }
 
 type ProjectRegistrationRequest struct {
@@ -671,12 +695,15 @@ const file_glowloom_canvas_lifecycle_proto_rawDesc = "" +
 	"\n" +
 	"\x1fglowloom/canvas/lifecycle.proto\x12\x0fglowloom.canvas\"5\n" +
 	"\x16DocumentBindingRequest\x12\x1b\n" +
-	"\tcanvas_id\x18\x01 \x01(\tR\bcanvasId\"h\n" +
+	"\tcanvas_id\x18\x01 \x01(\tR\bcanvasId\"\xee\x01\n" +
 	"\x0fDocumentBinding\x12\x1b\n" +
 	"\tcanvas_id\x18\x01 \x01(\tR\bcanvasId\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x19\n" +
-	"\bscope_id\x18\x03 \x01(\tR\ascopeId\"\xc1\x01\n" +
+	"\bscope_id\x18\x03 \x01(\tR\ascopeId\x12\x1a\n" +
+	"\brevision\x18\x04 \x01(\x03R\brevision\x123\n" +
+	"\x16created_at_unix_micros\x18\x05 \x01(\x03R\x13createdAtUnixMicros\x123\n" +
+	"\x16updated_at_unix_micros\x18\x06 \x01(\x03R\x13updatedAtUnixMicros\"\xc1\x01\n" +
 	"\x1aProjectRegistrationRequest\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x1d\n" +
 	"\n" +

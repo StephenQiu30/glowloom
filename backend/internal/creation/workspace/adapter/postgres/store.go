@@ -2,8 +2,10 @@
 package postgres
 
 import (
+	"context"
 	"errors"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -29,6 +31,7 @@ type Store struct {
 	work               ProjectWorkFactory
 	cover              ProjectCoverFactory
 	canvasProvisioning bool
+	creationCanvas     func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
 }
 
 // NewStore has no request authority and fails closed for project requests.
@@ -39,5 +42,12 @@ func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 func (s *Store) WithCanvasProvisioning() *Store {
 	bound := *s
 	bound.canvasProvisioning = true
+	return &bound
+}
+
+// WithCreationCanvasCheck resolves recovered documents in the owning service.
+func (s *Store) WithCreationCanvasCheck(check func(ctx context.Context, projectID, scopeID, canvasID uuid.UUID) (bool, error)) *Store {
+	bound := *s
+	bound.creationCanvas = check
 	return &bound
 }

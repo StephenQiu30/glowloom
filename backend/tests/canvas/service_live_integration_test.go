@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
@@ -58,7 +59,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	t.Cleanup(server.Close)
 	origin := "http://" + server.Listener.Addr().String()
 	loginService, login, actor := canvasAccessFixture(t, backendDB, origin)
-	projects := workspacewire.ProvideWorkspaceLifecycleStore(backendDB).WithCanvasProvisioning()
+	projects := workspacewire.ProvideWorkspaceLifecycleStore(backendDB).WithCanvasProvisioning().WithCreationCanvasCheck(lifecycle.HasDocument)
 	projectKey := uuid.New()
 	project, err := workspaceapp.NewCreateProjectCommand(projects, time.Now).
 		ExecuteIdempotent(ctx, actor, projectKey, workspacesource.CreateProjectInput{Name: "独立数据库联调", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString()})
@@ -228,6 +229,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 		require.NoError(t, backendDB.Raw(`SELECT count(*) FROM agent_business.call_receipt WHERE root_run_id=?`, run.RootRunID).Scan(&count).Error)
 		require.Zero(t, count)
 	}
+	verifyIndependentMCPUpdateAndDelete(t, origin, business, run.RootRunID, lifecycle, project.CanvasID, card.ID, socket)
 	verifyIndependentMediaReference(t, backendDB, db, store, authority, lifecycle, runtime, business, run.RootRunID, admission)
 	require.NoError(t, backendDB.Exec(`UPDATE identity.user_session SET revoked_at=clock_timestamp() WHERE id=?`, login.Session.ID).Error)
 	var revocation struct {
@@ -249,6 +251,43 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	liveSend(t, socket, map[string]any{"type": "sync"})
 	rejected := readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "error" })
 	require.Equal(t, http.StatusUnauthorized, rejected.Status)
+}
+
+func verifyIndependentMCPUpdateAndDelete(t *testing.T, origin string, business *agentwire.Boundary, run uuid.UUID, lifecycle *canvaswire.LifecycleClient, document, node uuid.UUID, socket *websocket.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	grant, err := business.IssueCanvasGrant(ctx, run)
+	require.NoError(t, err)
+	client, err := mcp.NewClient(&mcp.Implementation{Name: "canvas-mutation-integration"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: origin + "/internal/canvas-mcp", HTTPClient: &http.Client{Transport: canvasGrantTransport(grant.GrantID.String())}, DisableStandaloneSSE: true,
+	}, nil)
+	require.NoError(t, err)
+	defer client.Close()
+	head, err := lifecycle.ReadDocumentMetadata(ctx, document)
+	require.NoError(t, err)
+	patched, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "patch_nodes", Arguments: map[string]any{
+		"operation_id": uuid.NewString(), "expected_revision": head.Revision,
+		"updates": []map[string]any{{"node_id": node.String(), "title": "MCP 更新后的节点"}},
+	}})
+	require.NoError(t, err)
+	require.False(t, patched.IsError, "%+v", patched.StructuredContent)
+	delta, _, _, err := readPerformancePacket(ctx, socket, "yjs_delta")
+	require.NoError(t, err)
+	require.Contains(t, string(delta.Delta.Updates[0].Document), "MCP 更新后的节点")
+
+	deleteParams := &mcp.CallToolParams{Name: "delete_elements", Arguments: map[string]any{
+		"operation_id": uuid.NewString(), "expected_revision": head.Revision + 1, "node_ids": []string{node.String()},
+	}}
+	deleted, err := client.CallTool(ctx, deleteParams)
+	require.NoError(t, err)
+	require.False(t, deleted.IsError, "%+v", deleted.StructuredContent)
+	delta, _, _, err = readPerformancePacket(ctx, socket, "yjs_delta")
+	require.NoError(t, err)
+	require.NotContains(t, string(delta.Delta.Updates[0].Document), node.String())
+	replayed, err := client.CallTool(ctx, deleteParams)
+	require.NoError(t, err)
+	require.Equal(t, deleted.StructuredContent, replayed.StructuredContent)
 }
 
 func verifyIndependentMediaReference(t *testing.T, backendDB, canvasDB *gorm.DB, store *pgcanvas.Store, authority *canvaswire.AuthorityClient, lifecycle *canvaswire.LifecycleClient, runtime canvasapp.YjsCommandRuntime, business *agentwire.Boundary, run uuid.UUID, admission canvasapp.AccessAdmission) {

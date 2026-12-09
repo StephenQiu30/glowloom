@@ -293,11 +293,7 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 
 // BusinessHandler constructs the internal service-authenticated business handler.
 func (b *Boundary) BusinessHandler(token string) *agenthttp.BusinessHandler {
-	handler := agenthttp.NewBusinessHandler(b.Store, b.Capabilities, token).WithAtomicTools(b.AtomicTool).WithSkills(b.Store).WithInputSources(b.ConversationSources())
-	if tools := b.CanvasMCPTools(); len(tools) > 0 {
-		handler.WithCanvasMCP(tools, b.AtomicCanvasTool)
-	}
-	return handler
+	return agenthttp.NewBusinessHandler(b.Store, b.Capabilities, token).WithAtomicTools(b.AtomicTool).WithSkills(b.Store).WithInputSources(b.ConversationSources())
 }
 
 // IssueCanvasGrant derives the target exclusively from admitted run authority.
@@ -311,11 +307,6 @@ func (b *Boundary) IssueCanvasGrant(ctx context.Context, id uuid.UUID) (domain.G
 		OwnerEpoch: max(1, current.OwnerEpoch), AuthorizationRevision: current.AuthorizationRevision,
 		LeaseUntil: time.Now().Add(30 * time.Second),
 	})
-}
-
-// NewCanvasBoundary binds only Canvas tools to the Canvas audience in this process.
-func NewCanvasBoundary(database *gorm.DB) *Boundary {
-	return &Boundary{db: database, Store: pg.NewStore(database, ProvideControlAccess, time.Now).ForCanvasGrants().WithReceiptValidator(verifyEvidenceReplay)}
 }
 
 // CheckCanvas checks current access to the scoped canvas.

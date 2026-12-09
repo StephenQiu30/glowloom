@@ -6,10 +6,8 @@ import {
   type ExecutionContext,
   Inject,
   Injectable,
-  UnauthorizedException,
 } from '@nestjs/common';
 import {RpcException} from '@nestjs/microservices';
-import type {FastifyRequest} from 'fastify';
 import {ConfigService} from '../../config/config.service.js';
 
 @Injectable()
@@ -27,29 +25,17 @@ export class RuntimeAuthGuard implements CanActivate {
     this.expectedAuth = Buffer.from(`Bearer ${serviceToken}`);
   }
 
-  isAuthorized(authorization: string | undefined): boolean {
-    const actual = Buffer.from(authorization ?? '');
-    return (
-      actual.length === this.expectedAuth.length &&
-      timingSafeEqual(actual, this.expectedAuth)
-    );
-  }
-
   canActivate(context: ExecutionContext): boolean {
-    if (context.getType() === 'http') {
-      const request = context.switchToHttp().getRequest<FastifyRequest>();
-      if (!this.isAuthorized(request.headers.authorization)) {
-        throw new UnauthorizedException({code: 'UNAUTHORIZED'});
-      }
-      return true;
-    }
-
     const metadata = context.switchToRpc().getContext<Metadata>();
-    const [authorization] = metadata.get('authorization');
+    const values = metadata.get('authorization');
+    const [authorization] = values;
+    const actual = Buffer.from(
+      typeof authorization === 'string' ? authorization : '',
+    );
     if (
-      !this.isAuthorized(
-        typeof authorization === 'string' ? authorization : undefined,
-      )
+      values.length !== 1 ||
+      actual.length !== this.expectedAuth.length ||
+      !timingSafeEqual(actual, this.expectedAuth)
     ) {
       throw new RpcException({
         code: status.UNAUTHENTICATED,

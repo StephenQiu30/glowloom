@@ -152,16 +152,13 @@ func TestYjsTwoAccountsGuardConflictingWritesAndRetryOriginal(t *testing.T) {
 
 	_ = a.Close(websocket.StatusNormalClosure, "retry accepted update")
 	_ = b.Close(websocket.StatusNormalClosure, "retry rejected update")
-	a, snapshot := join(first, clientA, canvas.ReadOnlyProtocolVersion)
-	if snapshot.Document.Permissions.Write || findNode(snapshot) != nil {
-		t.Fatal("old protocol should only receive the committed read view")
+	retired := first.dialQuery(t, "?yjs_delta=1")
+	liveSend(t, retired, map[string]any{"type": "join", "protocol_version": 4, "client_id": clientA, "scope_id": first.actor.ScopeID, "csrf_token": first.auth.CSRFToken})
+	if denied := readYjsUntil(t, retired, func(p yjsPacket) bool { return p.Type == "error" }); denied.Code != "unsupported_protocol_version" {
+		t.Fatal("expected retired protocol rejection, got", denied.Code)
 	}
-	cannotWrite := deleteNode
-	cannotWrite.UpdateID = uuid.New()
-	liveSend(t, a, map[string]any{"type": "yjs_submit", "op_id": cannotWrite.UpdateID, "body": cannotWrite})
-	if denied := readYjsUntil(t, a, func(p yjsPacket) bool { return p.Type == "error" }); denied.Code != "canvas_read_only" {
-		t.Fatal("old protocol admitted a new write", denied.Code)
-	}
+	_ = retired.CloseNow()
+	a, snapshot := join(first, clientA, canvas.ProtocolVersion)
 	b, snapshot = join(second, clientB, canvas.ProtocolVersion)
 	replayedDelete := request(a, "yjs_resolve", deleteNode, "accepted", "")
 	replayedRejection := request(b, "yjs_submit", titleB, "rejected", "FIELD_CONFLICT")

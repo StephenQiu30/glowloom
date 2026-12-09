@@ -58,7 +58,7 @@ func NewMailDelivery(store identityapp.MailDeliveryStore, cfg config.Config, now
 }
 
 // RegisterSelf installs public invitation preview and composes authenticated account services.
-func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, registry *objectstorage.Registry, public *gin.RouterGroup, now func() time.Time) (*http.EmailAuthHandler, func(*gin.RouterGroup), error) {
+func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, registry *objectstorage.Registry, public *gin.RouterGroup, now func() time.Time, canvasBindings CanvasBindingReader) (*http.EmailAuthHandler, func(*gin.RouterGroup), error) {
 	if registry == nil || cfg.ObjectStorage == nil {
 		return nil, nil, objectstorage.ErrUnavailable
 	}
@@ -68,7 +68,9 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 	}
 	sessions := http.NewSessionDirectoryHandler(identityapp.NewSessionDirectory(pgidentity.NewSessionDirectoryStore(database), now), strings.HasPrefix(cfg.PublicOrigin, "https://"))
 	handler := http.NewEmailAuthHandler(auth, cfg.PublicOrigin, strings.HasPrefix(cfg.PublicOrigin, "https://")).WithSessionRevocation(sessions.Revoke).WithSessionPolicy(http.SessionHTTPPolicy{V2Enabled: cfg.IdentitySessionV2Enabled, LegacyUpgradeUntil: cfg.IdentityLegacyUpgradeUntil})
-	governanceStore := pgidentity.NewGovernanceStore(database, func(tx *gorm.DB) identityapp.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) }).WithCanvasInvitationAccess(canvasInvitationAccess)
+	governanceStore := pgidentity.NewGovernanceStore(database, func(tx *gorm.DB) identityapp.TeamGovernance { return pgworkspace.NewTeamGovernance(tx) }).WithCanvasInvitationAccess(func(tx *gorm.DB) identityapp.CanvasInvitationAccess {
+		return serviceCanvasInvitationAccess(tx, canvasBindings)
+	})
 	governance := identityapp.NewGovernance(governanceStore, protector, now)
 	invitations := http.NewInvitationHandler(governance)
 	invitations.RegisterPublic(public, cfg.PublicOrigin)

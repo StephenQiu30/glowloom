@@ -10,28 +10,51 @@ import (
 	"gorm.io/gorm"
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
-	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-func canvasInvitationAccess(tx *gorm.DB) identity.CanvasInvitationAccess {
+// CanvasBindingReader resolves a live document in the owning Canvas service.
+type CanvasBindingReader interface {
+	ReadDocumentBinding(context.Context, uuid.UUID) (canvas.Location, error)
+}
+
+func serviceCanvasInvitationAccess(tx *gorm.DB, bindings CanvasBindingReader) identity.CanvasInvitationAccess {
 	return func(ctx context.Context, actor identity.Principal, id uuid.UUID, authorize bool) (identity.CanvasInvitationTarget, error) {
-		target, org, err := pgcanvas.TeamInvitationCandidate(tx.WithContext(ctx), id)
-		if err != nil || !authorize {
-			return target, err
+		if bindings == nil {
+			return identity.CanvasInvitationTarget{}, identity.ErrRegistrationUnavailable
 		}
-		actor.OrgID, actor.ScopeID = org, target.ScopeID
-		_, err = scopewire.ProvideProjectContentAccess(tx).Authorize(ctx, actor, target.ProjectID, false)
-		if errors.Is(err, workspacesource.ErrScopeNotFound) || errors.Is(err, workspacesource.ErrProjectNotFound) {
+		binding, err := bindings.ReadDocumentBinding(ctx, id)
+		if errors.Is(err, canvas.ErrNotFound) {
 			return identity.CanvasInvitationTarget{}, identity.ErrCanvasInvitationTarget
 		}
 		if err != nil {
 			return identity.CanvasInvitationTarget{}, err
 		}
-		if err = pgcanvas.LockTeamInvitationCanvas(tx.WithContext(ctx), target); err != nil {
-			return identity.CanvasInvitationTarget{}, err
+		var workspace struct{ TeamID, OrgID uuid.UUID }
+		row := tx.WithContext(ctx).Raw(`SELECT s.team_id,p.org_id
+FROM workspace.project p JOIN workspace.creation_scope s ON s.id=p.owner_scope_id AND s.kind='team'
+WHERE p.id=? AND p.owner_scope_id=? AND NOT p.is_delete AND p.status IN ('active','archived')`, binding.ProjectID, binding.ScopeID).Scan(&workspace)
+		if row.Error != nil {
+			return identity.CanvasInvitationTarget{}, row.Error
+		}
+		if row.RowsAffected != 1 || workspace.TeamID == uuid.Nil {
+			return identity.CanvasInvitationTarget{}, identity.ErrCanvasInvitationTarget
+		}
+		target := identity.CanvasInvitationTarget{TeamID: workspace.TeamID, CanvasInvitationDestination: identity.CanvasInvitationDestination{
+			CanvasID: id, ProjectID: binding.ProjectID, ScopeID: binding.ScopeID,
+		}}
+		if authorize {
+			actor.OrgID, actor.ScopeID = workspace.OrgID, target.ScopeID
+			_, err := scopewire.ProvideProjectContentAccess(tx).Authorize(ctx, actor, target.ProjectID, false)
+			if errors.Is(err, workspacesource.ErrScopeNotFound) || errors.Is(err, workspacesource.ErrProjectNotFound) {
+				return identity.CanvasInvitationTarget{}, identity.ErrCanvasInvitationTarget
+			}
+			if err != nil {
+				return identity.CanvasInvitationTarget{}, err
+			}
 		}
 		return target, nil
 	}

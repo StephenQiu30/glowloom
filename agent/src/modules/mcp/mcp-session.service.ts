@@ -29,7 +29,7 @@ export class McpSessionManagerService {
       identity,
     );
     const canvasClient: OfficialMcpClient | undefined =
-      config.enableCanvasMcp === false
+      config.enableCanvasMcp === false || !config.canvasMcpOrigin
         ? undefined
         : createCanvasMcpClient(config, identity);
 

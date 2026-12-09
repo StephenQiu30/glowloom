@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -80,15 +81,15 @@ FROM workspace.project_creation_receipt WHERE actor_id=? AND idem_key=?`, actor.
 		if current.InitialCanvasID == uuid.Nil || current.InitialCanvasID != original.CanvasID {
 			return application.ErrMainCanvasUnavailable
 		}
-		if receipt.CanvasState == nil {
-			var document struct{ ID uuid.UUID }
-			read = tx.Raw(`SELECT id FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete FOR SHARE`, current.InitialCanvasID, current.ID).Scan(&document)
-			if read.Error != nil {
-				return read.Error
-			}
-			if read.RowsAffected != 1 {
-				return application.ErrMainCanvasUnavailable
-			}
+		if s.creationCanvas == nil {
+			return workspacesource.ErrProjectDependencyUnavailable
+		}
+		found, err := s.creationCanvas(ctx, current.ID, actor.ScopeID, current.InitialCanvasID)
+		if err != nil {
+			return fmt.Errorf("verify project's recovered Canvas: %w", errors.Join(workspacesource.ErrProjectDependencyUnavailable, err))
+		}
+		if !found {
+			return application.ErrMainCanvasUnavailable
 		}
 		result = application.ProjectCreationRecovery{State: "created", ProjectID: &current.ID, CanvasID: &current.InitialCanvasID, ProjectStatus: &current.Status}
 		return nil

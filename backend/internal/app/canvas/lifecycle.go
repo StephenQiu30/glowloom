@@ -3,6 +3,7 @@ package canvas
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -19,7 +20,7 @@ const lifecycleAudience = "canvas-service"
 type LifecycleStore interface {
 	RegisterProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
 	AbortProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
-	ReadDocumentBinding(context.Context, uuid.UUID) (app.Location, error)
+	ReadDocumentBinding(context.Context, uuid.UUID) (app.DocumentBinding, error)
 	InvalidateAuthority(context.Context, uuid.UUID, []app.AuthorityVersion) error
 	PrepareAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
 	CancelAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
@@ -59,7 +60,10 @@ func (s *LifecycleServer) GetDocumentBinding(ctx context.Context, req *pb.Docume
 	if err != nil {
 		return nil, lifecycleError(err)
 	}
-	return &pb.DocumentBinding{CanvasId: binding.CanvasID.String(), ProjectId: binding.ProjectID.String(), ScopeId: binding.ScopeID.String()}, nil
+	return &pb.DocumentBinding{
+		CanvasId: binding.CanvasID.String(), ProjectId: binding.ProjectID.String(), ScopeId: binding.ScopeID.String(),
+		Revision: binding.Revision, CreatedAtUnixMicros: binding.CreatedAt.UnixMicro(), UpdatedAtUnixMicros: binding.UpdatedAt.UnixMicro(),
+	}, nil
 }
 
 func (s *LifecycleServer) project(ctx context.Context, req *pb.ProjectRegistrationRequest, action func(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)) (*pb.ProjectRegistrationReceipt, error) {
@@ -183,7 +187,21 @@ func NewLifecycleClient(origin, token string) (*LifecycleClient, error) {
 func (c *LifecycleClient) Close() error { return c.conn.Close() }
 
 func (c *LifecycleClient) ReadDocumentBinding(ctx context.Context, canvasID uuid.UUID) (app.Location, error) {
-	var binding app.Location
+	binding, err := c.ReadDocumentMetadata(ctx, canvasID)
+	return binding.Location, err
+}
+
+// HasDocument confirms that a live Canvas belongs to the supplied project and scope.
+func (c *LifecycleClient) HasDocument(ctx context.Context, project, scope, canvas uuid.UUID) (bool, error) {
+	binding, err := c.ReadDocumentBinding(ctx, canvas)
+	if errors.Is(err, app.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && binding.ProjectID == project && binding.ScopeID == scope, err
+}
+
+func (c *LifecycleClient) ReadDocumentMetadata(ctx context.Context, canvasID uuid.UUID) (app.DocumentBinding, error) {
+	var binding app.DocumentBinding
 	out, err := c.Client.GetDocumentBinding(ctx, &pb.DocumentBindingRequest{CanvasId: canvasID.String()})
 	if status.Code(err) == codes.NotFound {
 		return binding, app.ErrNotFound
@@ -192,9 +210,12 @@ func (c *LifecycleClient) ReadDocumentBinding(ctx context.Context, canvasID uuid
 		return binding, err
 	}
 	if !readUUIDs([]string{out.GetCanvasId(), out.GetProjectId(), out.GetScopeId()}, []*uuid.UUID{&binding.CanvasID, &binding.ProjectID, &binding.ScopeID}) ||
-		binding.CanvasID != canvasID {
+		binding.CanvasID != canvasID || out.GetRevision() < 1 || out.GetCreatedAtUnixMicros() < 1 || out.GetUpdatedAtUnixMicros() < out.GetCreatedAtUnixMicros() {
 		return binding, app.ErrServiceConflict
 	}
+	binding.Revision = out.GetRevision()
+	binding.CreatedAt = time.UnixMicro(out.GetCreatedAtUnixMicros()).UTC()
+	binding.UpdatedAt = time.UnixMicro(out.GetUpdatedAtUnixMicros()).UTC()
 	return binding, nil
 }
 

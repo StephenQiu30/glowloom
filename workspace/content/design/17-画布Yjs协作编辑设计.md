@@ -67,7 +67,7 @@ flowchart LR
 
 画布编辑由外部 WebSocket 进入 Go。Go 调用协作运行时计算候选，在事务中接受后再投递。失败时沿原提交身份查证。内部调用绑定文档、epoch、writerTerm、基线 commitSeq、原提交身份和哈希。
 
-协作运行时独立部署于 `canvas/`。Compose 中 Go 通过 `grpc://canvas:4402` 计算候选，`canvas:4400` 提供健康检查及内部 HTTP 兼容接口。强类型字段及二进制传输的目标见[设计47 §7.4.2](47-Go模块化单体架构与RPC集成设计.md#742-go--canvas-rpc-合同glowloomcanvascanvasruntime)。frontend 从 `@glowloom/canvas` 的明确子路径消费共享模块，浏览器继续使用现有 HTTP、WebSocket 和 Yjs 数据合同。
+协作运行时独立部署于 `canvas/`。Compose 中 Go 通过 `grpc://canvas:4402` 计算候选，`canvas:4400` 只提供 HTTP 健康检查。强类型字段及二进制传输见[设计47 §7.4.2](47-Go模块化单体架构与RPC集成设计.md#742-go--canvas-rpc-合同glowloomcanvascanvasruntime)。frontend 从 `@glowloom/canvas` 的明确子路径消费共享模块，浏览器使用 HTTP、WebSocket 和 Yjs 数据合同。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -87,7 +87,7 @@ flowchart LR
 
 ##### 7.0.1 首次接线合同
 
-内部运行时采用无状态候选计算：每次由Go传入已持久化二进制及同版本DTO，在隔离Y.Doc中计算候选，避免进程缓存成为第二权威。`/v1/initialize`仅供显式迁移，`/v1/prepare`绑定documentId、epoch、writerTerm、commitSeq和原始updateId/hash；HTTP层只监听内部网络且校验受信调用身份。数据库提交后才向客户端发布，失联后从数据库重新构造。
+内部运行时采用无状态候选计算。Go 传入已持久化的二进制和同版本 DTO，运行时在隔离 Y.Doc 中计算候选。`Initialize` 初始化协作状态，`Prepare` 绑定 documentId、epoch、writerTerm、commitSeq 和原始 updateId/hash。gRPC 服务监听内部网络并校验调用凭据。数据库提交后才向客户端发布，失联后从数据库重新构造。
 
 共享模型通过`service-document`映射正式Go DTO：服务端修订、权限和内容版本不进入可写共享字段；位置/尺寸为原子组，编辑参数values逐键共享，正文进入XmlFragment。投影从当前权威DTO补充服务端字段，并由Go重新校验全部业务字段。旧版纯文本仅在首次正文编辑时转为Tiptap，迁移不能悄悄改写既有正文、素材身份和引用注册表。
 
@@ -151,7 +151,7 @@ accepted表示原操作被持久处理并参与合法合并，不承诺它写入
 
 ##### 7.2.3 互斥编辑的服务端版本校验
 
-兼容编辑继续由 Yjs 合并。协议 5 将互斥字段的版本校验接入 Go 接受事务，待提交更新在广播前得到持久的接受或拒绝。协议 4 保留读取和原回执查证，升级客户端后可继续编辑。
+兼容编辑继续由 Yjs 合并。协议 5 将互斥字段的版本校验接入 Go 接受事务，待提交更新在广播前得到持久的接受或拒绝。客户端可通过协议 5 查证已处理的原回执。
 
 | 并发场景 | 提交规则 |
 | --- | --- |
@@ -211,13 +211,13 @@ Yjs 是唯一并发合并机制。Go 保留的有限字段赋值、前像检查�
 
 #### 10.1 单通道与原子接受
 
-正式写入使用协议 5，协议 4 可读取并查证已处理的回执。浏览器仅连接 Go 的 `/api/canvases/:id/live`；内部 Node 运行时不发布宿主端口，不接收浏览器身份。Go 在授权后向 `/v1/initialize` 或 `/v1/prepare` 发送带内部凭据、画布、epoch、writerTerm 和 commitSeq 的计算请求。Node 每次从已接受二进制构造隔离候选；不持有房间权威状态，也不提前广播。
+浏览器通过协议 5 连接 Go 的 `/api/canvases/:id/live`。Go 在授权后通过内部 gRPC 调用 `Initialize` 或 `Prepare`，传入画布、epoch、writerTerm 和 commitSeq。Node 每次从已接受的二进制构造隔离候选，Go 在持久化后负责广播。
 
 Go 在画布行锁内复核权限、writerTerm、epoch、commitSeq 和业务修订。通过领域校验后，业务图、`canvas.collab_document` 二进制、`canvas.collab_update` 接受增量、`canvas.collab_receipt` 终态及 Outbox 在同一事务提交。拒绝只记录回执；数据库或运行时不确定错误不伪造拒绝。数据库触发器保护已初始化文档；使用其他协议的客户端收到 `unsupported_protocol_version`，可升级到协议 5。无缓存 finalize；提交后从 PostgreSQL 重载就是跨进程恢复依据。
 
 #### 10.2 WS 协作协议
 
-- `join` 带 `protocol_version:5`、页面 UUID `client_id`、创作空间和 CSRF；每次消息和服务端心跳复核权限。 协议 4 连接保持只读，不占编辑席位。
+- `join` 带 `protocol_version:5`、页面 UUID `client_id`、创作空间和 CSRF。每次消息和服务端心跳复核权限。
 - 首个有写权限的连接自动初始化未转换画布，必须无损且通过修订围栏。只读连接不触发转换，返回 `yjs_migration_required` 等待可编辑成员初始化。保留显式 `yjs_initialize.body.revision` 控制消息的修订校验；它不再是协议选择开关，也不在浏览器凭空创建首份共享文档。
 - `yjs_snapshot` 带授权 DTO、epoch、十进制字符串 commitSeq/writerTerm 和完整已接受二进制。该版本采用有界完整快照，单状态最多8 MiB，Base64状态与投影合计最多15 MiB，为16 MiB信封预留空间；不把核心分片测试误称为正式路由分片实现。
 - `yjs_submit` / `yjs_resolve` 使用相同 `op_id` 与不可变 `{epoch,sessionId,updateId,update,payloadHash,reviewSeq?}`。update 为 base64，解码后上限768 KiB；WS入站帧2 MiB，内部HTTP请求/响应16 MiB。

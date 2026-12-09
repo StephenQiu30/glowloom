@@ -1,15 +1,28 @@
 package http
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
+
+type InformationQuery interface {
+	Read(context.Context, identity.Principal, uuid.UUID, int, int) (application.CanvasInformation, error)
+}
+
+type InformationHandler struct{ query InformationQuery }
+
+func RegisterInformation(group *gin.RouterGroup, query InformationQuery) {
+	group.GET("/canvases/:id/information", (&InformationHandler{query: query}).Read)
+}
 
 // Information returns current canvas metadata and its settled accounting facts.
 // @Summary 画布项目信息与费用明细
@@ -25,7 +38,7 @@ import (
 // @Failure 422 {object} httpapi.Problem
 // @Failure 503 {object} httpapi.Problem
 // @Router /api/canvases/{id}/information [get]
-func (h *Handler) Information(c *gin.Context) {
+func (h *InformationHandler) Read(c *gin.Context) {
 	id, ok := httpapi.PathUUID(c, "id")
 	if !ok {
 		return
@@ -40,8 +53,7 @@ func (h *Handler) Information(c *gin.Context) {
 		httpapi.WriteProblem(c, 422, "invalid_request", nil)
 		return
 	}
-	var result application.CanvasInformation
-	result, err = h.service.Information(c.Request.Context(), identityhttp.Principal(c), id, page, size)
+	result, err := h.query.Read(c.Request.Context(), identityhttp.Principal(c), id, page, size)
 	if err != nil {
 		writeError(c, err)
 		return

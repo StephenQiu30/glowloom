@@ -23,7 +23,6 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		return
 	}
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
-	guardedEditor := join.ProtocolVersion == application.ProtocolVersion
 	var actorID uuid.UUID
 	var lastEpoch uuid.UUID
 	var lastSeq application.Revision = -1
@@ -38,7 +37,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		}
 	}()
 	admitWrite := func(eligible bool) bool {
-		seatWritable = h.setPresenceWritable(id, join.ClientID, eligible && accessWritable && guardedEditor)
+		seatWritable = h.setPresenceWritable(id, join.ClientID, eligible && accessWritable)
 		return seatWritable
 	}
 	operationCtx := ctx

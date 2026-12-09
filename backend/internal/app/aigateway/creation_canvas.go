@@ -11,6 +11,7 @@ import (
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
@@ -19,6 +20,11 @@ import (
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
+
+// CanvasBindingReader checks document ownership with the Canvas service.
+type CanvasBindingReader interface {
+	ReadDocumentBinding(context.Context, uuid.UUID) (canvasapp.Location, error)
+}
 
 // freezeCreationSource stores the original node content version alongside the
 // source. A later Task read can safely survive an edit or deletion of that node.
@@ -81,6 +87,13 @@ func (c Creation) authorizeCanvasRead(ctx context.Context, tx *gorm.DB, a identi
 		}
 		return err
 	}
+	if c.CanvasBindings != nil {
+		binding, err := c.CanvasBindings.ReadDocumentBinding(ctx, canvas)
+		if errors.Is(err, canvasapp.ErrNotFound) || (err == nil && (binding.ProjectID != project || binding.ScopeID != a.ScopeID)) {
+			return domain.ErrForbidden
+		}
+		return err
+	}
 	visible, err := canvaspg.HasProjectDocument(tx, project, canvas)
 	if err != nil {
 		return err
@@ -96,6 +109,9 @@ func (c Creation) canvasTasks(ctx context.Context, a identity.Principal, project
 	var page operationhttp.TaskPageResponse
 	if canvas == uuid.Nil || limit < 1 || limit > 200 {
 		return page, domain.ErrInvalid
+	}
+	if c.CanvasBindings == nil {
+		return page, errors.New("Canvas binding service unavailable")
 	}
 	binding, err := httpapi.CursorBinding([]uuid.UUID{a.ID, a.ScopeID, project, canvas})
 	if err != nil {

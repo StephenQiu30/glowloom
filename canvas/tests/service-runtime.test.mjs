@@ -7,7 +7,6 @@ import {
   decodeBinary,
 } from '../dist/modules/runtime/engine/candidate.js';
 import {startCanvasHybridServer} from '../dist/main.js';
-import {RuntimeService} from '../dist/modules/runtime/runtime.service.js';
 import {digest} from '../dist/modules/runtime/engine/admission.js';
 import {
   applyCanvasChanges,
@@ -138,13 +137,9 @@ test('stateless prepare binds isolated candidate to exact authority, rejects unk
     doc.destroy();
   }
 });
-test('runtime is inaccessible without internal bearer, accepts bounded authenticated compute calls', async () => {
+test('HTTP serves health and the old compute routes return 404', async () => {
   const token = 'x'.repeat(32);
-  const {
-    app,
-    httpAddress: origin,
-    close,
-  } = await startCanvasHybridServer({
+  const {httpAddress: origin, close} = await startCanvasHybridServer({
     token,
     maxConcurrent: 1,
     host: '127.0.0.1',
@@ -152,62 +147,18 @@ test('runtime is inaccessible without internal bearer, accepts bounded authentic
     grpcAddress: '127.0.0.1:0',
   });
   try {
-    const url = `${origin}/v1/initialize`;
-    const headers = {authorization: `Bearer ${token}`};
     const health = await fetch(`${origin}/healthz`);
     assert.equal(health.status, 200);
     assert.equal(health.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await health.json(), {status: 'ok'});
-    assert.equal((await fetch(url, {method: 'POST', body: '{}'})).status, 401);
-    assert.equal(
-      (await fetch(`${origin}/v1/missing`, {method: 'POST', body: '{}'}))
-        .status,
-      401,
-    );
-    const release = app.get(RuntimeService).tryAcquire();
-    assert.ok(release);
-    try {
-      const busy = await fetch(url, {method: 'POST', headers, body: '{}'});
-      assert.equal(busy.status, 503);
-      assert.deepEqual(await busy.json(), {code: 'BUSY', definitive: false});
-      assert.equal((await fetch(`${origin}/healthz`)).status, 200);
-    } finally {
-      release();
-    }
-    for (const [path, body, status, error] of [
-      ['/v1/missing', '{}', 404, {code: 'NOT_FOUND'}],
-      ['/v1/initialize?extra=1', '{}', 404, {code: 'NOT_FOUND'}],
-      ['/v1/initialize/', '{}', 404, {code: 'NOT_FOUND'}],
-      ['/v1/initialize', '{', 400, {code: 'INVALID_JSON', definitive: false}],
-      [
-        '/v1/initialize',
-        '{}',
-        422,
-        {code: 'INVALID_BINDING', definitive: true},
-      ],
-      [
-        '/v1/initialize',
-        ' '.repeat(16 * 1024 * 1024 + 1),
-        413,
-        {code: 'REQUEST_TOO_LARGE', definitive: false},
-      ],
-    ]) {
-      const rejected = await fetch(origin + path, {
+    for (const action of ['initialize', 'prepare', 'rename', 'commands']) {
+      const rejected = await fetch(`${origin}/v1/${action}`, {
         method: 'POST',
-        headers,
-        body,
+        headers: {authorization: `Bearer ${token}`},
+        body: JSON.stringify(request()),
       });
-      assert.equal(rejected.status, status);
-      assert.equal(rejected.headers.get('cache-control'), 'no-store');
-      assert.deepEqual(await rejected.json(), error);
+      assert.equal(rejected.status, 404);
     }
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: Buffer.from(JSON.stringify(request())),
-    });
-    assert.equal(response.status, 200);
-    assert.ok((await response.json()).state);
   } finally {
     await close();
   }

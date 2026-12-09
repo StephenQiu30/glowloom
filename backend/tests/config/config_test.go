@@ -103,22 +103,23 @@ func TestLoadFromEnv(t *testing.T) {
 func TestLoadCanvasRuntimeURL(t *testing.T) {
 	t.Setenv("GLOWLOOM_COLLAB_RUNTIME_TOKEN", strings.Repeat("t", 32))
 
-	for _, endpoint := range []string{"http://canvas:4400", "https://canvas.example.test", "grpc://canvas:4402"} {
-		t.Run(endpoint, func(t *testing.T) {
-			t.Setenv("GLOWLOOM_CANVAS_RUNTIME_URL", endpoint)
-			cfg, err := config.Load()
-			if err != nil {
-				t.Fatalf("Load() error = %v", err)
-			}
-			if cfg.CanvasRuntimeURL != endpoint {
-				t.Errorf("CanvasRuntimeURL = %q, want %q", cfg.CanvasRuntimeURL, endpoint)
-			}
-		})
+	const endpoint = "grpc://canvas:4402"
+	t.Setenv("GLOWLOOM_CANVAS_RUNTIME_URL", endpoint)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.CanvasRuntimeURL != endpoint {
+		t.Errorf("CanvasRuntimeURL = %q, want %q", cfg.CanvasRuntimeURL, endpoint)
 	}
 
-	t.Setenv("GLOWLOOM_CANVAS_RUNTIME_URL", "grpcs://canvas:4402")
-	if _, err := config.Load(); !errors.Is(err, config.ErrInvalid) {
-		t.Fatalf("Load() error = %v, want ErrInvalid for unsupported TLS gRPC", err)
+	for _, endpoint := range []string{"http://canvas:4400", "https://canvas.example.test", "grpc://canvas", "grpc://canvas:4402/path", "grpcs://canvas:4402"} {
+		t.Run(endpoint, func(t *testing.T) {
+			t.Setenv("GLOWLOOM_CANVAS_RUNTIME_URL", endpoint)
+			if _, err := config.Load(); !errors.Is(err, config.ErrInvalid) {
+				t.Fatalf("Load() error = %v, want ErrInvalid", err)
+			}
+		})
 	}
 }
 

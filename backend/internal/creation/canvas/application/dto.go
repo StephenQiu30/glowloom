@@ -11,12 +11,11 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 )
 
-// Versions are independent: protocol 4 exclusively carries Yjs updates.
+// Wire, graph operation, and document schema versions evolve independently.
 const (
-	ProtocolVersion         = 5
-	ReadOnlyProtocolVersion = 4
-	OperationVersion        = 1
-	SchemaVersion           = 1
+	ProtocolVersion  = 5
+	OperationVersion = 1
+	SchemaVersion    = 1
 )
 
 // Revision is a canonical nonnegative signed-64-bit decimal string on the wire.

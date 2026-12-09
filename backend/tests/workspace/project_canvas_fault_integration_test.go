@@ -43,20 +43,18 @@ func TestCreationRecoveryRejectsBrokenMainAndCorruptReceipt(t *testing.T) {
 	ctx, db := workspaceMigrationDB(t)
 	actor := insertWorkspaceActor(ctx, t, db, insertWorkspaceOrganization(ctx, t, db))
 	key := uuid.New()
-	query := workspaceapp.NewProjectCreationRecoveryQuery(workspaceStore(db))
-	created, err := workspaceapp.NewCreateProjectCommand(workspaceStore(db), time.Now).ExecuteIdempotent(ctx, actor, key, workspacesource.CreateProjectInput{Name: "未命名画布", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString()})
+	var available bool
+	query := workspaceapp.NewProjectCreationRecoveryQuery(workspaceStore(db).WithCreationCanvasCheck(func(_ context.Context, _, _, _ uuid.UUID) (bool, error) {
+		return available, nil
+	}))
+	_, err := workspaceapp.NewCreateProjectCommand(workspaceStore(db), time.Now).ExecuteIdempotent(ctx, actor, key, workspacesource.CreateProjectInput{Name: "未命名画布", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString()})
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec(`UPDATE canvas.document SET is_delete=true WHERE id=?`, created.CanvasID).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := query.Resolve(ctx, actor, key); !errors.Is(err, workspaceapp.ErrMainCanvasUnavailable) {
 		t.Fatalf("broken main: %v", err)
 	}
-	if err := db.Exec(`UPDATE canvas.document SET is_delete=false WHERE id=?`, created.CanvasID).Error; err != nil {
-		t.Fatal(err)
-	}
+	available = true
 	if err := db.Exec(`UPDATE workspace.project_creation_receipt SET response_body='{}'::jsonb WHERE actor_id=? AND idem_key=?`, actor.ID, key).Error; err != nil {
 		t.Fatal(err)
 	}

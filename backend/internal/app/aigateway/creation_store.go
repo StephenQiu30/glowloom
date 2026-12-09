@@ -24,12 +24,13 @@ import (
 
 // Creation is a caller of the new gateway; it owns saved editor intent, never money.
 type Creation struct {
-	Runtime   *Runtime
-	Authorize pg.Authority
-	Run       uuid.UUID
-	Origin    string
-	RunLimit  pg.RunLimit
-	Permit    pg.WorkerPermit
+	Runtime        *Runtime
+	Authorize      pg.Authority
+	CanvasBindings CanvasBindingReader
+	Run            uuid.UUID
+	Origin         string
+	RunLimit       pg.RunLimit
+	Permit         pg.WorkerPermit
 }
 
 func (c Creation) origin() string {

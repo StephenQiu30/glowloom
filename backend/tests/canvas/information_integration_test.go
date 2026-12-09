@@ -6,26 +6,35 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
-func TestCanvasInformationScopedLedgerPaginationAndMetadata(t *testing.T) {
+func TestIndependentCanvasInformationScopedLedgerPaginationAndMetadata(t *testing.T) {
+	_, lifecycle := independentCanvasLifecycle(t)
 	owner := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
-	actor, project := seedCanvasActor(t, owner)
 	runtime := canvasDB(t, "GLOWLOOM_TEST_CANVAS_M1_RUNTIME_DSN")
-	store := canvasStore(runtime).WithCanvasUsage(canvaswire.NewInformationUsage)
-	service := application.NewService(store)
-	doc, err := service.Create(t.Context(), actor, project, uuid.NewString(), application.CreateInput{Name: "Information"})
+	account := identityfixture.Create(t, owner, identityfixture.Configure(t, config.Config{Env: "local", PublicOrigin: liveOrigin}), "Canvas test", uuid.NewString()+"Aa!")
+	actor := identity.Principal{ID: account.User.ID, OrgID: account.User.OrgID, ScopeID: identityfixture.Scope(t, owner, account.User.ID),
+		SessionID: account.Session.ID, CredentialEpoch: account.User.SessionEpoch, PlatformEpoch: account.User.PlatformEpoch, PlatformRole: account.User.PlatformRole}
+	project, document := uuid.New(), uuid.New()
+	require.NoError(t, owner.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,initial_canvas_id,independent_canvas,name,aspect_ratio,style_type)
+VALUES(?,?,?,?,?,true,'Information','16:9','realistic')`, project, actor.OrgID, actor.ID, actor.ScopeID, document).Error)
+	registration := application.ProjectRegistration{OperationID: uuid.New(), ProjectID: project, CanvasID: document, OrgID: actor.OrgID, ScopeID: actor.ScopeID, Name: "Information"}
+	state, err := lifecycle.RegisterProject(t.Context(), registration)
+	require.NoError(t, err)
+	require.Equal(t, application.ProjectRegistered, state)
+	service := canvaswire.NewInformation(runtime, lifecycle)
+	got, err := service.Read(t.Context(), actor, document, 1, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := service.Information(t.Context(), actor, doc.ID, 1, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.OwnerName != "Canvas test" || got.ID != doc.ID || got.ProjectID != project || got.CreatedAt.IsZero() || got.UpdatedAt.Before(got.CreatedAt) || got.Usage.Currency != "CNY" || got.Usage.SettledMicros != "0" || got.Usage.TaskCount != "0" || len(got.Usage.Entries) != 0 {
+	if got.OwnerName != "Canvas test" || got.ID != document || got.ProjectID != project || got.Revision != 1 || got.CreatedAt.IsZero() || got.UpdatedAt.Before(got.CreatedAt) || got.Usage.Currency != "CNY" || got.Usage.SettledMicros != "0" || got.Usage.TaskCount != "0" || len(got.Usage.Entries) != 0 {
 		t.Fatalf("metadata or empty facts: %+v", got)
 	}
 	seed := func(canvas uuid.UUID, confirmed bool, charge int64) uuid.UUID {
@@ -48,11 +57,11 @@ func TestCanvasInformationScopedLedgerPaginationAndMetadata(t *testing.T) {
 		return id
 	}
 	for range 21 {
-		seed(doc.ID, true, 1000001)
+		seed(document, true, 1000001)
 	}
-	seed(doc.ID, false, 999999999)
+	seed(document, false, 999999999)
 	seed(uuid.New(), true, 999999999)
-	got, err = service.Information(t.Context(), actor, doc.ID, 1, 20)
+	got, err = service.Read(t.Context(), actor, document, 1, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,12 +69,12 @@ func TestCanvasInformationScopedLedgerPaginationAndMetadata(t *testing.T) {
 		t.Fatalf("scoped charges: %+v", got.Usage)
 	}
 	for _, size := range []int{10, 50} {
-		sized, sizeErr := service.Information(t.Context(), actor, doc.ID, 1, size)
+		sized, sizeErr := service.Read(t.Context(), actor, document, 1, size)
 		if sizeErr != nil || len(sized.Usage.Entries) != min(size, 21) || (sized.Usage.NextPage != nil) != (size < 21) {
 			t.Fatalf("page size %d: %+v, %v", size, sized.Usage, sizeErr)
 		}
 	}
-	last, err := service.Information(t.Context(), actor, doc.ID, 2, 20)
+	last, err := service.Read(t.Context(), actor, document, 2, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,20 +86,21 @@ func TestCanvasInformationScopedLedgerPaginationAndMetadata(t *testing.T) {
 			t.Fatal("overlapping ledger pages")
 		}
 	}
-	stranger, _ := seedCanvasActor(t, owner)
-	if _, err = service.Information(t.Context(), stranger, doc.ID, 1, 20); err == nil {
+	mismatchedScope := actor
+	mismatchedScope.ScopeID = uuid.New()
+	if _, err = service.Read(t.Context(), mismatchedScope, document, 1, 20); err == nil {
 		t.Fatal("cross-scope read allowed")
 	}
-	if _, err = service.Information(t.Context(), actor, doc.ID, 0, 20); err == nil {
+	if _, err = service.Read(t.Context(), actor, document, 0, 20); err == nil {
 		t.Fatal("invalid page accepted")
 	}
-	if _, err = service.Information(t.Context(), actor, uuid.New(), 1, 20); err == nil {
+	if _, err = service.Read(t.Context(), actor, uuid.New(), 1, 20); err == nil {
 		t.Fatal("missing canvas read allowed")
 	}
-	if err = owner.Exec(`UPDATE canvas.document SET is_delete=true WHERE id=?`, doc.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err = service.Information(t.Context(), actor, doc.ID, 1, 20); err == nil {
+	state, err = lifecycle.AbortProject(t.Context(), registration)
+	require.NoError(t, err)
+	require.Equal(t, application.ProjectAborted, state)
+	if _, err = service.Read(t.Context(), actor, document, 1, 20); err == nil {
 		t.Fatal("deleted canvas read allowed")
 	}
 }

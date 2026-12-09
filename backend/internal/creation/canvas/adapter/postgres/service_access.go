@@ -41,17 +41,22 @@ func (s *Store) DeletedDocumentRegistration(ctx context.Context, id uuid.UUID) (
 }
 
 func (s *Store) resolveDocumentRegistration(ctx context.Context, id uuid.UUID, includeDeleted bool) (application.Location, error) {
-	var location application.Location
-	read := s.db.WithContext(ctx).Raw(`SELECT d.id AS canvas_id,d.project_id,p.scope_id FROM canvas.document d
+	binding, err := s.readDocumentBinding(ctx, id, includeDeleted)
+	return binding.Location, err
+}
+
+func (s *Store) readDocumentBinding(ctx context.Context, id uuid.UUID, includeDeleted bool) (application.DocumentBinding, error) {
+	var binding application.DocumentBinding
+	read := s.db.WithContext(ctx).Raw(`SELECT d.id AS canvas_id,d.project_id,p.scope_id,d.revision,d.create_time AS created_at,d.update_time AS updated_at FROM canvas.document d
 JOIN canvas.project_registration p ON p.project_id=d.project_id
-WHERE d.id=? AND (NOT d.is_delete OR ?) AND p.state='created'`, id, includeDeleted).Scan(&location)
+WHERE d.id=? AND (NOT d.is_delete OR ?) AND p.state='created'`, id, includeDeleted).Scan(&binding)
 	if read.Error != nil {
-		return location, read.Error
+		return binding, read.Error
 	}
 	if read.RowsAffected != 1 {
-		return location, application.ErrNotFound
+		return binding, application.ErrNotFound
 	}
-	return location, nil
+	return binding, nil
 }
 
 func (s *Store) ProjectRegistration(ctx context.Context, id uuid.UUID) (application.Location, error) {

@@ -1,13 +1,11 @@
-// Package yjsruntime calls the private, isolated JavaScript candidate runtime over gRPC (preferred) or HTTP.
+// Package yjsruntime calls the private JavaScript candidate runtime over gRPC.
 package yjsruntime
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -15,32 +13,25 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
-	"resty.dev/v3"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpclient"
 )
 
 const maxRuntimeMessageBytes = 16 << 20
 
 // Client has no credentials or addresses supplied by canvas clients.
 type Client struct {
-	base, token string
-	http        *resty.Client
+	target, token string
 }
 
 // New constructs a private runtime client with bounded requests.
-// Targets with "grpc://" scheme (or bare host:port) use gRPC; "http(s)://" uses HTTP.
 func New(base, token string) *Client {
-	return &Client{
-		base:  strings.TrimRight(strings.TrimSpace(base), "/"),
-		token: token,
-		http: httpclient.NewResty(
-			httpclient.WithTimeout(10*time.Second),
-			httpclient.WithResponseBodyLimit(maxRuntimeMessageBytes),
-		),
+	target, valid := strings.CutPrefix(strings.TrimSpace(base), "grpc://")
+	if !valid {
+		target = ""
 	}
+	return &Client{target: target, token: token}
 }
 
 // Initialize converts an authorized durable snapshot without committing it.
@@ -56,12 +47,11 @@ func (c *Client) Prepare(ctx context.Context, state application.YjsState, update
 	}
 	return c.call(ctx, "prepare", struct {
 		application.YjsState
-		Update           []byte                `json:"update,omitempty"`
 		UpdateID         string                `json:"updateId"`
 		PayloadHash      string                `json:"payloadHash"`
 		RestorationNodes []application.NodeDTO `json:"restorationNodes"`
 		GuardBaseSeq     *application.Revision `json:"guardBaseSeq,omitempty"`
-	}{state, update.Update, update.UpdateID.String(), update.PayloadHash, state.RestorationNodes, guardBaseSeq}, update.Update)
+	}{state, update.UpdateID.String(), update.PayloadHash, state.RestorationNodes, guardBaseSeq}, update.Update)
 }
 
 // Rename produces a title-only delta through the same isolated admission runtime.
@@ -82,35 +72,21 @@ func (c *Client) Commands(ctx context.Context, state application.YjsState, key u
 	}{state, key, projection}, nil)
 }
 
-func (c *Client) usesGRPC() bool {
-	return strings.HasPrefix(c.base, "grpc://") ||
-		(!strings.HasPrefix(c.base, "http://") && !strings.HasPrefix(c.base, "https://") && c.base != "")
-}
-
 func (c *Client) call(ctx context.Context, action string, input any, updateBytes []byte) (application.YjsCandidate, error) {
 	var result application.YjsCandidate
-	if c.base == "" || len(c.token) < 32 {
+	if c.target == "" || len(c.token) < 32 {
 		return result, fmt.Errorf("collaboration runtime not configured")
 	}
-	if c.usesGRPC() {
-		return c.callGRPC(ctx, action, input, updateBytes)
-	}
-	return c.callHTTP(ctx, action, input)
-}
-
-func (c *Client) callGRPC(ctx context.Context, action string, input any, updateBytes []byte) (application.YjsCandidate, error) {
-	var result application.YjsCandidate
 	body, err := json.Marshal(input)
 	if err != nil {
 		return result, err
 	}
-	target := strings.TrimPrefix(c.base, "grpc://")
 	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	callCtx = metadata.NewOutgoingContext(callCtx, metadata.Pairs("authorization", "Bearer "+c.token))
 
 	conn, err := grpc.NewClient(
-		target,
+		c.target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(maxRuntimeMessageBytes),
@@ -148,41 +124,6 @@ func (c *Client) callGRPC(ctx context.Context, action string, input any, updateB
 		return result, fmt.Errorf("invalid runtime response size")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(resp.GetPayloadJson()))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return result, fmt.Errorf("decode runtime candidate: %w", err)
-	}
-	return result, nil
-}
-
-func (c *Client) callHTTP(ctx context.Context, action string, input any) (application.YjsCandidate, error) {
-	var result application.YjsCandidate
-	response, err := c.http.R().
-		SetContext(ctx).
-		SetHeaders(map[string]string{
-			"Authorization": "Bearer " + c.token,
-			"Content-Type":  "application/json",
-		}).
-		SetBody(input).
-		Post(c.base + "/v1/" + action)
-	if err != nil {
-		if errors.Is(err, httpclient.ErrResponseBodyTooLarge) {
-			return result, fmt.Errorf("invalid runtime response size")
-		}
-		return result, fmt.Errorf("collaboration runtime unavailable: %w", err)
-	}
-	data := response.Bytes()
-	if response.StatusCode() != http.StatusOK {
-		var problem struct {
-			Code       string `json:"code"`
-			Definitive bool   `json:"definitive"`
-		}
-		if response.StatusCode() == http.StatusUnprocessableEntity && json.Unmarshal(data, &problem) == nil && problem.Definitive && problem.Code != "" {
-			return result, &application.YjsRejection{Code: problem.Code}
-		}
-		return result, fmt.Errorf("collaboration runtime response %d", response.StatusCode())
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&result); err != nil {
 		return result, fmt.Errorf("decode runtime candidate: %w", err)

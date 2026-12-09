@@ -29,7 +29,6 @@ type Store struct {
 	db           *gorm.DB
 	media        MediaReaderFactory
 	draftSources DraftSourcesFactory
-	usage        CanvasUsageFactory
 	independent  bool
 }
 

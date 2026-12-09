@@ -250,7 +250,7 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 		send(packet{Type: "error", Status: 422, Code: "invalid_message"})
 		return
 	}
-	if join.ProtocolVersion != application.ProtocolVersion && join.ProtocolVersion != application.ReadOnlyProtocolVersion {
+	if join.ProtocolVersion != application.ProtocolVersion {
 		send(packet{Type: "error", Status: 422, Code: "unsupported_protocol_version", SupportedVersions: []int{application.ProtocolVersion}})
 		return
 	}

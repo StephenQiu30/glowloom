@@ -168,57 +168,44 @@ export function createCanvasMcpClient(
   config: BusinessMcpConfig,
   identity: RunIdentityHeaders,
 ): OfficialMcpClient {
-  if (config.canvasMcpOrigin) {
-    const url = new URL(`${config.canvasMcpOrigin}/internal/canvas-mcp`);
-    const http = new HttpClientService();
-    const fetchWithGrant: typeof globalThis.fetch = async (input, init) => {
-      if (!identity.runId)
-        throw new Error('Canvas MCP requires an admitted run');
-      const request = input instanceof Request ? input : undefined;
-      const requestURL = new URL(input instanceof Request ? input.url : input);
-      if (
-        requestURL.origin !== url.origin ||
-        requestURL.pathname !== url.pathname
-      ) {
-        throw new Error('Unexpected Canvas MCP destination');
-      }
-      const signal = init?.signal ?? request?.signal;
-      const grant = await http.requestJson({
-        method: 'POST',
-        url: `${config.businessOrigin}/internal/agent-business/canvas-grants`,
-        headers: {
-          Authorization: `Bearer ${config.businessToken}`,
-          'X-Agent-Audience': 'agent-business',
-        },
-        body: { run_id: identity.runId },
-        schema: z.object({ grant_id: z.string().uuid() }),
-        ...(config.timeoutMs ? { timeoutMs: config.timeoutMs } : {}),
-        ...(signal ? { signal } : {}),
-      });
-      if (!grant) throw new Error('Canvas grant was not issued');
-      const headers = new Headers(init?.headers ?? request?.headers);
-      headers.set('Authorization', `Bearer ${grant.grant_id}`);
-      if (identity.traceparent)
-        headers.set('traceparent', identity.traceparent);
-      return globalThis.fetch(input, { ...init, headers, redirect: 'error' });
-    };
-    return new OfficialMcpClient({
-      id: `glowloom-canvas-mcp-${identity.runId ?? identity.projectId}`,
-      timeout: config.timeoutMs ?? 15_000,
-      servers: { canvas: { url, fetch: fetchWithGrant } },
-    });
+  if (!config.canvasMcpOrigin) {
+    throw new Error('Canvas MCP origin is required');
   }
-  const headers = buildMcpIdentityHeaders(config, identity);
-
+  const url = new URL(`${config.canvasMcpOrigin}/internal/canvas-mcp`);
+  const http = new HttpClientService();
+  const fetchWithGrant: typeof globalThis.fetch = async (input, init) => {
+    if (!identity.runId) throw new Error('Canvas MCP requires an admitted run');
+    const request = input instanceof Request ? input : undefined;
+    const requestURL = new URL(input instanceof Request ? input.url : input);
+    if (
+      requestURL.origin !== url.origin ||
+      requestURL.pathname !== url.pathname
+    ) {
+      throw new Error('Unexpected Canvas MCP destination');
+    }
+    const signal = init?.signal ?? request?.signal;
+    const grant = await http.requestJson({
+      method: 'POST',
+      url: `${config.businessOrigin}/internal/agent-business/canvas-grants`,
+      headers: {
+        Authorization: `Bearer ${config.businessToken}`,
+        'X-Agent-Audience': 'agent-business',
+      },
+      body: { run_id: identity.runId },
+      schema: z.object({ grant_id: z.string().uuid() }),
+      ...(config.timeoutMs ? { timeoutMs: config.timeoutMs } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    if (!grant) throw new Error('Canvas grant was not issued');
+    const headers = new Headers(init?.headers ?? request?.headers);
+    headers.set('Authorization', `Bearer ${grant.grant_id}`);
+    if (identity.traceparent) headers.set('traceparent', identity.traceparent);
+    return globalThis.fetch(input, { ...init, headers, redirect: 'error' });
+  };
   return new OfficialMcpClient({
     id: `glowloom-canvas-mcp-${identity.runId ?? identity.projectId}`,
     timeout: config.timeoutMs ?? 15_000,
-    servers: {
-      canvas: {
-        url: new URL(`${config.businessOrigin}/internal/canvas-mcp`),
-        requestInit: { headers },
-      },
-    },
+    servers: { canvas: { url, fetch: fetchWithGrant } },
   });
 }
 

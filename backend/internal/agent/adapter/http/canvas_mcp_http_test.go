@@ -1,7 +1,6 @@
 package http
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	stdhttp "net/http"
@@ -11,90 +10,59 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
 
-func TestInternalCanvasMCPEndpoint(t *testing.T) {
+func TestInternalCanvasMCPEndpointBelongsToCanvas(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	token := strings.Repeat("c", 32)
-	canvasTools := []app.Tool{
-		{
-			Descriptor: app.ToolDescriptor{
-				Name:        "read_guide",
-				Description: "Read canvas guide",
-				Effect:      "read",
-				Roles:       []string{"producer"},
-				Parameters:  json.RawMessage(`{"type":"object","properties":{"topics":{"type":"array","items":{"type":"string"}}}}`),
-			},
-			Execute: func(_ context.Context, _ domain.Scope, _ uuid.UUID, _ json.RawMessage) (domain.CallResult, error) {
-				return domain.CallResult{Status: domain.CallStatusCompleted, Result: json.RawMessage(`{"topics":["quickstart"],"guide":"ok"}`)}, nil
-			},
-		},
-		{
-			Descriptor: app.ToolDescriptor{
-				Name:        "create_scene",
-				Description: "Create declarative canvas scene",
-				Effect:      "write",
-				Roles:       []string{"producer"},
-				Parameters:  json.RawMessage(`{"type":"object","properties":{"nodes":{"type":"array"}}}`),
-			},
-			Execute: func(_ context.Context, _ domain.Scope, _ uuid.UUID, _ json.RawMessage) (domain.CallResult, error) {
-				return domain.CallResult{
-					Status: domain.CallStatusFailed,
-					Result: json.RawMessage(`{"ok":false,"code":"scene_validation_failed","errors":[{"path":"edges[0]","code":"sticky_note_cannot_connect","message":"便签不可连线"}]}`),
-				}, nil
-			},
-		},
-	}
+	const path = "/internal/canvas-mcp"
+	token, document := uuid.New(), uuid.New()
+	canvas := NewCanvasServiceMCP([]app.Tool{{Descriptor: app.ToolDescriptor{
+		Name: "create_scene", Effect: "write", ContractVersion: "v1",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"operation_id":{"type":"string"}}}`),
+	}}}, func(_ context.Context, id uuid.UUID) (domain.Grant, error) {
+		if id != token {
+			return domain.Grant{}, domain.ErrGrant
+		}
+		return domain.Grant{GrantID: id, RootRunID: uuid.New(), SubmissionID: uuid.New(), Scope: domain.Scope{CanvasID: &document}}, nil
+	}, func(_ context.Context, tool string, in domain.CallInput) (domain.CallReceipt, error) {
+		require.Equal(t, "create_scene", tool)
+		require.Equal(t, token, in.Grant.GrantID)
+		require.Equal(t, &document, in.Grant.Scope.CanvasID)
+		return domain.CallReceipt{CallResult: domain.CallResult{
+			Status: domain.CallStatusFailed,
+			Result: json.RawMessage(`{"code":"scene_validation_failed","errors":[{"path":"edges[0]","code":"sticky_note_cannot_connect"}]}`),
+		}}, nil
+	})
+	backend := gin.New()
+	NewBusinessHandler(nil, app.Capabilities{}, strings.Repeat("b", 32)).Register(backend)
 
-	router := gin.New()
-	NewBusinessHandler(nil, app.Capabilities{}, token).WithCanvasMCP(canvasTools, nil).Register(router)
+	send := func(service stdhttp.Handler, bearer, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		res := httptest.NewRecorder()
+		service.ServeHTTP(res, req)
+		return res
+	}
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	require.Equal(t, stdhttp.StatusNotFound, send(backend, token.String(), list).Code)
+	require.Equal(t, stdhttp.StatusUnauthorized, send(canvas, "", list).Code)
+	require.Equal(t, stdhttp.StatusUnauthorized, send(canvas, uuid.NewString(), list).Code)
 
-	// 1. Unauthorized call rejected
-	unauth := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPost, "/internal/canvas-mcp", bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-	unauthRec := httptest.NewRecorder()
-	router.ServeHTTP(unauthRec, unauth)
-	if unauthRec.Code != stdhttp.StatusUnauthorized {
-		t.Fatalf("expected 401, got %d", unauthRec.Code)
-	}
-
-	// 2. Authorized tools/list returns Canvas MCP tools with _meta
-	listReq := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPost, "/internal/canvas-mcp", bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-	listReq.Header.Set("Authorization", "Bearer "+token)
-	listReq.Header.Set("X-Agent-Audience", "agent-business")
-	listReq.Header.Set("Content-Type", "application/json")
-	listReq.Header.Set("Accept", "application/json, text/event-stream")
-	listReq.Header.Set("X-Glowloom-Actor-Id", uuid.New().String())
-	listReq.Header.Set("X-Glowloom-Org-Id", uuid.New().String())
-	listReq.Header.Set("X-Glowloom-Scope-Id", uuid.New().String())
-	listReq.Header.Set("X-Glowloom-Project-Id", uuid.New().String())
-	listRec := httptest.NewRecorder()
-	router.ServeHTTP(listRec, listReq)
-	if listRec.Code != stdhttp.StatusOK {
-		t.Fatalf("expected 200 for canvas-mcp tools/list, got %d: %s", listRec.Code, listRec.Body.String())
-	}
-	if !strings.Contains(listRec.Body.String(), `"read_guide"`) || !strings.Contains(listRec.Body.String(), `"create_scene"`) {
-		t.Fatalf("expected canvas tools in tools/list response: %s", listRec.Body.String())
-	}
-
-	// 3. Validation error returned with isError=true and structured report for LLM self-repair
-	callReq := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPost, "/internal/canvas-mcp", bytes.NewBufferString(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_scene","arguments":{"nodes":[]}}}`))
-	callReq.Header.Set("Authorization", "Bearer "+token)
-	callReq.Header.Set("X-Agent-Audience", "agent-business")
-	callReq.Header.Set("Content-Type", "application/json")
-	callReq.Header.Set("Accept", "application/json, text/event-stream")
-	callReq.Header.Set("X-Glowloom-Actor-Id", uuid.New().String())
-	callReq.Header.Set("X-Glowloom-Org-Id", uuid.New().String())
-	callReq.Header.Set("X-Glowloom-Scope-Id", uuid.New().String())
-	callReq.Header.Set("X-Glowloom-Project-Id", uuid.New().String())
-	callRec := httptest.NewRecorder()
-	router.ServeHTTP(callRec, callReq)
-	if callRec.Code != stdhttp.StatusOK {
-		t.Fatalf("expected 200 JSON-RPC envelope, got %d: %s", callRec.Code, callRec.Body.String())
-	}
-	if !strings.Contains(callRec.Body.String(), `"isError":true`) || !strings.Contains(callRec.Body.String(), `sticky_note_cannot_connect`) {
-		t.Fatalf("expected structured validation error in tool result: %s", callRec.Body.String())
-	}
+	listed := send(canvas, token.String(), list)
+	require.Equal(t, stdhttp.StatusOK, listed.Code, listed.Body.String())
+	require.Contains(t, listed.Body.String(), `"create_scene"`)
+	call := send(canvas, token.String(), `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_scene","arguments":{"operation_id":"`+uuid.NewString()+`"}}}`)
+	require.Equal(t, stdhttp.StatusOK, call.Code, call.Body.String())
+	require.Contains(t, call.Body.String(), `"isError":true`)
+	require.Contains(t, call.Body.String(), `"structuredContent":`)
+	require.Contains(t, call.Body.String(), "sticky_note_cannot_connect")
 }

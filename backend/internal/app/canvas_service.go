@@ -9,24 +9,20 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"gorm.io/gorm"
 
-	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
-	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
-	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
@@ -38,30 +34,13 @@ import (
 	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/postgres"
 )
 
-type canvasServiceAuthority interface {
-	canvaswire.GrantResolver
-	AuthorizeSocket(context.Context, *http.Request, uuid.UUID, uuid.UUID, string) (identity.Principal, bool, error)
-}
-
 func workspaceCanvasMedia(tx *gorm.DB) canvasapp.MediaReader {
 	return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
 }
 
 func workspaceCanvasStore(database *gorm.DB) *pgcanvas.Store {
 	return pgcanvas.NewScopedStore(database, workspaceCanvasMedia, mediawire.NewCanvasProjectAccess).
-		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources)).WithCanvasUsage(canvaswire.NewInformationUsage)
-}
-
-// NewCanvasServiceRouter owns the MCP and realtime connections in a separate
-// process. The pre-cutover slice uses the transactional workspace store.
-func NewCanvasServiceRouter(ctx context.Context, database *gorm.DB, origin string, authority canvasServiceAuthority, runtime canvasapp.YjsCommandRuntime) *gin.Engine {
-	router := canvasHTTPRouter(database, origin)
-	live := canvaslive.NewHandler(authority.AuthorizeSocket, origin).WithYjs(canvasapp.NewYjsService(workspaceCanvasStore(database), runtime))
-	live.Register(ctx, router.Group("/api"))
-	boundary := agentwire.NewCanvasBoundary(database).WithCanvasRuntime(runtime).WithCanvasNotification(live.Notify)
-	mcp := agenthttp.NewCanvasServiceMCP(boundary.CanvasMCPTools(), authority.ResolveCanvasGrant, boundary.AtomicCanvasTool)
-	router.Any("/internal/canvas-mcp", gin.WrapH(mcp))
-	return router
+		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
 }
 
 func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) *gin.Engine {

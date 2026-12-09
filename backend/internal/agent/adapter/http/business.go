@@ -26,8 +26,6 @@ type BusinessHandler struct {
 	skills           SkillStore
 	inputSources     app.ConversationSourceReader
 	atomicTool       func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)
-	canvasTools      []app.Tool
-	atomicCanvasTool func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)
 	issueCanvasGrant func(context.Context, uuid.UUID) (domain.Grant, error)
 }
 
@@ -42,12 +40,6 @@ func (h *BusinessHandler) WithAtomicTools(execute func(context.Context, string, 
 	return h
 }
 
-// WithCanvasMCP attaches the dedicated declarative Canvas MCP toolset served at /internal/canvas-mcp.
-func (h *BusinessHandler) WithCanvasMCP(tools []app.Tool, execute func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)) *BusinessHandler {
-	h.canvasTools = tools
-	h.atomicCanvasTool = execute
-	return h
-}
 func send(c *gin.Context, value any, err error) {
 	if err == nil {
 		c.JSON(200, value)
@@ -114,7 +106,6 @@ func (h *BusinessHandler) Register(router *gin.Engine) {
 	g.GET("/runs/:rid/calls/:call_id", h.call)
 	g.POST("/snapshot", h.getSnapshot)
 	h.registerMCP(router)
-	h.registerCanvasMCP(router)
 	h.registerLLMGateway(router)
 }
 

@@ -2,7 +2,7 @@
 
 提供 Yjs 文档、Tiptap 绑定、增量接受、协作会话、个人撤销、journal、重连查证和版本恢复原语。
 
-生产运行时由 `pnpm start:prod` 启动编译后的 `dist/main.js`。Compose 服务名是 `canvas`，Go 调用 `grpc://canvas:4402`，`canvas:4400` 提供健康检查及内部 HTTP 兼容接口。前端消费 `@glowloom/canvas` 的共享子路径。架构与职责见[设计 17](../workspace/content/design/17-画布Yjs协作编辑设计.md)。
+生产运行时由 `pnpm start:prod` 启动编译后的 `dist/main.js`。Compose 服务名是 `canvas`，Go 通过 `grpc://canvas:4402` 计算协作候选，`canvas:4400` 只提供 HTTP 健康检查。前端消费 `@glowloom/canvas` 的共享子路径。架构与职责见[设计 17](../workspace/content/design/17-画布Yjs协作编辑设计.md)。
 
 在本目录执行 `pnpm install --frozen-lockfile` 和 `pnpm build`，再安装前端本地依赖或运行 Go 协作集成测试。`pnpm test` 会先编译，再对产物运行测试。
 
@@ -12,7 +12,7 @@
 
 ## NestJS 运行时开发
 
-Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织：`src/main.ts` 启动应用，`AppModule`（`@Module({})` + `DynamicModule`）装配 `ConfigModule`、`HealthModule` 和 `RuntimeModule`。`src/config/` 校验并导出全局配置，`src/common/` 沉淀横切守卫（`RuntimeAuthGuard`）与错误分类（`RuntimeError`），`src/modules/runtime/` 内的 `http/`、`grpc/` Controller 协同 `RuntimeService` 调用 `engine/` 无状态 Yjs 候选准入核心，`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
+Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/main.ts` 启动应用，`AppModule` 装配 `ConfigModule`、`HealthModule` 和 `RuntimeModule`。`src/config/` 校验配置，`src/common/` 维护守卫与错误分类。`src/modules/runtime/grpc/` 中的 Controller 通过 `RuntimeService` 调用 `engine/` 中的无状态 Yjs 候选计算。`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
 
 在 `canvas/` 设置 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `pnpm start:dev`。新增功能用 `pnpm exec nest generate module modules/<feature>`，再按需生成 Controller 或 Service。RPC 定义使用 `pnpm proto:generate` 生成 TypeScript 绑定。运行 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 验证改动。
 
@@ -40,6 +40,12 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 | Agent | 启动时设置 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN=http://127.0.0.1:4410`，从绑定了明确画布的会话发起运行 |
 | 前端 | 启动开发服务器前设置 `GLOWLOOM_CANVAS_LIVE_ORIGIN=http://127.0.0.1:4410`，浏览器继续通过原同源 WebSocket 地址连接 |
 
-在 `backend` 运行 `go test -race ./tests/canvas -run '^TestIndependentCanvas' -count=1 -v`。设置 `GLOWLOOM_TEST_CANVAS_DB_DSN`、`GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN`、`GLOWLOOM_TEST_CANVAS_AUTHORITY_DB_DSN` 和 `GLOWLOOM_TEST_CANVAS_REDIS_URL`，Canvas 测试库名为 `canvas_service_test`。浏览器验收时在 `frontend` 启动 `pnpm canvas:browser`，设置 `GLOWLOOM_TEST_CANVAS_BROWSER_VITE=http://127.0.0.1:5198` 和 `GLOWLOOM_TEST_CANVAS_BROWSER_EXE` 指向 Chrome。设置 `GLOWLOOM_TEST_CANVAS_KAFKA_BROKERS` 可验收创建和撤权事件的真实 Kafka 重放。实际 Pi 工具循环使用脚本化模型，执行前需安装 Canvas、Agent 与前端依赖，并编译 Node Yjs 运行时。
+在 `backend` 运行 `go test -race ./tests/canvas -run '^TestIndependentCanvas' -count=1 -v`。设置 `GLOWLOOM_TEST_CANVAS_DB_DSN`、`GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN`、`GLOWLOOM_TEST_CANVAS_AUTHORITY_DB_DSN`、`GLOWLOOM_TEST_CANVAS_REDIS_URL` 和隔离的测试存储配置，Canvas 测试库名为 `canvas_service_test`。浏览器验收时在 `frontend` 启动 `pnpm canvas:browser`，设置 `GLOWLOOM_TEST_CANVAS_BROWSER_VITE=http://127.0.0.1:5198` 和 `GLOWLOOM_TEST_CANVAS_BROWSER_EXE` 指向 Chrome。设置 `GLOWLOOM_TEST_CANVAS_KAFKA_BROKERS` 可验收创建和撤权事件的真实 Kafka 重放。实际 Pi 工具循环使用脚本化模型，执行前需安装 Canvas、Agent 与前端依赖，并编译 Node Yjs 运行时。
 
-这些配置用于隔离验收。素材事实授权、项目复制、生成与分镜回写及存量库迁移仍属于统一切换范围。 [独立 Canvas 切换设计](../workspace/content/design/59-独立Canvas服务架构设计.md)
+这些配置用于隔离验收。Canvas 可用 `GLOWLOOM_KAFKA_BROKERS` 发布自身的事务 outbox，Backend Relay 消费主画布内容更新并更新项目最近活动。已入库素材通过 Backend 的版本化事实校验，再由 Canvas 在提交事务中校验回收屏障。提示词和主体的事实授权、项目复制及生成与分镜回写仍属于统一切换范围。 [独立 Canvas 切换设计](../workspace/content/design/59-独立Canvas服务架构设计.md)
+
+## 存量画布离线搬迁
+
+从停写后的 Backend 备份或受保护的源库执行。先确认项目复制、素材回收和画布工具调用均已收敛，且源库的画布 outbox 已投递。目标数据库使用 `backend/db/canvas.sql` 初始化。操作凭据须能锁定源表和写入空目标库。运行服务仍使用各自的受限登录。
+
+设置 `GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN` 和 `GLOWLOOM_CANVAS_CUTOVER_TARGET_DSN`，在 `backend` 执行 `go run ./cmd/glowloom canvas-cutover` 做回滚验证。确认输出的行数和 SHA-256，保持源库停写，再用 `-commit` 提交，并比对同一组校验值。工具复制主画布绑定、图、协作状态及历史、未过期的画布管理回执和可重放的 MCP 回执，并初始化已完成素材回收的屏障。提交前校验目标外键和每张表的内容摘要，目标库已有业务数据时退出。

@@ -1299,7 +1299,7 @@ async function forward(request: Request, resource: string, requestID?: string) {
     {
       pattern: `canvases/${identityUUID}/information`,
       methods: ["GET"],
-      query: ["page"],
+      query: ["page", "page_size"],
     },
     ...identityRoutes,
     ...editorCatalogRoutes,

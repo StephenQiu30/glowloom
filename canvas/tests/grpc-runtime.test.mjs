@@ -17,16 +17,12 @@ import {
 
 const token = 'canvas-grpc-test-token-at-least-32-bytes-long';
 
-test('Canvas gRPC enforces Bearer auth and shares payload validation with HTTP', async t => {
+test('Canvas gRPC enforces Bearer auth, bounded payloads, and one admission gate', async t => {
   const socket = createServer().listen(0, '127.0.0.1');
   await once(socket, 'listening');
   const address = `127.0.0.1:${socket.address().port}`;
   await new Promise(resolve => socket.close(resolve));
-  const {
-    app,
-    httpAddress: origin,
-    close,
-  } = await startCanvasHybridServer({
+  const {app, close} = await startCanvasHybridServer({
     token,
     maxConcurrent: 1,
     host: '127.0.0.1',
@@ -92,6 +88,16 @@ test('Canvas gRPC enforces Bearer auth and shares payload validation with HTTP',
       call('Initialize', {payload_json: Buffer.from('not-json')}),
       {code: grpc.status.INVALID_ARGUMENT},
     );
+    const wrongToken = new grpc.Metadata();
+    wrongToken.add('authorization', 'Bearer invalid');
+    await assert.rejects(
+      call('Initialize', {payload_json: Buffer.from('{}')}, wrongToken),
+      {code: grpc.status.UNAUTHENTICATED},
+    );
+    await assert.rejects(
+      call('Initialize', {payload_json: Buffer.alloc(16 * 1024 * 1024 + 1)}),
+      {code: grpc.status.RESOURCE_EXHAUSTED},
+    );
 
     const release = app.get(RuntimeService).tryAcquire();
     assert.ok(release);
@@ -99,13 +105,6 @@ test('Canvas gRPC enforces Bearer auth and shares payload validation with HTTP',
       await assert.rejects(send('Initialize', input), {
         code: grpc.status.RESOURCE_EXHAUSTED,
       });
-      const busy = await fetch(`${origin}/v1/initialize`, {
-        method: 'POST',
-        headers: {authorization: `Bearer ${token}`},
-        body: JSON.stringify(input),
-      });
-      assert.equal(busy.status, 503);
-      assert.deepEqual(await busy.json(), {code: 'BUSY', definitive: false});
     } finally {
       release();
     }
@@ -153,13 +152,6 @@ test('Canvas gRPC enforces Bearer auth and shares payload validation with HTTP',
       const response = await send(action, payload, binary);
       assert.equal(response.error_code, code);
       assert.equal(response.definitive, true);
-      const httpResponse = await fetch(`${origin}/v1/${action.toLowerCase()}`, {
-        method: 'POST',
-        headers: {authorization: `Bearer ${token}`},
-        body: JSON.stringify(payload),
-      });
-      assert.equal(httpResponse.status, 422);
-      assert.deepEqual(await httpResponse.json(), {code, definitive: true});
     }
   } finally {
     client.close();

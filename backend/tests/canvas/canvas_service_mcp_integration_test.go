@@ -27,12 +27,13 @@ import (
 	"gorm.io/gorm"
 
 	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
+	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
+	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -41,6 +42,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/sessiontoken"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
@@ -117,10 +119,6 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 		Name: "Canvas MCP acceptance", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString(),
 	})
 	require.NoError(t, err)
-	recovered, err := workspaceapp.NewProjectCreationRecoveryQuery(projects).Resolve(ctx, actor, projectKey)
-	require.NoError(t, err)
-	require.Equal(t, "created", recovered.State)
-	require.Equal(t, &project.CanvasID, recovered.CanvasID)
 	canvasID := project.CanvasID
 
 	boundary := agentwire.NewBoundary(db, nil)
@@ -168,7 +166,15 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	privateRuntime := &pausingCanvasRuntime{
 		YjsCommandRuntime: canvasfixture.RuntimeClient(t), prepared: make(chan struct{}), resume: make(chan struct{}),
 	}
-	server := httptest.NewServer(app.NewCanvasServiceRouter(ctx, db, liveOrigin, authority, privateRuntime))
+	// The migration rehearsal needs a source document and a legacy Canvas tool receipt.
+	legacy := gin.New()
+	legacy.Use(httpapi.Middleware(liveOrigin))
+	live := canvaslive.NewHandler(authority.AuthorizeSocket, liveOrigin).WithYjs(canvasapp.NewYjsService(canvasStore(db), privateRuntime))
+	live.Register(ctx, legacy.Group("/api"))
+	writer := agentwire.NewBoundary(db, nil).WithCanvasRuntime(privateRuntime).WithCanvasNotification(live.Notify)
+	writer.Store = writer.Store.ForCanvasGrants()
+	legacy.Any("/internal/canvas-mcp", gin.WrapH(agenthttp.NewCanvasServiceMCP(writer.CanvasMCPTools(), authority.ResolveCanvasGrant, writer.AtomicCanvasTool)))
+	server := httptest.NewServer(legacy)
 	t.Cleanup(server.Close)
 	cookies := &http.Request{Header: make(http.Header)}
 	cookies.Header.Set("Origin", liveOrigin)
@@ -196,7 +202,7 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	t.Cleanup(func() { _ = toolSession.Close() })
 	tools, err := toolSession.ListTools(ctx, nil)
 	require.NoError(t, err)
-	require.Len(t, tools.Tools, 3)
+	require.Len(t, tools.Tools, 5)
 	var tool string
 	for _, entry := range tools.Tools {
 		if entry.Name == "create_scene" {

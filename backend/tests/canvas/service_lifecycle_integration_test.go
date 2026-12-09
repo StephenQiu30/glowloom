@@ -28,6 +28,21 @@ import (
 
 func independentCanvasLifecycle(t *testing.T) (*gorm.DB, *canvaswire.LifecycleClient) {
 	t.Helper()
+	db := independentCanvasDatabase(t)
+	origin, token := startCanvasLifecycle(t, db)
+	client, err := canvaswire.NewLifecycleClient(origin, token)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+	untrusted, err := canvaswire.NewLifecycleClient(origin, uuid.NewString())
+	require.NoError(t, err)
+	defer untrusted.Close()
+	_, err = untrusted.Client.RegisterProject(t.Context(), registration())
+	require.Equal(t, codes.Unauthenticated, status.Code(err))
+	return db, client
+}
+
+func independentCanvasDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
 	const dsn = "GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN"
 	if os.Getenv(dsn) == "" {
 		t.Skip("set GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN to a restricted isolated Canvas database")
@@ -40,6 +55,11 @@ func independentCanvasLifecycle(t *testing.T) (*gorm.DB, *canvaswire.LifecycleCl
 	require.Equal(t, "glowloom_canvas", role)
 	require.Equal(t, "canvas_service_test", name)
 	require.Zero(t, backendSchemas)
+	return db
+}
+
+func startCanvasLifecycle(t *testing.T, db *gorm.DB) (string, string) {
+	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	grpcServer := grpc.NewServer()
@@ -47,16 +67,7 @@ func independentCanvasLifecycle(t *testing.T) (*gorm.DB, *canvaswire.LifecycleCl
 	pb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(db), token))
 	go func() { _ = grpcServer.Serve(listener) }()
 	t.Cleanup(grpcServer.Stop)
-	origin := "grpc://" + listener.Addr().String()
-	client, err := canvaswire.NewLifecycleClient(origin, token)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = client.Close() })
-	untrusted, err := canvaswire.NewLifecycleClient(origin, uuid.NewString())
-	require.NoError(t, err)
-	defer untrusted.Close()
-	_, err = untrusted.Client.RegisterProject(t.Context(), registration())
-	require.Equal(t, codes.Unauthenticated, status.Code(err))
-	return db, client
+	return "grpc://" + listener.Addr().String(), token
 }
 
 func registration() *pb.ProjectRegistrationRequest {

@@ -22,11 +22,14 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
+	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/refreshredis"
@@ -62,12 +65,13 @@ func TestCanvasCutoverOpensMigratedDocumentInProductBrowser(t *testing.T) {
 
 	// Use the fixture project and a new session. The archived session's keys
 	// were ephemeral, while the signed-in account owns the migrated document.
-	var document, owner uuid.UUID
+	var document, owner, creationRequest uuid.UUID
 	var email, title string
-	require.NoError(t, backend.DB.Raw(`SELECT p.initial_canvas_id,p.owner_id,u.email_key,n.title
+	require.NoError(t, backend.DB.Raw(`SELECT p.initial_canvas_id,p.owner_id,u.email_key,n.title,r.idem_key
 FROM workspace.project p JOIN identity."user" u ON u.id=p.owner_id
+JOIN workspace.project_creation_receipt r ON r.project_id=p.id AND r.actor_id=u.id
 JOIN canvas.node n ON n.document_id=p.initial_canvas_id
-WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_time LIMIT 1`).Row().Scan(&document, &owner, &email, &title))
+WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_time LIMIT 1`).Row().Scan(&document, &owner, &email, &title, &creationRequest))
 	require.True(t, strings.HasSuffix(email, "@fixture.invalid"))
 	password := uuid.NewString() + "Aa!"
 	hash, err := identitydomain.HashPassword(password, "")
@@ -102,8 +106,25 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	runtimeURL := canvasfixture.RuntimeURL(t)
 	runtime := yjsruntime.New(runtimeURL, canvasfixture.RuntimeToken)
 	cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken = runtimeURL, canvasfixture.RuntimeToken
-	backendHandler, err := app.NewBusinessRouter(zap.NewNop(), nil, tp, cfg, backend.DB, businessUnitRegistry(t), sessions)
+	lifecycleListener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken = "grpc://"+lifecycleListener.Addr().String(), uuid.NewString()
+	lifecycleStore := pgcanvas.NewServiceLifecycle(canvas.DB)
+	lifecycleServer := grpc.NewServer()
+	canvaspb.RegisterCanvasLifecycleServer(lifecycleServer, canvaswire.NewLifecycleServer(lifecycleStore, cfg.CanvasServiceToken))
+	go func() { _ = lifecycleServer.Serve(lifecycleListener) }()
+	t.Cleanup(lifecycleServer.Stop)
+	team, sharedCanvas := seedProductCanvasInvitation(t, backend.DB, lifecycleStore, owner)
+	recipientPassword := uuid.NewString() + "Aa!"
+	recipient := identityfixture.Create(t, backend.DB, cfg, "Canvas product invitation recipient", recipientPassword)
+	backendHandler, err := app.NewBusinessRouter(zap.NewNop(), nil, tp, cfg, backend.DB, businessUnitRegistry(t), sessions, ctx)
+	require.NoError(t, err)
+	for _, route := range backendHandler.Routes() {
+		switch route.Path {
+		case "/api/canvas-locations/:id", "/api/projects/:pid/canvases", "/api/canvases/:id", "/api/canvases/:id/live", "/api/canvases/:id/assistant-sessions", "/internal/canvas-mcp":
+			t.Fatalf("Backend still serves %s %s in independent mode", route.Method, route.Path)
+		}
+	}
 	backendServer := httptest.NewServer(backendHandler)
 	t.Cleanup(backendServer.Close)
 	auth, err := identityruntime.NewAuth(backend.DB, cfg, time.Now)
@@ -167,7 +188,11 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	browser := exec.CommandContext(ctx, "node", "tests/browser/check-independent-canvas.mjs", chrome, testURL, "product")
 	browser.Dir = command.Dir
 	browser.Env = append(os.Environ(), "GLOWLOOM_TEST_CANVAS_PRODUCT_EMAIL="+email,
-		"GLOWLOOM_TEST_CANVAS_PRODUCT_PASSWORD="+password, "GLOWLOOM_TEST_CANVAS_PRODUCT_NODE="+title)
+		"GLOWLOOM_TEST_CANVAS_PRODUCT_PASSWORD="+password, "GLOWLOOM_TEST_CANVAS_PRODUCT_NODE="+title,
+		"GLOWLOOM_TEST_CANVAS_PRODUCT_CREATION_REQUEST="+creationRequest.String(),
+		"GLOWLOOM_TEST_CANVAS_INVITATION_DOCUMENT="+sharedCanvas.String(),
+		"GLOWLOOM_TEST_CANVAS_INVITATION_EMAIL="+recipient.User.Email,
+		"GLOWLOOM_TEST_CANVAS_INVITATION_PASSWORD="+recipientPassword)
 	output, err := browser.CombinedOutput()
 	if err != nil {
 		nextLog, _ := os.ReadFile(logFile.Name())
@@ -179,5 +204,55 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	require.NoError(t, canvas.DB.Raw(count).Scan(&newRows).Error)
 	require.Zero(t, oldRows)
 	require.Positive(t, newRows)
+	var accepted bool
+	require.NoError(t, backend.DB.Raw(`SELECT EXISTS(
+SELECT 1 FROM identity.invitation i JOIN workspace.team_member m ON m.team_id=i.team_id AND m.user_id=i.accepted_user_id
+WHERE i.canvas_id=? AND i.team_id=? AND i.accepted_user_id=? AND i.status='accepted' AND m.status='active'
+)`, sharedCanvas, team, recipient.User.ID).Row().Scan(&accepted))
+	require.True(t, accepted)
 	t.Log(string(output))
+
+	// Even while the archived data is still present, service loss must fail closed.
+	var scope uuid.UUID
+	require.NoError(t, backend.DB.Raw(`SELECT owner_scope_id FROM workspace.project WHERE initial_canvas_id=?`, document).Row().Scan(&scope))
+	login, err := auth.Login(ctx, email, password, false)
+	require.NoError(t, err)
+	require.NotEmpty(t, login.AccessToken)
+	lifecycleServer.Stop()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, backendServer.URL+"/api/project-creations/"+creationRequest.String(), nil)
+	require.NoError(t, err)
+	request.Header.Set("X-Creation-Scope", scope.String())
+	identityhttp.SetSocketAccessCredentials(request, false, login.AccessToken, login.CSRFToken)
+	response, err := backendServer.Client().Do(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusServiceUnavailable, response.StatusCode)
+}
+
+func seedProductCanvasInvitation(t *testing.T, backend *gorm.DB, canvas *pgcanvas.ServiceLifecycle, owner uuid.UUID) (uuid.UUID, uuid.UUID) {
+	t.Helper()
+	var org uuid.UUID
+	require.NoError(t, backend.Raw(`SELECT org_id FROM identity."user" WHERE id=?`, owner).Row().Scan(&org))
+	team := uuid.New()
+	input := canvasapp.ProjectRegistration{OperationID: uuid.New(), ProjectID: uuid.New(), CanvasID: uuid.New(), OrgID: org, ScopeID: uuid.New(), Name: "浏览器验收团队画布"}
+	require.NoError(t, backend.WithContext(t.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`INSERT INTO workspace.team(id,name,created_by) VALUES(?,'浏览器验收团队',?)`, team, owner).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'team_admin','active',now(),'created')`, team, owner).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`INSERT INTO workspace.creation_scope(id,kind,team_id,physical_scope_id) VALUES(?,'team',?,?)`, input.ScopeID, team, org).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,initial_canvas_id,independent_canvas,name,aspect_ratio,style_type)
+VALUES(?,?,?,?,?,true,?,'16:9','realistic')`, input.ProjectID, org, owner, input.ScopeID, input.CanvasID, input.Name).Error
+	}))
+	state, err := canvas.RegisterProject(t.Context(), input)
+	require.NoError(t, err)
+	require.Equal(t, canvasapp.ProjectRegistered, state)
+	var legacyExists bool
+	require.NoError(t, backend.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.document WHERE id=?)`, input.CanvasID).Row().Scan(&legacyExists))
+	require.False(t, legacyExists)
+	return team, input.CanvasID
 }

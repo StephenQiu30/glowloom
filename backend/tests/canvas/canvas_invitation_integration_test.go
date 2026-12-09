@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/credentialproof"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
@@ -21,11 +24,22 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
-func TestCanvasInvitationReturnsAuthorizedOriginalCanvas(t *testing.T) {
+func TestIndependentCanvasInvitationReturnsAuthorizedOriginalCanvas(t *testing.T) {
+	canvasDB := independentCanvasDatabase(t)
+	origin, serviceToken := startCanvasLifecycle(t, canvasDB)
+	lifecycle, err := canvaswire.NewLifecycleClient(origin, serviceToken)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lifecycle.Close() })
 	var fixtureConfig config.Config
 	first, member, team, _ := newTeamLiveFixtures(t, func(cfg *config.Config) {
+		cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken = origin, serviceToken
 		fixtureConfig = *cfg
 	})
+	registration := canvas.ProjectRegistration{OperationID: uuid.New(), ProjectID: first.doc.ProjectID, CanvasID: first.doc.ID,
+		OrgID: first.actor.OrgID, ScopeID: first.actor.ScopeID, Name: "邀请验收画布"}
+	state, err := lifecycle.RegisterProject(t.Context(), registration)
+	require.NoError(t, err)
+	require.Equal(t, canvas.ProjectRegistered, state)
 	recipient := identityfixture.Create(t, first.db, fixtureConfig, "Canvas invite recipient", uuid.NewString()+"Aa!")
 	request := func(t *testing.T, auth identity.AuthResult, path, key string, body any, want int) map[string]any {
 		t.Helper()
@@ -210,9 +224,9 @@ func TestCanvasInvitationReturnsAuthorizedOriginalCanvas(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := first.db.Exec("UPDATE workspace.project SET is_delete=true WHERE id=?", first.doc.ProjectID).Error; err != nil {
-			t.Fatal(err)
-		}
+		state, err := lifecycle.AbortProject(t.Context(), registration)
+		require.NoError(t, err)
+		require.Equal(t, canvas.ProjectAborted, state)
 		request(t, guest, "/canvas-invitations/accept", "", map[string]string{"token": strings.TrimPrefix(link.Fragment, "token=")}, http.StatusNotFound)
 		if err := first.db.Raw("SELECT count(*) FROM workspace.team_member WHERE team_id=? AND user_id=?", team, guest.User.ID).Scan(&n).Error; err != nil || n != 0 {
 			t.Fatal("the unavailable canvas left behind membership", n, err)
