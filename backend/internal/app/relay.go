@@ -24,6 +24,7 @@ type relayRuntime struct {
 	outbox   *outboxapp.Relay
 	realtime *kafkainbox.Consumer
 	audit    *kafkainbox.Consumer
+	canvas   *kafkainbox.Consumer
 }
 
 // RunRelay publishes Outbox rows, consumes projections, and starts confirmed workflows.
@@ -36,7 +37,22 @@ func RunRelay(ctx context.Context, cfg config.Config, logger *zap.Logger) error 
 			}
 			defer cleanup()
 			logger.Info("relay running", zap.Strings("consumer_groups", []string{realtimeConsumerGroup, auditConsumerGroup}))
-			return runRelayLoops(ctx, []relayLoop{{"outbox", runtime.outbox.Run}, {"realtime", runtime.realtime.Run}, {"audit", runtime.audit.Run}})
+			loops := []relayLoop{{"outbox", runtime.outbox.Run}, {"realtime", runtime.realtime.Run}, {"audit", runtime.audit.Run}}
+			if runtime.canvas != nil {
+				loops = append(loops, relayLoop{"canvas", func(ctx context.Context) error {
+					for ctx.Err() == nil {
+						if err := runtime.canvas.Run(ctx); err != nil && ctx.Err() == nil {
+							logger.Warn("Canvas lifecycle delivery pending", zap.Error(err))
+							select {
+							case <-ctx.Done():
+							case <-time.After(time.Second):
+							}
+						}
+					}
+					return nil
+				}})
+			}
+			return runRelayLoops(ctx, loops)
 		})
 	})
 }

@@ -90,12 +90,22 @@ func (c *Consumer) RunOnce(ctx context.Context) (bool, error) {
 	}
 	record := records[0]
 	if err := c.handleRecord(ctx, record); err != nil {
+		c.replay(record)
 		return false, fmt.Errorf("handle Kafka record %s[%d]@%d: %w", record.Topic, record.Partition, record.Offset, err)
 	}
 	if err := c.client.CommitRecords(ctx, record); err != nil {
+		c.replay(record)
 		return false, fmt.Errorf("commit Kafka record %s[%d]@%d: %w", record.Topic, record.Partition, record.Offset, kafkaconn.BrokerError(err))
 	}
 	return true, nil
+}
+
+// Poll advances the fetch position before processing. Rewind while the poll
+// still owns the assignment so another call cannot commit past a failed record.
+func (c *Consumer) replay(record *kgo.Record) {
+	c.client.SetOffsets(map[string]map[int32]kgo.EpochOffset{
+		record.Topic: {record.Partition: {Epoch: record.LeaderEpoch, Offset: record.Offset}},
+	})
 }
 
 func (c *Consumer) handleRecord(ctx context.Context, record *kgo.Record) error {

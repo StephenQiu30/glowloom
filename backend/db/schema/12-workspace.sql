@@ -54,7 +54,7 @@ CREATE TABLE workspace.project (
     CONSTRAINT project_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 50))),
     CONSTRAINT project_resolution_check CHECK ((resolution = '1080p'::text)),
     CONSTRAINT project_revision_check CHECK ((revision > 0)),
-    CONSTRAINT project_status_check CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text, 'copying'::text]))),
+    CONSTRAINT project_status_check CHECK (status IN ('active','archived','copying','provisioning')),
     CONSTRAINT project_style_key_check CHECK (((style_key IS NULL) OR ((char_length(btrim(style_key)) >= 1) AND (char_length(btrim(style_key)) <= 50)))),
     CONSTRAINT project_style_subtype_check CHECK ((style_subtype = ANY (ARRAY['anime_jp'::text, 'guofeng_xianxia'::text, 'cartoon_3d'::text, 'manhwa'::text]))),
     CONSTRAINT project_style_type_check CHECK ((style_type = ANY (ARRAY['realistic'::text, 'stylized'::text])))
@@ -152,9 +152,15 @@ CREATE TABLE workspace.project_creation_receipt (
     request_hash text NOT NULL,
     project_id uuid NOT NULL,
     response_body jsonb NOT NULL,
+    canvas_operation_id uuid UNIQUE,
+    canvas_provision_state text CHECK(canvas_provision_state IN ('pending','aborting','created','failed')),
+    canvas_execution jsonb,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT project_creation_receipt_request_hash_check CHECK ((request_hash ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT project_creation_receipt_response_body_check CHECK ((jsonb_typeof(response_body) = 'object'::text))
+    CONSTRAINT project_creation_receipt_response_body_check CHECK ((jsonb_typeof(response_body) = 'object'::text)),
+    CONSTRAINT project_creation_canvas_execution_check CHECK (
+      (canvas_operation_id IS NULL AND canvas_provision_state IS NULL AND canvas_execution IS NULL) OR
+      (canvas_operation_id IS NOT NULL AND canvas_provision_state IS NOT NULL AND canvas_execution IS NOT NULL AND jsonb_typeof(canvas_execution) = 'object'))
 );
 
 CREATE TABLE workspace.project_folder (

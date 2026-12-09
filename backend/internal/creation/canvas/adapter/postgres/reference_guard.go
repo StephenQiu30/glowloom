@@ -58,15 +58,23 @@ func (g *MediaReferenceGuard) HasMediaReferences(ctx context.Context, actor iden
 	if lock.RowsAffected != 1 {
 		return false, application.ErrNotFound
 	}
-	// Account for nodes and commands together before either scan materializes
-	// JSON. The exclusive project lock prevents owning writers from committing
-	// new history between this preflight and the subsequent bounded scans.
+	return retainedGraphReference(tx, &project, asset)
+}
+
+// The shared-schema guard locks the project first. The independent service
+// instead owns an exclusive asset lock and all of its reference writers take
+// the matching shared lock. It must not lock document rows during the scan.
+func retainedGraphReference(tx *gorm.DB, project *uuid.UUID, asset uuid.UUID) (bool, error) {
+	nodeLock, commandLock := "", ""
+	if project != nil {
+		nodeLock, commandLock = " FOR SHARE OF n,d", " FOR SHARE OF c,d"
+	}
 	var history struct{ Facts, Bytes, MaxBytes int64 }
 	budget := tx.Raw(`SELECT count(*) AS facts,coalesce(sum(payload_bytes),0) AS bytes,coalesce(max(payload_bytes),0) AS max_bytes FROM (
- SELECT octet_length(n.config::text)::bigint AS payload_bytes FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id WHERE d.project_id=?
- UNION ALL SELECT octet_length(c.commands::text)::bigint FROM canvas.command_log c JOIN canvas.document d ON d.id=c.document_id WHERE d.project_id=?
+ SELECT octet_length(n.config::text)::bigint AS payload_bytes FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id WHERE (?::uuid IS NULL OR d.project_id=?)
+ UNION ALL SELECT octet_length(c.commands::text)::bigint FROM canvas.command_log c JOIN canvas.document d ON d.id=c.document_id WHERE (?::uuid IS NULL OR d.project_id=?)
  LIMIT ?
-) retained`, project, project, maxMediaReferenceFacts+1).Scan(&history)
+) retained`, project, project, project, project, maxMediaReferenceFacts+1).Scan(&history)
 	if budget.Error != nil {
 		return false, fmt.Errorf("read retained canvas history budget: %w", budget.Error)
 	}
@@ -78,7 +86,7 @@ func (g *MediaReferenceGuard) HasMediaReferences(ctx context.Context, actor iden
 		RefID   *uuid.UUID
 		Config  []byte
 	}
-	if err := tx.Raw(`SELECT n.ref_type,n.ref_id,n.config FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id WHERE d.project_id=? ORDER BY d.id,n.id LIMIT ? FOR SHARE OF n,d`, project, maxMediaReferenceFacts+1).Scan(&nodes).Error; err != nil {
+	if err := tx.Raw(`SELECT n.ref_type,n.ref_id,n.config FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id WHERE (?::uuid IS NULL OR d.project_id=?) ORDER BY d.id,n.id LIMIT ?`+nodeLock, project, project, maxMediaReferenceFacts+1).Scan(&nodes).Error; err != nil {
 		return false, fmt.Errorf("read retained canvas nodes: %w", err)
 	}
 	if len(nodes) > maxMediaReferenceFacts {
@@ -98,7 +106,7 @@ func (g *MediaReferenceGuard) HasMediaReferences(ctx context.Context, actor iden
 		Commands         []byte
 		OperationVersion int
 	}
-	if err := tx.Raw(`SELECT c.commands,c.operation_version FROM canvas.command_log c JOIN canvas.document d ON d.id=c.document_id WHERE d.project_id=? ORDER BY d.id,c.revision LIMIT ? FOR SHARE OF c,d`, project, maxMediaReferenceFacts+1).Scan(&logs).Error; err != nil {
+	if err := tx.Raw(`SELECT c.commands,c.operation_version FROM canvas.command_log c JOIN canvas.document d ON d.id=c.document_id WHERE (?::uuid IS NULL OR d.project_id=?) ORDER BY d.id,c.revision LIMIT ?`+commandLock, project, project, maxMediaReferenceFacts+1).Scan(&logs).Error; err != nil {
 		return false, fmt.Errorf("read retained canvas commands: %w", err)
 	}
 	if len(nodes)+len(logs) > maxMediaReferenceFacts {

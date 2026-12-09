@@ -29,6 +29,13 @@ type Config struct {
 	AgentBusinessGRPCAddr          string
 	CanvasRuntimeURL               string
 	CanvasRuntimeToken             string
+	CanvasAuthorityToken           string
+	CanvasAuthorityOrigin          string
+	CanvasDBDSN                    string
+	CanvasHTTPAddr                 string
+	CanvasGRPCAddr                 string
+	CanvasServiceToken             string
+	CanvasLifecycleOrigin          string
 	CodexBinary                    string
 	CodexHome                      string
 	CodexWorkRoot                  string
@@ -134,6 +141,13 @@ func Load() (Config, error) {
 		AgentBusinessGRPCAddr:          strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR")),
 		CanvasRuntimeURL:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_RUNTIME_URL")),
 		CanvasRuntimeToken:             v.GetString("GLOWLOOM_COLLAB_RUNTIME_TOKEN"),
+		CanvasAuthorityToken:           strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_AUTHORITY_TOKEN")),
+		CanvasAuthorityOrigin:          strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_AUTHORITY_ORIGIN")),
+		CanvasDBDSN:                    strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_DB_DSN")),
+		CanvasHTTPAddr:                 strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_HTTP_ADDR")),
+		CanvasGRPCAddr:                 strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_GRPC_ADDR")),
+		CanvasServiceToken:             strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_SERVICE_TOKEN")),
+		CanvasLifecycleOrigin:          strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN")),
 		CodexBinary:                    strings.TrimSpace(v.GetString("GLOWLOOM_CODEX_BINARY")),
 		CodexHome:                      strings.TrimSpace(v.GetString("GLOWLOOM_CODEX_HOME")),
 		CodexWorkRoot:                  strings.TrimSpace(v.GetString("GLOWLOOM_CODEX_WORK_ROOT")),
@@ -246,6 +260,18 @@ func (c Config) validate() error {
 		endpoint, err := url.Parse(c.CanvasRuntimeURL)
 		if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https" && endpoint.Scheme != "grpc") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || len(c.CanvasRuntimeToken) < 32 {
 			return fmt.Errorf("%w: invalid internal canvas runtime configuration", ErrInvalid)
+		}
+	}
+	if c.CanvasAuthorityToken != "" && c.Env != "local" {
+		return fmt.Errorf("%w: Canvas authority preview requires the local environment", ErrInvalid)
+	}
+	if c.CanvasLifecycleOrigin != "" {
+		endpoint, err := url.Parse(c.CanvasLifecycleOrigin)
+		if c.Env != "local" || err != nil || endpoint.Host == "" || (endpoint.Scheme != "grpc" && endpoint.Scheme != "grpcs") ||
+			endpoint.User != nil || endpoint.Path != "" || endpoint.RawQuery != "" || endpoint.Fragment != "" ||
+			len(c.CanvasServiceToken) < 32 || c.CanvasServiceToken == c.CanvasAuthorityToken || c.CanvasServiceToken == c.CanvasRuntimeToken ||
+			c.CanvasServiceToken == c.AgentBusinessToken || c.CanvasServiceToken == c.AgentServiceToken {
+			return fmt.Errorf("%w: invalid Canvas lifecycle preview configuration", ErrInvalid)
 		}
 	}
 

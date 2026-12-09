@@ -31,6 +31,7 @@ import (
 // @Param Idempotency-Key header string true "持久创建回执的 UUID 幂等键"
 // @Param body body projecthttp.CreateProjectRequest true "项目规格"
 // @Success 201 {object} workspacesource.CreatedProject
+// @Success 202 {object} ProjectCreationRecoveryResponse
 // @Failure 409 {object} httpapi.Problem
 // @Failure 403 {object} httpapi.Problem
 // @Failure 404 {object} httpapi.Problem
@@ -51,6 +52,7 @@ func (h *Handler) Create(c *gin.Context) {
 // @Param Idempotency-Key header string true "创建命令 UUID"
 // @Param body body projecthttp.CreateProjectRequest true "画布初始规格"
 // @Success 201 {object} workspacesource.CreatedProject
+// @Success 202 {object} ProjectCreationRecoveryResponse
 // @Router /api/independent-canvases [post]
 func (h *Handler) CreateIndependentCanvas(c *gin.Context) {
 	h.createProject(c, true)
@@ -77,6 +79,11 @@ func (h *Handler) createProject(c *gin.Context, independent bool) {
 	created, err := h.create.ExecuteIdempotent(c.Request.Context(), identityhttp.Principal(c), key, input)
 	if err != nil {
 		writeError(c, err)
+		return
+	}
+	if created.Status == "provisioning" {
+		c.Header("Location", "/api/project-creations/"+key.String())
+		c.JSON(202, ProjectCreationRecoveryResponse{State: "pending"})
 		return
 	}
 	c.JSON(201, created)
@@ -182,6 +189,8 @@ func writeError(c *gin.Context, err error) {
 		httpapi.WriteProblem(c, 404, "not_found", nil)
 	case errors.Is(err, workspacesource.ErrIdempotencyConflict):
 		httpapi.WriteProblem(c, 409, "idempotency_key_reused", nil)
+	case errors.Is(err, workspacesource.ErrProjectProvisioningFailed):
+		httpapi.WriteProblem(c, 409, "project_provisioning_failed", nil)
 	case errors.Is(err, workspacesource.ErrStylePresetMismatch), errors.Is(err, workspacesource.ErrInvalidCreateProject), errors.Is(err, application.ErrInvalidStylePresetList):
 		httpapi.WriteProblem(c, 422, "invalid_request", nil)
 	default:

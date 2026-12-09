@@ -2,7 +2,10 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { adminRedirects } from "./src/components/layout/routes";
 import type { NextConfig } from "next";
-import { getBackendOrigin } from "./src/server/backend-origin";
+import {
+  getBackendOrigin,
+  getCanvasLiveOrigin,
+} from "./src/server/backend-origin";
 
 const yjsBrowserEntry = join(
   dirname(createRequire(import.meta.url).resolve("yjs/package.json")),
@@ -59,8 +62,16 @@ const nextConfig: NextConfig = {
         },
         {
           source: "/api/canvases/:id/live",
-          destination: `${backend}/api/canvases/:id/live`,
+          destination: `${getCanvasLiveOrigin()}/api/canvases/:id/live`,
         },
+        ...(process.env.GLOWLOOM_CANVAS_LIVE_ORIGIN
+          ? [
+              {
+                source: "/api/canvas-locations/:id",
+                destination: `${getCanvasLiveOrigin()}/api/canvas-locations/:id`,
+              },
+            ]
+          : []),
       ],
       afterFiles: [{ source: "/favicon.ico", destination: "/brand/logo.svg" }],
       fallback: [],

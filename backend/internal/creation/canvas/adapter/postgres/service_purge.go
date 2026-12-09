@@ -1,0 +1,181 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	canvascontract "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
+)
+
+func (s *ServiceLifecycle) PrepareAssetPurge(ctx context.Context, purge canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
+	return s.setAssetPurge(ctx, purge, canvascontract.AssetPurgePrepared)
+}
+
+func (s *ServiceLifecycle) CancelAssetPurge(ctx context.Context, purge canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
+	return s.setAssetPurge(ctx, purge, canvascontract.AssetPurgeCancelled)
+}
+
+func (s *ServiceLifecycle) CompleteAssetPurge(ctx context.Context, purge canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
+	return s.setAssetPurge(ctx, purge, canvascontract.AssetPurgeCompleted)
+}
+
+func (s *ServiceLifecycle) setAssetPurge(ctx context.Context, purge canvascontract.AssetPurge, action canvascontract.AssetPurgeState) (canvascontract.AssetPurgeState, error) {
+	if purge.AssetID == uuid.Nil || purge.PurgeID == uuid.Nil || purge.Revision < 1 {
+		return "", application.ErrServiceConflict
+	}
+	var state canvascontract.AssetPurgeState
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockAssetReferences(tx, []uuid.UUID{purge.AssetID}, false); err != nil {
+			return err
+		}
+		var record struct {
+			State    canvascontract.AssetPurgeState
+			Revision int64
+		}
+		read := tx.Raw(`SELECT state,revision FROM canvas.asset_purge_fence WHERE asset_id=? AND purge_id=?`, purge.AssetID, purge.PurgeID).Scan(&record)
+		if read.Error != nil {
+			return read.Error
+		}
+		state = record.State
+		if read.RowsAffected == 1 {
+			if record.Revision != purge.Revision {
+				return application.ErrServiceConflict
+			}
+			if state == action || action == canvascontract.AssetPurgePrepared {
+				return nil
+			}
+			if state != canvascontract.AssetPurgePrepared {
+				return application.ErrServiceConflict
+			}
+			update := tx.Exec(`UPDATE canvas.asset_purge_fence SET state=? WHERE asset_id=? AND purge_id=?`, action, purge.AssetID, purge.PurgeID)
+			if update.Error != nil {
+				return update.Error
+			}
+			state = action
+			return nil
+		}
+		if action == canvascontract.AssetPurgeCompleted {
+			return application.ErrServiceConflict
+		}
+		if action == canvascontract.AssetPurgePrepared {
+			if err := requireUnfencedAssets(tx, []uuid.UUID{purge.AssetID}); err != nil {
+				return err
+			}
+			used, err := retainedAssetReference(tx, purge.AssetID)
+			if err != nil {
+				return err
+			}
+			if used {
+				return canvascontract.ErrAssetPurgeInUse
+			}
+		}
+		if err := tx.Exec(`INSERT INTO canvas.asset_purge_fence(asset_id,purge_id,revision,state) VALUES(?,?,?,?)`,
+			purge.AssetID, purge.PurgeID, purge.Revision, action).Error; err != nil {
+			return err
+		}
+		state = action
+		return nil
+	})
+	if err != nil {
+		return "", lifecycleConflict(err)
+	}
+	return state, nil
+}
+
+// FenceAssetReferences must run before publishing any newly retained reference.
+// It serializes with purge under the same transaction-scoped asset locks.
+func FenceAssetReferences(tx *gorm.DB, assetIDs []uuid.UUID) error {
+	if len(assetIDs) == 0 {
+		return nil
+	}
+	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
+		return application.ErrServiceConflict
+	}
+	if err := lockAssetReferences(tx, assetIDs, true); err != nil {
+		return err
+	}
+	return requireUnfencedAssets(tx, assetIDs)
+}
+
+func requireUnfencedAssets(tx *gorm.DB, assetIDs []uuid.UUID) error {
+	var blocked bool
+	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.asset_purge_fence WHERE asset_id IN ? AND state IN ('prepared','purged'))`, assetIDs).Scan(&blocked).Error; err != nil {
+		return err
+	}
+	if blocked {
+		return canvascontract.ErrAssetFenced
+	}
+	return nil
+}
+
+func retainedAssetReference(tx *gorm.DB, asset uuid.UUID) (bool, error) {
+	if found, err := retainedGraphReference(tx, nil, asset); err != nil || found {
+		return found, err
+	}
+	// Check snapshots as well as projected history. A frozen copy's asset map
+	// can retain a target identity before its target graph is materialized.
+	var budget struct{ Count, Bytes int64 }
+	if err := tx.Raw(`SELECT count(*) AS count,coalesce(sum(bytes),0) AS bytes FROM (
+SELECT octet_length(document_json::text)::bigint AS bytes FROM canvas.collab_version
+UNION ALL
+SELECT octet_length(documents::text)::bigint+octet_length(asset_mapping::text)::bigint FROM canvas.project_copy_snapshot
+LIMIT ?) retained`, maxMediaReferenceFacts+1).Scan(&budget).Error; err != nil {
+		return false, err
+	}
+	if budget.Count > maxMediaReferenceFacts || budget.Bytes > maxMediaReferenceHistoryBytes {
+		return false, fmt.Errorf("retained Canvas snapshots exceed the reference budget")
+	}
+	type snapshot struct{ DocumentJSON []byte }
+	var versions []snapshot
+	if err := tx.Raw(`SELECT document_json FROM canvas.collab_version LIMIT ?`, maxMediaReferenceFacts+1).Scan(&versions).Error; err != nil {
+		return false, err
+	}
+	for _, row := range versions {
+		var doc domain.Document
+		if err := decodeReferenceJSON(row.DocumentJSON, &doc); err != nil || doc.ID == uuid.Nil {
+			return false, domain.ErrInvalidCommand
+		}
+		for _, node := range doc.Nodes {
+			if found, err := nodeMediaReference(node.RefType, node.RefID, node.Config, asset); err != nil || found {
+				return found, err
+			}
+		}
+	}
+	var copies []struct{ Documents, AssetMapping []byte }
+	if err := tx.Raw(`SELECT documents,asset_mapping FROM canvas.project_copy_snapshot LIMIT ?`, maxMediaReferenceFacts+1).Scan(&copies).Error; err != nil {
+		return false, err
+	}
+	if len(versions)+len(copies) > maxMediaReferenceFacts {
+		return false, fmt.Errorf("retained Canvas snapshots exceed the reference budget")
+	}
+	for _, row := range copies {
+		var documents []domain.Document
+		var mapping map[uuid.UUID]uuid.UUID
+		if decodeReferenceJSON(row.Documents, &documents) != nil || decodeReferenceJSON(row.AssetMapping, &mapping) != nil || documents == nil || mapping == nil {
+			return false, domain.ErrInvalidCommand
+		}
+		for source, target := range mapping {
+			if source == uuid.Nil || target == uuid.Nil {
+				return false, domain.ErrInvalidCommand
+			}
+			if source == asset || target == asset {
+				return true, nil
+			}
+		}
+		ids, err := projectionRetainedMedia(documents...)
+		if err != nil {
+			return false, err
+		}
+		for _, id := range ids {
+			if id == asset {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}

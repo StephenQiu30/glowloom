@@ -28,7 +28,7 @@ func (h *ProjectCreationRecoveryHandler) Register(group *gin.RouterGroup) {
 
 // ProjectCreationRecoveryResponse contains only an authorized current target, with explicit nulls when unrecorded.
 type ProjectCreationRecoveryResponse struct {
-	State         string     `json:"state" enums:"created,unrecorded"`
+	State         string     `json:"state" enums:"created,unrecorded,pending,failed"`
 	ProjectID     *uuid.UUID `json:"project_id" extensions:"x-nullable"`
 	CanvasID      *uuid.UUID `json:"canvas_id" extensions:"x-nullable"`
 	ProjectStatus *string    `json:"project_status" extensions:"x-nullable"`

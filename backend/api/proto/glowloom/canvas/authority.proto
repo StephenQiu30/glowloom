@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package glowloom.canvas;
+
+import "glowloom/canvas/lifecycle.proto";
+
+option go_package = "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspb";
+
+service CanvasAuthority {
+  rpc ResolveGrant(ResolveGrantRequest) returns (ResolveGrantResponse);
+  rpc AuthorizeSocket(AuthorizeSocketRequest) returns (AuthorizeSocketResponse);
+  rpc AuthorizeGrantProject(AuthorizeGrantProjectRequest) returns (AuthorizeGrantProjectResponse);
+}
+
+message AuthorizeGrantProjectRequest {
+  string grant_id = 1;
+  string canvas_id = 2;
+  string project_id = 3;
+}
+
+message AuthorizeGrantProjectResponse {
+  ResolveGrantResponse grant = 1;
+  string org_id = 2;
+  string scope_id = 3;
+  bool writable = 4;
+  repeated AuthorityVersion versions = 5;
+  string main_canvas_id = 6;
+  string project_name = 7;
+  string project_owner_name = 8;
+  bool project_archived = 9;
+}
+
+message ResolveGrantRequest {
+  string grant_id = 1;
+}
+
+message ResolveGrantResponse {
+  string grant_id = 1;
+  string run_id = 2;
+  string submission_id = 3;
+  int64 owner_epoch = 4;
+  int64 authorization_revision = 5;
+  int64 expires_at_unix_millis = 6;
+  string actor_id = 7;
+  string org_id = 8;
+  string scope_id = 9;
+  string project_id = 10;
+  string canvas_id = 11;
+}
+
+message AuthorizeSocketRequest {
+  string canvas_id = 1;
+  string scope_id = 2;
+  string access_token = 3;
+  string csrf_cookie = 4;
+  string csrf_token = 5;
+  string origin = 6;
+  string project_id = 7;
+}
+
+message AuthorizeSocketResponse {
+  string actor_id = 1;
+  string org_id = 2;
+  string scope_id = 3;
+  string session_id = 4;
+  int64 credential_epoch = 5;
+  int64 platform_epoch = 6;
+  string platform_role = 7;
+  string login_name = 8;
+  string display_name = 9;
+  string role = 10;
+  bool writable = 11;
+  int64 expires_at_unix_millis = 12;
+  repeated AuthorityVersion versions = 13;
+  string main_canvas_id = 14;
+  string project_name = 15;
+  string project_owner_name = 16;
+  bool project_archived = 17;
+}

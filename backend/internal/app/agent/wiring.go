@@ -289,6 +289,24 @@ func (b *Boundary) BusinessHandler(token string) *agenthttp.BusinessHandler {
 	return handler
 }
 
+// IssueCanvasGrant derives the target exclusively from admitted run authority.
+func (b *Boundary) IssueCanvasGrant(ctx context.Context, id uuid.UUID) (domain.Grant, error) {
+	current, err := b.Store.CurrentAuthority(ctx, id)
+	if err != nil {
+		return domain.Grant{}, err
+	}
+	return b.Store.ForCanvasGrants().RegisterGrant(ctx, domain.GrantRequest{
+		RootRunID: id, SubmissionID: current.SubmissionID,
+		OwnerEpoch: max(1, current.OwnerEpoch), AuthorizationRevision: current.AuthorizationRevision,
+		LeaseUntil: time.Now().Add(30 * time.Second),
+	})
+}
+
+// NewCanvasBoundary binds only Canvas tools to the Canvas audience in this process.
+func NewCanvasBoundary(database *gorm.DB) *Boundary {
+	return &Boundary{db: database, Store: pg.NewStore(database, ProvideControlAccess, time.Now).ForCanvasGrants().WithReceiptValidator(verifyEvidenceReplay)}
+}
+
 // CheckCanvas checks current access to the scoped canvas.
 func (b *Boundary) CheckCanvas(ctx context.Context, a identity.Principal, project, id uuid.UUID) error {
 	return b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

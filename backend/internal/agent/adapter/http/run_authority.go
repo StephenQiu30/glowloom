@@ -4,9 +4,11 @@ import (
 	"context"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
 // executionGrant derives the current capability from an admitted, scoped run.
@@ -28,4 +30,27 @@ func (h *BusinessHandler) executionGrant(ctx context.Context, runID uuid.UUID, c
 		LeaseUntil: time.Now().Add(30 * time.Second),
 	})
 	return authority, grant, err
+}
+
+// WithCanvasGrantIssuer attaches the Canvas-only audience to the internal Agent entry.
+func (h *BusinessHandler) WithCanvasGrantIssuer(issue func(context.Context, uuid.UUID) (domain.Grant, error)) *BusinessHandler {
+	h.issueCanvasGrant = issue
+	return h
+}
+
+func (h *BusinessHandler) registerCanvasGrant(c *gin.Context) {
+	var input struct {
+		RunID uuid.UUID `json:"run_id"`
+	}
+	if !httpapi.Decode(c, &input) {
+		return
+	}
+	if input.RunID == uuid.Nil {
+		send(c, nil, domain.ErrInvalid)
+		return
+	}
+	grant, err := h.issueCanvasGrant(c.Request.Context(), input.RunID)
+	send(c, struct {
+		GrantID uuid.UUID `json:"grant_id"`
+	}{grant.GrantID}, err)
 }

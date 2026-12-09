@@ -32,7 +32,7 @@ type sourceBinding struct {
 
 func readSourceBinding(tx *gorm.DB, key uuid.UUID) (sourceBinding, bool, error) {
 	var b sourceBinding
-	r := tx.Raw(`SELECT c.root_run_id,s.grant_id,g.submission_id,g.owner_epoch,g.authorization_revision,s.source_hash,c.status FROM agent_business.source_authorization s JOIN agent_business.call_receipt c USING(receipt_id) JOIN agent_business.execution_grant g ON g.grant_id=s.grant_id WHERE s.receipt_id=? AND c.kind='tool' AND c.name='script_source_publish'`, key).Scan(&b)
+	r := tx.Raw(`SELECT c.root_run_id,s.grant_id,g.submission_id,g.owner_epoch,g.authorization_revision,s.source_hash,c.status FROM agent_business.source_authorization s JOIN agent_business.call_receipt c USING(receipt_id) JOIN agent_business.execution_grant g ON g.grant_id=s.grant_id AND g.audience='agent-business' WHERE s.receipt_id=? AND c.kind='tool' AND c.name='script_source_publish'`, key).Scan(&b)
 	return b, r.RowsAffected == 1, r.Error
 }
 

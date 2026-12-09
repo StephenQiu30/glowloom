@@ -24,12 +24,20 @@ var (
 
 // Store keeps project persistence behind an explicitly injected database handle.
 type Store struct {
-	db     *gorm.DB
-	scopes RequestScopeFactory
-	work   ProjectWorkFactory
-	cover  ProjectCoverFactory
+	db                 *gorm.DB
+	scopes             RequestScopeFactory
+	work               ProjectWorkFactory
+	cover              ProjectCoverFactory
+	canvasProvisioning bool
 }
 
 // NewStore has no request authority and fails closed for project requests.
 // NewScopedStore must be used by content consumers.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
+
+// WithCanvasProvisioning selects the asynchronous independent-Canvas contract.
+func (s *Store) WithCanvasProvisioning() *Store {
+	bound := *s
+	bound.canvasProvisioning = true
+	return &bound
+}

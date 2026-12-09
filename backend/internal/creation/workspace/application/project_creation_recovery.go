@@ -55,7 +55,8 @@ func (q *ProjectCreationRecoveryQuery) Resolve(ctx context.Context, actor identi
 	if err != nil {
 		return ProjectCreationRecovery{}, fmt.Errorf("resolve project creation: %w", err)
 	}
-	valid := result.State == "unrecorded" && result.ProjectID == nil && result.CanvasID == nil && result.ProjectStatus == nil
+	valid := (result.State == "unrecorded" || result.State == "pending" || result.State == "failed") &&
+		result.ProjectID == nil && result.CanvasID == nil && result.ProjectStatus == nil
 	if result.State == "created" && result.ProjectID != nil && *result.ProjectID != uuid.Nil && result.CanvasID != nil && *result.CanvasID != uuid.Nil && result.ProjectStatus != nil {
 		valid = *result.ProjectStatus == "active" || *result.ProjectStatus == "archived" || *result.ProjectStatus == "copying"
 	}

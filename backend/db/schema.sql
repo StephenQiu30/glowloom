@@ -35,3 +35,4 @@
 \ir schema/29-project-evidence.sql
 \ir schema/30-diagnostics.sql
 \ir schema/31-analytics.sql
+\ir schema/32-canvas-authority.sql

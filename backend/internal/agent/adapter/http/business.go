@@ -28,6 +28,7 @@ type BusinessHandler struct {
 	atomicTool       func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)
 	canvasTools      []app.Tool
 	atomicCanvasTool func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)
+	issueCanvasGrant func(context.Context, uuid.UUID) (domain.Grant, error)
 }
 
 // NewBusinessHandler injects the business store and installed capabilities.
@@ -99,6 +100,9 @@ func (h *BusinessHandler) Register(router *gin.Engine) {
 	h.registerInputSources(g)
 	g.POST("/grants", h.registerGrant)
 	g.POST("/grants/validate", h.validateGrant)
+	if h.issueCanvasGrant != nil {
+		g.POST("/canvas-grants", h.registerCanvasGrant)
+	}
 	g.GET("/runs/:rid/decisions", h.getDecisions)
 	g.POST("/runs/:rid/quiesced", h.quiesceRun)
 	g.POST("/runs/:rid/receipts", h.acknowledgeReceipt)

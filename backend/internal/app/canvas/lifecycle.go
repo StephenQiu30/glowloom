@@ -1,0 +1,241 @@
+package canvas
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	pb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
+	canvascontract "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
+)
+
+const lifecycleAudience = "canvas-service"
+
+type LifecycleStore interface {
+	RegisterProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
+	AbortProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
+	InvalidateAuthority(context.Context, uuid.UUID, []app.AuthorityVersion) error
+	PrepareAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
+	CancelAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
+	CompleteAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
+}
+
+type LifecycleServer struct {
+	pb.UnimplementedCanvasLifecycleServer
+	store LifecycleStore
+	token string
+}
+
+func NewLifecycleServer(store LifecycleStore, token string) *LifecycleServer {
+	return &LifecycleServer{store: store, token: token}
+}
+
+func (s *LifecycleServer) RegisterProject(ctx context.Context, req *pb.ProjectRegistrationRequest) (*pb.ProjectRegistrationReceipt, error) {
+	return s.project(ctx, req, s.store.RegisterProject)
+}
+
+func (s *LifecycleServer) AbortProject(ctx context.Context, req *pb.ProjectRegistrationRequest) (*pb.ProjectRegistrationReceipt, error) {
+	return s.project(ctx, req, s.store.AbortProject)
+}
+
+func (s *LifecycleServer) project(ctx context.Context, req *pb.ProjectRegistrationRequest, action func(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)) (*pb.ProjectRegistrationReceipt, error) {
+	if err := authenticateInternalCanvas(ctx, s.token, lifecycleAudience); err != nil {
+		return nil, err
+	}
+	input := app.ProjectRegistration{Name: req.GetName()}
+	if !readUUIDs(
+		[]string{req.GetOperationId(), req.GetProjectId(), req.GetCanvasId(), req.GetOrgId(), req.GetScopeId()},
+		[]*uuid.UUID{&input.OperationID, &input.ProjectID, &input.CanvasID, &input.OrgID, &input.ScopeID},
+	) || !input.Valid() {
+		return nil, status.Error(codes.InvalidArgument, "invalid project registration")
+	}
+	state, err := action(ctx, input)
+	if err != nil {
+		return nil, lifecycleError(err)
+	}
+	out := &pb.ProjectRegistrationReceipt{OperationId: input.OperationID.String(), ProjectId: input.ProjectID.String(), CanvasId: input.CanvasID.String()}
+	switch state {
+	case app.ProjectRegistered:
+		out.Status = pb.ProjectRegistrationStatus_PROJECT_REGISTRATION_STATUS_CREATED
+	case app.ProjectAborted:
+		out.Status = pb.ProjectRegistrationStatus_PROJECT_REGISTRATION_STATUS_ABORTED
+	default:
+		return nil, lifecycleError(nil)
+	}
+	return out, nil
+}
+
+func (s *LifecycleServer) InvalidateAuthority(ctx context.Context, req *pb.AuthorityInvalidationRequest) (*pb.AuthorityInvalidationReceipt, error) {
+	if err := authenticateInternalCanvas(ctx, s.token, lifecycleAudience); err != nil {
+		return nil, err
+	}
+	eventID, err := uuid.Parse(req.GetEventId())
+	if err != nil || eventID == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid Canvas invalidation event")
+	}
+	if len(req.GetVersions()) > 64 {
+		return nil, status.Error(codes.InvalidArgument, "too many Canvas authority versions")
+	}
+	versions := make([]app.AuthorityVersion, 0, len(req.GetVersions()))
+	for _, version := range req.GetVersions() {
+		id, err := uuid.Parse(version.GetSubjectId())
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid Canvas authority subject")
+		}
+		versions = append(versions, app.AuthorityVersion{Kind: version.GetKind(), Subject: id, Revision: version.GetRevision()})
+	}
+	if err := s.store.InvalidateAuthority(ctx, eventID, versions); err != nil {
+		return nil, lifecycleError(err)
+	}
+	return &pb.AuthorityInvalidationReceipt{EventId: eventID.String()}, nil
+}
+
+func (s *LifecycleServer) PrepareAssetPurge(ctx context.Context, req *pb.AssetPurgeRequest) (*pb.AssetPurgeReceipt, error) {
+	return s.purge(ctx, req, s.store.PrepareAssetPurge)
+}
+
+func (s *LifecycleServer) CancelAssetPurge(ctx context.Context, req *pb.AssetPurgeRequest) (*pb.AssetPurgeReceipt, error) {
+	return s.purge(ctx, req, s.store.CancelAssetPurge)
+}
+
+func (s *LifecycleServer) CompleteAssetPurge(ctx context.Context, req *pb.AssetPurgeRequest) (*pb.AssetPurgeReceipt, error) {
+	return s.purge(ctx, req, s.store.CompleteAssetPurge)
+}
+
+func (s *LifecycleServer) purge(ctx context.Context, req *pb.AssetPurgeRequest, action func(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)) (*pb.AssetPurgeReceipt, error) {
+	if err := authenticateInternalCanvas(ctx, s.token, lifecycleAudience); err != nil {
+		return nil, err
+	}
+	input := canvascontract.AssetPurge{Revision: req.GetAssetRevision()}
+	if !readUUIDs([]string{req.GetAssetId(), req.GetPurgeId()}, []*uuid.UUID{&input.AssetID, &input.PurgeID}) || input.Revision < 1 {
+		return nil, status.Error(codes.InvalidArgument, "invalid Canvas asset purge")
+	}
+	state, err := action(ctx, input)
+	out := &pb.AssetPurgeReceipt{AssetId: input.AssetID.String(), PurgeId: input.PurgeID.String(), AssetRevision: input.Revision}
+	if errors.Is(err, canvascontract.ErrAssetPurgeInUse) {
+		out.Status = pb.AssetPurgeStatus_ASSET_PURGE_STATUS_IN_USE
+		return out, nil
+	}
+	if err != nil {
+		return nil, lifecycleError(err)
+	}
+	switch state {
+	case canvascontract.AssetPurgePrepared:
+		out.Status = pb.AssetPurgeStatus_ASSET_PURGE_STATUS_PREPARED
+	case canvascontract.AssetPurgeCancelled:
+		out.Status = pb.AssetPurgeStatus_ASSET_PURGE_STATUS_CANCELLED
+	case canvascontract.AssetPurgeCompleted:
+		out.Status = pb.AssetPurgeStatus_ASSET_PURGE_STATUS_PURGED
+	default:
+		return nil, lifecycleError(nil)
+	}
+	return out, nil
+}
+
+func lifecycleError(err error) error {
+	if errors.Is(err, app.ErrServiceConflict) || errors.Is(err, canvascontract.ErrAssetFenced) {
+		return status.Error(codes.FailedPrecondition, "Canvas lifecycle command conflicts with durable state")
+	}
+	return status.Error(codes.Unavailable, "Canvas lifecycle command could not be confirmed")
+}
+
+// LifecycleClient attaches only the Backend-to-Canvas credential.
+type LifecycleClient struct {
+	conn   *grpc.ClientConn
+	Client pb.CanvasLifecycleClient
+}
+
+func NewLifecycleClient(origin, token string) (*LifecycleClient, error) {
+	conn, err := newInternalCanvasConn(origin, token)
+	if err != nil {
+		return nil, err
+	}
+	return &LifecycleClient{
+		conn:   conn,
+		Client: pb.NewCanvasLifecycleClient(lifecycleConn{ClientConn: conn, token: token}),
+	}, nil
+}
+
+func (c *LifecycleClient) Close() error { return c.conn.Close() }
+
+func (c *LifecycleClient) RegisterProject(ctx context.Context, input app.ProjectRegistration) (app.ProjectRegistrationState, error) {
+	return lifecycleProject(ctx, input, c.Client.RegisterProject)
+}
+
+func (c *LifecycleClient) AbortProject(ctx context.Context, input app.ProjectRegistration) (app.ProjectRegistrationState, error) {
+	return lifecycleProject(ctx, input, c.Client.AbortProject)
+}
+
+func lifecycleProject(ctx context.Context, input app.ProjectRegistration, action func(context.Context, *pb.ProjectRegistrationRequest, ...grpc.CallOption) (*pb.ProjectRegistrationReceipt, error)) (app.ProjectRegistrationState, error) {
+	if !input.Valid() {
+		return "", app.ErrServiceConflict
+	}
+	out, err := action(ctx, &pb.ProjectRegistrationRequest{
+		OperationId: input.OperationID.String(), ProjectId: input.ProjectID.String(), CanvasId: input.CanvasID.String(),
+		OrgId: input.OrgID.String(), ScopeId: input.ScopeID.String(), Name: input.Name,
+	})
+	if err != nil {
+		return "", err
+	}
+	if out.GetOperationId() != input.OperationID.String() || out.GetProjectId() != input.ProjectID.String() || out.GetCanvasId() != input.CanvasID.String() {
+		return "", app.ErrServiceConflict
+	}
+	switch out.GetStatus() {
+	case pb.ProjectRegistrationStatus_PROJECT_REGISTRATION_STATUS_CREATED:
+		return app.ProjectRegistered, nil
+	case pb.ProjectRegistrationStatus_PROJECT_REGISTRATION_STATUS_ABORTED:
+		return app.ProjectAborted, nil
+	default:
+		return "", app.ErrServiceConflict
+	}
+}
+
+func (c *LifecycleClient) PrepareAssetPurge(ctx context.Context, input canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
+	return lifecycleAsset(ctx, input, c.Client.PrepareAssetPurge)
+}
+
+func (c *LifecycleClient) CancelAssetPurge(ctx context.Context, input canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
+	return lifecycleAsset(ctx, input, c.Client.CancelAssetPurge)
+}
+
+func (c *LifecycleClient) CompleteAssetPurge(ctx context.Context, input canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
+	return lifecycleAsset(ctx, input, c.Client.CompleteAssetPurge)
+}
+
+func lifecycleAsset(ctx context.Context, input canvascontract.AssetPurge, action func(context.Context, *pb.AssetPurgeRequest, ...grpc.CallOption) (*pb.AssetPurgeReceipt, error)) (canvascontract.AssetPurgeState, error) {
+	out, err := action(ctx, &pb.AssetPurgeRequest{AssetId: input.AssetID.String(), PurgeId: input.PurgeID.String(), AssetRevision: input.Revision})
+	if err != nil {
+		return "", err
+	}
+	if out.GetAssetId() != input.AssetID.String() || out.GetPurgeId() != input.PurgeID.String() || out.GetAssetRevision() != input.Revision {
+		return "", app.ErrServiceConflict
+	}
+	switch out.GetStatus() {
+	case pb.AssetPurgeStatus_ASSET_PURGE_STATUS_PREPARED:
+		return canvascontract.AssetPurgePrepared, nil
+	case pb.AssetPurgeStatus_ASSET_PURGE_STATUS_CANCELLED:
+		return canvascontract.AssetPurgeCancelled, nil
+	case pb.AssetPurgeStatus_ASSET_PURGE_STATUS_PURGED:
+		return canvascontract.AssetPurgeCompleted, nil
+	case pb.AssetPurgeStatus_ASSET_PURGE_STATUS_IN_USE:
+		return "", canvascontract.ErrAssetPurgeInUse
+	default:
+		return "", app.ErrServiceConflict
+	}
+}
+
+type lifecycleConn struct {
+	*grpc.ClientConn
+	token string
+}
+
+func (c lifecycleConn) Invoke(ctx context.Context, method string, args, reply any, opts ...grpc.CallOption) error {
+	ctx, cancel := internalCanvasCredentials(ctx, c.token, lifecycleAudience)
+	defer cancel()
+	return c.ClientConn.Invoke(ctx, method, args, reply, opts...)
+}

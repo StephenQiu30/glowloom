@@ -13,6 +13,7 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -33,11 +34,32 @@ var (
 	canvasMCPDeleteRole = []string{"producer", "production", "edit"}
 )
 
+type canvasToolStore interface {
+	ReadCall(context.Context, uuid.UUID, uuid.UUID, domain.CallIdentity) (domain.CallReceipt, error)
+	ValidateGrant(context.Context, domain.Grant) (domain.Grant, error)
+	ExecuteAtomicTool(context.Context, string, domain.CallInput, func(*gorm.DB, domain.Scope, uuid.UUID) (domain.CallResult, error)) (domain.CallReceipt, error)
+}
+
+type canvasToolRunner struct {
+	store       canvasToolStore
+	db          *gorm.DB
+	graph       func(*gorm.DB) *pgcanvas.Store
+	target      func(context.Context, *gorm.DB, domain.Scope) (domain.Scope, error)
+	mainCanvas  func(context.Context, domain.Scope) (uuid.UUID, error)
+	verifyMedia func(context.Context, domain.Scope) mediaAssetVerifier
+	runtime     canvas.YjsCommandRuntime
+	notify      func(uuid.UUID)
+}
+
 // CanvasMCPTools constructs the high-level declarative MCP tool catalog mounted at /internal/canvas-mcp.
 func (b *Boundary) CanvasMCPTools() []app.Tool {
 	if b == nil || b.canvasRuntime == nil {
 		return nil
 	}
+	return canvasMCPToolCatalog()
+}
+
+func canvasMCPToolCatalog() []app.Tool {
 	return []app.Tool{
 		{
 			Descriptor: app.ToolDescriptor{
@@ -97,7 +119,7 @@ func (b *Boundary) CanvasMCPTools() []app.Tool {
 	}
 }
 
-func (b *Boundary) resolveCanvasTargetID(ctx context.Context, scope domain.Scope, requested *uuid.UUID) (uuid.UUID, error) {
+func (b *canvasToolRunner) resolveCanvasTargetID(ctx context.Context, scope domain.Scope, requested *uuid.UUID) (uuid.UUID, error) {
 	if requested != nil && *requested != uuid.Nil {
 		if scope.CanvasID != nil && *scope.CanvasID != *requested {
 			return uuid.Nil, domain.ErrNotFound
@@ -107,7 +129,13 @@ func (b *Boundary) resolveCanvasTargetID(ctx context.Context, scope domain.Scope
 	if scope.CanvasID != nil && *scope.CanvasID != uuid.Nil {
 		return *scope.CanvasID, nil
 	}
-	// Short Drama Studio <-> Canvas integration: fall back to the project's initial canvas.
+	if b.mainCanvas == nil {
+		return uuid.Nil, domain.ErrNotFound
+	}
+	return b.mainCanvas(ctx, scope)
+}
+
+func (b *Boundary) mainCanvasTarget(ctx context.Context, scope domain.Scope) (uuid.UUID, error) {
 	var row struct {
 		InitialCanvasID *uuid.UUID `gorm:"column:initial_canvas_id"`
 	}
@@ -158,6 +186,14 @@ func (b *Boundary) AtomicCanvasTool(ctx context.Context, name string, in domain.
 	if b == nil || b.canvasRuntime == nil {
 		return domain.CallReceipt{}, domain.ErrUnavailable
 	}
+	runner := canvasToolRunner{
+		store: b.Store, db: b.db, graph: canvasStore, target: canvasTargetScope, mainCanvas: b.mainCanvasTarget,
+		verifyMedia: b.verifyProjectMediaAsset, runtime: b.canvasRuntime, notify: b.canvasNotify,
+	}
+	return runner.execute(ctx, name, in)
+}
+
+func (b *canvasToolRunner) execute(ctx context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
 	if in.MaxMicros < 0 || in.Call.InputHash != domain.Hash(in.Input) {
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
@@ -177,7 +213,7 @@ func (b *Boundary) AtomicCanvasTool(ctx context.Context, name string, in domain.
 	}
 }
 
-func (b *Boundary) executeCanvasReadGuide(in domain.CallInput) (domain.CallReceipt, error) {
+func (b *canvasToolRunner) executeCanvasReadGuide(in domain.CallInput) (domain.CallReceipt, error) {
 	var input struct {
 		Topics []string `json:"topics,omitempty"`
 	}
@@ -201,7 +237,7 @@ func (b *Boundary) executeCanvasReadGuide(in domain.CallInput) (domain.CallRecei
 	}, nil
 }
 
-func (b *Boundary) executeCanvasInspect(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
+func (b *canvasToolRunner) executeCanvasInspect(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
 	var input struct {
 		CanvasID     *uuid.UUID  `json:"canvas_id,omitempty"`
 		NodeIDs      []uuid.UUID `json:"node_ids,omitempty"`
@@ -212,7 +248,7 @@ func (b *Boundary) executeCanvasInspect(ctx context.Context, in domain.CallInput
 			return domain.CallReceipt{}, err
 		}
 	}
-	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
+	grant, err := b.store.ValidateGrant(ctx, in.Grant)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -222,11 +258,11 @@ func (b *Boundary) executeCanvasInspect(ctx context.Context, in domain.CallInput
 	}
 	scopeWithCanvas := grant.Scope
 	scopeWithCanvas.CanvasID = &canvasID
-	target, err := canvasTargetScope(ctx, b.db, scopeWithCanvas)
+	target, err := b.target(ctx, b.db, scopeWithCanvas)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	state, err := canvasStore(b.db).LoadYjs(ctx, app.Principal(target), canvasID)
+	state, err := b.graph(b.db).LoadYjs(ctx, app.Principal(target), canvasID)
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
 	}
@@ -336,9 +372,9 @@ func (b *Boundary) executeCanvasInspect(ctx context.Context, in domain.CallInput
 	}, nil
 }
 
-func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
+func (b *canvasToolRunner) executeCanvasCreateScene(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
 	// Return prior committed receipt immediately on idempotent replay.
-	if old, err := b.Store.ReadCall(ctx, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call); err == nil {
+	if old, err := b.store.ReadCall(ctx, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call); err == nil {
 		if old.Kind != "tool" || old.Name != canvasMCPCreateSceneTool || old.Call.InputHash != in.Call.InputHash || old.MaxMicros != in.MaxMicros {
 			return domain.CallReceipt{}, domain.ErrConflict
 		}
@@ -347,7 +383,7 @@ func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallI
 		return domain.CallReceipt{}, err
 	}
 
-	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
+	grant, err := b.store.ValidateGrant(ctx, in.Grant)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -361,7 +397,7 @@ func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallI
 	}
 	scopeWithCanvas := grant.Scope
 	scopeWithCanvas.CanvasID = &canvasID
-	target, err := canvasTargetScope(ctx, b.db, scopeWithCanvas)
+	target, err := b.target(ctx, b.db, scopeWithCanvas)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -372,7 +408,7 @@ func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallI
 	}
 	commandID := uuid.NewSHA1(grant.RootRunID, []byte("canvas-mcp:scene:"+grant.SubmissionID.String()+":"+opKey))
 	actor := app.Principal(target)
-	verifyMedia := b.verifyProjectMediaAsset(ctx, grant.Scope)
+	verifyMedia := b.verifyMedia(ctx, grant.Scope)
 
 	maxAttempts := 1
 	if input.ExpectedRevision == nil {
@@ -380,7 +416,7 @@ func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallI
 	}
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		store := canvasStore(b.db)
+		store := b.graph(b.db)
 		state, err := store.LoadYjs(ctx, actor, canvasID)
 		if err != nil {
 			return domain.CallReceipt{}, businessError(err)
@@ -398,7 +434,7 @@ func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallI
 			return validationFailureReceipt(canvasMCPCreateSceneTool, in, report), nil
 		}
 
-		prepared, err := canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, actor, canvasID, canvas.YjsCommandInput{
+		prepared, err := canvas.NewYjsService(store, b.runtime).PrepareCommands(ctx, actor, canvasID, canvas.YjsCommandInput{
 			CommandID:         commandID,
 			SessionID:         grant.SubmissionID,
 			ExpectedRevision:  expectedRev,
@@ -412,13 +448,13 @@ func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallI
 			return domain.CallReceipt{}, businessError(err)
 		}
 
-		receipt, err := b.Store.ExecuteAtomicTool(ctx, canvasMCPCreateSceneTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+		receipt, err := b.store.ExecuteAtomicTool(ctx, canvasMCPCreateSceneTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
 			s.CanvasID = &canvasID
-			txTarget, err := canvasTargetScope(ctx, tx, s)
+			txTarget, err := b.target(tx.Statement.Context, tx, s)
 			if err != nil {
 				return domain.CallResult{}, err
 			}
-			commitReceipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, app.Principal(txTarget), prepared)
+			commitReceipt, err := canvas.NewYjsService(b.graph(tx), b.runtime).CommitCommands(tx.Statement.Context, app.Principal(txTarget), prepared)
 			if err != nil {
 				return domain.CallResult{}, businessError(err)
 			}
@@ -452,16 +488,16 @@ func (b *Boundary) executeCanvasCreateScene(ctx context.Context, in domain.CallI
 			}
 			return domain.CallReceipt{}, err
 		}
-		if receipt.Status == domain.CallStatusCompleted && b.canvasNotify != nil {
-			b.canvasNotify(canvasID)
+		if receipt.Status == domain.CallStatusCompleted && b.notify != nil {
+			b.notify(canvasID)
 		}
 		return receipt, nil
 	}
 	return domain.CallReceipt{}, domain.ErrConflict
 }
 
-func (b *Boundary) executeCanvasPatchNodes(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
-	if old, err := b.Store.ReadCall(ctx, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call); err == nil {
+func (b *canvasToolRunner) executeCanvasPatchNodes(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
+	if old, err := b.store.ReadCall(ctx, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call); err == nil {
 		if old.Kind != "tool" || old.Name != canvasMCPPatchNodesTool || old.Call.InputHash != in.Call.InputHash || old.MaxMicros != in.MaxMicros {
 			return domain.CallReceipt{}, domain.ErrConflict
 		}
@@ -470,7 +506,7 @@ func (b *Boundary) executeCanvasPatchNodes(ctx context.Context, in domain.CallIn
 		return domain.CallReceipt{}, err
 	}
 
-	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
+	grant, err := b.store.ValidateGrant(ctx, in.Grant)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -495,12 +531,12 @@ func (b *Boundary) executeCanvasPatchNodes(ctx context.Context, in domain.CallIn
 	}
 	scopeWithCanvas := grant.Scope
 	scopeWithCanvas.CanvasID = &canvasID
-	target, err := canvasTargetScope(ctx, b.db, scopeWithCanvas)
+	target, err := b.target(ctx, b.db, scopeWithCanvas)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
 	actor := app.Principal(target)
-	store := canvasStore(b.db)
+	store := b.graph(b.db)
 	state, err := store.LoadYjs(ctx, actor, canvasID)
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
@@ -529,7 +565,7 @@ func (b *Boundary) executeCanvasPatchNodes(ctx context.Context, in domain.CallIn
 	if report != nil {
 		return validationFailureReceipt(canvasMCPPatchNodesTool, in, report), nil
 	}
-	prepared, err := canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, actor, canvasID, canvas.YjsCommandInput{
+	prepared, err := canvas.NewYjsService(store, b.runtime).PrepareCommands(ctx, actor, canvasID, canvas.YjsCommandInput{
 		CommandID:         commandID,
 		SessionID:         grant.SubmissionID,
 		ExpectedRevision:  input.ExpectedRevision,
@@ -540,13 +576,13 @@ func (b *Boundary) executeCanvasPatchNodes(ctx context.Context, in domain.CallIn
 		return domain.CallReceipt{}, businessError(err)
 	}
 
-	receipt, err := b.Store.ExecuteAtomicTool(ctx, canvasMCPPatchNodesTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+	receipt, err := b.store.ExecuteAtomicTool(ctx, canvasMCPPatchNodesTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
 		s.CanvasID = &canvasID
-		txTarget, err := canvasTargetScope(ctx, tx, s)
+		txTarget, err := b.target(tx.Statement.Context, tx, s)
 		if err != nil {
 			return domain.CallResult{}, err
 		}
-		commitReceipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, app.Principal(txTarget), prepared)
+		commitReceipt, err := canvas.NewYjsService(b.graph(tx), b.runtime).CommitCommands(tx.Statement.Context, app.Principal(txTarget), prepared)
 		if err != nil {
 			return domain.CallResult{}, businessError(err)
 		}
@@ -562,14 +598,14 @@ func (b *Boundary) executeCanvasPatchNodes(ctx context.Context, in domain.CallIn
 		})
 		return domain.CallResult{Status: domain.CallStatusCompleted, Result: body}, err
 	})
-	if err == nil && receipt.Status == domain.CallStatusCompleted && b.canvasNotify != nil {
-		b.canvasNotify(canvasID)
+	if err == nil && receipt.Status == domain.CallStatusCompleted && b.notify != nil {
+		b.notify(canvasID)
 	}
 	return receipt, err
 }
 
-func (b *Boundary) executeCanvasDeleteElements(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
-	if old, err := b.Store.ReadCall(ctx, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call); err == nil {
+func (b *canvasToolRunner) executeCanvasDeleteElements(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
+	if old, err := b.store.ReadCall(ctx, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call); err == nil {
 		if old.Kind != "tool" || old.Name != canvasMCPDeleteElementsTool || old.Call.InputHash != in.Call.InputHash || old.MaxMicros != in.MaxMicros {
 			return domain.CallReceipt{}, domain.ErrConflict
 		}
@@ -578,7 +614,7 @@ func (b *Boundary) executeCanvasDeleteElements(ctx context.Context, in domain.Ca
 		return domain.CallReceipt{}, err
 	}
 
-	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
+	grant, err := b.store.ValidateGrant(ctx, in.Grant)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -603,12 +639,12 @@ func (b *Boundary) executeCanvasDeleteElements(ctx context.Context, in domain.Ca
 	}
 	scopeWithCanvas := grant.Scope
 	scopeWithCanvas.CanvasID = &canvasID
-	target, err := canvasTargetScope(ctx, b.db, scopeWithCanvas)
+	target, err := b.target(ctx, b.db, scopeWithCanvas)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
 	actor := app.Principal(target)
-	store := canvasStore(b.db)
+	store := b.graph(b.db)
 	state, err := store.LoadYjs(ctx, actor, canvasID)
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
@@ -637,7 +673,7 @@ func (b *Boundary) executeCanvasDeleteElements(ctx context.Context, in domain.Ca
 		opKey = in.Call.CallID
 	}
 	commandID := uuid.NewSHA1(grant.RootRunID, []byte("canvas-mcp:delete:"+grant.SubmissionID.String()+":"+opKey))
-	prepared, err := canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, actor, canvasID, canvas.YjsCommandInput{
+	prepared, err := canvas.NewYjsService(store, b.runtime).PrepareCommands(ctx, actor, canvasID, canvas.YjsCommandInput{
 		CommandID:         commandID,
 		SessionID:         grant.SubmissionID,
 		ExpectedRevision:  input.ExpectedRevision,
@@ -648,13 +684,13 @@ func (b *Boundary) executeCanvasDeleteElements(ctx context.Context, in domain.Ca
 		return domain.CallReceipt{}, businessError(err)
 	}
 
-	receipt, err := b.Store.ExecuteAtomicTool(ctx, canvasMCPDeleteElementsTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+	receipt, err := b.store.ExecuteAtomicTool(ctx, canvasMCPDeleteElementsTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
 		s.CanvasID = &canvasID
-		txTarget, err := canvasTargetScope(ctx, tx, s)
+		txTarget, err := b.target(tx.Statement.Context, tx, s)
 		if err != nil {
 			return domain.CallResult{}, err
 		}
-		commitReceipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, app.Principal(txTarget), prepared)
+		commitReceipt, err := canvas.NewYjsService(b.graph(tx), b.runtime).CommitCommands(tx.Statement.Context, app.Principal(txTarget), prepared)
 		if err != nil {
 			return domain.CallResult{}, businessError(err)
 		}
@@ -671,8 +707,8 @@ func (b *Boundary) executeCanvasDeleteElements(ctx context.Context, in domain.Ca
 		})
 		return domain.CallResult{Status: domain.CallStatusCompleted, Result: body}, err
 	})
-	if err == nil && receipt.Status == domain.CallStatusCompleted && b.canvasNotify != nil {
-		b.canvasNotify(canvasID)
+	if err == nil && receipt.Status == domain.CallStatusCompleted && b.notify != nil {
+		b.notify(canvasID)
 	}
 	return receipt, err
 }

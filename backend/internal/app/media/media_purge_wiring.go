@@ -108,6 +108,10 @@ func ProvideMediaPurgeStore(database *gorm.DB) *pgmedia.PurgeStore {
 	return pgmedia.NewScopedPurgeStore(database, NewMediaLibraryProjectAccess, provideMediaLibraryWorkGuards, provideMediaReferenceOwners, time.Now, NewMediaScopeAccess)
 }
 
+func ProvideIndependentCanvasMediaPurgeStore(database *gorm.DB) *pgmedia.PurgeStore {
+	return ProvideMediaPurgeStore(database).WithCanvasFence()
+}
+
 // NewMediaWorkerReferenceOwners composes retained owners without an initiating request session.
 func NewMediaWorkerReferenceOwners(tx *gorm.DB) mediaapp.LibraryReferences {
 	return provideMediaReferenceOwnersWithAccess(tx, scopewire.ProvideWorkerProjectContentAccess(tx), NewMediaLibraryWorkerProjectAccess, NewMediaWorkerScopeAccess)
@@ -122,4 +126,10 @@ func ProvideMediaPurgeWorkerStore(database *gorm.DB) *pgmedia.PurgeStore {
 func NewRoutedMediaPurgeWorker(database *gorm.DB, registry *objectstorage.Registry) (*mediaapp.PurgeWorker, *pgmedia.PurgeStore) {
 	store := ProvideMediaPurgeWorkerStore(database)
 	return mediaapp.NewPurgeWorker(store, mediaobjects.NewRoutedPurgeObjects(registry)), store
+}
+
+func NewIndependentCanvasMediaPurgeWorker(database *gorm.DB, registry *objectstorage.Registry, canvas mediaapp.PurgeCanvasBoundary) (*mediaapp.PurgeWorker, *pgmedia.PurgeStore) {
+	store := ProvideMediaPurgeWorkerStore(database).WithCanvasFence()
+	worker := mediaapp.NewPurgeWorker(store, mediaobjects.NewRoutedPurgeObjects(registry)).WithCanvasFence(store, canvas)
+	return worker, store
 }

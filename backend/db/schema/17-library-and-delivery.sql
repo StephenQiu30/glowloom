@@ -1,23 +1,7 @@
--- Canvas asset collections and preferences.
-ALTER TABLE canvas.document
- ADD COLUMN asset_collection text NOT NULL DEFAULT 'current';
-DO $$ BEGIN
- IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='canvas.document'::regclass AND conname='document_asset_collection_check') THEN
-  ALTER TABLE canvas.document ADD CONSTRAINT document_asset_collection_check CHECK(asset_collection IN ('current','legacy'));
- END IF;
-END $$;
-CREATE TABLE canvas.asset_preference (
- actor_id uuid NOT NULL REFERENCES identity."user"(id),
- scope_id uuid NOT NULL REFERENCES workspace.creation_scope(id),
- document_id uuid NOT NULL REFERENCES canvas.document(id),
- favorite boolean NOT NULL DEFAULT false,
- revision bigint NOT NULL DEFAULT 1 CHECK(revision>0),
- updated_at timestamptz NOT NULL DEFAULT now(),
- PRIMARY KEY(actor_id,scope_id,document_id)
-);
+\ir canvas/features.sql
+ALTER TABLE canvas.asset_preference ADD FOREIGN KEY (actor_id) REFERENCES identity."user"(id);
+ALTER TABLE canvas.asset_preference ADD FOREIGN KEY (scope_id) REFERENCES workspace.creation_scope(id);
 GRANT SELECT,INSERT,UPDATE ON canvas.asset_preference TO glowloom_app;
-CREATE INDEX ix_canvas_asset_favorites ON canvas.asset_preference(actor_id,scope_id,document_id) WHERE favorite;
-
 
 -- Personal views never alter operation execution or shared media ownership.
 CREATE TABLE operation.personal_history_record (
@@ -147,18 +131,9 @@ GRANT UPDATE(status,revision,dispatch_started_at,execution_id,provider_log_id,er
 -- No DELETE or mutation of original actor/scope/intent/key/catalog/voice/cost.
 
 
--- Asset-entry creation receipt.
-CREATE TABLE canvas.asset_creation_receipt (
- actor_id uuid NOT NULL REFERENCES identity."user"(id),
- scope_id uuid NOT NULL REFERENCES workspace.creation_scope(id),
- idem_key uuid NOT NULL,
- request_hash text NOT NULL CHECK(length(request_hash)=64),
- project_id uuid NOT NULL REFERENCES workspace.project(id),
- document_id uuid NOT NULL REFERENCES canvas.document(id),
- response_body jsonb NOT NULL,
- created_at timestamptz NOT NULL DEFAULT now(),
- PRIMARY KEY(actor_id,idem_key)
-);
+ALTER TABLE canvas.asset_creation_receipt ADD FOREIGN KEY (actor_id) REFERENCES identity."user"(id);
+ALTER TABLE canvas.asset_creation_receipt ADD FOREIGN KEY (scope_id) REFERENCES workspace.creation_scope(id);
+ALTER TABLE canvas.asset_creation_receipt ADD FOREIGN KEY (project_id) REFERENCES workspace.project(id);
 GRANT SELECT,INSERT ON canvas.asset_creation_receipt TO glowloom_app;
 
 -- Physical identities for script sources, versions and copied objects.
@@ -222,18 +197,8 @@ GRANT SELECT ON media.storage_empty_deployment_evidence TO glowloom_app;
 -- Script copy admission freezes its own output work in the caller transaction.
 ALTER TABLE script.copy_snapshot ADD COLUMN storage_intent_id uuid REFERENCES media.storage_work_intent(id);
 
--- Private canvas assistant history; generation drafts and tasks keep their owners.
-CREATE TABLE canvas.assistant_session (
- id uuid PRIMARY KEY,
- canvas_id uuid NOT NULL REFERENCES canvas.document(id),
- project_id uuid NOT NULL REFERENCES workspace.project(id),
- actor_id uuid NOT NULL REFERENCES identity."user"(id),
- title text NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 128),
- revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
- turns jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(turns)='array' AND jsonb_array_length(turns)<=64 AND octet_length(turns::text)<=65536),
- updated_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX assistant_session_owner ON canvas.assistant_session(canvas_id,actor_id,updated_at DESC,id);
+ALTER TABLE canvas.assistant_session ADD FOREIGN KEY (project_id) REFERENCES workspace.project(id);
+ALTER TABLE canvas.assistant_session ADD FOREIGN KEY (actor_id) REFERENCES identity."user"(id);
 GRANT SELECT,INSERT,UPDATE ON canvas.assistant_session TO glowloom_app;
 
 -- Portable timeline artifacts, including native draft ZIPs.
@@ -262,20 +227,7 @@ GRANT UPDATE(artifact_id) ON mediatool.export_job TO glowloom_app;
 
 -- Volcengine creation presets.
 
--- Private director recovery does not alter the authoritative Yjs document.
-CREATE SEQUENCE canvas.director_recovery_revision AS integer NO CYCLE;
 GRANT USAGE ON SEQUENCE canvas.director_recovery_revision TO glowloom_app;
-CREATE TABLE canvas.director_recovery (
- actor_id uuid NOT NULL,
- document_id uuid NOT NULL REFERENCES canvas.document(id) ON DELETE CASCADE,
- node_id uuid NOT NULL,
- revision bigint NOT NULL CHECK(revision BETWEEN 1 AND 2147483647),
- epoch uuid NOT NULL,
- base_fingerprint text NOT NULL CHECK(base_fingerprint ~ '^[0-9a-f]{64}$'),
- director jsonb NOT NULL CHECK(octet_length(director::text)<=600000),
- updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- PRIMARY KEY(actor_id,document_id,node_id)
-);
 GRANT SELECT,INSERT,UPDATE,DELETE ON canvas.director_recovery TO glowloom_app;
 
 -- A new immutable preset version; existing connection snapshots stay unchanged.

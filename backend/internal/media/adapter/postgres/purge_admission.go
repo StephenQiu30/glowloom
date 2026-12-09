@@ -156,7 +156,8 @@ func (s *PurgeStore) CreatePurge(ctx context.Context, actor application.Actor, i
 			if err != nil || len(body) > 1<<20 {
 				return application.ErrUnavailable
 			}
-			purgeItem := purgeItemRow{JobID: job, ItemIndex: index, ItemID: item.ID, AssetID: item.AssetID, Frozen: body, Status: state, FailureCode: failure}
+			purgeItem := purgeItemRow{JobID: job, ItemIndex: index, ItemID: item.ID, AssetID: item.AssetID, Frozen: body, Status: state, FailureCode: failure,
+				CanvasFenceRequired: s.canvasFence && frozen.Asset != nil}
 			if err := tx.Create(&purgeItem).Error; err != nil {
 				return err
 			}

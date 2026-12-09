@@ -1449,7 +1449,10 @@ export class SessionService implements AgentApplication {
         !selectionRequired &&
         !hasCanvasReferences &&
         !domain.contract.tools.some(
-          (tool) => !tool.server || tool.server === 'glowloom',
+          (tool) =>
+            !tool.server ||
+            tool.server === 'glowloom' ||
+            tool.server === 'canvas',
         )
           ? {}
           : await this.mcpSessionManager

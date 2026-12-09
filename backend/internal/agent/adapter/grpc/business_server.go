@@ -18,6 +18,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 )
 
 const maxBusinessGRPCBytes = 8 << 20
@@ -54,8 +55,13 @@ func WithDispatchControlPlane(control DispatchControlPlane) ServerOption {
 // BusinessServer implements glowloom.agent.AgentBusinessServer over gRPC.
 type BusinessServer struct {
 	agentpb.UnimplementedAgentBusinessServer
-	skills   SkillCatalogStore
-	dispatch DispatchControlPlane
+	skills          SkillCatalogStore
+	dispatch        DispatchControlPlane
+	canvasAuthority canvaspb.CanvasAuthorityServer
+}
+
+func WithCanvasAuthority(authority canvaspb.CanvasAuthorityServer) ServerOption {
+	return func(s *BusinessServer) { s.canvasAuthority = authority }
 }
 
 // NewBusinessServer constructs an AgentBusiness gRPC handler.
@@ -71,12 +77,22 @@ func NewBusinessServer(skills SkillCatalogStore, opts ...ServerOption) *Business
 
 // NewServer constructs an authenticated gRPC server hosting AgentBusiness.
 func NewServer(skills SkillCatalogStore, businessToken string, opts ...ServerOption) *gogrpc.Server {
+	business := NewBusinessServer(skills, opts...)
+	authenticate := businessAuthInterceptor(businessToken)
 	srv := gogrpc.NewServer(
 		gogrpc.MaxRecvMsgSize(maxBusinessGRPCBytes),
 		gogrpc.MaxSendMsgSize(maxBusinessGRPCBytes),
-		gogrpc.UnaryInterceptor(businessAuthInterceptor(businessToken)),
+		gogrpc.UnaryInterceptor(func(ctx context.Context, req any, info *gogrpc.UnaryServerInfo, handler gogrpc.UnaryHandler) (any, error) {
+			if business.canvasAuthority != nil && strings.HasPrefix(info.FullMethod, "/glowloom.canvas.CanvasAuthority/") {
+				return handler(ctx, req) // CanvasAuthority authenticates its separate caller credential.
+			}
+			return authenticate(ctx, req, info, handler)
+		}),
 	)
-	agentpb.RegisterAgentBusinessServer(srv, NewBusinessServer(skills, opts...))
+	agentpb.RegisterAgentBusinessServer(srv, business)
+	if business.canvasAuthority != nil {
+		canvaspb.RegisterCanvasAuthorityServer(srv, business.canvasAuthority)
+	}
 	return srv
 }
 

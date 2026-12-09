@@ -12,12 +12,14 @@ import {
 export function requireCreationRecovery(value: unknown) {
   const result = value as API.ProjectCreationRecoveryResponse | null;
   if (
-    result?.state === "unrecorded" &&
+    (result?.state === "unrecorded" ||
+      result?.state === "pending" ||
+      result?.state === "failed") &&
     result.project_id === null &&
     result.canvas_id === null &&
     result.project_status === null
   )
-    return { state: "unrecorded" as const };
+    return { state: result.state };
   if (
     result?.state === "created" &&
     isProjectID(result.project_id) &&
@@ -245,10 +247,45 @@ export class ProjectCreationController {
     }
     this.publish({ phase: initial ? "preflight" : "checking_result", intent });
     try {
-      const recovery = requireCreationRecovery(
+      let recovery = requireCreationRecovery(
         await this.ports.resolve(intent.key),
       );
       this.assert(context, run);
+      for (
+        let attempt = 0;
+        recovery.state === "pending" && attempt < 15;
+        attempt++
+      ) {
+        this.publish({ phase: "checking_result", intent });
+        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        this.assert(context, run);
+        recovery = requireCreationRecovery(
+          await this.ports.resolve(intent.key),
+        );
+        this.assert(context, run);
+      }
+      if (recovery.state === "pending") {
+        this.publish({
+          phase: "unknown",
+          intent,
+          message: "画布仍在准备中，请稍后确认原创建结果。",
+        });
+        return;
+      }
+      if (recovery.state === "failed") {
+        await this.ports.intents.acknowledge(
+          context,
+          intent.key,
+          intent.localRevision,
+          "provisioning_failed",
+        );
+        this.assert(context, run);
+        this.publish({
+          phase: "rejected",
+          message: "画布创建失败，原项目准备工作已终止。可以重新发起创建。",
+        });
+        return;
+      }
       if (recovery.state === "created") {
         if (recovery.status === "copying") {
           this.publish({

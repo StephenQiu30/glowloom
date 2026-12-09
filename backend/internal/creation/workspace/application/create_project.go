@@ -100,7 +100,7 @@ func (c *CreateProjectCommand) execute(ctx context.Context, actor identityapp.Pr
 		saved.Description != project.Description || saved.AspectRatio != project.AspectRatio ||
 		saved.StyleType != project.StyleType || saved.StyleSubtype != project.StyleSubtype ||
 		saved.StylePresetID != project.StylePresetID || saved.Resolution != "1080p" ||
-		saved.AllowOverseasModels || saved.Status != "active" || saved.Revision != 1 ||
+		saved.AllowOverseasModels || (saved.Status != "active" && (request == nil || saved.Status != "provisioning")) || saved.Revision != 1 ||
 		saved.IsDelete || saved.ArchivedAt != nil || saved.DeleteTime != nil ||
 		saved.PurgeAfter != nil || saved.CreateTime.IsZero() || saved.UpdateTime.IsZero() {
 		return workspacesource.CreatedProject{}, workspacesource.ErrInvalidCreateProject

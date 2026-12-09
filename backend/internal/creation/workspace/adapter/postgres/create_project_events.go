@@ -51,6 +51,12 @@ func (s *Store) createProject(ctx context.Context, actor identityapp.Principal, 
 		(actor.ScopeID == uuid.Nil || actor.SessionID == uuid.Nil || actor.CredentialEpoch < 1) {
 		return domain.Project{}, identityapp.ErrForbidden
 	}
+	if s.canvasProvisioning {
+		if request == nil {
+			return domain.Project{}, workspacesource.ErrInvalidCreateProject
+		}
+		return s.reserveCanvasProject(ctx, actor, project, events, *request)
+	}
 	var saved domain.Project
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.requireScope(ctx, tx, actor, true); err != nil {
@@ -68,17 +74,8 @@ func (s *Store) createProject(ctx context.Context, actor identityapp.Principal, 
 		if err := createProjectRowsInTx(tx, project, actor.ScopeID); err != nil {
 			return err
 		}
-		for _, event := range events {
-			result := tx.Exec(`
-				INSERT INTO infra.outbox (id, topic, partition_key, payload)
-				VALUES (?::uuid, ?, ?, ?::jsonb)
-			`, event.ID.String(), event.Topic, event.PartitionKey, string(event.Payload))
-			if result.Error != nil {
-				return fmt.Errorf("insert project event %s: %w", event.Topic, result.Error)
-			}
-			if result.RowsAffected != 1 {
-				return fmt.Errorf("insert project event %s: inserted %d rows", event.Topic, result.RowsAffected)
-			}
+		if err := insertProjectEvents(tx, events); err != nil {
+			return err
 		}
 		var err error
 		saved, err = readProjectInTx(tx, actor.OrgID, project.ID)
@@ -94,6 +91,20 @@ func (s *Store) createProject(ctx context.Context, actor identityapp.Principal, 
 		return domain.Project{}, fmt.Errorf("create project transaction: %w", err)
 	}
 	return saved, nil
+}
+
+func insertProjectEvents(tx *gorm.DB, events []identityapp.OutboxEvent) error {
+	for _, event := range events {
+		result := tx.Exec(`INSERT INTO infra.outbox (id,topic,partition_key,payload) VALUES (?,?,?,?::jsonb)`,
+			event.ID, event.Topic, event.PartitionKey, string(event.Payload))
+		if result.Error != nil {
+			return fmt.Errorf("insert project event %s: %w", event.Topic, result.Error)
+		}
+		if result.RowsAffected != 1 {
+			return fmt.Errorf("insert project event %s: inserted %d rows", event.Topic, result.RowsAffected)
+		}
+	}
+	return nil
 }
 
 type projectEvent struct {

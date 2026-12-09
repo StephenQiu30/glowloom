@@ -16,6 +16,7 @@ import (
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	canvascontract "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 )
 
 // projectionLog records accepted business effects for retention and deletion proof.
@@ -66,6 +67,15 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 	}
 	if err := s.validateComposerReferences(ctx, tx, a, p, sourceNodes); err != nil {
 		return 0, err
+	}
+	refs, err := projectionRetainedMedia(doc, candidate.Document, domain.Document{Nodes: candidate.IntermediateNodes})
+	if err != nil {
+		return 0, err
+	}
+	if s.independent {
+		if err := FenceAssetReferences(tx, refs); err != nil {
+			return 0, err
+		}
 	}
 	// A savepoint keeps deterministic identity collisions durable while rolling
 	// back every graph/input/activity effect from this attempted batch.
@@ -120,10 +130,6 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 	effects := candidate.Effects
 	if effects == nil {
 		effects = []domain.Effect{}
-	}
-	refs, err := projectionRetainedMedia(doc, updated, domain.Document{Nodes: candidate.IntermediateNodes})
-	if err != nil {
-		return 0, err
 	}
 	log := projectionLog{OriginalBase: doc.Revision, MediaReferences: refs, Operations: operations, Effects: effects, Touches: candidate.Changes}
 	body, err := json.Marshal(log)
@@ -208,7 +214,7 @@ func projectionBusinessCode(err error) string {
 		return "source_unavailable"
 	case errors.Is(err, promptdomain.ErrInvalidDraft):
 		return "invalid_operation"
-	case errors.Is(err, media.ErrNotFound):
+	case errors.Is(err, media.ErrNotFound), errors.Is(err, canvascontract.ErrAssetFenced):
 		return "source_unavailable"
 	default:
 		return ""

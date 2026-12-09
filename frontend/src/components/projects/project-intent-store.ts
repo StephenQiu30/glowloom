@@ -33,7 +33,11 @@ type Generations = Pick<
   "sessionGeneration" | "scopeGeneration"
 >;
 type CleanupMode = "active_logout" | "identity_change" | "passive_expiry";
-type Acknowledgement = "opened" | "target_unavailable" | "validation_rejected";
+type Acknowledgement =
+  | "opened"
+  | "target_unavailable"
+  | "validation_rejected"
+  | "provisioning_failed";
 export class ProjectIntentStore {
   private active: ProjectCreationContext | null = null;
   private pendingStrongClear = false;
@@ -251,6 +255,7 @@ export class ProjectIntentStore {
         !intent ||
         !(
           reason === "target_unavailable" ||
+          (reason === "provisioning_failed" && intent.phase !== "created") ||
           (reason === "opened" && intent.phase === "created") ||
           (reason === "validation_rejected" &&
             intent.phase === "rejected" &&

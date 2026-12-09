@@ -110,9 +110,11 @@ jobs:
           fixture=../.github/fixtures/services.yml
           if [[ "$FULL_REGRESSION" == true ]]; then
             docker compose -f "$fixture" up -d --wait --wait-timeout 150
-            docker compose -f "$fixture" exec -T kafka \
-              /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create \
-              --topic glowloom.diagnostic-ci.diagnostics --partitions 1 --replication-factor 1
+            for topic in glowloom.diagnostic-ci.diagnostics glowloom.workspace.project_canvas_provision glowloom.canvas.authority_invalidated; do
+              docker compose -f "$fixture" exec -T kafka \
+                /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create \
+                --topic "$topic" --partitions 1 --replication-factor 1
+            done
           else
             docker compose -f "$fixture" up -d --wait --wait-timeout 60 postgres
           fi
@@ -140,6 +142,12 @@ jobs:
           if [[ "$FULL_REGRESSION" != true ]]; then
             exit 0
           fi
+          psql -d postgres -X -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE glowloom_canvas NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
+            -c 'CREATE ROLE canvas_service_runtime LOGIN INHERIT NOSUPERUSER IN ROLE glowloom_canvas'
+          createdb canvas_service_test
+          psql -d canvas_service_test -X --single-transaction -v ON_ERROR_STOP=1 -f db/canvas.sql
+          createdb --template=glowloom_ci_seed canvas_backend_test
 
           # These suites initialize their own schema.
           for database in glowloom_subject_source_ci glowloom_subject_storage_ci glowloom_subject_storage_package_ci; do
@@ -172,6 +180,25 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build
+      - name: Verify independent Canvas in Chrome
+        if: env.FULL_REGRESSION == 'true'
+        shell: bash
+        env:
+          GLOWLOOM_TEST_CANVAS_AUTHORITY_DB_DSN: postgres://postgres@127.0.0.1:5432/canvas_backend_test?sslmode=disable
+          GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN: postgres://canvas_service_runtime@127.0.0.1:5432/canvas_service_test?sslmode=disable&options=-c%20role%3Dglowloom_canvas
+          GLOWLOOM_TEST_CANVAS_REDIS_URL: redis://127.0.0.1:6379/0
+          GLOWLOOM_TEST_CANVAS_KAFKA_BROKERS: 127.0.0.1:9092
+          GLOWLOOM_TEST_CANVAS_BROWSER_VITE: http://127.0.0.1:5198
+        run: |
+          export GLOWLOOM_TEST_CANVAS_BROWSER_EXE="$(command -v google-chrome)"
+          test -x "$GLOWLOOM_TEST_CANVAS_BROWSER_EXE"
+          pnpm --dir ../frontend install --frozen-lockfile --ignore-scripts
+          pnpm --dir ../frontend canvas:browser > "$RUNNER_TEMP/canvas-browser.log" 2>&1 &
+          browser_fixture_pid=$!
+          trap 'kill "$browser_fixture_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
+            --output /dev/null "$GLOWLOOM_TEST_CANVAS_BROWSER_VITE/tests/browser/canvas.html"
+          go test -race -count=1 -run '^TestIndependentCanvas' -v ./tests/canvas
       - name: Install media probe tools
         if: env.FULL_REGRESSION == 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -209,6 +236,8 @@ jobs:
       - name: Run backend Race tests
         if: env.FULL_REGRESSION == 'true'
         shell: bash
+        env:
+          GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN: postgres://canvas_service_runtime@127.0.0.1:5432/canvas_service_test?sslmode=disable&options=-c%20role%3Dglowloom_canvas
         run: |
           go build -o "$RUNNER_TEMP/cos-fixture" ./tests/storagefixture/cmd/cosfixture
           "$RUNNER_TEMP/cos-fixture" &
@@ -230,7 +259,7 @@ jobs:
           GLOWLOOM_TEST_OPERATION_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_stage_handoff_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
-            go test -race -count=1 -json ./tests/media ./tests/script ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|MediaToolRetained.*|PersonalUpload(ConcurrentAcceptanceHasOneOriginalAndLibraryRevision|RechecksRevocationBeforePublishing)|M1StagedIngestPrivateImageCreatesOneCandidate|TerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived|StorageDepthRemovalUsesCurrentAttemptAndRetiredEvidence|DepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery|StorageAcceptedPrivateCopyRequiresCleanupAndPrivateTargetBeforeRealRemoval|StorageCancelledCopyRemovalUsesCoordinatorLockOrder)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
+            go test -race -count=1 -json ./tests/media ./tests/script ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|MediaToolRetained.*|MediaPurgeIndependentCanvasFenceRetainsUnknownAndReleasesOnlyAfterCancel|PersonalUpload(ConcurrentAcceptanceHasOneOriginalAndLibraryRevision|RechecksRevocationBeforePublishing)|M1StagedIngestPrivateImageCreatesOneCandidate|TerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived|StorageDepthRemovalUsesCurrentAttemptAndRetiredEvidence|DepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery|StorageAcceptedPrivateCopyRequiresCleanupAndPrivateTargetBeforeRealRemoval|StorageCancelledCopyRemovalUsesCoordinatorLockOrder)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
           GLOWLOOM_TEST_OBJECT_STORAGE=1 \
           GLOWLOOM_TEST_MEDIA_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_media_ingest_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \

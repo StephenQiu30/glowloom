@@ -29,8 +29,10 @@ func (s *Store) ReadCreationRecovery(ctx context.Context, actor identity.Princip
 			ProjectID    uuid.UUID
 			ResponseBody []byte
 			RequestHash  string
+			CanvasState  *string
 		}
-		read := tx.Raw(`SELECT project_id,response_body,request_hash FROM workspace.project_creation_receipt WHERE actor_id=? AND idem_key=?`, actor.ID, key.String()).Scan(&receipt)
+		read := tx.Raw(`SELECT project_id,response_body,request_hash,canvas_provision_state AS canvas_state
+FROM workspace.project_creation_receipt WHERE actor_id=? AND idem_key=?`, actor.ID, key.String()).Scan(&receipt)
 		if read.Error != nil {
 			return read.Error
 		}
@@ -62,16 +64,31 @@ func (s *Store) ReadCreationRecovery(ctx context.Context, actor identity.Princip
 		if current.IsDelete {
 			return application.ErrCreationTargetUnavailable
 		}
+		if receipt.CanvasState != nil {
+			switch *receipt.CanvasState {
+			case "pending", "aborting", "failed":
+				result.State = "pending"
+				if *receipt.CanvasState == "failed" {
+					result.State = "failed"
+				}
+				return nil
+			case "created":
+			default:
+				return workspacesource.ErrProjectDependencyUnavailable
+			}
+		}
 		if current.InitialCanvasID == uuid.Nil || current.InitialCanvasID != original.CanvasID {
 			return application.ErrMainCanvasUnavailable
 		}
-		var document struct{ ID uuid.UUID }
-		read = tx.Raw(`SELECT id FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete FOR SHARE`, current.InitialCanvasID, current.ID).Scan(&document)
-		if read.Error != nil {
-			return read.Error
-		}
-		if read.RowsAffected != 1 {
-			return application.ErrMainCanvasUnavailable
+		if receipt.CanvasState == nil {
+			var document struct{ ID uuid.UUID }
+			read = tx.Raw(`SELECT id FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete FOR SHARE`, current.InitialCanvasID, current.ID).Scan(&document)
+			if read.Error != nil {
+				return read.Error
+			}
+			if read.RowsAffected != 1 {
+				return application.ErrMainCanvasUnavailable
+			}
 		}
 		result = application.ProjectCreationRecovery{State: "created", ProjectID: &current.ID, CanvasID: &current.InitialCanvasID, ProjectStatus: &current.Status}
 		return nil

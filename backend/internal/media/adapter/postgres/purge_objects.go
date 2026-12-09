@@ -118,6 +118,13 @@ func (s *PurgeStore) RecordPurgeDigest(ctx context.Context, lease application.Pu
 // BeginPurgeRemoval commits exact uncertainty before object-storage mutation.
 func (s *PurgeStore) BeginPurgeRemoval(ctx context.Context, lease application.PurgeLease, index int, key string) error {
 	return s.withObject(ctx, lease, index, key, func(tx *gorm.DB, row purgeJobRow, object application.PurgeObject) error {
+		item, _, err := readPurgeItem(tx, row.ID, index)
+		if err != nil {
+			return err
+		}
+		if item.CanvasFenceRequired && (item.CanvasFenceState == nil || *item.CanvasFenceState != "prepared") {
+			return application.ErrUnavailable
+		}
 		if row.CancellationRequested {
 			var startedCount int64
 			if err := tx.Model(&purgeObjectRow{}).Where("job_id = ? AND item_index = ? AND removal_started = ?", row.ID, index, true).Limit(1).Count(&startedCount).Error; err != nil {
@@ -166,6 +173,9 @@ func (s *PurgeStore) CompletePurgeItem(ctx context.Context, lease application.Pu
 		}
 		if state.Status != domain.PurgeItemStatusRunning && state.Status != domain.PurgeItemStatusNeedsReconciliation {
 			return domain.ErrPurgeConflict
+		}
+		if state.CanvasFenceRequired && (state.CanvasFenceState == nil || *state.CanvasFenceState != "purged") {
+			return application.ErrUnavailable
 		}
 		if err := validatePurgeItem(tx, row, frozen); err != nil {
 			return err

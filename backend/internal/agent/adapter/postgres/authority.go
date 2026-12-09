@@ -22,11 +22,26 @@ type Store struct {
 	now           func() time.Time
 	validator     func(*gorm.DB) app.DecisionValidator
 	verifyReceipt func(*gorm.DB, domain.Authority, domain.CallReceipt) error
+	canvasGrants  bool
 }
 
 // NewStore injects the database and current access owner for Agent business facts.
 func NewStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() time.Time) *Store {
 	return &Store{db: db, access: access, now: now}
+}
+
+// ForCanvasGrants limits grant acceptance and issuance to the Canvas audience.
+func (s *Store) ForCanvasGrants() *Store {
+	store := *s
+	store.canvasGrants = true
+	return &store
+}
+
+func (s *Store) grantAudience() string {
+	if s.canvasGrants {
+		return "canvas"
+	}
+	return "agent-business"
 }
 
 // WithReceiptValidator injects the source owner's live checks for replayed tool output.
@@ -265,14 +280,40 @@ func spendableMicros(a domain.Authority) int64 {
 	return max(int64(0), a.BudgetMicros-a.ReservedMicros)
 }
 
-func issue(tx *gorm.DB, a domain.Authority, segment uuid.UUID, epoch int64, expiry time.Time) (domain.Grant, error) {
-	var r struct {
+func (s *Store) issue(tx *gorm.DB, a domain.Authority, segment uuid.UUID, epoch int64, expiry time.Time) (domain.Grant, error) {
+	g := domain.Grant{AvailableMicros: spendableMicros(a), RootRunID: a.RootRunID, SubmissionID: segment, OwnerEpoch: epoch, AuthorizationRevision: a.AuthorizationRevision, Scope: a.Scope}
+	if s.canvasGrants {
+		// The run row is locked by the caller. Reuse a live opaque ID within its
+		// original lifetime and leave historical IDs expired for receipt FKs.
+		var live struct {
+			GrantID   uuid.UUID
+			ExpiresAt time.Time
+		}
+		q := tx.Raw(`SELECT grant_id,expires_at FROM agent_business.execution_grant
+WHERE root_run_id=? AND submission_id=? AND owner_epoch=? AND authorization_revision=? AND audience='canvas'
+  AND expires_at>clock_timestamp() AND expires_at<=? ORDER BY expires_at DESC LIMIT 1`,
+			a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).Scan(&live)
+		if q.Error != nil {
+			return domain.Grant{}, q.Error
+		}
+		if q.RowsAffected == 1 {
+			g.GrantID, g.ExpiresAt = live.GrantID, live.ExpiresAt
+			return g, nil
+		}
+		g.GrantID, g.ExpiresAt = uuid.New(), expiry
+		err := tx.Exec(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at,audience)
+VALUES(?,?,?,?,?,?,'canvas')`, g.GrantID, a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).Error
+		return g, err
+	}
+	var saved struct {
 		GrantID   uuid.UUID
 		ExpiresAt time.Time
 	}
-	id := uuid.New()
-	q := tx.Raw(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at) VALUES(?,?,?,?,?,?) ON CONFLICT(root_run_id,submission_id,owner_epoch,authorization_revision) DO UPDATE SET expires_at=EXCLUDED.expires_at RETURNING grant_id,expires_at`, id, a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).Scan(&r)
-	return domain.Grant{AvailableMicros: spendableMicros(a), GrantID: r.GrantID, RootRunID: a.RootRunID, SubmissionID: segment, OwnerEpoch: epoch, AuthorizationRevision: a.AuthorizationRevision, ExpiresAt: r.ExpiresAt, Scope: a.Scope}, q.Error
+	q := tx.Raw(`INSERT INTO agent_business.execution_grant(grant_id,root_run_id,submission_id,owner_epoch,authorization_revision,expires_at,audience)
+VALUES(?,?,?,?,?,?,'agent-business') ON CONFLICT(root_run_id,submission_id,owner_epoch,authorization_revision) WHERE audience='agent-business'
+DO UPDATE SET expires_at=EXCLUDED.expires_at RETURNING grant_id,expires_at`, uuid.New(), a.RootRunID, segment, epoch, a.AuthorizationRevision, expiry).Scan(&saved)
+	g.GrantID, g.ExpiresAt = saved.GrantID, saved.ExpiresAt
+	return g, q.Error
 }
 
 // RegisterGrant issues a capability for the current runtime owner and authorization revision.
@@ -297,6 +338,9 @@ func (s *Store) RegisterGrant(ctx context.Context, in domain.GrantRequest) (doma
 		if a.Terminal {
 			return domain.ErrTerminal
 		}
+		if s.canvasGrants && a.Scope.CanvasID == nil {
+			return domain.ErrGrant
+		}
 		if in.OwnerEpoch < a.OwnerEpoch || in.AuthorizationRevision != a.AuthorizationRevision {
 			return domain.ErrGrant
 		}
@@ -313,7 +357,7 @@ func (s *Store) RegisterGrant(ctx context.Context, in domain.GrantRequest) (doma
 		if in.SubmissionID != a.SubmissionID {
 			return domain.ErrGrant
 		}
-		g, err = issue(tx, a, in.SubmissionID, in.OwnerEpoch, expiry)
+		g, err = s.issue(tx, a, in.SubmissionID, in.OwnerEpoch, expiry)
 		return err
 	})
 	if err == nil && blocked {
@@ -332,7 +376,7 @@ func (s *Store) validate(tx *gorm.DB, a domain.Authority, in domain.Grant) (doma
 		return domain.Grant{}, domain.ErrGrant
 	}
 	var row struct{ ExpiresAt time.Time }
-	q := tx.Raw(`SELECT expires_at FROM agent_business.execution_grant WHERE grant_id=? AND root_run_id=? AND submission_id=? AND owner_epoch=? AND authorization_revision=?`, in.GrantID, in.RootRunID, in.SubmissionID, in.OwnerEpoch, in.AuthorizationRevision).Scan(&row)
+	q := tx.Raw(`SELECT expires_at FROM agent_business.execution_grant WHERE grant_id=? AND root_run_id=? AND submission_id=? AND owner_epoch=? AND authorization_revision=? AND audience=?`, in.GrantID, in.RootRunID, in.SubmissionID, in.OwnerEpoch, in.AuthorizationRevision, s.grantAudience()).Scan(&row)
 	if q.Error != nil {
 		return domain.Grant{}, q.Error
 	}
@@ -369,6 +413,38 @@ func (s *Store) ValidateGrant(ctx context.Context, in domain.Grant) (domain.Gran
 		return err
 	})
 	return g, err
+}
+
+// ResolveCanvasGrant resolves an opaque bearer against current run authority.
+func (s *Store) ResolveCanvasGrant(ctx context.Context, id uuid.UUID) (domain.Grant, error) {
+	if id == uuid.Nil {
+		return domain.Grant{}, domain.ErrGrant
+	}
+	var result domain.Grant
+	store := s.ForCanvasGrants()
+	err := store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var row struct {
+			GrantID, RootRunID, SubmissionID  uuid.UUID
+			OwnerEpoch, AuthorizationRevision int64
+		}
+		r := tx.Raw(`SELECT grant_id,root_run_id,submission_id,owner_epoch,authorization_revision FROM agent_business.execution_grant WHERE grant_id=? AND audience='canvas'`, id).Scan(&row)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected != 1 {
+			return domain.ErrGrant
+		}
+		var err error
+		result, err = store.ValidateGrantInTransaction(tx, domain.Grant{
+			GrantID: row.GrantID, RootRunID: row.RootRunID, SubmissionID: row.SubmissionID,
+			OwnerEpoch: row.OwnerEpoch, AuthorizationRevision: row.AuthorizationRevision,
+		})
+		if err == nil && (result.Scope.CanvasID == nil || *result.Scope.CanvasID == uuid.Nil) {
+			return domain.ErrGrant
+		}
+		return err
+	})
+	return result, err
 }
 
 // Decide records an authorized control decision with its permanent request identity.
@@ -503,7 +579,7 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 			// The original durable proof already opened this one continuation. A new
 			// registered owner recovers that grant after a lost response; it cannot
 			// invent another proof, segment or approval. Earlier owners stay fenced.
-			g, err = issue(tx, a, in.ContinuationID, in.OwnerEpoch, expiry)
+			g, err = s.issue(tx, a, in.ContinuationID, in.OwnerEpoch, expiry)
 			if err != nil {
 				return err
 			}
@@ -528,7 +604,7 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 		if a.ReservedMicros > a.BudgetMicros {
 			return domain.ErrBudget
 		}
-		g, err = issue(tx, a, in.ContinuationID, in.OwnerEpoch, expiry)
+		g, err = s.issue(tx, a, in.ContinuationID, in.OwnerEpoch, expiry)
 		if err != nil {
 			return err
 		}

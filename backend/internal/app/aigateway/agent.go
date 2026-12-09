@@ -61,7 +61,7 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 		}
 		scopeRaw, _ := json.Marshal(scope)
 		q := tx.Raw(`SELECT a.root_run_id,a.session_id,a.budget_micros,a.model_selection AS selection FROM agent_business.call_receipt c JOIN agent_business.run_authorization a ON a.root_run_id=c.root_run_id
-   JOIN agent_business.execution_grant g ON g.root_run_id=a.root_run_id AND g.submission_id=a.submission_id AND g.owner_epoch=a.owner_epoch AND g.authorization_revision=a.authorization_revision AND g.expires_at>clock_timestamp()
+   JOIN agent_business.execution_grant g ON g.root_run_id=a.root_run_id AND g.submission_id=a.submission_id AND g.owner_epoch=a.owner_epoch AND g.authorization_revision=a.authorization_revision AND g.audience='agent-business' AND g.expires_at>clock_timestamp()
    WHERE c.receipt_id=? AND c.kind='model' AND c.status='in_flight' AND c.input_hash=? AND c.max_micros=? AND c.submission_id=a.submission_id AND a.scope=?::jsonb AND NOT a.barrier AND NOT a.terminal FOR SHARE OF a,g`, id, agent.Hash(raw), maxMicros, string(scopeRaw)).Scan(&approved)
 		if q.Error != nil {
 			return q.Error

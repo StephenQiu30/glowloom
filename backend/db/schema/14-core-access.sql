@@ -350,6 +350,7 @@ GRANT SELECT,INSERT ON TABLE media.purge_item TO glowloom_app;
 GRANT UPDATE(status) ON TABLE media.purge_item TO glowloom_app;
 
 GRANT UPDATE(failure_code) ON TABLE media.purge_item TO glowloom_app;
+GRANT UPDATE(canvas_fence_state) ON TABLE media.purge_item TO glowloom_app;
 
 GRANT SELECT,INSERT ON TABLE media.purge_job TO glowloom_app;
 
@@ -856,6 +857,7 @@ GRANT UPDATE(bible_receipt) ON TABLE workspace.project_copy_job TO glowloom_app;
 GRANT UPDATE(execution_actor_id) ON TABLE workspace.project_copy_job TO glowloom_app;
 
 GRANT SELECT,INSERT ON TABLE workspace.project_creation_receipt TO glowloom_app;
+GRANT UPDATE(canvas_provision_state,response_body) ON TABLE workspace.project_creation_receipt TO glowloom_app;
 
 GRANT SELECT,INSERT ON TABLE workspace.project_folder TO glowloom_app;
 

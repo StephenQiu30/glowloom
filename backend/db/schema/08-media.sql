@@ -295,6 +295,10 @@ CREATE TABLE media.purge_item (
     frozen bytea NOT NULL,
     status text NOT NULL,
     failure_code text,
+    canvas_fence_required boolean NOT NULL DEFAULT false,
+    canvas_fence_state text CHECK(canvas_fence_state IN ('prepared','cancelled','purged')),
+    CONSTRAINT purge_item_canvas_fence_check CHECK ((canvas_fence_required OR canvas_fence_state IS NULL)
+      AND (NOT canvas_fence_required OR asset_id IS NOT NULL)),
     CONSTRAINT purge_item_failure_code_check CHECK ((failure_code = ANY (ARRAY['in_use'::text, 'source_unavailable'::text, 'source_changed'::text, 'object_missing'::text, 'object_mismatch'::text, 'object_remove_unknown'::text, 'object_receipt_unknown'::text, 'worker_interrupted'::text, 'cancelled'::text]))),
     CONSTRAINT purge_item_frozen_check CHECK (((octet_length(frozen) >= 2) AND (octet_length(frozen) <= 1048576))),
     CONSTRAINT purge_item_item_index_check CHECK (((item_index >= 0) AND (item_index <= 199))),

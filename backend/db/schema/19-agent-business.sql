@@ -12,8 +12,12 @@ CREATE TABLE agent_business.run_authorization (
 CREATE TABLE agent_business.execution_grant (
  grant_id uuid PRIMARY KEY,root_run_id uuid NOT NULL REFERENCES agent_business.run_authorization(root_run_id),
  submission_id uuid NOT NULL,owner_epoch bigint NOT NULL,authorization_revision bigint NOT NULL,expires_at timestamptz NOT NULL,
- UNIQUE(root_run_id,submission_id,owner_epoch,authorization_revision)
+ audience text NOT NULL DEFAULT 'agent-business' CHECK(audience IN ('agent-business','canvas'))
 );
+CREATE UNIQUE INDEX execution_grant_business_scope_key ON agent_business.execution_grant(root_run_id,submission_id,owner_epoch,authorization_revision)
+ WHERE audience='agent-business';
+CREATE INDEX execution_grant_canvas_scope_expiry_idx ON agent_business.execution_grant(root_run_id,submission_id,owner_epoch,authorization_revision,expires_at DESC)
+ WHERE audience='canvas';
 CREATE TABLE agent_business.control_decision (
  decision_id uuid PRIMARY KEY, root_run_id uuid NOT NULL REFERENCES agent_business.run_authorization(root_run_id),
  request_id uuid NOT NULL,input_hash text NOT NULL,authorization_revision bigint NOT NULL,

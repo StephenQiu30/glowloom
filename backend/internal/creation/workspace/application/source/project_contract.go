@@ -165,4 +165,5 @@ var (
 var (
 	// ErrProjectDependencyUnavailable means required lifecycle evidence cannot be read.
 	ErrProjectDependencyUnavailable = errors.New("project lifecycle dependency unavailable")
+	ErrProjectProvisioningFailed    = errors.New("project Canvas provisioning failed")
 )

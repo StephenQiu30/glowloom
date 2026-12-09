@@ -7,10 +7,14 @@ import (
 	"time"
 
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
+	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
+	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
 	scriptobjects "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/objects"
 	scripttask "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/task"
+	workspaceevent "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/event"
 	workspacetask "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/task"
+	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	operationtask "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/task"
 	maintenancetask "github.com/StephenQiu30/glowloom-server/backend/internal/infra/maintenance/adapter/task"
@@ -132,6 +136,14 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 		transferWorker, transfers := mediawire.ProvideMediaTransferWorker(dbConn.DB, registry)
 		handlers[mediatask.Transfer] = mediatask.TransferHandler(transferWorker, transfers)
 		purgeWorker, purges := mediawire.NewRoutedMediaPurgeWorker(dbConn.DB, registry)
+		if cfg.CanvasLifecycleOrigin != "" {
+			lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+			if err != nil {
+				return nil, err
+			}
+			context.AfterFunc(ctx, func() { _ = lifecycle.Close() })
+			purgeWorker, purges = mediawire.NewIndependentCanvasMediaPurgeWorker(dbConn.DB, registry, lifecycle)
+		}
 		handlers[mediatask.Purge] = mediatask.PurgeHandler(purgeWorker, purges)
 	default:
 		return nil, fmt.Errorf("%w: worker queue %q", ErrRoleNotAvailable, queue)
@@ -174,14 +186,40 @@ func provideRelayRuntime(ctx context.Context, cfg config.Config, dbConn *db.Conn
 	}
 	relay := outboxapp.NewRelay(pgoutboxrelay.NewStore(dbConn.DB), kafkaoutbox.NewPublisher(kafkaConn.Client))
 	runtime := &relayRuntime{outbox: relay, realtime: realtimeConsumer, audit: auditConsumer}
+	cleanupCanvas := func() {}
+	if cfg.CanvasLifecycleOrigin != "" {
+		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+		if err != nil {
+			auditConsumer.Close()
+			realtimeConsumer.Close()
+			return nil, nil, err
+		}
+		worker := workspaceapp.NewProjectProvisioningWorker(workspacewire.ProvideWorkspaceLifecycleStore(dbConn.DB), lifecycle)
+		events := canvaswire.NewLifecycleEvents(workspaceevent.NewProjectProvisioningHandler(worker), lifecycle, processed)
+		consumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, "glowloom-canvas-lifecycle",
+			[]string{workspaceapp.ProjectCanvasProvisionTopic, canvaswire.AuthorityInvalidationTopic}, events)
+		if err != nil {
+			_ = lifecycle.Close()
+			auditConsumer.Close()
+			realtimeConsumer.Close()
+			return nil, nil, err
+		}
+		runtime.canvas = consumer
+		cleanupCanvas = func() {
+			consumer.Close()
+			_ = lifecycle.Close()
+		}
+	}
 	stopStorageRuntime, err := startStorageRuntime(ctx, cfg, false, dbConn.DB)
 	if err != nil {
+		cleanupCanvas()
 		auditConsumer.Close()
 		realtimeConsumer.Close()
 		return nil, nil, err
 	}
 	return runtime, func() {
 		stopStorageRuntime()
+		cleanupCanvas()
 		auditConsumer.Close()
 		realtimeConsumer.Close()
 	}, nil

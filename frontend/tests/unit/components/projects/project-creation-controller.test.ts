@@ -123,6 +123,47 @@ it("a created target that cannot open is retried through reads only", async () =
   expect(f.read).toHaveBeenCalledTimes(2);
   expect(f.controller.snapshot().phase).toBe("ready");
 });
+
+it.each(["created", "failed"] as const)(
+  "resolves pending Canvas provisioning with a single POST before %s",
+  async (state) => {
+    jest.useFakeTimers();
+    try {
+      const f = fixture();
+      const noTarget = {
+        project_id: null,
+        canvas_id: null,
+        project_status: null,
+      };
+      f.create.mockResolvedValue({ state: "pending" });
+      f.recovery
+        .mockResolvedValueOnce({ state: "unrecorded", ...noTarget })
+        .mockResolvedValueOnce({ state: "pending", ...noTarget })
+        .mockResolvedValue(
+          state === "created"
+            ? {
+                state,
+                project_id: target.projectId,
+                canvas_id: target.canvasId,
+                project_status: "active",
+              }
+            : { state, ...noTarget },
+        );
+      const creating = f.controller.start();
+      await jest.advanceTimersByTimeAsync(2000);
+      await creating;
+      expect(f.create).toHaveBeenCalledTimes(1);
+      expect(await f.intents.readForActor(context)).toHaveLength(0);
+      if (state === "created") expect(f.navigate).toHaveBeenCalledWith(target);
+      else expect(f.navigate).not.toHaveBeenCalled();
+      expect(f.controller.snapshot().phase).toBe(
+        state === "created" ? "ready" : "rejected",
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
 it("a malformed recovery success cannot dispatch or clear the journal", async () => {
   const f = fixture();
   f.recovery.mockResolvedValue({ state: "unrecorded" });

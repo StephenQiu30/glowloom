@@ -163,45 +163,6 @@ ALTER TABLE ONLY billing.budget
 ALTER TABLE ONLY billing.reservation
     ADD CONSTRAINT uq_reservation_project_operation_id UNIQUE (project_id, operation_id, id);
 
-ALTER TABLE canvas.node
-    ADD CONSTRAINT ck_canvas_node_parent_self CHECK (((parent_id IS NULL) OR (parent_id <> id))) NOT VALID;
-
-ALTER TABLE ONLY canvas.command_log
-    ADD CONSTRAINT command_log_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY canvas.document
-    ADD CONSTRAINT document_id_project_unique UNIQUE (id, project_id);
-
-ALTER TABLE ONLY canvas.document
-    ADD CONSTRAINT document_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY canvas.edge
-    ADD CONSTRAINT edge_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY canvas.node
-    ADD CONSTRAINT node_document_id_id_key UNIQUE (document_id, id);
-
-ALTER TABLE ONLY canvas.node_input
-    ADD CONSTRAINT node_input_pkey PRIMARY KEY (node_id, input_revision);
-
-ALTER TABLE ONLY canvas.node
-    ADD CONSTRAINT node_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY canvas.project_copy_receipt
-    ADD CONSTRAINT project_copy_receipt_pkey PRIMARY KEY (snapshot_id);
-
-ALTER TABLE ONLY canvas.project_copy_snapshot
-    ADD CONSTRAINT project_copy_snapshot_job_id_key UNIQUE (job_id);
-
-ALTER TABLE ONLY canvas.project_copy_snapshot
-    ADD CONSTRAINT project_copy_snapshot_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY canvas.save_receipt
-    ADD CONSTRAINT save_receipt_pkey PRIMARY KEY (actor_id, idem_key);
-
-ALTER TABLE ONLY canvas.command_log
-    ADD CONSTRAINT uq_canvas_command_rev UNIQUE (document_id, revision);
-
 ALTER TABLE ONLY catalog.capability_default
     ADD CONSTRAINT capability_default_pkey PRIMARY KEY (capability);
 
@@ -924,11 +885,6 @@ CREATE INDEX ix_ledger_project_time ON billing.ledger_entry USING btree (project
 
 CREATE INDEX ix_reservation_held ON billing.reservation USING btree (project_id) WHERE (status = 'held'::text);
 
-CREATE INDEX ix_canvas_document_project ON canvas.document USING btree (project_id) WHERE (NOT is_delete);
-CREATE INDEX ix_canvas_document_asset_kind ON canvas.document(kind,update_time DESC,id DESC) WHERE NOT is_delete;
-
-CREATE INDEX ix_canvas_node_doc ON canvas.node USING btree (document_id);
-
 CREATE INDEX ix_model_profile_provider_not_deleted ON catalog.model_profile USING btree (provider_id) WHERE (NOT is_delete);
 
 CREATE INDEX ix_price_rule_effective ON catalog.price_rule_version USING btree (model_profile_id, effective_from DESC);
@@ -1324,38 +1280,11 @@ ALTER TABLE ONLY billing.reservation
 ALTER TABLE ONLY billing.reservation
     ADD CONSTRAINT reservation_project_id_fkey FOREIGN KEY (project_id) REFERENCES workspace.project(id);
 
-ALTER TABLE ONLY canvas.command_log
-    ADD CONSTRAINT command_log_document_id_fkey FOREIGN KEY (document_id) REFERENCES canvas.document(id);
-
 ALTER TABLE ONLY canvas.document
     ADD CONSTRAINT document_project_id_fkey FOREIGN KEY (project_id) REFERENCES workspace.project(id);
 
-ALTER TABLE ONLY canvas.edge
-    ADD CONSTRAINT edge_document_id_fkey FOREIGN KEY (document_id) REFERENCES canvas.document(id);
-
-ALTER TABLE ONLY canvas.edge
-    ADD CONSTRAINT edge_document_id_source_node_id_fkey FOREIGN KEY (document_id, source_node_id) REFERENCES canvas.node(document_id, id);
-
-ALTER TABLE ONLY canvas.edge
-    ADD CONSTRAINT edge_document_id_target_node_id_fkey FOREIGN KEY (document_id, target_node_id) REFERENCES canvas.node(document_id, id);
-
-ALTER TABLE ONLY canvas.node
-    ADD CONSTRAINT fk_canvas_node_parent FOREIGN KEY (document_id, parent_id) REFERENCES canvas.node(document_id, id) DEFERRABLE INITIALLY DEFERRED NOT VALID;
-
-ALTER TABLE ONLY canvas.node
-    ADD CONSTRAINT node_document_id_fkey FOREIGN KEY (document_id) REFERENCES canvas.document(id);
-
 ALTER TABLE ONLY canvas.node_input
     ADD CONSTRAINT node_input_created_by_fkey FOREIGN KEY (created_by) REFERENCES identity."user"(id);
-
-ALTER TABLE ONLY canvas.node
-    ADD CONSTRAINT node_input_head_fk FOREIGN KEY (id, input_revision) REFERENCES canvas.node_input(node_id, input_revision) DEFERRABLE INITIALLY DEFERRED;
-
-ALTER TABLE ONLY canvas.node_input
-    ADD CONSTRAINT node_input_node_id_fkey FOREIGN KEY (node_id) REFERENCES canvas.node(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY canvas.project_copy_receipt
-    ADD CONSTRAINT project_copy_receipt_snapshot_id_fkey FOREIGN KEY (snapshot_id) REFERENCES canvas.project_copy_snapshot(id);
 
 ALTER TABLE ONLY canvas.project_copy_snapshot
     ADD CONSTRAINT project_copy_snapshot_job_id_fkey FOREIGN KEY (job_id) REFERENCES workspace.project_copy_job(id) DEFERRABLE INITIALLY DEFERRED;
@@ -1371,9 +1300,6 @@ ALTER TABLE ONLY canvas.project_copy_snapshot
 
 ALTER TABLE ONLY canvas.save_receipt
     ADD CONSTRAINT save_receipt_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES identity."user"(id);
-
-ALTER TABLE ONLY canvas.save_receipt
-    ADD CONSTRAINT save_receipt_document_id_fkey FOREIGN KEY (document_id) REFERENCES canvas.document(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY catalog.capability_default
     ADD CONSTRAINT capability_default_capability_fkey FOREIGN KEY (capability) REFERENCES catalog.capability(key);
@@ -2093,8 +2019,6 @@ ALTER TABLE ONLY workspace.project_folder_placement
 ALTER TABLE ONLY workspace.project_folder
     ADD CONSTRAINT project_folder_scope_fk FOREIGN KEY (owner_scope_id, org_id) REFERENCES workspace.creation_scope(id, physical_scope_id);
 
-ALTER TABLE ONLY workspace.project
-    ADD CONSTRAINT project_initial_canvas_fk FOREIGN KEY (initial_canvas_id, id) REFERENCES canvas.document(id, project_id) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE ONLY workspace.project
     ADD CONSTRAINT project_org_id_fkey FOREIGN KEY (org_id) REFERENCES workspace.organization(id);

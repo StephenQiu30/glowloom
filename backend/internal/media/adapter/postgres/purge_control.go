@@ -25,6 +25,9 @@ func (s *PurgeStore) cancelPendingItem(ctx context.Context, tx *gorm.DB, row pur
 	if startedCount > 0 {
 		return false, nil
 	}
+	if state.CanvasFenceRequired && (state.CanvasFenceState == nil || *state.CanvasFenceState != "cancelled") {
+		return false, nil
+	}
 	if err := validatePurgeItem(tx, row, frozen); err != nil {
 		return false, err
 	}

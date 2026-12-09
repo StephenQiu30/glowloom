@@ -213,7 +213,11 @@ func (s *YjsService) Initialize(ctx context.Context, a identity.Principal, id uu
 	if err = validateYjsCandidate(base, candidate); err != nil {
 		return YjsState{}, err
 	}
-	initialized, err := s.store.InitializeYjs(ctx, a, base, candidate)
+	commitCtx, err := commitAdmission(ctx, a, id)
+	if err != nil {
+		return YjsState{}, err
+	}
+	initialized, err := s.store.InitializeYjs(commitCtx, a, base, candidate)
 	if !errors.Is(err, ErrYjsContention) {
 		return initialized, err
 	}
@@ -304,7 +308,11 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 				candidate = &prepared
 			}
 		}
-		result, err := s.store.CommitYjs(ctx, a, base, update, candidate, code)
+		commitCtx, err := commitAdmission(ctx, a, id)
+		if err != nil {
+			return YjsReceipt{}, err
+		}
+		result, err := s.store.CommitYjs(commitCtx, a, base, update, candidate, code)
 		if errors.Is(err, ErrYjsContention) {
 			continue
 		}

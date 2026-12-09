@@ -51,7 +51,7 @@ func run() error {
 			return fmt.Errorf("usage: glowloom partitions ensure")
 		}
 	default:
-		roleFlag := flag.String("role", string(app.RoleAll), "process role: all|api|worker|relay")
+		roleFlag := flag.String("role", string(app.RoleAll), "process role: all|api|canvas|worker|relay")
 		queuesFlag := flag.String("queues", "", "worker task queues: auto|flow|media|provider (default: flow)")
 		flag.Parse()
 		if flag.NArg() != 0 {
@@ -88,6 +88,8 @@ func run() error {
 	switch role {
 	case app.RoleAPI:
 		return app.RunAPI(ctx, cfg, logger)
+	case app.RoleCanvas:
+		return app.RunCanvas(ctx, cfg, logger)
 	case app.RoleWorker:
 		return app.RunWorker(ctx, cfg, logger, queues)
 	case app.RoleRelay:

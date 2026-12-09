@@ -27,11 +27,17 @@ type LibraryReferenceFactory func(*gorm.DB) application.LibraryReferences
 // PurgeStore owns permanent acceptance and exact private removal reservations.
 type PurgeStore struct {
 	scopeAuthority
-	db         *gorm.DB
-	project    LibraryProjectAccessFactory
-	guards     LibraryWorkGuardFactory
-	references LibraryReferenceFactory
-	clock      func() time.Time
+	db          *gorm.DB
+	project     LibraryProjectAccessFactory
+	guards      LibraryWorkGuardFactory
+	references  LibraryReferenceFactory
+	clock       func() time.Time
+	canvasFence bool
+}
+
+func (s *PurgeStore) WithCanvasFence() *PurgeStore {
+	s.canvasFence = true
+	return s
 }
 
 // NewPurgeStore explicitly requires workspace authorization, installed work and

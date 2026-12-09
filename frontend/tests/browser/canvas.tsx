@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { CanvasProviders } from "../../src/components/canvas/editor";
 import { serviceGraph } from "../../src/components/canvas/service-graph";
+import { CanvasYjsLiveSession } from "../../src/components/canvas/yjs-live-session";
 import "../../src/app/globals.css";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
 const id = "11111111-1111-4111-8111-111111111111",
@@ -22,22 +23,82 @@ const document = serviceGraph(
   id,
   project,
 );
-createRoot(window.document.getElementById("root")!).render(
-  <ThemeProvider attribute="class">
-    <TooltipProvider>
-      <CanvasProviders>
+
+function LiveCanvasFixture({ scope }: { scope: Record<string, string> }) {
+  const [client] = useState(
+    () =>
+      new CanvasYjsLiveSession({
+        canvasID: scope.canvas,
+        projectID: scope.project,
+        actorID: scope.actor,
+        scopeID: scope.space,
+        csrf: () =>
+          window.document.cookie
+            .split("; ")
+            .find((cookie) => cookie.startsWith("glowloom_csrf="))
+            ?.slice("glowloom_csrf=".length) ?? null,
+        // The QA fixture uses a real Access cookie and does not issue Refresh.
+        renew: async () => {
+          throw new Error("Fixture access expired");
+        },
+      }),
+  );
+  useEffect(() => {
+    client.start();
+    return () => client.stop();
+  }, [client]);
+  const view = useSyncExternalStore(
+    client.subscribe,
+    client.getSnapshot,
+    client.getSnapshot,
+  );
+  return (
+    <main
+      className="h-dvh w-full"
+      data-canvas-connection={view.connected ? "connected" : "disconnected"}
+      data-canvas-writable={view.writable}
+    >
+      {view.document && (
         <CanvasPage
+          key={view.dto?.revision}
           documentIntegration={{
-            projectId: project,
-            initialState: document,
-            viewStateKey: "canvas-ui-fixture",
+            projectId: scope.project,
+            initialState: view.document,
+            viewStateKey: "independent-canvas-fixture",
             mediaEnabled: false,
             canNavigate: true,
-            frozen: false,
+            frozen: !view.writable,
             onChange: () => {},
             toolbar: () => null,
           }}
         />
+      )}
+    </main>
+  );
+}
+
+const scope = Object.fromEntries(new URLSearchParams(window.location.search));
+
+createRoot(window.document.getElementById("root")!).render(
+  <ThemeProvider attribute="class">
+    <TooltipProvider>
+      <CanvasProviders>
+        {scope.canvas && scope.project && scope.actor && scope.space ? (
+          <LiveCanvasFixture scope={scope} />
+        ) : (
+          <CanvasPage
+            documentIntegration={{
+              projectId: project,
+              initialState: document,
+              viewStateKey: "canvas-ui-fixture",
+              mediaEnabled: false,
+              canNavigate: true,
+              frozen: false,
+              onChange: () => {},
+              toolbar: () => null,
+            }}
+          />
+        )}
       </CanvasProviders>
     </TooltipProvider>
   </ThemeProvider>,

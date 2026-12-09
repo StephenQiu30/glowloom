@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package glowloom.canvas;
+
+option go_package = "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspb";
+
+service CanvasLifecycle {
+  rpc RegisterProject(ProjectRegistrationRequest) returns (ProjectRegistrationReceipt);
+  rpc AbortProject(ProjectRegistrationRequest) returns (ProjectRegistrationReceipt);
+  rpc InvalidateAuthority(AuthorityInvalidationRequest) returns (AuthorityInvalidationReceipt);
+  rpc PrepareAssetPurge(AssetPurgeRequest) returns (AssetPurgeReceipt);
+  rpc CancelAssetPurge(AssetPurgeRequest) returns (AssetPurgeReceipt);
+  rpc CompleteAssetPurge(AssetPurgeRequest) returns (AssetPurgeReceipt);
+}
+
+message ProjectRegistrationRequest {
+  string operation_id = 1;
+  string project_id = 2;
+  string canvas_id = 3;
+  string org_id = 4;
+  string scope_id = 5;
+  string name = 6;
+}
+
+enum ProjectRegistrationStatus {
+  PROJECT_REGISTRATION_STATUS_UNSPECIFIED = 0;
+  PROJECT_REGISTRATION_STATUS_CREATED = 1;
+  PROJECT_REGISTRATION_STATUS_ABORTED = 2;
+}
+
+message ProjectRegistrationReceipt {
+  string operation_id = 1;
+  string project_id = 2;
+  string canvas_id = 3;
+  ProjectRegistrationStatus status = 4;
+}
+
+message AuthorityVersion {
+  string kind = 1;
+  string subject_id = 2;
+  int64 revision = 3;
+}
+
+message AuthorityInvalidationRequest {
+  string event_id = 1;
+  repeated AuthorityVersion versions = 2;
+}
+
+message AuthorityInvalidationReceipt {
+  string event_id = 1;
+}
+
+message AssetPurgeRequest {
+  string asset_id = 1;
+  string purge_id = 2;
+  int64 asset_revision = 3;
+}
+
+enum AssetPurgeStatus {
+  ASSET_PURGE_STATUS_UNSPECIFIED = 0;
+  ASSET_PURGE_STATUS_PREPARED = 1;
+  ASSET_PURGE_STATUS_CANCELLED = 2;
+  ASSET_PURGE_STATUS_PURGED = 3;
+  ASSET_PURGE_STATUS_IN_USE = 4;
+}
+
+message AssetPurgeReceipt {
+  string asset_id = 1;
+  string purge_id = 2;
+  int64 asset_revision = 3;
+  AssetPurgeStatus status = 4;
+}

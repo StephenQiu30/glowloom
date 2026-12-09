@@ -116,6 +116,8 @@ function asRecord(value: unknown): UnknownRecord | undefined {
 function canvasReadData(value: unknown): UnknownRecord | undefined {
   const record = asRecord(value);
   if (!record || record.isError === true) return undefined;
+  const structured = asRecord(record.structuredContent);
+  if (structured) return structured;
   if (!Array.isArray(record.content)) return record;
   const first = asRecord(record.content[0]);
   if (typeof first?.text !== 'string') return undefined;
@@ -586,7 +588,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
             : undefined;
           if (
             typeof firstText === 'string' &&
-            /canvas_context_changed|stale_revision|revision_mismatch/i.test(
+            /canvas_context_changed|canvas_conflict|stale_revision|revision_mismatch/i.test(
               firstText,
             )
           ) {

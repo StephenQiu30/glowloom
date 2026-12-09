@@ -48,8 +48,12 @@ func recognizedSessionCookie(name string) bool {
 // sessionCookies rejects ambiguity before any credential is consumed. Count raw
 // names as well: net/http may omit a malformed second value when parsing Cookies.
 func (h *EmailAuthHandler) sessionCookies(c *gin.Context) (map[string]string, error) {
+	return readSessionCookies(c.Request, h.secure)
+}
+
+func readSessionCookies(r *http.Request, secure bool) (map[string]string, error) {
 	counts := map[string]int{}
-	for _, header := range c.Request.Header.Values("Cookie") {
+	for _, header := range r.Header.Values("Cookie") {
 		for _, part := range strings.Split(header, ";") {
 			name, _, _ := strings.Cut(strings.TrimSpace(part), "=")
 			name = strings.TrimSpace(name)
@@ -63,7 +67,7 @@ func (h *EmailAuthHandler) sessionCookies(c *gin.Context) (map[string]string, er
 		}
 	}
 	values := map[string]string{}
-	for _, cookie := range c.Request.Cookies() {
+	for _, cookie := range r.Cookies() {
 		if recognizedSessionCookie(cookie.Name) {
 			values[cookie.Name] = cookie.Value
 		}
@@ -77,7 +81,7 @@ func (h *EmailAuthHandler) sessionCookies(c *gin.Context) (map[string]string, er
 			continue
 		}
 		v2 = true
-		if strings.HasPrefix(name, "__Host-") != h.secure {
+		if strings.HasPrefix(name, "__Host-") != secure {
 			return nil, errSessionCookieConflict
 		}
 	}

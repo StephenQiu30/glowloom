@@ -5,7 +5,17 @@ import {
   canvasFixtureOptimizeDeps,
 } from "./canvas-host";
 import path from "node:path";
+import { createRequire } from "node:module";
 import react from "@vitejs/plugin-react";
+
+const require = createRequire(import.meta.url);
+const proseMirrorAliases = Object.fromEntries(
+  ["model", "state", "transform", "view"].map((module) => {
+    const name = `prosemirror-${module}`;
+    const requirePM = createRequire(require.resolve(`@tiptap/pm/${module}`));
+    return [name, path.join(path.dirname(requirePM.resolve(name)), "index.js")];
+  }),
+);
 
 const config = {
   cacheDir: canvasFixtureCache("canvas"),
@@ -17,6 +27,7 @@ const config = {
     dedupe: ["react", "react-dom", "yjs"],
     alias: {
       ...canvasHostAliases,
+      ...proseMirrorAliases,
       "@": path.resolve(import.meta.dirname, "../../src"),
       "next/navigation": path.resolve(
         import.meta.dirname,

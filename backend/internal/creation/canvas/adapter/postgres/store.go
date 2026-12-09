@@ -30,6 +30,7 @@ type Store struct {
 	media        MediaReaderFactory
 	draftSources DraftSourcesFactory
 	usage        CanvasUsageFactory
+	independent  bool
 }
 
 // MediaReaderFactory binds the media application query to the canvas transaction.
@@ -41,6 +42,9 @@ func NewStore(database *gorm.DB, media MediaReaderFactory) *Store {
 }
 
 func documentProject(tx *gorm.DB, id uuid.UUID) (uuid.UUID, error) {
+	if access, ok := application.ReadAccessAdmission(tx.Statement.Context); ok && access.DocumentID != id {
+		return uuid.Nil, identityapp.ErrForbidden
+	}
 	var row struct{ ProjectID uuid.UUID }
 	r := tx.Raw(`SELECT project_id FROM canvas.document WHERE id=? AND NOT is_delete`, id).Scan(&row)
 	if r.Error != nil {

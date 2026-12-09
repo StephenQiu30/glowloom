@@ -23,6 +23,7 @@ import (
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
+	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
 
@@ -35,9 +36,15 @@ type AgentBoundaryOptions struct {
 	ModelRecover                                          agentapp.RecoverCapability
 	CanvasRuntime                                         canvas.YjsCommandRuntime
 	CanvasNotify                                          func(uuid.UUID)
+	CanvasAuthorityToken                                  string
+	CanvasAuthority                                       func(agentwireCanvasGrants) canvaspb.CanvasAuthorityServer
 	MediaObjects                                          media.ObjectReader
 	DocumentExtractor                                     script.SourceExtractor
 	CreditOperationSagaEnabled                            bool
+}
+
+type agentwireCanvasGrants interface {
+	ResolveCanvasGrant(context.Context, uuid.UUID) (agentdomain.Grant, error)
 }
 
 // registerAgentBoundary installs the routes and returns the control delivery loop
@@ -79,7 +86,14 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 		quotes = runtime
 	}
 	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithEpisodeProduction(boundary).WithSceneTimeline(boundary.SceneTimeline).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithProjectMemory(boundary.ActiveProjectMemory).WithProjectEvidenceVersion(boundary.ActiveProjectEvidenceVersion).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
-	boundary.BusinessHandler(options.BusinessToken).Register(router)
+	business := boundary.BusinessHandler(options.BusinessToken)
+	if options.CanvasAuthority != nil {
+		if options.BusinessGRPCAddr == "" || len(options.BusinessToken) < 32 || len(options.CanvasAuthorityToken) < 32 || options.CanvasAuthorityToken == options.BusinessToken || options.CanvasAuthorityToken == options.ServiceToken {
+			return nil, fmt.Errorf("Canvas authority requires the internal gRPC listener and independent credentials")
+		}
+		business.WithCanvasGrantIssuer(boundary.IssueCanvasGrant)
+	}
+	business.Register(router)
 	var builtinSkills func(context.Context, uuid.UUID) ([]agentdomain.SkillVersion, error)
 	if runtime != nil {
 		builtinSkills = runtime.ListBuiltinSkills
@@ -113,6 +127,9 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 		}
 		if businessLis != nil {
 			var grpcOpts []agentgrpc.ServerOption
+			if options.CanvasAuthority != nil {
+				grpcOpts = append(grpcOpts, agentgrpc.WithCanvasAuthority(options.CanvasAuthority(boundary.Store)))
+			}
 			if options.Gateway != nil {
 				grpcOpts = append(grpcOpts, agentgrpc.WithDispatchControlPlane(options.Gateway.DispatchControlPlane()))
 			}

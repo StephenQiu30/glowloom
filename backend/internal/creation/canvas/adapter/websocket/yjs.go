@@ -41,8 +41,21 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		seatWritable = h.setPresenceWritable(id, join.ClientID, eligible && accessWritable && guardedEditor)
 		return seatWritable
 	}
+	operationCtx := ctx
 	authorize := func() (identity.Principal, error) {
-		actor, write, err := h.authorize(ctx, request, id, join.ScopeID, join.CSRFToken)
+		var actor identity.Principal
+		var write bool
+		var err error
+		if h.admit != nil {
+			recheck := func(callCtx context.Context) (application.AccessAdmission, error) {
+				return h.admit(callCtx, request, id, join.ScopeID, join.CSRFToken)
+			}
+			admission, admissionErr := recheck(ctx)
+			actor, write, err = admission.Actor, admission.Writable, admissionErr
+			operationCtx = application.WithCommitAdmission(application.WithAccessAdmission(ctx, admission), recheck)
+		} else {
+			actor, write, err = h.authorize(ctx, request, id, join.ScopeID, join.CSRFToken)
+		}
 		if err != nil {
 			return actor, err
 		}
@@ -69,7 +82,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			return false
 		}
 		if !force && lastSeq >= 0 {
-			head, err := h.yjs.Head(ctx, actor, id)
+			head, err := h.yjs.Head(operationCtx, actor, id)
 			if err != nil {
 				_, reason := problem(err)
 				finish(reason, 0)
@@ -81,7 +94,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				return send(packet{Type: "heartbeat", Permissions: &application.Permissions{Read: true, Write: canWrite}, Revision: int64(head.Revision), ActorID: actor.ID})
 			}
 			if incremental && head.Epoch == lastEpoch && head.CommitSeq > lastSeq {
-				deltas, err := h.yjs.Deltas(ctx, actor, id, lastEpoch, lastSeq, lastRevision, head)
+				deltas, err := h.yjs.Deltas(operationCtx, actor, id, lastEpoch, lastSeq, lastRevision, head)
 				if err != nil {
 					_, reason := problem(err)
 					finish(reason, 0)
@@ -104,7 +117,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				}
 			}
 		}
-		state, err := h.yjs.Load(ctx, actor, id)
+		state, err := h.yjs.Load(operationCtx, actor, id)
 		if err != nil {
 			_, reason := problem(err)
 			finish(reason, 0)
@@ -121,7 +134,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		}
 		canWrite := admitWrite(state.Document.Permissions.Write)
 		if len(state.State) == 0 && canWrite {
-			state, err = h.yjs.Initialize(ctx, actor, id, state.Document.Revision)
+			state, err = h.yjs.Initialize(operationCtx, actor, id, state.Document.Revision)
 			if err != nil {
 				fail("", err)
 				return false
@@ -230,7 +243,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					send(packet{Type: "error", OpID: msg.OpID, Status: 422, Code: "invalid_message"})
 					continue
 				}
-				versions, err := h.yjs.Versions(ctx, actor, id, input.Before)
+				versions, err := h.yjs.Versions(operationCtx, actor, id, input.Before)
 				if err != nil {
 					if !fail(msg.OpID, err) {
 						return
@@ -248,7 +261,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					send(packet{Type: "error", OpID: msg.OpID, Status: 422, Code: "invalid_message"})
 					continue
 				}
-				document, err := h.yjs.Version(ctx, actor, id, input.ID)
+				document, err := h.yjs.Version(operationCtx, actor, id, input.ID)
 				if err != nil {
 					if !fail(msg.OpID, err) {
 						return
@@ -265,14 +278,14 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					continue
 				}
 				var result application.YjsRestoreResult
-				replay, err := h.yjs.ResolveRestore(ctx, actor, id, input)
+				replay, err := h.yjs.ResolveRestore(operationCtx, actor, id, input)
 				if err == nil && replay != nil {
 					result = *replay
 				} else if err == nil {
 					if !accessWritable || !seatWritable {
 						err = errReadOnly
 					} else {
-						result, err = h.yjs.RestoreVersion(ctx, actor, id, input)
+						result, err = h.yjs.RestoreVersion(operationCtx, actor, id, input)
 					}
 				}
 				if err != nil {
@@ -300,7 +313,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					send(packet{Type: "error", OpID: msg.OpID, Status: 422, Code: "invalid_message"})
 					continue
 				}
-				_, err := h.yjs.Initialize(ctx, actor, id, input.Revision)
+				_, err := h.yjs.Initialize(operationCtx, actor, id, input.Revision)
 				if err != nil {
 					if !fail(msg.OpID, err) {
 						return
@@ -317,14 +330,14 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					send(packet{Type: "error", OpID: msg.OpID, Status: 422, Code: "invalid_message"})
 					continue
 				}
-				receipt, err := h.yjs.Resolve(ctx, actor, id, input)
+				receipt, err := h.yjs.Resolve(operationCtx, actor, id, input)
 				if err == nil && receipt == nil && msg.Type == "yjs_submit" {
 					if !accessWritable || !seatWritable {
 						err = errReadOnly
 					} else {
 						var accepted application.YjsReceipt
 						input.RequireGuard = true
-						accepted, err = h.yjs.Submit(ctx, actor, id, input)
+						accepted, err = h.yjs.Submit(operationCtx, actor, id, input)
 						if err == nil {
 							receipt = &accepted
 						}

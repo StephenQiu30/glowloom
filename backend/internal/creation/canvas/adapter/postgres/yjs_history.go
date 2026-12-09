@@ -212,6 +212,15 @@ func (s *Store) CommitYjsRestore(ctx context.Context, a identity.Principal, base
 		if err = s.checkMediaReferences(ctx, tx, a, p, commands, target); err != nil {
 			return err
 		}
+		if s.independent {
+			refs, err := projectionRetainedMedia(current, target)
+			if err != nil {
+				return err
+			}
+			if err := FenceAssetReferences(tx, refs); err != nil {
+				return err
+			}
+		}
 		// The accepted history is the only source of restored identities. Versions
 		// advance from the most recent lifetime, including currently deleted rows.
 		for i := range target.Nodes {

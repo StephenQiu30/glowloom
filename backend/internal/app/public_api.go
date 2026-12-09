@@ -62,6 +62,7 @@ import (
 	cataloghttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/paramvalidation"
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
+	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -207,6 +208,9 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	gatewayRuntime.Objects = subjectObjects.Registry()
 	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
+	if cfg.CanvasLifecycleOrigin != "" {
+		workspaceStore = workspaceStore.WithCanvasProvisioning()
+	}
 	protected.Use(workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(database)))
 	protected.Use(workspacehttp.RequireProjectAccess(workspaceStore))
 	billinghttp.NewWalletHandler(gatewayRuntime.Wallet, gatewayRuntime.PersonalCreditActivity, creditLimiter).Register(protected)
@@ -222,15 +226,15 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	transfers := mediawire.ProvideRoutedMediaTransferStore(database)
 	workspacehttp.NewProjectCopyHandler(workspaceapp.NewProjectCopyService(copies, time.Now)).Register(protected)
 	mediahttp.NewTransferHandler(transfers, resolveLegacyMediaActor).Register(protected)
-	mediahttp.NewPurgeHandler(mediawire.ProvideMediaPurgeStore(database), resolveLegacyMediaActor).Register(protected)
+	purgeStore := mediawire.ProvideMediaPurgeStore(database)
+	if cfg.CanvasLifecycleOrigin != "" {
+		purgeStore = mediawire.ProvideIndependentCanvasMediaPurgeStore(database)
+	}
+	mediahttp.NewPurgeHandler(purgeStore, resolveLegacyMediaActor).Register(protected)
 	usage := mediawire.ProvideRoutedMediaStorageUsage(database, subjectObjects.Registry(), cfg.ObjectStorage)
 	mediahttp.NewStorageUsageHandler(usage, resolveLegacyMediaActor).Register(protected)
 	workspacehttp.NewProjectFolderHandler(workspaceapp.NewProjectFolders(workspacewire.ProvideProjectFolderStore(database), time.Now)).Register(protected)
-	mediaFactory := func(tx *gorm.DB) canvasapp.MediaReader {
-		return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
-	}
-	canvasStore := pgcanvas.NewScopedStore(database, mediaFactory, mediawire.NewCanvasProjectAccess).
-		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources)).WithCanvasUsage(canvaswire.NewInformationUsage)
+	canvasStore := workspaceCanvasStore(database)
 	canvasService := canvasapp.NewService(canvasStore)
 	canvashttp.NewHandler(canvasService).RegisterLocation(identityProtected)
 	live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)
@@ -301,7 +305,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	bibleStore := biblewire.ProvideBibleStoreWithObjects(database, subjectObjects.Registry(), parameterValidator).
 		WithLibraryRoleCanvas(func(tx *gorm.DB) bibleapp.LibraryRoleCanvas {
-			return biblewire.NewLibraryRoleCanvas(tx, mediaFactory, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))
+			return biblewire.NewLibraryRoleCanvas(tx, workspaceCanvasMedia, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))
 		})
 	biblehttp.NewHandler(bibleapp.NewService(bibleStore, time.Now), resolveLegacyBibleActor).WithNotification(live.Notify).Register(protected)
 	mediahttp.NewAssetDownloadHandler(mediawire.ProvideAssetDownloads(database, subjectObjects.Routed), resolveLegacyMediaActor).Register(protected)
@@ -320,7 +324,19 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return nil, fmt.Errorf("configure agent model gateway: %w", err)
 	}
 	documentExtractor := scriptwire.NewSourceExtractor()
-	deliverAgentControls, err := registerAgentBoundary(socketLifetime, router, api, protected, database, AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}, logger)
+	agentOptions := AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
+	if cfg.CanvasAuthorityToken != "" {
+		if cfg.CanvasAuthorityToken == cfg.CanvasRuntimeToken {
+			return nil, fmt.Errorf("Canvas authority and runtime credentials must be independent")
+		}
+		agentOptions.CanvasAuthorityToken = cfg.CanvasAuthorityToken
+		agentOptions.CanvasAuthority = func(grants agentwireCanvasGrants) canvaspb.CanvasAuthorityServer {
+			return canvaswire.NewAuthorityServer(grants, canvaswire.SocketAuthority(database, auth), cfg.CanvasAuthorityToken, cfg.PublicOrigin).
+				WithProjectSocketAuthority(canvaswire.WorkspaceProjectSocketAuthority(database, auth)).
+				WithGrantProjectAuthority(canvaswire.WorkspaceGrantProjectAuthority(database))
+		}
+	}
+	deliverAgentControls, err := registerAgentBoundary(socketLifetime, router, api, protected, database, agentOptions, logger)
 	if err != nil {
 		return nil, fmt.Errorf("configure agent boundary: %w", err)
 	}

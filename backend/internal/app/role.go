@@ -11,6 +11,8 @@ type Role string
 const (
 	// RoleAPI selects the API process.
 	RoleAPI Role = "api"
+	// RoleCanvas selects the Canvas MCP and realtime process.
+	RoleCanvas Role = "canvas"
 	// RoleWorker selects the database task worker process.
 	RoleWorker Role = "worker"
 	// RoleRelay selects the Kafka relay process.
@@ -30,9 +32,9 @@ var (
 func ParseRole(value string) (Role, error) {
 	role := Role(value)
 	switch role {
-	case RoleAPI, RoleWorker, RoleRelay, RoleAll:
+	case RoleAPI, RoleCanvas, RoleWorker, RoleRelay, RoleAll:
 		return role, nil
 	default:
-		return "", fmt.Errorf("%w: %q, want api|worker|relay|all", ErrUnknownRole, value)
+		return "", fmt.Errorf("%w: %q, want api|canvas|worker|relay|all", ErrUnknownRole, value)
 	}
 }

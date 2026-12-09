@@ -121,13 +121,15 @@ func (s *PurgeStore) HeartbeatPurge(ctx context.Context, lease application.Purge
 }
 
 type purgeItemRow struct {
-	JobID       uuid.UUID
-	ItemIndex   int
-	ItemID      uuid.UUID
-	AssetID     *uuid.UUID
-	Frozen      []byte
-	Status      domain.PurgeItemStatus
-	FailureCode *string
+	JobID               uuid.UUID
+	ItemIndex           int
+	ItemID              uuid.UUID
+	AssetID             *uuid.UUID
+	Frozen              []byte
+	Status              domain.PurgeItemStatus
+	FailureCode         *string
+	CanvasFenceRequired bool
+	CanvasFenceState    *string
 }
 
 func (purgeItemRow) TableName() string { return "media.purge_item" }

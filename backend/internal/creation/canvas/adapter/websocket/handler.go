@@ -26,12 +26,15 @@ import (
 // not touch session activity; heartbeat traffic is not human activity.
 type Authorize func(context.Context, *http.Request, uuid.UUID, uuid.UUID, string) (identity.Principal, bool, error)
 
+type ResolveAdmission func(context.Context, *http.Request, uuid.UUID, uuid.UUID, string) (application.AccessAdmission, error)
+
 // Handler owns only bounded connection notification hints, never document data.
 type Handler struct {
 	presence        map[uuid.UUID]*presenceRoom
 	projectPresence map[uuid.UUID]*projectPresence
 	yjs             *application.YjsService
 	authorize       Authorize
+	admit           ResolveAdmission
 	origin          string
 	mu              sync.Mutex
 	watchers        map[uuid.UUID]map[chan struct{}]struct{}
@@ -40,6 +43,11 @@ type Handler struct {
 // NewHandler injects the existing application and current session authority.
 func NewHandler(authorize Authorize, origin string) *Handler {
 	return &Handler{authorize: authorize, origin: origin, watchers: make(map[uuid.UUID]map[chan struct{}]struct{})}
+}
+
+func (h *Handler) WithAdmission(resolve ResolveAdmission) *Handler {
+	h.admit = resolve
+	return h
 }
 
 // Register binds socket lifetimes to the API role rather than hijacked requests.

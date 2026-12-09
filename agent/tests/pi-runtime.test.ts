@@ -4,6 +4,8 @@ import { createGatewayModel } from '../src/modules/gateway/business-gateway.prov
 import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
 import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
 import { createScopedPiProducer } from '../src/modules/pi/pi-producer.service.js';
+import { createCanvasMcpClient } from '../src/infrastructure/go-business/mcp-business.client.js';
+import { wrapMcpToolsetWithHarness } from '../src/infrastructure/go-business/canvas-bridge.client.js';
 import {
   filterToolsByAllowlist,
   SkillRegistry,
@@ -55,9 +57,18 @@ function gateway(
   ) =>
     | string
     | { name: string; args: Record<string, unknown>; finishReason?: string },
+  passThrough = false,
 ) {
   const requests: RequestBody[] = [];
+  const fetch = globalThis.fetch;
   stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (
+      passThrough &&
+      String(url) !==
+        'http://gateway.test/internal/agent-gateway/chat/completions'
+    ) {
+      return fetch(url, init);
+    }
     expect(String(url)).toBe(
       'http://gateway.test/internal/agent-gateway/chat/completions',
     );
@@ -111,6 +122,86 @@ afterEach(() => {
 });
 
 describe('Pi creative runtime with the Vercel gateway', () => {
+  const canvasEnv = process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_ORIGIN;
+  (canvasEnv ? it : it.skip)(
+    'calls the isolated Canvas MCP through the Pi tool loop',
+    async () => {
+      const runId = z
+        .string()
+        .uuid()
+        .parse(process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_RUN);
+      const client = createCanvasMcpClient(
+        {
+          businessOrigin: z
+            .string()
+            .url()
+            .parse(process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_BUSINESS),
+          businessToken: z
+            .string()
+            .min(32)
+            .parse(process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_TOKEN),
+          canvasMcpOrigin: z.string().url().parse(canvasEnv),
+        },
+        { ...identity, runId },
+      );
+      try {
+        const tools = await client.listTools();
+        const events: string[] = [];
+        const requests = gateway(
+          (_body, turn) =>
+            turn === 1
+              ? {
+                  name: 'canvas_create_scene',
+                  args: {
+                    nodes: [
+                      {
+                        ref: 'pi-card',
+                        kind: 'text',
+                        title:
+                          process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_TITLE ??
+                          'Pi 环路节点',
+                        text: '通过独立 Canvas MCP',
+                      },
+                    ],
+                  },
+                }
+              : '已在画布创建卡片',
+          true,
+        );
+        const result = await createScopedPiProducer({
+          model: model(),
+          prompts,
+          stageOnly: false,
+          extraInstructions: undefined,
+          workspace: undefined,
+        }).generate('请把这个想法放到画布上', {
+          ...defaultOptions,
+          toolsets: {
+            glowloom: wrapMcpToolsetWithHarness(tools, {
+              runId,
+              onCanvasSceneApplied: (event) => {
+                events.push(...event.createdNodeIds);
+              },
+            }),
+          },
+        });
+        expect(
+          requests[0]?.tools?.map(({ function: tool }) => tool.name),
+        ).toContain('canvas_create_scene');
+        expect(requests[1]?.messages).toContainEqual(
+          expect.objectContaining({
+            role: 'tool',
+            content: expect.stringContaining('created_nodes'),
+          }),
+        );
+        expect(events).toHaveLength(1);
+        expect(result.text).toBe('已在画布创建卡片');
+      } finally {
+        await client.disconnect();
+      }
+    },
+  );
+
   it('delegates to the pinned reviewer, dispatches only the scoped tool and carries its receipt back to the producer', async () => {
     const reserveModel = mockFn(reserve);
     const producer = createScopedPiProducer({

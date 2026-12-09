@@ -5883,7 +5883,7 @@ declare namespace API {
     canvas_id?: string | null;
     project_id?: string | null;
     project_status?: string | null;
-    state?: "created" | "unrecorded";
+    state?: "created" | "unrecorded" | "pending" | "failed";
   };
 
   type ProjectDetailResponse = {

@@ -1,6 +1,10 @@
 # 独立 Canvas 服务架构设计
 
-2026-12-09 确认的首要目标是 Canvas 自己提供 MCP，由 Agent 按创作意图自主读写画布。采用一次彻底切换，独立 Canvas 接管画布业务、持久化和实时协作，调用方统一迁到目标合同。本文定义目标架构与验证条件，尚待实施。现行部署见[总体架构](../../ARCHITECTURE.md)。
+2026-12-09 确认的首要目标是 Canvas 自己提供 MCP，由 Agent 按创作意图自主读写画布。采用一次彻底切换，独立 Canvas 接管画布业务、持久化和实时协作，调用方统一迁到目标合同。现行部署见[总体架构](../../ARCHITECTURE.md)。
+
+隔离验收使用两个 PostgreSQL 库。Agent 通过专用 Grant 直连独立 Go Canvas，`create_scene` 的节点和调用回执只写 Canvas 库，Chrome 中的编辑器收到增量，刷新后读回同一节点。Backend 的项目准备态、发布和失败补偿经 Canvas gRPC 回执收敛，撤权事务写原始 outbox 事件，Canvas 提升水位后 Backend 记录确认。真实 Kafka 验证了项目创建和撤权事件在处理失败后按原位重放。媒体永久清理 Worker 在删除前等待 Canvas 屏障，取消和删除结果未知沿原任务恢复。 [本地联调](../../../canvas/README.md)
+
+正式切换仍需完成治理接口的撤权确认状态，以及素材与提示词事实授权、资产页和邀请、项目复制与保留清理、生成和分镜回写等现有 Canvas 调用方迁移。存量画布离线迁移、生产 TLS、Kafka 端到端部署及全部产品入口通过浏览器验收后，才能退役 Backend 的 Canvas 接口与兼容路径。
 
 ## 1. 设计目标、约束与对应规格
 
@@ -41,10 +45,10 @@ flowchart LR
 | --- | --- |
 | `DEC-CAN-SVC-01` 数据 | 一个 Canvas 逻辑数据库和专用角色，初次部署可复用现有 PostgreSQL 集群。Backend 与 Canvas 互相通过正式合同访问数据 |
 | `DEC-CAN-SVC-02` 实现 | 一个 Canvas Go 服务拥有画布业务和连接，一个私有计算进程复用现有 Yjs 内核。MCP、gRPC 与实时编辑共用同一实现 |
-| `DEC-CAN-SVC-03` 跨域 | 在库内使用本地事务。项目发布、素材映射、生成回写等跨域操作使用现有任务状态、稳定操作 ID 与结果回执 |
+| `DEC-CAN-SVC-03` 跨域 | 复用项目创建回执与 outbox 推进首张画布创建。复用素材清理任务与物理删除回执，以 Canvas 的持久引用屏障补足跨库互斥 |
 | `DEC-CAN-SVC-04` 协议 | 只发布一套 MCP 工具与结构化回执、一套业务 gRPC 和一套 WebSocket 协议。切换后客户端直接使用新合同 |
 | `DEC-CAN-SVC-05` 切换 | 停写窗口内完成一次性数据迁移、验证和切换。同批删除旧路径与兼容代码 |
-| `DEC-CAN-SVC-06` Agent | Canvas 自己拥有工具目录与执行，Agent 动态发现，Backend 签发有画布和动作范围的运行许可 |
+| `DEC-CAN-SVC-06` Agent | Canvas 自己拥有工具目录与执行。Agent 动态发现，Backend 复用不透明执行 Grant 签发、回源校验与撤权机制，限定 Canvas 受众、画布和动作范围 |
 
 ## 4. 详细设计
 
@@ -67,10 +71,50 @@ Canvas 将 Yjs 候选、领域校验和授权复核收口到统一接受流程�
 
 ### 4.3 授权与跨域流程
 
-Backend 验证用户、运行与项目权限，向调用方签发作用域明确的短期许可。Canvas 验证可信服务身份、使用者、目标画布、动作、期限及权限代次，并在本地提交事务中复核代次和基线。撤权由 Backend 停止签发旧许可，并通过一个幂等失效动作推进 Canvas 权限代次。Canvas 停止旧许可读写与在线分发。撤权确认以旧权限已失效为准，控制面故障按许可期限关闭连接与操作。
+#### 4.3.1 凭据与鉴权
 
-- 项目启动或复制沿用现有任务状态。Backend 冻结稳定 ID 和输入修订，Canvas 幂等创建并回执，Backend 核对各域回执后发布。失败继续按原请求恢复或取消。
-- 素材按固定引用验证跨项目权限与版本，回收沿现有保留规则。生成结果、正式采用和计费由 Backend 编排，Canvas 处理受权回写。超时重试只补缺失的交付步骤，保留已生成结果和结算状态。
+| 调用方向 | 使用的凭据与校验 |
+| --- | --- |
+| 浏览器 → Canvas WebSocket | 复用现行同源 Access Cookie、Origin 与会话绑定的 CSRF。Canvas 通过内部授权接口请 Backend 使用现有 `AuthenticateSocket` 与项目访问规则验证。刷新凭据继续由 Backend 会话接口处理，Canvas 协作入口只接受当前 Access 协议 |
+| Agent → Backend | 继续使用 `GLOWLOOM_AGENT_BUSINESS_TOKEN` 和 `agent-business` 受众。Agent 从现有 Grant 签发入口申请受众为 `canvas` 的执行 Grant |
+| Agent → Canvas MCP | 使用上一步签发的不透明 Grant。复用 `RegisterGrant`、`ValidateGrant` 和最长 30 秒的有效期。签发时在服务端绑定 Canvas 受众、账号、空间、项目、目标画布、运行、提交段、动作范围与授权版本。Canvas 每次调用查 Backend 当前授权后执行，模型参数只表达编辑动作 |
+| Backend → Canvas gRPC | 复用现有 Bearer 加 audience 拦截方式，使用独立的 `GLOWLOOM_CANVAS_SERVICE_TOKEN`，受众为 `canvas-service`。按调用绑定经 Backend 验证的用户操作，或创建、清理等指定系统动作。内部控制接口只接受此凭据 |
+| Canvas → Backend 授权 gRPC | 同一拦截方式，使用独立的 `GLOWLOOM_CANVAS_AUTHORITY_TOKEN`，受众为 `canvas-authority`。只开放会话、Grant、项目权限和版本化资源事实等必要查询 |
+| Canvas → Yjs | 复用 `GLOWLOOM_COLLAB_RUNTIME_TOKEN`，仅供 Canvas 与私有计算进程使用。Backend 到 Agent 的 `GLOWLOOM_AGENT_SERVICE_TOKEN` 维持原用途 |
+
+Canvas 增加两条内部 gRPC 调用方向的专用凭据，接入现有部署配置与服务认证方式。生产的新链路使用 TLS 保护 Bearer 与会话材料。按调用方向协调更新两端凭据，切换期间相关调用可短暂失败后重试。浏览器刷新仍由 Backend 处理。Agent 使用现有不透明 Grant 的签发与存储机制，受众与作用域纳入 Grant 的持久身份及复用条件。Canvas 和 Backend 业务 Grant 各自使用不同的 `grant_id`，受众和动作均在服务端验证。 [浏览器认证](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/identity/adapter/http/socket.go#L13-L25) · [Grant 签发与校验](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/agent/adapter/postgres/authority.go#L251-L370) · [服务令牌拦截](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/agent/adapter/grpc/business_server.go#L83-L110)
+
+#### 4.3.2 撤权生效点
+
+1. **Backend 权限事务提交即拒绝新授权。** 每次受保护读、历史、回执及下一次私有 WebSocket 消息发送前，Canvas 通过 Backend 校验当前会话或 Grant 及资源权限。同一批发送可合并授权检查，排队等待发送的新批次重新检查。授权服务不可用时暂停受保护读写与内容推送。Grant 剩余有效期只限制凭据使用时长。
+2. **Canvas 持久确认后关闭在途写入窗口。** Backend 复用账号凭据版本、会话撤销事实、团队及成员 `auth_epoch`、项目权限状态版本和 Agent 运行授权版本，将受影响范围与版本在撤权事务中写入 outbox。事务提交后通过 gRPC 请求 Canvas 确认，现有 outbox 经 Kafka 投递同一失效动作，两条路径按原事件 ID 进入同一个幂等处理器。Canvas 用单调的失效水位与本地短事务内的画布提交串行化。写入在候选计算完成后回源复核，随后在提交事务中校验全部相关授权范围的版本、有效期和文档基线。失效事务先落库时，已经通过远程检查的旧写入也会被拒绝。写入先落库时，其回执记录为 Canvas 撤权确认前已完成的在途操作。
+3. **成功回执对应明确的完成条件。** Canvas 撤权完成以持久失效回执为准。Backend 已拒发新授权但 Canvas 尚未确认时，治理结果显示画布撤权处理中并继续对账。会话注销即时关闭 Backend 侧会话。Canvas 关闭或降级失效订阅，未发送的数据丢弃，已经发送的网络帧无需重传或回收。恢复 Canvas 数据库时，先按 Backend 当前权限与撤权记录补齐失效水位，再恢复服务。
+
+Canvas 的权限检查按具体动作区分读、写、历史、系统操作。运行角色和 Skill 白名单负责筛选可发现工具。提交必须通过 Backend 当前权限与 Canvas 本地状态的校验。 [即时撤权规格](../requirement/02-用户系统需求.md) · [持续连接授权规格](../requirement/09-画布WebSocket实时同步需求.md) · [团队成员代次](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/team.go#L196-L211)
+
+#### 4.3.3 项目创建失败与恢复
+
+复用 `Idempotency-Key`、`workspace.project_creation_receipt`、创建恢复查询、事务 outbox 和任务重试。回执记录请求哈希、固定项目 ID、固定 Canvas ID 以及创建状态。待创建项目使用 `provisioning` 状态，从正常项目列表、分享和画布授权中隔离。Canvas 创建操作 ID 按预留项目与画布生成并持久保存，贯穿整个任务。
+
+| 顺序 | 处理与失败结果 |
+| --- | --- |
+| 1. Backend 接受 | 在同一事务锁定原请求键，保存 `provisioning` 项目、`pending` 回执和 outbox 任务。重复键与相同哈希复用原结果，不同哈希冲突。提交失败时可沿原键重试。待处理返回 `202`，通过既有 `/api/project-creations/:key` 查进度 |
+| 2. Canvas 创建 | 现有任务执行器在事务外调用受限创建命令。Canvas 核对预留身份与固定参数，原子写入首张画布和回执。Canvas 暂不可用或响应丢失时，任务保持 `pending`，用原操作 ID 查回执或重放原命令。画布未确定存在前，项目保持不可见 |
+| 3. Backend 发布 | Backend 核对 Canvas 的持久回执、项目和画布归属及当前创建权限。在一个事务中绑定首张画布和零预算，激活项目，将回执更新为 `created`，并发布现有项目创建事件。事务失败或 HTTP 丢回包，继续按原回执重试与查证 |
+| 4. 永久失败或终止 | Backend 先锁定准备态项目和请求，持久记录终止意图，停止在途任务发布。随后 Canvas 在同一创建锁内记录终止结果，并按预留身份作废已经创建的未发布画布，后续迟到创建按同一结果拒绝。确认无活动画布或完成清理后，Backend 才写终态 `failed`。相同键查询原结果，修正输入后用新键创建 |
+
+项目复制复用已有复制任务与发布回执。生成结果和正式采用沿各自的 Backend 工作流推进，超时只重试未完成的 Canvas 交付步骤，生成结果与结算记录保留。 [创建事务及 outbox](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/create_project_events.go) · [原请求幂等回执](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/postgres/create_project_idempotency.go) · [创建恢复接口](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/workspace/adapter/http/project_creation_recovery.go#L24-L51)
+
+#### 4.3.4 素材回收失败与恢复
+
+复用 `media.purge_job`、`media.purge_item`、`media.purge_object`、现有预留检查、Worker fence 和物理删除回执。Backend 继续管理素材及对象，Canvas 管理当前和保留历史中的画布引用。现有回收链路使用项目锁把引用检查与删除准备串行化，拆库后用 Canvas 的素材级持久屏障维持这条保证。
+
+1. **预留。** Backend 使用现有清理任务身份冻结素材 ID、修订与删除对象清单，建立回收预留，阻止新引用审批。物理删除等 Canvas 回执。Worker 在数据库事务外调用 Canvas 准备回收，携带原任务与素材身份。
+2. **检查并封锁引用。** Canvas 在同一个本地事务内按素材 ID 加锁，复用引用解析检查当前节点和仍在保留期的历史、软删除图及已冻结的复制引用。所有新增或恢复引用的写路径，包括 MCP、协作编辑、复制、历史恢复与生成回写，也按同一顺序取得相关素材锁并校验屏障。存在有效保留引用时返回 `in_use`。确认无引用时写持久屏障，并按原任务返回同一回执。超时、引用事实不完整或解析失败时保留原任务待确认，停止删除。
+3. **执行。** Backend 核对预留、Canvas 回执、既有其他所有者引用和对象清单后，推进现有删除阶段。每个对象继续先持久写删除意图，再删除、核验并记录回执。网络中断、部分删除或结果未知沿 `needs_reconciliation` 按原清单、对象位置和摘要对账。Canvas 屏障保持有效，物理删除完成后记录已回收状态并拒绝该素材的迟到引用。
+4. **取消。** Backend 确认物理删除从未开始，并阻止旧 Worker 继续后，才通知 Canvas 按原任务释放引用屏障。Canvas 持久记录取消，防止迟到的准备请求重新上锁。取消回执确认后释放 Backend 的预留。开始过任何物理删除的任务继续对账和完成原清理，已经部分清理的对象保持不可读。
+
+发布前让所有可删除已登记素材的物理执行入口使用这套门禁。Canvas 查询返回有引用、无引用并已封锁、或待确认的结果，不向回收员披露其他项目内容。跨库命令在调用方数据库事务外执行，以上流程复用现有任务与 outbox 机制。 [现有回收预留检查](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/media/adapter/postgres/purge_reservation.go#L14-L27) · [画布引用与锁](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/creation/canvas/adapter/postgres/reference_guard.go#L36-L75) · [物理删除意图和结果](https://github.com/StephenQiu30/glowloom/blob/c811361a4d1407fd24c4101df0a07a3622839d92/backend/internal/media/application/purge_objects.go#L85-L117)
 
 ### 4.4 业务调用
 
@@ -94,7 +138,7 @@ Canvas 以受信内部 Streamable HTTP 提供 MCP。Agent 注册一个 `canvas` 
 
 工具目录集中维护参数 schema 和用途说明。清理功能重复的低层写入工具，仍有业务用途的命令迁入正式用例。客户端和所有 Skill 一次迁到同一工具目录与标准命名。普通受权的非计费编辑可自主执行。付费生成和正式采用继续走 Backend 业务流程。
 
-工具调用注入运行许可和稳定操作 ID。唯一业务结果为可校验的结构化回执，含画布 ID、操作 ID、已提交修订和受影响节点。删除 JSON 文本回执解析和双格式适配。超时按原 ID 取结果，当前修订变化时重读后由 Agent 决定下一步。用户看到的是已持久内容及其定位入口。
+工具调用使用 §4.3.1 的 Canvas 执行 Grant 和稳定操作 ID。唯一业务结果为可校验的结构化回执，含画布 ID、操作 ID、已提交修订和受影响节点。删除 JSON 文本回执解析和双格式适配。超时按原 ID 取结果，当前修订变化时重读后由 Agent 决定下一步。用户看到的是已持久内容及其定位入口。
 
 ## 5. 异常、风险与恢复
 
@@ -110,8 +154,8 @@ Canvas 以受信内部 Streamable HTTP 提供 MCP。Agent 注册一个 `canvas` 
 | 决策 | 通过条件 | 对应验证 |
 | --- | --- | --- |
 | `DEC-CAN-SVC-01` / `02` | Backend 无画布私有表权限。仅 Canvas 实现画布领域。分别扩容 Canvas 与计算进程，关闭 Canvas 后非画布 API 正常 | [Plan17](../plan/17-画布数据库持久化与DAG实施计划.md) · [Plan18](../plan/18-画布WebSocket实时同步实施计划.md) |
-| `DEC-CAN-SVC-03` | 创建、复制、Agent 与生成回写在提交前后断线和重试，项目只发布一次，已结算任务不重复派发 | [PRD06](../prd/06-项目与画布创建及继续创作.md) · [Plan44](../plan/44-AI短剧制作多Agent编排执行计划.md) |
-| `DEC-CAN-SVC-04` / `05` | 双账号并发、撤权、断线追赶和版本恢复均通过。存量数据一次转换后可用。旧路由、工具别名、配置和协议按退役清单逐项验证 | [Plan19](../plan/19-画布Yjs协作编辑实施计划.md) · [Plan23](../plan/23-无限画布一致性改造实施计划.md) |
+| `DEC-CAN-SVC-03` | 在新建项目两个事务之间注入超时、回执丢失、权限丢失和迟到重试，项目只发布一次。素材回收并发新增引用、恢复历史及跨库响应丢失时不会误删；物理部分删除沿原任务对账 | [PRD06](../prd/06-项目与画布创建及继续创作.md) · [Plan44](../plan/44-AI短剧制作多Agent编排执行计划.md) |
+| `DEC-CAN-SVC-04` / `05` | 验证服务凭据交叉拒绝、跨画布 Grant 拒绝、Canvas 失联时撤权仍拒发授权、撤权与提交两种先后顺序、失权后停止推送以及数据恢复不复活旧权限。旧路由、别名和旧协议同批退役 | [PRD01](../prd/01-用户系统.md) · [Plan19](../plan/19-画布Yjs协作编辑实施计划.md) · [Plan23](../plan/23-无限画布一致性改造实施计划.md) |
 | `DEC-CAN-SVC-06` | 普通咨询、创建场景和增量修改分别验证 Agent 工具选择。创建指令通过真实 SDK 命中独立 Canvas，节点实时出现，其他用户的并发修改保留。丢回执重试只产生一份场景 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
 
 现有产品规格和历史实测作为行为基线。实际停写时长、恢复目标和容量结果在隔离演练后登记。

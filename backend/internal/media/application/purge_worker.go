@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
@@ -29,6 +30,7 @@ type PurgeWorkerRepository interface {
 type PurgeWorker struct {
 	repo    PurgeWorkerRepository
 	objects PurgeObjects
+	canvas  *purgeCanvasWork
 }
 
 // NewPurgeWorker explicitly injects durable owning state and private object I/O.
@@ -91,12 +93,15 @@ func (w *PurgeWorker) Execute(ctx context.Context, work PurgeWorkID) (domain.Pur
 		if item.Status == domain.PurgeItemStatusBlocked || item.Status == domain.PurgeItemStatusSucceeded || item.Status == domain.PurgeItemStatusCancelled {
 			continue
 		}
-		done, err := w.repo.StartPurgeItem(physical, lease, index)
+		done, plan, err := w.startItem(physical, lease, index)
 		if err == nil && !done {
 			var objects []PurgeObject
 			objects, err = w.repo.PurgeObjects(physical, lease, index)
 			if err == nil && len(objects) > 0 {
 				err = RemovePurgeObjects(physical, w.objects, purgeItemIntents{w.repo, lease, index}, objects)
+			}
+			if err == nil {
+				err = w.finishCanvasItem(physical, lease, index, plan)
 			}
 			if err == nil {
 				err = w.repo.CompletePurgeItem(physical, lease, index)
@@ -109,6 +114,9 @@ func (w *PurgeWorker) Execute(ctx context.Context, work PurgeWorkID) (domain.Pur
 			}
 			if errors.Is(err, ErrPurgeUnknown) {
 				code = "object_remove_unknown"
+			}
+			if errors.Is(err, canvas.ErrAssetPurgeInUse) {
+				code = "in_use"
 			}
 			if physical.Err() != nil {
 				code = "worker_interrupted"

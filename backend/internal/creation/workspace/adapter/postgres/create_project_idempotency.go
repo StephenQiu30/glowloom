@@ -13,10 +13,17 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-func replayProjectCreation(tx *gorm.DB, actor identityapp.Principal, request workspacesource.ProjectCreationRequest, saved *domain.Project) (bool, error) {
+func lockProjectCreation(tx *gorm.DB, actor, key uuid.UUID) error {
 	var locked int
-	if err := tx.Raw(`SELECT 1 FROM pg_advisory_xact_lock(69360,hashtext(?))`, actor.ID.String()+":"+request.Key.String()).Scan(&locked).Error; err != nil {
-		return false, fmt.Errorf("lock project creation key: %w", err)
+	if err := tx.Raw(`SELECT 1 FROM pg_advisory_xact_lock(69360,hashtext(?))`, actor.String()+":"+key.String()).Scan(&locked).Error; err != nil {
+		return fmt.Errorf("lock project creation key: %w", err)
+	}
+	return nil
+}
+
+func replayProjectCreation(tx *gorm.DB, actor identityapp.Principal, request workspacesource.ProjectCreationRequest, saved *domain.Project) (bool, error) {
+	if err := lockProjectCreation(tx, actor.ID, request.Key); err != nil {
+		return false, err
 	}
 	var row struct {
 		RequestHash  string
