@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { ProjectMediaThumbnail } from "@/components/media/project-media";
 import {
+  AssetCardButton,
   AssetCardActions,
   AssetCardCover,
   AssetCardMeta,
@@ -90,12 +91,8 @@ export function HistoryResultCard({
       className="group relative min-w-0 [contain-intrinsic-size:auto_16rem] [content-visibility:auto]"
       aria-label={title}
     >
-      <Button
-        className="h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
+      <AssetCardButton
         ref={previewTrigger}
-        variant="ghost"
-        data-variant="asset-card"
-        data-size="asset-card"
         disabled={disabled}
         aria-pressed={batch ? checked : undefined}
         onClick={batch ? onToggle : openPreview}
@@ -115,7 +112,7 @@ export function HistoryResultCard({
         </AssetCardCover>
         <AssetCardTitle>{title}</AssetCardTitle>
         <AssetCardMeta title={caption}>{caption}</AssetCardMeta>
-      </Button>
+      </AssetCardButton>
       {batch ? (
         <Checkbox
           className="absolute top-3 left-3 after:-inset-3.5"

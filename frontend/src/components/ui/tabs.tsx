@@ -4,7 +4,10 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 import { Tabs as TabsPrimitive } from "radix-ui";
-import { revealHorizontalItem } from "@/lib/horizontal-navigation";
+import {
+  getHorizontalNavigationViewport,
+  revealHorizontalItem,
+} from "@/lib/horizontal-navigation";
 
 function Tabs({
   className,
@@ -62,7 +65,7 @@ function TabsList({
     if (
       variant !== "line" ||
       !viewport ||
-      viewport.closest(".header-navigation")
+      getHorizontalNavigationViewport(viewport)
     )
       return;
     const revealSelection = () => {
@@ -99,6 +102,7 @@ function TabsList({
         onFocusCapture?.(event);
         if (
           variant === "line" &&
+          !getHorizontalNavigationViewport(event.currentTarget) &&
           event.currentTarget.getAttribute("aria-orientation") ===
             "horizontal" &&
           !event.defaultPrevented

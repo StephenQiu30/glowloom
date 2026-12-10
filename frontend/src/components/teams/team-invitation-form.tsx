@@ -57,7 +57,7 @@ export function TeamInvitationDialog({
       <DialogTrigger asChild>
         <IconAction icon={UserPlus} label="邀请成员" variant="outline" />
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         <TeamInvitationForm
           teamID={teamID}
           pending={pending}

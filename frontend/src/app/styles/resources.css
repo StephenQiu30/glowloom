@@ -9,29 +9,11 @@
   padding: 24px 32px 40px;
   min-height: calc(100dvh - 64px);
 }
-.library-primary-row,
-.library-primary-actions,
-.library-secondary-actions,
 .library-section-heading {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 8px;
-}
-.library-primary-row {
-  justify-content: space-between;
-}
-.library-primary-actions {
-  margin-left: auto;
-}
-.library-primary-row [data-slot="tabs-list"] {
-  height: 36px;
-}
-.library-primary-row [data-slot="tabs-trigger"] {
-  min-width: 100px;
-}
-.library-secondary-actions {
-  margin-left: auto;
 }
 .library-upload-short-label {
   display: none;
@@ -75,9 +57,6 @@
   margin-bottom: 0;
 }
 @media (max-width: 1100px) {
-  .library-primary-row [data-slot="tabs-trigger"] {
-    min-width: 88px;
-  }
   .library-folder-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -90,21 +69,6 @@
     gap: 16px;
     padding: 16px 16px max(24px, env(safe-area-inset-bottom));
   }
-  .library-primary-row [data-slot="tabs-list"] {
-    height: 44px;
-    gap: 0;
-  }
-  .library-primary-row [data-slot="tabs-trigger"] {
-    min-width: 88px;
-    padding-inline: 12px;
-  }
-  .library-primary-row [data-slot="tabs-trigger"] {
-    min-height: 44px;
-  }
-  .library-primary-actions > [data-slot="button"] {
-    min-height: 44px;
-  }
-  .library-secondary-actions,
   .library-upload-label {
     display: none;
   }
@@ -122,11 +86,6 @@
   .media-library .asset-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px 12px;
-  }
-}
-@media (max-width: 359px) {
-  .library-primary-row [data-slot="tabs-trigger"] {
-    min-width: 80px;
   }
 }
 @media (max-width: 767px) {
@@ -166,10 +125,6 @@
   font-size: var(--ui-text-body);
   line-height: var(--ui-leading-body);
   font-weight: 400;
-}
-.workspace-supporting-text {
-  font-size: var(--ui-text-body);
-  line-height: var(--ui-leading-body);
 }
 .resource-card-caption {
   font-size: var(--ui-text-caption);
@@ -239,9 +194,4 @@
   font-size: var(--ui-text-body);
   line-height: var(--ui-leading-body);
   color: var(--muted-foreground);
-}
-@media (max-width: 767px), (pointer: coarse) {
-  .studio-heading [data-slot="button"] {
-    min-height: 44px;
-  }
 }

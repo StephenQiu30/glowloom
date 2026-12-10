@@ -11,6 +11,7 @@ import {
   ImagePlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AssetCardButton } from "@/components/assets/asset-card-parts";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CinemaCameraPicker } from "./cinema-camera-picker.tsx";
 import { Label } from "@/components/ui/label";
@@ -371,17 +372,12 @@ export function CinemaKitPicker({
               <div className="cinema-palette-grid">
                 <Popover>
                   <PopoverTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="default"
-                      data-size="asset-card"
-                      className="cinema-create-palette h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
-                    >
+                    <AssetCardButton className="cinema-create-palette">
                       <span className="cinema-create-tile">
                         <Plus />
                       </span>
                       <span>创建配色</span>
-                    </Button>
+                    </AssetCardButton>
                   </PopoverTrigger>
                   <PopoverContent
                     data-canvas-no-zoom

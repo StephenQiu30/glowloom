@@ -37,7 +37,7 @@ export function GenerationModeSelect({
           key={mode}
           value={mode}
           disabled={disabled}
-          className="min-h-9 max-md:min-h-11"
+          className="min-h-9"
         >
           {label ?? creationModeLabel(mode)}
         </DropdownMenuRadioItem>

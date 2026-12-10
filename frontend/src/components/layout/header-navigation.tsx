@@ -5,7 +5,10 @@ import type { LucideIcon } from "lucide-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
-import { revealHorizontalItem } from "@/lib/horizontal-navigation";
+import {
+  getHorizontalNavigationViewport,
+  revealHorizontalItem,
+} from "@/lib/horizontal-navigation";
 import { PageToolbar } from "./page-toolbar";
 
 /** Scroll only the page navigation. The account controls and page scroll stay put. */
@@ -29,7 +32,8 @@ export function HeaderNavigation({
       const current = viewport.querySelector(
         '[aria-current="page"], [aria-selected="true"]',
       );
-      if (current) revealHorizontalItem(viewport, current);
+      if (current && getHorizontalNavigationViewport(current) === viewport)
+        revealHorizontalItem(viewport, current);
     };
     revealCurrent();
     if (typeof ResizeObserver === "undefined") return;
@@ -42,10 +46,15 @@ export function HeaderNavigation({
       <nav
         aria-label={label}
         className={cn("header-navigation", className)}
+        data-horizontal-navigation-viewport=""
         ref={setViewport}
-        onFocusCapture={(event) =>
-          revealHorizontalItem(event.currentTarget, event.target)
-        }
+        onFocusCapture={(event) => {
+          if (
+            getHorizontalNavigationViewport(event.target) ===
+            event.currentTarget
+          )
+            revealHorizontalItem(event.currentTarget, event.target);
+        }}
       >
         {children}
       </nav>

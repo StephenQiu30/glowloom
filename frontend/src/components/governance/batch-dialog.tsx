@@ -142,7 +142,7 @@ export function BatchDialog<T extends { id?: string }>({
     >
       <Content
         className={cn(
-          "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden",
+          "flex flex-col overflow-hidden",
           compact || simpleConfirmation || blocked
             ? "sm:max-w-md"
             : "sm:max-w-2xl",

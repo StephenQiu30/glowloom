@@ -24,15 +24,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.personal-profile-copy h2,
-.credit-heading h2 {
+.personal-profile-copy h2 {
   font-size: var(--ui-text-section);
   font-weight: 600;
 }
-.personal-profile-details,
-.credit-heading p,
-.calendar-foot,
-.calendar-months {
+.personal-profile-details {
   color: var(--muted-foreground);
   font-size: var(--ui-text-caption);
 }
@@ -51,18 +47,6 @@
 }
 .credit-activity {
   gap: calc(var(--spacing) * 4);
-}
-.credit-heading,
-.calendar-foot,
-.calendar-foot span {
-  display: flex;
-  align-items: center;
-}
-.credit-heading,
-.calendar-foot {
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  justify-content: space-between;
 }
 .credit-metrics {
   display: grid;

@@ -198,7 +198,7 @@ export function CanvasShareDialog({
           event.preventDefault();
           dialogTitle.current?.focus();
         }}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[420px] max-sm:[&_[data-slot=input-group]]:h-11 max-sm:[&_a[data-slot=button]]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&>[data-slot=dialog-close]]:min-w-11"
+        className="sm:max-w-[420px] max-sm:[&_[data-slot=input-group]]:h-11 max-sm:[&_a[data-slot=button]]:min-h-11 max-sm:[&_button]:min-h-11 max-sm:[&>[data-slot=dialog-close]]:min-w-11"
         data-canvas-shortcuts-ignore
       >
         <DialogHeader className="min-w-0 pr-8 wrap-anywhere max-sm:pr-12">

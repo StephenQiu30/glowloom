@@ -37,11 +37,6 @@
   top: 8px;
   right: 8px;
 }
-.canvas-subject-description {
-  font-size: 13px;
-  max-height: 56px;
-  overflow: auto;
-}
 .canvas-subject-references {
   display: flex;
   gap: 8px;

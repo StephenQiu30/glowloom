@@ -71,7 +71,7 @@ export function TeamWorkspaceDialog({
         }}
         className={cn(
           styles.controls,
-          "max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto overscroll-contain sm:p-6",
+          "gap-4 overscroll-contain sm:p-6",
           view === "create"
             ? "sm:max-w-[30rem]"
             : view === "list"

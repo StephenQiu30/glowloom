@@ -156,7 +156,7 @@ function ProductCommandSearch({
       <Dialog open={open && !hidden} onOpenChange={setOpen}>
         <DialogContent
           showCloseButton
-          className="top-1/2 max-h-[calc(100dvh-2rem)] -translate-y-1/2 overflow-hidden rounded-xl! p-0"
+          className="top-1/2 -translate-y-1/2 overflow-hidden rounded-xl! p-0"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             const previous = returnFocusRef.current;

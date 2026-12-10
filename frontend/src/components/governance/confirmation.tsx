@@ -111,7 +111,7 @@ export function Confirmation({
           if (!open && !pending) onClose();
         }}
       >
-        <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="break-all">
               {action.title}

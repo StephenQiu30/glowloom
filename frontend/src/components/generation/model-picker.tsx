@@ -23,7 +23,7 @@ import {
 import { PopoverClose } from "@/components/ui/popover";
 import { DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
 import { SelectGroup, SelectContent, SelectItem } from "@/components/ui/select";
-import styles from "./composer.module.css";
+import styles from "./model-picker.module.css";
 
 export function ModelSelectList({
   compact,
@@ -41,11 +41,7 @@ export function ModelSelectList({
       align={compact ? "end" : "start"}
       sideOffset={8}
       collisionPadding={16}
-      className={cn(
-        styles.modelList,
-        "model-select-list",
-        !compact && "model-select-list-detail",
-      )}
+      className={cn(styles.list, !compact && styles.detail)}
       onEscapeKeyDown={(event) => event.stopPropagation()}
       {...props}
     >
@@ -79,7 +75,7 @@ export function ModelSelectOption({
 }: Omit<ComponentProps<typeof SelectItem>, "children" | "className"> &
   ModelOptionContentProps) {
   return (
-    <SelectItem textValue={name} {...props} className="model-select-option">
+    <SelectItem textValue={name} {...props} className={styles.option}>
       <ModelOptionContent
         name={name}
         description={description}
@@ -192,7 +188,7 @@ export function ModelPicker({
         disabled={disabled}
         width="compact"
         align={compact ? "end" : "start"}
-        className="model-select-list p-0"
+        className={cn(styles.projectPrompt, "p-0")}
         aria-label="选择模型"
         trigger={
           <ComposerToolbarButton
@@ -238,11 +234,7 @@ export function ModelPicker({
       value={current?.id ?? ""}
       disabled={disabled || !choices.length}
       align={compact ? "end" : "start"}
-      className={cn(
-        styles.modelList,
-        "model-select-list",
-        !compact && "model-select-list-detail",
-      )}
+      className={cn(styles.list, !compact && styles.detail)}
       onChange={(next) => {
         const choice = choices.find(({ id }) => id === next);
         if (choice) onSelect(choice.model);
@@ -282,7 +274,7 @@ export function ModelPicker({
           key={id}
           value={id}
           textValue={name}
-          className="model-select-option ps-2"
+          className={cn(styles.option, "ps-2")}
         >
           <ModelOptionContent
             name={name}

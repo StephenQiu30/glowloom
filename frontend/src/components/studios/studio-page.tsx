@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
+import { AssetCardButton } from "@/components/assets/asset-card-parts";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import { InputGroupText } from "@/components/ui/input-group";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
@@ -380,12 +381,9 @@ function StudioWorkspace({
                       key={item.title}
                       className="group/template relative min-w-0"
                     >
-                      <Button
-                        variant="ghost"
-                        data-variant="asset-card"
-                        data-size="asset-card"
+                      <AssetCardButton
                         type="button"
-                        className="group/card h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 overflow-hidden rounded-(--radius-panel) bg-card p-0 text-left text-start font-normal whitespace-normal"
+                        className="group/card overflow-hidden rounded-(--radius-panel) bg-card text-start font-normal"
                         onClick={() => setPreview(item)}
                         aria-pressed={style === item.title}
                       >
@@ -398,7 +396,7 @@ function StudioWorkspace({
                         <span className="resource-card-title truncate px-3 py-2.5 group-hover/card:bg-secondary group-aria-pressed/card:bg-primary/15">
                           {item.title}
                         </span>
-                      </Button>
+                      </AssetCardButton>
                       {!marketing && (
                         <Button
                           type="button"

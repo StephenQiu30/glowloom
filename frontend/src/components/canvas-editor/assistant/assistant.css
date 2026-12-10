@@ -87,40 +87,10 @@
   color: var(--canvas-assistant-subtle);
   margin-bottom: 8px;
 }
-.canvas-assistant-skill {
-  width: 100%;
-  height: auto;
-  flex-direction: column;
-  align-items: flex-start;
-  white-space: normal;
-  text-align: left;
-  padding: 10px 8px;
-}
-.canvas-assistant-skill small {
-  color: var(--muted-foreground);
-  font-weight: normal;
-}
 
 .canvas-assistant-panel > header strong {
   font-size: 14px;
   font-weight: 400;
-}
-.canvas-assistant-shortcuts {
-  display: flex;
-  max-width: 310px;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-.canvas-assistant-shortcuts button {
-  border-radius: 999px;
-  font-size: 12px;
-  background: var(--canvas-assistant-border);
-  border: 1px solid var(--canvas-assistant-border);
-}
-.canvas-assistant-skills {
-  max-height: min(540px, 75dvh);
-  overflow-y: auto;
 }
 .canvas-assistant-composer {
   width: 100%;

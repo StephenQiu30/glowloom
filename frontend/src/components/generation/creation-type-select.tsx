@@ -60,7 +60,7 @@ export function CreationTypeSelect({
             key={item.id}
             value={item.id}
             textValue={item.label}
-            className="min-h-9 gap-2 rounded-lg pl-3 max-md:min-h-11"
+            className="min-h-9 gap-2 rounded-lg pl-3"
           >
             <ItemIcon aria-hidden="true" />
             {item.label}

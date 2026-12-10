@@ -16,6 +16,7 @@ import {
 import { cn } from "cn";
 import { batchSubjects, exportSubjects } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
+import { AssetCardButton } from "@/components/assets/asset-card-parts";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -481,12 +482,8 @@ function SubjectLibrary({
             data-mobile-columns="1"
           >
             {!searching && !filter.favorite && !batch && !onSelect ? (
-              <Button
-                variant="ghost"
-                data-variant="asset-card"
-                size="default"
-                data-size="asset-card"
-                className="unified-subject-new h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
+              <AssetCardButton
+                className="unified-subject-new"
                 disabled={locked}
                 onClick={() => setEditing("new")}
               >
@@ -503,7 +500,7 @@ function SubjectLibrary({
                     aria-hidden="true"
                   />
                 </span>
-              </Button>
+              </AssetCardButton>
             ) : null}
             {page?.items.map((subject) => (
               <ContextMenu key={subject.id}>

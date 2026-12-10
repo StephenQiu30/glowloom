@@ -1408,7 +1408,7 @@ function AssetDetail({
       }}
     >
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto sm:max-w-2xl"
+        className="min-w-0 sm:max-w-2xl"
         {...(!description && { "aria-describedby": undefined })}
       >
         <DialogHeader className="min-w-0 pr-8">

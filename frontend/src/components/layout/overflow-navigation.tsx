@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { revealHorizontalItem } from "@/lib/horizontal-navigation";
 import styles from "./overflow-navigation.module.css";
 
 export function OverflowNavigation({
@@ -43,11 +44,14 @@ export function OverflowNavigation({
           : next,
       );
     };
-    const onResize = () => {
-      const selected = inner.querySelector<HTMLElement>(
-        '[aria-selected="true"]',
+    const revealSelection = () => {
+      const selected = inner.querySelector(
+        '[role="tab"][aria-selected="true"]',
       );
-      if (selected) keepVisible(view, selected);
+      if (selected) revealHorizontalItem(view, selected);
+    };
+    const onResize = () => {
+      revealSelection();
       measure();
     };
     const observer =
@@ -57,10 +61,16 @@ export function OverflowNavigation({
     observer?.observe(outer);
     observer?.observe(view);
     observer?.observe(inner);
+    const selection = new MutationObserver(revealSelection);
+    selection.observe(inner, {
+      subtree: true,
+      attributeFilter: ["aria-selected"],
+    });
     view.addEventListener("scroll", measure, { passive: true });
-    measure();
+    onResize();
     return () => {
       observer?.disconnect();
+      selection.disconnect();
       view.removeEventListener("scroll", measure);
     };
   }, []);
@@ -96,12 +106,11 @@ export function OverflowNavigation({
       )}
       <div
         className={styles.viewport}
+        data-horizontal-navigation-viewport=""
         ref={viewport}
-        onFocusCapture={(event) => {
-          const view = viewport.current;
-          if (!view) return;
-          keepVisible(view, event.target);
-        }}
+        onFocusCapture={(event) =>
+          revealHorizontalItem(event.currentTarget, event.target)
+        }
       >
         <div className={styles.navigationContent} ref={content}>
           {children}
@@ -121,12 +130,4 @@ export function OverflowNavigation({
       )}
     </div>
   );
-}
-
-function keepVisible(view: HTMLElement, target: HTMLElement) {
-  const item = target.getBoundingClientRect();
-  const bounds = view.getBoundingClientRect();
-  if (item.left < bounds.left) view.scrollLeft -= bounds.left - item.left;
-  else if (item.right > bounds.right)
-    view.scrollLeft += item.right - bounds.right;
 }

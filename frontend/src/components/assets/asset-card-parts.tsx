@@ -2,6 +2,24 @@ import type { ComponentProps } from "react";
 import { cva } from "class-variance-authority";
 import { cn } from "cn";
 import { Scan } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+export function AssetCardButton({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "variant" | "size">) {
+  return (
+    <Button
+      variant="ghost"
+      data-size="asset-card"
+      className={cn(
+        "h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
 
 const coverVariants = cva(
   "relative flex w-full shrink-0 items-center justify-center overflow-hidden text-workspace-muted-foreground transition-colors",

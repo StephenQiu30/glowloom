@@ -309,7 +309,7 @@ export function ModelOnboardingDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-xl"
+        className="flex flex-col sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoreFocus();

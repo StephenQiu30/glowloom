@@ -391,7 +391,7 @@ export function TeamDetails({
                 trigger.focus();
               }
             }}
-            className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto overscroll-contain sm:max-w-3xl"
+            className="min-w-0 overscroll-contain sm:max-w-3xl"
           >
             <DialogHeader>
               <DialogTitle>

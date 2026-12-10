@@ -157,28 +157,6 @@
 .home-canvas-state [data-slot="empty-media"] {
   display: none;
 }
-.updates-strip {
-  display: flex;
-  gap: 16px;
-  height: 208px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-snap-type: x mandatory;
-}
-.feature-entry {
-  flex: 0 0 calc((100% - 48px) / 4);
-  min-width: 240px;
-  height: 208px;
-  text-align: left;
-  scroll-snap-align: start;
-}
-[data-feature="start"] .brand-mark {
-  --brand-size: 40px;
-  margin: 24px;
-}
-[data-feature="start"] {
-  background: var(--muted);
-}
 
 /* Shared homepage prompt behavior. Layout is owned by the creation stage above. */
 .creation-tabs {

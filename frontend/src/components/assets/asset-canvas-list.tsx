@@ -66,6 +66,7 @@ import { AssetCreateProject } from "@/components/projects/asset-create-project";
 import { ProjectCreationStatus } from "@/components/projects/project-creation";
 import { AssetTemplateList, type AssetTemplate } from "./asset-template-list";
 import {
+  AssetCardButton,
   AssetCardActions,
   AssetCardCover,
   AssetCardTitle,
@@ -572,12 +573,7 @@ export function AssetCanvasList({
           !!page &&
           (!error || tailError) &&
           !hasAssetFilters(filters) && (
-            <Button
-              className="h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
-              variant="ghost"
-              data-variant="asset-card"
-              size="default"
-              data-size="asset-card"
+            <AssetCardButton
               aria-label={kind === "short_drama" ? "新建短剧画布" : "新建项目"}
               disabled={locked || !writable || pending}
               onClick={() => {
@@ -591,7 +587,7 @@ export function AssetCanvasList({
               <AssetCardTitle>
                 {kind === "short_drama" ? "新建短剧画布" : "新建项目"}
               </AssetCardTitle>
-            </Button>
+            </AssetCardButton>
           )}
         {page?.items.map((item) => (
           <article
@@ -599,12 +595,7 @@ export function AssetCanvasList({
             className="group relative min-w-0 [contain-intrinsic-size:auto_16rem] [content-visibility:auto]"
             aria-label={item.name}
           >
-            <Button
-              className="h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
-              variant="ghost"
-              data-variant="asset-card"
-              size="default"
-              data-size="asset-card"
+            <AssetCardButton
               asChild={!batch && !locked}
               disabled={locked}
               aria-pressed={batch ? selected.includes(item.id) : undefined}
@@ -627,7 +618,7 @@ export function AssetCanvasList({
                   <CanvasText item={item} sort={filters.sort} />
                 </Link>
               )}
-            </Button>
+            </AssetCardButton>
             {batch ? (
               <Checkbox
                 className="absolute top-3 left-3 after:-inset-3.5"

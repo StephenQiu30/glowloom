@@ -63,7 +63,7 @@ export function TeamProfileDialog({
             trigger.focus();
           }
         }}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+        className="sm:max-w-md"
       >
         <DialogHeader>
           <DialogTitle>编辑团队</DialogTitle>

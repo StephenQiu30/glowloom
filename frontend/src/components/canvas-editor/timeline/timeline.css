@@ -257,21 +257,6 @@
   background: var(--canvas-tool-foreground);
   border: 0;
 }
-.timeline-inspector {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  background: var(--canvas-text-editor);
-  border-radius: 8px;
-  padding: 8px;
-}
-.timeline-inspector label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
 .timeline-compact {
   background: var(--card);
   padding: 8px;
@@ -557,15 +542,6 @@
 }
 .timeline-header {
   min-height: 40px;
-}
-.timeline-add-audio {
-  opacity: 0;
-  margin-left: 52px;
-  font-size: 11px;
-}
-.timeline-tracks:hover .timeline-add-audio,
-.timeline-add-audio:focus-visible {
-  opacity: 1;
 }
 
 .timeline-player[hidden] {

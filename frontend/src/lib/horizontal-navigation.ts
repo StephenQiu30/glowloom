@@ -9,3 +9,6 @@ export function revealHorizontalItem(viewport: HTMLElement, item: Element) {
   else if (target.right > bounds.right)
     viewport.scrollLeft += target.right - bounds.right;
 }
+export function getHorizontalNavigationViewport(item: Element) {
+  return item.closest("[data-horizontal-navigation-viewport]");
+}
