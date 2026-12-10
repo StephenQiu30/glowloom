@@ -112,13 +112,18 @@ export function ProjectPicker({
         >
           <SelectTrigger
             id={fieldID}
-            className="w-full"
+            className="w-full min-w-0 [&>[data-slot=select-value]]:min-w-0"
             aria-label="所属项目"
             disabled={disabled || loading}
           >
             <SelectValue placeholder={loading ? "正在读取项目…" : "选择项目"} />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            position="popper"
+            align="start"
+            collisionPadding={8}
+            className="max-w-(--radix-select-content-available-width) [&_[data-slot=select-item]>span:last-child]:min-w-0 [&_[data-slot=select-item]>span:last-child]:wrap-anywhere"
+          >
             <SelectGroup>
               {value && !items.some((p) => p.id === value.id) && (
                 <SelectItem value={value.id}>{value.name}</SelectItem>
