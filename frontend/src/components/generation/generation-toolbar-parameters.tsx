@@ -23,6 +23,7 @@ import {
 import { ComposerToolbarPopover } from "./composer-toolbar";
 import type { ParamField } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
+import styles from "./composer.module.css";
 
 /** Only separates existing controls; it never invents a model capability or submits. */
 export function GenerationToolbarParameters({
@@ -66,7 +67,7 @@ export function GenerationToolbarParameters({
     ratioLabel && formatLabel ? (
       <>
         <span>{ratioLabel}</span>
-        <span className="composer-param-divider" aria-hidden="true" />
+        <span className={styles.divider} aria-hidden="true" />
         <span>{formatLabel}</span>
       </>
     ) : (
@@ -150,13 +151,13 @@ export function GenerationToolbarParameters({
           width="quantity"
           chevron={false}
         >
-          <span className="composer-parameter-label">选择生成数量</span>
+          <span className={styles.parameterLabel}>选择生成数量</span>
           <ToggleGroup
             type="single"
             value={String(outputCount)}
             disabled={disabled}
             aria-label="生成数量"
-            className="composer-parameter-options"
+            className={styles.parameterOptions}
             onValueChange={(value) => {
               if (value) onChange({ ...params, output_count: Number(value) });
             }}

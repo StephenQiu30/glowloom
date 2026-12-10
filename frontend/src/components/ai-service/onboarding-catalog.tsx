@@ -24,7 +24,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 import { Toolbar } from "@/components/ui/toolbar";
 import {
   arkEmbedding,

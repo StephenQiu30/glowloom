@@ -30,7 +30,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 export type TeamGovernanceView = "invitations" | "transfers";
 

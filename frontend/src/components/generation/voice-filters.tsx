@@ -7,7 +7,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import { useId } from "react";
 export const voiceCategories = {

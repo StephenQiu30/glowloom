@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectContent,
   SelectItem,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import {
   Popover,

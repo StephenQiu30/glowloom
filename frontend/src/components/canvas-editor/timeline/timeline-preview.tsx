@@ -162,6 +162,7 @@ export function TimelinePreview({
   return (
     <div
       aria-label="时间线预览画面"
+      data-timeline-preview=""
       className={`relative flex items-center justify-center overflow-hidden ${timeline.clips.length ? "bg-black" : ""}`}
       style={{
         containerType: "size",

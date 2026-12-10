@@ -22,7 +22,12 @@ import {
 } from "@/components/ui/empty";
 import { PopoverClose } from "@/components/ui/popover";
 import { DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
-import { SelectGroup, SelectContent, SelectItem } from "@/components/ui/select";
+import {
+  SelectGroup,
+  SelectContent,
+  SelectItem,
+} from "@/components/controls/workspace-select";
+import styles from "./composer.module.css";
 
 export function ModelSelectList({
   compact,
@@ -40,11 +45,11 @@ export function ModelSelectList({
       align={compact ? "end" : "start"}
       sideOffset={8}
       collisionPadding={16}
-      className={
-        compact
-          ? "composer-model-list model-select-list"
-          : "composer-model-list model-select-list model-select-list-detail"
-      }
+      className={cn(
+        styles.modelList,
+        "model-select-list",
+        !compact && "model-select-list-detail",
+      )}
       onEscapeKeyDown={(event) => event.stopPropagation()}
       {...props}
     >
@@ -196,6 +201,7 @@ export function ModelPicker({
         trigger={
           <ComposerToolbarButton
             aria-label={label}
+            data-model-picker-trigger=""
             className={cn("max-w-60 justify-start", triggerClassName)}
           >
             {!compact && <Box data-icon="inline-start" />}
@@ -237,7 +243,8 @@ export function ModelPicker({
       disabled={disabled || !choices.length}
       align={compact ? "end" : "start"}
       className={cn(
-        "composer-model-list model-select-list",
+        styles.modelList,
+        "model-select-list",
         !compact && "model-select-list-detail",
       )}
       onChange={(next) => {
@@ -247,6 +254,7 @@ export function ModelPicker({
       trigger={
         <ComposerToolbarButton
           aria-label={label}
+          data-model-picker-trigger=""
           className={cn("max-w-60", triggerClassName)}
         >
           {shortLabel && current ? (

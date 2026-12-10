@@ -107,7 +107,7 @@
   min-height: 0;
   overflow: hidden;
 }
-.timeline-preview-stage > [aria-label="时间线预览画面"] {
+.timeline-preview-stage > [data-timeline-preview] {
   border-radius: 10px;
 }
 .timeline-player {

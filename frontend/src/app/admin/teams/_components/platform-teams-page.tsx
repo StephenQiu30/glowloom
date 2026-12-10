@@ -80,7 +80,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 export function PlatformTeamsPage() {
   const session = useSession();

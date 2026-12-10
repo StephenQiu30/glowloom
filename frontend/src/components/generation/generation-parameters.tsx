@@ -27,10 +27,11 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import type { ParamField } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
+import styles from "./composer.module.css";
 
 const backgroundLabels = new Map([
   ["auto", "自动"],
@@ -117,7 +118,7 @@ export function RatioShape({
   return (
     <span
       aria-hidden="true"
-      className="composer-ratio-shape"
+      className={styles.ratioShape}
       style={{
         width: 16 * Math.min(1, width / height),
         height: 16 * Math.min(1, height / width),
@@ -228,7 +229,7 @@ export function GenerationParameters({
             >
               <FieldLabel
                 htmlFor={fieldID}
-                className={compact ? "composer-parameter-label" : undefined}
+                className={compact ? styles.parameterLabel : undefined}
               >
                 {label}
               </FieldLabel>
@@ -267,8 +268,8 @@ export function GenerationParameters({
                   value={String(params[field.field] ?? "")}
                   disabled={disabled}
                   className={cn(
-                    "composer-parameter-options",
-                    ratioOptions && "composer-ratio-options",
+                    styles.parameterOptions,
+                    ratioOptions && styles.ratioOptions,
                   )}
                   onValueChange={(value) => {
                     if (value) update(value, 1);

@@ -49,7 +49,7 @@ import { ConversationMediaSettings } from "./conversation-media-settings";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { ComposerLight } from "@/components/generation/composer-light";
-import { InputGroup } from "@/components/ui/input-group";
+import { ComposerInputGroup } from "@/components/generation/composer-input-group";
 import { Input } from "@/components/ui/input";
 import {
   Popover,
@@ -331,7 +331,8 @@ export function ConversationComposer({
       width="media-preferences"
       className={cn(
         "gap-3",
-        drama && "max-h-(--radix-popover-content-available-height) overflow-y-auto",
+        drama &&
+          "max-h-(--radix-popover-content-available-height) overflow-y-auto",
       )}
       aria-label={preferencesLabel}
       hover={!drama}
@@ -458,9 +459,8 @@ export function ConversationComposer({
             ))}
           </div>
         )}
-      <InputGroup
+      <ComposerInputGroup
         ref={anchor}
-        data-variant="composer"
         className={cn(
           "conversation-composer creation-composer creation-input-surface relative w-full flex-col items-stretch p-4 text-left",
           textReference && "p-3",
@@ -851,7 +851,7 @@ export function ConversationComposer({
         >
           {c.sendReason ?? "发送当前需求"}
         </p>
-      </InputGroup>
+      </ComposerInputGroup>
     </>
   );
 }

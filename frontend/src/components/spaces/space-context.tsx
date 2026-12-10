@@ -32,7 +32,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import { SpaceSwitchGuards, type SpaceSwitchCheck } from "./space-switch-guard";
 import {

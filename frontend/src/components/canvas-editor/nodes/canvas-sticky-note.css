@@ -106,10 +106,10 @@
     transparent 56%
   );
 }
-.canvas-note-toolbar [aria-label="便签颜色"] {
+.canvas-note-toolbar [data-note-control="color"] {
   width: 4.125rem;
 }
-.canvas-note-toolbar [aria-label="便签字号"] {
+.canvas-note-toolbar [data-note-control="font-size"] {
   width: 3.625rem;
 }
 .canvas-note-author[data-slot="card-footer"] {

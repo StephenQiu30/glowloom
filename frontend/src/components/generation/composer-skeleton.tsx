@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
+import styles from "./composer.module.css";
 
 /** Structured placeholder matching the hero composer footprint and internal rows. */
 export function CreationComposerSkeleton({
@@ -35,7 +36,10 @@ export function CreationComposerSkeleton({
       </div>
       <div
         aria-hidden="true"
-        className="composer-toolbar flex-nowrap! overflow-hidden"
+        className={cn(
+          styles.toolbar,
+          "composer-toolbar flex-nowrap! overflow-hidden",
+        )}
       >
         <Skeleton className="h-(--toolbar-control-size) w-24 rounded-lg" />
         <Skeleton className="h-(--toolbar-control-size) w-28 rounded-lg" />

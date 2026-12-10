@@ -353,11 +353,11 @@ jobs:
       - name: Check frontend formatting
         if: env.FULL_REGRESSION == 'true'
         run: pnpm format:check
-      - name: Test request, session and storage boundaries
+      - name: Test request, session, storage and theme policies
         if: env.FULL_REGRESSION != 'true'
         run: |
           pnpm test --runTestsByPath \
-            tests/unit/{api-generation,business-storage-policy,canvas-live-proxy,proxy}.test.ts \
+            tests/unit/{api-generation,business-storage-policy,canvas-live-proxy,proxy,theme-policy}.test.ts \
             tests/unit/session-recovery-integration.test.tsx \
             tests/unit/app/api/\[...path\]/*.test.ts \
             tests/unit/app/invitations/_components/invitations-page.test.tsx \

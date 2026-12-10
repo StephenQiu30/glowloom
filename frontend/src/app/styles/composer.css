@@ -1,4 +1,4 @@
-/* Shared creation stage, rich-text prompt editor, model picker, and composer toolbar. */
+/* Shared creation stage and prompt editor. */
 
 /* Content owns its height: references, wrapped tools and recovery stay visible. */
 .creation-stage {
@@ -210,7 +210,6 @@
   min-width: 0;
 }
 @media (max-width: 767px) {
-  [data-slot="select-item"],
   [data-slot="command-item"],
   [data-slot="dropdown-menu-item"] {
     min-height: 44px;
@@ -310,38 +309,6 @@
   }
 }
 
-/* Shared creation controls, used by home, conversations and canvas composers. */
-.composer-toolbar {
-  --toolbar-control-size: var(
-    --composer-desktop-control-size,
-    var(--ui-control-size-compact)
-  );
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--foreground);
-  font-weight: 400;
-}
-[data-slot="select-trigger"][data-variant="quiet"] {
-  border-color: transparent;
-  background-color: transparent;
-  box-shadow: none;
-}
-[data-slot="select-trigger"][data-variant="quiet"]:is(
-    :hover,
-    [data-state="open"]
-  ) {
-  background-color: var(--creation-track);
-}
-.composer-toolbar-actions {
-  margin-left: auto;
-  min-width: 0;
-  max-width: 100%;
-  gap: 8px;
-}
 @media (max-width: 767px) {
   .conversation-composer[data-compact-entry] .composer-toolbar {
     gap: 4px;
@@ -367,162 +334,6 @@
     display: none;
   }
 }
-.composer-control[data-slot],
-.composer-toolbar [data-size="toolbar"] {
-  height: var(--toolbar-control-size);
-  min-width: var(--toolbar-control-size);
-  max-width: 100%;
-  gap: var(--spacing);
-  border-radius: var(--radius-md);
-  font-size: 0.875rem;
-  font-weight: 400;
-  line-height: var(--ui-leading-control);
-}
-.composer-control[data-creation-mode] {
-  color: var(--brand-accent);
-  background: transparent;
-  font-weight: 500;
-}
-.composer-control[data-creation-mode]:is(
-    :hover,
-    [data-state="open"],
-    [aria-expanded="true"]
-  ) {
-  color: var(--brand-accent);
-  background: var(--creation-track);
-}
-.composer-param-divider {
-  display: inline-block;
-  width: 3px;
-  height: 3px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--muted-foreground);
-  opacity: 0.55;
-  margin-inline: 2px;
-}
-.composer-control[aria-expanded="true"] {
-  background: var(--creation-track);
-}
-.composer-control[aria-expanded="true"] > svg[data-icon="inline-end"],
-.composer-control[role="combobox"][aria-expanded="true"] > svg:last-child {
-  transform: rotate(180deg);
-}
-.composer-toolbar-actions .composer-control {
-  max-width: min(240px, calc(100vw - 112px));
-}
-.composer-popover[data-slot] {
-  width: 336px;
-  border-radius: var(--radius-panel);
-  min-width: 0;
-  max-width: min(
-    calc(100vw - 32px),
-    var(--radix-popover-content-available-width, 100vw)
-  );
-  max-height: min(70dvh, var(--radix-popover-content-available-height));
-  gap: 8px;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  overscroll-behavior: contain;
-  padding: 16px;
-}
-.composer-popover[data-composer-popover="media-preferences"] {
-  width: 38rem;
-}
-.composer-popover[data-composer-popover="compact"] {
-  width: 288px;
-}
-.composer-popover[data-composer-popover="quantity"] {
-  width: 248px;
-}
-.composer-popover [data-slot="field-group"] {
-  gap: 20px;
-}
-.composer-popover [data-slot="field"] {
-  gap: 10px;
-}
-.composer-parameter-label {
-  font-size: 0.875rem;
-  font-weight: 400;
-  color: var(--muted-foreground);
-}
-[data-composer-choice]
-  [data-slot="dropdown-menu-radio-item"][data-state="checked"] {
-  background-color: var(--creation-track);
-  color: var(--foreground);
-}
-.composer-model-list [data-slot="dropdown-menu-label"] {
-  color: var(--muted-foreground);
-  font-size: var(--text-xs);
-}
-.composer-model-list
-  .model-select-option[data-slot="dropdown-menu-radio-item"][data-highlighted] {
-  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
-}
-.composer-model-list[data-slot] {
-  max-height: min(
-    393px,
-    var(
-      --radix-select-content-available-height,
-      var(--radix-dropdown-menu-content-available-height, 100dvh)
-    )
-  );
-  padding: 8px;
-}
-.composer-parameter-options[data-slot] {
-  --muted: color-mix(in srgb, var(--popover), var(--foreground) 12%);
-  width: 100%;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 2px;
-  background-color: var(--creation-track);
-}
-.composer-parameter-options [data-slot="toggle-group-item"] {
-  flex: 1 1 auto;
-  min-width: 32px;
-  max-width: 100%;
-  min-height: 36px;
-  height: auto;
-  padding: 8px 4px;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.composer-ratio-options[data-slot] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
-}
-.composer-ratio-options [data-slot="toggle-group-item"] {
-  height: 56px;
-  flex-direction: column;
-}
-.composer-ratio-shape {
-  flex-shrink: 0;
-  border: 1.5px solid currentColor;
-  border-radius: 2px;
-}
-@media (max-width: 767px), (pointer: coarse) {
-  .composer-toolbar {
-    --toolbar-control-size: var(--ui-control-size-touch);
-  }
-  .composer-popover[data-slot],
-  .composer-model-list[data-slot] {
-    max-width: min(
-      288px,
-      calc(100vw - 32px),
-      var(--radix-popover-content-available-width, 100vw),
-      var(--radix-dropdown-menu-content-available-width, 100vw),
-      var(--radix-select-content-available-width, 100vw)
-    );
-  }
-  .composer-parameter-options [data-slot="toggle-group-item"] {
-    min-height: 44px;
-    min-width: 44px;
-  }
-  .composer-ratio-options[data-slot] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 .canvas-generation-shimmer svg {
   color: var(--muted-foreground);
   mask-image: radial-gradient(ellipse at center, black, transparent 80%);

@@ -23,7 +23,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 import { statusName } from "./contracts";
 import { useInsightRead } from "./use-insight-read";
 import "./insights.css";

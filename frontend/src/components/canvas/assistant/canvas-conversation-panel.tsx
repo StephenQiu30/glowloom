@@ -25,7 +25,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";

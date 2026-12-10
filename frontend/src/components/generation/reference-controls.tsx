@@ -76,7 +76,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import {
   useEffect,
@@ -1902,6 +1902,7 @@ export function ReferenceControls({
                         data-variant={assistant ? undefined : "reference"}
                         data-size={assistant ? undefined : "reference"}
                         disabled={disabled}
+                        data-reference-add=""
                         aria-label={
                           assistant ? "从本地、画布或资产库添加" : "添加参考"
                         }

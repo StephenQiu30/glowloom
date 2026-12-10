@@ -18,7 +18,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { cn } from "cn";
 import { ArrowUp, AtSign, LoaderCircle, RefreshCw } from "lucide-react";
-import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { ComposerInputGroup } from "@/components/generation/composer-input-group";
 
 import {
   Select,
@@ -27,7 +28,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import {
   useCallback,
@@ -391,10 +392,7 @@ export function RichGeneration(props: Props) {
     (props.presentation === "conversation" || props.presentation === "home")
   )
     return (
-      <InputGroup
-        data-variant="composer"
-        className="creation-input-surface creation-composer"
-      >
+      <ComposerInputGroup className="creation-input-surface creation-composer">
         <div className="creation-editor-body items-center" role="status">
           {error ? (
             <span className="text-sm text-muted-foreground">{error}</span>
@@ -419,7 +417,7 @@ export function RichGeneration(props: Props) {
             </ComposerToolbarButton>
           )}
         </ComposerToolbar>
-      </InputGroup>
+      </ComposerInputGroup>
     );
   if (!ready && error && props.presentation)
     return (
@@ -1886,6 +1884,7 @@ function EditorWorkspace({
       size="sm"
       data-size="toolbar"
       aria-label="重试模型目录"
+      data-model-picker-trigger=""
       disabled={reloadingModels || frozen}
       onClick={() => void retryModels()}
     >
@@ -2227,10 +2226,7 @@ function EditorWorkspace({
         </div>
       )}
       {presentation === "assistant" ? (
-        <InputGroup
-          data-variant="composer"
-          className="creation-input-surface canvas-assistant-composer"
-        >
+        <ComposerInputGroup className="creation-input-surface canvas-assistant-composer">
           <div
             data-slot="input-group-control"
             className="canvas-assistant-prompt"
@@ -2301,10 +2297,9 @@ function EditorWorkspace({
               </ComposerToolbarButton>
             </ComposerToolbarActions>
           </ComposerToolbar>
-        </InputGroup>
+        </ComposerInputGroup>
       ) : compact ? (
-        <InputGroup
-          data-variant="composer"
+        <ComposerInputGroup
           data-frame-input={frameSlots?.length ? true : undefined}
           className={
             entryLayout
@@ -2462,7 +2457,7 @@ function EditorWorkspace({
               )}
             </ComposerToolbarActions>
           </ComposerToolbar>
-        </InputGroup>
+        </ComposerInputGroup>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -2487,6 +2482,7 @@ function EditorWorkspace({
                 <SelectTrigger
                   id={`${formFieldId}-field-1`}
                   aria-label="生成模型"
+                  data-model-picker-trigger=""
                   className="w-full"
                 >
                   <SelectValue placeholder={"请选择模型"} />
@@ -2545,12 +2541,9 @@ function EditorWorkspace({
               </Select>
             </Field>
           </div>
-          <InputGroup
-            data-variant="composer"
-            className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24"
-          >
+          <ComposerInputGroup className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24">
             {promptControl}
-          </InputGroup>
+          </ComposerInputGroup>
           {session && (
             <>
               <div className="flex gap-2">

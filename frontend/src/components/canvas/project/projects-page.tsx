@@ -20,7 +20,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import { useProjects } from "@/components/canvas/hooks/use-projects";
 import { ProjectReadEmpty } from "./project-feedback";

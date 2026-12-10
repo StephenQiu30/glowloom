@@ -68,7 +68,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { PageLayout } from "@/components/layout/page-layout";

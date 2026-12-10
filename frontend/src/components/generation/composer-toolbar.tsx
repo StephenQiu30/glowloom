@@ -19,6 +19,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useHoverDropdown } from "@/hooks/use-hover-dropdown";
+import styles from "./composer.module.css";
 
 /** Shared presentation; draft, model and submission ownership stay with the caller. */
 export function ComposerToolbar({
@@ -30,7 +31,7 @@ export function ComposerToolbar({
       role="group"
       data-align="block-end"
       data-composer-toolbar=""
-      className={cn("composer-toolbar", className)}
+      className={cn(styles.toolbar, "composer-toolbar", className)}
       {...props}
     />
   );
@@ -44,7 +45,7 @@ export function ComposerToolbarActions({
     <ToolbarGroup
       appearance="plain"
       separated
-      className={cn("composer-toolbar-actions", className)}
+      className={cn(styles.actions, "composer-toolbar-actions", className)}
       {...props}
     />
   );
@@ -63,7 +64,7 @@ export function ComposerToolbarButton({
       variant={variant}
       size={size}
       data-size={size === "icon" ? "toolbar-icon" : "toolbar"}
-      className={cn("composer-control", className)}
+      className={cn(styles.control, className)}
       {...props}
     />
   );
@@ -108,8 +109,7 @@ export function ComposerChoiceMenu({
         side="bottom"
         sideOffset={8}
         collisionPadding={16}
-        data-composer-choice=""
-        className={cn("w-52 rounded-xl ring-0", className)}
+        className={cn(styles.choice, "w-52 rounded-xl ring-0", className)}
       >
         <DropdownMenuLabel className="px-3 py-2 text-xs font-normal text-muted-foreground">
           {label}
@@ -142,7 +142,7 @@ export function ComposerPopoverContent({
       data-composer-popover={width}
       data-canvas-no-zoom=""
       data-canvas-shortcuts-ignore=""
-      className={cn("composer-popover ring-0", className)}
+      className={cn(styles.popover, "ring-0", className)}
       {...props}
     />
   );

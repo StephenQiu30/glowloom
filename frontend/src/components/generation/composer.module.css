@@ -1,0 +1,184 @@
+@reference "../../app/globals.css";
+
+.surface[data-slot="input-group"] {
+  @apply rounded-3xl bg-card;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+}
+.toolbar {
+  --toolbar-control-size: var(
+    --composer-desktop-control-size,
+    var(--ui-control-size-compact)
+  );
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground);
+  font-weight: 400;
+}
+.actions {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: 8px;
+}
+.control[data-slot],
+.toolbar [data-size="toolbar"] {
+  height: var(--toolbar-control-size);
+  min-width: var(--toolbar-control-size);
+  max-width: 100%;
+  gap: var(--spacing);
+  border-radius: var(--radius-md);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: var(--ui-leading-control);
+}
+.control[data-creation-mode] {
+  color: var(--brand-accent);
+  background: transparent;
+  font-weight: 500;
+}
+.control[data-creation-mode]:is(
+    :hover,
+    [data-state="open"],
+    [aria-expanded="true"]
+  ) {
+  color: var(--brand-accent);
+  background: var(--creation-track);
+}
+.divider {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  opacity: 0.55;
+  margin-inline: 2px;
+}
+.control[aria-expanded="true"] {
+  background: var(--creation-track);
+}
+.control[aria-expanded="true"] > svg[data-icon="inline-end"],
+.control[role="combobox"][aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
+.actions .control {
+  max-width: min(240px, calc(100vw - 112px));
+}
+.popover[data-slot] {
+  width: 336px;
+  border-radius: var(--radius-panel);
+  min-width: 0;
+  max-width: min(
+    calc(100vw - 32px),
+    var(--radix-popover-content-available-width, 100vw)
+  );
+  max-height: min(70dvh, var(--radix-popover-content-available-height));
+  gap: 8px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.popover[data-composer-popover="media-preferences"] {
+  width: 38rem;
+}
+.popover[data-composer-popover="compact"] {
+  width: 288px;
+}
+.popover[data-composer-popover="quantity"] {
+  width: 248px;
+}
+.popover [data-slot="field-group"] {
+  gap: 20px;
+}
+.popover [data-slot="field"] {
+  gap: 10px;
+}
+.parameterLabel {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.choice [data-slot="dropdown-menu-radio-item"][data-state="checked"] {
+  background-color: var(--creation-track);
+  color: var(--foreground);
+}
+.modelList [data-slot="dropdown-menu-label"] {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.modelList
+  :global(
+    .model-select-option
+  )[data-slot="dropdown-menu-radio-item"][data-highlighted] {
+  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.modelList[data-slot] {
+  max-height: min(
+    393px,
+    var(
+      --radix-select-content-available-height,
+      var(--radix-dropdown-menu-content-available-height, 100dvh)
+    )
+  );
+  padding: 8px;
+}
+.parameterOptions[data-slot] {
+  --muted: color-mix(in srgb, var(--popover), var(--foreground) 12%);
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px;
+  background-color: var(--creation-track);
+}
+.parameterOptions [data-slot="toggle-group-item"] {
+  flex: 1 1 auto;
+  min-width: 32px;
+  max-width: 100%;
+  min-height: 36px;
+  height: auto;
+  padding: 8px 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ratioOptions[data-slot] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+}
+.ratioOptions [data-slot="toggle-group-item"] {
+  height: 56px;
+  flex-direction: column;
+}
+.ratioShape {
+  flex-shrink: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .toolbar {
+    --toolbar-control-size: var(--ui-control-size-touch);
+  }
+  .popover[data-slot],
+  .modelList[data-slot] {
+    max-width: min(
+      288px,
+      calc(100vw - 32px),
+      var(--radix-popover-content-available-width, 100vw),
+      var(--radix-dropdown-menu-content-available-width, 100vw),
+      var(--radix-select-content-available-width, 100vw)
+    );
+  }
+  .parameterOptions [data-slot="toggle-group-item"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .ratioOptions[data-slot] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

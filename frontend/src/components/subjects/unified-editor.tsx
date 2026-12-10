@@ -34,7 +34,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import { subjectTypes, type SubjectType } from "./unified-contracts";
 import { Field, FieldLabel } from "@/components/ui/field";

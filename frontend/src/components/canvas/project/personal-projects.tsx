@@ -58,7 +58,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";

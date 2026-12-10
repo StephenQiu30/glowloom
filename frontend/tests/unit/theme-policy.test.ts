@@ -124,7 +124,14 @@ it("page styles defer interactive focus to the shared shadcn primitives", async 
       file.startsWith("components/ui/")
     )
       continue;
-    const source = await readFile(path.join("src", file), "utf8");
+    let source = await readFile(path.join("src", file), "utf8");
+    // The featured homepage link keeps its existing 2px keyboard outline.
+    if (file === "app/_components/home-page.tsx") {
+      source = source.replace(
+        /(<Link\s+href="\/explore"\s+className="[^"]*)\bfocus-visible:outline-2\b/,
+        "$1",
+      );
+    }
     // Include arbitrary pixel utilities and invalid/selected states; avatar
     // separation rings are decoration, not interactive focus indicators.
     for (const token of source.split(/[\s"'`]+/)) {

@@ -93,6 +93,12 @@
   --composer-surface-end: #f8fafc;
   --brand-accent: #008ee5;
   --studio-ambient: #577fb9;
+  --short-drama-asset-caption: rgb(255 255 255 / 35%);
+  --short-drama-asset-cover: rgb(255 255 255 / 4%);
+  --short-drama-duration-scrim: rgb(0 0 0 / 65%);
+  --short-drama-on-media: #fff;
+  --short-drama-missing-asset: var(--color-orange-400);
+  --short-drama-asset-badge: var(--color-sky-500);
 
   --canvas-connection-highlight: #008ee5;
   --canvas-connection-aggregate-foreground: #121212;

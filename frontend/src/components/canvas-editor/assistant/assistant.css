@@ -148,7 +148,7 @@
   width: auto;
   flex: none;
 }
-.canvas-assistant-reference button[aria-label="从本地、画布或资产库添加"] {
+.canvas-assistant-reference button[data-reference-add] {
   position: relative;
 }
 .canvas-assistant-reference-count {

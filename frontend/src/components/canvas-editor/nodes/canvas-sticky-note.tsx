@@ -112,7 +112,12 @@ function NoteToolbar({
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" aria-label="便签颜色">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="便签颜色"
+            data-note-control="color"
+          >
             <i
               className="canvas-note-swatch"
               aria-hidden="true"
@@ -163,7 +168,12 @@ function NoteToolbar({
       ))}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="ghost" aria-label="便签字号">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="便签字号"
+            data-note-control="font-size"
+          >
             {settings.font.label}
             <ChevronDown />
           </Button>

@@ -61,7 +61,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 import { ProjectMediaPicker } from "@/components/media/project-media";
 import { validateUpload } from "@/components/media/library";
 import { readProjectMediaPreview } from "@/components/media/project-preview";

@@ -21,6 +21,7 @@ import {
   type MediaPreference,
   type MediaPreferences,
 } from "./conversation-media-preferences";
+import styles from "@/components/generation/composer.module.css";
 
 interface Props {
   projectID: string;
@@ -217,8 +218,9 @@ function MediaSettingsFields({
                 aria-labelledby={fieldID}
                 spacing={1}
                 className={cn(
-                  "composer-parameter-options bg-muted",
-                  ratio && "composer-ratio-options",
+                  styles.parameterOptions,
+                  "bg-muted",
+                  ratio && styles.ratioOptions,
                 )}
                 disabled={disabled}
                 value={selected ? "value:" + selected : "smart"}

@@ -37,7 +37,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 type CanvasOperation =
   | { kind: "create"; body: CanvasContract.ProjectCanvasCreateRequest }

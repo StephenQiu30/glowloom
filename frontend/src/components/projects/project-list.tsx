@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectContent,
   SelectItem,
-} from "@/components/ui/select";
+} from "@/components/controls/workspace-select";
 
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -254,7 +254,7 @@ export function ProjectList({
             >
               <SelectTrigger
                 aria-label="画布排序"
-                data-variant="quiet"
+                variant="quiet"
                 className="w-32"
               >
                 <SelectValue />
