@@ -11,6 +11,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
@@ -27,12 +28,7 @@ func (c Creation) RegisterCreation(g *gin.RouterGroup) {
 		if !httpapi.Decode(ctx, &in) {
 			return
 		}
-		out, err := c.Quote(ctx.Request.Context(), identityhttp.Principal(ctx), p, ctx.GetHeader("Idempotency-Key"), in)
-		if err != nil {
-			creationProblem(ctx, err)
-			return
-		}
-		ctx.JSON(201, operationhttp.NewQuoteResponse(out))
+		c.directQuote(ctx, p, agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_QUOTE, []operationhttp.QuoteItemRequest{in})
 	})
 	g.POST("/operations/:id/confirm", func(ctx *gin.Context) {
 		id, ok := httpapi.PathUUID(ctx, "id")
@@ -45,18 +41,9 @@ func (c Creation) RegisterCreation(g *gin.RouterGroup) {
 		if !httpapi.Decode(ctx, &in) {
 			return
 		}
-		out, err := c.Confirm(ctx.Request.Context(), identityhttp.Principal(ctx), in.ProjectID, id, ctx.GetHeader("Idempotency-Key"))
-		if err != nil {
-			creationProblem(ctx, err)
-			return
-		}
-		wallet, e := c.store(c.Runtime.DB, identityhttp.Principal(ctx)).Wallet(ctx.Request.Context(), out.Scope)
-		if e != nil {
-			creationProblem(ctx, e)
-			return
-		}
-		available, _ := wallet["available"].(int64)
-		ctx.JSON(200, gin.H{"reservation_id": out.ID, "available_micros": available * 100000, "budget_revision": 1})
+		c.admitDirect(ctx, in.ProjectID, &agentpb.DirectCreationRequest{
+			Action: agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_CONFIRM, OperationId: id.String(),
+		})
 	})
 	g.GET("/operations/:id", func(ctx *gin.Context) {
 		id, ok := httpapi.PathUUID(ctx, "id")
@@ -157,6 +144,11 @@ func WriteCreationProblem(c *gin.Context, err error) {
 }
 
 func creationProblem(c *gin.Context, err error) {
+	status, code := creationProblemCode(err)
+	httpapi.WriteProblem(c, status, code, nil)
+}
+
+func creationProblemCode(err error) (int, string) {
 	status, code := 503, "dependency_unavailable"
 	switch {
 	case errors.Is(err, domain.ErrInvalid), errors.Is(err, promptdomain.ErrInvalidDraft):
@@ -184,5 +176,5 @@ func creationProblem(c *gin.Context, err error) {
 	case errors.Is(err, operation.ErrSubmissionAccepted):
 		status, code = 409, "submission_already_accepted"
 	}
-	httpapi.WriteProblem(c, status, code, nil)
+	return status, code
 }

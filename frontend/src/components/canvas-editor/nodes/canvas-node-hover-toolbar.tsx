@@ -88,12 +88,10 @@ type CanvasNodeHoverToolbarProps = {
   onRemoveAsset?: (node: CanvasNodeData) => void;
   onDownload: (node: CanvasNodeData) => void;
   onSaveAsset: (node: CanvasNodeData) => void;
-  onMaskEdit: (node: CanvasNodeData) => void;
   onCrop: (node: CanvasNodeData) => void;
   onSplit: (node: CanvasNodeData) => void;
   onUpscale: (node: CanvasNodeData) => void;
   onSuperResolve: (node: CanvasNodeData) => void;
-  onAngle: (node: CanvasNodeData) => void;
   onViewImage: (node: CanvasNodeData) => void;
   onReversePrompt: (node: CanvasNodeData) => void;
   onRetry: (node: CanvasNodeData) => void;
@@ -128,12 +126,10 @@ export function CanvasNodeHoverToolbar({
   onRemoveAsset,
   onDownload,
   onSaveAsset,
-  onMaskEdit,
   onCrop,
   onSplit,
   onUpscale,
   onSuperResolve,
-  onAngle,
   onViewImage,
   onReversePrompt,
   onRetry,
@@ -206,15 +202,7 @@ export function CanvasNodeHoverToolbar({
   const isText = node.type === CanvasNodeType.Text;
   const isConfig = node.type === CanvasNodeType.Config;
   const fixedMedia = isFixedCanvasMedia(node);
-  const canRetry =
-    !fixedMedia &&
-    node.metadata?.status === "error" &&
-    !(isVideo && Boolean(node.metadata?.videoTaskId) && !hasVideo);
-  const canQueryVideoTask =
-    isVideo &&
-    Boolean(node.metadata?.videoTaskId) &&
-    !hasVideo &&
-    node.metadata?.status !== "loading";
+  const canRetry = !fixedMedia && node.metadata?.status === "error";
   const copyImagePrompt = (target: CanvasNodeData) => {
     const prompt = target.metadata?.prompt?.trim();
     if (!prompt) {
@@ -226,12 +214,10 @@ export function CanvasNodeHoverToolbar({
   const imageTools = buildImageToolbarTools(node, {
     onUpload,
     onToggleFreeResize,
-    onMaskEdit,
     onCrop,
     onSplit,
     onUpscale,
     onSuperResolve,
-    onAngle,
     onViewImage,
     onCopyPrompt: copyImagePrompt,
     onReversePrompt,
@@ -273,17 +259,6 @@ export function CanvasNodeHoverToolbar({
     },
   ];
   const nodeToolbarTools: ToolbarTool[] = [
-    ...(canQueryVideoTask
-      ? [
-          {
-            id: "queryVideoTask",
-            title: "使用任务 ID 查询视频生成状态",
-            label: "获取任务状态",
-            icon: <RefreshCw className="size-4" />,
-            onClick: () => onRetry(node),
-          },
-        ]
-      : []),
     ...(canRetry
       ? [
           {
@@ -714,12 +689,6 @@ export function CanvasNodeInfoModal({
                   ) : null}
                   {node.metadata?.prompt ? (
                     <InfoRow label={"提示词"} value={node.metadata.prompt} />
-                  ) : null}
-                  {node.metadata?.videoTaskId ? (
-                    <InfoRow
-                      label={"任务 ID"}
-                      value={node.metadata.videoTaskId}
-                    />
                   ) : null}
                   {imageBytes ? (
                     <InfoRow

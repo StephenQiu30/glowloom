@@ -10,26 +10,8 @@ import {
 
 import { canvasThemes } from "../runtime/lib/theme.ts";
 import type { CanvasOperation } from "../lib/canvas-operations.ts";
-import { buildGenerationConfig } from "../lib/canvas-generation-helpers.ts";
 import { getNodeDefinition } from "../lib/node-registry.ts";
 import { buildNodeContext } from "../lib/plugin-node-context.ts";
-import {
-  requestEdit,
-  requestGeneration,
-  requestImageQuestion,
-  type AiTextMessage,
-} from "@/components/canvas/runtime/lib/generation/image";
-import {
-  requestVideoGeneration,
-  storeGeneratedVideo,
-} from "@/components/canvas/runtime/lib/generation/video";
-import { imageToDataUrl } from "@/components/canvas/runtime/lib/media/image-storage";
-import {
-  decodeChannelModel,
-  selectableModelsByCapability,
-  type AiConfig,
-  type ModelCapability,
-} from "@/components/canvas/runtime/store/use-config-store";
 import type {
   CanvasConnection,
   CanvasNodeData,
@@ -37,16 +19,12 @@ import type {
 } from "../types/canvas.ts";
 import type {
   CanvasNodeToolbarItem,
-  CanvasPluginAi,
   CanvasPluginHost,
 } from "../types/canvas-plugin.ts";
-import type { ReferenceImage } from "../runtime/types/image.ts";
 
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
 type PluginHostParams = {
-  effectiveConfig: AiConfig;
-  isAiConfigReady: (config: AiConfig, model: string) => boolean;
   theme: CanvasTheme;
   nodesRef: MutableRefObject<CanvasNodeData[]>;
   connectionsRef: MutableRefObject<CanvasConnection[]>;
@@ -62,8 +40,6 @@ type PluginHostParams = {
  */
 export function usePluginHost(params: PluginHostParams) {
   const {
-    effectiveConfig,
-    isAiConfigReady,
     theme,
     nodesRef,
     connectionsRef,
@@ -72,112 +48,6 @@ export function usePluginHost(params: PluginHostParams) {
     setDialogNodeId,
     applyCanvasOps,
   } = params;
-
-  // Host capabilities available to plugin nodes; methods receive nodeId and are not bound to a specific node.
-  const pluginAi = useMemo<CanvasPluginAi>(() => {
-    // Convert plugin reference images (data URLs or URLs) into the ReferenceImage[] expected by the host generation CanvasContract.
-    const toReferences = (refs?: string[]): ReferenceImage[] =>
-      (refs || []).filter(Boolean).map((src, index) => ({
-        id: `plugin-ref-${index}`,
-        name: `ref-${index}.png`,
-        type: "image/png",
-        dataUrl: src,
-      }));
-    // Open the configuration dialog and throw when AI is not configured, allowing the plugin to handle the error.
-    const ensureReady = (config: AiConfig) => {
-      if (!isAiConfigReady(config, config.model)) {
-        throw new Error("生成服务尚未接入");
-      }
-    };
-    return {
-      generateImage: async (prompt, options) => {
-        const config = {
-          ...buildGenerationConfig(effectiveConfig, undefined, "image"),
-          count: String(options?.count || 1),
-          ...(options?.model ? { model: options.model } : {}),
-          ...(options?.size ? { size: options.size } : {}),
-        };
-        ensureReady(config);
-        const references = toReferences(options?.references);
-        const items = references.length
-          ? await requestEdit(config, prompt, references, {
-              signal: options?.signal,
-            })
-          : await requestGeneration(config, prompt, {
-              signal: options?.signal,
-            });
-        const images = await Promise.all(
-          items.map(async (item) => {
-            try {
-              return await imageToDataUrl(
-                { dataUrl: item.dataUrl },
-                { signal: options?.signal },
-              );
-            } catch (error) {
-              if (options?.signal?.aborted) throw error;
-              return item.dataUrl;
-            }
-          }),
-        );
-        return { images };
-      },
-      generateVideo: async (prompt, options) => {
-        const config = {
-          ...buildGenerationConfig(effectiveConfig, undefined, "video"),
-          ...(options?.model ? { model: options.model } : {}),
-          ...(options?.size ? { size: options.size } : {}),
-          ...(options?.seconds ? { videoSeconds: options.seconds } : {}),
-        };
-        ensureReady(config);
-        const file = await storeGeneratedVideo(
-          await requestVideoGeneration(
-            config,
-            prompt,
-            toReferences(options?.references),
-            { signal: options?.signal },
-          ),
-        );
-        return {
-          url: file.url,
-          mimeType: file.mimeType,
-          width: file.width,
-          height: file.height,
-          durationMs: file.durationMs,
-        };
-      },
-      generateText: async (prompt, options) => {
-        const config = {
-          ...buildGenerationConfig(effectiveConfig, undefined, "text"),
-          ...(options?.model ? { model: options.model } : {}),
-        };
-        ensureReady(config);
-        const messages: AiTextMessage[] = [
-          ...(options?.system
-            ? [{ role: "system" as const, content: options.system }]
-            : []),
-          { role: "user" as const, content: prompt },
-        ];
-        const text = await requestImageQuestion(
-          config,
-          messages,
-          (delta) => options?.onDelta?.(delta),
-          { signal: options?.signal },
-        );
-        return { text };
-      },
-      // List configured models for a capability; labels use the model name without the channel prefix.
-      listModels: (capability) =>
-        selectableModelsByCapability(
-          effectiveConfig,
-          capability as ModelCapability | undefined,
-        ).map((value) => ({
-          value,
-          label: decodeChannelModel(value)?.model || value,
-        })),
-      defaultModel: (capability) =>
-        buildGenerationConfig(effectiveConfig, undefined, capability).model,
-    };
-  }, [effectiveConfig, isAiConfigReady]);
 
   const pluginHost = useMemo<CanvasPluginHost>(
     () => ({
@@ -213,18 +83,10 @@ export function usePluginHost(params: PluginHostParams) {
           ),
         ),
       applyOps: (ops) => applyCanvasOps(ops),
-      ai: pluginAi,
       openPanel: (nodeId) => setDialogNodeId(nodeId),
       closePanel: () => setDialogNodeId(null),
     }),
-    [
-      applyCanvasOps,
-      pluginAi,
-      connectionsRef,
-      nodesRef,
-      setDialogNodeId,
-      setNodes,
-    ],
+    [applyCanvasOps, connectionsRef, nodesRef, setDialogNodeId, setNodes],
   );
 
   const renderPluginPanel = useCallback(

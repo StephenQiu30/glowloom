@@ -24,7 +24,6 @@ type Config struct {
 	AgentOrigin                    string
 	AgentServiceToken              string
 	AgentVideoMeteringEnabled      bool
-	AgentGatewayEnabled            bool
 	AgentBusinessToken             string
 	AgentBusinessGRPCAddr          string
 	CanvasRuntimeURL               string
@@ -60,8 +59,6 @@ type Config struct {
 	CredentialKeyID                string
 	CredentialRequestMACKey        string
 	CredentialPrivateKeyFile       string
-	MediaResultAllowedOrigins      string
-	MediaAllowTestLoopbackTLS      bool
 	VideoDepthPythonPath           string
 	VideoDepthSourceDir            string
 	VideoDepthModelPath            string
@@ -136,7 +133,6 @@ func Load() (Config, error) {
 		AgentOrigin:                    strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_ORIGIN")),
 		AgentServiceToken:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SERVICE_TOKEN")),
 		AgentVideoMeteringEnabled:      v.GetBool("GLOWLOOM_AGENT_VIDEO_METERING_ENABLED"),
-		AgentGatewayEnabled:            v.GetBool("GLOWLOOM_AGENT_GATEWAY_ENABLED"),
 		AgentBusinessToken:             strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_TOKEN")),
 		AgentBusinessGRPCAddr:          strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR")),
 		CanvasRuntimeURL:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_RUNTIME_URL")),
@@ -168,8 +164,6 @@ func Load() (Config, error) {
 		CredentialKeyID:                strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_KEY_ID")),
 		CredentialRequestMACKey:        strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_REQUEST_MAC_KEY")),
 		CredentialPrivateKeyFile:       strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_PRIVATE_KEY_FILE")),
-		MediaResultAllowedOrigins:      strings.TrimSpace(v.GetString("GLOWLOOM_MEDIA_RESULT_ALLOWED_ORIGINS")),
-		MediaAllowTestLoopbackTLS:      v.GetBool("GLOWLOOM_MEDIA_ALLOW_TEST_LOOPBACK_TLS"),
 		VideoDepthPythonPath:           strings.TrimSpace(v.GetString("GLOWLOOM_VIDEO_DEPTH_PYTHON_PATH")),
 		VideoDepthSourceDir:            strings.TrimSpace(v.GetString("GLOWLOOM_VIDEO_DEPTH_SOURCE_DIR")),
 		VideoDepthModelPath:            strings.TrimSpace(v.GetString("GLOWLOOM_VIDEO_DEPTH_MODEL_PATH")),
@@ -332,9 +326,6 @@ func (c Config) validate() error {
 	}
 	if (c.CredentialPublicKeyFile == "" && c.CredentialPublicKeyPEM == "") != (c.CredentialKeyID == "") || len(c.CredentialKeyID) > 128 {
 		return fmt.Errorf("%w: credential public key file and key ID must be configured together", ErrInvalid)
-	}
-	if c.MediaAllowTestLoopbackTLS && c.Env != "local" {
-		return fmt.Errorf("%w: GLOWLOOM_MEDIA_ALLOW_TEST_LOOPBACK_TLS is local-only", ErrInvalid)
 	}
 	if !validEnvs[c.Env] {
 		return fmt.Errorf("%w: GLOWLOOM_ENV=%q, want local|staging|prod", ErrInvalid, c.Env)

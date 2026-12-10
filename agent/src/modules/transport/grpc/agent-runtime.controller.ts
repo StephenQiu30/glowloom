@@ -19,12 +19,15 @@ import { TraceContextInterceptor } from '../../../common/interceptors/trace-cont
 import { AGENT_APPLICATION_TOKEN } from '../../../common/tokens.js';
 import {
   AgentRuntimeControllerMethods,
+  DirectCreationAction,
   type AgentRuntimeController as GeneratedAgentRuntimeController,
   type ApplyDecisionRequest,
   type CreateSessionRequest,
   type CleanupProjectEvidenceVectorsRequest,
   type CleanupProjectEvidenceVectorsResponse,
   type DecisionPayloadResponse,
+  type DirectCreationRequest,
+  type DirectCreationResponse,
   type DeleteUserPreferenceRequest,
   type GetCurrentSubmissionRequest,
   type GetMessageRequest,
@@ -67,6 +70,23 @@ export const PROJECT_EVIDENCE_INDEX_RUNNER = Symbol(
 );
 
 export const PROJECT_EVIDENCE_CLEANER = Symbol('PROJECT_EVIDENCE_CLEANER');
+export const DIRECT_CREATION_ADMISSION = Symbol('DIRECT_CREATION_ADMISSION');
+export type DirectCreationAdmission = (
+  request: DirectCreationRequest,
+  signal: AbortSignal,
+) => Promise<DirectCreationResponse>;
+
+const directCreationActions = new Set<unknown>([
+  DirectCreationAction.DIRECT_CREATION_ACTION_QUOTE,
+  DirectCreationAction.DIRECT_CREATION_ACTION_CONFIRM,
+  DirectCreationAction.DIRECT_CREATION_ACTION_BATCH_QUOTE,
+  DirectCreationAction.DIRECT_CREATION_ACTION_BATCH_CONFIRM,
+  'DIRECT_CREATION_ACTION_QUOTE',
+  'DIRECT_CREATION_ACTION_CONFIRM',
+  'DIRECT_CREATION_ACTION_BATCH_QUOTE',
+  'DIRECT_CREATION_ACTION_BATCH_CONFIRM',
+]);
+
 export type CleanupProjectEvidence = (
   scope: ProjectEvidenceVectorScope,
   ids: readonly string[],
@@ -154,7 +174,51 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
     @Optional()
     @Inject(PROJECT_EVIDENCE_CLEANER)
     private readonly cleanupVectors?: CleanupProjectEvidence,
+    @Optional()
+    @Inject(DIRECT_CREATION_ADMISSION)
+    private readonly directCreation?: DirectCreationAdmission,
   ) {}
+
+  @UseGuards(ServiceAuthGuard)
+  async admitDirectCreation(
+    request: DirectCreationRequest,
+    _metadata?: grpc.Metadata,
+    call?: grpc.ServerUnaryCall<DirectCreationRequest, DirectCreationResponse>,
+  ): Promise<DirectCreationResponse> {
+    if (
+      !directCreationActions.has(request.action) ||
+      !request.actor?.identity ||
+      !request.actor.session_id ||
+      !request.idempotency_key ||
+      request.idempotency_key.length > 160
+    ) {
+      return {
+        status_code: 422,
+        problem_code: 'invalid_request',
+        payload_json: Buffer.alloc(0),
+      };
+    }
+    if (!this.directCreation) {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'DIRECT_CREATION_UNAVAILABLE',
+      });
+    }
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    call?.on('cancelled', cancel);
+    if (call?.cancelled) cancel();
+    try {
+      return await this.directCreation(request, abort.signal);
+    } catch {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'DIRECT_CREATION_UNAVAILABLE',
+      });
+    } finally {
+      call?.off('cancelled', cancel);
+    }
+  }
 
   @UseGuards(ServiceAuthGuard)
   async listBuiltinSkills(

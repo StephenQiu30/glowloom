@@ -45,6 +45,11 @@ type DispatchControlPlane interface {
 // ServerOption configures optional capabilities on BusinessServer.
 type ServerOption func(*BusinessServer)
 
+// WithDirectCreation registers the ordinary creation callback for the Agent service.
+func WithDirectCreation(execute func(context.Context, *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error)) ServerOption {
+	return func(s *BusinessServer) { s.directCreation = execute }
+}
+
 // WithDispatchControlPlane attaches the Go AI Gateway control plane to AgentBusiness.
 func WithDispatchControlPlane(control DispatchControlPlane) ServerOption {
 	return func(s *BusinessServer) {
@@ -58,6 +63,7 @@ type BusinessServer struct {
 	skills          SkillCatalogStore
 	dispatch        DispatchControlPlane
 	canvasAuthority canvaspb.CanvasAuthorityServer
+	directCreation  func(context.Context, *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error)
 }
 
 func WithCanvasAuthority(authority canvaspb.CanvasAuthorityServer) ServerOption {
@@ -128,6 +134,17 @@ func businessAuthInterceptor(token string) gogrpc.UnaryServerInterceptor {
 // CheckHealth confirms the Go AgentBusiness gRPC boundary is serving.
 func (s *BusinessServer) CheckHealth(_ context.Context, _ *agentpb.HealthRequest) (*agentpb.HealthResponse, error) {
 	return &agentpb.HealthResponse{Status: "ok"}, nil
+}
+
+func (s *BusinessServer) ExecuteDirectCreation(ctx context.Context, req *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
+	if s.directCreation == nil {
+		return nil, status.Error(codes.Unavailable, "direct creation is unavailable")
+	}
+	response, err := s.directCreation(ctx, req)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "direct creation response unavailable")
+	}
+	return response, nil
 }
 
 // ListProjectSkills returns enabled, non-revoked builtin, marketplace, and project Skills from PostgreSQL.

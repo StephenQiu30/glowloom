@@ -1,6 +1,5 @@
 import type { ReactNode, Ref } from "react";
 import type { CanvasEditorState } from "../lib/canvas-document-adapter.ts";
-import type { CanvasGenerationProjection } from "../lib/canvas-generation-projection.ts";
 import type { CanvasPendingForms } from "./canvas-recovery.ts";
 import type { NodeTextBinding } from "@glowloom/canvas/model";
 import type { CanvasNodeData } from "./canvas.ts";
@@ -111,18 +110,6 @@ export type CanvasDocumentIntegration = {
     nodeId: string,
     form: CanvasPendingForms[string] | undefined,
   ) => void;
-  generation?: {
-    ready?: boolean;
-    runs: CanvasGenerationProjection[];
-    submitting: string[];
-    generate: (nodeId: string) => Promise<void>;
-    previewLoaded?: (nodeId: string, source: string) => void;
-    recoverPreview?: (nodeId: string, source: string) => void;
-    refresh: (
-      run: CanvasGenerationProjection,
-      retry?: boolean,
-    ) => Promise<void>;
-  };
 };
 
 /** Recheck the whole connection candidate before a gesture or a visible graph commit. */

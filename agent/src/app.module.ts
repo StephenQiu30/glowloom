@@ -59,6 +59,9 @@ export class AppModule {
           serviceToken: options.serviceToken,
           healthState: options.healthState,
           gatewayModule,
+          ...(options.directCreation
+            ? { directCreation: options.directCreation }
+            : {}),
           ...(options.cleanupProjectEvidence
             ? { cleanupProjectEvidence: options.cleanupProjectEvidence }
             : {}),

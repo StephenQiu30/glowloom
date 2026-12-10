@@ -66,7 +66,9 @@ sequenceDiagram
 
 | 场景 | 触发方式 | 关键流程与保障 |
 | --- | --- | --- |
-| 公开 `/api/ai/*` 与普通生成 | Go 受理浏览器或外接 SDK 请求后经 `AiRuntimeGateway` gRPC 调 Agent | Go 校验用户/空间与报价权限，Agent 执行选路、流式推理与用量归集，所有入口共享同一 `request/attempt` 与唯一积分钱包 |
+| 公开 `/api/ai/*` | Go 受理外接 SDK 请求后经 `AiRuntimeGateway` gRPC 调 Agent | Go 校验调用身份，Agent 执行流式推理与用量归集 |
+| 普通生图、生视频 | Go 保留浏览器的报价与确认协议，经 `AgentRuntime.AdmitDirectCreation` 将结构化单项或批量命令交给 Agent | Agent 经 `AgentBusiness.ExecuteDirectCreation` 调用 Go 的原报价与确认逻辑。普通模式无需创建 Run 或调用语言模型 |
+| Agent 模式生图、生视频 | Agent 在 Run 内通过授权工具完成报价与提案，获得创作者批准后提交原报价 | Go 复用普通模式的报价、积分冻结、入队、供应商回执、归档和结算能力。任务关联 `run_id`，普通模式无法确认 Agent 所属报价 |
 | Pi 主 Agent / 领域专家多步工具循环 | `PiStreamAdapterService` 直接调用进程内 `GatewayOrchestratorService` | 同轮多步 Tool Calling 保真 `thinking` 与 `providerMetadata(signature)`，实时推 `assistant.reasoning.delta` 与 `assistant.text.delta`，父子调用共用 Run 预算 |
 | 主路建连前失败安全换路 | 首选渠道发送前建连拒绝或超时未发出 | 确认 `status='prepared'` 且未向网络发出字节时，释放原槽位并在同一截止时间内选独立备用渠道记第 2 条 `attempt`（最多补尝试 1 次） |
 | 发送后断流或进程崩溃 | 网络已发出字节后超时、响应丢失或容器重启 | 立即将 `attempt` 标记 `unknown` 并阻断自动补发；恢复任务按 `provider_request_id` / 原尝试向 Go 查单或等待采购对账 |

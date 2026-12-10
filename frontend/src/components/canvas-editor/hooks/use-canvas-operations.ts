@@ -5,7 +5,6 @@ import {
   type SetStateAction,
 } from "react";
 
-import type { CanvasNodeGenerationMode } from "../nodes/canvas-node-prompt-panel.tsx";
 import {
   applyCanvasOperations,
   type CanvasOperation,
@@ -22,14 +21,6 @@ type CanvasOperationsParams = {
   connectionsRef: MutableRefObject<CanvasConnection[]>;
   selectedNodeIdsRef: MutableRefObject<Set<string>>;
   viewportRef: MutableRefObject<ViewportTransform>;
-  generateNodeRef: MutableRefObject<
-    | ((
-        nodeId: string,
-        mode: CanvasNodeGenerationMode,
-        prompt: string,
-      ) => Promise<void>)
-    | null
-  >;
   setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
   setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
   setSelectedNodeIds: Dispatch<SetStateAction<Set<string>>>;
@@ -43,7 +34,6 @@ export function useCanvasOperations({
   connectionsRef,
   selectedNodeIdsRef,
   viewportRef,
-  generateNodeRef,
   setNodes,
   setConnections,
   setSelectedNodeIds,
@@ -60,14 +50,7 @@ export function useCanvasOperations({
         selectedNodeIds: Array.from(selectedNodeIdsRef.current),
         viewport: viewportRef.current,
       };
-      const generationOps = safeOps.filter(
-        (op): op is Extract<CanvasOperation, { type: "run_generation" }> =>
-          op.type === "run_generation" && Boolean(op.nodeId),
-      );
-      const next = applyCanvasOperations(
-        before,
-        safeOps.filter((op) => op.type !== "run_generation"),
-      );
+      const next = applyCanvasOperations(before, safeOps);
       nodesRef.current = next.nodes;
       connectionsRef.current = next.connections;
       selectedNodeIdsRef.current = new Set(next.selectedNodeIds);
@@ -78,25 +61,6 @@ export function useCanvasOperations({
       setSelectedConnectionId(null);
       setViewport(next.viewport);
       setContextMenu(null);
-      if (generationOps.length) {
-        queueMicrotask(() =>
-          generationOps.forEach((op) => {
-            const target = nodesRef.current.find(
-              (node) => node.id === op.nodeId,
-            );
-            const prompt = op.prompt?.trim()
-              ? op.prompt
-              : (target?.metadata?.composerContent ??
-                target?.metadata?.prompt ??
-                "");
-            void generateNodeRef.current?.(
-              op.nodeId,
-              op.mode || target?.metadata?.generationMode || "image",
-              prompt,
-            );
-          }),
-        );
-      }
       return next;
     },
     [
@@ -104,7 +68,6 @@ export function useCanvasOperations({
       connectionsRef,
       selectedNodeIdsRef,
       viewportRef,
-      generateNodeRef,
       setNodes,
       setConnections,
       setSelectedNodeIds,

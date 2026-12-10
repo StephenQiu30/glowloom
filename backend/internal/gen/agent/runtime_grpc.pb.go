@@ -25,6 +25,7 @@ const (
 	AgentRuntime_UpdateSession_FullMethodName                 = "/glowloom.agent.AgentRuntime/UpdateSession"
 	AgentRuntime_ListBuiltinSkills_FullMethodName             = "/glowloom.agent.AgentRuntime/ListBuiltinSkills"
 	AgentRuntime_StartRun_FullMethodName                      = "/glowloom.agent.AgentRuntime/StartRun"
+	AgentRuntime_AdmitDirectCreation_FullMethodName           = "/glowloom.agent.AgentRuntime/AdmitDirectCreation"
 	AgentRuntime_ListRuns_FullMethodName                      = "/glowloom.agent.AgentRuntime/ListRuns"
 	AgentRuntime_GetRun_FullMethodName                        = "/glowloom.agent.AgentRuntime/GetRun"
 	AgentRuntime_GetCurrentSubmission_FullMethodName          = "/glowloom.agent.AgentRuntime/GetCurrentSubmission"
@@ -53,6 +54,8 @@ type AgentRuntimeClient interface {
 	UpdateSession(ctx context.Context, in *UpdateSessionRequest, opts ...grpc.CallOption) (*SessionPayloadResponse, error)
 	ListBuiltinSkills(ctx context.Context, in *ListBuiltinSkillsRequest, opts ...grpc.CallOption) (*ListBuiltinSkillsResponse, error)
 	StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
+	// Ordinary creation uses saved form inputs without opening a conversational Run.
+	AdmitDirectCreation(ctx context.Context, in *DirectCreationRequest, opts ...grpc.CallOption) (*DirectCreationResponse, error)
 	ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
 	GetRun(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
 	GetCurrentSubmission(ctx context.Context, in *GetCurrentSubmissionRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
@@ -131,6 +134,16 @@ func (c *agentRuntimeClient) StartRun(ctx context.Context, in *StartRunRequest, 
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RunPayloadResponse)
 	err := c.cc.Invoke(ctx, AgentRuntime_StartRun_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentRuntimeClient) AdmitDirectCreation(ctx context.Context, in *DirectCreationRequest, opts ...grpc.CallOption) (*DirectCreationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DirectCreationResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_AdmitDirectCreation_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -298,6 +311,8 @@ type AgentRuntimeServer interface {
 	UpdateSession(context.Context, *UpdateSessionRequest) (*SessionPayloadResponse, error)
 	ListBuiltinSkills(context.Context, *ListBuiltinSkillsRequest) (*ListBuiltinSkillsResponse, error)
 	StartRun(context.Context, *StartRunRequest) (*RunPayloadResponse, error)
+	// Ordinary creation uses saved form inputs without opening a conversational Run.
+	AdmitDirectCreation(context.Context, *DirectCreationRequest) (*DirectCreationResponse, error)
 	ListRuns(context.Context, *ListRunsRequest) (*RunPayloadResponse, error)
 	GetRun(context.Context, *GetRunRequest) (*RunPayloadResponse, error)
 	GetCurrentSubmission(context.Context, *GetCurrentSubmissionRequest) (*RunPayloadResponse, error)
@@ -339,6 +354,9 @@ func (UnimplementedAgentRuntimeServer) ListBuiltinSkills(context.Context, *ListB
 }
 func (UnimplementedAgentRuntimeServer) StartRun(context.Context, *StartRunRequest) (*RunPayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StartRun not implemented")
+}
+func (UnimplementedAgentRuntimeServer) AdmitDirectCreation(context.Context, *DirectCreationRequest) (*DirectCreationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdmitDirectCreation not implemented")
 }
 func (UnimplementedAgentRuntimeServer) ListRuns(context.Context, *ListRunsRequest) (*RunPayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListRuns not implemented")
@@ -507,6 +525,24 @@ func _AgentRuntime_StartRun_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentRuntimeServer).StartRun(ctx, req.(*StartRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentRuntime_AdmitDirectCreation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DirectCreationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).AdmitDirectCreation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_AdmitDirectCreation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).AdmitDirectCreation(ctx, req.(*DirectCreationRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -788,6 +824,10 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AgentRuntime_StartRun_Handler,
 		},
 		{
+			MethodName: "AdmitDirectCreation",
+			Handler:    _AgentRuntime_AdmitDirectCreation_Handler,
+		},
+		{
 			MethodName: "ListRuns",
 			Handler:    _AgentRuntime_ListRuns_Handler,
 		},
@@ -851,6 +891,7 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	AgentBusiness_ExecuteDirectCreation_FullMethodName               = "/glowloom.agent.AgentBusiness/ExecuteDirectCreation"
 	AgentBusiness_AuthorizeRun_FullMethodName                        = "/glowloom.agent.AgentBusiness/AuthorizeRun"
 	AgentBusiness_ReserveBudget_FullMethodName                       = "/glowloom.agent.AgentBusiness/ReserveBudget"
 	AgentBusiness_ReportUsage_FullMethodName                         = "/glowloom.agent.AgentBusiness/ReportUsage"
@@ -881,6 +922,7 @@ const (
 // AgentBusiness exposes Go monolith authorization, budget, usage settlement,
 // approval/grant receipts, skill catalog, and project digest callbacks over gRPC.
 type AgentBusinessClient interface {
+	ExecuteDirectCreation(ctx context.Context, in *DirectCreationRequest, opts ...grpc.CallOption) (*DirectCreationResponse, error)
 	AuthorizeRun(ctx context.Context, in *AuthorizeRunRequest, opts ...grpc.CallOption) (*AuthorizeRunResponse, error)
 	ReserveBudget(ctx context.Context, in *ReserveBudgetRequest, opts ...grpc.CallOption) (*ReserveBudgetResponse, error)
 	ReportUsage(ctx context.Context, in *ReportUsageRequest, opts ...grpc.CallOption) (*ReportUsageResponse, error)
@@ -911,6 +953,16 @@ type agentBusinessClient struct {
 
 func NewAgentBusinessClient(cc grpc.ClientConnInterface) AgentBusinessClient {
 	return &agentBusinessClient{cc}
+}
+
+func (c *agentBusinessClient) ExecuteDirectCreation(ctx context.Context, in *DirectCreationRequest, opts ...grpc.CallOption) (*DirectCreationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DirectCreationResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_ExecuteDirectCreation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *agentBusinessClient) AuthorizeRun(ctx context.Context, in *AuthorizeRunRequest, opts ...grpc.CallOption) (*AuthorizeRunResponse, error) {
@@ -1130,6 +1182,7 @@ func (c *agentBusinessClient) CheckHealth(ctx context.Context, in *HealthRequest
 // AgentBusiness exposes Go monolith authorization, budget, usage settlement,
 // approval/grant receipts, skill catalog, and project digest callbacks over gRPC.
 type AgentBusinessServer interface {
+	ExecuteDirectCreation(context.Context, *DirectCreationRequest) (*DirectCreationResponse, error)
 	AuthorizeRun(context.Context, *AuthorizeRunRequest) (*AuthorizeRunResponse, error)
 	ReserveBudget(context.Context, *ReserveBudgetRequest) (*ReserveBudgetResponse, error)
 	ReportUsage(context.Context, *ReportUsageRequest) (*ReportUsageResponse, error)
@@ -1162,6 +1215,9 @@ type AgentBusinessServer interface {
 // pointer dereference when methods are called.
 type UnimplementedAgentBusinessServer struct{}
 
+func (UnimplementedAgentBusinessServer) ExecuteDirectCreation(context.Context, *DirectCreationRequest) (*DirectCreationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecuteDirectCreation not implemented")
+}
 func (UnimplementedAgentBusinessServer) AuthorizeRun(context.Context, *AuthorizeRunRequest) (*AuthorizeRunResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AuthorizeRun not implemented")
 }
@@ -1244,6 +1300,24 @@ func RegisterAgentBusinessServer(s grpc.ServiceRegistrar, srv AgentBusinessServe
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&AgentBusiness_ServiceDesc, srv)
+}
+
+func _AgentBusiness_ExecuteDirectCreation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DirectCreationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).ExecuteDirectCreation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_ExecuteDirectCreation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).ExecuteDirectCreation(ctx, req.(*DirectCreationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _AgentBusiness_AuthorizeRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -1631,6 +1705,10 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "glowloom.agent.AgentBusiness",
 	HandlerType: (*AgentBusinessServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ExecuteDirectCreation",
+			Handler:    _AgentBusiness_ExecuteDirectCreation_Handler,
+		},
 		{
 			MethodName: "AuthorizeRun",
 			Handler:    _AgentBusiness_AuthorizeRun_Handler,

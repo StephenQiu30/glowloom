@@ -10,8 +10,10 @@ import {
   readImageSize,
 } from "../lib/canvas-image-size.ts";
 import useSWR from "swr";
-import * as api from "@/components/canvas/runtime/api/generation-bff";
-import { unwrap } from "@/components/canvas/runtime/lib/request";
+import {
+  readCanvasModelParameters,
+  readCanvasModels,
+} from "./canvas-model-catalog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";
@@ -44,9 +46,6 @@ export function CanvasGenerationParameters({
   const { account, ready, signingOut } = useAccount();
   const accountKey = accountScope(account);
   const scope = projectId ? `${accountKey}/${projectId}` : accountKey;
-  const projectOptions = projectId
-    ? { params: { project_id: projectId } }
-    : undefined;
   const options = useSWR(
     ready && account && !signingOut && ["image", "video"].includes(type)
       ? [
@@ -57,15 +56,11 @@ export function CanvasGenerationParameters({
           parameters?.modelSelection?.modelId,
         ]
       : null,
-    async () =>
-      unwrap(
-        await api.getGenerationOptions(
-          {
-            modality: type,
-            release_id: parameters?.modelSelection?.modelId,
-          },
-          projectOptions,
-        ),
+    () =>
+      readCanvasModelParameters(
+        projectId,
+        type,
+        parameters?.modelSelection?.modelId,
       ),
     { shouldRetryOnError: false, revalidateOnFocus: false },
   );
@@ -74,12 +69,7 @@ export function CanvasGenerationParameters({
     ready && account && !signingOut && ["image", "video"].includes(type)
       ? ["canvas-node-models", scope, type]
       : null,
-    async () =>
-      unwrap(
-        type === "image"
-          ? await api.listImageGenerationModels(projectOptions)
-          : await api.listVideoGenerationModels(projectOptions),
-      ),
+    () => readCanvasModels(projectId, type),
     { shouldRetryOnError: false, revalidateOnFocus: false },
   );
   useErrorNotification(catalog.error, "模型读取失败");

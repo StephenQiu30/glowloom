@@ -354,7 +354,6 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if err != nil {
 		return nil, fmt.Errorf("configure agent boundary: %w", err)
 	}
-	(aigateway.Creation{Runtime: gatewayRuntime, CanvasBindings: canvasBindings}).RegisterCreation(protected)
 	rebuiltHistory := aigateway.History{Creation: aigateway.Creation{Runtime: gatewayRuntime}}
 	operationhttp.NewPersonalHistoryHandler(operationapp.NewPersonalHistoryQuery(rebuiltHistory)).Register(protected)
 	operationhttp.NewPersonalHistoryCommandHandler(operationapp.NewPersonalHistoryCommander(rebuiltHistory)).Register(protected)

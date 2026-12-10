@@ -576,6 +576,25 @@ it("认证代理拒绝非注册资源且不发出上游请求", async () => {
   expect(response.status).toBe(404);
   expect(fetcher).not.toHaveBeenCalled();
 });
+it("退役的生成和试跑接口返回 404，且不会请求后端", async () => {
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
+  const release = "admin/model-releases/00000000-0000-4000-8000-000000000001";
+  const routes = [
+    ["POST", "canvas/generation/submit", POST],
+    ["POST", "generation/submit", POST],
+    ["POST", `${release}/trial-quotes`, POST],
+    ["GET", `${release}/trial-recovery`, GET],
+  ] as const;
+  for (const [method, path, handler] of routes) {
+    const response = await handler(
+      new Request(`http://localhost/api/${path}`, { method }),
+      context(path),
+    );
+    expect(response.status).toBe(404);
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+});
 it("代理传递真实会话Cookie、写入来源和回执Cookie并禁止缓存", async () => {
   const fetcher = mockFn().mockResolvedValue(
     new Response('{"session_id":"receipt"}', {
@@ -1078,7 +1097,6 @@ it("编辑器和目录管理已注册合同均经过同站代理", async () => {
     "creation/prompt/adapter/http/drafts.go",
     "creation/prompt/adapter/http/preferences.go",
     "execution/operation/adapter/http/editor_submission.go",
-    "execution/operation/adapter/http/provider_trials.go",
     "execution/operation/adapter/http/handler.go",
     "creation/workspace/adapter/http/model_defaults.go",
     "creation/workspace/adapter/http/project_budget.go",

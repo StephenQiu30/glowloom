@@ -110,7 +110,7 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	storage, err := objectstorage.OpenProfiles(storageConfig)
 	require.NoError(t, err)
 	t.Cleanup(storage.Close)
-	(aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Objects: storage, Provider: admissionOnlyProvider{t}}}).RegisterCreation(api)
+	gatewayfixture.WithDirectCreationAdmission(aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Objects: storage, Provider: admissionOnlyProvider{t}}}).RegisterCreation(api)
 	public := httptest.NewServer(router)
 	defer public.Close()
 	client := public.Client()

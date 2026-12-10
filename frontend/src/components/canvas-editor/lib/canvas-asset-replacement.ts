@@ -82,8 +82,6 @@ export function replaceCanvasNodeAsset(
       bytes: undefined,
       mimeType: undefined,
       durationMs: undefined,
-      videoTaskId: undefined,
-      videoTaskProvider: undefined,
     },
   };
 }
@@ -115,8 +113,6 @@ export function removeCanvasNodeAsset(node: CanvasNodeData): CanvasNodeData {
       bytes: undefined,
       mimeType: undefined,
       durationMs: undefined,
-      videoTaskId: undefined,
-      videoTaskProvider: undefined,
     },
   };
 }

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
@@ -15,8 +14,6 @@ import (
 	workspaceevent "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/event"
 	workspacetask "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/task"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
-	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
-	operationtask "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/task"
 	maintenancetask "github.com/StephenQiu30/glowloom-server/backend/internal/infra/maintenance/adapter/task"
 	mediatask "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/task"
 	tooltask "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/adapter/task"
@@ -24,7 +21,6 @@ import (
 
 	catalogwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/catalog"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
-	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	copywire "github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopy"
 	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
@@ -35,8 +31,6 @@ import (
 
 	auditevent "github.com/StephenQiu30/glowloom-server/backend/internal/audit/adapter/event"
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
-	operationstaging "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
-	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	kafkainbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/kafka"
@@ -101,21 +95,6 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 		registry := objects.Registry()
 		handlers[evidencepg.TextIndexTask] = agentwire.TextIndexHandler(dbConn.DB)
 		handlers[evidencepg.ScriptIndexTask] = agentwire.EvidenceIndexHandler(dbConn.DB, scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(dbConn.DB)))
-		var origins []string
-		for _, raw := range strings.Split(cfg.MediaResultAllowedOrigins, ",") {
-			if origin := strings.TrimSpace(raw); origin != "" {
-				origins = append(origins, origin)
-			}
-		}
-		receiptService := operationapp.NewRoutedProviderStageService(operationstaging.NewRoutedFactory(registry, pgmedia.NewStorageRoutes(dbConn.DB)), operationwire.ProvideOperationStore(dbConn.DB))
-		activities, err := mediaflow.NewRoutedScopedActivitiesWithStaging(dbConn.DB, registry, mediaflow.DownloadPolicy{AllowedOrigins: origins, AllowTestLoopbackTLS: cfg.MediaAllowTestLoopbackTLS}, operationstaging.NewIngestReader(receiptService), mediawire.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
-		if err != nil {
-			return nil, fmt.Errorf("configure media activities: %w", err)
-		}
-
-		managedResults := operationapp.NewRoutedManagedResults(operationstaging.NewRoutedFactory(registry, pgmedia.NewStorageRoutes(dbConn.DB)), operationwire.ProvideOperationStore(dbConn.DB))
-		managedIngest := operationwire.NewRoutedIngestActivities(dbConn.DB, registry, managedResults, mediawire.NewMediaWorkerScopeAccess, operationwire.ProvideOperationStore(dbConn.DB))
-		operationtask.RegisterMedia(handlers, operationwire.ProvideOperationStore(dbConn.DB), activities, managedIngest)
 		exportRenderer, err := toolff.NewRenderer(mediaflow.FFProber{})
 		if err != nil {
 			return nil, fmt.Errorf("configure media export renderer: %w", err)

@@ -59,7 +59,10 @@ import { TokenBudgetService } from './modules/context/token-budget.service.js';
 import { GatewayOrchestratorService } from './modules/gateway/gateway-orchestrator.service.js';
 import { ToolPolicyService } from './modules/tool-calling/tool-policy.service.js';
 import type { KnowledgeIngestActivities } from './modules/orchestration/temporal/temporal.contracts.js';
-import type { CleanupProjectEvidence } from './modules/transport/grpc/agent-runtime.controller.js';
+import type {
+  CleanupProjectEvidence,
+  DirectCreationAdmission,
+} from './modules/transport/grpc/agent-runtime.controller.js';
 
 export function resolveRuntimeProtoPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -107,6 +110,7 @@ export async function startAgentHybridServer(options: {
   rag?: RagModuleOptions;
   runIndexPage?: RunProjectEvidenceIndexPage;
   cleanupProjectEvidence?: CleanupProjectEvidence;
+  directCreation?: DirectCreationAdmission;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
 }): Promise<AgentHybridServer> {
   const healthState: HealthDrainState = { draining: false };
@@ -119,6 +123,9 @@ export async function startAgentHybridServer(options: {
       ...(options.prisma ? { prisma: options.prisma } : {}),
       ...(options.gateway ? { gateway: options.gateway } : {}),
       ...(options.rag ? { rag: options.rag } : {}),
+      ...(options.directCreation
+        ? { directCreation: options.directCreation }
+        : {}),
       ...(options.cleanupProjectEvidence
         ? { cleanupProjectEvidence: options.cleanupProjectEvidence }
         : {}),
@@ -568,6 +575,12 @@ export async function bootstrapAgentProcess(
         ? { runIndexPage: temporal.runProjectEvidenceIndexPage }
         : {}),
       serviceToken: config.serviceToken,
+      ...(businessGrpc
+        ? {
+            directCreation:
+              businessGrpc.executeDirectCreation.bind(businessGrpc),
+          }
+        : {}),
       httpHost: config.httpHost,
       httpPort: config.httpPort,
       grpcAddr: config.grpcAddr,

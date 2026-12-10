@@ -104,6 +104,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
   const eventBus = new InMemoryEventBus();
   let hybridServer: AgentHybridServer;
   const cleanupCalls: Array<{ projectId: string; ids: readonly string[] }> = [];
+  const directCalls: string[] = [];
 
   const stubService: AgentApplication = {
     async ready() {
@@ -299,12 +300,67 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         accepted: lease.epoch,
         stopped: false,
       }),
+      directCreation: async (request) => {
+        directCalls.push(request.idempotency_key);
+        return {
+          status_code: 201,
+          problem_code: '',
+          payload_json: Buffer.from('{"status":"quoted"}'),
+        };
+      },
     });
   });
 
   afterAll(async () => {
     await hybridServer.close();
     await eventBus.close();
+  });
+
+  it('admits ordinary creation only through the authenticated service RPC', async () => {
+    const client = loadRuntimeClient(
+      hybridServer.grpcAddress,
+    ) as unknown as grpc.Client & {
+      AdmitDirectCreation(
+        request: Record<string, unknown>,
+        metadata: grpc.Metadata,
+        callback: (err: grpc.ServiceError | null, response?: unknown) => void,
+      ): void;
+    };
+    const request = {
+      action: 'DIRECT_CREATION_ACTION_QUOTE',
+      actor: { identity: { actor_id: 'fixture' }, session_id: 'fixture' },
+      idempotency_key: 'direct-grpc-test',
+      quote_items_json: Buffer.from('[]'),
+    };
+    const call = (input: typeof request, metadata: grpc.Metadata) =>
+      new Promise((resolve, reject) => {
+        client.AdmitDirectCreation(input, metadata, (error, response) => {
+          if (error) reject(error);
+          else resolve(response);
+        });
+      });
+    try {
+      await expect(call(request, new grpc.Metadata())).rejects.toMatchObject({
+        code: grpc.status.UNAUTHENTICATED,
+      });
+      const credentials = new grpc.Metadata();
+      credentials.set('authorization', 'Bearer ' + serviceToken);
+      credentials.set('x-agent-audience', 'agent');
+      await expect(
+        call(
+          { ...request, action: 'DIRECT_CREATION_ACTION_UNSPECIFIED' },
+          credentials,
+        ),
+      ).resolves.toMatchObject({ status_code: 422 });
+      expect(directCalls).toEqual([]);
+      await expect(call(request, credentials)).resolves.toMatchObject({
+        status_code: 201,
+        payload_json: Buffer.from('{"status":"quoted"}'),
+      });
+      expect(directCalls).toEqual(['direct-grpc-test']);
+    } finally {
+      client.close();
+    }
   });
 
   it('serves /healthz and /readyz on minimal HTTP health server', async () => {

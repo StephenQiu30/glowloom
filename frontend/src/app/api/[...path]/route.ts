@@ -744,11 +744,6 @@ const editorCatalogRoutes: typeof identityRoutes = [
     query: [],
   },
   {
-    pattern: `admin/model-releases/${identityUUID}/trial-recovery`,
-    methods: ["GET"],
-    query: [],
-  },
-  {
     pattern: `admin/providers/${identityUUID}/onboarding`,
     methods: ["GET"],
     query: [],
@@ -810,7 +805,7 @@ const editorCatalogRoutes: typeof identityRoutes = [
     query: [],
   },
   {
-    pattern: `admin/model-releases/${identityUUID}/(activate|trial-quotes)`,
+    pattern: `admin/model-releases/${identityUUID}/activate`,
     methods: ["POST"],
     query: [],
   },

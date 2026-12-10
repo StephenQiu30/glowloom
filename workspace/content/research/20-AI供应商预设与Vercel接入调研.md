@@ -32,7 +32,7 @@ Agent 已集成 AI SDK 7，ProviderFactoryService 创建模型，GatewayOrchestr
 进一步核对发现，单型号快捷流程之外已有供应商账号批量绑定事务。管理端沿用该事务，把模型勾选从高级配置移到主表单。按量图片采用原单型号表单的 10 元单次授权上限，实际结算取原始用量。账号鉴权、目录匹配、绑定启用和真实生成应分开查看。关联 [账号接入需求](../requirement/04-AI平台接入与预设管理需求.md#src-ai-60) 与 [实施计划](../plan/10-AI平台接入与预设管理实施计划.md#account-delivery)。
 
 - OpenAI 读取账号模型列表，方舟按[账号可见模型](https://console.volcengine.com/ark/region%3Acn-beijing/docs/models-api)匹配，OpenRouter 校验 Key 后按[用户过滤目录](https://openrouter.ai/openapi.json)匹配。火山语音握手只覆盖 seed-tts-2.0。目录结果不保证模型实际能够生成。
-- Compose 默认打开 GLOWLOOM_AGENT_GATEWAY_ENABLED。先更新 Agent 再更新 Go，旧 Agent 缺少 GenerateMedia。关闭该开关可在后续请求恢复原驱动。对已派发的未知结果不得重发。
+- 此轮验收时 Compose 使用 Agent 媒体网关。后续已移除网关切换开关，配置 Agent 地址即装配 gRPC 网关。对已派发的未知结果继续查询原单。
 - 三家官方图片端点经 SDK 单次派发，回执分块传回 Go。超过 7 MiB 的内联请求在派发前保留原驱动。视频与语音复用同一 RPC，执行边界见下节。
 - 隔离 PostgreSQL 使用仓库 schema 和种子，模拟型号授权后绑定 6 个图片、5 个视频、1 个语音预设。首轮管理端 51 项测试和 Agent 两组 20 项测试通过，Go 网关套件通过。375 像素浏览器夹具验证键盘勾选和跨分类选择。首轮未部署，未调用真实供应商。
 

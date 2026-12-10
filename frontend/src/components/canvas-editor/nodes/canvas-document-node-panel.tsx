@@ -1,21 +1,18 @@
 "use client";
-import { useId, useRef, useState } from "react";
-import { useCopyText } from "@/components/canvas/runtime/hooks/use-copy-text";
-import { ArrowUp, LoaderCircle, Maximize2, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { Maximize2, X } from "lucide-react";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { CanvasModelSelect } from "../parameters/canvas-model-select.tsx";
-import { RichTextInput } from "../runtime/components/editor/rich-text/rich-text-input.tsx";
 import { documentText } from "../runtime/components/editor/lib/rich-text-document.ts";
+import { RichTextInput } from "../runtime/components/editor/rich-text/rich-text-input.tsx";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import { toCanvasGraph } from "../lib/canvas-document-adapter.ts";
 import { CanvasNodeReferenceBar } from "./canvas-node-reference-bar.tsx";
 import type { CanvasResourceReference } from "../lib/canvas-resource-references.ts";
 import { useCanvasReferencePreviews } from "../hooks/use-canvas-reference-previews.ts";
-import type { CanvasDocumentIntegration } from "../types/canvas-document-integration.ts";
-import { completedGenerationStates } from "../lib/canvas-generation-projection.ts";
 import { CanvasGenerationParameters } from "../parameters/canvas-generation-parameters.tsx";
 import { CanvasConfigParameterDialog } from "../parameters/canvas-config-parameter-dialog.tsx";
 import type { CanvasPendingForms } from "../types/canvas-recovery.ts";
@@ -30,8 +27,6 @@ export function CanvasDocumentNodePanel({
   mentionReferences = [],
   onDisconnectReference,
   onStartReferenceSelection,
-  generation,
-  onGenerate,
   pendingForm,
   onPendingForm,
   collaboration,
@@ -45,16 +40,12 @@ export function CanvasDocumentNodePanel({
   mentionReferences?: CanvasResourceReference[];
   onDisconnectReference?: (fromNodeId: string, toNodeId: string) => void;
   onStartReferenceSelection?: (nodeId: string) => void;
-  generation?: CanvasDocumentIntegration["generation"];
-  onGenerate?: () => void;
   pendingForm?: CanvasPendingForms[string];
   onPendingForm?: (form: CanvasPendingForms[string] | undefined) => void;
   collaboration?: import("@glowloom/canvas/model").NodeTextBinding;
 }) {
   const previews = useCanvasReferencePreviews(mentionReferences);
-  const copyText = useCopyText();
   const [expanded, setExpanded] = useState(false);
-  const availabilityId = useId();
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const source =
     node.documentData ??
@@ -70,28 +61,6 @@ export function CanvasDocumentNodePanel({
   const selected = parameters?.modelSelection;
   const processing =
     parameters?.mode === "PROCESS" || parameters?.mode === "AGENT";
-  const run = generation?.runs.find((value) => value.nodeId === node.id);
-  const submitting = generation?.submitting.includes(node.id);
-  const pending =
-    !!run?.pending && !completedGenerationStates.has(run.state ?? "");
-  const canGenerate =
-    supported &&
-    !!onGenerate &&
-    !processing &&
-    generation?.ready === true &&
-    !!selected &&
-    !!(
-      node.metadata?.richText
-        ? documentText(node.metadata.richText.content)
-        : node.type === "text"
-          ? node.metadata?.content
-          : node.metadata?.prompt
-    )?.trim() &&
-    !pending &&
-    !submitting;
-  const generate = () => {
-    if (canGenerate) onGenerate?.();
-  };
   const patch = (change: Partial<CanvasContract.CanvasDocumentNodeDTO>) =>
     onChange({ ...node, documentData: { ...source, ...change } });
   const referenceBar = (inDialog = false) => (
@@ -145,31 +114,6 @@ export function CanvasDocumentNodePanel({
           />
         )}
       </div>
-      {supported && !processing && (
-        <Button
-          size="icon-lg"
-          className="canvas-prompt-submit"
-          aria-label={pending || submitting ? "正在生成" : "生成"}
-          disabled={!canGenerate}
-          aria-describedby={!generation ? availabilityId : undefined}
-          title={
-            !generation
-              ? "当前画布的生成服务尚未接入"
-              : !selected
-                ? "请先选择模型"
-                : pending
-                  ? "生成中"
-                  : undefined
-          }
-          onClick={generate}
-        >
-          {pending || submitting ? (
-            <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <ArrowUp />
-          )}
-        </Button>
-      )}
     </div>
   );
   const promptEditor = (
@@ -203,8 +147,6 @@ export function CanvasDocumentNodePanel({
           : (node.metadata?.prompt ?? "")
       }
       document={node.metadata?.richText}
-      submitShortcut="mod-enter"
-      onSubmit={generate}
       onChange={(_text, richText) =>
         onChange({
           ...node,
@@ -343,54 +285,6 @@ export function CanvasDocumentNodePanel({
         promptEditor
       )}
       {!expanded && generationControls}
-      {supported && !processing && !generation && (
-        <p
-          id={availabilityId}
-          role="status"
-          className="px-3 pb-3 text-xs text-muted-foreground"
-        >
-          当前画布的生成服务尚未接入，提示词会随画布保存。
-        </p>
-      )}
-      {node.type === "text" &&
-        run &&
-        ["UNCONFIRMED", "SUBMISSION_UNKNOWN", "ARCHIVE_FAILED"].includes(
-          run.state ?? "",
-        ) && (
-          <div className="flex items-center gap-2 px-3 pb-3 text-sm">
-            <span role="status">状态待确认</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={submitting}
-              onClick={() =>
-                void generation?.refresh(
-                  run,
-                  run.state === "UNCONFIRMED" && !!run.pending,
-                )
-              }
-            >
-              确认状态
-            </Button>
-          </div>
-        )}
-      {run?.state === "SUCCEEDED" && run.textOutput && (
-        <section className="grid gap-2 px-3 pb-3" aria-label="生成文字结果">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">生成结果</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => copyText(run.textOutput!, "已复制生成结果")}
-            >
-              复制结果
-            </Button>
-          </div>
-          <p className="max-h-60 overflow-y-auto text-sm whitespace-pre-wrap">
-            {run.textOutput}
-          </p>
-        </section>
-      )}
     </div>
   );
 }

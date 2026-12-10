@@ -25,6 +25,7 @@ import (
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/gatewayfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -84,7 +85,7 @@ func TestRebuiltWorkbenchQuoteConfirmWorkerAndBills(t *testing.T) {
 	input := operationhttp.QuoteItemRequest{ModelKey: model.Name, Capability: "text.generate", Mode: "text_to_text", Prompt: "new code", Params: json.RawMessage(`{"max_tokens":100}`), OutputCount: 1}
 	engine := gin.New()
 	group := engine.Group("/api", func(c *gin.Context) { c.Set("principal", a) })
-	creation.RegisterCreation(group)
+	gatewayfixture.WithDirectCreationAdmission(creation).RegisterCreation(group)
 	body, err := json.Marshal(input)
 	require.NoError(t, err)
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/projects/"+pid.String()+"/free-operations", bytes.NewReader(body))

@@ -13,6 +13,8 @@ service AgentRuntime {
   rpc ListBuiltinSkills(ListBuiltinSkillsRequest) returns (ListBuiltinSkillsResponse);
 
   rpc StartRun(StartRunRequest) returns (RunPayloadResponse);
+  // Ordinary creation uses saved form inputs without opening a conversational Run.
+  rpc AdmitDirectCreation(DirectCreationRequest) returns (DirectCreationResponse);
   rpc ListRuns(ListRunsRequest) returns (RunPayloadResponse);
   rpc GetRun(GetRunRequest) returns (RunPayloadResponse);
   rpc GetCurrentSubmission(GetCurrentSubmissionRequest) returns (RunPayloadResponse);
@@ -35,6 +37,7 @@ service AgentRuntime {
 // AgentBusiness exposes Go monolith authorization, budget, usage settlement,
 // approval/grant receipts, skill catalog, and project digest callbacks over gRPC.
 service AgentBusiness {
+  rpc ExecuteDirectCreation(DirectCreationRequest) returns (DirectCreationResponse);
   rpc AuthorizeRun(AuthorizeRunRequest) returns (AuthorizeRunResponse);
   rpc ReserveBudget(ReserveBudgetRequest) returns (ReserveBudgetResponse);
   rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse);
@@ -780,4 +783,37 @@ message DeleteUserPreferenceRequest {
 message MemoryPayloadResponse {
   int32 status_code = 1;
   bytes payload_json = 2;
+}
+
+enum DirectCreationAction {
+  DIRECT_CREATION_ACTION_UNSPECIFIED = 0;
+  DIRECT_CREATION_ACTION_QUOTE = 1;
+  DIRECT_CREATION_ACTION_CONFIRM = 2;
+  DIRECT_CREATION_ACTION_BATCH_QUOTE = 3;
+  DIRECT_CREATION_ACTION_BATCH_CONFIRM = 4;
+}
+
+message DirectCreationActor {
+  Identity identity = 1;
+  string session_id = 2;
+  int64 credential_epoch = 3;
+  int64 platform_epoch = 4;
+  string platform_role = 5;
+  string role = 6;
+}
+
+message DirectCreationRequest {
+  DirectCreationAction action = 1;
+  DirectCreationActor actor = 2;
+  string idempotency_key = 3;
+  string operation_id = 4;
+  repeated string excluded_operation_ids = 5;
+  // Go's validated quote DTOs, including model-specific JSON parameters.
+  bytes quote_items_json = 6;
+}
+
+message DirectCreationResponse {
+  int32 status_code = 1;
+  string problem_code = 2;
+  bytes payload_json = 3;
 }

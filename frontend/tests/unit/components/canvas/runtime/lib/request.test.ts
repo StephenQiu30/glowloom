@@ -3,10 +3,9 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
-  getGenerationOptions,
-  listImageGenerationModels,
-} from "@/components/canvas/runtime/api/generation-bff";
-import { unwrap } from "@/components/canvas/runtime/lib/request";
+  readCanvasModelParameters,
+  readCanvasModels,
+} from "@/components/canvas-editor/parameters/canvas-model-catalog";
 
 import { afterAll, beforeAll, expect, it } from "@jest/globals";
 
@@ -91,12 +90,12 @@ afterAll(async () => {
   );
 });
 
-it("translates canvas option queries without overwriting the Go model scope", async () => {
-  const result = unwrap(
-    await getGenerationOptions(
-      { modality: "image" },
-      { baseURL, params: { modality: "image", project_id: projectId } },
-    ),
+it("loads canvas option queries from the scoped Go project catalog", async () => {
+  const result = await readCanvasModelParameters(
+    projectId,
+    "image",
+    undefined,
+    { baseURL },
   );
   expect(received.searchParams.get("limit")).toBe("200");
   expect(received.searchParams.get("cursor")).toBe("next-opaque");
@@ -113,12 +112,7 @@ it("translates canvas option queries without overwriting the Go model scope", as
 });
 
 it("offers available canvas models from later project pages", async () => {
-  const models = unwrap(
-    await listImageGenerationModels({
-      baseURL,
-      params: { project_id: projectId },
-    }),
-  );
+  const models = await readCanvasModels(projectId, "image", { baseURL });
   expect(models.map((item) => item.modelId)).toEqual([
     "release-one",
     "release-two",
@@ -127,11 +121,11 @@ it("offers available canvas models from later project pages", async () => {
 });
 
 it("reads only the selected release's parameter contract across project pages", async () => {
-  const options = unwrap(
-    await getGenerationOptions(
-      { modality: "image", release_id: "release-two" },
-      { baseURL, params: { project_id: projectId } },
-    ),
+  const options = await readCanvasModelParameters(
+    projectId,
+    "image",
+    "release-two",
+    { baseURL },
   );
   expect(options.parameters?.map(({ key }) => key)).toEqual(["size"]);
 });

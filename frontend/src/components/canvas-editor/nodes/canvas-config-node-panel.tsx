@@ -1,13 +1,10 @@
-import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Image as ImageIcon,
   MessageSquare,
   Music2,
-  Play,
   Settings2,
-  Square,
   Video,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +33,6 @@ import { CanvasVideoSettingsPopover } from "../parameters/canvas-video-settings-
 
 type CanvasConfigNodePanelProps = {
   node: CanvasNodeData;
-  isRunning: boolean;
   inputSummary: {
     textCount: number;
     imageCount: number;
@@ -44,37 +40,19 @@ type CanvasConfigNodePanelProps = {
     audioCount: number;
   };
   onConfigChange: (nodeId: string, patch: Partial<CanvasNodeMetadata>) => void;
-  onGenerate: (nodeId: string) => void;
-  onStop: (nodeId: string) => void;
   onComposerToggle: () => void;
 };
 
 export function CanvasConfigNodePanel({
   node,
-  isRunning,
   inputSummary,
   onConfigChange,
-  onGenerate,
-  onStop,
   onComposerToggle,
 }: CanvasConfigNodePanelProps) {
   const globalConfig = useEffectiveConfig();
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
   const mode = node.metadata?.generationMode || "image";
   const config = buildNodeConfig(globalConfig, node, mode);
-  const hasAnyInput = Boolean(
-    inputSummary.textCount ||
-    inputSummary.imageCount ||
-    inputSummary.videoCount ||
-    inputSummary.audioCount,
-  );
-  const hasComposerContent = Boolean(
-    (node.metadata?.composerContent ?? node.metadata?.prompt ?? "").trim(),
-  );
-  const canGenerate =
-    hasComposerContent ||
-    (mode === "audio" ? inputSummary.textCount > 0 : hasAnyInput);
-
   return (
     <div
       className="flex h-full w-full cursor-move flex-col px-3 pt-7 pb-3 text-sm"
@@ -231,31 +209,6 @@ export function CanvasConfigNodePanel({
           />
         )}
       </div>
-
-      <Button
-        onMouseDown={(event) => event.stopPropagation()}
-        onClick={() => (isRunning ? onStop(node.id) : onGenerate(node.id))}
-        type={"button"}
-        variant={isRunning ? "destructive" : "default"}
-        size="default"
-        disabled={!isRunning && !canGenerate}
-        className={"mt-auto !h-9 !w-full !cursor-pointer"}
-      >
-        <span className="inline-flex items-center gap-1.5">
-          {isRunning ? (
-            <>
-              <Spinner data-icon="inline-start" aria-hidden="true" />
-              <Square className="fill-current" aria-hidden="true" />
-              <span>{"停止"}</span>
-            </>
-          ) : (
-            <>
-              <Play data-icon="inline-start" aria-hidden="true" />
-              <span>{"开始生成"}</span>
-            </>
-          )}
-        </span>
-      </Button>
     </div>
   );
 }

@@ -38,13 +38,7 @@ export type CanvasOperation =
   | { type: "delete_connections"; id?: string; ids?: string[]; all?: boolean }
   | { type: "connect_nodes"; id?: string; fromNodeId: string; toNodeId: string }
   | { type: "set_viewport"; viewport: ViewportTransform }
-  | { type: "select_nodes"; ids: string[] }
-  | {
-      type: "run_generation";
-      nodeId: string;
-      mode?: "text" | "image" | "video" | "audio";
-      prompt?: string;
-    };
+  | { type: "select_nodes"; ids: string[] };
 
 export type CanvasSnapshot = {
   nodes: CanvasNodeData[];

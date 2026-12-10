@@ -26,6 +26,7 @@ import (
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/gatewayfixture"
 )
 
 func TestEditorDraftRecoveryAfterEditDoesNotAuthorizeConfirmation(t *testing.T) {
@@ -61,7 +62,7 @@ func TestEditorDraftRecoveryAfterEditDoesNotAuthorizeConfirmation(t *testing.T) 
 	require.NoError(t, err)
 
 	engine := gin.New()
-	creation.RegisterCreation(engine.Group("/api", func(c *gin.Context) { c.Set("principal", actor) }))
+	gatewayfixture.WithDirectCreationAdmission(creation).RegisterCreation(engine.Group("/api", func(c *gin.Context) { c.Set("principal", actor) }))
 	path := "/api/projects/" + project.String() + "/prompt-submissions/current?owner_kind=prompt_draft&draft_id=" + saved.DraftID.String()
 	res := httptest.NewRecorder()
 	engine.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))

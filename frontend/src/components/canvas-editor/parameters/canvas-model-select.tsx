@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import useSWR from "swr";
 import { RefreshCw } from "lucide-react";
-import * as models from "@/components/canvas/runtime/api/generation-bff";
-import { ApiError, unwrap } from "@/components/canvas/runtime/lib/request";
+import { RequestError } from "@/lib/request";
+import { readCanvasModels } from "./canvas-model-catalog";
 import { accountScope } from "@/components/canvas/runtime/store/account-slice";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";
 import {
@@ -45,7 +45,6 @@ export function CanvasModelSelect({
   const [refreshing, setRefreshing] = useState(false);
   const accountKey = accountScope(account);
   const scope = projectId ? `${accountKey}/${projectId}` : accountKey;
-  const options = projectId ? { params: { project_id: projectId } } : undefined;
   const identity = useRef<string | null>(scope);
   useEffect(() => {
     identity.current = scope;
@@ -56,18 +55,15 @@ export function CanvasModelSelect({
   const enabled = ready && !!account && !signingOut;
   const catalog = useSWR(
     enabled ? ["canvas-node-models", scope, type] : null,
-    async () =>
-      unwrap(
-        await (type === "image"
-          ? models.listImageGenerationModels(options)
-          : type === "video"
-            ? models.listVideoGenerationModels(options)
-            : models.listTextGenerationModels(options)),
+    () =>
+      readCanvasModels(
+        projectId,
+        type === "image" || type === "video" ? type : "text",
       ),
     { shouldRetryOnError: false, revalidateOnFocus: false },
   );
   const denied =
-    catalog.error instanceof ApiError && catalog.error.code === 40301;
+    catalog.error instanceof RequestError && catalog.error.status === 403;
   useErrorNotification(denied ? undefined : catalog.error, "模型读取失败");
   const rows = catalog.error
     ? []

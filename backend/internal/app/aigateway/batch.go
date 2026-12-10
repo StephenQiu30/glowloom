@@ -13,6 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
@@ -60,15 +61,22 @@ func (c Creation) BatchQuote(ctx context.Context, a identity.Principal, p uuid.U
 		var prior struct {
 			ActorID, ProjectID uuid.UUID
 			InputHash          string
-			Response           []byte
+			Quotes, Response   []byte
 		}
-		q := tx.Raw("SELECT actor_id,project_id,input_hash,response FROM ai.batch WHERE scope_id=? AND command_key=?", a.ScopeID, key).Scan(&prior)
+		q := tx.Raw("SELECT actor_id,project_id,input_hash,quotes,response FROM ai.batch WHERE scope_id=? AND command_key=?", a.ScopeID, key).Scan(&prior)
 		if q.Error != nil {
 			return q.Error
 		}
 		if q.RowsAffected == 1 {
 			if prior.InputHash != hash || prior.ActorID != a.ID || prior.ProjectID != p {
 				return domain.ErrConflict
+			}
+			var ids []uuid.UUID
+			if err := json.Unmarshal(prior.Quotes, &ids); err != nil {
+				return err
+			}
+			if err := c.checkQuoteOwner(tx, ids); err != nil {
+				return err
 			}
 			return json.Unmarshal(prior.Response, &out)
 		}
@@ -115,12 +123,7 @@ func (c Creation) registerBatches(g *gin.RouterGroup) {
 		if !httpapi.Decode(ctx, &in) {
 			return
 		}
-		out, err := c.BatchQuote(ctx.Request.Context(), identityhttp.Principal(ctx), p, ctx.GetHeader("Idempotency-Key"), in.Items)
-		if err != nil {
-			creationProblem(ctx, err)
-			return
-		}
-		ctx.JSON(201, out)
+		c.directQuote(ctx, p, agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_QUOTE, in.Items)
 	})
 	g.GET("/batches/:id", func(ctx *gin.Context) {
 		id, ok := httpapi.PathUUID(ctx, "id")
@@ -181,12 +184,13 @@ func (c Creation) registerBatches(g *gin.RouterGroup) {
 		if !httpapi.Decode(ctx, &in) {
 			return
 		}
-		response, err := c.ConfirmBatch(ctx.Request.Context(), identityhttp.Principal(ctx), in.ProjectID, id, ctx.GetHeader("Idempotency-Key"), in.Exclude)
-		if err != nil {
-			creationProblem(ctx, err)
-			return
+		excluded := make([]string, 0, len(in.Exclude))
+		for _, id := range in.Exclude {
+			excluded = append(excluded, id.String())
 		}
-		ctx.Data(200, "application/json", response)
+		c.admitDirect(ctx, in.ProjectID, &agentpb.DirectCreationRequest{
+			Action: agentpb.DirectCreationAction_DIRECT_CREATION_ACTION_BATCH_CONFIRM, OperationId: id.String(), ExcludedOperationIds: excluded,
+		})
 	})
 	for _, action := range []string{"cancel", "resume"} {
 		g.POST("/batches/:id/"+action, func(ctx *gin.Context) {

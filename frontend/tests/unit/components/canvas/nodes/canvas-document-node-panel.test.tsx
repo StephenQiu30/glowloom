@@ -1,5 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { CanvasDocumentIntegration } from "@/components/canvas-editor/types/canvas-document-integration.ts";
+import { cleanup, render, screen } from "@testing-library/react";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -69,52 +68,13 @@ const node: CanvasNodeData = {
     },
   },
 };
-const generation: CanvasDocumentIntegration["generation"] = {
-  ready: true,
-  runs: [],
-  submitting: [],
-  generate: mockFn(),
-  refresh: mockFn(),
-};
-it("未注入正式生成服务时即使选了模型也禁用，明确说明原因", () => {
-  const submit = mockFn();
+it("allows editing the document without exposing retired generation controls", () => {
   render(
     <CanvasDocumentNodePanel
       node={node}
-      onChange={mockFn()}
-      onClose={mockFn()}
-      onGenerate={submit}
+      onChange={() => {}}
+      onClose={() => {}}
     />,
   );
-  const button = screen.getByRole("button", { name: "生成" });
-  expect(button.hasAttribute("disabled")).toBe(true);
-  expect(screen.getByRole("status").textContent).toContain("生成服务尚未接入");
-  fireEvent.click(button);
-  expect(submit).not.toHaveBeenCalled();
-});
-it("就绪服务只允许有效提示词提交，空格不能触发任务", () => {
-  const submit = mockFn();
-  const view = render(
-    <CanvasDocumentNodePanel
-      node={{ ...node, metadata: { prompt: "   " } }}
-      generation={generation}
-      onChange={mockFn()}
-      onClose={mockFn()}
-      onGenerate={submit}
-    />,
-  );
-  expect(
-    screen.getByRole("button", { name: "生成" }).hasAttribute("disabled"),
-  ).toBe(true);
-  view.rerender(
-    <CanvasDocumentNodePanel
-      node={node}
-      generation={generation}
-      onChange={mockFn()}
-      onClose={mockFn()}
-      onGenerate={submit}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "生成" }));
-  expect(submit).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("button", { name: "生成" })).toBeNull();
 });

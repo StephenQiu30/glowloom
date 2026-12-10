@@ -5,6 +5,8 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import type {
   CallReceiptResponse,
+  DirectCreationRequest,
+  DirectCreationResponse,
   ExecuteBusinessToolRequest,
   ProjectEvidenceIndexContextRequest,
   ProjectEvidenceIndexContextResponse,
@@ -94,6 +96,15 @@ interface RawProjectSkillEntry {
 }
 
 interface RawBusinessClient extends grpc.Client {
+  ExecuteDirectCreation(
+    request: DirectCreationRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: DirectCreationResponse,
+    ) => void,
+  ): grpc.ClientUnaryCall;
   ListProjectSkills(
     request: { identity?: { project_id?: string }; entry?: string },
     metadata: grpc.Metadata,
@@ -505,6 +516,31 @@ export class BusinessGrpcClient {
           );
         },
       );
+    });
+  }
+
+  executeDirectCreation(
+    request: DirectCreationRequest,
+    signal: AbortSignal,
+  ): Promise<DirectCreationResponse> {
+    signal.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const call = this.client.ExecuteDirectCreation(
+        request,
+        buildBusinessGrpcMetadata(this.businessToken),
+        { deadline: new Date(Date.now() + 25_000) },
+        (err, response) => {
+          signal.removeEventListener('abort', cancel);
+          if (err || !response) {
+            reject(err ?? new Error('Missing direct creation response'));
+            return;
+          }
+          resolve(response);
+        },
+      );
+      const cancel = () => call.cancel();
+      signal.addEventListener('abort', cancel, { once: true });
+      if (signal.aborted) cancel();
     });
   }
 

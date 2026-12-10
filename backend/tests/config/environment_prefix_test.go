@@ -12,13 +12,11 @@ import (
 func TestGlowloomEnvironmentOverridesLegacyKeys(t *testing.T) {
 	t.Setenv("LV_HTTP_ADDR", ":9001")
 	t.Setenv("GLOWLOOM_HTTP_ADDR", ":9002")
-	t.Setenv("LV_MEDIA_ALLOW_TEST_LOOPBACK_TLS", "true")
-	t.Setenv("GLOWLOOM_MEDIA_ALLOW_TEST_LOOPBACK_TLS", "false")
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HTTPAddr != ":9002" || cfg.MediaAllowTestLoopbackTLS {
+	if cfg.HTTPAddr != ":9002" {
 		t.Fatalf("canonical configuration was not authoritative")
 	}
 }

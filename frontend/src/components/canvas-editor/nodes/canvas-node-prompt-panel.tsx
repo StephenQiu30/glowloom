@@ -11,7 +11,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ArrowUp, Maximize2, Square, X } from "lucide-react";
+import { Maximize2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ModelPicker } from "@/components/canvas/runtime/components/generation/model/model-picker";
@@ -43,18 +43,11 @@ export type CanvasNodeGenerationMode = CanvasGenerationMode;
 
 type CanvasNodePromptPanelProps = {
   node: CanvasNodeData;
-  isRunning: boolean;
   onPromptChange: (nodeId: string, prompt: string) => void;
   onConfigChange: (
     nodeId: string,
     patch: Partial<CanvasNodeData["metadata"]>,
   ) => void;
-  onGenerate: (
-    nodeId: string,
-    mode: CanvasNodeGenerationMode,
-    prompt: string,
-  ) => void;
-  onStop: (nodeId: string) => void;
   onClose?: () => void;
   mentionReferences?: CanvasResourceReference[];
   nodes: CanvasNodeData[];
@@ -68,11 +61,8 @@ type CanvasNodePromptPanelProps = {
 export function CanvasNodePromptPanel({
   node,
   nodes,
-  isRunning,
   onPromptChange,
   onConfigChange,
-  onGenerate,
-  onStop,
   onClose,
   mentionReferences = [],
   connectedNodes = [],
@@ -121,12 +111,6 @@ export function CanvasNodePromptPanel({
     if (isEditingExistingContent)
       onConfigChange(node.id, { composerContent: value });
     else onPromptChange(node.id, value);
-  };
-
-  const submit = () => {
-    const text = prompt.trim();
-    if (!text || isRunning) return;
-    onGenerate(node.id, mode, text);
   };
 
   const openExpandedEditor = () => {
@@ -184,7 +168,6 @@ export function CanvasNodePromptPanel({
         value={prompt}
         references={mentionReferences}
         onChange={updatePrompt}
-        onSubmit={submit}
         className="canvas-prompt-input w-full cursor-text"
         placeholder={promptPlaceholder}
       />
@@ -271,26 +254,6 @@ export function CanvasNodePromptPanel({
             </>
           )}
         </div>
-
-        <Button
-          onClick={() => (isRunning ? onStop(node.id) : submit())}
-          aria-label={
-            isRunning
-              ? "停止生成"
-              : `生成${mode === "image" ? "图片" : mode === "video" ? "视频" : mode === "text" ? "剧本" : "音频"}`
-          }
-          type={"button"}
-          variant={isRunning ? "destructive" : "default"}
-          size="icon-lg"
-          disabled={!isRunning && !prompt.trim()}
-          className="canvas-prompt-submit"
-        >
-          {isRunning ? (
-            <Square className="fill-current" aria-hidden="true" />
-          ) : (
-            <ArrowUp aria-hidden="true" />
-          )}
-        </Button>
       </div>
       <Dialog
         open={expanded}

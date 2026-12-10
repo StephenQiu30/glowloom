@@ -1,6 +1,7 @@
 package aigateway_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,11 +13,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
+
+type testCanvasBindings map[uuid.UUID]canvas.Location
+
+func (b testCanvasBindings) ReadDocumentBinding(_ context.Context, id uuid.UUID) (canvas.Location, error) {
+	location, ok := b[id]
+	if !ok {
+		return canvas.Location{}, canvas.ErrNotFound
+	}
+	return location, nil
+}
 
 func TestCreationFreezesCanvasResultVersionAndPagesOriginalOperations(t *testing.T) {
 	db, store, model, actor := fixture(t)
@@ -55,6 +67,10 @@ func TestCreationFreezesCanvasResultVersionAndPagesOriginalOperations(t *testing
 	input.Source = nil
 	_, err = c.Quote(t.Context(), actor, project, "free-standing", input)
 	require.NoError(t, err)
+	c.CanvasBindings = testCanvasBindings{
+		canvas: {CanvasID: canvas, ProjectID: project, ScopeID: actor.ScopeID},
+		other:  {CanvasID: other, ProjectID: project, ScopeID: actor.ScopeID},
+	}
 	engine := gin.New()
 	c.RegisterCreation(engine.Group("/api", func(ctx *gin.Context) { ctx.Set("principal", actor) }))
 	read := func(query string, wantStatus int) operationhttp.TaskPageResponse {

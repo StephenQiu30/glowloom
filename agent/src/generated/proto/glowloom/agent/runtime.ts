@@ -13,6 +13,15 @@ export const protobufPackage = "glowloom.agent";
 
 export const protobufFileName = "glowloom/agent/runtime.proto";
 
+export enum DirectCreationAction {
+  DIRECT_CREATION_ACTION_UNSPECIFIED = 0,
+  DIRECT_CREATION_ACTION_QUOTE = 1,
+  DIRECT_CREATION_ACTION_CONFIRM = 2,
+  DIRECT_CREATION_ACTION_BATCH_QUOTE = 3,
+  DIRECT_CREATION_ACTION_BATCH_CONFIRM = 4,
+  UNRECOGNIZED = -1,
+}
+
 export interface Identity {
   actor_id: string;
   org_id: string;
@@ -733,6 +742,31 @@ export interface MemoryPayloadResponse {
   payload_json: Uint8Array;
 }
 
+export interface DirectCreationActor {
+  identity?: Identity | undefined;
+  session_id: string;
+  credential_epoch: number;
+  platform_epoch: number;
+  platform_role: string;
+  role: string;
+}
+
+export interface DirectCreationRequest {
+  action: DirectCreationAction;
+  actor?: DirectCreationActor | undefined;
+  idempotency_key: string;
+  operation_id: string;
+  excluded_operation_ids: string[];
+  /** Go's validated quote DTOs, including model-specific JSON parameters. */
+  quote_items_json: Uint8Array;
+}
+
+export interface DirectCreationResponse {
+  status_code: number;
+  problem_code: string;
+  payload_json: Uint8Array;
+}
+
 export const GLOWLOOM_AGENT_PACKAGE_NAME = "glowloom.agent";
 
 /** AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC. */
@@ -749,6 +783,10 @@ export interface AgentRuntimeClient {
   listBuiltinSkills(request: ListBuiltinSkillsRequest, metadata?: Metadata): Observable<ListBuiltinSkillsResponse>;
 
   startRun(request: StartRunRequest, metadata?: Metadata): Observable<RunPayloadResponse>;
+
+  /** Ordinary creation uses saved form inputs without opening a conversational Run. */
+
+  admitDirectCreation(request: DirectCreationRequest, metadata?: Metadata): Observable<DirectCreationResponse>;
 
   listRuns(request: ListRunsRequest, metadata?: Metadata): Observable<RunPayloadResponse>;
 
@@ -817,6 +855,13 @@ export interface AgentRuntimeController {
     request: StartRunRequest,
     metadata?: Metadata,
   ): Promise<RunPayloadResponse> | Observable<RunPayloadResponse> | RunPayloadResponse;
+
+  /** Ordinary creation uses saved form inputs without opening a conversational Run. */
+
+  admitDirectCreation(
+    request: DirectCreationRequest,
+    metadata?: Metadata,
+  ): Promise<DirectCreationResponse> | Observable<DirectCreationResponse> | DirectCreationResponse;
 
   listRuns(
     request: ListRunsRequest,
@@ -901,6 +946,7 @@ export function AgentRuntimeControllerMethods() {
       "updateSession",
       "listBuiltinSkills",
       "startRun",
+      "admitDirectCreation",
       "listRuns",
       "getRun",
       "getCurrentSubmission",
@@ -938,6 +984,8 @@ export const AGENT_RUNTIME_SERVICE_NAME = "AgentRuntime";
  */
 
 export interface AgentBusinessClient {
+  executeDirectCreation(request: DirectCreationRequest, metadata?: Metadata): Observable<DirectCreationResponse>;
+
   authorizeRun(request: AuthorizeRunRequest, metadata?: Metadata): Observable<AuthorizeRunResponse>;
 
   reserveBudget(request: ReserveBudgetRequest, metadata?: Metadata): Observable<ReserveBudgetResponse>;
@@ -1013,6 +1061,11 @@ export interface AgentBusinessClient {
  */
 
 export interface AgentBusinessController {
+  executeDirectCreation(
+    request: DirectCreationRequest,
+    metadata?: Metadata,
+  ): Promise<DirectCreationResponse> | Observable<DirectCreationResponse> | DirectCreationResponse;
+
   authorizeRun(
     request: AuthorizeRunRequest,
     metadata?: Metadata,
@@ -1133,6 +1186,7 @@ export interface AgentBusinessController {
 export function AgentBusinessControllerMethods() {
   return function (constructor: Function) {
     const grpcMethods: string[] = [
+      "executeDirectCreation",
       "authorizeRun",
       "reserveBudget",
       "reportUsage",

@@ -11,9 +11,11 @@ import {
 } from '../gateway/gateway.module.js';
 import {
   AgentRuntimeController,
+  DIRECT_CREATION_ADMISSION,
   PROJECT_EVIDENCE_CLEANER,
   PROJECT_EVIDENCE_INDEX_RUNNER,
   type CleanupProjectEvidence,
+  type DirectCreationAdmission,
 } from './grpc/agent-runtime.controller.js';
 import type { RunProjectEvidenceIndexPage } from '../orchestration/temporal/project-evidence-index.contracts.js';
 import { AiGatewayController } from './grpc/ai-gateway.controller.js';
@@ -29,6 +31,7 @@ export interface TransportModuleOptions {
   gateway?: GatewayModuleOptions;
   runIndexPage?: RunProjectEvidenceIndexPage;
   cleanupProjectEvidence?: CleanupProjectEvidence;
+  directCreation?: DirectCreationAdmission;
   gatewayModule?: DynamicModule;
 }
 
@@ -46,6 +49,14 @@ export class TransportModule {
         AiGatewayController,
       ],
       providers: [
+        ...(options.directCreation
+          ? [
+              {
+                provide: DIRECT_CREATION_ADMISSION,
+                useValue: options.directCreation,
+              },
+            ]
+          : []),
         ...(options.cleanupProjectEvidence
           ? [
               {

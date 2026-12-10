@@ -29,6 +29,7 @@ import (
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/gatewayfixture"
 )
 
 func textProvider(_ context.Context, d application.Dispatch, _ func(json.RawMessage) error) (domain.Receipt, error) {
@@ -39,6 +40,9 @@ func textProvider(_ context.Context, d application.Dispatch, _ func(json.RawMess
 func creationRouter(c aigateway.Creation, a identity.Principal) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	if c.DirectAdmission == nil {
+		c = gatewayfixture.WithDirectCreationAdmission(c)
+	}
 	c.RegisterCreation(router.Group("/api", func(ctx *gin.Context) { ctx.Set("principal", a) }))
 	return router
 }

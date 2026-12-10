@@ -90,8 +90,6 @@ export type CanvasNodeMetadata = {
   mimeType?: string;
   bytes?: number;
   durationMs?: number;
-  videoTaskId?: string;
-  videoTaskProvider?: "agent";
   groupId?: string;
   interactive?: boolean; // Plugin node interaction/move state; see CanvasNodeDefinition.interactionToggle.
 };

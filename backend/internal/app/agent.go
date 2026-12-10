@@ -87,6 +87,10 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 		quotes = runtime
 	}
 	boundary.WithCanvasBindings(options.CanvasBindings)
+	directCreation := aigateway.Creation{Runtime: options.Gateway, CanvasBindings: options.CanvasBindings, DirectAdmission: runtime}
+	if options.Gateway != nil {
+		directCreation.RegisterCreation(protected)
+	}
 	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithEpisodeProduction(boundary).WithSceneTimeline(boundary.SceneTimeline).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithProjectMemory(boundary.ActiveProjectMemory).WithProjectEvidenceVersion(boundary.ActiveProjectEvidenceVersion).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
 	business := boundary.BusinessHandler(options.BusinessToken)
 	if options.CanvasAuthority != nil {
@@ -135,6 +139,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 			}
 			if options.Gateway != nil {
 				grpcOpts = append(grpcOpts, agentgrpc.WithDispatchControlPlane(options.Gateway.DispatchControlPlane()))
+				grpcOpts = append(grpcOpts, agentgrpc.WithDirectCreation(directCreation.ExecuteDirectCreation))
 			}
 			grpcSrv := agentgrpc.NewServer(boundary.Store, options.BusinessToken, grpcOpts...)
 			wg.Add(1)

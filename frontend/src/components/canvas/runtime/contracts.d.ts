@@ -481,13 +481,6 @@ declare namespace CanvasContract {
     requestId?: string;
   };
 
-  type BaseResponseCanvasGenerationVO = {
-    code?: number;
-    data?: CanvasGenerationVO;
-    message?: string;
-    requestId?: string;
-  };
-
   type BaseResponseCanvasPageVO = {
     code?: number;
     data?: CanvasPageVO;
@@ -593,13 +586,6 @@ declare namespace CanvasContract {
     requestId?: string;
   };
 
-  type BaseResponseCreditQuoteVO = {
-    code?: number;
-    data?: CreditQuoteVO;
-    message?: string;
-    requestId?: string;
-  };
-
   type BaseResponseFilePreviewVO = {
     code?: number;
     data?: FilePreviewVO;
@@ -628,23 +614,9 @@ declare namespace CanvasContract {
     requestId?: string;
   };
 
-  type BaseResponseGenerationOptionsVO = {
-    code?: number;
-    data?: GenerationOptionsVO;
-    message?: string;
-    requestId?: string;
-  };
-
   type BaseResponseGenerationStatisticsVO = {
     code?: number;
     data?: GenerationStatisticsVO;
-    message?: string;
-    requestId?: string;
-  };
-
-  type BaseResponseGenerationTaskVO = {
-    code?: number;
-    data?: GenerationTaskVO;
     message?: string;
     requestId?: string;
   };
@@ -659,13 +631,6 @@ declare namespace CanvasContract {
   type BaseResponseListAssetZipImportVO = {
     code?: number;
     data?: AssetZipImportVO[];
-    message?: string;
-    requestId?: string;
-  };
-
-  type BaseResponseListCanvasGenerationVO = {
-    code?: number;
-    data?: CanvasGenerationVO[];
     message?: string;
     requestId?: string;
   };
@@ -694,20 +659,6 @@ declare namespace CanvasContract {
   type BaseResponseListFileTransferVO = {
     code?: number;
     data?: FileTransferVO[];
-    message?: string;
-    requestId?: string;
-  };
-
-  type BaseResponseListGenerationTaskVO = {
-    code?: number;
-    data?: GenerationTaskVO[];
-    message?: string;
-    requestId?: string;
-  };
-
-  type BaseResponseListModelExecutionVO = {
-    code?: number;
-    data?: ModelExecutionVO[];
     message?: string;
     requestId?: string;
   };
@@ -1142,44 +1093,6 @@ declare namespace CanvasContract {
     publicRevision?: number | string;
   };
 
-  type CanvasGenerateRequest = {
-    commandId: string;
-    canvasId: number | string;
-    expectedRevision: number | string;
-    expectedProjectBindingRevision: number | string;
-    expectedEpoch: string;
-    expectedCommitSeq: string;
-    expectedGraphHash: string;
-    quoteId?: number | string;
-    nodeId: string;
-  };
-
-  type CanvasGenerationRefreshRequest = {
-    canvasId: number | string;
-    commandId: string;
-  };
-
-  type CanvasGenerationVO = {
-    sourceId?: number | string;
-    commandId?: string;
-    nodeId?: string;
-    canvasRevision?: number | string;
-    projectBindingRevision?: number | string;
-    inputHash?: string;
-    current?: boolean;
-    frozenNode?: CanvasDocumentNodeDTO;
-    taskId?: number | string;
-    state?: string;
-    failureKind?: string;
-    pending?: boolean;
-    outputs?: CanvasFileReferenceDTO[];
-    textOutput?: string;
-    syncRevision?: number | string;
-    taskSyncRevision?: number | string;
-    failureDiagnostic?: GenerationFailureDiagnosticVO;
-    billing?: GenerationBillingVO;
-  };
-
   type CanvasGraphDTO = {
     nodes: CanvasNodeDTO[];
     connections: CanvasConnectionDTO[];
@@ -1572,18 +1485,6 @@ declare namespace CanvasContract {
     sourceProjectId?: number | string;
   };
 
-  type CreditQuoteVO = {
-    id?: string;
-    priceVersion?: string;
-    inputHash?: string;
-    estimatedPoints?: string;
-    maximumPoints?: string;
-    disclosure?: string;
-    expiresAt?: string;
-    connectionRevision?: string;
-    meterKeys?: string[];
-  };
-
   type Day = {
     date?: string;
     total?: number | string;
@@ -1685,55 +1586,6 @@ declare namespace CanvasContract {
     confirmationRequired?: boolean;
   };
 
-  type GenerationBillingVO = {
-    quoteId?: string;
-    reservationId?: string;
-    state?: string;
-    reservedPoints?: string;
-    chargedPoints?: string;
-  };
-
-  type GenerationFailureDiagnosticVO = {
-    /** 失败执行阶段 */
-    stage?:
-      | "input_validation"
-      | "provider_submit"
-      | "provider_query"
-      | "provider_control"
-      | "archive";
-    /** 供应商 HTTP 状态 */
-    httpStatus?: number;
-    /** 白名单内的供应商错误代码 */
-    providerCode?: string;
-    /** 受控供应商请求编号 */
-    providerRequestId?: string;
-  };
-
-  type GenerationOptionsVO = {
-    parameters?: Parameter[];
-    billingEnabled?: boolean;
-  };
-
-  type GenerationOutputVO = {
-    index?: number;
-    modality?: string;
-    fileId?: string;
-    fileVersion?: string;
-    contentType?: string;
-    fileSize?: number | string;
-    mediaJson?: string;
-    metadata?: Record<string, unknown>;
-  };
-
-  type GenerationReadRequest = {
-    taskId: number | string;
-    outputIndex?: number;
-  };
-
-  type GenerationRefreshRequest = {
-    taskId: number | string;
-  };
-
   type GenerationStatisticsVO = {
     sampledAt?: string;
     startDate?: string;
@@ -1748,54 +1600,6 @@ declare namespace CanvasContract {
     attention?: number | string;
     trend?: Day[];
     models?: Model[];
-  };
-
-  type GenerationSubmitRequest = {
-    commandId: string;
-    quoteId?: number | string;
-    connectionId: number | string;
-    modelId: string;
-    modality: string;
-    prompt: string;
-    parameters: Record<string, unknown>;
-    referenceImages?: ReferenceImage[];
-    referenceMedia?: ReferenceMedia[];
-  };
-
-  type GenerationTaskVO = {
-    id?: number | string;
-    commandId?: string;
-    modality?: string;
-    modelName?: string;
-    prompt?: string;
-    parameters?: Record<string, unknown>;
-    state?:
-      | "PREPARING_FUNDS"
-      | "QUEUED"
-      | "SUBMITTING"
-      | "SUBMISSION_UNKNOWN"
-      | "WAITING"
-      | "QUERYING"
-      | "OUTPUT_READY"
-      | "ARCHIVE_FAILED"
-      | "DISPATCH_FAILED"
-      | "FAILED"
-      | "SUCCEEDED"
-      | "CANCELLED";
-    failureKind?: string;
-    fileId?: string;
-    fileVersion?: string;
-    contentType?: string;
-    fileSize?: number | string;
-    mediaJson?: string;
-    createTime?: string;
-    updateTime?: string;
-    textOutput?: string;
-    outputs?: GenerationOutputVO[];
-    providerResult?: Record<string, unknown>;
-    syncRevision?: number | string;
-    billing?: GenerationBillingVO;
-    failureDiagnostic?: GenerationFailureDiagnosticVO;
   };
 
   type getAssetBatchDeleteCommandParams = {
@@ -1865,20 +1669,8 @@ declare namespace CanvasContract {
     fileId: string;
   };
 
-  type getGenerationCommandParams = {
-    commandId: string;
-  };
-
-  type getGenerationOptionsParams = {
-    modality: string;
-  };
-
   type getGenerationStatisticsParams = {
     days?: number;
-  };
-
-  type getGenerationTaskParams = {
-    taskId: number | string;
   };
 
   type getLogTaskParams = {
@@ -1977,10 +1769,6 @@ declare namespace CanvasContract {
     enabledOnly?: boolean;
   };
 
-  type listCanvasGenerationsParams = {
-    canvasId: number | string;
-  };
-
   type listCreditProjectMembersParams = {
     projectId: number | string;
   };
@@ -1991,11 +1779,6 @@ declare namespace CanvasContract {
 
   type listFileTransfersParams = {
     limit?: number;
-    beforeId?: number | string;
-  };
-
-  type listGenerationHistoryParams = {
-    modality: string;
     beforeId?: number | string;
   };
 

@@ -17,54 +17,6 @@ export type CanvasNodeResource = {
 };
 
 // AI generation capabilities injected by the host, reusing its model and credential configuration.
-export type GenerateOptions = {
-  signal?: AbortSignal;
-  references?: string[];
-  model?: string;
-};
-export type GenerateImageOptions = GenerateOptions & {
-  count?: number;
-  size?: string;
-};
-export type GenerateImageResult = { images: string[] };
-export type GenerateVideoOptions = GenerateOptions & {
-  size?: string;
-  seconds?: string;
-};
-export type GenerateVideoResult = {
-  url: string;
-  mimeType: string;
-  width?: number;
-  height?: number;
-  durationMs?: number;
-};
-export type GenerateTextOptions = {
-  signal?: AbortSignal;
-  model?: string;
-  system?: string;
-  onDelta?: (text: string) => void;
-};
-export type GenerateTextResult = { text: string };
-export type PluginModelCapability = "image" | "video" | "text" | "audio";
-export type ModelOption = { value: string; label: string };
-
-export type CanvasPluginAi = {
-  generateImage: (
-    prompt: string,
-    options?: GenerateImageOptions,
-  ) => Promise<GenerateImageResult>;
-  generateVideo: (
-    prompt: string,
-    options?: GenerateVideoOptions,
-  ) => Promise<GenerateVideoResult>;
-  generateText: (
-    prompt: string,
-    options?: GenerateTextOptions,
-  ) => Promise<GenerateTextResult>;
-  listModels: (capability?: PluginModelCapability) => ModelOption[];
-  defaultModel: (capability: PluginModelCapability) => string;
-};
-
 // Node-specific buttons appended to the hover toolbar.
 export type CanvasNodeToolbarItem = {
   id: string;
@@ -98,8 +50,6 @@ export type CanvasNodeContext = {
   // Inter-node and inter-plugin communication.
   emit: (event: string, payload?: unknown) => void;
   on: (event: string, handler: (payload: unknown) => void) => () => void;
-  // AI image, video, and text generation using the host model configuration.
-  ai: CanvasPluginAi;
   // Opens or closes the custom panel below this node; the definition must provide a Panel.
   openPanel: () => void;
   closePanel: () => void;
@@ -126,8 +76,6 @@ export type CanvasPluginHost = {
   ) => void;
   updateMetadata: (nodeId: string, patch: CanvasNodeMetadata) => void;
   applyOps: (ops: CanvasOperation[]) => void;
-  // AI generation using the current canvas model and credential configuration.
-  ai: CanvasPluginAi;
   // Opens or closes the custom panel below a specified node.
   openPanel: (nodeId: string) => void;
   closePanel: () => void;

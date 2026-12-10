@@ -24,13 +24,14 @@ import (
 
 // Creation is a caller of the new gateway; it owns saved editor intent, never money.
 type Creation struct {
-	Runtime        *Runtime
-	Authorize      pg.Authority
-	CanvasBindings CanvasBindingReader
-	Run            uuid.UUID
-	Origin         string
-	RunLimit       pg.RunLimit
-	Permit         pg.WorkerPermit
+	Runtime         *Runtime
+	Authorize       pg.Authority
+	CanvasBindings  CanvasBindingReader
+	DirectAdmission DirectCreationAdmission
+	Run             uuid.UUID
+	Origin          string
+	RunLimit        pg.RunLimit
+	Permit          pg.WorkerPermit
 }
 
 func (c Creation) origin() string {
@@ -124,6 +125,9 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 		if q.RowsAffected == 1 {
 			if prior.InputHash != fingerprint || prior.ActorID != a.ID || prior.ProjectID != p {
 				return domain.ErrConflict
+			}
+			if err := c.checkQuoteOwner(tx, []uuid.UUID{prior.ID}); err != nil {
+				return err
 			}
 			return json.Unmarshal(prior.Presentation, &out)
 		}

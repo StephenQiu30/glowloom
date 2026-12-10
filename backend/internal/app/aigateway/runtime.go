@@ -80,7 +80,7 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		}
 		r.VideoTokenMeter = meter
 	}
-	if cfg.AgentGatewayEnabled {
+	if cfg.AgentOrigin != "" {
 		gw, err := runtimeclient.NewGatewayClient(cfg.AgentOrigin, cfg.AgentServiceToken)
 		if err != nil {
 			return nil, err

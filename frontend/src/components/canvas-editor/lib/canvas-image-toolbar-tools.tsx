@@ -1,6 +1,4 @@
 import {
-  Brush,
-  Camera,
   Copy,
   FileText,
   Grid2x2,
@@ -34,12 +32,10 @@ export type ImageQuickToolId =
 export type ImageToolHandlers = {
   onUpload: (node: CanvasNodeData) => void;
   onToggleFreeResize: (node: CanvasNodeData) => void;
-  onMaskEdit: (node: CanvasNodeData) => void;
   onCrop: (node: CanvasNodeData) => void;
   onSplit: (node: CanvasNodeData) => void;
   onUpscale: (node: CanvasNodeData) => void;
   onSuperResolve: (node: CanvasNodeData) => void;
-  onAngle: (node: CanvasNodeData) => void;
   onViewImage: (node: CanvasNodeData) => void;
   onCopyPrompt: (node: CanvasNodeData) => void;
   onReversePrompt: (node: CanvasNodeData) => void;
@@ -108,14 +104,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     run: (node, handlers) => handlers.onToggleFreeResize(node),
   },
   {
-    id: "maskEdit",
-    defaultVisible: true,
-    label: () => "局部重绘",
-    title: () => "添加蒙版遮罩后局部修改",
-    icon: () => <Brush className="size-4" />,
-    run: (node, handlers) => handlers.onMaskEdit(node),
-  },
-  {
     id: "crop",
     defaultVisible: true,
     label: () => "裁剪",
@@ -146,14 +134,6 @@ export const imageToolDefinitions: ImageToolDefinition[] = [
     title: () => "智能超清",
     icon: () => <Sparkles className="size-4" />,
     run: (node, handlers) => handlers.onSuperResolve(node),
-  },
-  {
-    id: "angle",
-    defaultVisible: false,
-    label: () => "图片多角度",
-    title: () => "生成角度",
-    icon: () => <Camera className="size-4" />,
-    run: (node, handlers) => handlers.onAngle(node),
   },
   {
     id: "view",
