@@ -34,6 +34,7 @@
     "fflate": "0.8.3",
     "file-saver": "^2.0.5",
     "geist": "1.8.1",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.48.0",
     "mediabunny": "1.62.1",
     "motion": "^13.4.5",
