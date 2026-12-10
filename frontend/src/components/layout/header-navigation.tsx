@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
+import { Button } from "@/components/ui/button";
 import { revealHorizontalItem } from "@/lib/horizontal-navigation";
 import { PageToolbar } from "./page-toolbar";
 
@@ -79,17 +80,22 @@ export function HeaderLinks({
       className={className}
     >
       {links.map(({ id, href, label, title, icon: Icon }) => (
-        <Link
+        <Button
           key={id}
-          href={href}
-          scroll={local ? false : undefined}
-          className="workspace-tab inline-flex items-center justify-center gap-2 border border-transparent whitespace-nowrap focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
-          aria-label={title}
-          aria-current={id === active ? "page" : undefined}
+          asChild
+          variant={id === active ? "secondary" : "ghost"}
+          className="workspace-tab h-auto min-h-(--secondary-tab-height) shrink-0"
         >
-          {Icon ? <Icon aria-hidden="true" className="size-4" /> : null}
-          {label}
-        </Link>
+          <Link
+            href={href}
+            scroll={local ? false : undefined}
+            aria-label={title}
+            aria-current={id === active ? "page" : undefined}
+          >
+            {Icon ? <Icon aria-hidden="true" data-icon="inline-start" /> : null}
+            {label}
+          </Link>
+        </Button>
       ))}
     </HeaderNavigation>
   );

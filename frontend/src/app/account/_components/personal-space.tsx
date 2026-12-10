@@ -77,7 +77,7 @@ export function PersonalSpace({
             className="personal-content"
           >
             <HeaderNavigation label="个人空间视图" active={content}>
-              <TabsList variant="pill" aria-label="个人内容">
+              <TabsList variant="line" aria-label="个人内容">
                 <TabsTrigger value="works">作品</TabsTrigger>
                 <TabsTrigger value="favorites">收藏</TabsTrigger>
                 <TabsTrigger value="canvases">画布</TabsTrigger>

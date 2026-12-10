@@ -201,7 +201,7 @@ function CreationView({
             </Notice>
           ) : null}
           <Tabs value={view} onValueChange={setView}>
-            <TabsList variant="pill" aria-label="创作分析视图">
+            <TabsList variant="line" aria-label="创作分析视图">
               <TabsTrigger value="overview">创作概览</TabsTrigger>
               <TabsTrigger value="retention">转化与留存</TabsTrigger>
             </TabsList>
@@ -372,7 +372,7 @@ function AnalyticsContent({ management }: { management: boolean }) {
         <Tabs value={tab} onValueChange={setTab} className="gap-4">
           {management ? (
             <PageFilterTabs>
-              <TabsList variant="pill" aria-label="分析类型">
+              <TabsList variant="line" aria-label="分析类型">
                 <TabsTrigger value="creation">
                   {admin ? "创作" : "数据分析"}
                 </TabsTrigger>
@@ -383,7 +383,7 @@ function AnalyticsContent({ management }: { management: boolean }) {
             </PageFilterTabs>
           ) : (
             <HeaderNavigation label="分析导航" active={tab}>
-              <TabsList variant="pill" aria-label="分析类型">
+              <TabsList variant="line" aria-label="分析类型">
                 <TabsTrigger value="creation">
                   {admin ? "创作" : "数据分析"}
                 </TabsTrigger>

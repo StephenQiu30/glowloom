@@ -16,7 +16,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import { useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { listMediaAssets } from "@/api/media";

@@ -673,7 +673,7 @@ export function ProductionAssets({
           filters={
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <OverflowNavigation label="制作资产分类" overlay>
-                <TabsList variant="pill" aria-label="资产库类型">
+                <TabsList variant="line" aria-label="资产库类型">
                   {kinds.map(({ id, label }) => (
                     <TabsTrigger key={id} value={id} disabled={write.locked}>
                       {label} {groups[id].data?.entries?.length ?? "…"}
@@ -1441,7 +1441,7 @@ function AssetDetail({
           </section>
         ))}
         {generate && (
-          <DialogFooter separated>
+          <DialogFooter>
             <Button
               onClick={() => {
                 close();

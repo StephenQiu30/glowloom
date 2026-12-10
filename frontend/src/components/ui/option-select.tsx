@@ -8,7 +8,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 type Option = { value: string; label: string };
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { ButtonGroup } from "@/components/ui/button-group";
 import * as React from "react";
 import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -52,11 +51,9 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
-  appearance = "default",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
-  appearance?: "default" | "plain";
 }) {
   return (
     <DialogPortal>
@@ -64,8 +61,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          appearance === "default" && "ring-1 ring-foreground/10",
+          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
         {...props}
@@ -101,20 +97,16 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 function DialogFooter({
   className,
   showCloseButton = false,
-  separated = false,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean;
-  separated?: boolean;
 }) {
   return (
-    <ButtonGroup
-      orientation={separated ? null : "horizontal"}
+    <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 w-auto flex-wrap justify-end rounded-b-xl border-t bg-muted/50 p-4 max-sm:[&>button]:min-h-11",
-        separated && "flex-col-reverse gap-2 sm:flex-row",
+        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
         className,
       )}
       {...props}
@@ -125,7 +117,7 @@ function DialogFooter({
           <Button variant="outline">Close</Button>
         </DialogPrimitive.Close>
       )}
-    </ButtonGroup>
+    </div>
   );
 }
 

@@ -235,7 +235,7 @@ function ParticipantRow({ id, context }: { id: string; context: Context }) {
   return (
     <Item role="listitem" size="xs" className="min-h-11 flex-nowrap">
       <ItemMedia>
-        <Avatar appearance="plain">
+        <Avatar>
           <Face profile={profile} badge />
         </Avatar>
       </ItemMedia>
@@ -349,7 +349,6 @@ function Participants({
       <Sheet>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent
-          appearance="plain"
           side="bottom"
           aria-label="在线参与者"
           data-canvas-no-zoom
@@ -371,7 +370,6 @@ function Participants({
     <Popover>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
-        appearance="plain"
         align="end"
         sideOffset={8}
         aria-labelledby={titleID}

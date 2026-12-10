@@ -194,7 +194,6 @@ export function CanvasShareDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent
-        appearance="plain"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           dialogTitle.current?.focus();
@@ -222,7 +221,6 @@ export function CanvasShareDialog({
           <>
             {origin && path && (
               <QrCodeShareCard
-                appearance="plain"
                 actionLayout="icons"
                 url={new URL(path, origin).href}
                 title="分享画布"
@@ -321,7 +319,6 @@ export function CanvasShareDialog({
             </Button>
           ) : (
             <QrCodeShareCard
-              appearance="plain"
               actionLayout="icons"
               url={grant.url}
               title="邀请加入团队并打开画布"

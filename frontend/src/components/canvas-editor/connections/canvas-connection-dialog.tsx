@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectContent,
   SelectItem,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import type { CanvasNodeData, CanvasConnection } from "../types/canvas.ts";
 import {

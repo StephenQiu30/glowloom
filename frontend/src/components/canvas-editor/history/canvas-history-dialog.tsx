@@ -122,7 +122,7 @@ function History({
         onValueChange={(v) => setCategory(v as Category)}
       >
         <TabsList
-          variant="pill"
+          variant="line"
           aria-label="生成历史类型"
           className="canvas-history-tabs"
         >

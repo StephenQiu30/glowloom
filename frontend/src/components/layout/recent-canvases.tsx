@@ -80,7 +80,7 @@ export function RecentCanvases({
             key={project.id}
             variant="secondary"
             data-variant="tile"
-            className="home-canvas-card"
+            className="home-canvas-card flex-col"
             asChild
           >
             <Link

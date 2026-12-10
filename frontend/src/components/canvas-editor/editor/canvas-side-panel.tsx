@@ -207,7 +207,7 @@ export function CanvasSidePanel({
         </CanvasToolbarButton>
       </div>
       <TabsList
-        variant="pill"
+        variant="line"
         className="canvas-asset-tabs"
         aria-label="资产来源"
       >

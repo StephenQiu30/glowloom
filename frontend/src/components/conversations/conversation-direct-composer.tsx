@@ -33,8 +33,7 @@ import {
 } from "@/components/generation/prompt-document";
 import type { Project } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
-import { InputGroupAddon } from "@/components/ui/input-group";
-import { ComposerInputGroup } from "@/components/generation/composer-input-group";
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 
 const RichGeneration = dynamic(() =>
   import("@/components/generation/rich-generation").then(
@@ -159,7 +158,10 @@ export function ConversationDirectComposer({
   );
   return (
     <div className={styles.surface} data-creation-type={type}>
-      <ComposerInputGroup className="creation-input-surface creation-composer">
+      <InputGroup
+        data-variant="composer"
+        className="creation-input-surface creation-composer"
+      >
         <div className="creation-editor-body">
           {acceptsReferences && (
             <InputGroupAddon
@@ -277,7 +279,7 @@ export function ConversationDirectComposer({
             </ComposerToolbarButton>
           </ComposerToolbarActions>
         </ComposerToolbar>
-      </ComposerInputGroup>
+      </InputGroup>
     </div>
   );
 }

@@ -237,7 +237,7 @@ export function UploadDialog({
             )}
           </FieldGroup>
         )}
-        <DialogFooter separated>
+        <DialogFooter>
           {pending ? (
             <Button
               variant="secondary"

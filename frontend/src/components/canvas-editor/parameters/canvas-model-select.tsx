@@ -16,7 +16,7 @@ import {
   SelectValue,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import {
   ModelSelectList,
@@ -139,7 +139,6 @@ export function CanvasModelSelect({
           title={showStatus ? status : undefined}
           size="default"
           data-size="toolbar"
-          variant="quiet"
           className="max-w-64 min-w-0 flex-1 text-sm"
         >
           <SelectValue placeholder={showStatus ? status : "选择模型"} />

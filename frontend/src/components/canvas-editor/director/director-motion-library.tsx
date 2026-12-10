@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectContent,
   SelectItem,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import { DIRECTOR_BUILTIN_MOTION_PRESETS } from "./director-motion-catalog.ts";
 import {

@@ -81,7 +81,7 @@ export function StudioFeatured({
       >
         <StickyCategoryBar>
           <OverflowNavigation label="精选作品分类">
-            <TabsList variant="pill" aria-label="精选作品分类">
+            <TabsList variant="line" aria-label="精选作品分类">
               {studioCategories.map((label) => (
                 <TabsTrigger key={label} value={label}>
                   {label}

@@ -101,7 +101,7 @@ function StudioWorkspace() {
             inline
             label="短剧创作操作"
             filters={
-              <TabsList variant="pill" aria-label="短剧创作方式">
+              <TabsList variant="line" aria-label="短剧创作方式">
                 {modes.map(({ id, label, icon: Icon }) => (
                   <TabsTrigger key={id} value={id}>
                     <Icon aria-hidden="true" className="hidden sm:block" />

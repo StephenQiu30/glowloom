@@ -61,7 +61,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 import { ProjectMediaPicker } from "@/components/media/project-media";
 import { validateUpload } from "@/components/media/library";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
@@ -524,7 +524,6 @@ export function CanvasLayerEditor({
       >
         <PopoverAnchor asChild>
           <Card
-            appearance="plain"
             className="layer-node gap-0"
             data-canvas-no-zoom
             data-canvas-shortcuts-ignore

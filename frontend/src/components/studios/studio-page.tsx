@@ -35,7 +35,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import {
   Dialog,
@@ -347,7 +347,7 @@ function StudioWorkspace({
               filters={
                 <OverflowNavigation label="模板分类">
                   <TabsList
-                    variant="pill"
+                    variant="line"
                     aria-label={marketing ? "营销模板分类" : "参考风格分类"}
                   >
                     {categories.map((value) => (
@@ -385,7 +385,7 @@ function StudioWorkspace({
                         data-variant="asset-card"
                         data-size="asset-card"
                         type="button"
-                        className="group/card h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 overflow-hidden rounded-(--radius-panel) bg-card p-0 text-start font-normal"
+                        className="group/card h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 overflow-hidden rounded-(--radius-panel) bg-card p-0 text-left text-start font-normal whitespace-normal"
                         onClick={() => setPreview(item)}
                         aria-pressed={style === item.title}
                       >

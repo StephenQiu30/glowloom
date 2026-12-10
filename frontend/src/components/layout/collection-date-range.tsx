@@ -218,7 +218,7 @@ export function CollectionDateRange({
       >
         <PopoverTrigger asChild>
           <Button
-            variant="outline"
+            variant={active ? "secondary" : "outline"}
             data-variant="filter"
             data-active={active || undefined}
             size="sm"
@@ -307,7 +307,6 @@ export function CollectionDateRange({
                     </Button>
                   </div>
                   <Table
-                    variant="plain"
                     ref={calendar}
                     role="grid"
                     aria-label={label}

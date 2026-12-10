@@ -99,6 +99,7 @@ export function AssetTemplateList({
     <>
       {items.slice(0, limit).map((item) => (
         <Button
+          className="h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
           key={item.key}
           variant="ghost"
           data-variant="asset-card"

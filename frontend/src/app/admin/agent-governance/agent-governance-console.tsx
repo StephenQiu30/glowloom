@@ -40,7 +40,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -438,7 +438,7 @@ export function AgentGovernanceConsole() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0">
         <HeaderNavigation label="Agent 治理视图" active={activeTab}>
-          <TabsList variant="pill" aria-label="Agent 治理视图">
+          <TabsList variant="line" aria-label="Agent 治理视图">
             <TabsTrigger value="knowledge">知识库与入库质量</TabsTrigger>
             <TabsTrigger value="memory">记忆与上下文健康</TabsTrigger>
             <TabsTrigger value="evals">动态 Evals 评测</TabsTrigger>

@@ -147,7 +147,7 @@ export function CreditManagement({ actorID }: { actorID: string }) {
           平台账务
         </h1>
         <HeaderNavigation label="账务管理" active={tab}>
-          <TabsList variant="pill" aria-label="账务管理">
+          <TabsList variant="line" aria-label="账务管理">
             {Object.entries(tabs).map(([id, label]) => (
               <TabsTrigger value={id} key={id}>
                 {label}

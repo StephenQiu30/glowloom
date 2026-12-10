@@ -76,7 +76,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import {
   useEffect,
@@ -1733,7 +1733,10 @@ export function ReferenceControls({
                           data-variant="reference"
                           size="default"
                           data-size="reference"
-                          className={assistant ? "sr-only" : referenceTileClass}
+                          className={cn(
+                            "h-16 w-12",
+                            assistant ? "sr-only" : referenceTileClass,
+                          )}
                           aria-label={`查看${displayLabel(ref.id)}详情`}
                           tabIndex={assistant ? -1 : undefined}
                         >
@@ -2367,7 +2370,7 @@ function ConnectedReference({
       data-variant="reference"
       size="default"
       data-size="reference"
-      className={referenceTileClass}
+      className={cn("h-16 w-12", referenceTileClass)}
       title={`${source.title} · ${status}`}
       aria-label={`${source.title}：${text ? "预览文本" : assetID ? "未引用" : "内容为空"}`}
       disabled={!text && (disabled || !assetID)}

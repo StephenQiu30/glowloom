@@ -375,7 +375,7 @@ export function CinemaKitPicker({
                       variant="ghost"
                       size="default"
                       data-size="asset-card"
-                      className="cinema-create-palette"
+                      className="cinema-create-palette h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
                     >
                       <span className="cinema-create-tile">
                         <Plus />

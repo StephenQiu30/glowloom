@@ -167,7 +167,7 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
           <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
             <div className="min-w-0 flex-[1_1_32rem]">
               <OverflowNavigation label="创作灵感分类">
-                <TabsList variant="pill" aria-label="创作灵感分类">
+                <TabsList variant="line" aria-label="创作灵感分类">
                   {homeCategories.map((c) => (
                     <TabsTrigger key={c} value={c}>
                       {c}
@@ -209,7 +209,7 @@ function ReferenceGrid({ items }: { items: Preview[] }) {
             variant="ghost"
             className="group/work block h-full min-w-0 rounded-xl p-0 text-start whitespace-normal"
           >
-            <Card appearance="plain" className="h-full w-full gap-2">
+            <Card className="h-full w-full gap-2">
               <CardContent className="work-cover bg-muted motion-safe:[&_img]:transition-transform motion-safe:group-hover/work:[&_img]:scale-[1.025]">
                 <ReferenceCover image={w.image} loading="lazy" />
               </CardContent>

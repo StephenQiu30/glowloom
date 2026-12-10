@@ -604,7 +604,6 @@ export const CanvasNode = React.memo(function CanvasNode({
             )}
 
             <Card
-              appearance="plain"
               className="canvas-node-body relative h-full w-full gap-0 overflow-visible rounded-xl border"
               data-media-frame={isMedia ? "" : undefined}
               data-selection-frame={

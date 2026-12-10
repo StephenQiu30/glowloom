@@ -1,11 +1,3 @@
-@reference "../../app/globals.css";
-
-.surface[data-slot="input-group"] {
-  @apply rounded-3xl bg-card;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
-}
 .toolbar {
   --toolbar-control-size: var(
     --composer-desktop-control-size,
@@ -17,8 +9,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  color: var(--foreground);
-  font-weight: 400;
 }
 .actions {
   margin-left: auto;
@@ -31,24 +21,6 @@
   height: var(--toolbar-control-size);
   min-width: var(--toolbar-control-size);
   max-width: 100%;
-  gap: var(--spacing);
-  border-radius: var(--radius-md);
-  font-size: 0.875rem;
-  font-weight: 400;
-  line-height: var(--ui-leading-control);
-}
-.control[data-creation-mode] {
-  color: var(--brand-accent);
-  background: transparent;
-  font-weight: 500;
-}
-.control[data-creation-mode]:is(
-    :hover,
-    [data-state="open"],
-    [aria-expanded="true"]
-  ) {
-  color: var(--brand-accent);
-  background: var(--creation-track);
 }
 .divider {
   display: inline-block;
@@ -60,9 +32,6 @@
   opacity: 0.55;
   margin-inline: 2px;
 }
-.control[aria-expanded="true"] {
-  background: var(--creation-track);
-}
 .control[aria-expanded="true"] > svg[data-icon="inline-end"],
 .control[role="combobox"][aria-expanded="true"] > svg:last-child {
   transform: rotate(180deg);
@@ -72,7 +41,6 @@
 }
 .popover[data-slot] {
   width: 336px;
-  border-radius: var(--radius-panel);
   min-width: 0;
   max-width: min(
     calc(100vw - 32px),
@@ -105,19 +73,9 @@
   font-weight: 400;
   color: var(--muted-foreground);
 }
-.choice [data-slot="dropdown-menu-radio-item"][data-state="checked"] {
-  background-color: var(--creation-track);
-  color: var(--foreground);
-}
 .modelList [data-slot="dropdown-menu-label"] {
   color: var(--muted-foreground);
   font-size: var(--text-xs);
-}
-.modelList
-  :global(
-    .model-select-option
-  )[data-slot="dropdown-menu-radio-item"][data-highlighted] {
-  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 .modelList[data-slot] {
   max-height: min(
@@ -130,12 +88,10 @@
   padding: 8px;
 }
 .parameterOptions[data-slot] {
-  --muted: color-mix(in srgb, var(--popover), var(--foreground) 12%);
   width: 100%;
   flex-wrap: wrap;
   gap: 4px;
   padding: 2px;
-  background-color: var(--creation-track);
 }
 .parameterOptions [data-slot="toggle-group-item"] {
   flex: 1 1 auto;

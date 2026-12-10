@@ -18,8 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { cn } from "cn";
 import { ArrowUp, AtSign, LoaderCircle, RefreshCw } from "lucide-react";
-import { InputGroupAddon } from "@/components/ui/input-group";
-import { ComposerInputGroup } from "@/components/generation/composer-input-group";
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 
 import {
   Select,
@@ -28,7 +27,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import {
   useCallback,
@@ -392,7 +391,10 @@ export function RichGeneration(props: Props) {
     (props.presentation === "conversation" || props.presentation === "home")
   )
     return (
-      <ComposerInputGroup className="creation-input-surface creation-composer">
+      <InputGroup
+        data-variant="composer"
+        className="creation-input-surface creation-composer"
+      >
         <div className="creation-editor-body items-center" role="status">
           {error ? (
             <span className="text-sm text-muted-foreground">{error}</span>
@@ -417,7 +419,7 @@ export function RichGeneration(props: Props) {
             </ComposerToolbarButton>
           )}
         </ComposerToolbar>
-      </ComposerInputGroup>
+      </InputGroup>
     );
   if (!ready && error && props.presentation)
     return (
@@ -2226,7 +2228,10 @@ function EditorWorkspace({
         </div>
       )}
       {presentation === "assistant" ? (
-        <ComposerInputGroup className="creation-input-surface canvas-assistant-composer">
+        <InputGroup
+          data-variant="composer"
+          className="creation-input-surface canvas-assistant-composer"
+        >
           <div
             data-slot="input-group-control"
             className="canvas-assistant-prompt"
@@ -2297,9 +2302,10 @@ function EditorWorkspace({
               </ComposerToolbarButton>
             </ComposerToolbarActions>
           </ComposerToolbar>
-        </ComposerInputGroup>
+        </InputGroup>
       ) : compact ? (
-        <ComposerInputGroup
+        <InputGroup
+          data-variant="composer"
           data-frame-input={frameSlots?.length ? true : undefined}
           className={
             entryLayout
@@ -2457,7 +2463,7 @@ function EditorWorkspace({
               )}
             </ComposerToolbarActions>
           </ComposerToolbar>
-        </ComposerInputGroup>
+        </InputGroup>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -2541,9 +2547,12 @@ function EditorWorkspace({
               </Select>
             </Field>
           </div>
-          <ComposerInputGroup className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24">
+          <InputGroup
+            data-variant="composer"
+            className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24"
+          >
             {promptControl}
-          </ComposerInputGroup>
+          </InputGroup>
           {session && (
             <>
               <div className="flex gap-2">

@@ -28,7 +28,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -106,7 +106,7 @@ export function AccountGovernanceLists({
   return (
     <section className="grid gap-4">
       <Tabs defaultValue="invitations" className="min-w-0 gap-4">
-        <TabsList variant="pill" aria-label="账号邀请与平台授权">
+        <TabsList variant="line" aria-label="账号邀请与平台授权">
           <TabsTrigger value="invitations">账号邀请</TabsTrigger>
           <TabsTrigger value="proposals">平台授权</TabsTrigger>
         </TabsList>

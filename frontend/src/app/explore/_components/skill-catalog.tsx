@@ -179,11 +179,7 @@ export function ExploreSkillCatalog({
     >
       <PageToolbar portal slot="filters">
         <OverflowNavigation label="技能分类">
-          <TabsList
-            className={styles.filters}
-            variant="pill"
-            aria-label="技能分类"
-          >
+          <TabsList variant="line" aria-label="技能分类">
             <TabsTrigger value="all">全部技能</TabsTrigger>
             {kinds.map(({ kind }) => (
               <TabsTrigger key={kind} value={kind}>

@@ -32,7 +32,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Toolbar } from "@/components/ui/toolbar";
@@ -242,7 +242,7 @@ export function ModelCatalog({
       className="min-w-0 gap-4"
     >
       <PageFilterTabs>
-        <TabsList variant="pill" aria-label="模型能力">
+        <TabsList variant="line" aria-label="模型能力">
           {modelCapabilityCategories.map(([value, label]) => (
             <TabsTrigger key={value} value={value}>
               {value === "all" ? "全部" : label}

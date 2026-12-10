@@ -91,6 +91,7 @@ export function HistoryResultCard({
       aria-label={title}
     >
       <Button
+        className="h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
         ref={previewTrigger}
         variant="ghost"
         data-variant="asset-card"

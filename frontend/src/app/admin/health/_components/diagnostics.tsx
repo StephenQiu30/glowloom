@@ -437,7 +437,7 @@ export function DiagnosticsPanel({
       {showHeaderNavigation ? (
         <>
           <HeaderNavigation label="运行诊断视图" active={tab}>
-            <TabsList variant="pill" aria-label="运行诊断视图">
+            <TabsList variant="line" aria-label="运行诊断视图">
               <TabsTrigger value="overview">概览</TabsTrigger>
               <TabsTrigger value="logs">日志</TabsTrigger>
             </TabsList>
@@ -452,7 +452,7 @@ export function DiagnosticsPanel({
           label="运行诊断工具栏"
           filters={
             <>
-              <TabsList variant="pill" aria-label="运行诊断视图">
+              <TabsList variant="line" aria-label="运行诊断视图">
                 <TabsTrigger value="overview">概览</TabsTrigger>
                 <TabsTrigger value="logs">诊断日志</TabsTrigger>
               </TabsList>

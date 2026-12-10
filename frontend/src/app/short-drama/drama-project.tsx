@@ -1048,7 +1048,7 @@ function ProjectWorkspace({
                 className="flex items-center justify-between"
                 hidden={!!previewSource}
               >
-                <TabsList variant="pill" aria-label="剧本工作流">
+                <TabsList variant="line" aria-label="剧本工作流">
                   <TabsTrigger value="剧本正文">剧本正文</TabsTrigger>
                 </TabsList>
                 {(!result["剧本正文"] || showScriptEditor) && (

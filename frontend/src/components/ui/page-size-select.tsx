@@ -13,7 +13,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 export function PageSizeSelect({
   label = "每页数量",
@@ -42,7 +42,6 @@ export function PageSizeSelect({
       >
         <SelectTrigger
           id={id}
-          variant="quiet"
           aria-label={label}
           className="w-20 text-sm data-[size=default]:h-9 max-md:data-[size=default]:h-11"
         >

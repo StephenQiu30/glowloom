@@ -811,7 +811,7 @@ export function ApiCallsAnalyticsPanel({
               inline
               label="接口调用操作"
               filters={
-                <TabsList variant="pill" aria-label="接口调用数据">
+                <TabsList variant="line" aria-label="接口调用数据">
                   <TabsTrigger value="ranking">接口排行</TabsTrigger>
                   <TabsTrigger value="history">请求流水</TabsTrigger>
                 </TabsList>

@@ -358,7 +358,7 @@ function Workspace({
         <Tabs value={activeTab} onValueChange={selectTab} className="min-w-0">
           {showLogTabs && (
             <HeaderNavigation label="日志与诊断视图" active={activeTab}>
-              <TabsList variant="pill" aria-label="日志与诊断视图">
+              <TabsList variant="line" aria-label="日志与诊断视图">
                 {!["support", "auditor"].includes(data?.role ?? "") && (
                   <TabsTrigger value="issues">问题概览</TabsTrigger>
                 )}

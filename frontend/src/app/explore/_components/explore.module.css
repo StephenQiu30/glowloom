@@ -13,9 +13,6 @@
   mask-image: linear-gradient(to right, transparent, black 45%);
 }
 
-.filters[data-variant="pill"] > [role="tab"][aria-selected="true"] {
-  background-color: transparent;
-}
 .skills {
   columns: 4;
   column-gap: calc(2 * var(--spacing));

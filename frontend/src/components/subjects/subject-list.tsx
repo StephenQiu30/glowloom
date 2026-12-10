@@ -182,7 +182,7 @@ export function SubjectList({
             <Button
               variant="secondary"
               data-variant="tile"
-              className="subject-create"
+              className="subject-create flex-col"
               onClick={() => setCreate(true)}
             >
               <Plus />

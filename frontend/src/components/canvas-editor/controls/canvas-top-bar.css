@@ -31,18 +31,6 @@
   flex-shrink: 0;
 }
 
-.canvas-header-popup .canvas-history-tabs[data-variant="pill"] {
-  min-height: var(--secondary-tab-height);
-  gap: var(--spacing);
-  padding: 0 calc(var(--spacing) * 2.5);
-}
-
-.canvas-header-popup .canvas-history-tabs[data-variant="pill"] [role="tab"] {
-  padding-inline: 7px;
-  font-size: 13px;
-  font-weight: 400;
-}
-
 .canvas-header-more-menu[data-slot="dropdown-menu-content"] {
   border-radius: calc(var(--spacing) * 3);
 }
@@ -81,12 +69,6 @@
   border: 0;
   gap: var(--spacing);
   padding: 0 calc(var(--spacing) * 2.5);
-}
-
-.canvas-search-panel .canvas-search-tabs[data-variant="pill"] [role="tab"] {
-  gap: var(--spacing);
-  padding-inline: calc(var(--spacing) * 2);
-  font-weight: 400;
 }
 
 .canvas-search-panel [data-overlay] > button {

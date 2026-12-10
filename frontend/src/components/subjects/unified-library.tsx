@@ -486,7 +486,7 @@ function SubjectLibrary({
                 data-variant="asset-card"
                 size="default"
                 data-size="asset-card"
-                className="unified-subject-new"
+                className="unified-subject-new h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
                 disabled={locked}
                 onClick={() => setEditing("new")}
               >

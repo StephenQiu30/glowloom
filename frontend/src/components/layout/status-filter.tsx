@@ -30,7 +30,11 @@ export function StatusFilter<T extends string>({
       }}
     >
       {options.map(([id, text]) => (
-        <ToggleGroupItem className="workspace-tab" key={id} value={id}>
+        <ToggleGroupItem
+          className="workspace-tab min-h-(--secondary-tab-height) shrink-0"
+          key={id}
+          value={id}
+        >
           {text}
         </ToggleGroupItem>
       ))}

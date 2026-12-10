@@ -22,11 +22,7 @@ import {
 } from "@/components/ui/empty";
 import { PopoverClose } from "@/components/ui/popover";
 import { DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
-import {
-  SelectGroup,
-  SelectContent,
-  SelectItem,
-} from "@/components/controls/workspace-select";
+import { SelectGroup, SelectContent, SelectItem } from "@/components/ui/select";
 import styles from "./composer.module.css";
 
 export function ModelSelectList({

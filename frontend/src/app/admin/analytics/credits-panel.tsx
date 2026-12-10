@@ -347,7 +347,7 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
                     setMetric(v);
                 }}
               >
-                <TabsList variant="pill" aria-label="选择积分统计口径">
+                <TabsList variant="line" aria-label="选择积分统计口径">
                   <TabsTrigger value="spent">消耗</TabsTrigger>
                   <TabsTrigger value="recharge">充值</TabsTrigger>
                   <TabsTrigger value="granted">发放</TabsTrigger>

@@ -1,4 +1,6 @@
 "use client";
+
+import { InputGroup } from "@/components/ui/input-group";
 import type { ConversationController } from "./use-conversation";
 import {
   useEffect,
@@ -49,7 +51,6 @@ import { ConversationMediaSettings } from "./conversation-media-settings";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { ComposerLight } from "@/components/generation/composer-light";
-import { ComposerInputGroup } from "@/components/generation/composer-input-group";
 import { Input } from "@/components/ui/input";
 import {
   Popover,
@@ -459,7 +460,8 @@ export function ConversationComposer({
             ))}
           </div>
         )}
-      <ComposerInputGroup
+      <InputGroup
+        data-variant="composer"
         ref={anchor}
         className={cn(
           "conversation-composer creation-composer creation-input-surface relative w-full flex-col items-stretch p-4 text-left",
@@ -851,7 +853,7 @@ export function ConversationComposer({
         >
           {c.sendReason ?? "发送当前需求"}
         </p>
-      </ComposerInputGroup>
+      </InputGroup>
     </>
   );
 }

@@ -209,7 +209,6 @@ export function CanvasLocalDrafts({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        appearance="plain"
         align="start"
         aria-label="本页草稿"
         className="max-h-(--radix-popover-content-available-height) max-w-[calc(100dvw-2rem)] gap-4 overflow-auto max-sm:[&_button]:min-h-11"

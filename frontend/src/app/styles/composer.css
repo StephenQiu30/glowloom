@@ -172,31 +172,6 @@
   text-align: left;
   scroll-snap-align: start;
 }
-[data-slot="card"][data-variant="feature"] [data-slot="card-content"] {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-}
-[data-slot="card"][data-variant="feature"] img {
-  object-fit: cover;
-}
-[data-slot="card"][data-variant="feature"]:not([data-feature="start"])::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(transparent, var(--cover-overlay));
-}
-[data-slot="card"][data-variant="feature"] [data-slot="card-header"] {
-  position: relative;
-  z-index: 1;
-  margin-top: auto;
-  padding: 24px;
-  gap: 4px;
-}
-[data-slot="card"][data-variant="feature"]:not([data-feature="start"]) {
-  color: var(--cover-foreground);
-}
 [data-feature="start"] .brand-mark {
   --brand-size: 40px;
   margin: 24px;
@@ -210,10 +185,6 @@
   min-width: 0;
 }
 @media (max-width: 767px) {
-  [data-slot="command-item"],
-  [data-slot="dropdown-menu-item"] {
-    min-height: 44px;
-  }
   .creation-tools > button:last-child {
     margin-left: auto;
   }

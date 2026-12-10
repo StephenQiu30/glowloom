@@ -111,8 +111,7 @@ export function AssetFilterMenu({
       >
         <DropdownMenuTrigger asChild>
           <Button
-            variant="outline"
-            data-variant="filter"
+            variant={active ? "secondary" : "outline"}
             size="sm"
             data-size="toolbar"
             data-active={active || undefined}

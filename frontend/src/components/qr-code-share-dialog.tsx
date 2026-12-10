@@ -92,7 +92,6 @@ export function QrCodeShareCard({
   filename = "qr-code",
   linkLabel,
   qrLabel = "分享二维码",
-  appearance = "default",
   actionLayout = "text",
   actions,
 }: {
@@ -103,7 +102,6 @@ export function QrCodeShareCard({
   filename?: string;
   linkLabel?: string;
   qrLabel?: string;
-  appearance?: ComponentProps<typeof Card>["appearance"];
   actionLayout?: "text" | "icons";
   actions?: ReactNode;
 }) {
@@ -136,15 +134,11 @@ export function QrCodeShareCard({
   }
 
   return (
-    <Card size="sm" appearance={appearance}>
+    <Card size="sm">
       <CardContent className="flex flex-col items-center gap-3">
         <div
           aria-label={qrLabel}
-          className={
-            appearance === "plain"
-              ? "overflow-hidden rounded-lg"
-              : "overflow-hidden rounded-lg border"
-          }
+          className="overflow-hidden rounded-lg border"
           role="img"
           style={{ width: size, height: size }}
         >
@@ -179,20 +173,12 @@ export function QrCodeShareCard({
           />
         ) : (
           <>
-            <Button
-              onClick={downloadPng}
-              type="button"
-              variant={appearance === "plain" ? "ghost" : "outline"}
-            >
+            <Button onClick={downloadPng} type="button" variant="outline">
               <Download data-icon="inline-start" aria-hidden="true" />
               下载二维码
             </Button>
             {canShare ? (
-              <Button
-                onClick={share}
-                type="button"
-                variant={appearance === "plain" ? "ghost" : "default"}
-              >
+              <Button onClick={share} type="button">
                 <Share2 data-icon="inline-start" aria-hidden="true" />
                 系统分享
               </Button>

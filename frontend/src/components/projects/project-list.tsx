@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectContent,
   SelectItem,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -252,11 +252,7 @@ export function ProjectList({
                 onSortChange?.(value as "recent_content" | "metadata")
               }
             >
-              <SelectTrigger
-                aria-label="画布排序"
-                variant="quiet"
-                className="w-32"
-              >
+              <SelectTrigger aria-label="画布排序" className="w-32">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

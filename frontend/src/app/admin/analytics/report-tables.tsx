@@ -45,7 +45,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 import { Panel } from "@/components/insights/shared";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -822,7 +822,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
           local
           filters={
             <>
-              <TabsList variant="pill" aria-label="目录内容">
+              <TabsList variant="line" aria-label="目录内容">
                 <TabsTrigger value="sources">业务对象</TabsTrigger>
                 <TabsTrigger value="metrics">指标口径</TabsTrigger>
               </TabsList>

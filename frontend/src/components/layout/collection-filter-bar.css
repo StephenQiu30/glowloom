@@ -61,25 +61,7 @@
   gap: var(--spacing);
 }
 .collection-filter-bar button[data-variant="filter"] {
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted-foreground);
   height: var(--toolbar-control-size);
-  padding-inline: calc(var(--spacing) * 2.5);
-  gap: var(--spacing);
-  border-radius: var(--radius-control);
-  font-size: var(--ui-text-control);
-  line-height: var(--ui-leading-control);
-  font-weight: 500;
-}
-.collection-filter-bar
-  button[data-variant="filter"]:is(
-    :hover,
-    [aria-expanded="true"],
-    [data-active]
-  ) {
-  background: var(--secondary);
-  color: var(--foreground);
 }
 .collection-filter-field {
   position: relative;

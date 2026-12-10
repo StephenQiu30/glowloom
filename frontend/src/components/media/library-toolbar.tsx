@@ -105,8 +105,7 @@ export function LibraryToolbar({
           </CanvasToolbarButton>
         ) : (
           <Button
-            variant="outline"
-            data-variant="filter"
+            variant={filterActive ? "secondary" : "outline"}
             size="sm"
             data-size="toolbar"
             disabled={inactive}
@@ -284,8 +283,7 @@ export function LibraryToolbar({
                 </ToggleGroup>
                 {filterMenu}
                 <Button
-                  variant="outline"
-                  data-variant="filter"
+                  variant={filter.recent ? "secondary" : "outline"}
                   data-active={filter.recent || undefined}
                   size="sm"
                   data-size="toolbar"

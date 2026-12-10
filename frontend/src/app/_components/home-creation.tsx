@@ -42,8 +42,7 @@ import { ReferenceStack } from "@/components/generation/reference-stack";
 import { CreationPrerequisitePopover } from "@/components/generation/creation-prerequisite-popover";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup } from "@/components/ui/field";
-import { InputGroupAddon } from "@/components/ui/input-group";
-import { ComposerInputGroup } from "@/components/generation/composer-input-group";
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
@@ -440,7 +439,10 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                 >
                   <FieldGroup>
                     <Field>
-                      <ComposerInputGroup className="creation-input-surface creation-composer">
+                      <InputGroup
+                        data-variant="composer"
+                        className="creation-input-surface creation-composer"
+                      >
                         <ComposerLight
                           quiet={hasInput || locked || switching}
                         />
@@ -623,7 +625,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                             </ComposerToolbarButton>
                           </ComposerToolbarActions>
                         </ComposerToolbar>
-                      </ComposerInputGroup>
+                      </InputGroup>
                     </Field>
                   </FieldGroup>
                 </form>

@@ -212,7 +212,7 @@ function WorkspaceScope({
         className="asset-workspace-tabs"
       >
         <HeaderNavigation label="资产分类" active={view}>
-          <TabsList variant="pill" aria-label="资产来源">
+          <TabsList variant="line" aria-label="资产来源">
             {sources.map((source) => (
               <TabsTrigger key={source.id} value={source.id} disabled={locked}>
                 {source.label}

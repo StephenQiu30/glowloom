@@ -573,6 +573,7 @@ export function AssetCanvasList({
           (!error || tailError) &&
           !hasAssetFilters(filters) && (
             <Button
+              className="h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
               variant="ghost"
               data-variant="asset-card"
               size="default"
@@ -599,6 +600,7 @@ export function AssetCanvasList({
             aria-label={item.name}
           >
             <Button
+              className="h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 p-0 text-left whitespace-normal"
               variant="ghost"
               data-variant="asset-card"
               size="default"
@@ -850,10 +852,7 @@ export function AssetCanvasList({
                   </span>
                 </div>
               </Field>
-              <DialogFooter
-                separated
-                className="m-0 flex-row justify-end gap-2 border-0 bg-transparent p-0"
-              >
+              <DialogFooter className="m-0 flex-row justify-end gap-2 border-0 bg-transparent p-0">
                 <Button
                   type="button"
                   variant="ghost"

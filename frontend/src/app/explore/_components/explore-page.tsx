@@ -132,7 +132,7 @@ export function ExplorePage({
         >
           <OverflowNavigation label="探索分类" overlay>
             <TabsList
-              variant="pill"
+              variant="line"
               aria-label="探索分类"
               className={styles.categoryList}
             >
@@ -174,11 +174,7 @@ export function ExplorePage({
             >
               <PageToolbar portal slot="filters">
                 <OverflowNavigation label={sceneLabel}>
-                  <TabsList
-                    className={styles.filters}
-                    variant="pill"
-                    aria-label={sceneLabel}
-                  >
+                  <TabsList variant="line" aria-label={sceneLabel}>
                     {category.scenes.map((item) => (
                       <TabsTrigger key={item.id} value={item.id}>
                         {item.label}

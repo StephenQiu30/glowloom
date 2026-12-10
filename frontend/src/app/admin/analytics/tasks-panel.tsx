@@ -161,7 +161,7 @@ export function TasksAnalyticsPanel({
             label="任务分析操作"
             filters={
               <>
-                <TabsList variant="pill" aria-label="任务执行分析">
+                <TabsList variant="line" aria-label="任务执行分析">
                   {report.authority?.details && (
                     <TabsTrigger value="usage">任务用量</TabsTrigger>
                   )}

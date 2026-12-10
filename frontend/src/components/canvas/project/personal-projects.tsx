@@ -58,7 +58,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
@@ -358,7 +358,7 @@ export function PersonalProjects({
         className="flex flex-1 flex-col gap-5"
       >
         <PageFilterTabs>
-          <TabsList variant="pill" aria-label="资源类型">
+          <TabsList variant="line" aria-label="资源类型">
             <TabsTrigger value="all">全部</TabsTrigger>
             <TabsTrigger value="project">项目</TabsTrigger>
             <TabsTrigger value="canvas">画布</TabsTrigger>

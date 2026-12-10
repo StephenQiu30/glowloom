@@ -1,4 +1,4 @@
-import { SelectGroup } from "@/components/controls/workspace-select";
+import { SelectGroup } from "@/components/ui/select";
 import { Cpu } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 
@@ -7,7 +7,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
-} from "@/components/controls/workspace-select";
+} from "@/components/ui/select";
 
 import { cn } from "cn";
 import {

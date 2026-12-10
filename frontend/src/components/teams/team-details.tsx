@@ -99,7 +99,7 @@ export function TeamDetails({
     showGovernance && team.status !== "suspended" && !team.governance_blocked;
   const activeTab = canViewUsage ? selectedTab : "members";
   const teamTabs = (
-    <TabsList variant="pill" aria-label="团队">
+    <TabsList variant="line" aria-label="团队">
       <TabsTrigger value="members">团队成员</TabsTrigger>
       <TabsTrigger value="usage">用量分析</TabsTrigger>
     </TabsList>

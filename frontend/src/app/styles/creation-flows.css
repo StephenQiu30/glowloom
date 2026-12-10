@@ -26,13 +26,6 @@
   overflow: hidden;
   border-radius: 12px;
 }
-[data-slot="card"][data-variant="media"] [data-slot="card-content"],
-[data-slot="card"][data-variant="media"] [data-slot="card-header"] {
-  padding: 0;
-}
-[data-slot="card"][data-variant="media"] [data-slot="card-header"] {
-  gap: 8px;
-}
 .explore-toolbar {
   display: flex;
   align-items: center;
