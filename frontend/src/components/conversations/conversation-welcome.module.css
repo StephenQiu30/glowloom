@@ -45,29 +45,12 @@
 
 .cover {
   position: relative;
+  width: 100%;
+  height: auto;
   overflow: hidden;
-  aspect-ratio: 1.38;
-}
-
-.caption {
-  position: absolute;
-  inset: auto 0 0;
-  display: grid;
-  gap: 0.25rem;
-  padding: 2.5rem 0.75rem 0.75rem;
-}
-
-.caption::before {
-  position: absolute;
-  inset: 0;
-  content: "";
-  background: var(--cover-overlay);
-  backdrop-filter: blur(16px);
-  mask-image: linear-gradient(transparent, var(--color-black) 75%);
-}
-
-.caption > * {
-  position: relative;
+  border-radius: 0;
+  padding: 0;
+  aspect-ratio: 16 / 9;
 }
 
 @media (max-width: 639px) {

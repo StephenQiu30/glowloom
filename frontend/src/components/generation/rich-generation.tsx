@@ -146,6 +146,8 @@ type Props = {
   onComposerSession?: (session: ComposerSession | null) => void;
   onSkillShortcut?: () => void;
   onOperationReady?: (operationID: string, draftID: string) => void;
+  handoffOnOperationReady?: boolean;
+  settledOperations?: ReadonlySet<string>;
   onDraftReady?: (draftID: string) => void;
   canvasToolbar?: ReactNode;
   headerActions?: ReactNode;
@@ -501,6 +503,8 @@ function EditorWorkspace({
   presentation,
   onComposerSession,
   onOperationReady,
+  handoffOnOperationReady,
+  settledOperations,
   resumeOperationID,
   inlineTaskName,
   onSkillShortcut,
@@ -532,7 +536,9 @@ function EditorWorkspace({
   const inConversation = presentation === "conversation";
   const entryLayout = presentation === "home" || inConversation;
   const openAcceptedWorkspace =
-    presentation === "home" && onOperationReady ? onOperationReady : null;
+    presentation === "home" || handoffOnOperationReady
+      ? onOperationReady
+      : null;
   const compact =
     presentation === "canvas" || entryLayout || presentation === "assistant";
   const directVideo =
@@ -1219,6 +1225,7 @@ function EditorWorkspace({
   }
   const resolveKeys = useRef(new Map<string, string>());
   const reportedOperation = useRef<string | null>(null);
+  const acknowledgedOperation = useRef<string | null>(null);
   const reportOperation = useEffectEvent(async (operationID: string) => {
     if (reportedOperation.current === operationID) return;
     reportedOperation.current = operationID;
@@ -1226,7 +1233,11 @@ function EditorWorkspace({
       openAcceptedWorkspace(operationID, snapshot.draft_id);
       return;
     }
-    if (compact && current.submission?.state === "accepted") {
+    if (
+      compact &&
+      !settledOperations &&
+      current.submission?.state === "accepted"
+    ) {
       try {
         await resolveSubmission("acknowledge_result");
       } catch (cause) {
@@ -1245,6 +1256,16 @@ function EditorWorkspace({
     )
       void reportOperation(task);
   }, [task, pending, compact, current.submission?.state]);
+  const settled = !!task && !!settledOperations?.has(task);
+  const acknowledgeSettled = useEffectEvent((operationID: string) => {
+    if (acknowledgedOperation.current === operationID) return;
+    acknowledgedOperation.current = operationID;
+    void resolve("acknowledge_result");
+  });
+  useEffect(() => {
+    if (task && settled && !pending && current.submission?.state === "accepted")
+      acknowledgeSettled(task);
+  }, [task, settled, pending, current.submission?.state]);
 
   async function selectMode(version: string, mode: string) {
     if (!session || !version) return;
@@ -1659,23 +1680,36 @@ function EditorWorkspace({
         }
       })()
     : [];
+  const compactVisual =
+    compact && (seed.capability === "image" || seed.capability === "video");
+  const visibleFields = !compactVisual
+    ? parameterFields
+    : parameterFields.filter(
+        (field) =>
+          ["aspect_ratio", "ratio", "size", "resolution"].includes(
+            field.field,
+          ) ||
+          (seed.capability === "video" &&
+            generationDurationScale(field) !== undefined) ||
+          (field.required && field.default === undefined),
+      );
   const durationField =
     compact &&
     (seed.capability === "video" ||
       (inConversation && creativeType === "music"))
-      ? parameterFields.find(
+      ? visibleFields.find(
           (field) => generationDurationScale(field) !== undefined,
         )
       : undefined;
   const backgroundField =
     entryLayout && creativeType === "image"
-      ? parameterFields.find((field) => field.field === "background")
+      ? visibleFields.find((field) => field.field === "background")
       : undefined;
   const qualityField =
     presentation === "home" && seed.capability === "image"
-      ? parameterFields.find((field) => field.field === "quality" && field.enum)
+      ? visibleFields.find((field) => field.field === "quality" && field.enum)
       : undefined;
-  const generalFields = parameterFields.filter(
+  const generalFields = visibleFields.filter(
     (field) =>
       field.field !== "output_count" &&
       field !== durationField &&
@@ -2037,14 +2071,13 @@ function EditorWorkspace({
       disabled={!session || frozen}
       params={draft.params}
       maxOutputs={Number(model?.current_version?.limits?.max_outputs ?? 1)}
+      showOutputCount={!compactVisual || seed.capability !== "video"}
       outputUnit={entryLayout && seed.capability === "image" ? "张" : undefined}
       duration={durationField}
       durationLabel={creativeType === "music" ? "音乐时长" : "视频时长"}
       background={backgroundField}
       quality={qualityField}
-      showParameters={
-        !model || generalFields.length > 0 || !!collaborativeNegativeField
-      }
+      showParameters={generalFields.length > 0 || !!collaborativeNegativeField}
       onChange={(params) => session?.updateParams(params)}
     >
       {parameterControls}
@@ -2382,6 +2415,7 @@ function EditorWorkspace({
                     {creationModeLabel(draft.mode ?? "text2audio")}
                   </span>
                 ) : (
+                  !compactVisual &&
                   !entryLayout &&
                   draft.mode && (
                     <Badge variant="secondary">
@@ -2415,7 +2449,12 @@ function EditorWorkspace({
                   size="sm"
                   className="shrink-0"
                   variant="default"
-                  disabled={pending}
+                  disabled={
+                    pending ||
+                    (!!settledOperations &&
+                      current.submission.state === "accepted" &&
+                      !settled)
+                  }
                   onClick={() => {
                     if (current.submission?.state !== "accepted") {
                       setQuoteReviewOpen(true);
@@ -2429,7 +2468,9 @@ function EditorWorkspace({
                   {current.submission.state === "accepted"
                     ? openAcceptedWorkspace
                       ? "打开创作"
-                      : "继续创作"
+                      : settledOperations && !settled
+                        ? "生成处理中"
+                        : "继续创作"
                     : directCanvasSubmission
                       ? "确认生成"
                       : "查看报价"}

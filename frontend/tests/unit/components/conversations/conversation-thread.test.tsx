@@ -147,9 +147,8 @@ it("anchors each user turn and keeps assistant actions with their reply", () => 
     turns[1]?.querySelector('[data-slot="message"][data-align="start"]')
       ?.textContent,
   ).toContain("原来的回复");
-  expect(
-    turns[1]?.querySelector('[data-slot="message-footer"]')?.textContent,
-  ).toContain("引用");
+  const reply = within(turns[1] as HTMLElement);
+  expect(reply.getByRole("button", { name: "引用" })).toBeTruthy();
 });
 
 it("places the expandable public activity before the completed reply", () => {
@@ -337,12 +336,12 @@ it("distinguishes identical prompts and models by the frozen public generation s
   expect(a!.textContent).toContain("时长 5 秒");
   expect(a!.textContent).toContain("画幅 16:9");
   expect(a!.textContent).toContain("分辨率 720p");
-  expect(a!.textContent).toContain("画质 high");
-  expect(b!.textContent).toContain("时长 8500 毫秒");
+  expect(a!.textContent).not.toContain("画质 high");
+  expect(b!.textContent).toContain("时长 8.5 秒");
   expect(b!.textContent).toContain("画幅 9:16");
   expect(b!.textContent).toContain("分辨率 1080p");
-  expect(b!.textContent).toContain("宽 1080 像素");
-  expect(b!.textContent).toContain("高 1920 像素");
+  expect(b!.textContent).not.toContain("宽 1080 像素");
+  expect(b!.textContent).not.toContain("高 1920 像素");
   expect(b!.textContent).not.toContain("尺寸");
   expect(a!.textContent).not.toContain("PRIVATE-DATA");
   expect(a!.textContent).not.toContain("internal_key");
@@ -503,7 +502,7 @@ it("整集任务在首场中断时仍显示具体原因，并可返回原集", (
   ).toBe("/short-drama/project?tab=episodes&episode=" + episode);
 });
 
-it("renders persisted reasoning messages in a collapsible trace separate from the assistant reply", () => {
+it("shows the assistant reply without exposing stored reasoning", () => {
   const c = controller();
   c.runMap.old!.snapshot = {
     ...c.runMap.old!.snapshot,
@@ -531,15 +530,12 @@ it("renders persisted reasoning messages in a collapsible trace separate from th
   ];
   render(<ConversationThread conversation={c} projectID="project" writable />);
   expect(screen.getByText("最终分镜建议如下。")).toBeTruthy();
-  const trigger = screen.getByRole("button", { name: "思考过程" });
-  expect(trigger).toBeTruthy();
-  fireEvent.click(trigger);
-  expect(screen.getByText("先检索项目设定，再组织分镜节奏。")).toBeTruthy();
-  // Reasoning must not spawn a duplicate reply copy action.
+  expect(screen.queryByRole("button", { name: "思考过程" })).toBeNull();
+  expect(screen.queryByText("先检索项目设定，再组织分镜节奏。")).toBeNull();
   expect(screen.getAllByRole("button", { name: "复制回复" })).toHaveLength(1);
 });
 
-it("renders live streaming reasoning, active tool label, and streaming assistant text while running", () => {
+it("shows live activity and the streaming reply without exposing reasoning or internal tool names", () => {
   const c = controller();
   c.active = true;
   c.runMap.old!.snapshot = {
@@ -555,10 +551,9 @@ it("renders live streaming reasoning, active tool label, and streaming assistant
     activeDelegation: null,
   };
   render(<ConversationThread conversation={c} projectID="project" writable />);
-  expect(
-    screen.getByText("正在调用工具：search_project_evidence"),
-  ).toBeTruthy();
-  expect(screen.getByText("正在比对人物小传与当前场次")).toBeTruthy();
+  expect(screen.getByText(/^正在创作…?$/)).toBeTruthy();
+  expect(screen.queryByText(/search_project_evidence/)).toBeNull();
+  expect(screen.queryByText("正在比对人物小传与当前场次")).toBeNull();
   expect(screen.getByText("这里是正在生成的回复内容")).toBeTruthy();
 });
 
@@ -595,10 +590,10 @@ it("uses the step status and public output summary in the short-drama thread", (
 
   render(<ConversationThread conversation={c} projectID="project" drama />);
 
-  expect(
-    screen.getByRole("button", { name: /等待确认：核对分镜/ }),
-  ).toBeTruthy();
-  expect(screen.getByText("已整理三场分镜，等待确认。")).toBeTruthy();
+  const plan = screen.getByRole("button", { name: /等待确认：核对分镜/ });
+  expect(screen.queryByText(/已整理三场分镜/)).toBeNull();
+  fireEvent.click(plan);
+  expect(screen.getByText(/已整理三场分镜，等待确认。/)).toBeTruthy();
   expect(screen.queryByText("内部推理片段")).toBeNull();
 });
 

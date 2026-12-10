@@ -20,23 +20,28 @@ export function ResultMediaActions({
   kind,
   completed,
   leadingAction,
+  trailingAction,
+  compact = false,
 }: {
   projectID: string;
   assetID: string;
   kind?: string;
   completed: boolean;
   leadingAction?: ReactNode;
+  trailingAction?: ReactNode;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const previewable = ["image", "video", "audio"].includes(kind ?? "");
   return (
-    <div className="mt-2 flex flex-wrap gap-2 max-md:[&_button]:min-h-11">
+    <div className="mt-2 flex flex-wrap items-center gap-1 max-md:[&_button]:min-h-11">
       {leadingAction}
       {previewable ? (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button
-              variant="outline"
+              variant={compact ? "ghost" : "outline"}
+              size={compact ? "sm" : "default"}
               onClick={(event) => {
                 event.currentTarget
                   .closest("[data-generation-output]")
@@ -76,6 +81,8 @@ export function ResultMediaActions({
       ) : null}
       {completed && (previewable || kind === "document") ? (
         <DownloadButton
+          variant={compact ? "ghost" : "outline"}
+          size={compact ? "sm" : "default"}
           filename={`生成结果-${assetID}`}
           load={() =>
             (kind === "document"
@@ -89,6 +96,7 @@ export function ResultMediaActions({
           下载原件
         </DownloadButton>
       ) : null}
+      {trailingAction}
     </div>
   );
 }

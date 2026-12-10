@@ -3,7 +3,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Folder, History, SquarePen } from "lucide-react";
+import { History, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import {
@@ -21,7 +21,10 @@ import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
 import { readErrorMessage } from "@/lib/read-error";
 import { CreationTypeSelect } from "@/components/generation/creation-type-select";
-import { type CreationType } from "@/components/generation/creation-types";
+import {
+  generationWorkspaceHref,
+  type CreationType,
+} from "@/components/generation/creation-types";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 import { ConversationDirectComposer } from "./conversation-direct-composer";
 import { useConversationScope } from "./use-conversation-scope";
@@ -209,18 +212,6 @@ function ScopedConversationPage({
             </DialogContent>
           </Dialog>
         )}
-        <Button
-          asChild
-          variant="outline"
-          size="icon-lg"
-          className="max-md:size-11"
-          aria-label="资产库"
-          title="资产库"
-        >
-          <Link href="/assets?view=reference">
-            <Folder aria-hidden="true" />
-          </Link>
-        </Button>
       </PageActionToolbar>
       {scope.error && (
         <div
@@ -267,6 +258,18 @@ function ScopedConversationPage({
                     ? current
                     : new Map(current).set(modeKey, id),
                 );
+              }}
+              onOperationReady={(operationID, draftID) => {
+                if (!selectedProject || !space.selected) return;
+                const href = generationWorkspaceHref({
+                  projectID: selectedProject.id,
+                  scopeID: space.selected.id,
+                  operationID,
+                  draftID,
+                  type,
+                });
+                if (sessionID) router.push(href);
+                else router.replace(href);
               }}
               onLock={setDirectLocked}
               onCloseGuard={(next) => {

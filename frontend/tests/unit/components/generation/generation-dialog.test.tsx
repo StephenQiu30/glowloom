@@ -586,7 +586,7 @@ it("紧凑参数使用模型schema与候选上限，同一画布来源报价后�
   expect(screen.queryByRole("dialog", { name: "确认生成" })).toBeNull();
 });
 
-it("已选项目但没有可用模型时，参数入口显示模型前提且不触发报价", async () => {
+it("没有可用模型时只显示模型入口，隐藏空参数菜单", async () => {
   api.models.mockResolvedValue({ items: [] });
   render(
     <RichGeneration
@@ -596,12 +596,8 @@ it("已选项目但没有可用模型时，参数入口显示模型前提且不�
     />,
   );
   await screen.findByRole("textbox", { name: "创作提示词" });
-  const trigger = screen.getByRole("button", { name: "生成参数" });
-  await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
-  fireEvent.click(trigger);
-  expect(
-    await screen.findByText("请先选择可用模型，再配置生成参数。"),
-  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "生成模型" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "生成参数" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: "所属项目" })).toBeNull();
   expect(api.quote).not.toHaveBeenCalled();
 });
@@ -2168,6 +2164,34 @@ it("画布确认提交后自动解锁输入，不显示结果卡和文字详情�
   expect(api.confirm).toHaveBeenCalledTimes(1);
 });
 
+it("生成工作台报告原任务并等结算回执解锁输入，只确认一次", async () => {
+  current = {
+    epoch: 1,
+    submission: { id, state: "accepted", operation_id: id },
+  };
+  const onOperationReady = mockFn();
+  const workspace = (settledOperations: ReadonlySet<string>) => (
+    <RichGeneration
+      projectID={project.id}
+      seed={{ project, capability: "image", creationType: "image", prompt: "" }}
+      presentation="conversation"
+      settledOperations={settledOperations}
+      onOperationReady={onOperationReady}
+    />
+  );
+  const view = render(workspace(new Set()));
+  expect(
+    await screen.findByRole("button", { name: "生成处理中" }),
+  ).toHaveProperty("disabled", true);
+  await waitFor(() => expect(onOperationReady).toHaveBeenCalledWith(id, id));
+  expect(api.resolve).not.toHaveBeenCalled();
+  view.rerender(workspace(new Set([id])));
+  await waitFor(() => expect(api.resolve).toHaveBeenCalledTimes(1));
+  expect(api.resolve.mock.calls[0][1].action).toBe("acknowledge_result");
+  expect(onOperationReady).toHaveBeenCalledTimes(1);
+  expect(api.quote).not.toHaveBeenCalled();
+});
+
 it("创作入口等待时只显示可访问动效，完成后直接展示结果", async () => {
   api.get.mockResolvedValue({
     id,
@@ -2431,7 +2455,7 @@ it.each(["home", "conversation"] as const)(
 );
 
 it.each(["home", "conversation"] as const)(
-  "%s 图片仅按已发布模型字段展示背景，各参数独立保留",
+  "%s 图片隐藏可沿用默认值的背景，保留生成数量",
   async (presentation) => {
     api.models.mockResolvedValue({
       items: [
@@ -2479,22 +2503,16 @@ it.each(["home", "conversation"] as const)(
         await screen.findByRole("menuitemradio", { name: "图片模型" }),
       );
     }
-    const trigger = await screen.findByRole("button", { name: "图片背景" });
-    expect(trigger.textContent).toContain("不透明背景");
-    expect(screen.queryByRole("button", { name: "生成参数" })).toBeNull();
-    fireEvent.click(trigger);
     expect(
-      (await screen.findByRole("radio", { name: "不透明" })).getAttribute(
-        "aria-checked",
-      ),
-    ).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: "透明" }));
-    expect(trigger.textContent).toContain("透明背景");
+      await screen.findByRole("button", { name: "生成数量" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "图片背景" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "生成参数" })).toBeNull();
     expect(api.quote).not.toHaveBeenCalled();
   },
 );
 
-it("首页 GPT Image 模型用比例尺寸摘要和独立画质入口", async () => {
+it("首页图片使用比例尺寸摘要，隐藏重复尺寸输入和可沿用默认的画质", async () => {
   const models = await api.models();
   const model = models.items[0];
   model.display_name = "GPT Image 2.5 Flare";
@@ -2532,21 +2550,16 @@ it("首页 GPT Image 模型用比例尺寸摘要和独立画质入口", async ()
   );
 
   const format = screen.getByRole("button", { name: "生成参数" });
-  const quality = screen.getByRole("button", { name: "图片画质" });
   expect(format.textContent).toContain("1:1");
   expect(format.textContent).toContain("1024 × 1024");
-  expect(quality.textContent).toContain("画质 中");
+  expect(screen.queryByRole("button", { name: "图片画质" })).toBeNull();
   fireEvent.click(format);
   fireEvent.click(await screen.findByRole("radio", { name: "2:3" }));
   expect(format.textContent).toContain("2:3");
   if (format.getAttribute("aria-expanded") === "false") fireEvent.click(format);
-  expect(
-    await screen.findByRole("textbox", { name: "宽度（像素）" }),
-  ).toHaveProperty("value", "1024");
-  expect(screen.getByRole("textbox", { name: "高度（像素）" })).toHaveProperty(
-    "value",
-    "1536",
-  );
+  expect(format.textContent).toContain("1024 × 1536");
+  expect(screen.queryByRole("textbox", { name: "宽度（像素）" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "高度（像素）" })).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(api.quote).not.toHaveBeenCalled();
 });

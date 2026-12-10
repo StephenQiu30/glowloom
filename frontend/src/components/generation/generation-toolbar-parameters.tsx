@@ -36,6 +36,7 @@ export function GenerationToolbarParameters({
   durationLabel = "视频时长",
   background,
   quality,
+  showOutputCount = true,
   showParameters = true,
   children,
   onChange,
@@ -49,6 +50,7 @@ export function GenerationToolbarParameters({
   durationLabel?: string;
   background?: ParamField;
   quality?: ParamField;
+  showOutputCount?: boolean;
   showParameters?: boolean;
   children?: ReactNode;
   onChange: (params: PromptDraft["params"]) => void;
@@ -142,36 +144,38 @@ export function GenerationToolbarParameters({
           />
         </ComposerToolbarPopover>
       )}
-      {enabled && (quantityLimit > 1 || outputCount !== 1) && (
-        <ComposerToolbarPopover
-          label="生成数量"
-          icon={<Layers aria-hidden="true" data-icon="inline-start" />}
-          value={`${outputCount}${outputUnit}`}
-          disabled={disabled}
-          width="quantity"
-          chevron={false}
-        >
-          <span className={styles.parameterLabel}>选择生成数量</span>
-          <ToggleGroup
-            type="single"
-            value={String(outputCount)}
+      {enabled &&
+        showOutputCount &&
+        (quantityLimit > 1 || outputCount !== 1) && (
+          <ComposerToolbarPopover
+            label="生成数量"
+            icon={<Layers aria-hidden="true" data-icon="inline-start" />}
+            value={`${outputCount}${outputUnit}`}
             disabled={disabled}
-            aria-label="生成数量"
-            className={styles.parameterOptions}
-            onValueChange={(value) => {
-              if (value) onChange({ ...params, output_count: Number(value) });
-            }}
+            width="quantity"
+            chevron={false}
           >
-            {Array.from({ length: quantityLimit }, (_, i) => i + 1).map(
-              (value) => (
-                <ToggleGroupItem key={value} value={String(value)}>
-                  {value}
-                </ToggleGroupItem>
-              ),
-            )}
-          </ToggleGroup>
-        </ComposerToolbarPopover>
-      )}
+            <span className={styles.parameterLabel}>选择生成数量</span>
+            <ToggleGroup
+              type="single"
+              value={String(outputCount)}
+              disabled={disabled}
+              aria-label="生成数量"
+              className={styles.parameterOptions}
+              onValueChange={(value) => {
+                if (value) onChange({ ...params, output_count: Number(value) });
+              }}
+            >
+              {Array.from({ length: quantityLimit }, (_, i) => i + 1).map(
+                (value) => (
+                  <ToggleGroupItem key={value} value={String(value)}>
+                    {value}
+                  </ToggleGroupItem>
+                ),
+              )}
+            </ToggleGroup>
+          </ComposerToolbarPopover>
+        )}
       {enabled && background && (
         <ComposerToolbarPopover
           label="图片背景"

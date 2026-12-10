@@ -77,8 +77,8 @@ it.each([
     expect(screen.getByText("窗边的白瓷杯")).toBeTruthy();
     expect(screen.getByText(summary)).toBeTruthy();
     expect(screen.queryByText("生成参数")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "详细信息" }));
-    expect(screen.getByText("生成参数")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "详细信息" })).toBeNull();
+    expect(screen.queryByText(/"aspect_ratio":/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重新编辑" }));
     expect(reuse).toHaveBeenCalledWith(expect.objectContaining({ id }));
   },

@@ -524,26 +524,28 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                         >
                           <div className="creation-primary-tools">
                             {typeControl}
-                            {supported && !independentType ? (
-                              <ModelPicker
-                                models={[]}
-                                value={null}
-                                disabled={locked || switching}
-                                onSelect={() => {}}
-                                onChooseProject={prepare}
-                              />
-                            ) : (
-                              creationEntry(
-                                <ComposerToolbarButton aria-label="生成模型">
-                                  <Box data-icon="inline-start" />
-                                  选择模型
-                                  <ChevronDown data-icon="inline-end" />
-                                </ComposerToolbarButton>,
-                                "选择模型",
-                                "进入创作后可查看可用模型。",
-                                true,
-                              )
-                            )}
+                            {type !== "image" &&
+                              type !== "video" &&
+                              (supported && !independentType ? (
+                                <ModelPicker
+                                  models={[]}
+                                  value={null}
+                                  disabled={locked || switching}
+                                  onSelect={() => {}}
+                                  onChooseProject={prepare}
+                                />
+                              ) : (
+                                creationEntry(
+                                  <ComposerToolbarButton aria-label="生成模型">
+                                    <Box data-icon="inline-start" />
+                                    选择模型
+                                    <ChevronDown data-icon="inline-end" />
+                                  </ComposerToolbarButton>,
+                                  "选择模型",
+                                  "进入创作后可查看可用模型。",
+                                  true,
+                                )
+                              ))}
                           </div>
                           {type === "music" ||
                           type === "audio" ||
@@ -569,19 +571,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                             >
                               {typeFields}
                             </ComposerToolbarPopover>
-                          ) : (
-                            creationEntry(
-                              <ComposerToolbarButton>
-                                <SlidersHorizontal data-icon="inline-start" />
-                                参数
-                              </ComposerToolbarButton>,
-                              "生成参数",
-                              independentType
-                                ? "进入创作并选择模型后可配置生成参数。"
-                                : "选择项目和可用模型后，可配置生成参数。",
-                              true,
-                            )
-                          )}{" "}
+                          ) : null}
                           {acceptsReferences && (
                             <ComposerToolbarButton
                               size="icon"

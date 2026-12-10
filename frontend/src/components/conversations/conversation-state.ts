@@ -25,13 +25,8 @@ function nonBlank(value: unknown): value is string {
 const batchParameterLabels = [
   ["aspect_ratio", "画幅", ""],
   ["resolution", "分辨率", ""],
-  ["quality", "画质", ""],
   ["size", "尺寸", ""],
-  ["width", "宽", " 像素"],
-  ["height", "高", " 像素"],
   ["duration_seconds", "时长", " 秒"],
-  ["duration_ms", "时长", " 毫秒"],
-  ["max_tokens", "输出上限", " Token"],
 ] as const;
 
 function batchParameterSummary(params: unknown) {
@@ -43,6 +38,12 @@ function batchParameterSummary(params: unknown) {
       continue;
     details.push(`${label} ${value}${unit}`);
   }
+  if (
+    !nonNegativeInteger(params.duration_seconds) &&
+    nonNegativeInteger(params.duration_ms) &&
+    params.duration_ms > 0
+  )
+    details.push(`时长 ${params.duration_ms / 1000} 秒`);
   return details.join(" · ");
 }
 

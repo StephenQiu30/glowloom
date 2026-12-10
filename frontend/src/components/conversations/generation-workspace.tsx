@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FolderOpen } from "lucide-react";
@@ -58,6 +58,14 @@ export function GenerationWorkspace({
     () => new Map([[entry.type, entry.draftID]]),
   );
   const [operations, setOperations] = useState([entry]);
+  const [settledOperations, setSettledOperations] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const onSettled = useCallback((operationID: string) => {
+    setSettledOperations((current) =>
+      current.has(operationID) ? current : new Set([...current, operationID]),
+    );
+  }, []);
   const [editor, setEditor] = useState<ComposerSession | null>(null);
   const [locked, setLocked] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -97,7 +105,7 @@ export function GenerationWorkspace({
 
   return (
     <div
-      className={`${styles.page} flex h-full min-h-0 min-w-0 flex-col`}
+      className={`${styles.page} flex h-full min-h-0 min-w-0 flex-col [--conversation-column:50rem]`}
       data-generation-workspace
     >
       <PageActionToolbar local label="创作操作">
@@ -121,17 +129,19 @@ export function GenerationWorkspace({
             aria-label="生成对话"
             className="px-2 sm:px-4"
           >
-            <MessageScrollerContent className="mx-auto w-full max-w-4xl gap-7 py-5">
+            <MessageScrollerContent className="mx-auto w-full max-w-(--conversation-column) gap-7 py-5">
               {project.data &&
                 operations.map((operation) => (
                   <MessageScrollerItem
                     key={operation.operationID}
                     messageId={operation.operationID}
+                    scrollAnchor
                   >
                     <TaskDetail
                       id={operation.operationID}
                       projectID={projectID}
                       presentation="workspace"
+                      onSettled={onSettled}
                       resultActions
                       onReuse={
                         writable &&
@@ -186,7 +196,7 @@ export function GenerationWorkspace({
 
       {error && <FeedbackToast message={error} />}
       {writable && project.data && (
-        <div className="mx-auto w-full max-w-[calc(56rem+1rem)] shrink-0 px-2 pt-2 pb-3 sm:max-w-[calc(56rem+2rem)] sm:px-4">
+        <div className="mx-auto w-full max-w-[calc(var(--conversation-column)+1rem)] shrink-0 px-2 pt-2 pb-3 sm:max-w-[calc(var(--conversation-column)+2rem)] sm:px-4">
           <RichGeneration
             key={type}
             projectID={projectID}
@@ -206,6 +216,7 @@ export function GenerationWorkspace({
               );
             }}
             onOperationReady={accept}
+            settledOperations={settledOperations}
             onComposerSession={setEditor}
             onLock={setLocked}
             onCloseGuard={(next) => {

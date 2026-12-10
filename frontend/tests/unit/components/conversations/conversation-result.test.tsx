@@ -71,7 +71,7 @@ it("uses formal operation identities once and only returns a draft for explicit 
   );
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(screen.getByRole("button").getAttribute("data-presentation")).toBe(
-    "asset",
+    "conversation",
   );
   expect(reuse).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button"));

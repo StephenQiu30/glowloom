@@ -41,9 +41,7 @@ it("图片画质和尺寸以可读选项显示，并写回供应商声明的原�
   expect(
     screen.getByRole("radio", { name: "1:1" }).getAttribute("aria-checked"),
   ).toBe("true");
-  const width = screen.getByRole("textbox", { name: "宽度（像素）" });
-  expect(width).toHaveProperty("value", "1024");
-  expect(width).toHaveProperty("readOnly", true);
+  expect(screen.queryByRole("textbox", { name: "宽度（像素）" })).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "高" }));
   expect(change).toHaveBeenLastCalledWith({
     size: "1024x1024",

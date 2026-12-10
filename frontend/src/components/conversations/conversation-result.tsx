@@ -8,9 +8,7 @@ const TaskDetail = dynamic(
   () => import("@/components/generation/task-detail").then((m) => m.TaskDetail),
   {
     loading: () => (
-      <p role="status" className="text-sm text-muted-foreground">
-        正在读取原任务…
-      </p>
+      <Skeleton className="h-36 w-full max-w-sm" aria-label="生成结果" />
     ),
   },
 );
@@ -48,7 +46,7 @@ export function ConversationResults({
         >
           <TaskDetail
             id={id}
-            presentation="asset"
+            presentation="conversation"
             resultActions
             projectID={projectID}
             {...(onAdopt ? { onAdopt } : {})}

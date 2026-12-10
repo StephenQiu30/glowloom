@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { Ellipsis, Copy, LayoutGrid, Quote, RefreshCw } from "lucide-react";
@@ -47,6 +48,8 @@ import {
 } from "@/components/ui/message-scroller";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { ProjectMediaPreview } from "@/components/media/project-media";
+import { TaskDetail } from "@/components/generation/task-detail";
+import { QuoteCostDetail } from "@/components/generation/quote-cost-detail";
 import { creationModeLabel } from "@/components/generation/creation-contract";
 import { money } from "@/components/generation/contracts";
 import type { ConversationController } from "./use-conversation";
@@ -58,7 +61,6 @@ import {
   operationBatchCandidateKind,
   readCanvasSceneApplied,
   readCompletedOperationIds,
-  readIntentClassified,
   readMemoryUpdates,
   readOperationBatch,
   readShotDeliveryProposal,
@@ -267,6 +269,8 @@ export function ConversationThread({
                 state.proposal?.candidate,
               );
               const batch = readOperationBatch(state.proposal);
+              const proposedOperation = state.proposal?.candidate.operation_id;
+              const proposedCost = state.proposal?.candidate.quote_detail;
               const isBatch =
                 state.proposal?.candidate.kind === operationBatchCandidateKind;
               const unreadableDelivery =
@@ -292,24 +296,6 @@ export function ConversationThread({
                   .map((p) => p.content)
                   .join(""),
               }));
-              const reasoningMessages = drama
-                ? []
-                : [
-                    ...new Map(
-                      run.messages
-                        .filter((p) => p.kind === "reasoning")
-                        .map((p) => [p.message_id, p.message_id]),
-                    ).keys(),
-                  ]
-                    .map((id) => ({
-                      id,
-                      text: run.messages
-                        .filter((p) => p.message_id === id)
-                        .sort((a, b) => a.part_index - b.part_index)
-                        .map((p) => p.content)
-                        .join(""),
-                    }))
-                    .filter((item) => item.text.trim().length > 0);
               const completedPayload = s.events?.findLast(
                 (e) => e.event_type === "run.completed",
               )?.payload;
@@ -321,8 +307,6 @@ export function ConversationThread({
                 run.memoryUpdates && run.memoryUpdates.length > 0
                   ? run.memoryUpdates
                   : persistedMemoryUpdates;
-              const intent =
-                run.intent ?? readIntentClassified(completedPayload?.intent);
               const taskPlan =
                 run.taskPlan ?? readTaskPlan(completedPayload?.task_plan);
               const completedOperationIds =
@@ -345,10 +329,6 @@ export function ConversationThread({
                   streaming.activeTools.length > 0 ||
                   streaming.activeDelegation !== null),
               );
-              const hasReasoningTrace =
-                reasoningMessages.length > 0 ||
-                (!drama && Boolean(streaming?.reasoning.trim())) ||
-                liveThinking;
               const retryAction =
                 canRegenerateConversationRun(s) &&
                 s.input &&
@@ -445,20 +425,26 @@ export function ConversationThread({
                             加载本轮较早消息
                           </Button>
                         ) : null}
-                        {drama &&
-                        latest &&
-                        !messages.length &&
-                        !streaming?.text &&
-                        !hasReasoningTrace &&
-                        !taskPlan &&
-                        !terminalStatuses.has(state.status) &&
-                        c.active &&
-                        !c.stopping &&
-                        !unknownApproval &&
-                        (state.status === "running" ||
-                          state.status === "queued") &&
-                        !state.plan?.length &&
-                        !state.delegations?.length ? (
+                        {latest && c.stopping ? (
+                          <Trace>
+                            <TraceLine role="status" status="running">
+                              <TraceTitle>{status}</TraceTitle>
+                            </TraceLine>
+                          </Trace>
+                        ) : drama &&
+                          latest &&
+                          !messages.length &&
+                          !streaming?.text &&
+                          !liveThinking &&
+                          !taskPlan &&
+                          !terminalStatuses.has(state.status) &&
+                          c.active &&
+                          !c.stopping &&
+                          !unknownApproval &&
+                          (state.status === "running" ||
+                            state.status === "queued") &&
+                          !state.plan?.length &&
+                          !state.delegations?.length ? (
                           <p
                             role="status"
                             className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -473,7 +459,8 @@ export function ConversationThread({
                                 ? "正在制作分镜…"
                                 : "正在思考…"}
                           </p>
-                        ) : state.plan?.length || state.delegations?.length ? (
+                        ) : !taskPlan?.steps.length &&
+                          (state.plan?.length || state.delegations?.length) ? (
                           <Trace>
                             <TraceCollapsible>
                               <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
@@ -504,12 +491,12 @@ export function ConversationThread({
                               </TraceCollapsibleContent>
                             </TraceCollapsible>
                           </Trace>
-                        ) : drama &&
-                          (messages.length ||
+                        ) : taskPlan?.steps.length ||
+                          ((messages.length ||
                             Boolean(streaming?.text) ||
-                            hasReasoningTrace) &&
-                          (state.status === "completed" ||
-                            state.status === "running") ? null : (
+                            liveThinking) &&
+                            (state.status === "completed" ||
+                              state.status === "running")) ? null : (
                           <p
                             role={latest ? "status" : undefined}
                             className="text-sm text-muted-foreground"
@@ -650,7 +637,6 @@ export function ConversationThread({
                         {taskPlan && taskPlan.steps.length > 0 && (
                           <TaskPlanCard
                             plan={taskPlan}
-                            intent={intent}
                             active={
                               state.status === "running" ||
                               state.status === "queued" ||
@@ -658,51 +644,19 @@ export function ConversationThread({
                             }
                           />
                         )}
-                        {drama && liveThinking && !taskPlan?.steps.length ? (
+                        {liveThinking &&
+                        !(latest && c.stopping) &&
+                        !taskPlan?.steps.length &&
+                        !state.plan?.length &&
+                        !state.delegations?.length ? (
                           <Trace>
                             <TraceLine role="status" status="running">
                               <TraceTitle>
                                 {streaming?.activeDelegation
                                   ? `正在处理${roleLabels[streaming.activeDelegation.role] ?? "专业任务"}…`
-                                  : streaming?.activeTools.length
-                                    ? "正在处理创作任务…"
-                                    : "正在分析请求…"}
+                                  : "正在创作…"}
                               </TraceTitle>
                             </TraceLine>
-                          </Trace>
-                        ) : !drama && hasReasoningTrace ? (
-                          <Trace>
-                            <TraceCollapsible defaultOpen={liveThinking}>
-                              <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
-                                <TraceLine
-                                  status={liveThinking ? "running" : undefined}
-                                >
-                                  <TraceTitle>
-                                    {streaming?.activeDelegation
-                                      ? `正在委派${roleLabels[streaming.activeDelegation.role] ?? "专业任务"}…`
-                                      : streaming?.activeTools.length
-                                        ? `正在调用工具：${streaming.activeTools.map((tool) => tool.name).join("、")}`
-                                        : streaming?.reasoningActive
-                                          ? "正在思考…"
-                                          : "思考过程"}
-                                  </TraceTitle>
-                                </TraceLine>
-                              </TraceCollapsibleTrigger>
-                              {(reasoningMessages.length > 0 ||
-                                Boolean(streaming?.reasoning.trim())) && (
-                                <TraceCollapsibleContent>
-                                  <div className="flex flex-col gap-2 text-xs whitespace-pre-wrap">
-                                    {reasoningMessages.length > 0 ? (
-                                      reasoningMessages.map((item) => (
-                                        <p key={item.id}>{item.text}</p>
-                                      ))
-                                    ) : (
-                                      <p>{streaming?.reasoning}</p>
-                                    )}
-                                  </div>
-                                </TraceCollapsibleContent>
-                              )}
-                            </TraceCollapsible>
                           </Trace>
                         ) : null}
                         {!messages.length && streaming?.text ? (
@@ -727,7 +681,9 @@ export function ConversationThread({
                                   : "break-words"
                               }
                             />
-                            {!drama && terminalStatuses.has(state.status) ? (
+                            {!drama &&
+                            index === messages.length - 1 &&
+                            terminalStatuses.has(state.status) ? (
                               <p className="mt-3 text-xs text-muted-foreground">
                                 以上内容由 AI 生成
                               </p>
@@ -736,35 +692,9 @@ export function ConversationThread({
                               {index === messages.length - 1 && retryAction}
                               {state.status === "completed" &&
                                 replyAction?.(message.text, s.input)}
-                              {!drama &&
-                                onDraftProjectMemory &&
-                                state.status === "completed" &&
-                                message.text.trim() && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() =>
-                                      onDraftProjectMemory(message.text)
-                                    }
-                                  >
-                                    草拟项目约定
-                                  </Button>
-                                )}
-                              {!drama &&
-                                onUseReply &&
-                                state.status === "completed" &&
-                                message.text.trim() && (
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => onUseReply(message.text)}
-                                  >
-                                    {useReplyLabel}
-                                  </Button>
-                                )}
                               <Button
                                 variant="ghost"
-                                size="sm"
+                                size="icon-sm"
                                 className="pointer-coarse:min-h-11"
                                 aria-label="复制回复"
                                 title="复制回复"
@@ -778,23 +708,20 @@ export function ConversationThread({
                                     );
                                 }}
                               >
-                                <Copy className="size-3.5" />
-                                {!drama && "复制"}
+                                <Copy />
                               </Button>
                               <Button
                                 title="引用"
                                 aria-label="引用"
                                 variant="ghost"
-                                size="sm"
+                                size="icon-sm"
                                 onClick={() =>
                                   void c.quoteMessage(s.root_run_id, message.id)
                                 }
                               >
-                                <Quote className="size-3.5" />
-                                {!drama && "引用"}
+                                <Quote />
                               </Button>
-                              {drama &&
-                              state.status === "completed" &&
+                              {state.status === "completed" &&
                               message.text.trim() &&
                               (onDraftProjectMemory || onUseReply) ? (
                                 <DropdownMenu>
@@ -808,24 +735,26 @@ export function ConversationThread({
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="start">
-                                    {onUseReply && (
-                                      <DropdownMenuItem
-                                        onSelect={() =>
-                                          onUseReply(message.text)
-                                        }
-                                      >
-                                        {useReplyLabel}
-                                      </DropdownMenuItem>
-                                    )}
-                                    {onDraftProjectMemory && (
-                                      <DropdownMenuItem
-                                        onSelect={() =>
-                                          onDraftProjectMemory(message.text)
-                                        }
-                                      >
-                                        草拟项目约定
-                                      </DropdownMenuItem>
-                                    )}
+                                    <DropdownMenuGroup>
+                                      {onUseReply && (
+                                        <DropdownMenuItem
+                                          onSelect={() =>
+                                            onUseReply(message.text)
+                                          }
+                                        >
+                                          {useReplyLabel}
+                                        </DropdownMenuItem>
+                                      )}
+                                      {onDraftProjectMemory && (
+                                        <DropdownMenuItem
+                                          onSelect={() =>
+                                            onDraftProjectMemory(message.text)
+                                          }
+                                        >
+                                          草拟项目约定
+                                        </DropdownMenuItem>
+                                      )}
+                                    </DropdownMenuGroup>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
                               ) : null}
@@ -890,8 +819,19 @@ export function ConversationThread({
                             </CardHeader>
                             <CardContent className="flex flex-col gap-3">
                               <GenerationReminder
-                                reasons={state.proposal.candidate.reminder_reasons}
+                                reasons={
+                                  state.proposal.candidate.reminder_reasons
+                                }
                               />
+                              {!isBatch &&
+                                !delivery &&
+                                isProjectID(proposedOperation) && (
+                                  <TaskDetail
+                                    id={proposedOperation}
+                                    projectID={projectID}
+                                    presentation="quote"
+                                  />
+                                )}
                               {batch ? (
                                 <ol
                                   aria-label="待确认的生成任务"
@@ -965,7 +905,19 @@ export function ConversationThread({
                                   预计预留合计 {money(batch.total)}
                                 </p>
                               ) : (
-                                !isBatch && (
+                                !isBatch &&
+                                (isProjectID(proposedOperation) &&
+                                proposedCost &&
+                                typeof proposedCost === "object" &&
+                                !Array.isArray(proposedCost) ? (
+                                  <div className="text-sm text-muted-foreground">
+                                    <QuoteCostDetail
+                                      amount={state.proposal.quote_micros}
+                                      detail={proposedCost}
+                                      summaryOnly
+                                    />
+                                  </div>
+                                ) : (
                                   <p className="text-sm text-muted-foreground">
                                     {delivery
                                       ? "采用与导出不新增生成费用"
@@ -974,7 +926,7 @@ export function ConversationThread({
                                         ? `预计费用 ${money(state.proposal.quote_micros)}`
                                         : "费用以正式报价为准"}
                                   </p>
-                                )
+                                ))
                               )}
                             </CardContent>
                             <CardFooter className="flex-wrap gap-2">
@@ -991,7 +943,9 @@ export function ConversationThread({
                               >
                                 {batch
                                   ? `确认全部 ${batch.items.length} 项`
-                                  : "批准方案"}
+                                  : isProjectID(proposedOperation)
+                                    ? "确认生成"
+                                    : "批准方案"}
                               </Button>
                               <Button
                                 variant="outline"

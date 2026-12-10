@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
-import { ArrowUp, Box, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import {
   creationCapability,
   creationComposer,
@@ -49,6 +49,7 @@ export function ConversationDirectComposer({
   draftID,
   onChange,
   onDraftReady,
+  onOperationReady,
   onLock,
   onCloseGuard,
   onChooseProject,
@@ -63,6 +64,7 @@ export function ConversationDirectComposer({
   draftID?: string;
   onChange: (draft: PromptDraft) => void;
   onDraftReady: (id: string) => void;
+  onOperationReady?: (operationID: string, draftID: string) => void;
   onLock: (locked: boolean) => void;
   onCloseGuard: (guard: (() => Promise<boolean>) | null) => void;
   onChooseProject: () => void;
@@ -143,6 +145,8 @@ export function ConversationDirectComposer({
           onLock={handleLock}
           onComposerSession={setEditorSession}
           onDraftReady={onDraftReady}
+          onOperationReady={onOperationReady}
+          handoffOnOperationReady={!!onOperationReady}
           onCloseGuard={onCloseGuard}
         />
       </div>
@@ -211,16 +215,7 @@ export function ConversationDirectComposer({
           )}
         </div>
         <ComposerToolbar aria-label="生成工具" className="creation-tools">
-          <div className="creation-primary-tools">
-            {typeControl}
-            <ComposerToolbarButton
-              aria-label="生成模型"
-              onClick={onChooseProject}
-            >
-              <Box aria-hidden="true" /> 选择模型{" "}
-              <ChevronDown aria-hidden="true" />
-            </ComposerToolbarButton>
-          </div>
+          <div className="creation-primary-tools">{typeControl}</div>
           {(type === "music" || type === "audio") && (
             <ComposerToolbarPopover
               label={type === "music" ? "音乐设置" : "配音设置"}
@@ -241,18 +236,6 @@ export function ConversationDirectComposer({
                 onUnavailable={onChooseProject}
               />
             </ComposerToolbarPopover>
-          )}
-          {(type === "image" || type === "video") && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-size="toolbar"
-              onClick={onChooseProject}
-            >
-              <SlidersHorizontal data-icon="inline-start" />
-              生成参数
-            </Button>
           )}
           {(type === "audio" || type === "avatar") && (
             <Button

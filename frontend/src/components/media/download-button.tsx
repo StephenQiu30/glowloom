@@ -1,7 +1,7 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 
 /** The caller supplies a generated API function; this component only saves its result. */
@@ -10,11 +10,15 @@ export function DownloadButton({
   filename,
   children,
   signal,
+  variant = "outline",
+  size,
 }: {
   load: () => Promise<Blob>;
   filename: string;
   children: ReactNode;
   signal?: AbortSignal;
+  variant?: ComponentProps<typeof Button>["variant"];
+  size?: ComponentProps<typeof Button>["size"];
 }) {
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
@@ -48,7 +52,8 @@ export function DownloadButton({
   return (
     <span className="inline-flex flex-col gap-1">
       <Button
-        variant="outline"
+        variant={variant}
+        size={size}
         disabled={pending}
         onClick={() => void download()}
       >

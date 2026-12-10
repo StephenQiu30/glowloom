@@ -2,9 +2,8 @@ import { useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { CreationType } from "@/components/generation/creation-types";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogClose,
@@ -24,14 +23,12 @@ import styles from "./conversation-welcome.module.css";
 
 function ExampleCard({
   example,
-  badge,
   skillDescription,
   selected,
   disabled,
   onApply,
 }: {
   example: ConversationExample;
-  badge: string;
   skillDescription?: string;
   selected?: boolean;
   disabled: boolean;
@@ -41,51 +38,36 @@ function ExampleCard({
   const action = selected ? "已选用" : "试一试";
   return (
     <Dialog>
-      <Card className="relative isolate h-full gap-0 rounded-xl bg-card py-0 ring-0">
+      <Card className="h-full gap-2 overflow-hidden pt-0 pb-2">
         <DialogTrigger asChild>
           <Button
             type="button"
             variant="ghost"
             aria-label={`查看${example.name}详情`}
-            className="absolute inset-0 z-10 size-full rounded-[inherit] p-0 hover:bg-transparent dark:hover:bg-transparent"
-          />
+            className={styles.cover}
+          >
+            <ReferenceCover image={example.cover} />
+          </Button>
         </DialogTrigger>
-        <div className={styles.cover}>
-          <ReferenceCover image={example.cover} />
-          <div className={styles.caption}>
-            <Badge
-              variant="secondary"
-              className="h-4 w-fit rounded-sm border-0 bg-black/40 px-1.5 text-[10px] font-normal text-white"
+        <CardHeader className="items-center gap-1">
+          <CardTitle className="min-w-0 truncate text-sm">
+            {example.name}
+          </CardTitle>
+          <CardAction>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              aria-pressed={selected}
+              aria-label={`${action}：${example.name}`}
+              onClick={onApply}
             >
-              {badge}
-            </Badge>
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="min-w-0 truncate text-sm font-medium text-white">
-                {example.name}
-              </CardTitle>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="relative z-20 h-7 rounded-md border-white/60 bg-black/20 px-2 text-xs text-white hover:bg-black/40 hover:text-white dark:border-white/60 dark:bg-black/20 dark:hover:bg-black/40"
-                disabled={disabled}
-                aria-pressed={selected}
-                aria-label={`${action}：${example.name}`}
-                onClick={onApply}
-              >
-                {action}
-                {selected && (
-                  <Check aria-hidden="true" data-icon="inline-end" />
-                )}
-              </Button>
-            </div>
-          </div>
-        </div>
-        <div className="px-3 py-3.5">
-          <CardDescription className="line-clamp-2 min-h-10 text-xs leading-5">
-            {skillDescription || example.description}
-          </CardDescription>
-        </div>
+              {action}
+              {selected && <Check aria-hidden="true" data-icon="inline-end" />}
+            </Button>
+          </CardAction>
+        </CardHeader>
       </Card>
       <DialogContent
         className="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
@@ -171,19 +153,10 @@ export function ConversationWelcome({
                     selected.some((pin) => isSameSkillVersion(pin, skill)),
                   );
                   const skill = chosen ?? matches[0];
-                  const badge =
-                    mode === "agent"
-                      ? skill
-                        ? "热门技能"
-                        : "创作灵感"
-                      : mode === "image"
-                        ? "图片示例"
-                        : "视频示例";
                   return (
                     <li key={example.name} className="min-w-0">
                       <ExampleCard
                         example={example}
-                        badge={badge}
                         skillDescription={skill?.description?.trim()}
                         selected={skill ? Boolean(chosen) : undefined}
                         disabled={disabled}
@@ -197,13 +170,13 @@ export function ConversationWelcome({
               <div
                 className={styles.pagination}
                 role="group"
-                aria-label="图片示例翻页"
+                aria-label="创作示例翻页"
               >
                 <Button
                   variant="secondary"
                   size="icon"
                   className="rounded-full"
-                  aria-label="上一组图片示例"
+                  aria-label="上一组示例"
                   disabled={page === 0}
                   onClick={() => setPage(page - 1)}
                 >
@@ -213,7 +186,7 @@ export function ConversationWelcome({
                   variant="secondary"
                   size="icon"
                   className="rounded-full"
-                  aria-label="下一组图片示例"
+                  aria-label="下一组示例"
                   disabled={page === lastPage}
                   onClick={() => setPage(page + 1)}
                 >

@@ -392,9 +392,6 @@ export function ConversationComposer({
           }
         />
       </Field>
-      <p className="text-xs leading-5 text-muted-foreground">
-        生成方案会列出模型、参数和预计费用，实际费用以任务回执为准。
-      </p>
     </ComposerHoverPopover>
   );
   const referenceControls = session ? (
