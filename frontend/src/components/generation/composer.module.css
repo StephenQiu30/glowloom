@@ -53,9 +53,6 @@
   overscroll-behavior: contain;
   padding: 16px;
 }
-.popover[data-composer-popover="media-preferences"] {
-  width: 38rem;
-}
 .popover[data-composer-popover="compact"] {
   width: 288px;
 }

@@ -40,7 +40,6 @@ import {
   ComposerToolbar,
   ComposerToolbarActions,
   ComposerToolbarButton,
-  ComposerHoverPopover,
 } from "@/components/generation/composer-toolbar";
 import {
   ConversationSkillPicker,
@@ -293,7 +292,7 @@ export function ConversationComposer({
         ? !c.canSend
         : !hasInput;
   const inlineReferences = Boolean(compactEntry || textReference);
-  const shortAgentHint = homeGeneration && !standalone;
+  const homeEntry = homeGeneration && !standalone;
   const modelPicker = (
     <ModelPicker
       compact
@@ -325,12 +324,8 @@ export function ConversationComposer({
   );
   const preferencesLabel = drama ? "模型与偏好" : "创作设置";
   const preferences = (
-    <ComposerHoverPopover
-      width="media-preferences"
-      className="gap-3"
-      aria-label={preferencesLabel}
-      hover={false}
-      trigger={
+    <Popover>
+      <PopoverTrigger asChild>
         <ComposerToolbarButton
           type="button"
           variant="ghost"
@@ -352,28 +347,37 @@ export function ConversationComposer({
             {drama ? "模型" : "创作设置"}
           </span>
         </ComposerToolbarButton>
-      }
-    >
-      <PopoverTitle className={cn(!drama && "sr-only")}>
-        {preferencesLabel}
-      </PopoverTitle>
-      {drama && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm">对话模型</span>
-          {modelPicker}
-        </div>
-      )}
-      <ConversationMediaSettings
-        projectID={projectID}
-        authorized={authorized && !c.denied}
-        disabled={c.phase !== "idle"}
-        value={c.settings.mediaPreferences ?? {}}
-        onChange={(mediaPreferences) =>
-          c.changeSettings({ ...c.settings, mediaPreferences })
-        }
-      />
-      {projectSetting}
-    </ComposerHoverPopover>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side={homeEntry ? "bottom" : "top"}
+        collisionPadding={8}
+        aria-label={preferencesLabel}
+        data-canvas-no-zoom=""
+        data-canvas-shortcuts-ignore=""
+        className="@container max-h-(--radix-popover-content-available-height) w-xl max-w-(--radix-popover-content-available-width) overflow-y-auto"
+      >
+        <PopoverTitle className={cn(!drama && "sr-only")}>
+          {preferencesLabel}
+        </PopoverTitle>
+        {drama && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm">对话模型</span>
+            {modelPicker}
+          </div>
+        )}
+        <ConversationMediaSettings
+          projectID={projectID}
+          authorized={authorized && !c.denied}
+          disabled={c.phase !== "idle"}
+          value={c.settings.mediaPreferences ?? {}}
+          onChange={(mediaPreferences) =>
+            c.changeSettings({ ...c.settings, mediaPreferences })
+          }
+        />
+        {projectSetting}
+      </PopoverContent>
+    </Popover>
   );
   const referenceControls = session ? (
     <ReferenceControls
@@ -568,7 +572,7 @@ export function ConversationComposer({
                       ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
                       : compactEntry
                         ? "输入想法、剧本或上传参考"
-                        : shortAgentHint
+                        : homeEntry
                           ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
                           : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
               }
@@ -577,7 +581,7 @@ export function ConversationComposer({
                 compactEntry !== "landing" &&
                 !panel ? undefined : (
                   <>
-                    {shortAgentHint
+                    {homeEntry
                       ? "输入想法、剧本或参考，用 "
                       : "输入想法、剧本或上传参考，支持 "}
                     <Button
@@ -589,7 +593,7 @@ export function ConversationComposer({
                     >
                       /
                     </Button>{" "}
-                    {shortAgentHint ? "选技能， " : "使用技能， "}
+                    {homeEntry ? "选技能， " : "使用技能， "}
                     <Button
                       type="button"
                       variant="ghost"
@@ -608,7 +612,7 @@ export function ConversationComposer({
                       ? "引用画布节点、主体或素材"
                       : drama
                         ? "添加素材，和短剧 Agent 一起创作"
-                        : shortAgentHint
+                        : homeEntry
                           ? "引用素材"
                           : "添加主体，和 Agent 一起创作"}
                   </>

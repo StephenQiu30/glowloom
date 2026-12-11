@@ -131,7 +131,7 @@ export function ComposerPopoverContent({
   width = "parameters",
   ...props
 }: ComponentProps<typeof PopoverContent> & {
-  width?: "parameters" | "compact" | "quantity" | "media-preferences";
+  width?: "parameters" | "compact" | "quantity";
 }) {
   return (
     <PopoverContent
