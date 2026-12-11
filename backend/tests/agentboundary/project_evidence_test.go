@@ -35,14 +35,15 @@ func TestProjectEvidenceReview(t *testing.T) {
 	}
 	var calls atomic.Int32
 	var refs []evidence.Item
-	const delegate = "delegate_project_evidence_review_expert"
 	boundary := agentwire.NewBoundary(agentfixture.BusinessDatabase(t, env.adminURL), func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		var input modelInput
 		if err := json.Unmarshal(raw, &input); err != nil {
 			return domain.CallResult{}, err
 		}
 		reply := map[string]any{"output": "", "model_key": "boundary-fixture", "stop_reason": "stop", "usage": map[string]int{"input_tokens": 5, "output_tokens": 2}}
+		var requestedTool string
 		call := func(name string, args any) {
+			requestedTool = name
 			reply["tool_calls"] = []any{map[string]any{"id": fmt.Sprintf("evidence-%d", calls.Load()), "name": name, "arguments": args}}
 			reply["stop_reason"] = "tool_use"
 		}
@@ -56,35 +57,28 @@ func TestProjectEvidenceReview(t *testing.T) {
 		}
 		switch step := calls.Add(1); step {
 		case 1:
-			call(delegate, map[string]string{"task": "核对两集中行李箱的扣子。"})
-		case 2:
 			call("glowloom_search_project_evidence", map[string]any{"query": "行李箱", "kinds": []string{"canvas_node"}})
-		case 3:
+		case 2:
 			var result evidence.Result
 			if json.Unmarshal(input.toolResult(), &result) != nil || len(result.Items) != 2 {
 				return domain.CallResult{}, fmt.Errorf("missing two current search results")
 			}
 			refs = result.Items
 			call("glowloom_read_project_evidence", refs[0].Reference)
-		case 4, 5:
+		case 3, 4:
 			var result struct {
 				Citation string
 				Items    []evidence.Item
 			}
-			if json.Unmarshal([]byte(latest), &result) != nil || len(result.Items) != 1 || result.Items[0].Reference != refs[step-4].Reference || result.Citation != fmt.Sprintf("E%d", step-3) {
-				return domain.CallResult{}, fmt.Errorf("missing original on read %d", step-3)
+			if json.Unmarshal([]byte(latest), &result) != nil || len(result.Items) != 1 || result.Items[0].Reference != refs[step-3].Reference || result.Citation != fmt.Sprintf("E%d", step-2) {
+				return domain.CallResult{}, fmt.Errorf("missing original on read %d", step-2)
 			}
-			if step == 4 {
+			if step == 3 {
 				call("glowloom_read_project_evidence", refs[1].Reference)
 			} else {
-				reply["output"] = "两处原文有矛盾，E1、E2。"
+				reply["output"] = `{"findings":[{"judgment":"contradicted","statement":"两集中行李箱扣子的颜色不同。","citations":["E1","E2"]}]}`
 			}
-		case 6:
-			if !strings.Contains(latest, "E1、E2") {
-				return domain.CallResult{}, fmt.Errorf("review did not reach producer")
-			}
-			reply["output"] = `{"findings":[{"judgment":"contradicted","statement":"两集中行李箱扣子的颜色不同。","citations":["E1","E2"]}]}`
-		case 7:
+		case 5:
 			var selected bool
 			for _, m := range input.Messages {
 				if m.Role == "user" && strings.Contains(string(m.Content), refs[0].Version) && strings.Contains(string(m.Content), refs[0].Excerpt) {
@@ -97,6 +91,16 @@ func TestProjectEvidenceReview(t *testing.T) {
 			reply["output"] = "原文已核实 [E1]"
 		default:
 			return domain.CallResult{}, fmt.Errorf("unexpected model call %d", step)
+		}
+		if requestedTool != "" {
+			found := false
+			for _, tool := range input.Tools {
+				found = found || tool.Name == requestedTool
+			}
+			if !found {
+				t.Logf("assigned reviewer did not receive %s: %+v", requestedTool, input.Tools)
+				return domain.CallResult{}, fmt.Errorf("review tool not visible")
+			}
 		}
 		payload, err := json.Marshal(reply)
 		return domain.CallResult{Status: domain.CallStatusCompleted, Result: payload}, err
@@ -159,5 +163,5 @@ func TestProjectEvidenceReview(t *testing.T) {
 	require.Empty(t, hidden.Events)
 	_, failed := run(map[string]any{"project_evidence": refs[0].Reference}, "failed")
 	require.Contains(t, fmt.Sprint(failed.State.Failure), "domain_dependency_unavailable")
-	require.EqualValues(t, 7, calls.Load())
+	require.EqualValues(t, 5, calls.Load())
 }

@@ -91,6 +91,7 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 	var modelMu sync.Mutex
 	var step int
 	var refs []evidence.Item
+	const reviewTurns = 5
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
 	boundary := agentwire.NewBoundary(agentfixture.BusinessDatabase(t, env.adminURL), func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		modelMu.Lock()
@@ -99,8 +100,8 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return domain.CallResult{}, err
 		}
-		if step >= 7*len(cases) && step < 7*len(cases)+4 {
-			i := step - 7*len(cases)
+		if step >= reviewTurns*len(cases) && step < reviewTurns*len(cases)+4 {
+			i := step - reviewTurns*len(cases)
 			kind := []string{"image", "video"}[i/2]
 			method := "short-drama-" + kind + "-prompts"
 			step++
@@ -132,11 +133,11 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 			data, err := json.Marshal(reply)
 			return domain.CallResult{Status: domain.CallStatusCompleted, Result: data}, err
 		}
-		if step >= 7*len(cases) {
+		if step >= reviewTurns*len(cases) {
 			return domain.CallResult{}, fmt.Errorf("unexpected call")
 		}
-		review := cases[step/7]
-		turn := step % 7
+		review := cases[step/reviewTurns]
+		turn := step % reviewTurns
 		step++
 		reply := map[string]any{"output": "", "model_key": "boundary-fixture", "stop_reason": "stop", "usage": map[string]int{"input_tokens": 5, "output_tokens": 2}}
 		var name string
@@ -151,18 +152,15 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 		}
 		switch turn {
 		case 0:
-			name = "delegate_" + review.expert
-			args = map[string]string{"task": review.goal}
-		case 1:
 			name = "skill_read"
 			args = map[string]string{"skillName": review.skill, "path": "SKILL.md"}
-		case 2:
+		case 1:
 			if !strings.Contains(last, review.marker) {
 				return domain.CallResult{}, fmt.Errorf("missing pinned method %s: %.300s", review.skill, last)
 			}
 			name = "glowloom_search_project_evidence"
 			args = map[string]any{"query": "未来的信", "kinds": []string{"episode_passage"}}
-		case 3:
+		case 2:
 			var result evidence.Result
 			if json.Unmarshal(in.toolResult(), &result) != nil || len(result.Items) != 2 || result.Items[0].ID == result.Items[1].ID {
 				return domain.CallResult{}, fmt.Errorf("missing two adopted episode passages")
@@ -170,26 +168,21 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 			refs = result.Items
 			name = "glowloom_read_project_evidence"
 			args = refs[0].Reference
-		case 4, 5:
+		case 3, 4:
 			var original struct {
 				Citation string
 				Items    []evidence.Item
 			}
-			if json.Unmarshal([]byte(last), &original) != nil || len(original.Items) != 1 || original.Items[0].Reference != refs[turn-4].Reference || original.Citation != fmt.Sprintf("E%d", turn-3) {
+			if json.Unmarshal([]byte(last), &original) != nil || len(original.Items) != 1 || original.Items[0].Reference != refs[turn-3].Reference || original.Citation != fmt.Sprintf("E%d", turn-2) {
 				return domain.CallResult{}, fmt.Errorf("missing original on turn %d", turn)
 			}
-			if turn == 4 {
+			if turn == 3 {
 				name = "glowloom_read_project_evidence"
 				args = refs[1].Reference
 			} else {
-				reply["output"] = review.statement + " E1、E2"
+				result, _ := json.Marshal(map[string]any{"findings": []map[string]any{{"judgment": review.judgment, "statement": review.statement, "citations": []string{"E1", "E2"}}}})
+				reply["output"] = string(result)
 			}
-		case 6:
-			if !strings.Contains(last, review.statement+" E1、E2") {
-				return domain.CallResult{}, fmt.Errorf("expert result missing")
-			}
-			result, _ := json.Marshal(map[string]any{"findings": []map[string]any{{"judgment": review.judgment, "statement": review.statement, "citations": []string{"E1", "E2"}}}})
-			reply["output"] = string(result)
 		}
 		if name != "" {
 			found := false
@@ -199,6 +192,7 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 				}
 			}
 			if !found {
+				t.Logf("assigned reviewer did not receive %s: %+v", name, in.Tools)
 				return domain.CallResult{}, fmt.Errorf("tool not visible: %s", name)
 			}
 			reply["tool_calls"] = []any{map[string]any{"id": fmt.Sprintf("studio-%d", step), "name": name, "arguments": args}}
@@ -259,6 +253,7 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 		}
 		require.Contains(t, fmt.Sprint(pinned["domain_snapshot"]), item.id)
 		require.Contains(t, fmt.Sprint(pinned["domain_resources"]), item.skill)
+		require.Contains(t, fmt.Sprint(pinned["domain_resources"]), item.expert)
 		require.Len(t, sources, 2)
 		require.ElementsMatch(t, []string{episodes[0].String(), episodes[1].String()}, []any{sources[0]["id"], sources[1]["id"]})
 	}
@@ -285,5 +280,5 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 	}
 	modelMu.Lock()
 	defer modelMu.Unlock()
-	require.Equal(t, 18, step)
+	require.Equal(t, reviewTurns*len(cases)+4, step)
 }

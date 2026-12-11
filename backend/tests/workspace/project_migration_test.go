@@ -87,7 +87,7 @@ func TestWorkspaceProjectMigrationEnforcesSpecification(t *testing.T) {
 		styleSubtype any
 		resolution   string
 	}{
-		"unsupported aspect ratio": {"4:3", "realistic", nil, "1080p"},
+		"unsupported aspect ratio": {"5:4", "realistic", nil, "1080p"},
 		"unsupported resolution":   {"9:16", "realistic", nil, "720p"},
 		"stylized without subtype": {"9:16", "stylized", nil, "1080p"},
 		"unsupported subtype":      {"9:16", "stylized", "watercolor", "1080p"},
@@ -108,9 +108,8 @@ func TestWorkspaceProjectMigrationEnforcesSpecification(t *testing.T) {
 
 	insertWorkspaceProject(ctx, t, database, actor, "16:9", "stylized", "guofeng_xianxia")
 	for name, statement := range map[string]string{
-		"aspect ratio": `UPDATE workspace.project SET aspect_ratio = '16:9' WHERE id = ?::uuid`,
-		"style type":   `UPDATE workspace.project SET style_type = 'stylized', style_subtype = 'anime_jp' WHERE id = ?::uuid`,
-		"resolution":   `UPDATE workspace.project SET resolution = '720p' WHERE id = ?::uuid`,
+		"style type": `UPDATE workspace.project SET style_type = 'stylized', style_subtype = 'anime_jp' WHERE id = ?::uuid`,
+		"resolution": `UPDATE workspace.project SET resolution = '720p' WHERE id = ?::uuid`,
 	} {
 		t.Run("immutable or fixed "+name, func(t *testing.T) {
 			if err := database.Exec(statement, projectID).Error; err == nil {
@@ -120,7 +119,7 @@ func TestWorkspaceProjectMigrationEnforcesSpecification(t *testing.T) {
 	}
 	if err := database.Exec(`
 		UPDATE workspace.project
-		SET name = '更新名称', allow_overseas_models = true
+		SET name = '更新名称', aspect_ratio = '4:3', allow_overseas_models = true
 		WHERE id = ?::uuid
 	`, projectID).Error; err != nil {
 		t.Fatalf("update mutable project fields: %v", err)
@@ -139,7 +138,7 @@ func TestWorkspaceProjectMigrationEnforcesSpecification(t *testing.T) {
 		t.Fatalf("read updated project: %v", err)
 	}
 	if updated.Name != "更新名称" || !updated.AllowOverseasModels ||
-		updated.AspectRatio != "9:16" || updated.StyleType != "realistic" || updated.Resolution != "1080p" {
+		updated.AspectRatio != "4:3" || updated.StyleType != "realistic" || updated.Resolution != "1080p" {
 		t.Fatalf("project after accepted and rejected updates = %+v", updated)
 	}
 }

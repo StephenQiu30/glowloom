@@ -85,7 +85,7 @@ func (d *VolcengineArkDriver) Submit(ctx context.Context, c *Client, input appli
 			payload["image"] = images
 		}
 		if input.OutputCount > 1 {
-			if len(input.References)+input.OutputCount > 15 || !arkSupportsImageGroup(input.ModelID) {
+			if len(input.References)+input.OutputCount > 15 || !catalogdomain.IsArkImageGroupModel(input.ModelID) {
 				return invalidSubmissionResult(), nil
 			}
 			payload["response_format"] = "url"

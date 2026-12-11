@@ -45,9 +45,9 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 	before, err := canvases.Get(t.Context(), actor, created.ID)
 	require.NoError(t, err)
 
-	// Only the model is scripted. Its response must obtain the random canvas name
-	// from the expert tool message, then pass that evidence back through delegation.
-	const delegate, read = "delegate_material_check_expert", "glowloom_canvas_get"
+	// Only the model is scripted. The explicitly assigned expert must obtain
+	// the random canvas name from its authorized Canvas tool receipt.
+	const read = "glowloom_canvas_get"
 	var calls atomic.Int32
 	boundary := agentwire.NewBoundary(db, func(_ context.Context, scope domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		if scope.CanvasID == nil || *scope.CanvasID != before.ID {
@@ -63,8 +63,7 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 				names = append(names, tool.Name)
 			}
 		}
-		producer := slices.Contains(names, delegate)
-		var toolText, visibleCanvas string
+		var visibleCanvas, toolText string
 		for _, message := range input.Messages {
 			// The model must be able to learn the binding from its own messages.
 			if at := bytes.Index(message.Content, []byte(before.ID.String())); at >= 0 {
@@ -82,31 +81,25 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 			"usage": map[string]int{"input_tokens": 4, "output_tokens": 2},
 		}
 		switch {
-		case step == 1 && producer && toolText == "" && visibleCanvas != "":
-			reply["tool_calls"] = []any{map[string]any{
-				"id": "material-delegate", "name": delegate,
-				"arguments": map[string]string{"task": "从当前授权画布读回素材清单名称，并注明来源。画布编号 " + visibleCanvas},
-			}}
-			reply["stop_reason"] = "tool_use"
-		case step == 2 && !producer && slices.Equal(names, []string{read}) && toolText == "" && visibleCanvas != "":
+		case step == 1 && slices.Equal(names, []string{read}) && visibleCanvas != "":
 			reply["tool_calls"] = []any{map[string]any{
 				"id": "material-read", "name": read, "arguments": map[string]string{"canvas_id": visibleCanvas},
 			}}
 			reply["stop_reason"] = "tool_use"
-		case step == 3 && !producer:
+		case step == 2 && slices.Equal(names, []string{read}):
 			var evidence struct {
 				ID       uuid.UUID
 				Name     string
 				Revision int64
 			}
 			if err := json.Unmarshal([]byte(toolText), &evidence); err != nil || evidence.ID != before.ID || evidence.Name != before.Name || evidence.Revision != before.Revision {
-				return domain.CallResult{}, fmt.Errorf("expert did not receive expected canvas evidence: %q", toolText)
+				t.Logf("expert received no matching Canvas result: %.240s", toolText)
+				return domain.CallResult{}, fmt.Errorf("expert did not receive matching canvas evidence")
 			}
-			reply["output"] = "画布核查凭据：" + evidence.Name
-		case step == 4 && producer && toolText == "画布核查凭据："+before.Name:
-			reply["output"] = "已核查。" + toolText
+			reply["output"] = "已核查。画布核查凭据：" + evidence.Name
 		default:
-			return domain.CallResult{}, fmt.Errorf("unexpected turn %d tools=%v evidence=%q", step, names, toolText)
+			t.Logf("unexpected turn %d with tools %v, canvas binding present=%t", step, names, visibleCanvas != "")
+			return domain.CallResult{}, fmt.Errorf("unexpected material expert turn")
 		}
 		payload, err := json.Marshal(reply)
 		return domain.CallResult{Status: domain.CallStatusCompleted, Result: payload}, err
@@ -166,7 +159,7 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 	var run runtimeclient.AcceptedRun
 	decode(t, requestJSON(t, client, http.MethodPost, runs, body, nil, http.StatusAccepted), &run)
 	snapshot := waitState(t, client, runs+"/"+run.RootRunId, "completed")
-	require.EqualValues(t, 4, calls.Load())
+	require.EqualValues(t, 2, calls.Load())
 	require.Contains(t, fmt.Sprint(snapshot.MessagesPage), "已核查。画布核查凭据："+before.Name)
 	if fromCatalog {
 		require.Contains(t, fmt.Sprint(snapshot.Manifest["builtin_skills"]), expertDigest)

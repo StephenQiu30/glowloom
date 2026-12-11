@@ -319,12 +319,8 @@ func validateInstalledReleaseContract(tx *gorm.DB, modelID uuid.UUID, input appl
  OR (m.capability='audio.generate' AND config.config->>'adapter_key'='volcengine_speech' AND v.provider_model_id='seed-tts-2.0' AND v.modes=ARRAY['text2audio']::text[] AND price.unit IN ('per_request','per_1k_chars') AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.param_schema) field WHERE field->>'field' NOT IN ('speaker','speech_rate','loudness_rate')))
  OR (m.capability='audio.generate' AND config.config->>'adapter_key'='volcengine_speech' AND v.provider_model_id='seed-audio-1.0' AND v.modes=ARRAY['omni_audio']::text[] AND price.unit IN ('per_request','per_second') AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.param_schema) field WHERE field->>'field' NOT IN ('speech_rate','loudness_rate','pitch_rate','enable_subtitle')))
  OR (m.capability='audio.generate' AND config.config->>'adapter_key'='volcengine_music' AND v.provider_model_id='v5.0' AND v.modes <@ ARRAY['music_song','music_instrumental']::text[] AND price.unit IN ('per_request','per_second') AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.param_schema) field WHERE field->>'field' NOT IN ('duration_ms','music_input')))
- OR (m.capability='image.generate' AND price.unit IN ('per_request','per_image') AND v.modes <@ ARRAY['text2image','image2image']::text[])
- OR (m.capability='video.generate' AND
-   (price.unit IN ('per_request','per_second') OR
-    (price.unit='per_1k_tokens' AND config.config->>'adapter_key'='volcengine_ark'
-     AND v.provider_model_id LIKE 'doubao-seedance-2-%' AND price.rule->>'input_micros_per_1k'='0'))
-   AND v.modes <@ ARRAY['text2video','image2video','omni_reference','avatar','motion']::text[]))
+ OR (m.capability='image.generate' AND price.unit IN ('per_request','per_image'))
+ OR (m.capability='video.generate' AND price.unit IN ('per_request','per_second','per_1k_tokens')))
  AND (m.capability='image.generate' OR (v.limits->>'max_outputs')::int=1)
  AND v.supports_query=(m.capability='video.generate' OR config.config->>'adapter_key'='volcengine_music')
  AND (NOT v.limits ? 'provider_endpoint' OR (config.config->>'adapter_key'='openrouter' AND m.capability IN ('text.generate','image.generate')))
@@ -335,7 +331,7 @@ func validateInstalledReleaseContract(tx *gorm.DB, modelID uuid.UUID, input appl
  OR (m.capability='text.generate' AND config.config->>'adapter_key' IN ('openrouter','volcengine_ark','byteplus','deepseek','openai','vercel'))
  OR (m.capability='audio.generate' AND config.config->>'adapter_key' IN ('volcengine_speech','volcengine_music'))
  OR (m.capability='image.generate' AND config.config->>'adapter_key' IN ('openai','vercel') AND v.modes=ARRAY['text2image']::text[] AND (v.limits->>'max_outputs')::int=1 AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(v.param_schema) field WHERE field->>'field' NOT IN ('size','quality')))
- OR (m.capability='image.generate' AND (config.config->>'adapter_key'='openrouter' OR (config.config->>'adapter_key' IN ('volcengine_ark','byteplus') AND (v.limits->>'max_outputs')::int=1))))
+ OR (m.capability='image.generate' AND (config.config->>'adapter_key' IN ('openrouter','volcengine_ark') OR (config.config->>'adapter_key'='byteplus' AND (v.limits->>'max_outputs')::int=1))))
  FOR SHARE OF preset,m`, modelID, input.ModelVersionID, input.PriceVersionID, input.ConfigVersionID).Scan(&found)
 	if r.Error != nil {
 		return r.Error
@@ -382,6 +378,9 @@ func validateReleaseContract(tx *gorm.DB, modelID uuid.UUID, input application.C
 	}
 	var config domain.ProviderConfig
 	if json.Unmarshal(row.ModesJSON, &version.Modes) != nil || json.Unmarshal(row.ConfigJSON, &config) != nil {
+		return application.ErrModelSourceUnavailable
+	}
+	if !domain.SupportsReleaseMedia(config.AdapterKey, row.Capability, version) {
 		return application.ErrModelSourceUnavailable
 	}
 	if err := validatePinnedModelVersion(tx, version); err != nil {

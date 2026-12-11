@@ -174,7 +174,6 @@ func TestVolcengineWholeCatalogAndSpeechOnboardingUseRealStores(t *testing.T) {
 			enabled, err := onboarding.Activate(ctx, actor, connected.ProviderID, catalogapp.ActivateOnboardingInput{RequestID: uuid.New(), CheckID: accepted.CheckID, ExpectedRevision: state.Revision})
 			require.NoError(t, err)
 			require.Len(t, enabled.Models, quickModels)
-			availableModels := quickModels
 			// These published candidates require an unsupported image token
 			// meter; activation does not make them selectable.
 			unsupportedImages := map[string]bool{
@@ -183,12 +182,13 @@ func TestVolcengineWholeCatalogAndSpeechOnboardingUseRealStores(t *testing.T) {
 				"gpt-image-2.6-sunburst": true,
 				"gpt-image-2.6-flare":    true,
 			}
-			for _, candidate := range preset.ModelCatalog.Models {
-				if unsupportedImages[candidate.ProviderModelID] {
-					availableModels--
+			var expectedModels []uuid.UUID
+			for _, model := range enabled.Models {
+				if !unsupportedImages[model.ProviderModelID] {
+					expectedModels = append(expectedModels, model.ID)
 				}
 			}
-			count := 0
+			var listedModels []uuid.UUID
 			modelKey := ""
 			query := catalogapp.ListModelsInput{ProjectID: project, Limit: 200}
 			for {
@@ -196,7 +196,7 @@ func TestVolcengineWholeCatalogAndSpeechOnboardingUseRealStores(t *testing.T) {
 				require.NoError(t, err)
 				for _, m := range catalog.Models {
 					if m.ProviderID == connected.ProviderID {
-						count++
+						listedModels = append(listedModels, m.ID)
 						modelKey = m.Key
 						require.Equal(t, domain.ModelActive, m.Status)
 					}
@@ -206,7 +206,7 @@ func TestVolcengineWholeCatalogAndSpeechOnboardingUseRealStores(t *testing.T) {
 				}
 				query.After = catalog.Next
 			}
-			require.Equal(t, availableModels, count)
+			require.ElementsMatch(t, expectedModels, listedModels)
 			if slug == "volcengine-speech" {
 				// Seed-Audio requires a real trial; a TTS credential check cannot publish it.
 				var guarded int64

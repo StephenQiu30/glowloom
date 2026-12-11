@@ -7,21 +7,18 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
-func arkSupportsImageGroup(model string) bool {
-	return model == "doubao-seedream-4-0-250828"
-}
-
 func arkLayerLimit(input application.GenerationRequest) int {
-	switch input.ModelID {
-	case "doubao-seedream-5-5-261028":
+	if !catalog.IsArkImageLayerModel(input.ModelID) {
+		return 0
+	}
+	if input.ModelID == "doubao-seedream-5-5-261028" {
 		count, ok := integerParam(input.Params["max_layers"])
 		if ok && count >= 2 && count <= 32 {
 			return int(count)
 		}
-	case "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915":
-		return 17
+		return 0
 	}
-	return 0
+	return 17
 }
 
 func applyArkLayerOptions(input application.GenerationRequest, payload map[string]any) bool {

@@ -350,7 +350,7 @@ func (s *Store) ConnectPreset(ctx context.Context, actor identityapp.Principal, 
 			}
 			if input.DirectUse {
 				if err := instantiateOnboardingModel(tx, actor, id, 1, candidate); err != nil {
-					return application.PresetConnection{}, err
+					return application.PresetConnection{}, fmt.Errorf("prepare preset model %q: %w", candidate.Key, err)
 				}
 			}
 			modelIDs = append(modelIDs, id)

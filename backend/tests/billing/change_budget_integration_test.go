@@ -241,15 +241,16 @@ func TestChangeBudgetRejectsArchivedProject(t *testing.T) {
 	if !errors.Is(err, workspacedomain.ErrProjectStateConflict) {
 		t.Fatalf("archived project change error = %v", err)
 	}
-	var ledgerCount, eventCount int64
-	if err := database.Raw(`SELECT count(*) FROM billing.ledger_entry WHERE project_id = ?::uuid`, projectID.String()).Scan(&ledgerCount).Error; err != nil {
+	var ledgerCount int64
+	if err := database.Table("billing.ledger_entry").Where("project_id = ?", projectID).Count(&ledgerCount).Error; err != nil {
 		t.Fatalf("count archived project ledger: %v", err)
 	}
-	if err := database.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key = ?`, projectID.String()).Scan(&eventCount).Error; err != nil {
-		t.Fatalf("count archived project events: %v", err)
+	var topics []string
+	if err := database.Table("infra.outbox").Where("partition_key = ?", projectID.String()).Pluck("topic", &topics).Error; err != nil {
+		t.Fatalf("read archived project events: %v", err)
 	}
-	if ledgerCount != 0 || eventCount != 0 {
-		t.Fatalf("archived project wrote ledger/outbox: %d/%d", ledgerCount, eventCount)
+	if ledgerCount != 0 || len(topics) != 1 || topics[0] != "glowloom.canvas.authority_invalidated" {
+		t.Fatalf("rejected budget change wrote ledger/outbox: %d/%v", ledgerCount, topics)
 	}
 }
 

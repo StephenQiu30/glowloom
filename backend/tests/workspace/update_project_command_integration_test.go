@@ -257,17 +257,22 @@ func TestUpdateProjectCommandRejectsStaleStateScopeAndPreset(t *testing.T) {
 	if err := database.WithContext(ctx).Exec(`UPDATE workspace.project SET status = 'archived' WHERE id = ?::uuid`, project.ID.String()).Error; err != nil {
 		t.Fatalf("archive fixture: %v", err)
 	}
+	archivedEvents := projectUpdateEventCount(ctx, t, database, project.ID)
 	if _, err := command.Execute(ctx, actor, updateProjectInput(project.ID)); !errors.Is(err, domain.ErrProjectStateConflict) {
 		t.Fatalf("archived project update result = %v", err)
+	}
+	if got := projectUpdateEventCount(ctx, t, database, project.ID); got != archivedEvents {
+		t.Fatalf("rejected archived update changed event count to %d, want %d", got, archivedEvents)
 	}
 	if err := database.WithContext(ctx).Exec(`UPDATE workspace.project SET status = 'active', is_delete = true WHERE id = ?::uuid`, project.ID.String()).Error; err != nil {
 		t.Fatalf("recycle fixture: %v", err)
 	}
+	recycledEvents := projectUpdateEventCount(ctx, t, database, project.ID)
 	if _, err := command.Execute(ctx, actor, updateProjectInput(project.ID)); err == nil {
 		t.Fatal("recycled project update accepted")
 	}
-	if got := projectUpdateEventCount(ctx, t, database, project.ID); got != initialEvents {
-		t.Fatalf("rejected states wrote %d events, want %d", got, initialEvents)
+	if got := projectUpdateEventCount(ctx, t, database, project.ID); got != recycledEvents {
+		t.Fatalf("rejected recycled update changed event count to %d, want %d", got, recycledEvents)
 	}
 }
 

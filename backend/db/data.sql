@@ -25,11 +25,17 @@ $provider_presets$::jsonb) LOOP
     END LOOP;
     FOR capability_seed IN SELECT value FROM jsonb_array_elements(
 $capability_presets$
-[{"id":"6da07a12-0000-4000-8000-000000000001","key":"text.generate","output_type":"json","modes":["text_to_text"],"input_roles":["prompt"]},{"id":"6da07a12-0000-4000-8000-000000000002","key":"image.generate","output_type":"image","modes":["text2image","image2image"],"input_roles":["prompt","reference_image","subject"]},{"id":"6da07a12-0000-4000-8000-000000000003","key":"video.generate","output_type":"video","modes":["omni_reference","image2video","motion","text2video","avatar"],"input_roles":["driving_video","character_image","last_frame","reference_audio","driving_audio","reference_image","prompt","subject","reference_video","first_frame"]},{"id":"6da07a12-0000-4000-8000-000000000004","key":"audio.generate","output_type":"audio","modes":["omni_audio","music_instrumental","text2audio","music_song"],"input_roles":["reference_audio","reference_image","prompt"]}]
+[{"id":"6da07a12-0000-4000-8000-000000000001","key":"text.generate","output_type":"json","modes":["text_to_text"],"input_roles":["prompt"]},{"id":"6da07a12-0000-4000-8000-000000000002","key":"image.generate","output_type":"image","legacy_modes":["text2image","image2image"],"modes":["text2image","image2image","image_layers"],"input_roles":["prompt","reference_image","subject"]},{"id":"6da07a12-0000-4000-8000-000000000003","key":"video.generate","output_type":"video","legacy_modes":["omni_reference","image2video","motion","text2video","avatar"],"modes":["omni_reference","image2video","motion","text2video","avatar","video_edit","video_extend"],"input_roles":["driving_video","character_image","last_frame","reference_audio","driving_audio","reference_image","prompt","subject","reference_video","first_frame"]},{"id":"6da07a12-0000-4000-8000-000000000004","key":"audio.generate","output_type":"audio","modes":["omni_audio","music_instrumental","text2audio","music_song"],"input_roles":["reference_audio","reference_image","prompt"]}]
 $capability_presets$::jsonb) LOOP
         INSERT INTO catalog.capability(id,key,output_type,modes,input_roles)
         VALUES ((capability_seed->>'id')::uuid,capability_seed->>'key',capability_seed->>'output_type',ARRAY(SELECT jsonb_array_elements_text(capability_seed->'modes')),ARRAY(SELECT jsonb_array_elements_text(capability_seed->'input_roles')))
         ON CONFLICT (key) DO NOTHING;
+        -- Extend only the exact previously seeded capability contracts.
+        UPDATE catalog.capability
+        SET modes=ARRAY(SELECT jsonb_array_elements_text(capability_seed->'modes'))
+        WHERE id=(capability_seed->>'id')::uuid AND key=capability_seed->>'key'
+          AND output_type=capability_seed->>'output_type' AND to_jsonb(input_roles)=capability_seed->'input_roles'
+          AND to_jsonb(modes)=capability_seed->'legacy_modes';
         IF NOT EXISTS (SELECT 1 FROM catalog.capability WHERE id=(capability_seed->>'id')::uuid AND key=capability_seed->>'key' AND output_type=capability_seed->>'output_type' AND to_jsonb(modes)=capability_seed->'modes' AND to_jsonb(input_roles)=capability_seed->'input_roles') THEN
             RAISE EXCEPTION 'public capability seed conflict: %',capability_seed->>'key';
         END IF;

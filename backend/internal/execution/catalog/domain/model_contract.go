@@ -26,6 +26,55 @@ func IsSeedance25Model(model string) bool {
 	return model == "doubao-seedance-2-5-260628" || model == "doubao-seedance-2-5-flash-261115"
 }
 
+// IsArkImageGroupModel identifies the installed Seedream group-generation SKU.
+func IsArkImageGroupModel(model string) bool {
+	return model == "doubao-seedream-4-0-250828"
+}
+
+// IsArkImageLayerModel identifies the installed Seedream layer-decomposition SKUs.
+func IsArkImageLayerModel(model string) bool {
+	return slices.Contains([]string{"doubao-seedream-5-5-261028", "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915"}, model)
+}
+
+// SupportsReleaseMedia shares the installed SKU limits with the drivers.
+func SupportsReleaseMedia(adapter, capability string, version ModelVersion) bool {
+	switch capability {
+	case "image.generate":
+		if adapter == "volcengine_ark" {
+			var limits struct {
+				MaxOutputs int `json:"max_outputs"`
+			}
+			if json.Unmarshal(version.Limits, &limits) != nil || limits.MaxOutputs < 1 || limits.MaxOutputs > 8 ||
+				(limits.MaxOutputs > 1 && !IsArkImageGroupModel(version.ProviderModelID)) {
+				return false
+			}
+		}
+		return !slices.ContainsFunc(version.Modes, func(mode string) bool {
+			switch mode {
+			case "text2image", "image2image":
+				return false
+			case "image_layers":
+				return adapter != "volcengine_ark" || !IsArkImageLayerModel(version.ProviderModelID)
+			default:
+				return true
+			}
+		})
+	case "video.generate":
+		return !slices.ContainsFunc(version.Modes, func(mode string) bool {
+			switch mode {
+			case "text2video", "image2video", "omni_reference", "avatar", "motion":
+				return false
+			case "video_edit", "video_extend":
+				return adapter != "volcengine_ark" || !IsSeedance25Model(version.ProviderModelID)
+			default:
+				return true
+			}
+		})
+	default:
+		return true
+	}
+}
+
 // SeedanceReferenceLimits are the per-kind limits of one installed SKU.
 type SeedanceReferenceLimits struct {
 	Image int `json:"images"`

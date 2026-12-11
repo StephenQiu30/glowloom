@@ -1,6 +1,7 @@
 package workspace_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,7 +113,7 @@ func TestM1BlankProjectOwnsInitialCanvasAndReceipt(t *testing.T) {
 	}
 }
 
-func TestM1BlankProjectRatiosAndCrossProjectCanvasConstraint(t *testing.T) {
+func TestM1BlankProjectRatiosAndCrossProjectCanvasRecovery(t *testing.T) {
 	ctx, database := workspaceMigrationDB(t)
 	actor := insertWorkspaceActor(ctx, t, database, insertWorkspaceOrganization(ctx, t, database))
 	router := projectHTTPRouter(database, actor)
@@ -120,8 +121,11 @@ func TestM1BlankProjectRatiosAndCrossProjectCanvasConstraint(t *testing.T) {
 		ID       uuid.UUID `json:"id"`
 		CanvasID uuid.UUID `json:"canvas_id"`
 	}
-	for _, ratio := range []string{"9:16", "16:9", "1:1"} {
-		response := projectHTTPRequest(ctx, router, http.MethodPost, "/api/projects", uuid.NewString(), []byte(fmt.Sprintf(`{"name":"Ratio %s","aspect_ratio":"%s"}`, ratio, ratio)))
+	var creationKeys []uuid.UUID
+	for _, ratio := range []string{"9:16", "16:9", "1:1", "3:4", "4:3", "21:9"} {
+		key := uuid.New()
+		creationKeys = append(creationKeys, key)
+		response := projectHTTPRequest(ctx, router, http.MethodPost, "/api/projects", key.String(), []byte(fmt.Sprintf(`{"name":"Ratio %s","aspect_ratio":"%s"}`, ratio, ratio)))
 		if response.Code != 201 {
 			t.Fatalf("ratio %s: %d %s", ratio, response.Code, response.Body.String())
 		}
@@ -134,20 +138,25 @@ func TestM1BlankProjectRatiosAndCrossProjectCanvasConstraint(t *testing.T) {
 		}
 		projects = append(projects, project)
 	}
-	foreign := database.Begin()
-	if foreign.Error != nil {
-		t.Fatal(foreign.Error)
+	store := workspaceStore(database).WithCreationCanvasCheck(func(ctx context.Context, projectID, scopeID, canvasID uuid.UUID) (bool, error) {
+		var matches int64
+		err := database.WithContext(ctx).Table("canvas.document").
+			Where("id = ? AND project_id = ? AND NOT is_delete", canvasID, projectID).
+			Count(&matches).Error
+		return matches == 1 && scopeID == actor.ScopeID, err
+	})
+	recovery := workspaceapp.NewProjectCreationRecoveryQuery(store)
+	before, err := recovery.Resolve(ctx, actor, creationKeys[0])
+	if err != nil || before.CanvasID == nil || *before.CanvasID != projects[0].CanvasID {
+		t.Fatalf("recover project canvas: %+v, %v", before, err)
 	}
-	defer func() { _ = foreign.Rollback().Error }()
-	if err := foreign.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=?`, projects[1].CanvasID, projects[0].ID).Error; err != nil {
-		t.Fatal("deferred FK failed before commit", err)
+	// Model inconsistent persisted state across the Workspace and Canvas databases.
+	if err := database.Table("workspace.project").Where("id = ?", projects[0].ID).
+		Update("initial_canvas_id", projects[1].CanvasID).Error; err != nil {
+		t.Fatal("set cross-project fixture binding", err)
 	}
-	if err := foreign.Commit().Error; err == nil {
-		t.Fatal("initial canvas crossed project boundary")
-	}
-	var current struct{ CanvasID uuid.UUID }
-	if err := database.Raw(`SELECT initial_canvas_id AS canvas_id FROM workspace.project WHERE id=?`, projects[0].ID).Scan(&current).Error; err != nil || current.CanvasID != projects[0].CanvasID {
-		t.Fatal("failed FK transaction changed default canvas", err)
+	if result, err := recovery.Resolve(ctx, actor, creationKeys[0]); !errors.Is(err, workspaceapp.ErrMainCanvasUnavailable) || result.CanvasID != nil {
+		t.Fatalf("recovery disclosed a foreign canvas: %+v, %v", result, err)
 	}
 	response := projectHTTPRequest(ctx, router, http.MethodPost, "/api/projects", uuid.NewString(), []byte(fmt.Sprintf(`{"name":"Injected owner","aspect_ratio":"1:1","owner_id":"%s"}`, uuid.New())))
 	if response.Code != 422 {
