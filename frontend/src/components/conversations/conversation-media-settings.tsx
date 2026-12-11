@@ -3,8 +3,9 @@
 import { useId, useSyncExternalStore } from "react";
 import useSWR from "swr";
 import { Button } from "@/components/ui/button";
-import { Field, FieldTitle } from "@/components/ui/field";
-import { Check, Layers, Scaling } from "lucide-react";
+import { Field, FieldGroup, FieldTitle } from "@/components/ui/field";
+import { Separator } from "@/components/ui/separator";
+import { Box, Check, Scaling } from "lucide-react";
 import {
   generationAspectRatioLabel,
   generationImageSizeLabel,
@@ -27,7 +28,7 @@ import {
   type MediaPreference,
   type MediaPreferences,
 } from "./conversation-media-preferences";
-import styles from "@/components/generation/composer.module.css";
+import styles from "./conversation-media-settings.module.css";
 
 interface Props {
   projectID: string;
@@ -45,16 +46,21 @@ export function ConversationMediaSettings({
   ...props
 }: Props) {
   return (
-    <Tabs defaultValue="video" className="gap-2">
-      <TabsList variant="line" aria-label="媒体创作设置" className="self-start">
+    <Tabs defaultValue="video" className="gap-0">
+      <TabsList
+        variant="line"
+        aria-label="媒体创作设置"
+        className={styles.tabs}
+      >
         {kinds.map((kind) => (
           <TabsTrigger key={kind} value={kind}>
             {mediaKinds[kind]}
           </TabsTrigger>
         ))}
       </TabsList>
+      <Separator />
       {kinds.map((kind) => (
-        <TabsContent key={kind} value={kind}>
+        <TabsContent key={kind} value={kind} className="pt-3">
           <MediaSettingsFields
             kind={kind}
             preference={value[kind] ?? {}}
@@ -145,6 +151,14 @@ function MediaSettingsFields({
     ? (current?.schemas ?? [])
     : models.flatMap((model) => model.schemas);
   const params = preference.params ?? {};
+  const fields = mediaParameters
+    .map((group) => {
+      const key = group.keys.find((key) => params[key] !== undefined);
+      const selected = key ? params[key] : undefined;
+      const choices = parameterChoices(schemas, group.keys, params);
+      return { group, key, selected, choices };
+    })
+    .filter(({ selected, choices }) => selected || choices.size > 0);
   function selectModel(release: string) {
     if (!release) return;
     const model = models.find((entry) => entry.release === release);
@@ -160,58 +174,57 @@ function MediaSettingsFields({
   }
   const modelLabel = id + "-model";
   return (
-    <div className="grid min-w-0 items-start gap-3 border-t pt-2 sm:grid-cols-2 sm:gap-4">
-      <Field>
+    <FieldGroup className={styles.fields}>
+      <Field data-disabled={disabled || undefined}>
         <FieldTitle id={modelLabel} className="sr-only">
           {mediaKinds[kind]}模型
         </FieldTitle>
         <ToggleGroup
           type="single"
+          variant="subtle"
           orientation="vertical"
           spacing={1}
           aria-labelledby={modelLabel}
-          className="max-h-36 w-full overflow-y-auto px-1 py-1 sm:max-h-64"
+          className={styles.modelList}
           disabled={disabled}
           value={preference.release_id ?? "smart"}
           onValueChange={selectModel}
         >
-          <ToggleGroupItem
-            value="smart"
-            className="min-h-9 justify-start px-2 pointer-coarse:min-h-11"
-          >
-            <Layers />
-            智能模型
-            {!preference.release_id && <Check className="ml-auto" />}
+          <ToggleGroupItem value="smart">
+            <span className={styles.modelIcon}>
+              <Box aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1 truncate">智能模型</span>
+            {!preference.release_id && <Check aria-hidden="true" />}
           </ToggleGroupItem>
           {preference.release_id && !current && (
-            <ToggleGroupItem
-              disabled
-              value={preference.release_id}
-              className="min-h-9 justify-start px-2"
-            >
+            <ToggleGroupItem disabled value={preference.release_id}>
+              <span className={styles.modelIcon}>
+                <Box aria-hidden="true" />
+              </span>
               <span className="truncate">
                 {preference.model_key} · 当前不可用
               </span>
             </ToggleGroupItem>
           )}
           {models.map((model) => (
-            <ToggleGroupItem
-              key={model.release}
-              value={model.release}
-              className="min-h-9 justify-start px-2 pointer-coarse:min-h-11"
-            >
-              {(model.providerAdapterKey || model.providerLogoAssetID) && (
-                <ProviderLogo
-                  adapterKey={model.providerAdapterKey}
-                  logoAssetID={model.providerLogoAssetID}
-                  iconOnly
-                />
-              )}
-              <span className="truncate" title={model.name}>
+            <ToggleGroupItem key={model.release} value={model.release}>
+              <span className={styles.modelIcon}>
+                {model.providerAdapterKey || model.providerLogoAssetID ? (
+                  <ProviderLogo
+                    adapterKey={model.providerAdapterKey}
+                    logoAssetID={model.providerLogoAssetID}
+                    iconOnly
+                  />
+                ) : (
+                  <Box aria-hidden="true" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 truncate" title={model.name}>
                 {model.name}
               </span>
               {current?.release === model.release && (
-                <Check className="ml-auto" />
+                <Check aria-hidden="true" />
               )}
             </ToggleGroupItem>
           ))}
@@ -222,69 +235,72 @@ function MediaSettingsFields({
           </p>
         )}
       </Field>
-      <div className="grid min-w-0 content-start gap-3 empty:hidden sm:border-l sm:pl-4">
-        {mediaParameters.map((group) => {
-          const key = group.keys.find((key) => params[key] !== undefined);
-          const selected = key ? params[key] : undefined;
-          const choices = parameterChoices(schemas, group.keys, params);
-          if (!selected && !choices.size) return null;
-          const fieldID = id + group.keys[0];
-          const ratio = group.keys[0] === "aspect_ratio";
-          const stale =
-            selected && key && choices.get(selected)?.[key] !== selected;
-          return (
-            <Field key={fieldID}>
-              <FieldTitle id={fieldID}>{group.label}</FieldTitle>
-              <ToggleGroup
-                type="single"
-                aria-labelledby={fieldID}
-                spacing={1}
-                className={cn(
-                  styles.parameterOptions,
-                  "bg-muted",
-                  ratio && styles.ratioOptions,
-                )}
-                disabled={disabled}
-                value={selected ? "value:" + selected : "smart"}
-                onValueChange={(choice) => {
-                  if (!choice) return;
-                  const remaining = { ...params };
-                  for (const key of group.keys) delete remaining[key];
-                  const bound =
-                    choices.get(choice.slice("value:".length)) ?? remaining;
-                  const updated = { ...preference };
-                  if (Object.keys(bound).length) updated.params = bound;
-                  else delete updated.params;
-                  onChange(updated);
-                }}
-              >
-                <ToggleGroupItem value="smart">
-                  {ratio && <Scaling />}智能
-                </ToggleGroupItem>
-                {stale && (
-                  <ToggleGroupItem disabled value={"value:" + selected}>
-                    {selected} · 当前不可用
-                  </ToggleGroupItem>
-                )}
-                {[...choices.keys()]
-                  .filter((value) => !stale || value !== selected)
-                  .map((value) => (
-                    <ToggleGroupItem key={value} value={"value:" + value}>
-                      {ratio && <RatioShape value={value} />}
-                      <span>
-                        {ratio
-                          ? generationAspectRatioLabel(value)
-                          : group.keys[0] === "quality"
-                            ? generationQualityLabel(value)
-                            : generationImageSizeLabel(value)}
-                      </span>
+      {fields.length > 0 && (
+        <>
+          <Separator orientation="vertical" className="max-sm:hidden" />
+          <Separator className="sm:hidden" />
+          <FieldGroup className={styles.parameters}>
+            {fields.map(({ group, key, selected, choices }) => {
+              const fieldID = id + group.keys[0];
+              const ratio = group.keys[0] === "aspect_ratio";
+              const stale =
+                selected && key && choices.get(selected)?.[key] !== selected;
+              return (
+                <Field key={fieldID} data-disabled={disabled || undefined}>
+                  <FieldTitle id={fieldID}>{group.label}</FieldTitle>
+                  <ToggleGroup
+                    type="single"
+                    variant="subtle"
+                    size="sm"
+                    aria-labelledby={fieldID}
+                    spacing={1}
+                    className={cn(
+                      styles.parameterTrack,
+                      ratio && styles.ratioTrack,
+                    )}
+                    disabled={disabled}
+                    value={selected ? "value:" + selected : "smart"}
+                    onValueChange={(choice) => {
+                      if (!choice) return;
+                      const remaining = { ...params };
+                      for (const key of group.keys) delete remaining[key];
+                      const bound =
+                        choices.get(choice.slice("value:".length)) ?? remaining;
+                      const updated = { ...preference };
+                      if (Object.keys(bound).length) updated.params = bound;
+                      else delete updated.params;
+                      onChange(updated);
+                    }}
+                  >
+                    <ToggleGroupItem value="smart">
+                      {ratio && <Scaling aria-hidden="true" />}智能
                     </ToggleGroupItem>
-                  ))}
-              </ToggleGroup>
-            </Field>
-          );
-        })}
-      </div>
-    </div>
+                    {stale && (
+                      <ToggleGroupItem disabled value={"value:" + selected}>
+                        {selected} · 当前不可用
+                      </ToggleGroupItem>
+                    )}
+                    {[...choices.keys()]
+                      .filter((value) => !stale || value !== selected)
+                      .map((value) => (
+                        <ToggleGroupItem key={value} value={"value:" + value}>
+                          {ratio && <RatioShape value={value} />}
+                          <span>
+                            {ratio
+                              ? generationAspectRatioLabel(value)
+                              : group.keys[0] === "quality"
+                                ? generationQualityLabel(value)
+                                : generationImageSizeLabel(value)}
+                          </span>
+                        </ToggleGroupItem>
+                      ))}
+                  </ToggleGroup>
+                </Field>
+              );
+            })}
+          </FieldGroup>
+        </>
+      )}
+    </FieldGroup>
   );
 }
