@@ -69,25 +69,7 @@ func canonical(v any) []byte {
 	return normalized
 }
 
-type creationRow struct {
-	ID, ScopeID, ActorID, ProjectID, ConfirmKey uuid.UUID
-	OwnerKey                                    *string
-	Epoch                                       int64
-	Source, Draft, Presentation, Actor          []byte
-	InputHash, State                            string
-}
-
-func (c Creation) row(tx *gorm.DB, a identity.Principal, p, id uuid.UUID) (creationRow, error) {
-	var row creationRow
-	q := tx.Raw("SELECT * FROM ai.creation WHERE id=? AND scope_id=? AND project_id=?", id, a.ScopeID, p).Scan(&row)
-	if q.Error != nil {
-		return row, q.Error
-	}
-	if q.RowsAffected != 1 {
-		return row, domain.ErrForbidden
-	}
-	return row, nil
-}
+type creationRow = pg.Creation
 
 // Each confirmation, including a replay or an empty batch selection, uses the
 // same execution authority that issued all of its immutable quotes.
@@ -141,11 +123,8 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			if err := tx.Exec("INSERT INTO ai.creation_slot(actor_id,project_id,owner_key) VALUES(?,?,?) ON CONFLICT DO NOTHING", a.ID, p, owner).Error; err != nil {
 				return err
 			}
-			var slot struct {
-				Epoch      int64
-				CreationID *uuid.UUID
-			}
-			if err := tx.Raw("SELECT epoch,creation_id FROM ai.creation_slot WHERE actor_id=? AND project_id=? AND owner_key=? FOR UPDATE", a.ID, p, owner).Scan(&slot).Error; err != nil {
+			slot, err := pg.ReadCreationSlot(ctx, tx, a.ID, p, in.InputSource.Owner().Key(), true)
+			if err != nil {
 				return err
 			}
 			if slot.Epoch != *in.ExpectedSubmissionEpoch {
@@ -273,10 +252,10 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT id FROM ai.creation WHERE id=? FOR UPDATE", id).Error; err != nil {
+		if err := pg.LockCreation(ctx, tx, id); err != nil {
 			return err
 		}
-		row, err := c.row(tx, a, p, id)
+		row, err := pg.ReadCreation(ctx, tx, a.ScopeID, p, id)
 		if err != nil {
 			return err
 		}

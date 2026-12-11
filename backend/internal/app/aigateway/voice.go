@@ -56,12 +56,7 @@ func (v *VoiceJobs) request(ctx context.Context, tx *gorm.DB, a identity.Princip
 	return owner, nil
 }
 
-type voiceIntentRow struct {
-	RequestID, ScopeID, ActorID, CommandKey, DraftIntentID uuid.UUID
-	InputHash                                              string
-	Input, Owner                                           []byte
-	CreatedAt                                              time.Time
-}
+type voiceIntentRow = pg.VoiceIntent
 
 func voiceModelOption(m domain.Model) (subject.VoiceModelOption, bool) {
 	out := subject.VoiceModelOption{ReleaseID: m.ID, ModelVersionID: m.ID, ModelKey: m.Name, DisplayName: m.Name, Voices: []subject.VoiceOption{}}

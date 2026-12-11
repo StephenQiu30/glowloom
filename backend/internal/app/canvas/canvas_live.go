@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
@@ -15,6 +16,7 @@ import (
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 
+	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -23,6 +25,7 @@ import (
 
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 
+	identitypg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -40,15 +43,11 @@ func SocketAuthority(db *gorm.DB, auth *identityhttp.EmailAuthHandler) canvasliv
 				return socketScopeError(err)
 			}
 			actor.ScopeID, actor.OrgID = selected.ID, selected.PhysicalScopeID
-			var row struct{ ProjectID uuid.UUID }
-			found := tx.Raw(`SELECT project_id FROM canvas.document WHERE id=? AND NOT is_delete`, document).Scan(&row)
-			if found.Error != nil {
-				return found.Error
+			project, err := canvaspg.NewStore(tx, nil).DocumentProject(ctx, document)
+			if err != nil {
+				return err
 			}
-			if found.RowsAffected != 1 {
-				return canvasapp.ErrNotFound
-			}
-			_, writable, err = authorizeSocketProject(ctx, tx, actor, row.ProjectID)
+			_, writable, err = authorizeSocketProject(ctx, tx, actor, project)
 			return err
 		})
 		return actor, writable, err
@@ -81,7 +80,7 @@ func WorkspaceProjectSocketAuthority(db *gorm.DB, auth *identityhttp.EmailAuthHa
 				return err
 			}
 			admission.Actor, admission.Writable = actor, writable
-			if err := readProjectPresentation(tx, project, &admission.Presentation); err != nil {
+			if err := readProjectPresentation(ctx, tx, project, &admission.Presentation); err != nil {
 				return err
 			}
 			admission.Versions = []canvasapp.AuthorityVersion{
@@ -90,7 +89,7 @@ func WorkspaceProjectSocketAuthority(db *gorm.DB, auth *identityhttp.EmailAuthHa
 				{Kind: "session", Subject: actor.SessionID, Revision: 1},
 				{Kind: "project", Subject: project, Revision: facts.Revision},
 			}
-			team, err := projectScopeVersions(tx, actor.ID, scope)
+			team, err := projectScopeVersions(ctx, tx, actor.ID, scope)
 			if err != nil {
 				return err
 			}
@@ -117,18 +116,17 @@ func authorizeSocketProject(ctx context.Context, tx *gorm.DB, actor identity.Pri
 	return facts, false, socketScopeError(err)
 }
 
-func readProjectPresentation(tx *gorm.DB, project uuid.UUID, out *canvasapp.ProjectPresentation) error {
-	query := tx.Raw(`SELECT p.initial_canvas_id AS main_canvas_id,p.name,p.status='archived' AS archived,
-COALESCE(u.display_name,'') AS owner_name FROM workspace.project p LEFT JOIN identity."user" u ON u.id=p.owner_id
-WHERE p.id=? AND NOT p.is_delete`, project).Scan(out)
-	if query.Error != nil {
-		return query.Error
+func readProjectPresentation(ctx context.Context, tx *gorm.DB, project uuid.UUID, out *canvasapp.ProjectPresentation) error {
+	facts, err := workspacepg.ReadCanvasProjectPresentation(ctx, tx, identitypg.AccountDisplayNames(tx), project)
+	if err != nil {
+		return socketScopeError(err)
 	}
-	if query.RowsAffected != 1 || out.MainCanvasID == uuid.Nil {
-		return canvasapp.ErrNotFound
+	*out = canvasapp.ProjectPresentation{
+		MainCanvasID: facts.MainCanvasID, Name: facts.Name, OwnerName: facts.OwnerName, Archived: facts.Archived,
 	}
 	return nil
 }
+
 func socketScopeError(err error) error {
 	if errors.Is(err, workspacesource.ErrScopeNotFound) || errors.Is(err, workspacesource.ErrProjectNotFound) {
 		return canvasapp.ErrNotFound

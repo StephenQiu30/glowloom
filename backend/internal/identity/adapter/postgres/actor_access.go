@@ -2,11 +2,13 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
@@ -47,15 +49,42 @@ func (s *Store) CheckRecentSession(ctx context.Context, actor application.Princi
 
 // CheckActive rechecks availability without granting any content or team role.
 func (s *Store) CheckActive(ctx context.Context, id uuid.UUID) error {
-	var present int
-	r := s.db.WithContext(ctx).Raw(`SELECT 1 FROM identity."user" WHERE id=? AND status='active' AND NOT is_delete AND email_key IS NOT NULL AND email_verified_at IS NOT NULL FOR SHARE`, id).Scan(&present)
-	if r.Error != nil {
-		return fmt.Errorf("read actor availability: %w", r.Error)
-	}
-	if r.RowsAffected != 1 {
+	var row struct{ ID uuid.UUID }
+	err := activeAccount(s.db.WithContext(ctx), id).Select("id").
+		Where("email_key IS NOT NULL AND email_verified_at IS NOT NULL").
+		Clauses(clause.Locking{Strength: "SHARE"}).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return application.ErrForbidden
 	}
+	if err != nil {
+		return fmt.Errorf("read actor availability: %w", err)
+	}
 	return nil
+}
+
+func activeAccount(tx *gorm.DB, id uuid.UUID) *gorm.DB {
+	return tx.Table("identity.user").Where("id = ? AND status = ? AND NOT is_delete", id, "active")
+}
+
+// AccountEpochs are the live account revisions used by downstream authority fences.
+type AccountEpochs struct {
+	SessionEpoch  int64
+	PlatformEpoch int64
+}
+
+// ReadActiveAccountEpochs returns the accepted actor's live authority versions.
+func (s *Store) ReadActiveAccountEpochs(ctx context.Context, id uuid.UUID) (AccountEpochs, error) {
+	var epochs AccountEpochs
+	err := activeAccount(s.db.WithContext(ctx), id).Select("session_epoch, platform_epoch").Take(&epochs).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return epochs, application.ErrForbidden
+	}
+	return epochs, err
+}
+
+// AccountDisplayNames projects Identity-owned names for an authorized business read.
+func AccountDisplayNames(tx *gorm.DB) *gorm.DB {
+	return tx.Table("identity.user").Select("id, display_name")
 }
 
 // CheckPlatformSession reuses current session checks and adds exact platform epoch authority.

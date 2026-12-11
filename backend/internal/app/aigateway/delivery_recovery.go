@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -25,16 +26,11 @@ import (
 // supplier URL is needed only while no complete owned original can be recovered.
 func (r *Runtime) deliveryInput(ctx context.Context, s deliverySource, result operation.GenerationResult, artifact operation.GeneratedArtifact, ordinal int) (*media.Downloaded, outputManifest, error) {
 	var manifest outputManifest
-	var row struct {
-		Manifest                                    []byte
-		ManifestSHA256, SHA256, ReceiptSHA256, Kind string
-		AssetID                                     uuid.UUID
+	row, exists, err := pggateway.ReadPreparingDeliveryManifest(ctx, r.DB, s.Call.ID, ordinal)
+	if err != nil {
+		return nil, manifest, err
 	}
-	q := r.DB.WithContext(ctx).Raw("SELECT manifest,manifest_sha256,sha256,receipt_sha256,kind,asset_id FROM ai.output WHERE request_id=? AND ordinal=? AND state='preparing'", s.Call.ID, ordinal).Scan(&row)
-	if q.Error != nil {
-		return nil, manifest, q.Error
-	}
-	if q.RowsAffected == 1 {
+	if exists {
 		if json.Unmarshal(row.Manifest, &manifest) != nil || domain.Digest(canonical(manifest)) != row.ManifestSHA256 || manifest.RequestID != s.Call.ID || manifest.AssetID != outputAssetID(s.Call.ID, ordinal) || manifest.AssetID != row.AssetID || manifest.ReceiptSHA != s.ReceiptSHA || manifest.ReceiptSHA != row.ReceiptSHA256 || manifest.SHA256 != row.SHA256 || manifest.Kind != row.Kind || manifest.Kind != artifact.Kind || manifest.Policy != s.Call.Model.OutputPolicy || manifest.ByteSize < 1 || manifest.ByteSize > 512<<20 || len(manifest.SHA256) != 64 || mediaExtension(manifest.MIMEType) == ".bin" {
 			return nil, manifest, domain.ErrConflict
 		}
@@ -50,7 +46,7 @@ func (r *Runtime) deliveryInput(ctx context.Context, s deliverySource, result op
 	if err != nil {
 		return nil, manifest, err
 	}
-	if q.RowsAffected == 1 {
+	if exists {
 		if file.SHA256 != manifest.SHA256 || file.Size != manifest.ByteSize || file.MIMEType != manifest.MIMEType {
 			_ = file.Close()
 			return nil, manifest, media.ErrObjectMismatch
@@ -87,13 +83,12 @@ func (r *Runtime) recoverOriginal(ctx context.Context, s deliverySource, m outpu
 	owner := media.StorageWorkOwner{Kind: media.StorageWorkKindOperation, OwnerID: s.Call.Project, WorkID: outputWorkID(s.Call.ID, m.AssetID, m.Ordinal)}
 	key := path.Join("projects", s.Call.Project.String(), m.Kind, s.Created.UTC().Format("2006/01"), m.AssetID.String()+mediaExtension(m.MIMEType))
 	if s.Call.Project == uuid.Nil {
-		var voice voiceIntentRow
-		q := r.DB.WithContext(ctx).Raw("SELECT * FROM ai.voice_intent WHERE request_id=?", s.Call.ID).Scan(&voice)
-		if q.Error != nil {
-			return nil, false, q.Error
+		voice, found, err := pggateway.ReadVoiceIntent(ctx, r.DB, s.Call.ID)
+		if err != nil {
+			return nil, false, err
 		}
 		var personal subject.VoiceOwner
-		if q.RowsAffected != 1 || json.Unmarshal(voice.Owner, &personal) != nil || voice.ActorID != s.Call.Actor || voice.ScopeID != s.Call.Scope || personal.ScopeID != s.Call.Scope || personal.PersonalOrgID == uuid.Nil {
+		if !found || json.Unmarshal(voice.Owner, &personal) != nil || voice.ActorID != s.Call.Actor || voice.ScopeID != s.Call.Scope || personal.ScopeID != s.Call.Scope || personal.PersonalOrgID == uuid.Nil {
 			return nil, false, domain.ErrConflict
 		}
 		owner = media.StorageWorkOwner{Kind: media.StorageWorkKindSubjectVoice, OwnerID: s.Call.Scope, WorkID: s.Call.ID}

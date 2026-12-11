@@ -1,0 +1,109 @@
+package postgres
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
+)
+
+// ProjectCanvasScope identifies the Workspace owner of a Canvas project.
+type ProjectCanvasScope struct {
+	OrgID            uuid.UUID
+	OwnerScopeID     uuid.UUID
+	ScopeKind        string
+	ScopeOwner       *uuid.UUID
+	IndependentMedia bool
+}
+
+// ReadProjectCanvasScope resolves a live project's owning scope before authorization.
+func ReadProjectCanvasScope(ctx context.Context, tx *gorm.DB, projectID uuid.UUID) (ProjectCanvasScope, error) {
+	var facts ProjectCanvasScope
+	err := tx.WithContext(ctx).Table("workspace.project AS p").
+		Select("p.org_id, p.owner_scope_id, p.independent_media, s.kind AS scope_kind, s.owner_user_id AS scope_owner").
+		Joins("JOIN workspace.creation_scope s ON s.id = p.owner_scope_id").
+		Where("p.id = ? AND NOT p.is_delete", projectID).Take(&facts).Error
+	return facts, projectCanvasLookupError(err)
+}
+
+// TeamCanvasTarget is the Workspace identity used to issue a team invitation.
+type TeamCanvasTarget struct {
+	TeamID uuid.UUID
+	OrgID  uuid.UUID
+}
+
+// ReadTeamCanvasTarget checks the Canvas binding against the current project and team.
+func ReadTeamCanvasTarget(ctx context.Context, tx *gorm.DB, projectID, scopeID uuid.UUID) (TeamCanvasTarget, error) {
+	var target TeamCanvasTarget
+	err := tx.WithContext(ctx).Table("workspace.project AS p").
+		Select("s.team_id, p.org_id").
+		Joins("JOIN workspace.creation_scope s ON s.id = p.owner_scope_id AND s.kind = ?", "team").
+		Where("p.id = ? AND p.owner_scope_id = ? AND NOT p.is_delete AND p.status IN ?", projectID, scopeID, readableProjectStates()).
+		Take(&target).Error
+	return target, projectCanvasLookupError(err)
+}
+
+// CanvasScopeEpochs are the current team and membership revisions used to fence Canvas writes.
+type CanvasScopeEpochs struct {
+	TeamID      *uuid.UUID
+	ScopeEpoch  *int64
+	MemberEpoch *int64
+}
+
+// ReadCanvasScopeEpochs reads the versions in one statement after acquiring the scope locks.
+func ReadCanvasScopeEpochs(ctx context.Context, tx *gorm.DB, actorID, scopeID uuid.UUID) (CanvasScopeEpochs, error) {
+	var epochs CanvasScopeEpochs
+	err := tx.WithContext(ctx).Table("workspace.creation_scope AS s").
+		Select("s.team_id, t.auth_epoch AS scope_epoch, m.auth_epoch AS member_epoch").
+		Joins("LEFT JOIN workspace.team t ON t.id = s.team_id").
+		Joins("LEFT JOIN workspace.team_member m ON m.team_id = s.team_id AND m.user_id = ?", actorID).
+		Where("s.id = ?", scopeID).Take(&epochs).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return epochs, workspacesource.ErrScopeNotFound
+	}
+	return epochs, err
+}
+
+// CanvasProjectPresentation is the Workspace view of a project's main canvas.
+type CanvasProjectPresentation struct {
+	MainCanvasID uuid.UUID
+	Name         string
+	Archived     bool
+	OwnerName    string
+}
+
+// ReadCanvasProjectPresentation projects an authorized project and its optional
+// owner name in a single snapshot. ownerNames supplies the Identity columns id and display_name.
+func ReadCanvasProjectPresentation(ctx context.Context, tx, ownerNames *gorm.DB, projectID uuid.UUID) (CanvasProjectPresentation, error) {
+	var row struct {
+		MainCanvasID *uuid.UUID
+		Name, Status string
+		OwnerName    *string
+	}
+	err := tx.WithContext(ctx).Table("workspace.project AS p").
+		Select("p.initial_canvas_id AS main_canvas_id, p.name, p.status, owners.display_name AS owner_name").
+		Joins("LEFT JOIN (?) AS owners ON owners.id = p.owner_id", ownerNames).
+		Where("p.id = ? AND NOT p.is_delete", projectID).Take(&row).Error
+	if err != nil {
+		return CanvasProjectPresentation{}, projectCanvasLookupError(err)
+	}
+	if row.MainCanvasID == nil || *row.MainCanvasID == uuid.Nil {
+		return CanvasProjectPresentation{}, workspacesource.ErrProjectNotFound
+	}
+	facts := CanvasProjectPresentation{MainCanvasID: *row.MainCanvasID, Name: row.Name, Archived: row.Status == domain.ProjectStatusArchived}
+	if row.OwnerName != nil {
+		facts.OwnerName = *row.OwnerName
+	}
+	return facts, nil
+}
+
+func projectCanvasLookupError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return workspacesource.ErrProjectNotFound
+	}
+	return err
+}

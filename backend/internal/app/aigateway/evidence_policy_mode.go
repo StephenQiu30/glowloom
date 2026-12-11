@@ -31,7 +31,7 @@ func changeEvidenceWriter(ctx context.Context, db *gorm.DB, project, actor uuid.
 		return domain.ErrInvalid
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "evidence/"+project.String()).Error; err != nil {
+		if err := evidencepg.LockPolicyChange(ctx, tx, project); err != nil {
 			return err
 		}
 		org, err := evidencepg.ReadPolicyOrg(tx, project)

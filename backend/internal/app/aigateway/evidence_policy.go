@@ -10,6 +10,8 @@ import (
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -29,14 +31,14 @@ func configureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUI
 		return domain.ErrInvalid
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "evidence/"+project.String()).Error; err != nil {
+		if err := evidencepg.LockPolicyChange(ctx, tx, project); err != nil {
 			return err
 		}
 		if !enabled {
 			return evidencepg.DisablePolicy(tx, project)
 		}
-		var org uuid.UUID
-		if err := tx.Raw("SELECT org_id FROM workspace.project WHERE id=? AND status='active' AND NOT is_delete", project).Row().Scan(&org); err != nil {
+		org, err := pgworkspace.ReadActiveProjectOrg(ctx, tx, project)
+		if err != nil {
 			return err
 		}
 		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, identity.Principal{ID: actor, OrgID: org}, project, true)
@@ -66,8 +68,8 @@ func configureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUI
 		if policy.ReleaseID == uuid.Nil {
 			return fmt.Errorf("configure an available text.embed model in project model defaults: %w", domain.ErrUnavailable)
 		}
-		var over bool
-		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.budget WHERE scope_id=? AND id=? AND held+spent>?)", access.OwnerScopeID, policy.BudgetID, credits).Row().Scan(&over); err != nil {
+		over, err := pggateway.BudgetExceedsAllowance(ctx, tx, access.OwnerScopeID, policy.BudgetID, credits)
+		if err != nil {
 			return err
 		}
 		if over {

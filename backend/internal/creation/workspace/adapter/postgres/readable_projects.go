@@ -67,3 +67,18 @@ func lockProjectForScope(ctx context.Context, query *gorm.DB, projectID uuid.UUI
 	result := query.WithContext(ctx).Where("id = ?", projectID).Clauses(clause.Locking{Strength: "SHARE"}).Find(&row)
 	return result.Error == nil && result.RowsAffected == 1, result.Error
 }
+
+// PublishedWorkProjects projects live project IDs for viewing an existing public
+// work. The caller supplies the formal publication and Media visibility checks.
+func PublishedWorkProjects(tx *gorm.DB) *gorm.DB {
+	return tx.Table("workspace.project").Select("id").Where("NOT is_delete")
+}
+
+// ReadActiveProjectOrg resolves the project organization ahead of a separate
+// worker authorization check in the caller's transaction.
+func ReadActiveProjectOrg(ctx context.Context, tx *gorm.DB, id uuid.UUID) (uuid.UUID, error) {
+	var org uuid.UUID
+	err := tx.WithContext(ctx).Table("workspace.project").Select("org_id").
+		Where("id = ? AND status = ? AND NOT is_delete", id, domain.ProjectStatusActive).Row().Scan(&org)
+	return org, err
+}

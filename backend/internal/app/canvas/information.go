@@ -57,7 +57,7 @@ func (s *Information) Read(ctx context.Context, actor identity.Principal, id uui
 			return err
 		}
 		var project app.ProjectPresentation
-		if err := readProjectPresentation(tx, document.ProjectID, &project); err != nil {
+		if err := readProjectPresentation(ctx, tx, document.ProjectID, &project); err != nil {
 			return err
 		}
 		usage := app.CanvasUsage{

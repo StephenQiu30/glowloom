@@ -41,3 +41,12 @@ func (s *Store) syncRunLimit(ctx context.Context, tx *gorm.DB, call domain.Call)
 	}
 	return nil
 }
+
+// BudgetExceedsAllowance reports whether the scope's held and spent credits
+// exceed a proposed allowance. An uninitialized budget has no commitment.
+func BudgetExceedsAllowance(ctx context.Context, tx *gorm.DB, scope, budget uuid.UUID, credits int64) (bool, error) {
+	var n int64
+	err := tx.WithContext(ctx).Table("ai.budget").
+		Where("scope_id = ? AND id = ? AND held + spent > ?", scope, budget, credits).Count(&n).Error
+	return n != 0, err
+}

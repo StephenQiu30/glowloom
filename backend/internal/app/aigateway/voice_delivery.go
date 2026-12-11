@@ -11,6 +11,7 @@ import (
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -48,7 +49,7 @@ func (r *Runtime) deliverVoice(ctx context.Context, source deliverySource, row v
 		return err
 	}
 	return r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.verifyDeliveryClaim(tx, row.RequestID, token, manifest); err != nil {
+		if err := pggateway.VerifyDeliveryClaim(ctx, tx, row.RequestID, token, domain.Digest(canonical(manifest))); err != nil {
 			return err
 		}
 		if _, err := subjectwire.NewVoiceAccess(tx).Worker(ctx, work); err != nil {
@@ -60,7 +61,8 @@ func (r *Runtime) deliverVoice(ctx context.Context, source deliverySource, row v
 			return err
 		}
 		voice := &subject.VoiceJobResult{AssetID: accepted.ID, AssetRevision: accepted.Revision, Kind: "audio", MIMEType: accepted.MIMEType, FileName: accepted.FileName, LibraryItemID: accepted.ID, LibrarySource: "subject"}
-		return finishDelivery(tx, row.RequestID, token, "ready", OutputSummary{RequestID: row.RequestID, AssetID: accepted.ID, Kind: "audio", Status: "ready", SHA256: manifest.SHA256, Voice: voice})
+		summary := OutputSummary{RequestID: row.RequestID, AssetID: accepted.ID, Kind: "audio", Status: "ready", SHA256: manifest.SHA256, Voice: voice}
+		return pggateway.FinishDelivery(ctx, tx, row.RequestID, token, "ready", canonical(summary))
 	})
 }
 

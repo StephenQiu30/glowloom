@@ -429,12 +429,13 @@ func TestGatewayURLDeliveryRecoversOwnOriginalAfterSQLFailureAndUpstreamExpiry(t
 			var fail atomic.Bool
 			fail.Store(true)
 			const callback = "fixture:ai-output-commit-failure"
-			require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register(callback, func(tx *gorm.DB) {
-				if strings.HasPrefix(tx.Statement.SQL.String(), "UPDATE ai.output SET state=") && fail.CompareAndSwap(true, false) {
+			require.NoError(t, db.Callback().Update().Before("gorm:update").Register(callback, func(tx *gorm.DB) {
+				values, ok := tx.Statement.Dest.(map[string]any)
+				if tx.Statement.Table == "output" && ok && values["state"] == "ready" && fail.CompareAndSwap(true, false) {
 					_ = tx.AddError(injected)
 				}
 			}))
-			t.Cleanup(func() { _ = db.Callback().Raw().Remove(callback) })
+			t.Cleanup(func() { _ = db.Callback().Update().Remove(callback) })
 			require.ErrorIs(t, runtime.Deliver(t.Context(), call.ID), injected)
 			require.EqualValues(t, 1, requests.Load())
 			require.Equal(t, 3, objects.writes)

@@ -314,3 +314,25 @@ func RequestStop(ctx context.Context, tx *gorm.DB, kind string, match any) error
 		Where("stop_requested_at IS NULL").
 		Update("stop_requested_at", time.Now().UTC()).Error
 }
+
+// IsFailed reports whether the original business task was parked for manual recovery.
+func IsFailed(ctx context.Context, tx *gorm.DB, kind, id string) (bool, error) {
+	var n int64
+	err := tx.WithContext(ctx).Model(&taskWorkRow{}).Where("kind = ? AND business_id = ? AND failed_at IS NOT NULL", kind, id).
+		Count(&n).Error
+	return n == 1, err
+}
+
+// ReopenFailed reopens an incomplete, expired task only if its business record
+// is eligible in the same SQL statement. A new epoch fences the old worker.
+func ReopenFailed(ctx context.Context, tx *gorm.DB, kind, id string, at time.Time, eligible *gorm.DB) (bool, error) {
+	q := tx.WithContext(ctx).Model(&taskWorkRow{}).
+		Where("kind = ? AND business_id = ? AND failed_at IS NOT NULL AND completed_at IS NULL", kind, id).
+		Where("(lease_until IS NULL OR lease_until <= clock_timestamp())").
+		Where("EXISTS (?)", eligible).
+		Updates(map[string]any{
+			"failed_at": nil, "failures": 0, "owner": nil, "lease_until": nil,
+			"stop_requested_at": nil, "epoch": gorm.Expr("epoch + ?", 1), "next_run_at": at,
+		})
+	return q.RowsAffected == 1, q.Error
+}

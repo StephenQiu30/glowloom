@@ -14,6 +14,7 @@ import (
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -86,15 +87,15 @@ func (r *Runtime) freezeReferences(ctx context.Context, tx *gorm.DB, a identity.
 }
 func (r *Runtime) mediaReferences(ctx context.Context, d application.Dispatch, refs []domain.Reference) ([]operation.ProviderReference, error) {
 	var a identity.Principal
-	var row struct{ Actor []byte }
-	if err := r.DB.WithContext(ctx).Raw("SELECT actor FROM ai.job WHERE request_id=?", d.Call.ID).Scan(&row).Error; err != nil {
+	raw, err := pggateway.ReadDeliveryJobActor(ctx, r.DB, d.Call.ID)
+	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(row.Actor, &a); err != nil || a.ID != d.Call.Actor {
+	if err := json.Unmarshal(raw, &a); err != nil || a.ID != d.Call.Actor {
 		return nil, domain.ErrForbidden
 	}
 	facts := make([]operation.ProjectMediaObject, 0, len(refs))
-	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if a.SessionID != uuid.Nil {
 			if err := Authority(ctx, tx, a, d.Call.Scope, d.Call.Project, false); err != nil {
 				return err

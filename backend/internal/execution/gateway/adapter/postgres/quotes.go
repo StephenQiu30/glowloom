@@ -181,3 +181,12 @@ func (s *Store) RecoverReceipts(ctx context.Context, limit int) error {
 	}
 	return nil
 }
+
+// ReadStoredQuoteContract loads an already authorized frozen quote for display,
+// including after the quote is no longer valid for execution.
+func ReadStoredQuoteContract(ctx context.Context, tx *gorm.DB, scope, id uuid.UUID) ([]byte, error) {
+	var row struct{ Contract []byte }
+	err := tx.WithContext(ctx).Table("ai.quote").Select("contract").Where("scope_id = ? AND id = ?", scope, id).
+		Find(&row).Error
+	return row.Contract, err
+}

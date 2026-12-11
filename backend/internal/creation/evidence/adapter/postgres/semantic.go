@@ -1,6 +1,8 @@
 package postgres
 
 import (
+	"context"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -105,4 +107,10 @@ func ReadEmbeddingPassage(tx *gorm.DB, project uuid.UUID, ref evidence.Reference
 func ReadPolicyOrg(tx *gorm.DB, project uuid.UUID) (org uuid.UUID, err error) {
 	err = tx.Raw("SELECT p.org_id"+policySource, project).Row().Scan(&org)
 	return org, err
+}
+
+// LockPolicyChange serializes changes for a project, including first-time setup
+// before a policy row exists. The advisory lock ends with the caller's transaction.
+func LockPolicyChange(ctx context.Context, tx *gorm.DB, project uuid.UUID) error {
+	return tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "evidence/"+project.String()).Error
 }

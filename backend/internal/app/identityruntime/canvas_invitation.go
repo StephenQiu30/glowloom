@@ -11,6 +11,7 @@ import (
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -33,14 +34,14 @@ func serviceCanvasInvitationAccess(tx *gorm.DB, bindings CanvasBindingReader) id
 		if err != nil {
 			return identity.CanvasInvitationTarget{}, err
 		}
-		var workspace struct{ TeamID, OrgID uuid.UUID }
-		row := tx.WithContext(ctx).Raw(`SELECT s.team_id,p.org_id
-FROM workspace.project p JOIN workspace.creation_scope s ON s.id=p.owner_scope_id AND s.kind='team'
-WHERE p.id=? AND p.owner_scope_id=? AND NOT p.is_delete AND p.status IN ('active','archived')`, binding.ProjectID, binding.ScopeID).Scan(&workspace)
-		if row.Error != nil {
-			return identity.CanvasInvitationTarget{}, row.Error
+		workspace, err := workspacepg.ReadTeamCanvasTarget(ctx, tx, binding.ProjectID, binding.ScopeID)
+		if errors.Is(err, workspacesource.ErrProjectNotFound) {
+			return identity.CanvasInvitationTarget{}, identity.ErrCanvasInvitationTarget
 		}
-		if row.RowsAffected != 1 || workspace.TeamID == uuid.Nil {
+		if err != nil {
+			return identity.CanvasInvitationTarget{}, err
+		}
+		if workspace.TeamID == uuid.Nil {
 			return identity.CanvasInvitationTarget{}, identity.ErrCanvasInvitationTarget
 		}
 		target := identity.CanvasInvitationTarget{TeamID: workspace.TeamID, CanvasInvitationDestination: identity.CanvasInvitationDestination{

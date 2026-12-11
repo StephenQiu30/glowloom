@@ -15,7 +15,7 @@ import (
 // ReadProjectAspectRatio reads an authorized project setting. When lock is set,
 // the caller keeps its transaction open through any dependent write.
 func ReadProjectAspectRatio(ctx context.Context, tx *gorm.DB, id uuid.UUID, lock bool) (string, error) {
-	query := tx.WithContext(ctx).Table("workspace.project").Select("aspect_ratio").Where("id = ?", id)
+	query := tx.WithContext(ctx).Table("workspace.project").Select("aspect_ratio").Where("id = ? AND NOT is_delete", id)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "SHARE"})
 	}

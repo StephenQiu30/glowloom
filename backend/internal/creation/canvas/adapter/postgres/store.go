@@ -45,14 +45,11 @@ func documentProject(tx *gorm.DB, id uuid.UUID) (uuid.UUID, error) {
 		return uuid.Nil, identityapp.ErrForbidden
 	}
 	var row struct{ ProjectID uuid.UUID }
-	r := tx.Raw(`SELECT project_id FROM canvas.document WHERE id=? AND NOT is_delete`, id).Scan(&row)
-	if r.Error != nil {
-		return uuid.Nil, r.Error
-	}
-	if r.RowsAffected != 1 {
+	err := tx.Table("canvas.document").Select("project_id").Where("id = ? AND NOT is_delete", id).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return uuid.Nil, application.ErrNotFound
 	}
-	return row.ProjectID, nil
+	return row.ProjectID, err
 }
 
 // List reads document summaries after rechecking organization and project access.

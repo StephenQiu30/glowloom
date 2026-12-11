@@ -21,6 +21,7 @@ import (
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 func submission(row creationRow) (operation.Submission, error) {
@@ -43,18 +44,15 @@ func (c Creation) CurrentSubmission(ctx context.Context, a identity.Principal, p
 		if err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).AuthorizeInputOwner(ctx, a, p, owner); err != nil {
 			return err
 		}
-		var slot struct {
-			Epoch      int64
-			CreationID *uuid.UUID
-		}
-		if err := tx.Raw("SELECT epoch,creation_id FROM ai.creation_slot WHERE actor_id=? AND project_id=? AND owner_key=?", a.ID, p, owner.Key()).Scan(&slot).Error; err != nil {
+		slot, err := pggateway.ReadCreationSlot(ctx, tx, a.ID, p, owner.Key(), false)
+		if err != nil {
 			return err
 		}
 		out.Epoch = slot.Epoch
 		if slot.CreationID == nil {
 			return nil
 		}
-		row, err := c.row(tx, a, p, *slot.CreationID)
+		row, err := pggateway.ReadCreation(ctx, tx, a.ScopeID, p, *slot.CreationID)
 		if err != nil {
 			return err
 		}
@@ -75,21 +73,18 @@ func (c Creation) ResolveSubmission(ctx context.Context, a identity.Principal, i
 		if err := c.auth()(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT id FROM ai.creation WHERE id=? FOR UPDATE", in.ID).Error; err != nil {
+		if err := pggateway.LockCreation(ctx, tx, in.ID); err != nil {
 			return err
 		}
-		row, err := c.row(tx, a, in.ProjectID, in.ID)
+		row, err := pggateway.ReadCreation(ctx, tx, a.ScopeID, in.ProjectID, in.ID)
 		if err != nil {
 			return err
 		}
 		if row.ActorID != a.ID || row.OwnerKey == nil {
 			return domain.ErrForbidden
 		}
-		var slot struct {
-			Epoch      int64
-			CreationID *uuid.UUID
-		}
-		if err := tx.Raw("SELECT epoch,creation_id FROM ai.creation_slot WHERE actor_id=? AND project_id=? AND owner_key=? FOR UPDATE", a.ID, in.ProjectID, *row.OwnerKey).Scan(&slot).Error; err != nil {
+		slot, err := pggateway.ReadCreationSlot(ctx, tx, a.ID, in.ProjectID, *row.OwnerKey, true)
+		if err != nil {
 			return err
 		}
 		if row.State == "closed" {
@@ -114,11 +109,8 @@ func (c Creation) ResolveSubmission(ctx context.Context, a identity.Principal, i
 		if row.State == "quoted" && in.Action != "discard_quote" {
 			return domain.ErrConflict
 		}
-		if err := tx.Exec("UPDATE ai.creation SET state='closed' WHERE id=?", row.ID).Error; err != nil {
-			return err
-		}
 		out.Epoch = slot.Epoch + 1
-		return tx.Exec("UPDATE ai.creation_slot SET epoch=?,creation_id=NULL WHERE actor_id=? AND project_id=? AND owner_key=?", out.Epoch, a.ID, in.ProjectID, *row.OwnerKey).Error
+		return pggateway.CloseCreationAndAdvanceSlot(ctx, tx, a.ID, in.ProjectID, row.ID, *row.OwnerKey, out.Epoch)
 	})
 	return out, err
 }
@@ -130,18 +122,18 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		row, err := c.row(tx, a, p, id)
+		row, err := pggateway.ReadCreation(ctx, tx, a.ScopeID, p, id)
 		if err != nil {
 			return err
 		}
 		call, err := c.store(tx, a).LoadQuote(ctx, a.ScopeID, id)
 		if err != nil {
 			// An expired unconfirmed quote remains readable but cannot buy an execution.
-			var q struct{ Contract []byte }
-			if e := tx.Raw("SELECT contract FROM ai.quote WHERE id=?", id).Scan(&q).Error; e != nil {
-				return e
+			raw, readErr := pggateway.ReadStoredQuoteContract(ctx, tx, a.ScopeID, id)
+			if readErr != nil {
+				return readErr
 			}
-			if json.Unmarshal(q.Contract, &call) != nil {
+			if json.Unmarshal(raw, &call) != nil {
 				return err
 			}
 		}
@@ -189,17 +181,13 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 				out.Source = &canvasSource
 			}
 		}
-		var created time.Time
-		if e := tx.Raw("SELECT created_at FROM ai.creation WHERE id=?", id).Row().Scan(&created); e != nil {
-			return e
-		}
-		out.CreateTime = created
-		out.UpdateTime = created
-		var n int64
-		if err := tx.Raw("SELECT count(*) FROM ai.request WHERE id=?", id).Scan(&n).Error; err != nil {
+		out.CreateTime = row.CreatedAt
+		out.UpdateTime = row.CreatedAt
+		hasRequest, err := pggateway.HasRequest(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		if n == 0 {
+		if !hasRequest {
 			if out.Source != nil && out.Source.ShotID != nil && !time.Now().Before(quote.ExpiresAt) {
 				out.Status = operationdomain.StatusExpired
 			}
@@ -231,7 +219,7 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 				if variable {
 					return nil
 				}
-				return projectMediaDelivery(tx, p, id, record, &out)
+				return projectMediaDelivery(ctx, tx, p, id, record, &out)
 			}
 		case "received":
 			out.Status = "succeeded"
@@ -248,8 +236,8 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 						return err
 					}
 					if charge > record.Held {
-						var available int64
-						if err := tx.Raw("SELECT available FROM ai.account WHERE scope_id=?", a.ScopeID).Row().Scan(&available); err != nil {
+						available, err := pggateway.ReadAccountAvailability(ctx, tx, a.ScopeID)
+						if err != nil {
 							return err
 						}
 						if charge-record.Held > available {
@@ -262,7 +250,7 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 			if call.Model.UsesVideoDeliveryMeter() {
 				out.BillingOutcome.ReconciliationRequired = false
 				out.BillingOutcome.EvidencePresent = record.Receipt != nil
-				return projectMediaDelivery(tx, p, id, record, &out)
+				return projectMediaDelivery(ctx, tx, p, id, record, &out)
 			}
 		case "pending":
 			out.Status = "submitted"
@@ -300,7 +288,7 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 				return nil
 			}
 			if call.Model.Protocol == "media" {
-				return projectMediaDelivery(tx, p, id, record, &out)
+				return projectMediaDelivery(ctx, tx, p, id, record, &out)
 			}
 			text, e := resultText(record, call.Model)
 			if e != nil {
@@ -319,25 +307,19 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 	return out, err
 }
 
-func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Record, out *operation.TaskDetail) error {
+func projectMediaDelivery(ctx context.Context, tx *gorm.DB, project, id uuid.UUID, record domain.Record, out *operation.TaskDetail) error {
 	out.Status = "ingesting"
 	out.BillingOutcome.DeliveryState = "pending"
-	var work struct{ Failed bool }
-	if err := tx.Raw("SELECT failed_at IS NOT NULL AS failed FROM infra.task_work WHERE kind=? AND business_id=?", pggateway.DeliveryKind, id.String()).Scan(&work).Error; err != nil {
+	failed, err := taskruntime.IsFailed(ctx, tx, pggateway.DeliveryKind, id.String())
+	if err != nil {
 		return err
 	}
-	if work.Failed {
+	if failed {
 		out.BillingOutcome.DeliveryState = "recoverable"
 		out.Status = "failed"
 	}
-	var artifacts []struct {
-		AssetID       uuid.UUID
-		Ordinal       int
-		State, SHA256 string
-		Kind          mediadomain.Kind
-		Summary       []byte
-	}
-	if err := tx.Raw("SELECT asset_id,ordinal,state,kind,sha256,summary FROM ai.output WHERE request_id=? ORDER BY ordinal", id).Scan(&artifacts).Error; err != nil {
+	artifacts, err := pggateway.ListDeliveryOutputs(ctx, tx, id)
+	if err != nil {
 		return err
 	}
 	expected := 1
@@ -355,15 +337,15 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 		}
 		var summary OutputSummary
 		if json.Unmarshal(artifact.Summary, &summary) != nil || summary.AssetID != artifact.AssetID ||
-			summary.Kind != string(artifact.Kind) || summary.SHA256 != artifact.SHA256 {
+			summary.Kind != artifact.Kind || summary.SHA256 != artifact.SHA256 {
 			return domain.ErrInvalid
 		}
 		sequence := artifact.Ordinal - 1
 		item := operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/"+strconv.Itoa(sequence))),
 			Sequence: int32(sequence), Kind: summary.Kind, ModerationStatus: "pending", CreateTime: record.Created}
 		if artifact.State == "ready" {
-			read := media.GatewayDeliveryIdentity{ProjectID: project, RequestID: id, AssetID: artifact.AssetID, Kind: artifact.Kind, SHA256: artifact.SHA256}
-			_, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(tx.Statement.Context, read)
+			read := media.GatewayDeliveryIdentity{ProjectID: project, RequestID: id, AssetID: artifact.AssetID, Kind: mediadomain.Kind(artifact.Kind), SHA256: artifact.SHA256}
+			_, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(ctx, read)
 			if err != nil {
 				return err
 			}
@@ -398,7 +380,9 @@ func (c Creation) List(ctx context.Context, a identity.Principal, p uuid.UUID) (
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		return tx.Raw("SELECT id FROM ai.creation WHERE project_id=? AND scope_id=? ORDER BY created_at DESC,id DESC LIMIT 100", p, a.ScopeID).Scan(&ids).Error
+		var err error
+		ids, err = pggateway.ListRecentCreationIDs(ctx, tx, a.ScopeID, p)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -416,10 +400,9 @@ func (c Creation) StoryboardCandidates(ctx context.Context, a identity.Principal
 		if err := c.auth()(ctx, tx, a, a.ScopeID, projectID, false); err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT id FROM ai.creation
-			WHERE project_id=? AND scope_id=? AND source->>'canvas_id'=? AND source->>'node_id'=? AND source->>'shot_id'=?
-			ORDER BY created_at DESC,id DESC`,
-			projectID, a.ScopeID, canvasID.String(), boardID.String(), shotID.String()).Scan(&ids).Error
+		var err error
+		ids, err = pggateway.ListShotCreationIDs(ctx, tx, a.ScopeID, projectID, canvasID, boardID, shotID)
+		return err
 	})
 	if err != nil {
 		return nil, err

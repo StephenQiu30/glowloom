@@ -2,11 +2,13 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -63,12 +65,11 @@ func (s *ScopeStore) LoadScopeFacts(ctx context.Context, actor, scope uuid.UUID)
 			return err
 		}
 		facts.ActorAvailable = true
-		r := tx.Raw(`SELECT id,kind,owner_user_id,team_id,physical_scope_id FROM workspace.creation_scope WHERE id=? FOR SHARE`, scope).Scan(&facts.Scope)
-		if r.Error != nil {
-			return fmt.Errorf("read creation scope: %w", r.Error)
-		}
-		if r.RowsAffected != 1 {
-			return workspacesource.ErrScopeNotFound
+		lock := clause.Locking{Strength: "SHARE"}
+		err := tx.Table("workspace.creation_scope").Select("id, kind, owner_user_id, team_id, physical_scope_id").
+			Where("id = ?", scope).Clauses(lock).Take(&facts.Scope).Error
+		if err != nil {
+			return scopeFactsError("read creation scope", err)
 		}
 		if facts.Scope.Kind == "personal" {
 			return nil
@@ -80,24 +81,27 @@ func (s *ScopeStore) LoadScopeFacts(ctx context.Context, actor, scope uuid.UUID)
 			Status            string
 			GovernanceBlocked bool
 		}
-		r = tx.Raw(`SELECT status,governance_blocked FROM workspace.team WHERE id=? FOR SHARE`, *facts.Scope.TeamID).Scan(&team)
-		if r.Error != nil {
-			return fmt.Errorf("read scope team: %w", r.Error)
-		}
-		if r.RowsAffected != 1 {
-			return workspacesource.ErrScopeNotFound
+		err = tx.Table("workspace.team").Select("status, governance_blocked").
+			Where("id = ?", *facts.Scope.TeamID).Clauses(lock).Take(&team).Error
+		if err != nil {
+			return scopeFactsError("read scope team", err)
 		}
 		facts.TeamStatus, facts.GovernanceBlocked = team.Status, team.GovernanceBlocked
 		var member struct{ Status, Role string }
-		r = tx.Raw(`SELECT status,role FROM workspace.team_member WHERE team_id=? AND user_id=? FOR SHARE`, *facts.Scope.TeamID, actor).Scan(&member)
-		if r.Error != nil {
-			return fmt.Errorf("read scope membership: %w", r.Error)
-		}
-		if r.RowsAffected != 1 {
-			return workspacesource.ErrScopeNotFound
+		err = tx.Table("workspace.team_member").Select("status, role").
+			Where("team_id = ? AND user_id = ?", *facts.Scope.TeamID, actor).Clauses(lock).Take(&member).Error
+		if err != nil {
+			return scopeFactsError("read scope membership", err)
 		}
 		facts.MemberStatus, facts.MemberRole = member.Status, member.Role
 		return nil
 	})
 	return facts, err
+}
+
+func scopeFactsError(operation string, err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return workspacesource.ErrScopeNotFound
+	}
+	return fmt.Errorf("%s: %w", operation, err)
 }

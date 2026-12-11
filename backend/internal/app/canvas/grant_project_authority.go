@@ -10,8 +10,10 @@ import (
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
+	identitypg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -27,20 +29,9 @@ func WorkspaceGrantProjectAuthority(db *gorm.DB) GrantProjectAuthority {
 		}
 		admission := app.AccessAdmission{DocumentID: *grant.Scope.CanvasID, ProjectID: project, ExpiresAt: grant.ExpiresAt}
 		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			var row struct {
-				OrgID            uuid.UUID
-				OwnerScopeID     uuid.UUID
-				ScopeKind        string
-				ScopeOwner       *uuid.UUID
-				IndependentMedia bool
-			}
-			found := tx.Raw(`SELECT p.org_id,p.owner_scope_id,p.independent_media,s.kind AS scope_kind,s.owner_user_id AS scope_owner
-FROM workspace.project p JOIN workspace.creation_scope s ON s.id=p.owner_scope_id WHERE p.id=? AND NOT p.is_delete`, project).Scan(&row)
-			if found.Error != nil {
-				return found.Error
-			}
-			if found.RowsAffected != 1 {
-				return app.ErrNotFound
+			row, err := workspacepg.ReadProjectCanvasScope(ctx, tx, project)
+			if err != nil {
+				return socketScopeError(err)
 			}
 			if grant.Scope.ProjectID != project || grant.Scope.ScopeID != row.OwnerScopeID || grant.Scope.OrgID != row.OrgID {
 				if row.ScopeKind != "personal" || row.ScopeOwner == nil || *row.ScopeOwner != grant.Scope.ActorID || !row.IndependentMedia {
@@ -57,13 +48,9 @@ FROM workspace.project p JOIN workspace.creation_scope s ON s.id=p.owner_scope_i
 			if err != nil {
 				return socketScopeError(err)
 			}
-			var account struct{ SessionEpoch, PlatformEpoch int64 }
-			found = tx.Raw(`SELECT session_epoch,platform_epoch FROM identity."user" WHERE id=? AND status='active' AND NOT is_delete`, actor.ID).Scan(&account)
-			if found.Error != nil {
-				return found.Error
-			}
-			if found.RowsAffected != 1 {
-				return identity.ErrForbidden
+			account, err := identitypg.NewStore(tx).ReadActiveAccountEpochs(ctx, actor.ID)
+			if err != nil {
+				return err
 			}
 			admission.Actor = actor
 			admission.Versions = []app.AuthorityVersion{
@@ -73,7 +60,7 @@ FROM workspace.project p JOIN workspace.creation_scope s ON s.id=p.owner_scope_i
 				{Kind: "agent_run", Subject: grant.RootRunID, Revision: grant.AuthorizationRevision},
 				{Kind: "agent_owner", Subject: grant.RootRunID, Revision: grant.OwnerEpoch},
 			}
-			team, err := projectScopeVersions(tx, actor.ID, actor.ScopeID)
+			team, err := projectScopeVersions(ctx, tx, actor.ID, actor.ScopeID)
 			if err != nil {
 				return err
 			}
@@ -81,26 +68,19 @@ FROM workspace.project p JOIN workspace.creation_scope s ON s.id=p.owner_scope_i
 			if err != nil {
 				return err
 			}
-			return readProjectPresentation(tx, project, &admission.Presentation)
+			return readProjectPresentation(ctx, tx, project, &admission.Presentation)
 		})
 		return admission, err
 	}
 }
 
-func projectScopeVersions(tx *gorm.DB, actor, scope uuid.UUID) ([]app.AuthorityVersion, error) {
-	var epochs struct {
-		TeamID                  *uuid.UUID
-		ScopeEpoch, MemberEpoch *int64
-	}
-	q := tx.Raw(`SELECT s.team_id,t.auth_epoch AS scope_epoch,m.auth_epoch AS member_epoch
-FROM workspace.creation_scope s LEFT JOIN workspace.team t ON t.id=s.team_id
-LEFT JOIN workspace.team_member m ON m.team_id=s.team_id AND m.user_id=?
-WHERE s.id=?`, actor, scope).Scan(&epochs)
-	if q.Error != nil {
-		return nil, q.Error
-	}
-	if q.RowsAffected != 1 {
+func projectScopeVersions(ctx context.Context, tx *gorm.DB, actor, scope uuid.UUID) ([]app.AuthorityVersion, error) {
+	epochs, err := workspacepg.ReadCanvasScopeEpochs(ctx, tx, actor, scope)
+	if errors.Is(err, workspacesource.ErrScopeNotFound) {
 		return nil, identity.ErrForbidden
+	}
+	if err != nil {
+		return nil, err
 	}
 	if epochs.TeamID == nil {
 		return nil, nil
