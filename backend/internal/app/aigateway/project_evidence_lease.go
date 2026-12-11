@@ -17,9 +17,8 @@ import (
 )
 
 const (
-	agentEvidenceIndexTask = "project.evidence_agent_index"
-	maxEvidencePageSize    = 16
-	maxEvidencePageBytes   = 1 << 20
+	maxEvidencePageSize  = 16
+	maxEvidencePageBytes = 1 << 20
 )
 
 type agentEvidenceIndexReference struct {

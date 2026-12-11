@@ -73,7 +73,7 @@ func (s *Store) executeCall(ctx context.Context, kind, name string, in domain.Ca
 	var scope domain.Scope
 	created := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, in.Grant.RootRunID)
+		a, err := s.load(tx, in.Grant.RootRunID)
 		if err != nil {
 			return err
 		}
@@ -163,7 +163,7 @@ func (s *Store) executeCall(ctx context.Context, kind, name string, in domain.Ca
 	defer cancel()
 	err = s.db.WithContext(saveCtx).Transaction(func(tx *gorm.DB) error {
 		var completeErr error
-		result, completeErr = CompleteCall(tx, result.ReceiptID, out)
+		result, completeErr = s.CompleteCall(tx, result.ReceiptID, out)
 		return completeErr
 	})
 	if err != nil {
@@ -176,7 +176,7 @@ func (s *Store) executeCall(ctx context.Context, kind, name string, in domain.Ca
 func (s *Store) ReadCall(ctx context.Context, rid, segment uuid.UUID, c domain.CallIdentity) (domain.CallReceipt, error) {
 	var result domain.CallReceipt
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, rid)
+		a, err := s.load(tx, rid)
 		if err != nil {
 			return err
 		}
@@ -207,7 +207,7 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 	}
 	var result domain.CallReceipt
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, in.Grant.RootRunID)
+		a, err := s.load(tx, in.Grant.RootRunID)
 		if err != nil {
 			return err
 		}
@@ -275,7 +275,7 @@ func (s *Store) ExecuteAtomicTool(ctx context.Context, name string, in domain.Ca
 // CompleteCall commits an authoritative business outcome with its accounting.
 // Model settlement adapters call it inside their own transaction, closing the
 // crash window between billing settlement and the Agent business receipt.
-func CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (domain.CallReceipt, error) {
+func (s *Store) CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (domain.CallReceipt, error) {
 	var reference struct{ RootRunID uuid.UUID }
 	q := tx.Raw(`SELECT root_run_id FROM agent_business.call_receipt WHERE receipt_id=?`, id).Scan(&reference)
 	if q.Error != nil {
@@ -284,7 +284,7 @@ func CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (domain.Call
 	if q.RowsAffected != 1 {
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
-	if _, err := load(tx, reference.RootRunID); err != nil {
+	if _, err := s.load(tx, reference.RootRunID); err != nil {
 		return domain.CallReceipt{}, err
 	}
 	var row callRow
@@ -306,7 +306,7 @@ func CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (domain.Call
 	}
 	// The new AI ledger already owns the reservation-to-charge transition.
 	// Refresh this caller projection after changing the receipt; do not apply it twice.
-	if _, err := load(tx, row.RootRunID); err != nil {
+	if _, err := s.load(tx, row.RootRunID); err != nil {
 		return domain.CallReceipt{}, err
 	}
 

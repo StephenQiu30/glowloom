@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	pg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 )
 
 func TestPublishedSkillCatalogIsVersionedAndProjectScoped(t *testing.T) {
@@ -16,7 +16,7 @@ func TestPublishedSkillCatalogIsVersionedAndProjectScoped(t *testing.T) {
 		t.Fatal(tx.Error)
 	}
 	t.Cleanup(func() { _ = tx.Rollback() })
-	store := pg.NewStore(tx, nil, time.Now)
+	store := agentwire.NewBusinessStore(tx, nil, time.Now)
 
 	projectID, otherProject := uuid.New(), uuid.New()
 	skillID := uuid.New()

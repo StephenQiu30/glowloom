@@ -44,7 +44,7 @@ func (s *Store) AuthorizeSourcePublication(ctx context.Context, actor identity.P
 		if err != nil || !found {
 			return err
 		}
-		a, err := load(tx, binding.RootRunID)
+		a, err := s.load(tx, binding.RootRunID)
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func (s *Store) RecoverSourceCall(ctx context.Context, id uuid.UUID, read func(*
 		if !found {
 			return domain.ErrNotFound
 		}
-		a, err := load(tx, binding.RootRunID)
+		a, err := s.load(tx, binding.RootRunID)
 		if err != nil {
 			return err
 		}
@@ -94,7 +94,7 @@ func (s *Store) RecoverSourceCall(ctx context.Context, id uuid.UUID, read func(*
 		if err != nil {
 			return err
 		}
-		out, err = CompleteCall(tx, id, result)
+		out, err = s.CompleteCall(tx, id, result)
 		return err
 	})
 	return out, err

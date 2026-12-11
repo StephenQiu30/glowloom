@@ -189,6 +189,23 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.True(t, activeStatus.Ready)
 	require.EqualValues(t, 2, activeStatus.Indexed)
 	require.EqualValues(t, 2, activeStatus.Spent)
+	t.Run("operator reads failed state only for the current service owner", func(t *testing.T) {
+		abort := errors.New("rollback parked task fixture")
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			lifecycleFixtureSQL(t, tx, `INSERT INTO infra.task_work(service_owner,kind,business_id,next_run_at,failed_at)
+				VALUES('execution',?,?,statement_timestamp(),statement_timestamp())`, ep.AgentIndexTask, policy.Generation.String())
+			status, err := ep.ReadPolicyStatus(tx, project)
+			require.NoError(t, err)
+			require.False(t, status.WorkerFailed)
+			lifecycleFixtureSQL(t, tx, `UPDATE infra.task_work SET failed_at=statement_timestamp()
+				WHERE service_owner='legacy' AND kind=? AND business_id=?`, ep.AgentIndexTask, policy.Generation.String())
+			status, err = ep.ReadPolicyStatus(tx, project)
+			require.NoError(t, err)
+			require.True(t, status.WorkerFailed)
+			return abort
+		})
+		require.ErrorIs(t, err, abort)
+	})
 	indexContext, err := projectDispatch.GetProjectEvidenceIndexContext(ctx, contextReq)
 	require.NoError(t, err)
 	require.True(t, indexContext.GetAgentIndexReady())

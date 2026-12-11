@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -108,7 +107,7 @@ func TestProductionOperationSnapshotReadsOnlyBoundOriginals(t *testing.T) {
 	op, unbound := dispatch.Call.ID, unrelated.Call.ID
 	input := costCall(g, creditMicros)
 	_, err = b.Store.ExecuteAtomicTool(t.Context(), "original-confirm", input, func(tx *gorm.DB, _ domain.Scope, id uuid.UUID) (domain.CallResult, error) {
-		err := agentpg.BindOperationCostInTransaction(tx, id, op)
+		err := agentwire.BindOperationCostInTransaction(tx, id, op)
 		return domain.CallResult{Status: "completed", Result: json.RawMessage(`{}`)}, err
 	})
 	require.NoError(t, err)

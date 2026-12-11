@@ -14,7 +14,6 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"gorm.io/gorm"
 
-	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
@@ -236,7 +235,7 @@ func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
 			require.Contains(t, string(result.Result), `"cache_read_tokens":2`)
 			require.Contains(t, string(result.Result), `"id":"call-1"`)
 			for range 2 {
-				require.NoError(t, database.Transaction(func(tx *gorm.DB) error { _, e := agentpg.CompleteCall(tx, id, result); return e }))
+				require.NoError(t, database.Transaction(func(tx *gorm.DB) error { _, e := agentwire.CompleteCallInTransaction(tx, id, result); return e }))
 				replay, e := runtime.AgentRecover(t.Context(), id)
 				require.NoError(t, e)
 				require.Equal(t, result, replay)

@@ -37,10 +37,10 @@ import (
 	"gorm.io/gorm/logger"
 
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
-	pg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -208,7 +208,7 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 	}
 	var afterReorder atomic.Bool
 	access := &fixtureAccess{scope: scope, other: uuid.New()}
-	store := pg.NewStore(db, func(*gorm.DB) app.ControlAccess { return access }, time.Now)
+	store := agentwire.NewBusinessStore(db, func(*gorm.DB) app.ControlAccess { return access }, time.Now)
 	businessToken, runtimeToken := uuid.NewString()+uuid.NewString(), uuid.NewString()+uuid.NewString()
 	var models, tools atomic.Int32
 	entered, release := make(chan struct{}), make(chan struct{})

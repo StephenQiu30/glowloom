@@ -15,6 +15,7 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 )
 
 const (
@@ -252,7 +253,7 @@ func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if json.Unmarshal(proposal.Candidate, &approved) != nil || approved.Kind != operationBatchKind || req.BatchID != approved.BatchID {
 		return domain.CallResult{}, domain.ErrBlocked
 	}
-	if err := aigateway.LockBatchDecision(tx, req.BatchID); err != nil {
+	if err := pggateway.LockBatchDecision(tx, req.BatchID); err != nil {
 		return domain.CallResult{}, err
 	}
 	candidate, err := (proposalValidator{tx: tx, gateway: b.gateway}).validateBatch(ctx, s, proposal)
@@ -294,7 +295,7 @@ func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 		child.Call.CallID = uuid.NewSHA1(key, item.OperationID[:]).String()
 		child.MaxMicros = item.QuoteMicros
 		_, err = b.Store.ExecuteAtomicToolInTransaction(tx, "operation_batch_item", child, func(inner *gorm.DB, _ domain.Scope, receipt uuid.UUID) (domain.CallResult, error) {
-			return domain.CallResult{Status: domain.CallStatusCompleted, Result: child.Input}, pg.BindOperationCostInTransaction(inner, receipt, item.OperationID)
+			return domain.CallResult{Status: domain.CallStatusCompleted, Result: child.Input}, BindOperationCostInTransaction(inner, receipt, item.OperationID)
 		})
 		if err != nil {
 			return domain.CallResult{}, err

@@ -10,58 +10,32 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
 
-// BindOperationCostInTransaction binds a tool receipt to the new AI request, never an old wallet.
-func BindOperationCostInTransaction(tx *gorm.DB, receiptID, requestID uuid.UUID) error {
-	if tx == nil || receiptID == uuid.Nil || requestID == uuid.Nil {
-		return domain.ErrInvalid
-	}
-	q := tx.Exec("INSERT INTO ai.agent_intent(receipt_id,request_id,root_run_id) SELECT ?,id,run_id FROM ai.request WHERE id=? AND run_id IS NOT NULL ON CONFLICT DO NOTHING", receiptID, requestID)
-	if q.Error != nil {
-		return q.Error
-	}
-	var n int64
-	if err := tx.Raw("SELECT count(*) FROM ai.agent_intent WHERE receipt_id=? AND request_id=?", receiptID, requestID).Scan(&n).Error; err != nil {
-		return err
-	}
-	if n != 1 {
-		return domain.ErrConflict
-	}
-	return nil
-}
+// CostProjection supplies the Gateway's frozen billing evidence in the caller's transaction.
+type CostProjection func(*gorm.DB, uuid.UUID) *gorm.DB
 
-// ProductionOperationIDs resolves original operations from tool receipts of this Run.
-func ProductionOperationIDs(ctx context.Context, tx *gorm.DB, rootRunID uuid.UUID) ([]uuid.UUID, error) {
-	var ids []uuid.UUID
-	if err := tx.WithContext(ctx).Table("ai.agent_intent AS binding").
-		Joins("JOIN agent_business.call_receipt c ON c.receipt_id = binding.receipt_id AND c.root_run_id = binding.root_run_id").
-		Where("binding.root_run_id = ? AND c.kind = ?", rootRunID, domain.CallKindTool).
-		Order("binding.request_id").Limit(domain.MaxProductionOperations+1).
-		Pluck("binding.request_id", &ids).Error; err != nil {
-		return nil, err
-	}
-	if len(ids) > domain.MaxProductionOperations {
-		return nil, domain.ErrBudget
-	}
-	return ids, nil
+// ToolReceiptProjection supplies this run's original tool receipt identities.
+func ToolReceiptProjection(tx *gorm.DB, run uuid.UUID) *gorm.DB {
+	return tx.Table("agent_business.call_receipt").Select("receipt_id", "root_run_id").
+		Where("root_run_id = ? AND kind = ?", run, domain.CallKindTool)
 }
 
 // CostSnapshot reads the new single ledger through Execution's public cost projection.
 func (s *Store) CostSnapshot(ctx context.Context, id uuid.UUID) (domain.RootCostSnapshot, error) {
 	var out domain.RootCostSnapshot
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, id)
+		a, err := s.load(tx, id)
 		if err != nil {
 			return err
 		}
 		if err = s.worker(tx, a); err != nil {
 			return err
 		}
-		out, err = rootCostProjection(tx, a)
+		out, err = s.rootCostProjection(tx, a)
 		return err
 	})
 	return out, err
 }
-func rootCostProjection(tx *gorm.DB, a domain.Authority) (domain.RootCostSnapshot, error) {
+func (s *Store) rootCostProjection(tx *gorm.DB, a domain.Authority) (domain.RootCostSnapshot, error) {
 	out := domain.RootCostSnapshot{RootRunID: a.RootRunID, AuthorizedLimit: a.BudgetMicros, Currency: "CNY", Unit: "micros", Evidence: []domain.RootCostEvidence{}}
 	var rows []struct {
 		ReceiptID                                                   uuid.UUID
@@ -71,9 +45,14 @@ func rootCostProjection(tx *gorm.DB, a domain.Authority) (domain.RootCostSnapsho
 		AIState                                                     *string
 		HeldMicros, ChargedMicros, ReservedMicros                   *int64
 	}
-	err := tx.Raw(`SELECT c.receipt_id,c.kind,c.status,c.max_micros,c.cost_micros,v.request_id,v.project_id,v.scope_id,v.actor_id,v.run_id,v.settlement_id,v.state AS ai_state,v.held_micros,v.charged_micros,v.reserved_micros
- FROM agent_business.call_receipt c LEFT JOIN ai.call_cost v ON (v.receipt_id=c.receipt_id OR (c.kind='model' AND v.request_id=c.receipt_id)) AND v.run_id=c.root_run_id
- WHERE c.root_run_id=? ORDER BY c.receipt_id`, a.RootRunID).Scan(&rows).Error
+	if s.costSource == nil {
+		return out, domain.ErrUnavailable
+	}
+	err := tx.Table("agent_business.call_receipt AS c").
+		Select("c.receipt_id, c.kind, c.status, c.max_micros, c.cost_micros, v.request_id, v.project_id, v.scope_id, v.actor_id, v.run_id, v.settlement_id, v.state AS ai_state, v.held_micros, v.charged_micros, v.reserved_micros").
+		Joins("LEFT JOIN (?) AS v ON (v.receipt_id = c.receipt_id OR (c.kind = ? AND v.request_id = c.receipt_id)) AND v.run_id = c.root_run_id",
+			s.costSource(tx, a.RootRunID), domain.CallKindModel).
+		Where("c.root_run_id = ?", a.RootRunID).Order("c.receipt_id").Find(&rows).Error
 	if err != nil {
 		return out, err
 	}

@@ -112,7 +112,7 @@ func (s *Store) ListSkills(ctx context.Context, actor identity.Principal, pid uu
 func (s *Store) DiscoverSkills(ctx context.Context, g domain.Grant) ([]domain.SkillVersion, error) {
 	out := []domain.SkillVersion{}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, g.RootRunID)
+		a, err := s.load(tx, g.RootRunID)
 		if err != nil {
 			return err
 		}
@@ -152,7 +152,7 @@ func (s *Store) ReadSkill(ctx context.Context, g domain.Grant, id uuid.UUID, ver
 	}
 	var out domain.SkillContent
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, g.RootRunID)
+		a, err := s.load(tx, g.RootRunID)
 		if err != nil {
 			return err
 		}

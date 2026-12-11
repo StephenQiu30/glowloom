@@ -21,6 +21,7 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -62,7 +63,7 @@ func fixture(t *testing.T, budgets ...int64) (*pg.Store, domain.Admission, domai
 			t.Fatal(err)
 		}
 	})
-	s := pg.NewStore(db, func(*gorm.DB) app.ControlAccess { return access{} }, time.Now)
+	s := agentwire.NewBusinessStore(db, func(*gorm.DB) app.ControlAccess { return access{} }, time.Now)
 	a := domain.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: domain.Hash([]byte(`{"goal":"test"}`)), Scope: domain.Scope{ActorID: uuid.New(), OrgID: uuid.New(), ScopeID: uuid.New(), ProjectID: uuid.New()}, BudgetMicros: 100}
 	if len(budgets) > 0 {
 		a.BudgetMicros = budgets[0]

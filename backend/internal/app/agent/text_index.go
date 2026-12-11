@@ -7,6 +7,7 @@ import (
 
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
@@ -27,7 +28,7 @@ func TextIndexHandler(db *gorm.DB) taskruntime.Handler {
 			if err != nil && !errors.Is(err, workspacesource.ErrProjectNotFound) && !errors.Is(err, workspacesource.ErrScopeNotFound) && !errors.Is(err, workspacedomain.ErrProjectStateConflict) {
 				return err
 			}
-			return evidencepg.IndexTextSource(tx, ref, err == nil)
+			return mediawire.NewEvidenceTextSources(tx).IndexTextSource(ctx, ref, err == nil)
 		})
 	})
 }

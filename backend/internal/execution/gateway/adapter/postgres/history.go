@@ -1,0 +1,132 @@
+package postgres
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// PersonalHistoryFilter contains the normalized filters for original generation requests.
+type PersonalHistoryFilter struct {
+	Kind, Capability, Search                           string
+	CreatedFrom, CreatedBefore                         *time.Time
+	CursorTime                                         time.Time
+	CursorID                                           uuid.UUID
+	Limit                                              int
+	Ascending, FavoriteOnly                            bool
+	ProcessTypes, Resolutions, Ratios, GenerationModes []string
+}
+
+// HistoryEntry identifies the caller's original request and current personal metadata.
+type HistoryEntry struct {
+	ID, ProjectID uuid.UUID
+	Revision      int64
+	Favorite      bool
+}
+
+// ReadHistoryProject resolves a creation belonging to the selected actor and scope.
+func ReadHistoryProject(ctx context.Context, tx *gorm.DB, id, scope, actor uuid.UUID) (uuid.UUID, bool, error) {
+	var row struct{ ProjectID uuid.UUID }
+	q := tx.WithContext(ctx).Table("ai.creation").Select("project_id").
+		Where("id = ? AND scope_id = ? AND actor_id = ?", id, scope, actor).Find(&row)
+	return row.ProjectID, q.RowsAffected == 1, q.Error
+}
+
+// ListPersonalHistory selects and paginates rows in the same statement as their metadata.
+// projects is the Workspace projection of readable project IDs.
+func ListPersonalHistory(ctx context.Context, tx, projects *gorm.DB, actor, scope uuid.UUID, filter PersonalHistoryFilter) ([]HistoryEntry, error) {
+	q := tx.WithContext(ctx).Table("ai.creation AS c").
+		Select("c.id, c.project_id, coalesce(m.revision,0) AS revision, coalesce(m.favorite,false) AS favorite").
+		Joins("JOIN ai.request r ON r.id = c.id").
+		Joins("JOIN ai.quote q ON q.id = c.id").
+		Joins("JOIN (?) AS p ON p.id = c.project_id", projects).
+		Joins("LEFT JOIN ai.history m ON m.request_id = c.id AND m.actor_id = c.actor_id").
+		Where("c.actor_id = ? AND c.scope_id = ? AND m.deleted_at IS NULL", actor, scope)
+	const capability = "COALESCE(r.contract->>'capability','text.generate')"
+	if filter.Capability != "" {
+		q = q.Where(capability+" = ?", filter.Capability)
+	}
+	if filter.Kind != "" {
+		kind := filter.Kind
+		if kind == "document" {
+			kind = "text"
+		}
+		q = q.Where(capability+" LIKE ?", kind+".%")
+	}
+	if filter.Search != "" {
+		q = q.Where("strpos(lower(concat_ws(' ',r.contract->>'name',c.presentation->>'final_prompt')),lower(?)) > 0", filter.Search)
+	}
+	if filter.FavoriteOnly {
+		q = q.Where("COALESCE(m.favorite,false)")
+	}
+	if filter.CreatedFrom != nil {
+		q = q.Where("c.created_at >= ?", *filter.CreatedFrom)
+	}
+	if filter.CreatedBefore != nil {
+		q = q.Where("c.created_at < ?", *filter.CreatedBefore)
+	}
+	for _, parameter := range []struct {
+		name   string
+		values []string
+	}{{"resolution", filter.Resolutions}, {"ratio", filter.Ratios}} {
+		if len(parameter.values) != 0 {
+			q = q.Where("COALESCE(q.contract->'Raw'->'params'->>?,q.contract->'Raw'->'params'->>'aspect_ratio','') IN ?",
+				parameter.name, parameter.values)
+		}
+	}
+	if len(filter.GenerationModes) != 0 {
+		q = q.Where("COALESCE(q.contract->'Raw'->>'mode','text_to_text') IN ?", filter.GenerationModes)
+	}
+	if len(filter.ProcessTypes) != 0 {
+		q = q.Where("false")
+	}
+	if filter.CursorID != uuid.Nil {
+		// Tuple comparison preserves the stable cursor for equal creation times.
+		if filter.Ascending {
+			q = q.Where("(c.created_at,c.id) > (?,?::uuid)", filter.CursorTime, filter.CursorID)
+		} else {
+			q = q.Where("(c.created_at,c.id) < (?,?::uuid)", filter.CursorTime, filter.CursorID)
+		}
+	}
+	var entries []HistoryEntry
+	err := q.Order(clause.OrderByColumn{Column: clause.Column{Table: "c", Name: "created_at"}, Desc: !filter.Ascending}).
+		Order(clause.OrderByColumn{Column: clause.Column{Table: "c", Name: "id"}, Desc: !filter.Ascending}).
+		Limit(filter.Limit + 1).Find(&entries).Error
+	return entries, err
+}
+
+func historyMetadata(ctx context.Context, tx *gorm.DB, request, actor uuid.UUID) *gorm.DB {
+	return tx.WithContext(ctx).Table("ai.history").Where("request_id = ? AND actor_id = ?", request, actor)
+}
+
+// HistoryRevision holds the editor's optimistic revision and deletion state.
+type HistoryRevision struct {
+	Revision  int64
+	DeletedAt *time.Time
+}
+
+// LockHistoryMetadata initializes and locks the caller's independent metadata.
+func LockHistoryMetadata(ctx context.Context, tx *gorm.DB, request, actor uuid.UUID) (HistoryRevision, error) {
+	var row HistoryRevision
+	if err := tx.WithContext(ctx).Table("ai.history").Clauses(clause.OnConflict{DoNothing: true}).
+		Create(map[string]any{"request_id": request, "actor_id": actor}).Error; err != nil {
+		return row, err
+	}
+	err := historyMetadata(ctx, tx, request, actor).Select("revision", "deleted_at").
+		Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).Take(&row).Error
+	return row, err
+}
+
+// UpdateHistoryMetadata updates the already-locked metadata and advances its revision.
+func UpdateHistoryMetadata(ctx context.Context, tx *gorm.DB, request, actor uuid.UUID, favorite *bool, deletedAt *time.Time) error {
+	values := map[string]any{"revision": gorm.Expr("revision + 1")}
+	if deletedAt != nil {
+		values["deleted_at"] = *deletedAt
+	} else {
+		values["favorite"] = favorite
+	}
+	return historyMetadata(ctx, tx, request, actor).Updates(values).Error
+}

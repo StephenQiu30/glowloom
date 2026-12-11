@@ -1,0 +1,38 @@
+package postgres
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+// BindAgentIntent attaches an existing run-owned request to its original Agent receipt.
+func BindAgentIntent(ctx context.Context, tx *gorm.DB, receipt, request uuid.UUID) (bool, error) {
+	// INSERT SELECT copies the immutable run from the admitted request and
+	// leaves no binding for an absent or unscoped request.
+	if err := tx.WithContext(ctx).Exec(`INSERT INTO ai.agent_intent(receipt_id,request_id,root_run_id)
+		SELECT ?, id, run_id FROM ai.request WHERE id = ? AND run_id IS NOT NULL ON CONFLICT DO NOTHING`, receipt, request).Error; err != nil {
+		return false, err
+	}
+	var count int64
+	err := tx.WithContext(ctx).Table("ai.agent_intent").Where("receipt_id = ? AND request_id = ?", receipt, request).Count(&count).Error
+	return count == 1, err
+}
+
+// AgentCostProjection supplies original billing evidence for a single run in the caller's snapshot.
+func AgentCostProjection(tx *gorm.DB, run uuid.UUID) *gorm.DB {
+	return tx.Table("ai.call_cost").
+		Select("receipt_id, request_id, project_id, scope_id, actor_id, run_id, settlement_id, state, held_micros, charged_micros, reserved_micros").
+		Where("run_id = ?", run)
+}
+
+// AgentIntentRequests returns original requests bound to the supplied Agent tool receipts.
+// The receipt projection provides receipt_id and root_run_id in the same snapshot.
+func AgentIntentRequests(ctx context.Context, tx, receipts *gorm.DB, run uuid.UUID, limit int) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := tx.WithContext(ctx).Table("ai.agent_intent AS binding").
+		Joins("JOIN (?) AS c ON c.receipt_id = binding.receipt_id AND c.root_run_id = binding.root_run_id", receipts).
+		Where("binding.root_run_id = ?", run).Order("binding.request_id").Limit(limit).Pluck("binding.request_id", &ids).Error
+	return ids, err
+}

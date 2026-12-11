@@ -16,6 +16,7 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -100,7 +101,7 @@ func fixture(t *testing.T) (*pg.Store, domain.Admission, domain.Grant) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	s := pg.NewStore(db, func(*gorm.DB) app.ControlAccess { return access{} }, time.Now)
+	s := pg.NewStore(db, func(*gorm.DB) app.ControlAccess { return access{} }, time.Now, pggateway.AgentCostProjection)
 	a := domain.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: domain.Hash([]byte("input")), Scope: domain.Scope{ActorID: uuid.New(), OrgID: uuid.New(), ScopeID: uuid.New(), ProjectID: uuid.New()}, BudgetMicros: 100}
 	if err = s.AdmitRun(t.Context(), a); err != nil {
 		t.Fatal(err)

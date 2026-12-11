@@ -29,6 +29,12 @@ type Unsealer interface {
 	Open(string, uuid.UUID, uuid.UUID, []byte) ([]byte, error)
 }
 
+// Receipts binds model outcomes to the Agent and Gateway owners in a shared transaction.
+type Receipts interface {
+	BindCost(*gorm.DB, uuid.UUID, uuid.UUID) error
+	CompleteCall(*gorm.DB, uuid.UUID, agent.CallResult) (agent.CallReceipt, error)
+}
+
 // Gateway binds model requests to Go-owned credentials, provider receipts and billing.
 type Gateway struct {
 	db         *gorm.DB
@@ -36,11 +42,12 @@ type Gateway struct {
 	billing    *billingpg.Store
 	keys       Unsealer
 	chat       *ChatClient
+	receipts   Receipts
 }
 
 // New injects catalog, operation, billing and HTTP dependencies for model execution.
-func New(db *gorm.DB, operations *opstore.Store, budget *billingpg.Store, keys Unsealer, client *http.Client) *Gateway {
-	return &Gateway{db: db, operations: operations, billing: budget, keys: keys, chat: NewChatClient(client)}
+func New(db *gorm.DB, operations *opstore.Store, budget *billingpg.Store, keys Unsealer, client *http.Client, receipts Receipts) *Gateway {
+	return &Gateway{db: db, operations: operations, billing: budget, keys: keys, chat: NewChatClient(client), receipts: receipts}
 }
 
 type release struct {
@@ -63,7 +70,7 @@ func pending() agent.CallResult {
 // Model binds, reserves and claims the one paid send in the same transaction.
 // A receipt can have at most one operation, dispatch and settlement.
 func (g *Gateway) Model(ctx context.Context, scope agent.Scope, id uuid.UUID, raw json.RawMessage, maxMicros int64) (agent.CallResult, error) {
-	if g == nil || g.keys == nil || g.billing == nil || g.operations == nil || g.db == nil {
+	if g == nil || g.keys == nil || g.billing == nil || g.operations == nil || g.db == nil || g.receipts == nil {
 		return failed("model_gateway_unavailable"), nil
 	}
 	in, err := parseChat(raw)
@@ -248,7 +255,7 @@ func (g *Gateway) Model(ctx context.Context, scope agent.Scope, id uuid.UUID, ra
 		if err := tx.Exec(`UPDATE operation.operation SET reservation_id=? WHERE id=?`, reserve.ReservationID, id).Error; err != nil {
 			return err
 		}
-		if err := agentpg.BindOperationCostInTransaction(tx, id, id); err != nil {
+		if err := g.receipts.BindCost(tx, id, id); err != nil {
 			return err
 		}
 		if err := store.BeginProviderCall(ctx, op.BeginProviderCallInput{OperationID: id, Action: "submit", Attempt: 1, DispatchRequired: true}); err != nil {
@@ -313,7 +320,7 @@ func (g *Gateway) Model(ctx context.Context, scope agent.Scope, id uuid.UUID, ra
 // Recover consults the original durable supplier evidence and never sends a new
 // request. It also closes a crash after evidence persistence but before billing.
 func (g *Gateway) Recover(ctx context.Context, id uuid.UUID) (agent.CallResult, error) {
-	if g == nil || g.db == nil || g.operations == nil || g.billing == nil || id == uuid.Nil {
+	if g == nil || g.db == nil || g.operations == nil || g.billing == nil || g.receipts == nil || id == uuid.Nil {
 		return pending(), nil
 	}
 	var row struct {
@@ -417,7 +424,7 @@ func (g *Gateway) settle(ctx context.Context, scope agent.Scope, id uuid.UUID, r
 		if err := store.FinalizeInTransaction(ctx, tx, finalization); err != nil {
 			return err
 		}
-		_, err = agentpg.CompleteCall(tx, id, out)
+		_, err = g.receipts.CompleteCall(tx, id, out)
 		return err
 	})
 	if err != nil {

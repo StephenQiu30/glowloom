@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
@@ -55,7 +56,7 @@ func (s *ProjectKnowledge) ResolveCitation(ctx context.Context, actor identity.P
 // ListTextSources restricts processing failure details to editors in the maintenance view.
 func (s *ProjectKnowledge) ListTextSources(ctx context.Context, actor identity.Principal, project uuid.UUID, filter evidence.TextFilter, maintenance bool) (evidence.TextPage, error) {
 	return withProjectKnowledge(ctx, s.db, actor, project, maintenance, func(tx *gorm.DB) (evidence.TextPage, error) {
-		page, err := evidencepg.ListTextSources(tx, actor.OrgID, project, filter)
+		page, err := mediawire.NewEvidenceTextSources(tx).ListTextSources(ctx, actor.OrgID, project, filter)
 		if !maintenance {
 			for i := range page.Items {
 				page.Items[i].Failure = ""
@@ -68,13 +69,13 @@ func (s *ProjectKnowledge) ListTextSources(ctx context.Context, actor identity.P
 // RegisterTextSource records a candidate from the project's authorized text asset.
 func (s *ProjectKnowledge) RegisterTextSource(ctx context.Context, actor identity.Principal, project, key uuid.UUID, in evidence.RegisterText) (evidence.TextSource, error) {
 	return withProjectKnowledge(ctx, s.db, actor, project, true, func(tx *gorm.DB) (evidence.TextSource, error) {
-		return evidencepg.RegisterTextSource(tx, actor.OrgID, project, actor.ID, key, in)
+		return mediawire.NewEvidenceTextSources(tx).RegisterTextSource(ctx, actor.OrgID, project, actor.ID, key, in)
 	})
 }
 
 // ChangeTextSource submits a revision-checked edit within the editor's live project transaction.
 func (s *ProjectKnowledge) ChangeTextSource(ctx context.Context, actor identity.Principal, project, key, id uuid.UUID, action string, in evidence.TextTransition) (evidence.TextSource, error) {
 	return withProjectKnowledge(ctx, s.db, actor, project, true, func(tx *gorm.DB) (evidence.TextSource, error) {
-		return evidencepg.ChangeTextSource(tx, actor.OrgID, project, actor.ID, key, id, action, in)
+		return mediawire.NewEvidenceTextSources(tx).ChangeTextSource(ctx, actor.OrgID, project, actor.ID, key, id, action, in)
 	})
 }

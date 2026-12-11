@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -89,7 +89,10 @@ func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection
 			require.Positive(t, probeTimeout, "receipt probe needs a live deadline after request cancellation")
 			require.LessOrEqual(t, probeTimeout, 5*time.Second)
 			require.EqualValues(t, 1, sends.Load())
-			require.NoError(t, db.Transaction(func(tx *gorm.DB) error { _, err := agentpg.CompleteCall(tx, id, result); return err }))
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				_, err := agentwire.CompleteCallInTransaction(tx, id, result)
+				return err
+			}))
 			settlementFault.Store(false)
 			recovered, err := runtime.AgentRecover(t.Context(), id)
 			require.NoError(t, err)
@@ -98,7 +101,10 @@ func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection
 			require.Contains(t, string(recovered.Result), `"id":"next"`)
 			require.Contains(t, string(recovered.Result), `"stop_reason":"tool_use"`)
 			for range 2 {
-				require.NoError(t, db.Transaction(func(tx *gorm.DB) error { _, err := agentpg.CompleteCall(tx, id, recovered); return err }))
+				require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+					_, err := agentwire.CompleteCallInTransaction(tx, id, recovered)
+					return err
+				}))
 			}
 			var reserved int64
 			require.NoError(t, db.Raw("SELECT reserved_micros FROM agent_business.run_authorization WHERE root_run_id=?", root).Scan(&reserved).Error)

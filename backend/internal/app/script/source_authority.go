@@ -11,6 +11,7 @@ import (
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -37,5 +38,5 @@ func (s sourceControl) AuthorizeRequest(ctx context.Context, a identity.Principa
 // ProvideSourcePublicationAuthorization joins Agent-origin source plans to
 // durable current Go authority. Human-origin plans retain normal script rules.
 func ProvideSourcePublicationAuthorization(tx *gorm.DB) script.PublicationAuthorization {
-	return sourcePublication{store: agentpostgres.NewStore(tx, func(inner *gorm.DB) agent.ControlAccess { return sourceControl{inner} }, time.Now)}
+	return sourcePublication{store: agentpostgres.NewStore(tx, func(inner *gorm.DB) agent.ControlAccess { return sourceControl{inner} }, time.Now, pggateway.AgentCostProjection)}
 }

@@ -54,7 +54,7 @@ func controlReceipt(tx *gorm.DB, rid uuid.UUID, id uuid.UUID, byRequest bool) (*
 func (s *Store) ReadControlStatus(ctx context.Context, actor identity.Principal, pid, sid, rid uuid.UUID, requestID *uuid.UUID) (app.ControlStatus, error) {
 	var out app.ControlStatus
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, rid)
+		a, err := s.load(tx, rid)
 		if err != nil {
 			return err
 		}

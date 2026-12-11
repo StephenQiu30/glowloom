@@ -17,7 +17,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -135,7 +134,7 @@ func TestProjectAgentEvalFixtureDistinguishesResults(t *testing.T) {
 		observed.Outbound = &input
 		return agent.CallResult{Status: agent.CallStatusCompleted, Result: json.RawMessage(`{"output":"fixture"}`)}, nil
 	})
-	boundary.Store = agentpg.NewStore(tx, agentwire.ProvideControlAccess, func() time.Time { return now })
+	boundary.Store = agentwire.NewBusinessStore(tx, agentwire.ProvideControlAccess, func() time.Time { return now })
 	const token = "isolated-project-agent-eval-fixture-token"
 	router := gin.New()
 	boundary.BusinessHandler(token).Register(router)

@@ -153,3 +153,13 @@ func readQuoteBatchAssets(tx *gorm.DB, canvas uuid.UUID, nodes []*uuid.UUID) ([]
 	}
 	return assets, nil
 }
+
+// LiveGoalNode checks the saved node and minimum document revision for new intent.
+func LiveGoalNode(ctx context.Context, tx *gorm.DB, project, canvas, node uuid.UUID, revision int64) (bool, error) {
+	var count int64
+	err := tx.WithContext(ctx).Table("canvas.document AS d").
+		Joins("JOIN canvas.node n ON n.document_id = d.id AND NOT n.is_delete").
+		Where("d.id = ? AND d.project_id = ? AND NOT d.is_delete AND n.id = ? AND d.revision >= ?", canvas, project, node, revision).
+		Count(&count).Error
+	return count == 1, err
+}

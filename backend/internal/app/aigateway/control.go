@@ -51,7 +51,7 @@ func (c Creation) Control(ctx context.Context, a identity.Principal, p, id uuid.
 		inner.Runtime = &runtime
 		ids := []uuid.UUID{id}
 		if target == "batch" {
-			if err := LockBatchDecision(tx, id); err != nil {
+			if err := pggateway.LockBatchDecision(tx, id); err != nil {
 				return err
 			}
 			var err error

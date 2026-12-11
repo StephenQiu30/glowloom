@@ -336,3 +336,12 @@ func ReopenFailed(ctx context.Context, tx *gorm.DB, kind, id string, at time.Tim
 		})
 	return q.RowsAffected == 1, q.Error
 }
+
+// WorkStateProjection supplies status for one task kind in the current service
+// owner's namespace, including when the caller can bypass row-level security.
+// Lease checks use the same database statement clock as the consuming projection.
+func WorkStateProjection(ctx context.Context, tx *gorm.DB, kind string) *gorm.DB {
+	return tx.WithContext(ctx).Model(&taskWorkRow{}).
+		Select("business_id, failed_at IS NOT NULL AS failed, lease_until > statement_timestamp() AS leased").
+		Where("service_owner = infra.runtime_owner() AND kind = ?", kind)
+}

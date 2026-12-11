@@ -13,9 +13,9 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	pg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 )
 
 func costCall(g domain.Grant, maximum int64) domain.CallInput {
@@ -101,7 +101,10 @@ func TestRecoveredOverrunSettlesOnce(t *testing.T) {
 		settled, e := ledger.store.Settle(t.Context(), dispatch.Call.ID)
 		require.NoError(t, e)
 		require.Equal(t, result, settled)
-		err = db.Transaction(func(tx *gorm.DB) error { _, e := pg.CompleteCall(tx, first.ReceiptID, actual); return e })
+		err = db.Transaction(func(tx *gorm.DB) error {
+			_, e := agentwire.CompleteCallInTransaction(tx, first.ReceiptID, actual)
+			return e
+		})
 		if err != nil {
 			t.Fatalf("recover original capped bill: %v", err)
 		}

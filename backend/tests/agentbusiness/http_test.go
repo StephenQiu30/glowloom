@@ -20,10 +20,10 @@ import (
 	"gorm.io/gorm"
 
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
-	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -77,7 +77,7 @@ func TestHTTPOriginalCallLookupChecksInputHashAndRecoversPendingReceipt(t *testi
 	agenthttp.NewBusinessHandler(s, app.Capabilities{ModelRecover: func(ctx context.Context, id uuid.UUID) (domain.CallResult, error) {
 		recoveries++
 		out := domain.CallResult{Status: "completed", Result: json.RawMessage(`{"original":"recovered"}`), CostMicros: 25}
-		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { _, e := agentpg.CompleteCall(tx, id, out); return e })
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { _, e := agentwire.CompleteCallInTransaction(tx, id, out); return e })
 		return out, err
 	}}, businessToken).Register(recovering)
 	for range 2 {

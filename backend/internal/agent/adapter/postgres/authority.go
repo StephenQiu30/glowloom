@@ -23,11 +23,13 @@ type Store struct {
 	validator     func(*gorm.DB) app.DecisionValidator
 	verifyReceipt func(*gorm.DB, domain.Authority, domain.CallReceipt) error
 	canvasGrants  bool
+	goalSource    GoalSource
+	costSource    CostProjection
 }
 
 // NewStore injects the database and current access owner for Agent business facts.
-func NewStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() time.Time) *Store {
-	return &Store{db: db, access: access, now: now}
+func NewStore(db *gorm.DB, access func(*gorm.DB) app.ControlAccess, now func() time.Time, cost CostProjection) *Store {
+	return &Store{db: db, access: access, now: now, costSource: cost}
 }
 
 // ForCanvasGrants limits grant acceptance and issuance to the Canvas audience.
@@ -85,7 +87,7 @@ type authorityRow struct {
 	CurrentDecisionID                                               *uuid.UUID
 }
 
-func load(tx *gorm.DB, rid uuid.UUID) (domain.Authority, error) {
+func (s *Store) load(tx *gorm.DB, rid uuid.UUID) (domain.Authority, error) {
 	var r authorityRow
 	q := tx.Raw(`SELECT * FROM agent_business.run_authorization WHERE root_run_id=? FOR UPDATE`, rid).Scan(&r)
 	if q.Error != nil {
@@ -125,7 +127,7 @@ func load(tx *gorm.DB, rid uuid.UUID) (domain.Authority, error) {
 		}
 		a.Current = &d
 	}
-	projection, err := rootCostProjection(tx, a)
+	projection, err := s.rootCostProjection(tx, a)
 	switch {
 	case errors.Is(err, domain.ErrUnavailable):
 		// Preserve free original recovery while refusing any new charge when the
@@ -179,7 +181,7 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 		if existing == 0 {
 			// Source availability gates new intent, not recovery of an already
 			// accepted request. Replays still compare all frozen input below.
-			if err := validateGoalSource(tx, in); err != nil {
+			if err := s.validateGoalSource(tx, in); err != nil {
 				return err
 			}
 			var unresolved int64
@@ -217,7 +219,7 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 		if err = tx.Exec(`INSERT INTO agent_business.run_authorization(root_run_id,session_id,submission_id,request_id,content_hash,scope,budget_micros,skill_pins,model_selection,goal_contract) VALUES(?,?,?,?,?,?::jsonb,?,?::jsonb,?::jsonb,?::jsonb) ON CONFLICT DO NOTHING`, in.RootRunID, in.SessionID, in.SubmissionID, in.RequestID, in.ContentHash, string(raw), in.BudgetMicros, string(pins), string(in.ModelSelection), string(goalJSON)).Error; err != nil {
 			return err
 		}
-		a, err := load(tx, in.RootRunID)
+		a, err := s.load(tx, in.RootRunID)
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.ErrConflict
 		}
@@ -238,7 +240,7 @@ func (s *Store) ReadAuthority(ctx context.Context, actor identity.Principal, pid
 	var a domain.Authority
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		a, err = load(tx, rid)
+		a, err = s.load(tx, rid)
 		if err != nil {
 			return err
 		}
@@ -255,7 +257,7 @@ func (s *Store) CurrentAuthority(ctx context.Context, rid uuid.UUID) (domain.Aut
 	var a domain.Authority
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		a, err = load(tx, rid)
+		a, err = s.load(tx, rid)
 		if err != nil {
 			return err
 		}
@@ -328,7 +330,7 @@ func (s *Store) RegisterGrant(ctx context.Context, in domain.GrantRequest) (doma
 	var g domain.Grant
 	blocked := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, in.RootRunID)
+		a, err := s.load(tx, in.RootRunID)
 		if err != nil {
 			return err
 		}
@@ -397,7 +399,7 @@ func (s *Store) validate(tx *gorm.DB, a domain.Authority, in domain.Grant) (doma
 
 // ValidateGrantInTransaction holds the same execution authority through a caller's business admission.
 func (s *Store) ValidateGrantInTransaction(tx *gorm.DB, in domain.Grant) (domain.Grant, error) {
-	a, err := load(tx, in.RootRunID)
+	a, err := s.load(tx, in.RootRunID)
 	if err != nil {
 		return domain.Grant{}, err
 	}
@@ -460,7 +462,7 @@ func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid u
 	var d domain.Decision
 	hash := domain.ContentHash(in)
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, rid)
+		a, err := s.load(tx, rid)
 		if err != nil {
 			return err
 		}
@@ -548,7 +550,7 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 	}
 	var g domain.Grant
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, rid)
+		a, err := s.load(tx, rid)
 		if err != nil {
 			return err
 		}
@@ -622,7 +624,7 @@ func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.Applie
 		return domain.ErrInvalid
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, rid)
+		a, err := s.load(tx, rid)
 		if err != nil {
 			return err
 		}
@@ -720,7 +722,7 @@ func (s *Store) Propose(ctx context.Context, in domain.ProposalInput) (domain.Pr
 	}{in.Grant.RootRunID, in.Grant.SubmissionID, in.RequestID, in.CandidateHash, in.CanvasRevision, in.PriceVersion, in.BudgetMicros, in.Candidate})
 	var p domain.Proposal
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		a, err := load(tx, in.Grant.RootRunID)
+		a, err := s.load(tx, in.Grant.RootRunID)
 		if err != nil {
 			return err
 		}
@@ -773,7 +775,7 @@ var _ app.BusinessStore = (*Store)(nil)
 // ApprovedProposalInTransaction proves that the current candidate was explicitly
 // approved. It is consumed by a formally bound paid command, never by the model.
 func (s *Store) ApprovedProposalInTransaction(tx *gorm.DB, g domain.Grant) (domain.ProposalInput, error) {
-	a, err := load(tx, g.RootRunID)
+	a, err := s.load(tx, g.RootRunID)
 	if err != nil {
 		return domain.ProposalInput{}, err
 	}

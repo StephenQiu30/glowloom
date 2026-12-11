@@ -173,6 +173,7 @@ export function createCanvasMcpClient(
   }
   const url = new URL(`${config.canvasMcpOrigin}/internal/canvas-mcp`);
   const http = new HttpClientService();
+  const fetchCanvas = http.createControlledFetch({ allowPrivateNetwork: true });
   const fetchWithGrant: typeof globalThis.fetch = async (input, init) => {
     if (!identity.runId) throw new Error('Canvas MCP requires an admitted run');
     const request = input instanceof Request ? input : undefined;
@@ -200,7 +201,7 @@ export function createCanvasMcpClient(
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set('Authorization', `Bearer ${grant.grant_id}`);
     if (identity.traceparent) headers.set('traceparent', identity.traceparent);
-    return globalThis.fetch(input, { ...init, headers, redirect: 'error' });
+    return fetchCanvas(input, { ...init, headers });
   };
   return new OfficialMcpClient({
     id: `glowloom-canvas-mcp-${identity.runId ?? identity.projectId}`,

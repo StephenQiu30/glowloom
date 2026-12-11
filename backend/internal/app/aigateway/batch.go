@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -19,26 +20,19 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
-// LockBatchDecision serializes confirmation and cancellation before locking any
-// child creation. The quoted batch itself is immutable.
-func LockBatchDecision(tx *gorm.DB, id uuid.UUID) error {
-	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai.batch/"+id.String()).Error
-}
-
 func (c Creation) batchIDs(ctx context.Context, tx *gorm.DB, a identity.Principal, p, id uuid.UUID) ([]uuid.UUID, error) {
 	if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 		return nil, err
 	}
-	var row struct{ Quotes []byte }
-	q := tx.Raw("SELECT quotes FROM ai.batch WHERE id=? AND scope_id=? AND project_id=? AND actor_id=?", id, a.ScopeID, p, a.ID).Scan(&row)
-	if q.Error != nil {
-		return nil, q.Error
+	raw, found, err := pggateway.ReadBatchQuote(ctx, tx, id, a.ScopeID, p, a.ID)
+	if err != nil {
+		return nil, err
 	}
-	if q.RowsAffected != 1 {
+	if !found {
 		return nil, domain.ErrForbidden
 	}
 	var ids []uuid.UUID
-	if json.Unmarshal(row.Quotes, &ids) != nil {
+	if json.Unmarshal(raw, &ids) != nil {
 		return nil, domain.ErrInvalid
 	}
 	return ids, nil
@@ -55,19 +49,14 @@ func (c Creation) BatchQuote(ctx context.Context, a identity.Principal, p uuid.U
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", a.ScopeID.String()+"/batch/"+key).Error; err != nil {
+		if err := pggateway.LockBatchRequest(ctx, tx, a.ScopeID, key); err != nil {
 			return err
 		}
-		var prior struct {
-			ActorID, ProjectID uuid.UUID
-			InputHash          string
-			Quotes, Response   []byte
+		prior, found, err := pggateway.ReadBatchReplay(ctx, tx, a.ScopeID, key)
+		if err != nil {
+			return err
 		}
-		q := tx.Raw("SELECT actor_id,project_id,input_hash,quotes,response FROM ai.batch WHERE scope_id=? AND command_key=?", a.ScopeID, key).Scan(&prior)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected == 1 {
+		if found {
 			if prior.InputHash != hash || prior.ActorID != a.ID || prior.ProjectID != p {
 				return domain.ErrConflict
 			}
@@ -107,7 +96,10 @@ func (c Creation) BatchQuote(ctx context.Context, a identity.Principal, p uuid.U
 			}
 		}
 		out.Confirmable = out.TotalMicros <= out.AvailableMicros
-		return tx.Exec("INSERT INTO ai.batch(id,scope_id,actor_id,project_id,command_key,input_hash,quotes,response) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb)", id, a.ScopeID, a.ID, p, key, hash, string(canonical(ids)), string(canonical(out))).Error
+		return pggateway.SaveBatchQuote(ctx, tx, pggateway.BatchQuoteRecord{
+			ID: id, ScopeID: a.ScopeID, ActorID: a.ID, ProjectID: p, CommandKey: key, InputHash: hash,
+			Quotes: canonical(ids), Response: canonical(out),
+		})
 	})
 	return out, err
 }
@@ -225,7 +217,7 @@ func (c Creation) ConfirmBatch(ctx context.Context, a identity.Principal, p, id 
 		if err != nil {
 			return err
 		}
-		if err = LockBatchDecision(tx, id); err != nil {
+		if err = pggateway.LockBatchDecision(tx, id); err != nil {
 			return err
 		}
 		if err := c.checkQuoteOwner(tx, ids); err != nil {
@@ -245,16 +237,11 @@ func (c Creation) ConfirmBatch(ctx context.Context, a identity.Principal, p, id 
 		ordered := append([]uuid.UUID{}, exclude...)
 		sort.Slice(ordered, func(i, j int) bool { return ordered[i].String() < ordered[j].String() })
 		hash := domain.Digest(canonical(ordered))
-		var prior struct {
-			ActorID               uuid.UUID
-			CommandKey, InputHash string
-			Response              []byte
+		prior, found, err := pggateway.ReadBatchDecision(ctx, tx, id)
+		if err != nil {
+			return err
 		}
-		q := tx.Raw("SELECT actor_id,command_key,input_hash,response FROM ai.batch_decision WHERE batch_id=?", id).Scan(&prior)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected == 1 {
+		if found {
 			if prior.ActorID != a.ID || prior.CommandKey != key || prior.InputHash != hash {
 				return domain.ErrConflict
 			}
@@ -285,7 +272,9 @@ func (c Creation) ConfirmBatch(ctx context.Context, a identity.Principal, p, id 
 		}
 		available, _ := wallet["available"].(int64)
 		out = canonical(gin.H{"items": items, "confirmed_count": confirmed, "quote_total_micros": amount, "available_micros": available * 100000, "budget_revision": wallet["version"]})
-		return tx.Exec("INSERT INTO ai.batch_decision(batch_id,actor_id,command_key,input_hash,response) VALUES(?,?,?,?,?::jsonb)", id, a.ID, key, hash, string(out)).Error
+		return pggateway.SaveBatchDecision(ctx, tx, id, pggateway.BatchDecisionRecord{
+			ActorID: a.ID, CommandKey: key, InputHash: hash, Response: out,
+		})
 	})
 	return out, err
 }

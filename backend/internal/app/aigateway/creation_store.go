@@ -74,12 +74,11 @@ type creationRow = pg.Creation
 // Each confirmation, including a replay or an empty batch selection, uses the
 // same execution authority that issued all of its immutable quotes.
 func (c Creation) checkQuoteOwner(tx *gorm.DB, ids []uuid.UUID) error {
-	var matched int64
-	if err := tx.Raw(`SELECT count(*) FROM ai.quote WHERE id IN ? AND contract->>'Run'=? AND contract->>'Origin'=?`,
-		ids, c.Run.String(), c.origin()).Scan(&matched).Error; err != nil {
+	matched, err := pg.QuotesMatchRun(tx.Statement.Context, tx, ids, c.Run, c.origin())
+	if err != nil {
 		return err
 	}
-	if len(ids) == 0 || matched != int64(len(ids)) {
+	if !matched {
 		return domain.ErrForbidden
 	}
 	return nil
@@ -96,15 +95,14 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", a.ScopeID.String()+"/creation/"+key).Error; err != nil {
+		if err := pg.LockCreationRequest(ctx, tx, a.ScopeID, key); err != nil {
 			return err
 		}
-		var prior creationRow
-		q := tx.Raw("SELECT c.* FROM ai.creation c JOIN ai.quote q ON q.id=c.id WHERE q.scope_id=? AND q.idempotency_key=?", a.ScopeID, "creation/"+key).Scan(&prior)
-		if q.Error != nil {
-			return q.Error
+		prior, found, err := pg.ReadCreationReplay(ctx, tx, a.ScopeID, key)
+		if err != nil {
+			return err
 		}
-		if q.RowsAffected == 1 {
+		if found {
 			if prior.InputHash != fingerprint || prior.ActorID != a.ID || prior.ProjectID != p {
 				return domain.ErrConflict
 			}
@@ -114,16 +112,17 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			return json.Unmarshal(prior.Presentation, &out)
 		}
 		epoch := int64(0)
-		owner := any(nil)
+		var owner *string
 		if in.InputSource != nil {
 			if !in.InputSource.Valid() || in.ExpectedSubmissionEpoch == nil {
 				return domain.ErrInvalid
 			}
-			owner = in.InputSource.Owner().Key()
-			if err := tx.Exec("INSERT INTO ai.creation_slot(actor_id,project_id,owner_key) VALUES(?,?,?) ON CONFLICT DO NOTHING", a.ID, p, owner).Error; err != nil {
+			ownerKey := in.InputSource.Owner().Key()
+			owner = &ownerKey
+			if err := pg.EnsureCreationSlot(ctx, tx, a.ID, p, ownerKey); err != nil {
 				return err
 			}
-			slot, err := pg.ReadCreationSlot(ctx, tx, a.ID, p, in.InputSource.Owner().Key(), true)
+			slot, err := pg.ReadCreationSlot(ctx, tx, a.ID, p, ownerKey, true)
 			if err != nil {
 				return err
 			}
@@ -228,11 +227,15 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 		} else {
 			out.FinalPrompt = nativePrompt(model, raw)
 		}
-		if err := tx.Exec(`INSERT INTO ai.creation(id,scope_id,actor_id,project_id,owner_key,epoch,source,draft,presentation,input_hash,actor,confirm_key) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?::jsonb,?)`, quote.ID, a.ScopeID, a.ID, p, owner, epoch, string(source), string(canonical(out.EditorDraft)), string(canonical(out)), fingerprint, string(canonical(a)), confirm).Error; err != nil {
+		if err := pg.SaveCreation(ctx, tx, pg.Creation{
+			ID: quote.ID, ScopeID: a.ScopeID, ProjectID: p, ActorID: a.ID, OwnerKey: owner, Epoch: epoch,
+			Source: source, Draft: canonical(out.EditorDraft), Presentation: canonical(out),
+			InputHash: fingerprint, Actor: canonical(a), ConfirmKey: confirm,
+		}); err != nil {
 			return err
 		}
 		if owner != nil {
-			return tx.Exec("UPDATE ai.creation_slot SET epoch=?,creation_id=? WHERE actor_id=? AND project_id=? AND owner_key=?", epoch, quote.ID, a.ID, p, owner).Error
+			return pg.AssignCreationSlot(ctx, tx, a.ID, p, *owner, quote.ID, epoch)
 		}
 		return nil
 	})
@@ -281,11 +284,11 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 			}
 		}
 		if row.State == "closed" {
-			var n int64
-			if err := tx.Raw("SELECT count(*) FROM ai.request WHERE id=?", id).Scan(&n).Error; err != nil {
+			hasRequest, err := pg.HasRequest(ctx, tx, id)
+			if err != nil {
 				return err
 			}
-			if n == 0 {
+			if !hasRequest {
 				return domain.ErrConflict
 			}
 			out, err = c.store(tx, a).Read(ctx, a.ScopeID, id)
@@ -331,15 +334,15 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 			return err
 		}
 		if storyboard {
-			var expired bool
-			if err := tx.Raw("SELECT expires_at<=clock_timestamp() FROM ai.quote WHERE id=?", id).Row().Scan(&expired); err != nil {
+			expired, err := pg.QuoteExpired(ctx, tx, id)
+			if err != nil {
 				return err
 			}
 			if expired {
 				return operation.ErrQuoteStale
 			}
 		}
-		return tx.Exec("UPDATE ai.creation SET state='accepted' WHERE id=?", id).Error
+		return pg.AcceptCreation(ctx, tx, id)
 	})
 	return out, err
 }
@@ -350,12 +353,8 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 	if err != nil {
 		return time.Time{}, err
 	}
-	var row struct {
-		ID, ScopeID uuid.UUID
-		Actor       []byte
-		WorkerProof []byte
-	}
-	if err = c.Runtime.DB.WithContext(ctx).Raw("SELECT j.request_id AS id,r.scope_id,j.actor,j.worker_proof FROM ai.job j JOIN ai.request r ON r.id=j.request_id WHERE j.request_id=?", id).Scan(&row).Error; err != nil {
+	row, err := pg.ReadCreationWork(ctx, c.Runtime.DB, id)
+	if err != nil {
 		return time.Now().Add(time.Second), err
 	}
 	if row.ID == uuid.Nil {
@@ -373,11 +372,11 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 	if err != nil {
 		// Revoked sessions cannot buy a model. The durable ready claim is proof of no send.
 		trusted := pg.New(c.Runtime.DB, a, func(context.Context, *gorm.DB, identity.Principal, uuid.UUID, uuid.UUID, bool) error { return nil })
-		var original struct{ Contract []byte }
-		if e := c.Runtime.DB.WithContext(ctx).Raw("SELECT contract FROM ai.quote WHERE id=?", id).Scan(&original).Error; e != nil {
-			return time.Now().Add(time.Second), e
+		original, err := pg.ReadStoredQuoteContract(ctx, c.Runtime.DB, row.ScopeID, id)
+		if err != nil {
+			return time.Now().Add(time.Second), err
 		}
-		if json.Unmarshal(original.Contract, &call) != nil {
+		if json.Unmarshal(original, &call) != nil {
 			return time.Time{}, domain.ErrInvalid
 		}
 		_, e := trusted.CancelQueued(ctx, call)
@@ -385,13 +384,12 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 			return time.Now().Add(time.Second), e
 		}
 		if errors.Is(e, domain.ErrUnknown) {
-			var attempt struct{ ID uuid.UUID }
-			q := c.Runtime.DB.WithContext(ctx).Raw("SELECT id FROM ai.attempt WHERE request_id=? AND state='sending' ORDER BY number DESC LIMIT 1", id).Scan(&attempt)
-			if q.Error != nil {
-				return time.Now().Add(time.Second), q.Error
+			attempt, err := pg.LatestSendingAttempt(ctx, c.Runtime.DB, id)
+			if err != nil {
+				return time.Now().Add(time.Second), err
 			}
-			if q.RowsAffected == 1 {
-				if err := trusted.Unknown(ctx, id, attempt.ID); err != nil {
+			if attempt != uuid.Nil {
+				if err := trusted.Unknown(ctx, id, attempt); err != nil {
 					return time.Now().Add(time.Second), err
 				}
 			}
@@ -399,7 +397,8 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 		return time.Time{}, nil
 	}
 	// The request's persisted deadline is immutable; worker send duration remains bounded.
-	if err = c.Runtime.DB.WithContext(ctx).Raw("SELECT deadline FROM ai.request WHERE id=?", id).Row().Scan(&call.Deadline); err != nil {
+	call.Deadline, err = pg.ReadRequestDeadline(ctx, c.Runtime.DB, id)
+	if err != nil {
 		return time.Now().Add(time.Second), err
 	}
 	d, err := store.ClaimQueued(ctx, call)

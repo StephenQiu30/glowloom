@@ -395,3 +395,38 @@ func TestProjectTextConcurrentPublicationAndRecycleRequireFreshGrant(t *testing.
 	require.NotEqual(t, ref.Version, replacement.Items[0].Version)
 	require.Empty(t, c.resolve(ref).Items)
 }
+
+func TestProjectTextFiltersTaskStateAndRetriesOnlyCurrentAttempt(t *testing.T) {
+	c, library := projectTextFixture(t)
+	asset := c.asset(library, "分镜检查", "转场使用水面倒影")
+	registered := c.register(asset, 1, uuid.NewString())
+	original := c.job(registered.CandidateVersionID)
+	lifecycleFixtureSQL(t, c.db, `INSERT INTO infra.task_work(service_owner,kind,business_id,next_run_at,failed_at)
+		VALUES('execution',?,?,statement_timestamp(),statement_timestamp())`, original.Kind, original.BusinessID)
+
+	var page evidence.TextPage
+	c.read("sources?kind=project_text&view=maintenance&status=failed&limit=1", nil, &page)
+	require.Empty(t, page.Items)
+	require.Equal(t, "queued", c.current(asset).Status)
+
+	lifecycleFixtureSQL(t, c.db, `UPDATE infra.task_work SET failed_at=statement_timestamp()
+		WHERE service_owner='legacy' AND kind=? AND business_id=?`, original.Kind, original.BusinessID)
+	c.read("sources?kind=project_text&view=maintenance&status=failed&limit=1", nil, &page)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, asset, page.Items[0].ID)
+	require.Equal(t, "temporarily_unavailable", page.Items[0].Failure)
+	var readerPage evidence.TextPage
+	c.read("sources?kind=project_text&status=failed", nil, &readerPage)
+	require.Len(t, readerPage.Items, 1)
+	require.Empty(t, readerPage.Items[0].Failure)
+
+	retried := c.change(c.current(asset), "retry")
+	require.Equal(t, "queued", retried.Status)
+	require.Equal(t, registered.CandidateVersionID, retried.CandidateVersionID)
+	current := c.job(retried.CandidateVersionID)
+	require.Equal(t, retried.CandidateVersionID.String()+"/2", current.BusinessID)
+	c.run(original)
+	require.Equal(t, "queued", c.current(asset).Status)
+	c.run(current)
+	require.Equal(t, "ready", c.current(asset).Status)
+}

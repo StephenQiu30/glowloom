@@ -13,6 +13,7 @@ import (
 
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
@@ -25,7 +26,7 @@ func rootMediaCost(t *testing.T) (*gorm.DB, *pg.Store, domain.Admission, domain.
 	d := ledger.admit(t, uuid.New(), 80)
 	in := costCall(g, 80*creditMicros)
 	_, err := s.ExecuteAtomicTool(t.Context(), "opaque-confirm-tool", in, func(tx *gorm.DB, _ domain.Scope, key uuid.UUID) (domain.CallResult, error) {
-		return domain.CallResult{Status: "completed", Result: json.RawMessage(`{}`)}, pg.BindOperationCostInTransaction(tx, key, d.Call.ID)
+		return domain.CallResult{Status: "completed", Result: json.RawMessage(`{}`)}, agentwire.BindOperationCostInTransaction(tx, key, d.Call.ID)
 	})
 	require.NoError(t, err)
 	return db, s, a, g, ledger, d, in
@@ -124,7 +125,7 @@ func TestRootCostSnapshotClassifiesCallsAndOriginalMoneyEvidence(t *testing.T) {
 	next := in
 	next.Call.CallID = "second-confirm"
 	_, err = s.ExecuteAtomicTool(t.Context(), "another-opaque-name", next, func(tx *gorm.DB, _ domain.Scope, id uuid.UUID) (domain.CallResult, error) {
-		return domain.CallResult{Status: "completed", Result: json.RawMessage(`{}`)}, pg.BindOperationCostInTransaction(tx, id, d.Call.ID)
+		return domain.CallResult{Status: "completed", Result: json.RawMessage(`{}`)}, agentwire.BindOperationCostInTransaction(tx, id, d.Call.ID)
 	})
 	require.ErrorIs(t, err, domain.ErrConflict)
 }
@@ -156,7 +157,10 @@ func TestRootCostSnapshotModelUnknownOverrunAndOriginalReplay(t *testing.T) {
 	require.EqualValues(t, 125, result.Receipt.PurchaseMicros, "supplier overrun evidence survives")
 	actual := domain.CallResult{Status: "completed", Result: json.RawMessage(`{"original":true}`), CostMicros: result.Charged * creditMicros}
 	for range 2 {
-		require.NoError(t, db.Transaction(func(tx *gorm.DB) error { _, e := pg.CompleteCall(tx, call.ReceiptID, actual); return e }))
+		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+			_, e := agentwire.CompleteCallInTransaction(tx, call.ReceiptID, actual)
+			return e
+		}))
 	}
 	snapshot, err = s.CostSnapshot(t.Context(), a.RootRunID)
 	require.NoError(t, err)
@@ -165,7 +169,10 @@ func TestRootCostSnapshotModelUnknownOverrunAndOriginalReplay(t *testing.T) {
 	require.EqualValues(t, 50*creditMicros, snapshot.Remaining)
 	conflict := actual
 	conflict.Result = json.RawMessage(`{"original":false}`)
-	require.ErrorIs(t, db.Transaction(func(tx *gorm.DB) error { _, e := pg.CompleteCall(tx, call.ReceiptID, conflict); return e }), domain.ErrConflict)
+	require.ErrorIs(t, db.Transaction(func(tx *gorm.DB) error {
+		_, e := agentwire.CompleteCallInTransaction(tx, call.ReceiptID, conflict)
+		return e
+	}), domain.ErrConflict)
 	changed := *result.Receipt
 	changed.Usage.Output++
 	require.ErrorIs(t, ledger.store.SaveReceipt(t.Context(), d.Call.ID, d.Attempt, changed), gateway.ErrConflict)

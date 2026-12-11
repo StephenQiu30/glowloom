@@ -69,5 +69,5 @@ func changeEvidenceWriter(ctx context.Context, db *gorm.DB, project, actor uuid.
 
 func enqueueAgentEvidence(ctx context.Context, tx *gorm.DB, p evidencepg.Policy) error {
 	ref := agentEvidenceIndexReference{ProjectID: p.ProjectID, ReleaseID: p.ReleaseID, ActorID: p.ActorID, OrgID: p.OrgID}
-	return taskruntime.EnqueueReference(ctx, tx, agentEvidenceIndexTask, p.Generation.String(), time.Now(), ref)
+	return taskruntime.EnqueueReference(ctx, tx, evidencepg.AgentIndexTask, p.Generation.String(), time.Now(), ref)
 }

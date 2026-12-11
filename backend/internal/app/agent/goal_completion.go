@@ -11,6 +11,7 @@ import (
 	pgagent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
 
@@ -90,9 +91,12 @@ func goalCompletion(goal domain.GoalContract, deliveries []map[string]any) (doma
 // root's receipts. The operation owner supplies its exact lifecycle state;
 // model text and unbound project tasks cannot enter the durable wait set.
 func productionOperationsSnapshot(ctx context.Context, tx *gorm.DB, g domain.Grant) ([]map[string]any, error) {
-	ids, err := pgagent.ProductionOperationIDs(ctx, tx, g.RootRunID)
+	ids, err := pggateway.AgentIntentRequests(ctx, tx, pgagent.ToolReceiptProjection(tx, g.RootRunID), g.RootRunID, domain.MaxProductionOperations+1)
 	if err != nil {
 		return nil, err
+	}
+	if len(ids) > domain.MaxProductionOperations {
+		return nil, domain.ErrBudget
 	}
 	result := []map[string]any{}
 	for _, id := range ids {

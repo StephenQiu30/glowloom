@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	pgagent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
@@ -326,7 +325,7 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	if err = pgagent.BindOperationCostInTransaction(tx.WithContext(ctx), key, record.ID); err != nil {
+	if err = BindOperationCostInTransaction(tx.WithContext(ctx), key, record.ID); err != nil {
 		return domain.CallResult{}, err
 	}
 	raw, err := json.Marshal(map[string]any{"operation_id": record.ID, "reservation_id": record.ID, "budget_revision": 1})

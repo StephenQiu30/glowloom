@@ -24,7 +24,7 @@ func indexLease(req *agentpb.ProjectEvidenceIndexLease) (taskruntime.Job, uuid.U
 	if err != nil || generation == uuid.Nil || strings.TrimSpace(owner) == "" || len(owner) > 128 || req.GetEpoch() <= 0 {
 		return taskruntime.Job{}, uuid.Nil, status.Error(codes.InvalidArgument, "invalid Agent evidence index lease")
 	}
-	return taskruntime.Job{Kind: agentEvidenceIndexTask, BusinessID: generation.String(), Owner: owner, Epoch: req.GetEpoch()}, generation, nil
+	return taskruntime.Job{Kind: evidencepg.AgentIndexTask, BusinessID: generation.String(), Owner: owner, Epoch: req.GetEpoch()}, generation, nil
 }
 
 // PrepareProjectEvidenceIndexPage replays exact settled purchases without charging the project again.
@@ -170,7 +170,7 @@ type evidenceIndexRunner interface {
 
 // RegisterEvidenceIndexWorker relays one bounded page while taskruntime renews the lease.
 func RegisterEvidenceIndexWorker(handlers map[string]taskruntime.Handler, runner evidenceIndexRunner) {
-	handlers[agentEvidenceIndexTask] = func(ctx context.Context, job taskruntime.Job) (time.Time, error) {
+	handlers[evidencepg.AgentIndexTask] = func(ctx context.Context, job taskruntime.Job) (time.Time, error) {
 		pageCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		result, err := runner.RunProjectEvidenceIndexPage(pageCtx, &agentpb.ProjectEvidenceIndexLease{
