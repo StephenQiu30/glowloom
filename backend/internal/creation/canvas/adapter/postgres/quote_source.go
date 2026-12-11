@@ -14,6 +14,18 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 )
 
+// LiveMainCanvasProjection verifies the project binding against a live document
+// within the same SQL statement. The binding supplies project_id and canvas_id.
+func LiveMainCanvasProjection(tx, binding *gorm.DB, lock bool) *gorm.DB {
+	query := tx.Table("canvas.document AS d").Select("d.project_id, d.id AS canvas_id").
+		Joins("JOIN (?) AS binding ON binding.canvas_id = d.id AND binding.project_id = d.project_id", binding).
+		Where("NOT d.is_delete")
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "SHARE", Table: clause.Table{Name: "d"}})
+	}
+	return query
+}
+
 // LockQuoteDocumentRevision reads the revision while holding the authorized
 // project's canvas row until the caller's quote transaction ends.
 func LockQuoteDocumentRevision(ctx context.Context, tx *gorm.DB, projectID, canvasID uuid.UUID) (int64, error) {

@@ -10,7 +10,7 @@
 | 内置模型预设覆盖 | 按型号与账号验证真实渠道，核对图像用量回执和即梦两款视频的采购账单，确认供应商对非整秒时长的计费口径。 | [模型采购计量与对账实施计划](workspace/content/plan/36-模型采购计量与对账实施计划.md) |
 | 创作积分与会员权益 | 按即梦同资格账号取证，优先补齐充值到账、团队分配、消费与异常明细，然后评审数据库与上线范围。 | [积分实施计划](workspace/content/plan/32-创作积分与会员权益实施计划.md) |
 | 资产工作台两级导航与游标续载 | 完成来源和筛选行的桌面与窄屏验收，生成历史按日合组，资产列表按游标滚动续载并取消每页控件。 | [Plan22](workspace/content/plan/22-资产对齐即梦实施计划.md#两级导航按日历史与游标续载) |
-| Go 域边界实施 | Agent HTTP、项目快照、报价确认及镜头采用已通过隔离回归。继续盘点剧集、画布回执及其他 Go 用例的跨模块查询。 | [工程规范](workspace/PROJECT.md#go-engineering-standards) · [Plan42 整改顺序](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#go-standards-rollout) |
+| Go 域边界实施 | Agent HTTP、项目快照、报价确认、剧集生产与独立 Canvas MCP 回执已通过隔离回归。继续核对 Go 公共 API、Worker 和各业务模块的跨域查询。 | [工程规范](workspace/PROJECT.md#go-engineering-standards) · [Plan42 整改顺序](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#go-standards-rollout) |
 | 模型采购计量与对账 | 比对官方估算、实际渠道用量与账号账单，跟踪未知结果。 | [采购实施计划](workspace/content/plan/36-模型采购计量与对账实施计划.md) |
 | 旧 Operation 历史与作品入口 | 待确认。根据部署调用及历史记录核对旧画布与个人历史分页、作品读写的保留范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
 | 旧 Operation 派单处置 | 待确认。当前仓库的旧供应商、Codex 和流程派单注册器只在测试装配中调用。核对部署版本、未消费任务和历史回执保留要求后决定退役范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |

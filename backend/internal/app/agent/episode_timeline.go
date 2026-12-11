@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -18,18 +19,9 @@ func sameScene(a, b app.EpisodeSource) bool {
 }
 
 func (b *Boundary) loadEpisodeDeliveries(ctx context.Context, scope domain.Scope, p *app.EpisodeProduction) error {
-	var rows []struct {
-		SessionID, RunID uuid.UUID
-		Result           []byte
-	}
-	q := b.db.WithContext(ctx).Raw(`SELECT a.session_id,r.root_run_id AS run_id,r.result
- FROM agent_business.call_receipt r JOIN agent_business.run_authorization a USING(root_run_id)
- WHERE r.name='canvas_append_drafts' AND r.status='completed' AND r.result->>'status'='written'
- AND r.result->>'canvas_id'=? AND r.result->'source'->>'episode_id'=? AND r.result->'source'->>'continuity'=?
- AND r.result->'nodes' @> '[{"kind":"shot"}]'::jsonb
- AND a.scope @> ?::jsonb ORDER BY r.created_at,r.receipt_id`, p.CanvasID.String(), p.EpisodeID.String(), p.Continuity, episodeScope(scope, p.CanvasID)).Scan(&rows)
-	if q.Error != nil {
-		return q.Error
+	rows, err := agentpg.ReadEpisodeDraftDeliveries(ctx, b.db, scope, p.CanvasID, p.EpisodeID, p.Continuity)
+	if err != nil {
+		return err
 	}
 	for i, scene := range p.Scenes {
 		session, d := basicDelivery(scope.ActorID, p.CanvasID, scene)
@@ -61,11 +53,6 @@ func (b *Boundary) loadEpisodeDeliveries(ctx context.Context, scope domain.Scope
 		}
 	}
 	return nil
-}
-func episodeScope(scope domain.Scope, canvas uuid.UUID) string {
-	scope.CanvasID = &canvas
-	raw, _ := json.Marshal(scope)
-	return string(raw)
 }
 
 // EpisodeTimeline accepts one original shot delivery for every scene in formal order.
@@ -102,16 +89,11 @@ func (b *Boundary) EpisodeTimeline(ctx context.Context, scope domain.Scope, id u
 		if err != nil {
 			return app.SceneTimeline{}, err
 		}
-		q := "SELECT continuity FROM agent_business.episode_production WHERE episode_id=? AND structure_id IS NOT DISTINCT FROM ?::uuid"
-		if lock {
-			q += " FOR SHARE"
+		plan, err := agentpg.ReadEpisodePlan(ctx, db, id, lock)
+		if err != nil {
+			return app.SceneTimeline{}, err
 		}
-		var digest string
-		row := db.WithContext(ctx).Raw(q, id, h.StructureID).Scan(&digest)
-		if row.Error != nil {
-			return app.SceneTimeline{}, row.Error
-		}
-		if h.CanvasID != p.CanvasID || digest != choice.Continuity {
+		if h.CanvasID != p.CanvasID || !sameStructure(plan.StructureID, h.StructureID) || plan.Continuity != choice.Continuity {
 			return app.SceneTimeline{}, domain.ErrConflict
 		}
 		if err := checkEpisodeDefinitions(ctx, db, scope, p.Definitions, lock); err != nil {

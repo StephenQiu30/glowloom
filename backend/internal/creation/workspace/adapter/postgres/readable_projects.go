@@ -47,6 +47,18 @@ func projectsForScope(tx *gorm.DB, scopeID uuid.UUID) *gorm.DB {
 	return tx.Table("workspace.project").Where("owner_scope_id = ? AND NOT is_delete", scopeID)
 }
 
+// MainCanvasProjection supplies the primary canvas identity for an authorized
+// project in a cross-module query. When requested, the surrounding transaction
+// holds the project row through the dependent write.
+func MainCanvasProjection(tx *gorm.DB, orgID, projectID uuid.UUID, lock bool) *gorm.DB {
+	query := tx.Table("workspace.project").Select("id AS project_id, initial_canvas_id AS canvas_id").
+		Where("id = ? AND org_id = ? AND NOT is_delete AND initial_canvas_id IS NOT NULL", projectID, orgID)
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	return query
+}
+
 func lockProjectForScope(ctx context.Context, query *gorm.DB, projectID uuid.UUID) (bool, error) {
 	if _, ok := query.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return false, workspacesource.ErrProjectDependencyUnavailable

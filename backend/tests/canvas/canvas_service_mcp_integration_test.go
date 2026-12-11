@@ -208,7 +208,8 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 		}
 	}
 	require.Equal(t, "create_scene", tool)
-	params := &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation_id": uuid.NewString(), "nodes": []map[string]any{{"ref": "card-1", "kind": "text", "title": "独立服务创建", "text": "可持久化节点"}}}}
+	operationID := uuid.NewString()
+	params := &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation_id": operationID, "nodes": []map[string]any{{"ref": "card-1", "kind": "text", "title": "独立服务创建", "text": "可持久化节点"}}}}
 	result, err := toolSession.CallTool(ctx, params)
 	require.NoError(t, err)
 	require.False(t, result.IsError, "%+v", result)
@@ -234,6 +235,12 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	duplicate, err := toolSession.CallTool(ctx, params)
 	require.NoError(t, err)
 	require.Equal(t, result.StructuredContent, duplicate.StructuredContent)
+	changed, err := toolSession.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: map[string]any{
+		"operation_id": operationID,
+		"nodes":        []map[string]any{{"ref": "card-1", "kind": "text", "title": "改写同一调用", "text": "不得写入"}},
+	}})
+	require.NoError(t, err)
+	require.True(t, changed.IsError)
 	lateSocket := dialCanvasService(ctx, t, wsURL, cookies.Header)
 	liveSend(t, lateSocket, map[string]any{"type": "join", "protocol_version": canvasapp.ProtocolVersion, "client_id": uuid.New(), "scope_id": actor.ScopeID, "csrf_token": login.CSRFToken})
 	lateJoin := readYjsUntil(t, lateSocket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" })

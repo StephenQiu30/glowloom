@@ -122,7 +122,8 @@ func (s independentCanvasToolStore) ReadCall(ctx context.Context, run, submissio
 			return err
 		}
 		var err error
-		receipt, err = readCanvasToolReceipt(tx, admitted, access, call)
+		key := pgcanvas.MCPCallKey{RunID: run, SubmissionID: submission, CallID: call.CallID}
+		receipt, err = readCanvasToolReceipt(ctx, tx, key, access, call.InputHash)
 		return err
 	})
 	return receipt, mapCanvasGrantError(err)
@@ -146,11 +147,11 @@ func (s independentCanvasToolStore) ExecuteAtomicTool(ctx context.Context, name 
 		if err := pgcanvas.FenceAuthority(tx, access.ExpiresAt, access.Versions); err != nil {
 			return err
 		}
-		key := "canvas-mcp/" + in.Grant.RootRunID.String() + "/" + in.Grant.SubmissionID.String() + "/" + in.Call.CallID
-		if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, key).Error; err != nil {
+		key := pgcanvas.MCPCallKey{RunID: in.Grant.RootRunID, SubmissionID: in.Grant.SubmissionID, CallID: in.Call.CallID}
+		if err := pgcanvas.LockMCPCall(current, tx, key); err != nil {
 			return err
 		}
-		old, err := readCanvasToolReceipt(tx, in.Grant, access, in.Call)
+		old, err := readCanvasToolReceipt(current, tx, key, access, in.Call.InputHash)
 		if err == nil {
 			if old.Name != name {
 				return domain.ErrConflict
@@ -158,7 +159,7 @@ func (s independentCanvasToolStore) ExecuteAtomicTool(ctx context.Context, name 
 			receipt = old
 			return nil
 		}
-		if !errors.Is(err, domain.ErrNotFound) {
+		if !errors.Is(err, canvas.ErrNotFound) {
 			return err
 		}
 		id := uuid.New()
@@ -174,8 +175,7 @@ func (s independentCanvasToolStore) ExecuteAtomicTool(ctx context.Context, name 
 		if err != nil {
 			return err
 		}
-		return tx.Exec(`INSERT INTO canvas.mcp_call_receipt(run_id,submission_id,call_id,actor_id,document_id,input_sha256,receipt)
-VALUES(?,?,?,?,?,?,?::jsonb)`, in.Grant.RootRunID, in.Grant.SubmissionID, in.Call.CallID, access.Actor.ID, access.DocumentID, in.Call.InputHash, string(body)).Error
+		return pgcanvas.SaveMCPReceipt(current, tx, key, access.Actor.ID, access.DocumentID, in.Call.InputHash, body)
 	})
 	if err != nil {
 		return domain.CallReceipt{}, mapCanvasGrantError(err)
@@ -189,25 +189,13 @@ func validCanvasCall(run, submission uuid.UUID, call domain.CallIdentity) bool {
 		call.Attempt == 1 && call.ContractVersion == "v1" && len(call.InputHash) == 64
 }
 
-func readCanvasToolReceipt(tx *gorm.DB, grant domain.Grant, access canvas.AccessAdmission, call domain.CallIdentity) (domain.CallReceipt, error) {
-	var row struct {
-		InputSHA256         string `gorm:"column:input_sha256"`
-		Receipt             []byte
-		ActorID, DocumentID uuid.UUID
-	}
-	result := tx.Raw(`SELECT input_sha256,receipt,actor_id,document_id FROM canvas.mcp_call_receipt WHERE run_id=? AND submission_id=? AND call_id=?`,
-		grant.RootRunID, grant.SubmissionID, call.CallID).Scan(&row)
-	if result.Error != nil {
-		return domain.CallReceipt{}, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return domain.CallReceipt{}, domain.ErrNotFound
-	}
-	if row.ActorID != access.Actor.ID || row.DocumentID != access.DocumentID || row.InputSHA256 != call.InputHash {
-		return domain.CallReceipt{}, domain.ErrConflict
+func readCanvasToolReceipt(ctx context.Context, tx *gorm.DB, key pgcanvas.MCPCallKey, access canvas.AccessAdmission, inputHash string) (domain.CallReceipt, error) {
+	raw, err := pgcanvas.ReadMCPReceipt(ctx, tx, key, access.Actor.ID, access.DocumentID, inputHash)
+	if err != nil {
+		return domain.CallReceipt{}, err
 	}
 	var receipt domain.CallReceipt
-	if err := json.Unmarshal(row.Receipt, &receipt); err != nil {
+	if err := json.Unmarshal(raw, &receipt); err != nil {
 		return domain.CallReceipt{}, err
 	}
 	return receipt, nil
@@ -219,6 +207,9 @@ func mapCanvasGrantError(err error) error {
 	}
 	if errors.Is(err, canvas.ErrNotFound) {
 		return domain.ErrNotFound
+	}
+	if errors.Is(err, canvas.ErrServiceConflict) {
+		return domain.ErrConflict
 	}
 	return err
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -157,14 +158,12 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		delivery := draftDelivery{Status: "reused", CanvasID: id, CommandID: command}
 		if accepted {
 			// An earlier retry may own the original delivery. Its receipt survives edits or deletion.
-			var previous struct{ Body string }
-			if err := tx.Raw(`SELECT result::text AS body FROM agent_business.call_receipt
-				WHERE name='canvas_append_drafts' AND result->>'command_id'=? AND result->>'canvas_id'=? AND result->>'status'='written' LIMIT 1`,
-				command.String(), id.String()).Scan(&previous).Error; err != nil {
+			previous, err := agentpg.ReadOriginalDraftReceipt(ctx, tx, id, command)
+			if err != nil {
 				return domain.CallResult{}, err
 			}
-			if previous.Body != "" {
-				if err := json.Unmarshal([]byte(previous.Body), &delivery); err != nil {
+			if len(previous) > 0 {
+				if err := json.Unmarshal(previous, &delivery); err != nil {
 					return domain.CallResult{}, err
 				}
 				delivery.Status = "reused"

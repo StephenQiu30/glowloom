@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
@@ -25,19 +25,7 @@ import (
 
 func (b *Boundary) sceneDelivery(ctx context.Context, a domain.Authority, id, command uuid.UUID) (draftDelivery, error) {
 	var delivery draftDelivery
-	var raw []byte
-	key := ""
-	if command != uuid.Nil {
-		key = command.String()
-	}
-	err := b.db.WithContext(ctx).Raw(`SELECT result FROM agent_business.call_receipt
- WHERE root_run_id=? AND name='canvas_append_drafts' AND status='completed'
- AND result->>'canvas_id'=? AND result->>'status' IN ('written','reused')
- AND result->'source'->>'version_id' IS NOT NULL
- AND (? = '' OR result->>'command_id'=?) AND result->'nodes' @> '[{"kind":"shot"}]'::jsonb ORDER BY created_at DESC, receipt_id DESC LIMIT 1`, a.RootRunID, id.String(), key, key).Row().Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return delivery, domain.ErrNotFound
-	}
+	raw, err := agentpg.ReadSceneDraftReceipt(ctx, b.db, a.RootRunID, id, command)
 	if err != nil {
 		return delivery, err
 	}

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
@@ -136,22 +138,15 @@ func (b *canvasToolRunner) resolveCanvasTargetID(ctx context.Context, scope doma
 }
 
 func (b *Boundary) mainCanvasTarget(ctx context.Context, scope domain.Scope) (uuid.UUID, error) {
-	var row struct {
-		InitialCanvasID *uuid.UUID `gorm:"column:initial_canvas_id"`
-	}
-	err := b.db.WithContext(ctx).Raw(
-		`SELECT p.initial_canvas_id FROM workspace.project p
-		 JOIN canvas.document d ON d.id=p.initial_canvas_id AND d.project_id=p.id AND NOT d.is_delete
-		 WHERE p.id=? AND p.org_id=? AND NOT p.is_delete LIMIT 1`,
-		scope.ProjectID, scope.OrgID,
-	).Scan(&row).Error
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if row.InitialCanvasID == nil || *row.InitialCanvasID == uuid.Nil {
+	db := b.db.WithContext(ctx)
+	binding := pgworkspace.MainCanvasProjection(db, scope.OrgID, scope.ProjectID, false)
+	var id uuid.UUID
+	err := db.Table("(?) AS main_canvas", pgcanvas.LiveMainCanvasProjection(db, binding, false)).
+		Select("canvas_id").Row().Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, domain.ErrNotFound
 	}
-	return *row.InitialCanvasID, nil
+	return id, err
 }
 
 func (b *Boundary) verifyProjectMediaAsset(ctx context.Context, scope domain.Scope) mediaAssetVerifier {

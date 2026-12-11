@@ -1,0 +1,58 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+)
+
+// MCPCallKey identifies one invocation within its original Run and submission.
+type MCPCallKey struct {
+	RunID, SubmissionID uuid.UUID
+	CallID              string
+}
+
+// LockMCPCall serializes acceptance of one invocation in the Canvas transaction.
+func LockMCPCall(ctx context.Context, tx *gorm.DB, key MCPCallKey) error {
+	lockID := "canvas-mcp/" + key.RunID.String() + "/" + key.SubmissionID.String() + "/" + key.CallID
+	return tx.WithContext(ctx).Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", lockID).Error
+}
+
+// ReadMCPReceipt returns the original receipt only for the same authority and input.
+func ReadMCPReceipt(ctx context.Context, tx *gorm.DB, key MCPCallKey, actorID, documentID uuid.UUID, inputHash string) ([]byte, error) {
+	var digest string
+	var actor, document uuid.UUID
+	var receipt []byte
+	err := tx.WithContext(ctx).Table("canvas.mcp_call_receipt").
+		Select("input_sha256, receipt, actor_id, document_id").
+		Where("run_id = ? AND submission_id = ? AND call_id = ?", key.RunID, key.SubmissionID, key.CallID).
+		Row().Scan(&digest, &receipt, &actor, &document)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, application.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if actor != actorID || document != documentID || digest != inputHash {
+		return nil, application.ErrServiceConflict
+	}
+	return receipt, nil
+}
+
+// SaveMCPReceipt records accepted work in the transaction that writes the graph.
+func SaveMCPReceipt(ctx context.Context, tx *gorm.DB, key MCPCallKey, actorID, documentID uuid.UUID, inputHash string, receipt []byte) error {
+	write := tx.WithContext(ctx).Exec(`INSERT INTO canvas.mcp_call_receipt(run_id,submission_id,call_id,actor_id,document_id,input_sha256,receipt)
+ VALUES(?,?,?,?,?,?,?::jsonb)`, key.RunID, key.SubmissionID, key.CallID, actorID, documentID, inputHash, string(receipt))
+	if write.Error != nil {
+		return write.Error
+	}
+	if write.RowsAffected != 1 {
+		return application.ErrServiceConflict
+	}
+	return nil
+}

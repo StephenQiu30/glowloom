@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,72 +12,61 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+	biblepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/adapter/postgres"
 	bible "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	scriptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
+	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
-type episodeHead struct {
-	VersionID, CanvasID uuid.UUID
-	Title               string
-	Start, End          int
-	StructureID         *uuid.UUID
-	Spans               []byte
-}
-
-func readEpisodeHead(ctx context.Context, db *gorm.DB, scope domain.Scope, id uuid.UUID, lock bool) (episodeHead, error) {
-	var h episodeHead
-	q := `SELECT e.script_version_id,p.initial_canvas_id,e.title,e.span_start,e.span_end,e.confirmed_structure_id,v.source_spans
- FROM script.episode e JOIN workspace.project p ON p.id=e.project_id AND p.org_id=e.org_id
- JOIN canvas.document d ON d.id=p.initial_canvas_id AND d.project_id=p.id AND NOT d.is_delete
- JOIN script.project_state s ON s.project_id=p.id
- JOIN script.version_head vh ON vh.version_id=COALESCE(s.adopted_version_id,s.draft_version_id) AND vh.confirmed_split_set_id IS NOT NULL
- JOIN script.script_version v ON v.id=e.script_version_id AND v.project_id=p.id
- WHERE e.id=? AND e.project_id=? AND e.org_id=? AND NOT e.is_delete AND NOT p.is_delete AND p.initial_canvas_id IS NOT NULL
- AND ((e.script_version_id=vh.version_id AND vh.confirmed_split_set_id=e.split_set_id) OR
- (SELECT sc.episodes FROM script.split_confirmation sc WHERE sc.org_id=e.org_id AND sc.project_id=e.project_id AND sc.version_id=vh.version_id AND sc.formal_set_id=vh.confirmed_split_set_id ORDER BY sc.revision DESC LIMIT 1) @> jsonb_build_array(jsonb_build_object('id',e.id)))`
-	if lock {
-		q += " FOR SHARE OF e,p,s,vh,d"
-	}
-	err := db.WithContext(ctx).Raw(q, id, scope.ProjectID, scope.OrgID).Row().Scan(&h.VersionID, &h.CanvasID, &h.Title, &h.Start, &h.End, &h.StructureID, &h.Spans)
+func readEpisodeHead(ctx context.Context, db *gorm.DB, scope domain.Scope, id uuid.UUID, lock bool) (scriptpg.EpisodeProductionHead, error) {
+	binding := workspacepg.MainCanvasProjection(db, scope.OrgID, scope.ProjectID, lock)
+	document := canvaspg.LiveMainCanvasProjection(db, binding, lock)
+	head, err := scriptpg.ReadEpisodeProductionHead(ctx, db, document, scope.ProjectID, scope.OrgID, id, lock)
 	if errors.Is(err, sql.ErrNoRows) {
-		return h, domain.ErrNotFound
+		return head, domain.ErrNotFound
 	}
-	return h, err
+	return head, err
 }
 
-func savedEpisode(ctx context.Context, db *gorm.DB, id uuid.UUID, h episodeHead) (app.EpisodeProduction, error) {
+func savedEpisode(ctx context.Context, db *gorm.DB, id uuid.UUID, h scriptpg.EpisodeProductionHead, lock bool) (app.EpisodeProduction, error) {
 	out := app.EpisodeProduction{EpisodeID: id, CanvasID: h.CanvasID, Title: h.Title, Definitions: []app.EpisodeDefinition{}}
-	var definitions, scenes []byte
-	var structure *uuid.UUID
-	err := db.WithContext(ctx).Raw("SELECT revision,structure_id,continuity,definitions,scenes FROM agent_business.episode_production WHERE episode_id=?", id).Row().Scan(&out.Revision, &structure, &out.Continuity, &definitions, &scenes)
-	if errors.Is(err, sql.ErrNoRows) {
-		return out, nil
-	}
-	if err != nil {
+	record, err := agentpg.ReadEpisodePlan(ctx, db, id, lock)
+	if err != nil || record.Revision == 0 {
 		return out, err
 	}
-	if structure != nil && h.StructureID != nil && *structure == *h.StructureID || structure == nil && h.StructureID == nil {
-		if err = json.Unmarshal(definitions, &out.Definitions); err != nil {
-			return out, err
-		}
-		err = json.Unmarshal(scenes, &out.Scenes)
-		for i := range out.Scenes {
-			out.Scenes[i].Source.EpisodeID = &id
-			out.Scenes[i].Source.Continuity = out.Continuity
-		}
-	} else {
-		out.Continuity = ""
+	out.Revision = record.Revision
+	if !sameStructure(record.StructureID, h.StructureID) {
+		return out, nil
 	}
-	return out, err
+	out.Continuity = record.Continuity
+	if err := json.Unmarshal(record.Definitions, &out.Definitions); err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(record.Scenes, &out.Scenes); err != nil {
+		return out, err
+	}
+	for i := range out.Scenes {
+		out.Scenes[i].Source.EpisodeID = &id
+		out.Scenes[i].Source.Continuity = out.Continuity
+	}
+	return out, nil
 }
 
-func (b *Boundary) readOutline(ctx context.Context, scope domain.Scope, h episodeHead) ([]app.EpisodeScene, error) {
+func sameEpisodeHead(a, b scriptpg.EpisodeProductionHead) bool {
+	return a.VersionID == b.VersionID && a.CanvasID == b.CanvasID && a.Title == b.Title &&
+		a.Start == b.Start && a.End == b.End && sameStructure(a.StructureID, b.StructureID) && bytes.Equal(a.Spans, b.Spans)
+}
+
+func (b *Boundary) readOutline(ctx context.Context, scope domain.Scope, h scriptpg.EpisodeProductionHead) ([]app.EpisodeScene, error) {
 	if b.sourceOwner == nil {
 		return nil, domain.ErrUnavailable
 	}
@@ -102,11 +92,8 @@ func (b *Boundary) readOutline(ctx context.Context, scope domain.Scope, h episod
 	}
 	var structure script.StructureDocument
 	if h.StructureID != nil {
-		var raw []byte
-		if err = b.db.WithContext(ctx).Raw("SELECT document FROM script.episode_structure WHERE id=? AND project_id=?", h.StructureID, scope.ProjectID).Row().Scan(&raw); err != nil {
-			return nil, err
-		}
-		if err = json.Unmarshal(raw, &structure); err != nil {
+		structure, err = scriptpg.ReadEpisodeStructureDocument(ctx, b.db, scope.ProjectID, *h.StructureID)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -123,24 +110,10 @@ func freezeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, ref
 			return nil, domain.ErrInvalid
 		}
 		used[ref.EntryID] = true
-		var table string
-		switch ref.Kind {
-		case "character":
-			table = "character"
-		case "prop":
-			table = "prop"
-		case "location":
-			table = "location"
-		default:
+		raw, err := biblepg.ReadEpisodeReference(ctx, db, bible.Kind(ref.Kind), scope.OrgID, scope.ProjectID, ref.EntryID, ref.VersionID)
+		if errors.Is(err, bible.ErrInvalidContent) {
 			return nil, domain.ErrInvalid
 		}
-		q := `SELECT v.content FROM bible."` + table + `" e JOIN bible.` + table + `_version v ON v.id=e.confirmed_version_id AND v.entry_id=e.id
- WHERE e.id=? AND v.id=? AND e.project_id=? AND e.org_id=? AND NOT e.is_delete`
-		if ref.Kind == "character" {
-			q += " AND e.redirect_id IS NULL"
-		}
-		var raw []byte
-		err := db.WithContext(ctx).Raw(q+" FOR SHARE OF e", ref.EntryID, ref.VersionID, scope.ProjectID, scope.OrgID).Row().Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrConflict
 		}
@@ -188,7 +161,7 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 	if err != nil {
 		return app.EpisodeProduction{}, err
 	}
-	out, err := savedEpisode(ctx, b.db, id, h)
+	out, err := savedEpisode(ctx, b.db, id, h, false)
 	if err != nil {
 		return out, err
 	}
@@ -204,7 +177,7 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 				if err != nil {
 					return err
 				}
-				if !sameStructure(fresh.StructureID, h.StructureID) {
+				if !sameEpisodeHead(fresh, h) {
 					return domain.ErrConflict
 				}
 				definitions, err := freezeDefinitions(ctx, tx, scope, settings.References)
@@ -217,7 +190,7 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 					Scenes      []app.EpisodeScene
 					Definitions []app.EpisodeDefinition
 				}{id, h.StructureID, outline, definitions})
-				current, err := savedEpisode(ctx, tx, id, h)
+				current, err := savedEpisode(ctx, tx, id, h, false)
 				if err != nil {
 					return err
 				}
@@ -236,19 +209,12 @@ func (b *Boundary) EpisodeProduction(ctx context.Context, scope domain.Scope, id
 				if err != nil {
 					return err
 				}
-				var written *gorm.DB
-				if current.Revision == 0 {
-					written = tx.Exec(`INSERT INTO agent_business.episode_production (episode_id,revision,structure_id,continuity,definitions,scenes) VALUES(?,1,?,?,?::jsonb,?::jsonb) ON CONFLICT DO NOTHING`, id, h.StructureID, digest, string(defs), string(scenes))
-				} else {
-					written = tx.Exec(`UPDATE agent_business.episode_production SET revision=revision+1,structure_id=?,continuity=?,definitions=?::jsonb,scenes=?::jsonb WHERE episode_id=? AND revision=?`, h.StructureID, digest, string(defs), string(scenes), id, current.Revision)
+				if err := agentpg.SaveEpisodePlan(ctx, tx, id, agentpg.EpisodePlanRecord{
+					Revision: current.Revision, StructureID: h.StructureID, Continuity: digest, Definitions: defs, Scenes: scenes,
+				}); err != nil {
+					return err
 				}
-				if written.Error != nil {
-					return written.Error
-				}
-				if written.RowsAffected != 1 {
-					return domain.ErrConflict
-				}
-				out, err = savedEpisode(ctx, tx, id, h)
+				out, err = savedEpisode(ctx, tx, id, h, false)
 				return err
 			})
 			if err != nil {
@@ -289,16 +255,7 @@ func episodeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, pi
 	if scope.CanvasID == nil || h.CanvasID != *scope.CanvasID {
 		return nil, domain.ErrNotFound
 	}
-	if lock {
-		var pinned string
-		if err = db.WithContext(ctx).Raw("SELECT continuity FROM agent_business.episode_production WHERE episode_id=? FOR SHARE", *pin.EpisodeID).Row().Scan(&pinned); err != nil {
-			return nil, err
-		}
-		if pinned != pin.Continuity {
-			return nil, domain.ErrConflict
-		}
-	}
-	plan, err := savedEpisode(ctx, db, *pin.EpisodeID, h)
+	plan, err := savedEpisode(ctx, db, *pin.EpisodeID, h, lock)
 	if err != nil {
 		return nil, err
 	}
@@ -360,26 +317,10 @@ func episodeImage(ctx context.Context, db *gorm.DB, scope domain.Scope, ref app.
 // a withdrawn identity or replaced reference image must be reviewed again.
 func checkEpisodeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scope, defs []app.EpisodeDefinition, lock bool) error {
 	for _, def := range defs {
-		var table string
-		switch def.Kind {
-		case "character":
-			table = "character"
-		case "prop":
-			table = "prop"
-		case "location":
-			table = "location"
-		default:
+		err := biblepg.CheckEpisodeReference(ctx, db, bible.Kind(def.Kind), scope.OrgID, scope.ProjectID, def.EntryID, lock)
+		if errors.Is(err, bible.ErrInvalidContent) {
 			return domain.ErrInvalid
 		}
-		q := `SELECT e.id FROM bible."` + table + `" e WHERE e.id=? AND e.project_id=? AND e.org_id=? AND NOT e.is_delete`
-		if table == "character" {
-			q += " AND e.redirect_id IS NULL"
-		}
-		if lock {
-			q += " FOR SHARE"
-		}
-		var id uuid.UUID
-		err := db.WithContext(ctx).Raw(q, def.EntryID, scope.ProjectID, scope.OrgID).Row().Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ErrConflict
 		}

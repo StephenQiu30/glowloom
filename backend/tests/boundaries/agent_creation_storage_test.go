@@ -11,9 +11,13 @@ import (
 )
 
 func TestAgentCreationUsesOwnerStores(t *testing.T) {
-	qualifiedTable := regexp.MustCompile(`(?i)\b(ai|agent_business|canvas|media|workspace)\.[a-z_]+\b`)
+	qualifiedTable := regexp.MustCompile(`(?i)\b(ai|agent_business|bible|canvas|media|script|workspace)\.[a-z_]+\b`)
 	root := filepath.Join(serviceLayoutRoot(t), "internal", "app", "agent")
-	for _, name := range []string{"batch_creation.go", "canvas_access.go", "creation.go", "gateway_tools.go", "generation_reminders.go", "goal_completion.go", "shot_delivery.go", "snapshot.go"} {
+	for _, name := range []string{
+		"batch_creation.go", "canvas_access.go", "canvas_drafts.go", "canvas_mcp.go", "canvas_mcp_independent.go",
+		"creation.go", "episode_production.go", "episode_timeline.go", "gateway_tools.go", "generation_reminders.go",
+		"goal_completion.go", "scene_timeline.go", "shot_delivery.go", "snapshot.go",
+	} {
 		positions := token.NewFileSet()
 		file, err := parser.ParseFile(positions, filepath.Join(root, name), nil, 0)
 		if err != nil {
