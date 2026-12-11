@@ -47,6 +47,8 @@ export interface RunView {
   session_id: string;
   submission_id: string;
   goal: string;
+  input?: Record<string, unknown>;
+  retry_of_run_id?: string;
   manifest: Record<string, unknown>;
   execution_available: boolean;
   state: {

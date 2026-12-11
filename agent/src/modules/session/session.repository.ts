@@ -1843,6 +1843,8 @@ export class SessionStore {
       session_id: row.sessionId,
       submission_id: row.submissionId,
       goal: row.goal,
+      ...(row.input ? { input: asRecord(row.input) } : {}),
+      ...(row.retryOfRunId ? { retry_of_run_id: row.retryOfRunId } : {}),
       manifest: asRecord(row.manifest),
       execution_available: true,
       state: {

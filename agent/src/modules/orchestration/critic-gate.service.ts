@@ -101,7 +101,9 @@ export class CriticGateService {
           '如果草稿完全遵守项目约定且没有明显遗漏用户子目标，请仅回复 OK；若存在明确冲突，请直接输出修正后的完整中文答复（保持原有合法 [E*] 编号，严禁编造新编号）。',
         ].join('\n\n');
         const digest = createHash('sha256')
-          .update(`${input.identity.orgId}:${input.modelKey}:${prompt}`)
+          .update(
+            `${input.identity.orgId}:${input.identity.actorId}:${input.identity.runId ?? ''}:${input.modelKey}:${prompt}`,
+          )
           .digest('hex');
         const checked = await this.gateway.generateText({
           identity: input.identity,

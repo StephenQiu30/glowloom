@@ -54,7 +54,7 @@ function controller() {
     summaries: [{ root_run_id: "old", accepted_revision: 1, status: "failed" }],
     runMap: {
       old: {
-        snapshot: source,
+        snapshot: structuredClone(source),
         messages: [
           {
             message_id: "message",
@@ -443,10 +443,21 @@ it.each([
     expect(c.retry).not.toHaveBeenCalled();
   },
 );
+it("keeps an ordinary failed reply retryable without showing reconciliation", () => {
+  const c = controller();
+  c.runMap.old!.messages = [];
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText("回复失败")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "暂停以核对原任务" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重新生成" }));
+  expect(c.retry).toHaveBeenCalledWith("old");
+});
+
 it.each(["needs_reconciliation", "failed"])(
-  "recovers the original %s root through pause/resume, refusing unavailable definitions",
+  "recovers the original %s root through pause/resume when its outcome is unresolved",
   (status) => {
     const c = controller();
+    c.unresolved = ["old"];
     c.runMap.old!.snapshot = {
       ...c.runMap.old!.snapshot,
       execution_available: true,

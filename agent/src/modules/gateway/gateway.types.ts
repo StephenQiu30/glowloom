@@ -46,6 +46,7 @@ export interface GatewayDispatchPlan {
   freezeId: string;
   candidates: readonly GatewayCandidateChannel[];
   deadlineMs?: number;
+  maxOutputTokens?: number;
   embeddingDimensions?: number;
   maxInputTokens?: number;
   embeddingInstruction?: string;

@@ -51,6 +51,14 @@ export class RedisEventBus implements RunEventBus {
       lazyConnect: false,
       maxRetriesPerRequest: 3,
     });
+    for (const client of [this.pub, this.sub]) {
+      client.on('error', (err: NodeJS.ErrnoException) => {
+        this.logger.warn(
+          { code: err.code },
+          'Agent event Redis connection unavailable',
+        );
+      });
+    }
     this.sub.on('message', (channel: string, message: string) => {
       if (!channel.startsWith(channelPrefix)) return;
       const runId = channel.slice(channelPrefix.length);
@@ -82,7 +90,12 @@ export class RedisEventBus implements RunEventBus {
     if (!listeners) {
       listeners = new Set();
       this.handlers.set(runId, listeners);
-      void this.sub.subscribe(`${channelPrefix}${runId}`);
+      void this.sub.subscribe(`${channelPrefix}${runId}`).catch(() => {
+        this.logger.warn(
+          { runId },
+          'Live event subscription failed; events remain available for replay',
+        );
+      });
     }
     listeners.add(handler);
     return () => {
@@ -91,7 +104,9 @@ export class RedisEventBus implements RunEventBus {
       set.delete(handler);
       if (set.size === 0) {
         this.handlers.delete(runId);
-        void this.sub.unsubscribe(`${channelPrefix}${runId}`);
+        void this.sub.unsubscribe(`${channelPrefix}${runId}`).catch(() => {
+          this.logger.warn({ runId }, 'Live event unsubscribe failed');
+        });
       }
     };
   }

@@ -309,6 +309,27 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
     }
 
+    it('returns the accepted input for an original conversation retry', async () => {
+      const input = await draft();
+      const acceptedInput = {
+        schema_version: 1,
+        plain_text: '你好',
+        media_pins: [],
+      };
+      const { runId } = await store.admitRun(
+        { ...input, input: acceptedInput },
+        randomUUID(),
+        30_000,
+        async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+      );
+      expect((await service.getRun(input.identity, runId)).input).toEqual(
+        acceptedInput,
+      );
+      expect(
+        (await service.getSession(input.identity, input.sessionId)).run?.input,
+      ).toEqual(acceptedInput);
+    });
+
     it('persists configured request and tool limits at admission', async () => {
       const input = await draft();
       const configured = new SessionStore(db.db, {

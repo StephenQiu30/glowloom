@@ -76,7 +76,14 @@ export class GatewayDispatchRepository {
         },
       },
     });
-    if (!existing || existing.inputHash !== input.inputHash) {
+    if (
+      !existing ||
+      existing.inputHash !== input.inputHash ||
+      existing.actorId !== input.identity.actorId ||
+      existing.orgId !== input.identity.orgId ||
+      existing.projectId !== (input.identity.projectId ?? null) ||
+      existing.runId !== (input.identity.runId ?? null)
+    ) {
       throw new AgentError(
         'idempotency_conflict',
         'Gateway idempotency_key reused with different input payload',

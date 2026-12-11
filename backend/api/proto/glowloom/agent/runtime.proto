@@ -494,6 +494,7 @@ message ResolveDispatchPlanResponse {
   string project_state = 9;
   repeated float settled_vector = 10;
   GatewayNormalizedUsage settled_usage = 11;
+  int64 max_output_tokens = 12;
 }
 
 message ProjectEvidenceIndexContextRequest {

@@ -317,7 +317,7 @@ export class IntentRouterService {
     // Pure Q&A / conceptual question / short chat -> direct with zero planning overhead.
     const looksLikePureQuestion =
       trimmed.length <= 120 &&
-      /(什么是|怎么理解|为什么|区别|原则|方法|介绍|解释|你好|嗨|谢谢|三幕|节拍|镜头语言|景别|什么是)/.test(
+      /(什么是|怎么理解|为什么|区别|原则|方法|介绍|解释|你好|嗨|谢谢|三幕|节拍|镜头语言|景别|你是谁|你是什么)/.test(
         trimmed,
       );
     return {
@@ -355,7 +355,9 @@ export class IntentRouterService {
       .join('\n\n');
 
     const digest = createHash('sha256')
-      .update(`${input.identity.orgId}:${input.modelKey}:${prompt}`)
+      .update(
+        `${input.identity.orgId}:${input.identity.actorId}:${input.identity.runId ?? ''}:${input.modelKey}:${prompt}`,
+      )
       .digest('hex');
 
     const res = await gateway.generateText({

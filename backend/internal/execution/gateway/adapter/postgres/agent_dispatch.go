@@ -28,6 +28,7 @@ type AgentDispatchPlanInput struct {
 	IdempotencyKey  string
 	InputHash       string
 	ModelKey        string
+	ModelRelease    uuid.UUID
 	Capability      string
 	MaxOutputTokens int64
 }
@@ -41,10 +42,11 @@ type AgentDispatchCandidate struct {
 
 // AgentDispatchPlan is the authorized freeze and candidate channel list returned to Agent.
 type AgentDispatchPlan struct {
-	Model      domain.Model
-	FreezeID   uuid.UUID
-	Candidates []AgentDispatchCandidate
-	DeadlineMS int64
+	Model           domain.Model
+	FreezeID        uuid.UUID
+	Candidates      []AgentDispatchCandidate
+	DeadlineMS      int64
+	MaxOutputTokens int64
 }
 
 // AgentDispatchSettleInput reports an Agent Runtime Gateway terminal execution outcome.
@@ -110,8 +112,8 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 		var prior struct {
 			ID        uuid.UUID
 			ActorID   uuid.UUID
-			ProjectID *uuid.UUID
-			RunID     *uuid.UUID
+			ProjectID uuid.NullUUID
+			RunID     uuid.NullUUID
 			Origin    string
 			InputHash string
 			State     string
@@ -125,15 +127,13 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 			return r.Error
 		}
 		if r.RowsAffected == 1 {
-			if prior.InputHash != in.InputHash {
-				return domain.ErrConflict
-			}
-			// A project dispatch grants a single upstream send, not replayable credentials.
-			if prior.Origin == domain.EmbeddingOrigin {
+			if prior.InputHash != in.InputHash || prior.Origin != agentGatewayOrigin || prior.ActorID != in.Actor ||
+				prior.ProjectID.UUID != in.Project || prior.RunID.UUID != in.Run {
 				return domain.ErrConflict
 			}
 			var model domain.Model
-			if json.Unmarshal(prior.Contract, &model) != nil || model.Validate() != nil {
+			if json.Unmarshal(prior.Contract, &model) != nil || model.Validate() != nil ||
+				(in.ModelRelease != uuid.Nil && model.ID != in.ModelRelease) {
 				return domain.ErrInvalid
 			}
 			candidates, err := loadAgentCandidates(tx, model)
@@ -141,15 +141,16 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 				return err
 			}
 			out = AgentDispatchPlan{
-				Model:      model,
-				FreezeID:   prior.ID,
-				Candidates: candidates,
-				DeadlineMS: defaultDeadlineMS,
+				Model:           model,
+				FreezeID:        prior.ID,
+				Candidates:      candidates,
+				DeadlineMS:      defaultDeadlineMS,
+				MaxOutputTokens: agentDispatchOutputLimit(model, capability, in.MaxOutputTokens),
 			}
 			return nil
 		}
 
-		model, err := lookupAgentModel(tx, strings.TrimSpace(in.ModelKey), capability)
+		model, err := lookupAgentModel(tx, strings.TrimSpace(in.ModelKey), capability, in.ModelRelease)
 		if err != nil {
 			return err
 		}
@@ -167,12 +168,7 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 			return domain.ErrUnavailable
 		}
 
-		maxOutput := in.MaxOutputTokens
-		if capability == "embedding" {
-			maxOutput = 0
-		} else if maxOutput <= 0 || maxOutput > model.MaxOutput {
-			maxOutput = model.MaxOutput
-		}
+		maxOutput := agentDispatchOutputLimit(model, capability, in.MaxOutputTokens)
 		amountMicros, err := model.Price.UpperCost(model.MaxInput, maxOutput)
 		if err != nil {
 			return err
@@ -238,10 +234,11 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 		}
 
 		out = AgentDispatchPlan{
-			Model:      model,
-			FreezeID:   requestID,
-			Candidates: candidates,
-			DeadlineMS: defaultDeadlineMS,
+			Model:           model,
+			FreezeID:        requestID,
+			Candidates:      candidates,
+			DeadlineMS:      defaultDeadlineMS,
+			MaxOutputTokens: maxOutput,
 		}
 		return nil
 	})
@@ -378,15 +375,25 @@ func markAgentReconciliation(tx *gorm.DB, requestID uuid.UUID, out *AgentDispatc
 	return nil
 }
 
-func lookupAgentModel(tx *gorm.DB, modelKey, capability string) (domain.Model, error) {
+func agentDispatchOutputLimit(model domain.Model, capability string, requested int64) int64 {
+	if capability == "embedding" {
+		return 0
+	}
+	if requested <= 0 {
+		return model.MaxOutput
+	}
+	return min(requested, model.MaxOutput)
+}
+
+func lookupAgentModel(tx *gorm.DB, modelKey, capability string, release uuid.UUID) (domain.Model, error) {
 	protocols := []string{"chat", "responses", "messages"}
 	if capability == "embedding" {
 		protocols = []string{"embedding", domain.EmbeddingProtocol}
 	}
 	var rows []struct{ Document []byte }
 	if err := tx.Raw(
-		"SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol' IN ? ORDER BY id LIMIT 2",
-		modelKey, protocols,
+		"SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol' IN ? AND (? OR id=?) ORDER BY id LIMIT 2",
+		modelKey, protocols, release == uuid.Nil, release,
 	).Scan(&rows).Error; err != nil {
 		return domain.Model{}, err
 	}

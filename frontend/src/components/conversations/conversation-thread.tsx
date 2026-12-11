@@ -28,6 +28,7 @@ import {
   MessageFooter,
 } from "@/components/ui/message";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Attachment, AttachmentMedia } from "@/components/ui/attachment";
 import {
   Trace,
@@ -76,12 +77,13 @@ import { ConversationResults } from "./conversation-result";
 import { projectSource, type ProjectSource } from "./project-citation";
 import { TaskPlanCard } from "./task-plan-card";
 const labels: Record<string, string> = {
+  queued: "正在排队",
   accepted: "已受理",
   running: "正在创作",
   waiting_approval: "等待确认方案",
   waiting_delivery: "等待制作产物",
   paused: "已暂停",
-  failed: "本轮未完成",
+  failed: "回复失败",
   stopped: "已停止",
   completed: "已完成",
   needs_reconciliation: "原任务结果待核对",
@@ -277,11 +279,16 @@ export function ConversationThread({
                 state.proposal?.candidate.kind === shotDeliveryCandidateKind &&
                 !delivery;
               const unknownApproval = isApprovalOutcomeUnknown(state);
-              const status = unknownApproval
-                ? "原任务提交结果待核对"
-                : latest && c.stopping
-                  ? "正在停止，等待执行回执"
-                  : (labels[state.status] ?? "正在同步状态");
+              const needsReconciliation =
+                state.status === "needs_reconciliation" ||
+                (state.status === "failed" &&
+                  c.unresolved.includes(s.root_run_id));
+              const status =
+                unknownApproval || needsReconciliation
+                  ? "原任务提交结果待核对"
+                  : latest && c.stopping
+                    ? "正在停止，等待执行回执"
+                    : (labels[state.status] ?? "正在同步状态");
               const messages = [
                 ...new Map(
                   run.messages
@@ -330,8 +337,11 @@ export function ConversationThread({
                   streaming.activeDelegation !== null),
               );
               const retryAction =
+                !needsReconciliation &&
                 canRegenerateConversationRun(s) &&
                 s.input &&
+                !s.input.references_unavailable &&
+                state.failure?.code !== "conversation_reference_unavailable" &&
                 state.failure?.code !== "project_memory_changed" &&
                 state.failure?.code !== "project_evidence_changed" ? (
                   <Button
@@ -362,9 +372,9 @@ export function ConversationThread({
                               </p>
                             ) : null}
                             {s.retry_of_run_id ? (
-                              <p className="mb-2 text-xs text-muted-foreground">
-                                重新生成 · 保留原尝试
-                              </p>
+                              <Marker className="mb-2">
+                                <MarkerContent>重新生成</MarkerContent>
+                              </Marker>
                             ) : null}
                             {(s.input?.media_pins.length ?? 0) > 0 ? (
                               <div className="mb-2 flex flex-wrap gap-2">
@@ -414,7 +424,7 @@ export function ConversationThread({
                     aria-label={`第${summary.accepted_revision}轮回复`}
                   >
                     <Message>
-                      <MessageContent className={drama ? "gap-2" : "gap-4"}>
+                      <MessageContent className={drama ? "gap-2" : "gap-3"}>
                         {run.older ? (
                           <Button
                             variant="ghost"
@@ -465,7 +475,7 @@ export function ConversationThread({
                             <TraceCollapsible>
                               <TraceCollapsibleTrigger className="min-h-8 pointer-coarse:min-h-11">
                                 <TraceLine role={latest ? "status" : undefined}>
-                                  {status}
+                                  <TraceTitle>{status}</TraceTitle>
                                 </TraceLine>
                               </TraceCollapsibleTrigger>
                               <TraceCollapsibleContent>
@@ -495,14 +505,10 @@ export function ConversationThread({
                           ((messages.length ||
                             Boolean(streaming?.text) ||
                             liveThinking) &&
-                            (state.status === "completed" ||
-                              state.status === "running")) ? null : (
-                          <p
-                            role={latest ? "status" : undefined}
-                            className="text-sm text-muted-foreground"
-                          >
-                            {status}
-                          </p>
+                            state.status === "running") ? null : (
+                          <Marker role={latest ? "status" : undefined}>
+                            <MarkerContent>{status}</MarkerContent>
+                          </Marker>
                         )}
                         {drama &&
                           state.status === "failed" &&
@@ -684,9 +690,11 @@ export function ConversationThread({
                             {!drama &&
                             index === messages.length - 1 &&
                             terminalStatuses.has(state.status) ? (
-                              <p className="mt-3 text-xs text-muted-foreground">
-                                以上内容由 AI 生成
-                              </p>
+                              <Marker className="mt-3">
+                                <MarkerContent>
+                                  以上内容由 AI 生成
+                                </MarkerContent>
+                              </Marker>
                             ) : null}
                             <MessageFooter className="mt-2 flex-wrap gap-1 px-0">
                               {index === messages.length - 1 && retryAction}
@@ -982,12 +990,11 @@ export function ConversationThread({
                               刷新原任务
                             </Button>
                           </div>
-                        ) : latest &&
-                          (state.status === "needs_reconciliation" ||
-                            (state.status === "failed" &&
-                              (!drama || c.unresolved.length > 0))) ? (
+                        ) : latest && needsReconciliation ? (
                           <Button
-                            variant="outline"
+                            variant="secondary"
+                            size="sm"
+                            className="self-start pointer-coarse:min-h-11"
                             disabled={
                               !writable ||
                               c.stopping ||
@@ -999,7 +1006,11 @@ export function ConversationThread({
                             {drama ? "暂停并核对任务" : "暂停以核对原任务"}
                           </Button>
                         ) : null}
-                        {!messages.length && retryAction}
+                        {!messages.length && retryAction && (
+                          <MessageFooter className="px-0">
+                            {retryAction}
+                          </MessageFooter>
+                        )}
                         {evidenceFailure && (
                           <p
                             role="status"

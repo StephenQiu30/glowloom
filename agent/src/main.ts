@@ -367,6 +367,9 @@ export async function bootstrapAgentProcess(
                 ...(resp.deadline_ms > 0
                   ? { deadlineMs: resp.deadline_ms }
                   : {}),
+                ...(resp.max_output_tokens > 0
+                  ? { maxOutputTokens: resp.max_output_tokens }
+                  : {}),
                 candidates: (resp.candidates ?? []).map((item) => ({
                   channelId: item.channel_id,
                   providerId: item.provider_id,

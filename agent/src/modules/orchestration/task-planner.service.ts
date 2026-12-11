@@ -474,7 +474,9 @@ export class TaskPlannerService {
       .join('\n\n');
 
     const digest = createHash('sha256')
-      .update(`${input.identity.orgId}:${input.modelKey}:${prompt}`)
+      .update(
+        `${input.identity.orgId}:${input.identity.actorId}:${input.identity.runId ?? ''}:${input.modelKey}:${prompt}`,
+      )
       .digest('hex');
     const res = await gateway.generateText({
       identity: input.identity,

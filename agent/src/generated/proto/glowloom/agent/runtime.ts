@@ -455,6 +455,7 @@ export interface ResolveDispatchPlanResponse {
   project_state: string;
   settled_vector: number[];
   settled_usage?: GatewayNormalizedUsage | undefined;
+  max_output_tokens: number;
 }
 
 export interface ProjectEvidenceIndexContextRequest {

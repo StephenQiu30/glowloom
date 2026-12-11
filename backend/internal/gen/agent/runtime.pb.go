@@ -3945,6 +3945,7 @@ type ResolveDispatchPlanResponse struct {
 	ProjectState     string                  `protobuf:"bytes,9,opt,name=project_state,json=projectState,proto3" json:"project_state,omitempty"`
 	SettledVector    []float32               `protobuf:"fixed32,10,rep,packed,name=settled_vector,json=settledVector,proto3" json:"settled_vector,omitempty"`
 	SettledUsage     *GatewayNormalizedUsage `protobuf:"bytes,11,opt,name=settled_usage,json=settledUsage,proto3" json:"settled_usage,omitempty"`
+	MaxOutputTokens  int64                   `protobuf:"varint,12,opt,name=max_output_tokens,json=maxOutputTokens,proto3" json:"max_output_tokens,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -4054,6 +4055,13 @@ func (x *ResolveDispatchPlanResponse) GetSettledUsage() *GatewayNormalizedUsage 
 		return x.SettledUsage
 	}
 	return nil
+}
+
+func (x *ResolveDispatchPlanResponse) GetMaxOutputTokens() int64 {
+	if x != nil {
+		return x.MaxOutputTokens
+	}
+	return 0
 }
 
 type ProjectEvidenceIndexContextRequest struct {
@@ -7284,7 +7292,7 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"capability\x18\a \x01(\tR\n" +
 	"capability\x12\x15\n" +
 	"\x06run_id\x18\b \x01(\tR\x05runId\x12*\n" +
-	"\x11max_output_tokens\x18\t \x01(\x03R\x0fmaxOutputTokens\"\xa7\x04\n" +
+	"\x11max_output_tokens\x18\t \x01(\x03R\x0fmaxOutputTokens\"\xd3\x04\n" +
 	"\x1bResolveDispatchPlanResponse\x12(\n" +
 	"\x10model_release_id\x18\x01 \x01(\tR\x0emodelReleaseId\x12\x1b\n" +
 	"\tfreeze_id\x18\x02 \x01(\tR\bfreezeId\x12G\n" +
@@ -7300,7 +7308,8 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"\rproject_state\x18\t \x01(\tR\fprojectState\x12%\n" +
 	"\x0esettled_vector\x18\n" +
 	" \x03(\x02R\rsettledVector\x12K\n" +
-	"\rsettled_usage\x18\v \x01(\v2&.glowloom.agent.GatewayNormalizedUsageR\fsettledUsage\"Z\n" +
+	"\rsettled_usage\x18\v \x01(\v2&.glowloom.agent.GatewayNormalizedUsageR\fsettledUsage\x12*\n" +
+	"\x11max_output_tokens\x18\f \x01(\x03R\x0fmaxOutputTokens\"Z\n" +
 	"\"ProjectEvidenceIndexContextRequest\x124\n" +
 	"\bidentity\x18\x01 \x01(\v2\x18.glowloom.agent.IdentityR\bidentity\"\x92\x02\n" +
 	"#ProjectEvidenceIndexContextResponse\x12\x1e\n" +

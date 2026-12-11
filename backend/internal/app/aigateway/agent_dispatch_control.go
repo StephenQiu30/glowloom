@@ -16,6 +16,8 @@ import (
 	"gorm.io/gorm"
 
 	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
+	agentpg "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
+	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
@@ -39,7 +41,7 @@ func (r *Runtime) DispatchControlPlane() agentgrpc.DispatchControlPlane {
 	if r == nil {
 		return nil
 	}
-	return &DispatchControlPlane{runtime: r, authorize: Authority}
+	return &DispatchControlPlane{runtime: r}
 }
 
 // WithAuthority overrides the live scope/project authorization hook (used in isolated tests).
@@ -92,12 +94,7 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 	}
 
 	actor := identity.Principal{ID: actorID, OrgID: orgID, ScopeID: scopeID}
-	auth := d.authorize
-	if auth == nil {
-		auth = Authority
-	}
-	store := pg.New(d.runtime.DB, actor, auth)
-	plan, err := store.ResolveAgentDispatchPlan(ctx, pg.AgentDispatchPlanInput{
+	input := pg.AgentDispatchPlanInput{
 		Actor:           actorID,
 		Scope:           scopeID,
 		Project:         projectID,
@@ -108,7 +105,8 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 		ModelKey:        strings.TrimSpace(req.GetModelKey()),
 		Capability:      strings.TrimSpace(req.GetCapability()),
 		MaxOutputTokens: req.GetMaxOutputTokens(),
-	})
+	}
+	plan, err := d.resolveRunDispatchPlan(ctx, actor, input)
 	if err != nil {
 		return nil, mapGatewayGRPCError(err)
 	}
@@ -126,11 +124,69 @@ func (d *DispatchControlPlane) ResolveDispatchPlan(ctx context.Context, req *age
 	}
 
 	return &agentpb.ResolveDispatchPlanResponse{
-		ModelReleaseId: plan.Model.ID.String(),
-		FreezeId:       plan.FreezeID.String(),
-		Candidates:     candidates,
-		DeadlineMs:     plan.DeadlineMS,
+		ModelReleaseId:  plan.Model.ID.String(),
+		FreezeId:        plan.FreezeID.String(),
+		Candidates:      candidates,
+		DeadlineMs:      plan.DeadlineMS,
+		MaxOutputTokens: plan.MaxOutputTokens,
 	}, nil
+}
+
+func (d *DispatchControlPlane) resolveRunDispatchPlan(ctx context.Context, actor identity.Principal, input pg.AgentDispatchPlanInput) (pg.AgentDispatchPlan, error) {
+	if d.authorize != nil {
+		return pg.New(d.runtime.DB, actor, d.authorize).ResolveAgentDispatchPlan(ctx, input)
+	}
+	// This Agent-to-Go RPC carries a durable run identity. Its service token is
+	// authenticated by the gRPC server; there is no end-user HTTP session here.
+	if input.Run == uuid.Nil || input.Project == uuid.Nil || (input.Capability != "" && input.Capability != "text") {
+		return pg.AgentDispatchPlan{}, domain.ErrForbidden
+	}
+	var plan pg.AgentDispatchPlan
+	err := d.runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, actor, input.Project, true)
+		if err != nil || access.OwnerScopeID != input.Scope || access.OrgID != actor.OrgID {
+			return domain.ErrForbidden
+		}
+		var run struct {
+			Scope          []byte
+			ModelSelection []byte
+		}
+		q := tx.Raw(`SELECT scope,model_selection FROM agent_business.run_authorization
+ WHERE root_run_id=? AND NOT barrier AND NOT terminal FOR SHARE`, input.Run).Scan(&run)
+		if q.Error != nil {
+			return q.Error
+		}
+		var scope agentdomain.Scope
+		if q.RowsAffected != 1 || json.Unmarshal(run.Scope, &scope) != nil ||
+			scope.ActorID != actor.ID || scope.OrgID != actor.OrgID || scope.ScopeID != input.Scope || scope.ProjectID != input.Project {
+			return domain.ErrForbidden
+		}
+		if err := agentpg.ValidatePinnedSkills(tx, input.Run, scope); err != nil {
+			return domain.ErrForbidden
+		}
+		var selection struct {
+			ModelKey  string    `json:"model_key"`
+			ReleaseID uuid.UUID `json:"release_id"`
+			MaxTokens int64     `json:"max_tokens"`
+		}
+		if json.Unmarshal(run.ModelSelection, &selection) != nil || selection.ModelKey != input.ModelKey || selection.MaxTokens <= 0 {
+			return domain.ErrForbidden
+		}
+		input.ModelRelease = selection.ReleaseID
+		if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > selection.MaxTokens {
+			input.MaxOutputTokens = selection.MaxTokens
+		}
+		authorized := func(_ context.Context, _ *gorm.DB, caller identity.Principal, scopeID, projectID uuid.UUID, admin bool) error {
+			if admin || caller.ID != scope.ActorID || scopeID != scope.ScopeID || projectID != scope.ProjectID {
+				return domain.ErrForbidden
+			}
+			return nil // The caller, project and admitted run are locked by the enclosing transaction.
+		}
+		store := pg.New(tx, actor, authorized).WithRunLimit(ApprovedRunLimit)
+		plan, err = store.ResolveAgentDispatchPlan(ctx, input)
+		return err
+	})
+	return plan, err
 }
 
 // SettleDispatch performs idempotent credit settlement, release, or reconciliation marking.

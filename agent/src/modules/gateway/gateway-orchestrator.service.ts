@@ -307,14 +307,13 @@ export class GatewayOrchestratorService {
         await this.markDispatched(attemptId);
         dispatchedToNetwork = true;
 
+        const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
         const result = await generateText({
           model,
           ...(input.systemPrompt ? { system: input.systemPrompt } : {}),
           messages: input.messages,
           ...(sdkTools ? { tools: sdkTools } : {}),
-          ...(input.maxOutputTokens !== undefined
-            ? { maxOutputTokens: input.maxOutputTokens }
-            : {}),
+          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
           ...(input.temperature !== undefined
             ? { temperature: input.temperature }
             : {}),
@@ -521,14 +520,13 @@ export class GatewayOrchestratorService {
 
       await this.markDispatched(attemptId);
 
+      const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
       const stream = streamText({
         model,
         ...(input.systemPrompt ? { system: input.systemPrompt } : {}),
         messages: input.messages,
         ...(sdkTools ? { tools: sdkTools } : {}),
-        ...(input.maxOutputTokens !== undefined
-          ? { maxOutputTokens: input.maxOutputTokens }
-          : {}),
+        ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
         ...(input.temperature !== undefined
           ? { temperature: input.temperature }
           : {}),
