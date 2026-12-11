@@ -357,7 +357,7 @@ export async function runEpisodeStoryboards(
   canvasId: string,
   input: unknown,
   signal: AbortSignal,
-  generate: (prompt: string) => Promise<string>,
+  generate: (prompt: string, sequence: number) => Promise<string>,
   sceneDone: (
     episode: string,
     sequence: number,
@@ -441,6 +441,7 @@ export async function runEpisodeStoryboards(
     );
     const raw = await generate(
       `本集第${index + 1}场，共${plan.scenes.length}场。请只处理当前场。${preceding ? '\n前场分镜（用于衔接）：' + preceding : ''}\n<source>\n${excerpt}\n</source>`,
+      index + 1,
     );
     const cards = parseDraftResult(raw, new Set(['shot']));
     if (cards?.cards.length !== 3)

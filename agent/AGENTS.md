@@ -1,5 +1,6 @@
 # Agent 服务工程规范
 
+- 编写 Agent、A2A、MCP、Tool 或 Skill 前，查阅 [Agent 协作与协议工程规范](../workspace/PROJECT.md#agent-protocol-standards)，核对协议版本、官方合同、项目扩展和兼容验收。
 - 改动运行时、模型调用或存储前，核对 [Agent 架构](../workspace/content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) 和 [运行网关与 Prisma 数据层](../workspace/content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md)。跨 Go 边界沿强类型 RPC 或经授权的 MCP 工具接入。
 - Go 持有业务事实、权限、审批和结算。项目 RAG 的候选进入模型上下文前，由 Go 按当前权限与来源版本回源复核。索引迁移按[推理链与 RAG 设计](../workspace/content/design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md)核对职责和切换条件。
 - 外部数据在传输边界收窄并校验。出站 HTTP 经共享客户端，Temporal Workflow 保持确定性，外部 I/O 由 Activity 承担。数据库事务内避免等待上游网络。

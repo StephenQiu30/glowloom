@@ -7,6 +7,8 @@
 
 ---
 
+MCP 协商版本、工具 Schema、错误模型和 Agent 运行约束以[项目 Agent 协作与协议规范](../../PROJECT.md#agent-protocol-standards)为准。
+
 ## 1. 设计目标、约束与对应规格
 
 ### 1.1 解决的问题与设计目标
@@ -273,7 +275,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
     - `canvas_patch_nodes` / `canvas_delete_elements`（`write`）：基于显式 `expected_revision` 增量更新或删除节点与连线。
 - **全自动同步与零手动确认**：画布创建/修改/删除均属非计费协作编辑，通过 Go `PrepareCommands(Node Yjs) -> CommitCommands(PG) -> b.canvasNotify(canvasID)` 原子落库并实时推送前端 Yjs WebSocket（同步补齐底层 `canvas_commands` 的 `b.canvasNotify`），无需创作者手动刷新或弹窗确认；Agent 侧 `canvas-bridge.client.ts` 自动注入确定性 `operation_id`、处理 `expected_revision` 冲突熔断并在 `canvas_create_scene` 成功后通过 SSE 发出 `canvas.scene.applied` 且同步持久化到 `run.completed` 的 `canvas_scene` 字段，驱动前端同画布页及短剧工作室主画布自动平滑 `focusNode` 定位新建区域，在非画布 Tab 及刷新后仍提供「在画布中查看」直达入口；同时内置 `canvas-scene-builder` Skill 与可选 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN` 独立端点配置。
 - **身份与隔离**：所有内部 MCP 调用通过受权头透传 `actorId`、`orgId`、`scopeId`、`projectId`、`runId`、`traceparent` 与 `BusinessToken`，由 Go 侧（`backend/internal/agent/adapter/http/mcp.go` + `backend/internal/app/agent/canvas_mcp.go`）在每次工具调用前复核项目权限、资产归属与画布修订号；普通画布对话与短剧工作室对话全量注入 `currentCanvasId`。
-- **外部 MCP 白名单**：通过 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 配置并由 `McpServiceRegistry` 在运行受理时固定绑定摘要；外部未知 MCP 默认严格限制为只读（`effect === 'read'`），单步执行施加显式超时。
+- **外部 MCP 白名单**：通过 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 配置并由 `McpServiceRegistry` 在运行受理时固定绑定摘要；首期仅开放目录审核并固定版本的只读工具（`effect === 'read'`），效果未知或未核准时拒绝，单步执行施加显式超时。
 
 #### 4.4.2 双向强类型 gRPC 与出站 HTTP 边界
 

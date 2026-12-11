@@ -285,6 +285,8 @@ export async function bootstrapAgentProcess(
       logger,
       leaseMs: config.leaseMs,
       recoveryPollMs: config.recoveryPollMs,
+      maxModelRequests: config.maxModelRequests,
+      maxToolSteps: config.maxToolSteps,
       stepTimeoutMs: config.stepTimeoutMs,
       chunkTimeoutMs: config.chunkTimeoutMs,
     });

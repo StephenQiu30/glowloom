@@ -2,6 +2,8 @@
 
 > 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [创作项目知识库](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与RAG协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [AI运行时网关与Prisma数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md) · 关联调研：[调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：已确认（2026-12-03 全量定型，并吸收原设计 32 通用创作运行合同）
 
+各运行时、协议及 Tool 的选型和变更遵循[项目 Agent 协作与协议规范](../../PROJECT.md#agent-protocol-standards)。
+
 ## 1. 设计目标、约束与对应规格
 
 ### 1.1 目标与交付定位
@@ -160,6 +162,8 @@ flowchart LR
    - 每次调用强制透传服务令牌与 `actor_id` / `org_id` / `project_id` / `run_id`。
    - 暴露项目/剧本读写、设定集与主体库查询更新、项目知识库取证、分镜与画布命令（`canvas_snapshot`、`canvas_append_drafts`、`canvas_commands`）、报价审批与媒体异步任务工具。
    - 每个工具声明 JSON Schema、副作用标签（`read` / `write` / `billable`）与可选 `outputSchema`，协商支持时返回 `structuredContent` 并保留兼容 JSON 文本块供校验。
+
+独立部署的子 Agent 通过 [A2A 服务间合同](56-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent) 接收、回查和取消委派任务。子任务的状态和结果回到同一通用主 Agent 及其父 Run。
 
 <a id="agent-gateway-support"></a>
 <a id="ai-runtime-ownership-review"></a>

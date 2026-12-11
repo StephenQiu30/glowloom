@@ -12,6 +12,7 @@ import {
   classifyToolError,
 } from '../src/modules/tool-calling/tool-orchestrator.service.js';
 import { ToolPolicyService } from '../src/modules/tool-calling/tool-policy.service.js';
+import { observeStepToolExecution } from '../src/modules/tool-calling/step-execution.service.js';
 import { mediaPlanningContext } from '../src/modules/session/media-planning.helper.js';
 import { selectedDraftKinds } from '../src/modules/session/canvas-drafts.helper.js';
 import type {
@@ -29,6 +30,20 @@ const testIdentity = {
   actorId: '00000000-0000-0000-0000-000000000003',
   scopeId: 'project:00000000-0000-0000-0000-000000000002',
 };
+
+const makeStep = (overrides: Partial<TaskPlanStep>): TaskPlanStep => ({
+  stepId: 'S1',
+  title: '步骤',
+  kind: 'retrieve',
+  role: 'producer',
+  domain: 'knowledge_research',
+  dependsOn: [],
+  allowedTools: [],
+  optional: false,
+  goal: '执行目标',
+  status: 'pending',
+  ...overrides,
+});
 
 describe('IntentRouterService (Design 56 §4.1)', () => {
   it('prioritizes explicit Skill or domain contract above heuristic rules', async () => {
@@ -489,20 +504,6 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
   const planner = new TaskPlannerService();
   const orchestrator = new TaskOrchestratorService(planner);
 
-  const makeStep = (overrides: Partial<TaskPlanStep>): TaskPlanStep => ({
-    stepId: 'S1',
-    title: '步骤',
-    kind: 'retrieve',
-    role: 'producer',
-    domain: 'knowledge_research',
-    dependsOn: [],
-    allowedTools: [],
-    optional: false,
-    goal: '执行目标',
-    status: 'pending',
-    ...overrides,
-  });
-
   it('rejects cyclic DAGs via Kahn topological validation and converts static PipelineDefinition', () => {
     const cyclic = validateDagPlan([
       makeStep({ stepId: 'S1', dependsOn: ['S2'] }),
@@ -582,6 +583,7 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
 
     const result = await orchestrator.executePlan({
       plan,
+      isReadOnlyStep: (step) => step.stepId === 'S1' || step.stepId === 'S2',
       goal: '核查并绘制画布',
       availableToolNames: ['canvas_create_scene'],
       signal: new AbortController().signal,
@@ -789,5 +791,82 @@ describe('CriticGateService (Design 56 §4.4)', () => {
     });
     expect(passthrough.adjusted).toBe(false);
     expect(passthrough.text).toBe('保留原稿输出 [E1]。');
+  });
+});
+
+describe('explicit step capabilities', () => {
+  it('keeps empty or no-longer-available allowlists empty', () => {
+    const service = new ToolOrchestratorService();
+    const intent: IntentClassification = {
+      primaryDomain: 'composite_workflow',
+      secondaryDomains: [],
+      complexity: 'planned_dag',
+      confidence: 1,
+      source: 'explicit',
+      recommendedSkills: [],
+      needsClarification: false,
+      missingSlots: [],
+      rationale: '',
+    };
+    const tools = { project_read: {} };
+    expect(service.pruneToolsForIntent(tools, intent, []).tools).toEqual({});
+    expect(
+      service.pruneToolsForIntent(tools, intent, ['retired_reader']).tools,
+    ).toEqual({});
+    expect(service.pruneToolsForIntent(tools, intent).tools).toEqual(tools);
+  });
+});
+
+describe('plan write completion', () => {
+  it('requires a confirmed tool receipt and stops an unconfirmed write branch', async () => {
+    const makeWrite = (result: unknown) => ({
+      mcp: { _meta: { effect: 'write' } },
+      execute: async () => result,
+    });
+    const pending = observeStepToolExecution({
+      canvas_patch_nodes: makeWrite({ isError: true }),
+    });
+    expect(() => pending.requireConfirmedWrites()).toThrow(
+      'write_receipt_unconfirmed',
+    );
+
+    const completed = observeStepToolExecution({
+      canvas_patch_nodes: makeWrite({
+        structuredContent: { canvas_id: 'canvas', revision: 2 },
+      }),
+    });
+    const writer = completed.tools.canvas_patch_nodes as {
+      execute: (args: unknown) => Promise<unknown>;
+    };
+    await writer.execute({});
+    expect(() => completed.requireConfirmedWrites()).not.toThrow();
+
+    const planner = new TaskPlannerService();
+    const scheduler = new TaskOrchestratorService(planner);
+    const executed: string[] = [];
+    const plan: TaskPlanSnapshot = {
+      planId: 'plan:write-receipt',
+      version: 1,
+      replanCount: 0,
+      steps: [
+        makeStep({ stepId: 'S1', kind: 'tool', optional: true }),
+        makeStep({ stepId: 'S2', kind: 'tool', dependsOn: ['S1'] }),
+      ],
+    };
+    const result = await scheduler.executePlan({
+      plan,
+      goal: '修改画布',
+      availableToolNames: ['canvas_patch_nodes'],
+      signal: new AbortController().signal,
+      mayRecoverStep: () => false,
+      runStep: async ({ step }) => {
+        executed.push(step.stepId);
+        pending.requireConfirmedWrites();
+        return { text: '未确认' };
+      },
+    });
+    expect(result.status).toBe('failed');
+    expect(result.plan.replanCount).toBe(0);
+    expect(executed).toEqual(['S1']);
   });
 });

@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { createGatewayModel } from '../src/modules/gateway/business-gateway.provider.js';
 import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
 import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
-import { createScopedPiProducer } from '../src/modules/pi/pi-producer.service.js';
+import {
+  createScopedPiProducer,
+  type PiRuntimeEvent,
+} from '../src/modules/pi/pi-producer.service.js';
+import { RunLoopBudget } from '../src/modules/pi/run-loop-budget.service.js';
 import { createCanvasMcpClient } from '../src/infrastructure/go-business/mcp-business.client.js';
 import { wrapMcpToolsetWithHarness } from '../src/infrastructure/go-business/canvas-bridge.client.js';
 import {
@@ -547,5 +551,60 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     ).rejects.toThrow('budget exhausted');
     expect(denied).toHaveBeenCalledTimes(1);
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe('assigned Pi sub-agents', () => {
+  it('uses the assigned specialist role and shares the root budget with later steps', async () => {
+    const requests = gateway(() => '核对完成');
+    const runtime = createScopedPiProducer({
+      model: model(),
+      prompts,
+      stageOnly: false,
+      workspace: undefined,
+      extraInstructions: undefined,
+      producerInstructions: '主 Agent 独有的交付要求',
+      sharedInstructions: '授权的分集引用',
+    });
+    const events: PiRuntimeEvent[] = [];
+    const runBudget = new RunLoopBudget(2, 3);
+    const options = {
+      ...defaultOptions,
+      runBudget,
+      delegation: {
+        id: 'reviewer',
+        role: 'continuity_reviewer' as const,
+        delegationId: 'subtask-review',
+        stepId: 'step-review',
+      },
+      onEvent: (event: PiRuntimeEvent) => events.push(event),
+    };
+    expect((await runtime.generate('核对角色出场', options)).text).toBe(
+      '核对完成',
+    );
+    expect(requests[0]?.messages[0]?.content).toContain(
+      prompts['continuity-reviewer'].text,
+    );
+    expect(requests[0]?.messages[0]?.content).not.toContain(
+      '主 Agent 独有的交付要求',
+    );
+    expect(
+      requests[0]?.tools?.some(({ function: tool }) =>
+        tool.name.startsWith('delegate_'),
+      ) ?? false,
+    ).toBe(false);
+    expect(events).toContainEqual({
+      type: 'delegation.start',
+      expertId: 'reviewer',
+      role: 'continuity_reviewer',
+      delegationId: 'subtask-review',
+      stepId: 'step-review',
+    });
+
+    await runtime.generate('汇总', { ...defaultOptions, runBudget });
+    await expect(
+      runtime.generate('重复汇总', { ...defaultOptions, runBudget }),
+    ).rejects.toThrow('shared turn limit');
+    expect(requests).toHaveLength(2);
   });
 });

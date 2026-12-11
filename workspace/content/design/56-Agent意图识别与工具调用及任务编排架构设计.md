@@ -7,6 +7,8 @@
 
 ---
 
+跨服务委派和工具调用沿用[项目 Agent 协作与协议规范](../../PROJECT.md#agent-protocol-standards)，本设计维护项目角色、执行顺序与运行状态。
+
 ## 1. 设计目标、约束与对应规格
 
 ### 1.1 设计目标
@@ -20,7 +22,7 @@
 
 | 规格来源 | 覆盖条目 | 本设计承接职责 | 协同专题设计 |
 | --- | --- | --- | --- |
-| [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) | `FR-ORCH-01`～`15`、`NFR-ORCH-01`～`05`、`DR-ORCH-01`～`02`、`IR-ORCH-01` | 感知、决策、记忆与执行合同，主子 Agent 委派，意图与 Skill 路由，工具监督、DAG 恢复及可见状态 | 本设计为主设计 |
+| [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) | `FR-ORCH-01`～`16`、`NFR-ORCH-01`～`05`、`DR-ORCH-01`～`02`、`IR-ORCH-01` | 感知、决策、记忆与执行合同，主子 Agent 委派，意图与 Skill 路由，工具监督、DAG 恢复及可见状态 | 本设计为主设计 |
 | [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | `FR-AGV2-04`、`FR-AGV2-05`、`FR-AGV2-07` | 遵守既有 Pi ReAct、官方 MCP、四重工具策略与 Temporal HITL 审批契约 | [设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md) |
 | [需求34](../requirement/34-AI短剧制作多Agent编排需求.md) | 短剧三层角色与六阶段 SOP | 静态短剧阶段模板接入统一 `TaskOrchestratorService` 调度内核 | [设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md) |
 | [需求37](../requirement/37-Agent短期记忆与长期记忆需求.md) | L0–L3 记忆与 6 级冲突裁决 | 消费 L3 项目约定与个人偏好作为规划和 Critic 自检约束，将编排摘要写入 `context_manifests` | [设计55](55-Agent短期记忆与长期记忆架构设计.md) |
@@ -426,6 +428,50 @@ flowchart TD
 
 验收须通过实际调度角色与主子关联核对。仅在提示词写入角色名无法证明对应专家执行。新增专家或领域能力以注册合同及领域适配为交付，不要求修改通用主 Agent、会话编排或 DAG 的领域分支。[源码差距与实施顺序](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#agent-implementation-gaps)。
 
+### 4.13 服务间 A2A 任务委派
+
+<a id="agent-to-agent"></a>
+
+**DEC-ORCH-13** 通用主 Agent 通过统一委派接口拥有父 Run。角色注册决定使用本进程 Pi 或远端 A2A。跨服务仍只有原 Run 的一个用户入口和一个最终交付者。A2A 负责远端子任务生命周期，MCP 负责工具调用，Go/AgentRuntime gRPC 负责受理、授权及运行控制，Go SSE 负责向用户投影原 Run 状态。Temporal 负责调度及持久等待。主 Agent 在自己的上下文做最终决策。
+
+首期采用 [官方 A2A v1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定，客户端显式发送 A2A-Version: 1.0。运行实例从平台配置的服务目录选用已批准的 Agent Card 与能力版本。首个独立服务承接只读连戏审稿子任务，验证能力注册、SendMessage、GetTask 和 CancelTask。首期用轮询，后续依据 Agent Card 声明接入 SubscribeToTask。服务间数据走现有受控 HTTP 出站。能力目录校对固定主机及服务身份、输入输出模式与允许的技能，目录版本保持在途任务可恢复。
+
+```mermaid
+sequenceDiagram
+  participant Root as 通用主 Agent
+  participant Exec as 委派执行与持久状态
+  participant Remote as 远端只读子 Agent
+  participant Go as Go 证据与权限
+  Root->>Exec: 父 Run 内创建子任务
+  Exec->>Exec: 固定版本与稳定委派 ID
+  Exec->>Remote: SendMessage · 受限任务
+  Remote-->>Exec: Task ID 和 Context ID
+  Remote->>Go: 通过受权能力读取证据
+  Exec->>Remote: GetTask / CancelTask
+  Remote-->>Exec: 状态和 Artifact 引用
+  Exec->>Go: 复核可用结果与证据权限
+  Exec-->>Root: 归一化观察结果
+```
+
+| 对象 | 织光合同 |
+| --- | --- |
+| Agent Card 与能力 | 服务目录固定服务身份、受控端点、协议绑定、能力或 Skill ID 及版本。A2A Card 描述能力与协议，授权在调用时单独校验。能力不可用或版本不兼容时返回结构化错误。 |
+| 入站委派 | 保存父 Run、步骤、委派 ID、能力/协议版本、绝对截止时间和共享子额度。发送结构化子目标与受权证据引用。服务身份与任务授权绑定当前项目、调用方和能力范围，接收方复核租户、当前授权、资源版本与预算。 |
+| 关联与幂等 | 发送前持久化委派意图和稳定 messageId，回包后绑定远端 taskId、contextId、状态及结果引用。接收服务对调用方、父 Run 与委派 ID 做原子去重，并核对任务摘要。相同委派返回原 Task，内容变化返回冲突。官方规范允许 SendMessage 具备幂等语义，首期织光兼容服务将此作为接入强制合同。 |
+| 结果与事实 | Task 状态、Artifact ID 和受授权的结果引用映射为本地执行观察。读取内容前复核 Go 数据权限，产物按数据处理。子 Agent 的完成报告不代表业务动作已生效。涉及副作用时，由 Go owner 的原操作回执确定。 |
+| 恢复与取消 | 断线或 Worker 重启后根据已保存的 taskId 以 GetTask 对账。发送结果未知时，仅对已经证明符合去重合同的服务重发同一委派，其他情况记待核实。取消调用 CancelTask 后回查最终状态。已受理的业务操作独立按原回执核查，保持终态记录。 |
+| 暂停与反馈 | 远端需要输入时，主 Agent 统一对用户澄清，收到输入后在原 Task 范围内续送。远端要求授权时进入待授权状态，由受权服务处理。计费批准依旧走 Go HITL，A2A 的 Task 状态和消息都不能替代批准。 |
+
+| 远端 Task 状态 | 主 Run 的步骤状态 |
+| --- | --- |
+| submitted / working | 等待或执行中，尚未收到可核验结果 |
+| input_required / auth_required | 等待用户补充或等待授权，后续消息保持同一远端任务 |
+| completed | 先校验 Artifact、来源与适用回执，再将结果交给主 Agent |
+| failed / rejected / canceled | 提交原任务的失败、拒绝或取消原因，保留前序有效结果 |
+| 连接中断、未知或不一致 | 步骤待核实，按原任务回查，阻止自动派发替代任务 |
+
+首期实现仅在内部隔离网络接入受控只读服务。远端写入、付费能力和外部注册单独评估幂等、回执、计价和接入权限。线上开放前，以同一个隔离项目验证重复提交、响应丢失、重启、撤权、取消和跨服务结果关联。
+
 ## 5. 异常、风险与恢复
 
 | 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
@@ -464,5 +510,6 @@ flowchart TD
 | FR-ORCH-13 | §4.11 · DEC-ORCH-11 | 核对三档模式、状态推进、取消传播、审批等待与终态收口 | [PRD43 AC-DEC-01、AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) · [Plan50 QA-DEC-01、02](../plan/50-Agent决策模块与运行循环实施计划.md) |
 | FR-ORCH-14 | [设计53 ReAct](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop) | 工具提案、授权执行、同一调用 ID 的结果回注、参数修复、有界重试与无进展停止 | [PRD43 AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) · [PRD44 AC-EXEC-01、AC-EXEC-02](../prd/44-Agent执行模块与工具委派.md) |
 | FR-ORCH-15 | §4.12 · DEC-ORCH-12 | 分别通过三个 Agent 入口、静态工作流与动态计划核对同一通用主角色，按实际委派角色、父 Run、步骤和业务回执验证 | [PRD39 AC-ORCH-13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 T-ORCH-11](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) |
+| FR-ORCH-16 | §4.13 · DEC-ORCH-13 | 双进程验证能力注册、同一任务重放、回查、取消、撤权和产物回传 | [PRD44 AC-EXEC-05](../prd/44-Agent执行模块与工具委派.md#module-ac) · [Plan52 QA-EXEC-05](../plan/52-Agent执行模块与工具委派实施计划.md#module-tasks) |
 
 [返回设计导航](00-设计导航.md) · [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md) · [设计53 · 推理链路与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)

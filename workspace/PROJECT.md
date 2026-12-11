@@ -65,6 +65,40 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 
 - API 生成使用上述 package.json 命令组织标准工具；其他检查使用现有工具直接命令，不新增 shell 脚本或 Makefile。
 
+<a id="agent-protocol-standards"></a>
+
+### Agent 协作、协议与工具
+
+新增或修改 Agent 协作、协议、工具和 Skill 时，设计须登记**职责、官方规范及版本、SDK 及锁定版本、项目扩展、错误行为、兼容与回退**。协议版本、SDK 版本、业务能力版本各自管理。选用客户端和服务端共同支持的协议及已核对的能力。新版本经真实协议互操作验收后更新本节；在途 Run 按冻结的兼容合同恢复，并重新核验实时授权。
+
+| 边界 | 规范基线 | Glowloom 约定 |
+| --- | --- | --- |
+| 跨服务 Agent 委派 | Google 发起的 [A2A v1.0.0 官方规范](https://a2a-protocol.org/v1.0.0/specification/) | 首期目标为 HTTP+JSON、受控内部只读子 Agent。使用官方 Agent Card、Message、Task、Artifact 和错误模型。实施见[设计56](./content/design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent)。 |
+| Agent 调用业务能力 | [MCP 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25) 和官方 SDK | 当前客户端与服务端的共同基线为 2025-11-25。TypeScript 锁定 `@modelcontextprotocol/sdk@1.32.2`，Go 锁定 `github.com/modelcontextprotocol/go-sdk@v1.8.0`。[MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) 另行做双端互操作验收后采用。 |
+| 同进程模型工具与子 Agent | 仓库锁定的 `@earendil-works/pi-agent-core@1.7.0` 公开接口及模型供应商的工具调用合同。[Pi 上游实现](https://github.com/earendil-works/pi/tree/main/packages/agent) · [AI SDK 工具调用](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling) | 每个 Run 一个通用主 Agent。专业角色和工具调用 Agent 按步骤委派。Pi 负责 ReAct 步进，Agent 运行时负责 Run 的控制、预算、暂停和交付。 |
+| Skill | [Agent Skills 规范](https://agentskills.io/specification) | 使用标准 `SKILL.md`，包含 YAML frontmatter 的 `name` 和 `description`，按需加载正文及其引用资源。项目字段放进 `metadata` 的 `glowloom.*` 命名空间。固定 Skill 版本和摘要，注册与交付通过已有目录和适配器。 |
+| Go 与 Agent 控制面、长流程 | [Protobuf 兼容规则](https://protobuf.dev/programming-guides/proto3/#updating) · [Buf 兼容检查](https://buf.build/docs/breaking/) · [Temporal TypeScript Workflow](https://docs.temporal.io/develop/typescript/workflows/basics) | AgentRuntime 继续沿唯一 `.proto` 合同，保持旧客户端可用并再生成 Go 和 TS 合同。Temporal 中 Workflow 保持可重放，A2A、MCP、模型及数据库 I/O 在 Activity 执行。 |
+
+**A2A 实现规则**
+
+1. 各 A2A 服务提供 Agent Card，调用方通过受控服务目录获取和校验。核对服务身份、`supportedInterfaces`、绑定、认证要求、公开能力和 Skill 版本。按 v1.0.0 实现已选绑定并发送 `A2A-Version: 1.0`，HTTP+JSON 媒体类型采用 `application/a2a+json`。卡片声明与实际支持保持一致，不支持的版本按协议返回错误。
+2. 跨服务委派使用 `SendMessage`，用 `GetTask` 核对状态和产物，用 `CancelTask` 请求停止。服务声明支持流式时才启用对应操作。父 Run、步骤与远端 `taskId`、`contextId` 明确映射。终态、补充输入和待授权均按标准 Task 生命周期处理。
+3. 业务约束和委派身份放入有版本的项目载荷或标准扩展。接收方验证服务身份与受限授权。织光内部接入额外要求按稳定委派标识去重，同标识同输入返回原 Task，换参拒绝。响应未知时先回查原委派。远端完成状态需结合获准产物及领域回执判定实际交付。取消后核对远端终态与已受理动作。
+
+**MCP 与 Tools 实现规则**
+
+1. 使用官方 SDK 和 Streamable HTTP。按当前基线完成 `initialize`、版本和能力协商、`notifications/initialized`，后续 HTTP 请求携带协商后的 `MCP-Protocol-Version`，有会话标识时由传输层处理。仅在协商支持工具时调用 `tools/list`、`tools/call`，支持分页和已声明的列表变化通知。跨版本实现须按对应版本的生命周期与传输规范验证。 [生命周期](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) · [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+2. Tool 由业务 owner 维护稳定名称、能力版本、说明、输入 Schema 和副作用语义。MCP 输入使用对象 Schema，缺省方言按 JSON Schema 2020-12。新建有机器消费结果或写入回执的工具声明 `outputSchema`，以 `structuredContent` 返回匹配数据。需要兼容既有消费者时保留等价文本表示，并由同一回执生成。模型适配器因供应商差异转换 Schema 时仍按 owner 合同验证。 [MCP Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+3. JSON-RPC 层的协议错误与 Tool 执行错误分别处理。Tool 执行错误以 `isError: true` 和可安全回传的结构化信息表达。输入在模型、协议和 owner 边界分别按职责校验。结果作为数据处理，核对 Schema、授权和来源后才回注 Pi，保持模型调用 ID 与结果配对，截断参数时停止派发。
+4. `read`、`write`、`billable`、角色、操作标识、修订号和账务回执属于项目业务合同。MCP annotations、Skill 与 Agent Card 描述能力，实际放行取 Run、角色、Skill、步骤能力与实时授权的交集。显式工具列表为空时保持为空。外部工具通过目录审核和固定版本接入，默认只开放经核准的只读能力。只读瞬时错误可在预算内重试，未知写入先查原回执，计费由 Go 审批与账本确认。
+5. 内部 MCP 保持项目服务鉴权并由 Go 核对每次业务访问。对外或第三方 HTTP MCP 使用授权规范时，按该规范做资源元数据发现和令牌受众校验。下游凭据独立取得，访问令牌不跨服务透传，日志与 Artifact 仅保留必要引用。 [MCP Authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
+
+**Agent 运行与评审**
+
+- 主 Agent 持有目标、Run 状态、共享预算和最终输出。感知和记忆提供有范围的观察及快照，决策提出行动，执行返回回执。子 Agent 接收当前步骤的子目标、能力集、证据、剩余额度与取消信号。Skill 方法、模型提案和远端消息均经过当前授权策略。
+- Pi 工具走锁定版本的参数校验和前后钩子。只有已核准、相互独立的只读动作可以并发。工作流挂起、重启和取消沿原 Run、步骤、委派和业务操作身份恢复。Go 领域服务负责业务事实与副作用。
+- 修改设计或实现时附协议对照表，区分官方要求、项目补充与已测证据。A2A 验证任务与产物的完整生命周期、错误映射、去重和断线回查。MCP 验证协商、发现、Schema、权限和调用错误。Agent 验证工具结果配对、父子关联、取消与共享预算。涉及写入、审批或持久化的变更，再查原回执、重放和不重复生效。技术验证归设计，执行结果归对应 Plan。
+
 ## 4. 质量门禁
 
 [CI 工作流](https://github.com/StephenQiu30/glowloom/blob/main/.github/workflows/ci.yml) 在 PR 和主分支提交上验证生产构建、公开 API 和生成客户端、会话与项目权限、PostgreSQL 角色隔离与账务幂等、Agent/Canvas 协议以及 standalone 入口。关键数据库用例必须实际通过，缺少夹具导致跳过视为门禁失败。

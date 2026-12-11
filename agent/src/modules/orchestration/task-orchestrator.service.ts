@@ -24,14 +24,10 @@ export interface TaskOrchestrationResult {
   gaps: string[];
 }
 
-function isReadParallelStep(step: TaskPlanStep): boolean {
-  return step.kind === 'retrieve' || step.kind === 'review';
-}
-
 /**
  * Plan-and-Execute DAG Topology Scheduler (Design 56 §4.3):
  *
- * - Executes ready read-only steps (`retrieve` / `review`) in parallel;
+ * - Executes ready steps proven read-only by the capability adapter in parallel;
  * - Serializes write/tool/delegate/approval steps to protect revision consistency;
  * - Suspends gracefully on `waitingApproval` (Temporal HITL);
  * - Skips optional step failures without aborting the plan;
@@ -48,6 +44,8 @@ export class TaskOrchestratorService {
     availableToolNames: readonly string[];
     runStep: TaskStepRunner;
     signal: AbortSignal;
+    isReadOnlyStep?: (step: TaskPlanStep) => boolean;
+    mayRecoverStep?: (step: TaskPlanStep) => boolean;
     onPlanUpdated?: (plan: TaskPlanSnapshot) => void;
     onStepUpdated?: (plan: TaskPlanSnapshot, step: TaskPlanStep) => void;
   }): Promise<TaskOrchestrationResult> {
@@ -108,7 +106,7 @@ export class TaskOrchestratorService {
             ? error.message
             : String(error ?? 'step_failed');
         step.errorCode = message.slice(0, 120);
-        if (step.optional) {
+        if (step.optional && (input.mayRecoverStep?.(step) ?? true)) {
           step.status = 'skipped';
           gaps.push(
             `可选步骤「${step.title}」未能完成（${step.errorCode}），已跳过。`,
@@ -152,8 +150,12 @@ export class TaskOrchestratorService {
         break;
       }
 
-      const parallelReadSteps = ready.filter(isReadParallelStep);
-      const sequentialWriteSteps = ready.filter((s) => !isReadParallelStep(s));
+      const parallelReadSteps: TaskPlanStep[] = [];
+      const sequentialWriteSteps: TaskPlanStep[] = [];
+      for (const step of ready) {
+        if (input.isReadOnlyStep?.(step)) parallelReadSteps.push(step);
+        else sequentialWriteSteps.push(step);
+      }
 
       let failedStep: TaskPlanStep | undefined;
       let waitingApproval = false;
@@ -198,13 +200,16 @@ export class TaskOrchestratorService {
       }
 
       if (failedStep) {
-        const replanned = await this.planner.replanRemaining({
-          originalPlan: currentPlan,
-          failedStepId: failedStep.stepId,
-          errorMessage: failedStep.errorCode ?? 'step_failed',
-          goal: input.goal,
-          availableToolNames: input.availableToolNames,
-        });
+        const mayRecover = input.mayRecoverStep?.(failedStep) ?? true;
+        const replanned = mayRecover
+          ? await this.planner.replanRemaining({
+              originalPlan: currentPlan,
+              failedStepId: failedStep.stepId,
+              errorMessage: failedStep.errorCode ?? 'step_failed',
+              goal: input.goal,
+              availableToolNames: input.availableToolNames,
+            })
+          : undefined;
         if (replanned) {
           gaps.push(
             `步骤「${failedStep.title}」执行失败，已触发局部重规划（第 ${replanned.replanCount} 次）。`,
@@ -214,7 +219,9 @@ export class TaskOrchestratorService {
           continue;
         }
         gaps.push(
-          `必需步骤「${failedStep.title}」失败且已达重规划上限（${failedStep.errorCode ?? 'unknown'}）。`,
+          mayRecover
+            ? `步骤「${failedStep.title}」无法继续重规划（${failedStep.errorCode ?? 'unknown'}）。`
+            : `步骤「${failedStep.title}」未能确认完成，需核对原操作后继续。`,
         );
         return {
           plan: currentPlan,

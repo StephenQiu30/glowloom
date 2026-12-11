@@ -680,6 +680,7 @@ export class SessionStore {
         }
         const acceptedEvent = await insertEvent(trx, runId, 'run.accepted', {
           root_run_id: runId,
+          main_agent_role: 'producer',
           session_id: input.sessionId,
           accepted_revision: nextRev,
           ...(domain

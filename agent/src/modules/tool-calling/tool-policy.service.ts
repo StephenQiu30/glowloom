@@ -74,9 +74,10 @@ export class ToolPolicyService {
     const declared = ctx.declaredTools?.length
       ? new Set(ctx.declaredTools)
       : undefined;
-    const stageAllowed = ctx.stageAllowedTools?.length
-      ? new Set(ctx.stageAllowedTools)
-      : undefined;
+    const stageAllowed =
+      ctx.stageAllowedTools !== undefined
+        ? new Set(ctx.stageAllowedTools)
+        : undefined;
 
     return Object.fromEntries(
       Object.entries(discoveredTools).filter(([name, resource]) => {

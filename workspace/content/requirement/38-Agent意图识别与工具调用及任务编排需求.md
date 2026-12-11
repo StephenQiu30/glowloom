@@ -78,6 +78,7 @@
 | FR-ORCH-13 | SRC-ORCH-05 | 每次 Agent Run 从准入到结束 | 主 Agent 驱动感知、记忆、决策、执行与结果复核，按直答、工具循环或 DAG 推进。澄清、暂停、部分结果、完成与停止有可核对的状态，取消、撤权与预算上限作用于全部子任务。 | 运行状态与模式分流、停止传播、等待恢复验收 |
 | FR-ORCH-14 | SRC-ORCH-05 | 工具循环收到模型行动提案或工具结果 | 仅完整且已授权的行动可执行。工具结果按调用 ID 回注为观察并触发下一步决策。支持预算内修复、已完成回执复用和无进展停止。未知写入沿原操作对账。 | 有界 ReAct、异常参数、截断调用、重复失败与写对账验收 |
 | FR-ORCH-15 | SRC-ORCH-06 | 从任一创作入口启动 Agent Run，或执行领域 Skill、显式工作流与复合计划 | 每个用户 Run 只有一个通用主 Agent，持有用户目标、Run 状态、共享预算和最终交付。所有需要模型判断的专业角色都以绑定父 Run 和步骤的子 Agent 执行，使用分配后的上下文、能力与预算，返回结构化状态和回执。入口、Skill 及恢复阶段只改变授权上下文和子任务装配。 | 三个主入口、显式 Skill、画布工作流、短剧阶段和复合计划统一角色与回执验收 |
+| FR-ORCH-16 | SRC-ORCH-07 | 主 Agent 把获准步骤委派给独立部署的子 Agent | 系统能按能力与版本派发任务，将远端任务、状态和产物关联回原 Run，支持回查、取消和权限变化后停止后续操作。网络响应未知时核对原委派，已受理的业务操作不得产生重复副作用。 | 双服务 A2A 兼容、断线恢复、权限与重复提交验收 |
 
 ### 3.2 非功能需求
 
@@ -121,6 +122,7 @@
 | SRC-ORCH-04 | 2026-12-11 用户提出将感知、决策、记忆、执行分开设计和实现，相关服务纳入同一 Agent 体系，并设立专门调用 Tool 的 Agent。 | 四模块和专用工具调用 Agent 已提出。首批角色、端口和迁移次序见设计与计划评审稿。 |
 | SRC-ORCH-05 | 用户要求每个模块独立 PRD，并给出具体落实方案和 Agent Loop、ReAct 设计。 | 已确认文档与实施拆解范围。 |
 | SRC-ORCH-06 | 用户明确要求主 Agent 必须是通用智能体，专业角色均属于子智能体。 | 已确认。适用于首页 Agent 模式、画布 Agent、短剧工作室的 Agent Run。 |
+| SRC-ORCH-07 | 用户要求补齐多 Agent 服务之间的 A2A 设计。 | 已确认需要服务间合同，首期范围为受控只读远端子任务。 |
 | `OPEN-ORCH-01` | 当 `planned_dag` 包含非计费多步写操作（如批量建画布节点）时，是默认自动按计划推进并实时展示步骤条，还是先暂停等待用户点击“确认计划” | **待确认**（建议延续“画布非计费全自动同步、计费动作强制 HITL 审批”原则，默认自动执行并支持中途停止） |
 | `OPEN-ORCH-02` | 低置信度触发反问澄清的默认置信度阈值（建议 `0.55`）与触发条件是否允许按场景微调 | **待确认** |
 | `OPEN-ORCH-03` | 是否由专项 `Plan48` 承接代码落地与联验 | **已按用户指示建立 Plan48 草案；实施范围、优先级和容量仍待评审，实施状态以 BACKLOG 为准** |
@@ -145,7 +147,8 @@
 | FR-ORCH-13 | SRC-ORCH-05 | [设计56 §4.11](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-loop) · DEC-ORCH-11 | [PRD43 AC-DEC-01、AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) | [Plan50 T-DEC-01、T-DEC-02](../plan/50-Agent决策模块与运行循环实施计划.md) |
 | FR-ORCH-14 | SRC-ORCH-05 | [设计53 ReAct](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop) | [PRD43 AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) · [PRD44 AC-EXEC-01、AC-EXEC-02](../prd/44-Agent执行模块与工具委派.md) | [Plan50 T-DEC-02](../plan/50-Agent决策模块与运行循环实施计划.md) · [Plan52 T-EXEC-01、T-EXEC-02](../plan/52-Agent执行模块与工具委派实施计划.md) |
 | FR-ORCH-15 | SRC-ORCH-06 | [设计56 §4.12](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#general-agent-root) · DEC-ORCH-12 | [PRD39 AC-ORCH-13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) | [Plan48 T-ORCH-11](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) · Plan50 T-DEC-04 · Plan52 T-EXEC-04 |
-| FR-ORCH-01～15、NFR-ORCH-01～05、DR-ORCH-01～02、IR-ORCH-01 | SRC-ORCH-01～06 | [设计56 §1、§4、§5、§6](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#6-技术验证) · DEC-ORCH-01～12 | [PRD39 AC-ORCH-01～13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) | [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)；既有 Runtime/RAG 迁移见 [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
+| FR-ORCH-16 | SRC-ORCH-07 | [设计56 §4.13](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent) · DEC-ORCH-13 | [PRD44 AC-EXEC-05](../prd/44-Agent执行模块与工具委派.md#module-ac) | [Plan52 T-EXEC-05](../plan/52-Agent执行模块与工具委派实施计划.md#module-tasks) |
+| FR-ORCH-01～16、NFR-ORCH-01～05、DR-ORCH-01～02、IR-ORCH-01 | SRC-ORCH-01～07 | [设计56 §1、§4、§5、§6](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#6-技术验证) · DEC-ORCH-01～13 | [PRD39 AC-ORCH-01～13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) | [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)；既有 Runtime/RAG 迁移见 [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
 
 模块交付来源与集成验收映射见 [PRD39 的模块导航](../prd/39-Agent意图识别与工具调用及任务编排.md#module-prds)。
 

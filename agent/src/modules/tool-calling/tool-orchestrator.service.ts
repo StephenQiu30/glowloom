@@ -197,7 +197,7 @@ export class ToolOrchestratorService {
     }
 
     // Explicit step allowlist takes highest precedence (within authorizedTools).
-    if (stepAllowedTools && stepAllowedTools.length > 0) {
+    if (stepAllowedTools !== undefined) {
       const allowSet = new Set(stepAllowedTools.map(canonicalName));
       const scoped = Object.fromEntries(
         entries.filter(
@@ -205,14 +205,12 @@ export class ToolOrchestratorService {
         ),
       );
       const totalAfter = Object.keys(scoped).length;
-      if (totalAfter > 0) {
-        return {
-          tools: scoped,
-          totalBefore,
-          totalAfter,
-          prunedCount: totalBefore - totalAfter,
-        };
-      }
+      return {
+        tools: scoped,
+        totalBefore,
+        totalAfter,
+        prunedCount: totalBefore - totalAfter,
+      };
     }
 
     // When explicit Skill, composite_workflow, or uncertain default candidate (non-direct qa_chat),

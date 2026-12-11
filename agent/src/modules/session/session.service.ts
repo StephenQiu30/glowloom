@@ -1,16 +1,13 @@
 import { mediaPlanningContext } from './media-planning.helper.js';
-import {
-  ContextAssemblerService,
-  type CrossSessionMemorySlice,
-} from '../context/context-assembler.service.js';
+import { ContextAssemblerService } from '../context/context-assembler.service.js';
+import { ContextMemorySnapshotService } from '../context/context-memory-snapshot.service.js';
 import {
   ContextCompactorService,
   ensureSha256Hex,
 } from '../context/context-compactor.service.js';
-import {
-  resolveEffectivePreferences,
-  type ContextMemoryRepository,
-  type UserPreferenceRecord,
+import type {
+  ContextMemoryRepository,
+  UserPreferenceRecord,
 } from '../context/context-memory.repository.js';
 import { TokenBudgetService } from '../context/token-budget.service.js';
 import { DeliveryRegistryService } from '../delivery/delivery-registry.service.js';
@@ -30,7 +27,12 @@ import {
 } from '../orchestration/orchestration.types.js';
 import { TaskOrchestratorService } from '../orchestration/task-orchestrator.service.js';
 import { TaskPlannerService } from '../orchestration/task-planner.service.js';
-import type { PiRuntimeEvent } from '../pi/pi-producer.service.js';
+import type { TaskPlanStep } from '../orchestration/orchestration.types.js';
+import type {
+  PiRuntimeEvent,
+  PiSubAgentAssignment,
+} from '../pi/pi-producer.service.js';
+import { RunLoopBudget } from '../pi/run-loop-budget.service.js';
 import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
 import { ReasoningSanitizerService } from '../reasoning/reasoning-sanitizer.service.js';
 import { FsSkillProvider } from '../skill/providers/fs-skill.provider.js';
@@ -41,6 +43,7 @@ import {
 import { SkillParserService } from '../skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from '../skill/skill-registry.service.js';
 import { ToolOrchestratorService } from '../tool-calling/tool-orchestrator.service.js';
+import { observeStepToolExecution } from '../tool-calling/step-execution.service.js';
 import {
   resolveToolEffect,
   ToolPolicyService,
@@ -59,6 +62,7 @@ import {
   createMcpProjectEvidenceGateway,
 } from '../rag/agentic-rag-orchestrator.service.js';
 import { CitationVerifierService } from '../rag/citation-verifier.service.js';
+import { RunPerceptionService } from '../rag/run-perception.service.js';
 import type { GatewayRagIntelligenceProvider } from '../rag/gateway-rag-intelligence.provider.js';
 import type { PromptRegistry } from '../../infrastructure/observability/langfuse.service.js';
 import type { PrivateVectorIndexService } from '../rag/private-vector-index.service.js';
@@ -170,6 +174,8 @@ export interface SessionServiceOptions {
   recoveryPollMs: number;
   stepTimeoutMs?: number;
   chunkTimeoutMs?: number;
+  maxModelRequests?: number;
+  maxToolSteps?: number;
 }
 
 interface ProjectEvidenceRagRuntime {
@@ -1536,6 +1542,13 @@ export class SessionService implements AgentApplication {
       );
       const evidence = new RunEvidence();
       const projectRagRuntime = this.projectEvidenceRag;
+      const perception = projectRagRuntime
+        ? new RunPerceptionService(
+            projectRagRuntime.orchestrator,
+            projectRagRuntime.validateCandidates,
+            this.options.logger,
+          )
+        : undefined;
       const rawProjectEvidenceGateway = createMcpProjectEvidenceGateway(
         scopedTools,
         `session-${runId}`,
@@ -2052,12 +2065,14 @@ export class SessionService implements AgentApplication {
             expert_id: event.expertId,
             role: event.role,
             delegation_id: event.delegationId,
+            ...(event.stepId ? { step_id: event.stepId } : {}),
           });
         } else if (event.type === 'delegation.end') {
           publishEphemeralEvent('delegation.completed', {
             expert_id: event.expertId,
             role: event.role,
             delegation_id: event.delegationId,
+            ...(event.stepId ? { step_id: event.stepId } : {}),
             duration_ms: event.durationMs,
             is_error: event.isError,
           });
@@ -2163,8 +2178,24 @@ export class SessionService implements AgentApplication {
       let lastTaskPlan: TaskPlanSnapshot | undefined;
       let lastCriticAdjusted = false;
       const orchestratorMode = resolveOrchestratorMode();
+      const memorySnapshots = new ContextMemorySnapshotService(
+        this.contextMemory,
+        this.privateVectorIndex,
+        this.options.logger,
+      );
+      const runBudget = new RunLoopBudget(
+        this.options.maxModelRequests ?? 24,
+        this.options.maxToolSteps ?? 32,
+      );
+      const domainExpert =
+        domain?.contract.experts.length === 1
+          ? domain.contract.experts[0]
+          : undefined;
 
-      const generateText = async (goal: string) => {
+      const generateText = async (
+        goal: string,
+        delegated?: PiSubAgentAssignment,
+      ) => {
         const rawHistory = domain
           ? []
           : await this.options.store.conversationHistory(runId);
@@ -2264,50 +2295,23 @@ export class SessionService implements AgentApplication {
           !skipHeavyRag &&
           projectRagEnabled &&
           projectEvidenceGateway &&
-          projectRagRuntime
-            ? projectRagRuntime.orchestrator
-                .retrieve(
-                  projectEvidenceGateway,
-                  {
-                    question: ragQuestion,
-                    recentHistory: rawHistory.slice(-6).map((turn) => ({
-                      role: turn.role,
-                      content: turn.content,
-                    })),
-                    maxSubQueries: isEvidenceReview ? 4 : 3,
-                    perQueryLimit: 6,
-                    maxOpenedSources: isEvidenceReview ? 6 : 4,
-                    includeCounterQuery: isEvidenceReview,
-                    identity: mcpIdentity,
-                    ...(modelKey ? { modelKey } : {}),
-                    ...(projectEvidenceIndexContext
-                      ? {
-                          projectEvidenceIndex: {
-                            context: projectEvidenceIndexContext,
-                            validateCandidates:
-                              projectRagRuntime.validateCandidates,
-                            requestId: runIdentifier(runId, 'project:rag'),
-                            idempotencyKeyPrefix: runIdentifier(
-                              runId,
-                              'project:rag:query',
-                            ),
-                          },
-                        }
-                      : {}),
-                    signal: controller.signal,
-                  },
-                  evidence,
-                )
-                .catch(() => {
-                  controller.signal.throwIfAborted();
-                  this.options.logger.warn(
-                    { runId, code: 'project_rag_retrieval_unavailable' },
-                    'Project RAG retrieval failed; continuing with available tools',
-                  );
-                  return undefined;
-                })
+          perception
+            ? perception.observe({
+                runId,
+                question: ragQuestion,
+                recentHistory: rawHistory,
+                evidenceReview: isEvidenceReview,
+                gateway: projectEvidenceGateway,
+                evidence,
+                identity: mcpIdentity,
+                ...(modelKey ? { modelKey } : {}),
+                ...(projectEvidenceIndexContext
+                  ? { indexContext: projectEvidenceIndexContext }
+                  : {}),
+                signal: controller.signal,
+              })
             : Promise.resolve(undefined),
-          this.loadContextMemory(
+          memorySnapshots.read(
             input.sessionId,
             mcpIdentity,
             ragQuestion,
@@ -2593,6 +2597,7 @@ export class SessionService implements AgentApplication {
 
         // L3 Plan-and-Execute DAG Orchestration for composite multi-domain tasks or static pipelines (Design 56 §4.3 / Design 57 §4.3).
         if (
+          !delegated &&
           (intentClassification?.complexity === 'planned_dag' ||
             Boolean(staticPipeline)) &&
           !domain &&
@@ -2642,7 +2647,20 @@ export class SessionService implements AgentApplication {
 
             const fullSupervisedTools =
               this.toolOrchestrator.superviseToolset(modelTools);
+            const stepTools = (step: TaskPlanStep) =>
+              this.toolOrchestrator.pruneToolsForIntent(
+                fullSupervisedTools,
+                effectiveIntent,
+                step.allowedTools,
+              ).tools;
+            const isReadOnlyStep = (step: TaskPlanStep) =>
+              step.kind !== 'approval' &&
+              Object.values(stepTools(step)).every(
+                (tool) => resolveToolEffect(tool) === 'read',
+              );
             const dagResult = await taskOrchestrator.executePlan({
+              isReadOnlyStep,
+              mayRecoverStep: isReadOnlyStep,
               plan,
               goal: ragQuestion,
               availableToolNames: Object.keys(modelTools),
@@ -2688,17 +2706,32 @@ export class SessionService implements AgentApplication {
                 });
               },
               runStep: async ({ step, upstreamSummaries, signal }) => {
-                const stepPruned = this.toolOrchestrator.pruneToolsForIntent(
-                  fullSupervisedTools,
-                  effectiveIntent,
-                  step.allowedTools,
-                );
+                const available = stepTools(step);
+                const stepExecution = observeStepToolExecution(available);
                 const upstreamText = upstreamSummaries.length
                   ? `\n\n上游已完成步骤结论（供衔接参考）：\n${upstreamSummaries.map((u) => `- [${u.stepId} ${u.title}] ${u.summary}`).join('\n')}`
                   : '';
-                const stepPrompt = `当前执行计划步骤 [${step.stepId}] ${step.title}（角色：${step.role}）。\n步骤目标：${step.goal}${upstreamText}`;
+                const stepPrompt = `当前执行计划步骤 [${step.stepId}] ${step.title}。\n步骤目标：${step.goal}${upstreamText}`;
+                const role =
+                  step.role === 'producer' ? 'tool_operator' : step.role;
                 try {
+                  if (
+                    step.allowedTools.length > 0 &&
+                    Object.keys(available).length === 0
+                  ) {
+                    throw new Error('Plan step has no available capability');
+                  }
                   const stepGen = await producer.generate(stepPrompt, {
+                    runBudget,
+                    delegation: {
+                      id: role,
+                      role,
+                      stepId: step.stepId,
+                      delegationId: runIdentifier(
+                        runId,
+                        `plan:${plan.planId}:step:${step.stepId}`,
+                      ),
+                    },
                     onSkillActivated,
                     onEvent: handlePiRuntimeEvent,
                     ...(currentCanvasId ? { currentCanvasId } : {}),
@@ -2720,7 +2753,7 @@ export class SessionService implements AgentApplication {
                       ...resolvedReasoning.providerOptions,
                     } as Record<string, unknown>,
                     toolsets: {
-                      glowloom: stepPruned.tools,
+                      glowloom: stepExecution.tools,
                     },
                   });
                   if (stepGen.reasoning) {
@@ -2735,6 +2768,10 @@ export class SessionService implements AgentApplication {
                       text: '已提交生成报价提案，等待创作者确认。',
                       waitingApproval: true,
                     };
+                  }
+                  stepExecution.requireConfirmedWrites();
+                  if (step.kind === 'approval') {
+                    throw new Error('plan_step_approval_missing');
                   }
                   return { text: stepGen.text ?? '' };
                 } catch (stepError: unknown) {
@@ -2764,7 +2801,7 @@ export class SessionService implements AgentApplication {
               .join('\n\n');
             const critic = new CriticGateService(this.gatewayOrchestrator);
             const checked = await critic.verify({
-              draftReply: combinedDraft || '已完成全部计划步骤。',
+              draftReply: combinedDraft || '本次没有可确认完成的步骤。',
               goal: ragQuestion,
               plan: dagResult.plan,
               gaps: dagResult.gaps,
@@ -2783,7 +2820,34 @@ export class SessionService implements AgentApplication {
           }
         }
 
+        const assignment =
+          delegated ??
+          (domainExpert
+            ? {
+                id: domainExpert.id,
+                role: domainExpert.role,
+                delegationId: runIdentifier(runId, 'domain:primary'),
+                instructions: domainExpert.instructions,
+              }
+            : undefined);
         const generated = await producer.generate(context.userPrompt, {
+          runBudget,
+          ...(assignment
+            ? {
+                delegation: {
+                  ...assignment,
+                  instructions: [assignment.instructions, baseInstructions]
+                    .filter(Boolean)
+                    .join('\n\n'),
+                },
+              }
+            : {}),
+          includeToolOperator: Boolean(
+            !assignment &&
+            !explicitlySelected &&
+            intentClassification?.complexity === 'tool_loop' &&
+            Object.keys(supervisedTools).length > 1,
+          ),
           onSkillActivated,
           onEvent: handlePiRuntimeEvent,
           ...(currentCanvasId ? { currentCanvasId } : {}),
@@ -2840,7 +2904,19 @@ export class SessionService implements AgentApplication {
           draftTarget.canvas_id,
           input.manifest.script_episode,
           controller.signal,
-          (scene) => generateText(userGoal + '\n\n' + scene),
+          (scene, sequence) =>
+            generateText(userGoal + '\n\n' + scene, {
+              id: domainExpert?.id ?? 'storyboard_worker',
+              role: domainExpert?.role ?? 'workflow_worker',
+              stepId: `scene:${sequence}`,
+              delegationId: runIdentifier(
+                runId,
+                `storyboard:scene:${sequence}`,
+              ),
+              ...(domainExpert?.instructions
+                ? { instructions: domainExpert.instructions }
+                : {}),
+            }),
           (episode, scene, total, title, shots) =>
             this.emitDurableEvent(runId, 'episode.scene.completed', {
               episode_id: episode,
@@ -2888,7 +2964,6 @@ export class SessionService implements AgentApplication {
                 modelOptions,
                 `按以下技能完成当前画布步骤。输出该步骤的实际创作成果。以工具回执确认的状态描述真实执行结果。\n\n${skill.instructions}`,
                 await skillWorkspace([skill]),
-                true,
               );
               const toolsets = toolsFor(skill.allowedTools);
               const context = upstream.map((result) => ({
@@ -2903,7 +2978,19 @@ export class SessionService implements AgentApplication {
                 }),
                 {
                   maxSteps: 8,
+                  maxExpertSteps: 8,
+                  runBudget,
+                  delegation: {
+                    id: skill.name,
+                    role: 'workflow_worker',
+                    stepId: node.id,
+                    delegationId: runIdentifier(
+                      runId,
+                      `canvas:node:${node.id}`,
+                    ),
+                  },
                   onSkillActivated,
+                  onEvent: handlePiRuntimeEvent,
                   abortSignal: AbortSignal.any([controller.signal, signal]),
                   modelSettings: {
                     timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
@@ -3071,17 +3158,11 @@ export class SessionService implements AgentApplication {
           assistantText = citationCheck.text;
         }
       }
-      runTracer?.recordScore?.(
-        'fabricated_citations',
-        fabricatedCitationCount,
-      );
+      runTracer?.recordScore?.('fabricated_citations', fabricatedCitationCount);
       runTracer?.recordScore?.('evidence_hit_count', evidence.sources.length);
       if (lastTaskPlan) {
         runTracer?.recordScore?.('replan_count', lastTaskPlan.replanCount);
-        runTracer?.recordScore?.(
-          'critic_adjusted',
-          lastCriticAdjusted ? 1 : 0,
-        );
+        runTracer?.recordScore?.('critic_adjusted', lastCriticAdjusted ? 1 : 0);
       }
       runTracer?.finish({
         status: 'completed',
@@ -3376,264 +3457,6 @@ export class SessionService implements AgentApplication {
           ids: result.invalidatedSummaryIds.map((id) => `sum:${id}`),
         })
         .catch(() => undefined);
-    }
-  }
-
-  private async loadContextMemory(
-    sessionId: string,
-    identity: {
-      actorId: string;
-      orgId: string;
-      scopeId: string;
-      projectId: string;
-      runId?: string;
-    },
-    query: string,
-    signal: AbortSignal,
-    projectMemorySnapshot?: {
-      constraints: string[];
-      version?: string;
-      evidenceVersion?: string;
-      invalidationRequested: boolean;
-    },
-  ): Promise<{
-    preferences: string[];
-    preferenceKeys: string[];
-    summaries: Array<{
-      id: string;
-      fromSeq: number;
-      throughSeq: number;
-      summaryText: string;
-    }>;
-    crossSessionMemories: CrossSessionMemorySlice[];
-  }> {
-    if (!this.contextMemory) {
-      return {
-        preferences: [],
-        preferenceKeys: [],
-        summaries: [],
-        crossSessionMemories: [],
-      };
-    }
-    try {
-      // Check for project evidence / project memory invalidation signals or version drift.
-      let shouldInvalidate =
-        projectMemorySnapshot?.invalidationRequested === true;
-      if (
-        !shouldInvalidate &&
-        (projectMemorySnapshot?.version ||
-          projectMemorySnapshot?.evidenceVersion) &&
-        typeof this.contextMemory.getLatestContextManifest === 'function'
-      ) {
-        const latest = await this.contextMemory
-          .getLatestContextManifest(sessionId)
-          .catch(() => undefined);
-        if (
-          (latest?.projectMemoryVersion &&
-            projectMemorySnapshot.version &&
-            latest.projectMemoryVersion !== projectMemorySnapshot.version) ||
-          (latest?.projectEvidenceVersion &&
-            projectMemorySnapshot.evidenceVersion &&
-            latest.projectEvidenceVersion !==
-              projectMemorySnapshot.evidenceVersion)
-        ) {
-          shouldInvalidate = true;
-        }
-      }
-      if (shouldInvalidate) {
-        const invalidatedIds = await this.contextMemory
-          .invalidateSessionSummaries(sessionId)
-          .catch(() => []);
-        if (invalidatedIds.length > 0 && this.privateVectorIndex) {
-          void this.privateVectorIndex
-            .deleteMemory({
-              orgId: identity.orgId,
-              ids: invalidatedIds.map((id) => `sum:${id}`),
-            })
-            .catch(() => undefined);
-        }
-      }
-
-      const [rawPreferences, rawSummaries, crossSessionRaw] = await Promise.all(
-        [
-          this.contextMemory.listActivePreferences({
-            actorId: identity.actorId,
-            orgId: identity.orgId,
-            projectId: identity.projectId,
-          }),
-          this.contextMemory.listActiveSummaries(sessionId, 8),
-          typeof this.contextMemory.listProjectCrossSessionSummaries ===
-          'function'
-            ? this.contextMemory
-                .listProjectCrossSessionSummaries({
-                  actorId: identity.actorId,
-                  projectId: identity.projectId,
-                  excludeSessionId: sessionId,
-                  limit: 24,
-                })
-                .catch(() => [])
-            : Promise.resolve([]),
-        ],
-      );
-
-      // Resolve project > actor precedence for same preference key.
-      const effectivePrefs = resolveEffectivePreferences(rawPreferences);
-      let selectedPrefRecords = effectivePrefs;
-      // Exclude short-session snapshots from current session L1 to avoid duplicating recentHistory.
-      let summaries = rawSummaries.filter((sum) => !sum.shortSessionSnapshot);
-
-      // When private vector index is configured and there are many memory entries,
-      // prioritize query-relevant entries via Agent's private memory collection.
-      if (
-        this.privateVectorIndex &&
-        query.trim().length > 0 &&
-        effectivePrefs.length + summaries.length > 8
-      ) {
-        const memoryDocs: MemoryIndexDocument[] = [
-          ...effectivePrefs.map((pref) => ({
-            id: `pref:${pref.id}`,
-            orgId: identity.orgId,
-            actorId: identity.actorId,
-            ...(pref.projectId ? { projectId: pref.projectId } : {}),
-            kind: 'preference' as const,
-            text: `${pref.key}: ${pref.value}`,
-            createdAt: pref.updatedAt,
-          })),
-          ...summaries.map((sum) => ({
-            id: `sum:${sum.id}`,
-            orgId: identity.orgId,
-            actorId: identity.actorId,
-            projectId: identity.projectId,
-            kind: 'summary' as const,
-            text: sum.summaryText,
-            createdAt: sum.createdAt,
-            hasDecisions: sum.hasDecisions,
-          })),
-        ];
-        const hits = await this.privateVectorIndex
-          .searchMemory({
-            identity,
-            query,
-            embeddingVersion: 'v1',
-            fallbackDocs: memoryDocs,
-            limit: 8,
-            signal,
-          })
-          .catch(() => []);
-        if (hits.length > 0) {
-          const hitIds = new Set(hits.map((h) => h.id));
-          const filteredPrefs = effectivePrefs.filter((p) =>
-            hitIds.has(`pref:${p.id}`),
-          );
-          const filteredSums = summaries.filter((sum) =>
-            hitIds.has(`sum:${sum.id}`),
-          );
-          if (filteredPrefs.length > 0) selectedPrefRecords = filteredPrefs;
-          if (filteredSums.length > 0) summaries = filteredSums;
-        }
-      }
-
-      // L2-B Cross-Session Episodic Memory: hybrid vector/lexical + recency decay + decision weight.
-      let crossSessionMemories: CrossSessionMemorySlice[] = [];
-      if (crossSessionRaw.length > 0 && query.trim().length > 0) {
-        const crossById = new Map(
-          crossSessionRaw.map((item) => [`sum:${item.id}`, item]),
-        );
-        const crossDocs: MemoryIndexDocument[] = crossSessionRaw.map(
-          (item) => ({
-            id: `sum:${item.id}`,
-            orgId: identity.orgId,
-            actorId: identity.actorId,
-            projectId: identity.projectId,
-            kind: 'summary',
-            text: item.summaryText,
-            createdAt: item.createdAt,
-            hasDecisions: item.hasDecisions,
-          }),
-        );
-        if (this.privateVectorIndex) {
-          const crossHits = await this.privateVectorIndex
-            .searchMemory({
-              identity,
-              query,
-              embeddingVersion: 'v1',
-              fallbackDocs: crossDocs,
-              limit: 3,
-              rankWithDecay: true,
-              signal,
-            })
-            .catch(() => []);
-          crossSessionMemories = crossHits
-            .filter((hit) => hit.score >= 0.25)
-            .map((hit): CrossSessionMemorySlice | undefined => {
-              const rec = crossById.get(hit.id);
-              if (!rec) return undefined;
-              return {
-                id: rec.id,
-                sessionId: rec.sessionId,
-                summaryText: rec.summaryText,
-                score: hit.score,
-                createdAt: rec.createdAt.toISOString(),
-              };
-            })
-            .filter(
-              (item): item is CrossSessionMemorySlice => item !== undefined,
-            );
-        } else {
-          // Deterministic recency fallback when PrivateVectorIndexService is not injected.
-          const nowMs = Date.now();
-          crossSessionMemories = crossSessionRaw
-            .map((rec) => {
-              const deltaDays = Math.max(
-                0,
-                (nowMs - rec.createdAt.getTime()) / 86_400_000,
-              );
-              const score = Number(
-                (
-                  0.25 * Math.exp(-deltaDays / 30) +
-                  0.1 * (rec.hasDecisions ? 1 : 0)
-                ).toFixed(4),
-              );
-              return {
-                id: rec.id,
-                sessionId: rec.sessionId,
-                summaryText: rec.summaryText,
-                score,
-                createdAt: rec.createdAt.toISOString(),
-              };
-            })
-            .filter((item) => item.score >= 0.25)
-            .sort((a, b) => b.score - a.score)
-            .slice(0, 3);
-        }
-      }
-
-      return {
-        preferences: selectedPrefRecords.map(
-          (p) =>
-            `[${p.scope === 'project' ? '项目个人偏好' : '全局偏好'}] ${p.key}: ${p.value}`,
-        ),
-        preferenceKeys: selectedPrefRecords.map((p) => `${p.scope}:${p.key}`),
-        summaries: summaries.map((s) => ({
-          id: s.id,
-          fromSeq: s.fromSeq,
-          throughSeq: s.throughSeq,
-          summaryText: s.summaryText,
-        })),
-        crossSessionMemories,
-      };
-    } catch {
-      signal.throwIfAborted();
-      this.options.logger.warn(
-        { sessionId, code: 'context_memory_load_unavailable' },
-        'Context memory could not be loaded; continuing without persisted memory',
-      );
-      return {
-        preferences: [],
-        preferenceKeys: [],
-        summaries: [],
-        crossSessionMemories: [],
-      };
     }
   }
 

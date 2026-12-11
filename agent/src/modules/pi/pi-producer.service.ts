@@ -37,6 +37,8 @@ import {
   type GatewayProviderOptions,
 } from './pi-stream.adapter.js';
 
+import type { RunLoopBudget } from './run-loop-budget.service.js';
+
 export { allowsRole };
 
 const MAX_TOOL_RESULT_CHARS = 24_000;
@@ -86,12 +88,14 @@ export type PiRuntimeEvent =
       expertId: string;
       role: AgentRole;
       delegationId: string;
+      stepId?: string;
     }
   | {
       type: 'delegation.end';
       expertId: string;
       role: AgentRole;
       delegationId: string;
+      stepId?: string;
       durationMs: number;
       isError: boolean;
     };
@@ -135,6 +139,9 @@ export interface GenerateOptions {
   maxInputTokens?: number;
   streaming?: boolean;
   includeSkillInventory?: boolean;
+  runBudget?: RunLoopBudget;
+  includeToolOperator?: boolean;
+  delegation?: PiSubAgentAssignment;
   declaredTools?: readonly string[];
   stageAllowedTools?: readonly string[];
   abortSignal: AbortSignal;
@@ -175,7 +182,22 @@ const delegationSchema = z
   })
   .strict();
 
-type AgentRole = keyof typeof promptByRole;
+type PromptRole = keyof typeof promptByRole;
+type AgentRole = PromptRole | 'tool_operator' | 'workflow_worker';
+
+export interface PiSubAgentAssignment {
+  id: string;
+  delegationId: string;
+  role: Exclude<AgentRole, 'producer'>;
+  stepId?: string;
+  instructions?: string;
+}
+
+function toolPolicyRole(role: AgentRole): PromptRole {
+  return role === 'tool_operator' || role === 'workflow_worker'
+    ? 'producer'
+    : role;
+}
 
 interface ExecutableTool {
   description?: string;
@@ -375,7 +397,7 @@ export function createScopedPiProducer(
 
       async function toolsForRole(role: AgentRole) {
         const scoped = toolPolicy.filterTools(mergedBusinessTools, {
-          role,
+          role: toolPolicyRole(role),
           ...(options.declaredTools
             ? { declaredTools: options.declaredTools }
             : {}),
@@ -620,6 +642,9 @@ export function createScopedPiProducer(
                       : `Pi expert ${role} exhausted its step budget`,
                   );
                 }
+                if (options.runBudget && !options.runBudget.takeTurn()) {
+                  throw new Error('Pi run exhausted its shared turn limit');
+                }
                 totalTurns += 1;
                 localTurns += 1;
               },
@@ -641,6 +666,13 @@ export function createScopedPiProducer(
                   return {
                     block: true,
                     reason: '领域专家不允许再次委派其他专家。',
+                  };
+                }
+                if (options.runBudget && !options.runBudget.takeToolCall()) {
+                  return {
+                    block: true,
+                    reason: '已达到当前任务共享工具调用上限。',
+                    terminate: true,
                   };
                 }
                 totalToolCalls += 1;
@@ -697,6 +729,7 @@ export function createScopedPiProducer(
             allowLengthContinuation &&
             partialText.trim().length > 0 &&
             totalTurns < maxTotalTurns &&
+            (options.runBudget?.hasTurn() ?? true) &&
             localTurns < localMaxSteps
           ) {
             const continuation = await runOnePass(
@@ -740,14 +773,79 @@ export function createScopedPiProducer(
         );
       }
 
+      async function runSubAgent(
+        assignment: PiSubAgentAssignment,
+        task: string,
+        signal: AbortSignal,
+        previous: Message[],
+      ) {
+        const { id, role, delegationId, stepId } = assignment;
+        const startedAt = Date.now();
+        const roleInstructions =
+          role === 'tool_operator'
+            ? '在当前步骤允许的工具中选择并执行命令。依据返回值说明结果与缺口。'
+            : role === 'workflow_worker'
+              ? '完成当前工作流交付步骤，按实际结果与回执报告。'
+              : runtime.prompts[promptByRole[role]].text;
+        let isError = true;
+        emitRuntimeEvent({
+          type: 'delegation.start',
+          expertId: id,
+          role,
+          delegationId,
+          ...(stepId ? { stepId } : {}),
+        });
+        try {
+          const result = await runLoop({
+            role,
+            instructions: [roleInstructions, assignment.instructions]
+              .filter(Boolean)
+              .join('\n\n'),
+            task,
+            available: await toolsForRole(role),
+            signal,
+            previous,
+            localMaxSteps: maxExpertSteps,
+            delegationId,
+            allowLengthContinuation: false,
+          });
+          isError = false;
+          return result;
+        } finally {
+          emitRuntimeEvent({
+            type: 'delegation.end',
+            expertId: id,
+            role,
+            delegationId,
+            ...(stepId ? { stepId } : {}),
+            durationMs: Date.now() - startedAt,
+            isError,
+          });
+        }
+      }
+
+      const configuredExperts =
+        runtime.experts ??
+        (Object.keys(promptByRole) as PromptRole[])
+          .filter((role) => role !== 'producer')
+          .map((role) => ({ id: role, role, instructions: '' }));
+      const roster: Array<Omit<PiSubAgentAssignment, 'delegationId'>> = [
+        ...configuredExperts,
+      ];
+      if (
+        options.includeToolOperator &&
+        Object.keys(mergedBusinessTools).length &&
+        !roster.some(({ id }) => id === 'tool_operator')
+      ) {
+        roster.push({
+          id: 'tool_operator',
+          role: 'tool_operator',
+          instructions: '按获准工具的结果处理参数修复和补充读取。',
+        });
+      }
       const experts: AgentTool[] = runtime.stageOnly
         ? []
-        : (
-            runtime.experts ??
-            (Object.keys(promptByRole) as AgentRole[])
-              .filter((role) => role !== 'producer')
-              .map((role) => ({ id: role, role, instructions: '' }))
-          ).map(({ id, role, instructions }) => ({
+        : roster.map(({ id, role, instructions }) => ({
             name: `delegate_${id}`,
             label: id,
             description:
@@ -755,76 +853,49 @@ export function createScopedPiProducer(
             parameters: z.toJSONSchema(delegationSchema),
             executionMode: 'sequential',
             async execute(toolCallId, args, signal) {
-              const startedAt = Date.now();
               const parsed = delegationSchema.parse(args);
-              emitRuntimeEvent({
-                type: 'delegation.start',
-                expertId: id,
-                role,
-                delegationId: toolCallId,
-              });
-              const taskPrompt = parsed.context
-                ? `补充上下文：\n${parsed.context}\n\n委派任务：\n${parsed.task}`
-                : parsed.task;
-              try {
-                const outcome = await runLoop({
+              const outcome = await runSubAgent(
+                {
+                  id,
                   role,
-                  instructions: [
-                    runtime.prompts[promptByRole[role]].text,
-                    instructions,
-                  ]
-                    .filter(Boolean)
-                    .join('\n\n'),
-                  task: taskPrompt,
-                  available: await toolsForRole(role),
-                  signal: signal
-                    ? AbortSignal.any([signal, options.abortSignal])
-                    : options.abortSignal,
-                  previous: expertHistory,
-                  localMaxSteps: maxExpertSteps,
                   delegationId: toolCallId,
-                  allowLengthContinuation: false,
-                });
-                emitRuntimeEvent({
-                  type: 'delegation.end',
+                  ...(instructions ? { instructions } : {}),
+                },
+                parsed.context
+                  ? `补充上下文：\n${parsed.context}\n\n委派任务：${parsed.task}`
+                  : parsed.task,
+                signal
+                  ? AbortSignal.any([signal, options.abortSignal])
+                  : options.abortSignal,
+                role === 'tool_operator' ? [] : expertHistory,
+              );
+              return {
+                content: [{ type: 'text', text: outcome.text }],
+                details: {
                   expertId: id,
                   role,
                   delegationId: toolCallId,
-                  durationMs: Date.now() - startedAt,
-                  isError: false,
-                });
-                return {
-                  content: [{ type: 'text', text: outcome.text }],
-                  details: {
-                    expertId: id,
-                    role,
-                    truncated: outcome.truncated,
-                  },
-                };
-              } catch (error: unknown) {
-                emitRuntimeEvent({
-                  type: 'delegation.end',
-                  expertId: id,
-                  role,
-                  delegationId: toolCallId,
-                  durationMs: Date.now() - startedAt,
-                  isError: true,
-                });
-                throw error;
-              }
+                  status: outcome.truncated ? 'partial' : 'completed',
+                  truncated: outcome.truncated,
+                },
+              };
             },
           }));
 
-      const outcome = await runLoop({
-        role: 'producer',
-        instructions: runtime.stageOnly ? '' : runtime.prompts.producer.text,
-        task: goal,
-        available: [...(await toolsForRole('producer')), ...experts],
-        signal: options.abortSignal,
-        previous: fullHistory,
-        localMaxSteps: maxProducerSteps,
-        allowLengthContinuation: true,
-      });
+      const outcome = options.delegation
+        ? await runSubAgent(options.delegation, goal, options.abortSignal, [])
+        : await runLoop({
+            role: 'producer',
+            instructions: runtime.stageOnly
+              ? ''
+              : runtime.prompts.producer.text,
+            task: goal,
+            available: [...(await toolsForRole('producer')), ...experts],
+            signal: options.abortSignal,
+            previous: fullHistory,
+            localMaxSteps: maxProducerSteps,
+            allowLengthContinuation: true,
+          });
 
       return {
         text: outcome.text,
