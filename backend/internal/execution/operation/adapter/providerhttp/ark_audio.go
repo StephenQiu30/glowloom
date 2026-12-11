@@ -42,7 +42,7 @@ func submitArkAudio(ctx context.Context, c *Client, input application.Generation
 		u, err := url.Parse(ref.URL)
 		kind := ref.MediaKind
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || len(ref.URL) > 8192 ||
-			(ref.Role != "reference_"+kind && !(kind == "audio" && ref.Role == "separate_audio") && !(kind == "video" && ref.Role == "dubbing_video")) {
+			(ref.Role != "reference_"+kind && (kind != "audio" || ref.Role != "separate_audio") && (kind != "video" || ref.Role != "dubbing_video")) {
 			return invalidSubmissionResult(), nil
 		}
 		switch kind {

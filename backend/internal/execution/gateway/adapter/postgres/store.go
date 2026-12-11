@@ -552,7 +552,7 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 			return saveVideoReceipt(ctx, tx, request, attempt, row.State, route, model.UsesOutputVideoDuration(), receipt, raw, hash)
 		}
 		if receipt.PurchasePending {
-			if tariff := model.Price.MediaTariff; tariff == nil || !(tariff.UsesAuthorizedCeiling() || tariff.ArkAudio != nil || tariff.Image != nil) ||
+			if tariff := model.Price.MediaTariff; tariff == nil || !tariff.UsesAuthorizedCeiling() && tariff.ArkAudio == nil && tariff.Image == nil ||
 				receipt.Usage != (domain.Usage{}) || receipt.PurchaseMicros != 0 || receipt.DeliveryFailed {
 				return domain.ErrInvalid
 			}

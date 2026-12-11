@@ -12,6 +12,14 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
+// HasVideoReference reports whether an authorized set of frozen references includes video.
+func HasVideoReference(ctx context.Context, tx *gorm.DB, ids []uuid.UUID) (bool, error) {
+	var present bool
+	err := tx.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM media.media_asset WHERE id IN ? AND kind = 'video')", ids).
+		Row().Scan(&present)
+	return present, err
+}
+
 // DeliveryAssets resolves media evidence after the caller has authorized the project.
 type DeliveryAssets struct{ db *gorm.DB }
 

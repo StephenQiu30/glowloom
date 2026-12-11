@@ -15,7 +15,6 @@ func NormalizeGenerationParams(model domain.Model, mode string, params json.RawM
 	if len(params) > 0 && json.Unmarshal(params, &values) != nil {
 		return nil, domain.ErrInvalid
 	}
-	var raw json.RawMessage
 	if model.Protocol == "media" {
 		var scalars map[string]any
 		encoded, _ := json.Marshal(values)
@@ -27,28 +26,26 @@ func NormalizeGenerationParams(model domain.Model, mode string, params json.RawM
 			return nil, err
 		}
 		delete(scalars, "output_count")
-		raw, _ = json.Marshal(domain.MediaInput{Model: model.Name, Capability: model.Capability, Mode: mode, Params: scalars, OutputCount: count})
+		raw, _ := json.Marshal(domain.MediaInput{Model: model.Name, Capability: model.Capability, Mode: mode, Params: scalars, OutputCount: count})
 		call, err := application.PreviewMedia(model, uuid.New(), raw)
 		if err != nil {
 			return nil, err
 		}
 		return generationParams(call), nil
-	} else {
-		if mode != "text_to_text" {
+	}
+	if mode != "text_to_text" {
+		return nil, domain.ErrInvalid
+	}
+	tokens := min(int64(8192), model.MaxOutput)
+	if value, ok := values["max_tokens"]; ok {
+		if json.Unmarshal(value, &tokens) != nil {
 			return nil, domain.ErrInvalid
 		}
-		tokens := min(int64(8192), model.MaxOutput)
-		if value, ok := values["max_tokens"]; ok {
-			if json.Unmarshal(value, &tokens) != nil {
-				return nil, domain.ErrInvalid
-			}
-			delete(values, "max_tokens")
-		}
-		var err error
-		raw, err = (agentInput{ModelKey: model.Name, MaxTokens: int(tokens), Messages: []json.RawMessage{json.RawMessage(`{"role":"user","content":"parameter verification"}`)}, Params: values}).native(model.Protocol)
-		if err != nil {
-			return nil, err
-		}
+		delete(values, "max_tokens")
+	}
+	raw, err := (agentInput{ModelKey: model.Name, MaxTokens: int(tokens), Messages: []json.RawMessage{json.RawMessage(`{"role":"user","content":"parameter verification"}`)}, Params: values}).native(model.Protocol)
+	if err != nil {
+		return nil, err
 	}
 	call, err := application.Prepare(model, uuid.New(), uuid.New(), uuid.Nil, uuid.Nil, "params", "creation", raw)
 	if err != nil {

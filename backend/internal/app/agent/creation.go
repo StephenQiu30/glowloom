@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pgagent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
@@ -22,6 +23,7 @@ import (
 	pgscript "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
+	pgateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -110,8 +112,8 @@ func (r extractedResults) read(ctx context.Context, a identity.Principal, pid, o
 		if err = decode(json.RawMessage(*output.Text), out); err != nil {
 			return bibledomain.ResultSource{}, err
 		}
-		var hash string
-		if err := r.tx.Raw("SELECT input_hash FROM ai.quote WHERE id=?", operationID).Row().Scan(&hash); err != nil {
+		hash, err := pgateway.ReadQuoteInputHash(ctx, r.tx, operationID)
+		if err != nil {
 			return bibledomain.ResultSource{}, err
 		}
 		return bibledomain.ResultSource{OperationID: operationID, OutputID: outputID, OutputSHA256: domain.RawHash([]byte(*output.Text)), InputSHA256: hash}, nil
@@ -238,29 +240,35 @@ func (v proposalValidator) ValidateProposal(ctx context.Context, s domain.Scope,
 	if json.Unmarshal(p.Candidate, &candidate) != nil || candidate.OperationID == uuid.Nil {
 		return domain.ErrInvalid
 	}
-	if v.gateway == nil {
-		return domain.ErrUnavailable
-	}
-	quoted, version, err := newGatewayQuote(ctx, v.tx, s, p.Grant.RootRunID, candidate.OperationID)
-	if err != nil {
-		return err
-	}
-	if quoted.QuoteMicros > p.BudgetMicros || p.PriceVersion != version.String() {
-		return domain.ErrConflict
-	}
-	revision, err := gatewayQuoteRevision(ctx, v.tx, s, candidate.OperationID)
-	if err != nil {
-		return err
-	}
-	if revision != p.CanvasRevision {
-		return domain.ErrConflict
-	}
-	return v.checkAvailableCredits(s, p.BudgetMicros)
+	_, err := v.validateOperation(ctx, s, p, candidate.OperationID)
+	return err
 }
 
-func (v proposalValidator) checkAvailableCredits(s domain.Scope, budgetMicros int64) error {
-	var available int64
-	if err := v.tx.Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id=?),0)", s.ScopeID).Row().Scan(&available); err != nil {
+func (v proposalValidator) validateOperation(ctx context.Context, s domain.Scope, p domain.ProposalInput, id uuid.UUID) (aigateway.PendingCreationQuote, error) {
+	var empty aigateway.PendingCreationQuote
+	if v.gateway == nil {
+		return empty, domain.ErrUnavailable
+	}
+	quoted, err := newGatewayQuote(ctx, v.tx, s, p.Grant.RootRunID, id)
+	if err != nil {
+		return empty, err
+	}
+	if quoted.Quote.QuoteMicros > p.BudgetMicros || p.PriceVersion != quoted.ModelVersion.String() {
+		return empty, domain.ErrConflict
+	}
+	revision, err := gatewayQuoteRevision(ctx, v.tx, s, quoted.Source)
+	if err != nil {
+		return empty, err
+	}
+	if revision != p.CanvasRevision {
+		return empty, domain.ErrConflict
+	}
+	return quoted, v.checkAvailableCredits(ctx, s, p.BudgetMicros)
+}
+
+func (v proposalValidator) checkAvailableCredits(ctx context.Context, s domain.Scope, budgetMicros int64) error {
+	available, err := pgateway.AvailableCredits(ctx, v.tx, s.ScopeID)
+	if err != nil {
 		return err
 	}
 	if credits := budgetMicros / billingdomain.MicrosPerCredit; credits > available || credits == available && budgetMicros%billingdomain.MicrosPerCredit != 0 {
@@ -299,14 +307,11 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if json.Unmarshal(proposal.Candidate, &candidate) != nil || candidate.OperationID != requested.OperationID {
 		return domain.CallResult{}, domain.ErrBlocked
 	}
-	if err = (proposalValidator{tx: tx, gateway: b.gateway}).ValidateProposal(ctx, s, proposal); err != nil {
-		return domain.CallResult{}, err
-	}
-	quoted, _, err := newGatewayQuote(ctx, tx, s, in.Grant.RootRunID, requested.OperationID)
+	quoted, err := (proposalValidator{tx: tx, gateway: b.gateway}).validateOperation(ctx, s, proposal, requested.OperationID)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	if quoted.QuoteMicros > in.MaxMicros {
+	if quoted.Quote.QuoteMicros > in.MaxMicros {
 		return domain.CallResult{}, domain.ErrBudget
 	}
 	creation, err := b.gatewayCreation(tx, in.Grant.RootRunID)
@@ -314,15 +319,14 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 		return domain.CallResult{}, err
 	}
 	confirmKey := key.String()
-	var storedConfirmKey *uuid.UUID
-	if err = tx.WithContext(ctx).Raw("SELECT confirm_key FROM ai.creation WHERE id=? AND scope_id=? AND project_id=?", requested.OperationID, s.ScopeID, s.ProjectID).Row().Scan(&storedConfirmKey); err == nil && storedConfirmKey != nil && *storedConfirmKey != uuid.Nil {
-		confirmKey = storedConfirmKey.String()
+	if quoted.ConfirmKey != uuid.Nil {
+		confirmKey = quoted.ConfirmKey.String()
 	}
 	record, err := creation.Confirm(ctx, app.Principal(s), s.ProjectID, requested.OperationID, confirmKey)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	if err = tx.Exec("INSERT INTO ai.agent_intent(receipt_id,request_id,root_run_id) VALUES(?,?,?)", key, record.ID, in.Grant.RootRunID).Error; err != nil {
+	if err = pgagent.BindOperationCostInTransaction(tx.WithContext(ctx), key, record.ID); err != nil {
 		return domain.CallResult{}, err
 	}
 	raw, err := json.Marshal(map[string]any{"operation_id": record.ID, "reservation_id": record.ID, "budget_revision": 1})
@@ -337,26 +341,28 @@ func (b *Boundary) proposeOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err := decode(in.Input, &requested); err != nil {
 		return domain.CallResult{}, err
 	}
-	quoted, version, err := newGatewayQuote(ctx, tx, s, in.Grant.RootRunID, requested.OperationID)
+	quoted, err := newGatewayQuote(ctx, tx, s, in.Grant.RootRunID, requested.OperationID)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	revision, err := gatewayQuoteRevision(ctx, tx, s, requested.OperationID)
+	revision, err := gatewayQuoteRevision(ctx, tx, s, quoted.Source)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
 	if requested.ExpectedCanvasRevision != nil && *requested.ExpectedCanvasRevision != revision {
 		return domain.CallResult{}, domain.ErrConflict
 	}
-	candidate, err := json.Marshal(map[string]any{"operation_id": quoted.OperationID, "quote_micros": quoted.QuoteMicros, "quote_detail": quoted.QuoteDetail, "price_version": version, "model_version": version, "canvas_id": s.CanvasID, "canvas_revision": revision, "expires_at": quoted.ExpiresAt})
+	quote := quoted.Quote
+	version := quoted.ModelVersion
+	candidate, err := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "price_version": version, "model_version": version, "canvas_id": s.CanvasID, "canvas_revision": revision, "expires_at": quote.ExpiresAt})
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	return b.submitCreationProposal(tx, s, key, in.Grant, candidate, revision, version.String(), quoted.QuoteMicros, []uuid.UUID{requested.OperationID})
+	return b.submitCreationProposal(ctx, tx, s, key, in.Grant, candidate, revision, version.String(), quote.QuoteMicros, []uuid.UUID{requested.OperationID})
 }
 
-func (b *Boundary) submitCreationProposal(tx *gorm.DB, scope domain.Scope, key uuid.UUID, grant domain.Grant, candidate json.RawMessage, revision int64, priceVersion string, amount int64, operations []uuid.UUID) (domain.CallResult, error) {
-	reasons, err := generationReminders(tx, scope, grant.RootRunID, operations, amount)
+func (b *Boundary) submitCreationProposal(ctx context.Context, tx *gorm.DB, scope domain.Scope, key uuid.UUID, grant domain.Grant, candidate json.RawMessage, revision int64, priceVersion string, amount int64, operations []uuid.UUID) (domain.CallResult, error) {
+	reasons, err := generationReminders(ctx, tx, scope, grant.RootRunID, operations, amount)
 	if err != nil {
 		return domain.CallResult{}, err
 	}

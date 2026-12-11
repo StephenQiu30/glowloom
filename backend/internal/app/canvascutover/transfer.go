@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -43,8 +44,7 @@ SET LOCAL extra_float_digits = 3;
 SET LOCAL bytea_output = 'hex';
 `
 
-func transfer(ctx context.Context, source, target *pgx.Conn, commit bool) (cutoverReport, error) {
-	var report cutoverReport
+func transfer(ctx context.Context, source, target *pgx.Conn, commit bool) (report cutoverReport, err error) {
 	if err := checkDatabases(ctx, source, target); err != nil {
 		return report, err
 	}
@@ -52,12 +52,19 @@ func transfer(ctx context.Context, source, target *pgx.Conn, commit bool) (cutov
 	if err != nil {
 		return report, err
 	}
-	defer src.Rollback(context.WithoutCancel(ctx))
+	rollback := func(name string, tx pgx.Tx) {
+		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if rollbackErr := tx.Rollback(rollbackCtx); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("roll back %s transaction: %w", name, rollbackErr))
+		}
+	}
+	defer rollback("source", src)
 	dst, err := target.Begin(ctx)
 	if err != nil {
 		return report, err
 	}
-	defer dst.Rollback(context.WithoutCancel(ctx))
+	defer rollback("destination", dst)
 	for _, tx := range []pgx.Tx{src, dst} {
 		if _, err := tx.Exec(ctx, copySessionSettings); err != nil {
 			return report, err
@@ -74,10 +81,10 @@ func transfer(ctx context.Context, source, target *pgx.Conn, commit bool) (cutov
 		return report, fmt.Errorf("lock empty destination: %w", err)
 	}
 	if err := checkTableSet(ctx, src, canvasTables); err != nil {
-		return report, fmt.Errorf("Backend: %w", err)
+		return report, fmt.Errorf("check backend tables: %w", err)
 	}
 	if err := checkTableSet(ctx, dst, targetTables); err != nil {
-		return report, fmt.Errorf("Canvas: %w", err)
+		return report, fmt.Errorf("check canvas tables: %w", err)
 	}
 	for _, table := range append(strings.Split(qualifiedTables(targetTables), ", "), "infra.outbox", "infra.idempotency_record") {
 		if err := requireAbsent(ctx, dst, "SELECT 1 FROM "+table, "destination already contains data in "+table); err != nil {

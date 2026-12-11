@@ -20,6 +20,7 @@ func TestBackendCIEnforcesFullGoQuality(t *testing.T) {
 	}
 	var steps []struct {
 		Run             string
+		If              string
 		ContinueOnError bool `mapstructure:"continue-on-error"`
 	}
 	if err := config.UnmarshalKey("jobs.backend.steps", &steps); err != nil {
@@ -34,6 +35,9 @@ func TestBackendCIEnforcesFullGoQuality(t *testing.T) {
 		}
 		if step.ContinueOnError {
 			t.Error("Go quality step must fail CI on error")
+		}
+		if step.If != "" {
+			t.Errorf("Go quality step must run on ordinary backend CI: %q", step.If)
 		}
 		for _, bypass := range []string{"--new", "--issues-exit-code", "|| true"} {
 			if strings.Contains(step.Run, bypass) {

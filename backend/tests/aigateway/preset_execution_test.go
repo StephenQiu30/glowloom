@@ -129,11 +129,12 @@ func (f *presetExecution) run(t *testing.T, model domain.Model, capability, mode
 		ref("image", "reference_image")
 		input.Prompt = ""
 	case "omni_reference", "video_edit", "video_extend":
-		if f.upstream == "doubao-seedance-2-5-flash-261115" && mode == "omni_reference" {
+		switch {
+		case f.upstream == "doubao-seedance-2-5-flash-261115" && mode == "omni_reference":
 			ref("audio", "reference_audio")
-		} else if model.VideoMetering != nil {
+		case model.VideoMetering != nil:
 			ref("video", "reference_video")
-		} else {
+		default:
 			ref("image", "reference_image")
 		}
 	case catalog.ArkAudioReference:

@@ -1,5 +1,6 @@
 package domain
 
+// Ark audio modes and limits are shared by catalog validation and gateway admission.
 const (
 	ArkAudioText          = "text2audio"
 	ArkAudioReference     = "omni_audio"

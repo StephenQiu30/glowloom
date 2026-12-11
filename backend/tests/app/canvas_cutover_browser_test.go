@@ -158,7 +158,7 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	)
 	logFile, err := os.CreateTemp(t.TempDir(), "next-*.log")
 	require.NoError(t, err)
-	defer logFile.Close()
+	defer func() { assert.NoError(t, logFile.Close()) }()
 	command.Stdout, command.Stderr = logFile, logFile
 	require.NoError(t, command.Start())
 	// Cancel Next before waiting on its process. The test context also owns
@@ -166,21 +166,22 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	t.Cleanup(func() { _ = command.Wait() })
 	testURL := origin + "/canvas?canvas_id=" + document.String()
 	client := &http.Client{Timeout: 3 * time.Second}
+	check := func(url string, status int, requireJSON bool) bool {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return false
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			return false
+		}
+		closeErr := response.Body.Close()
+		return closeErr == nil && response.StatusCode == status &&
+			(!requireJSON || strings.Contains(response.Header.Get("Content-Type"), "json"))
+	}
 	if !assert.Eventually(t, func() bool {
-		response, err := client.Get(testURL)
-		if err != nil {
-			return false
-		}
-		_ = response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			return false
-		}
-		session, err := client.Get(origin + "/api/session")
-		if err != nil {
-			return false
-		}
-		_ = session.Body.Close()
-		return session.StatusCode == http.StatusUnauthorized && strings.Contains(session.Header.Get("Content-Type"), "json")
+		return check(testURL, http.StatusOK, false) &&
+			check(origin+"/api/session", http.StatusUnauthorized, true)
 	}, 45*time.Second, 250*time.Millisecond, "Next did not serve %s", testURL) {
 		nextLog, _ := os.ReadFile(logFile.Name())
 		t.Fatalf("Next: %s", nextLog)
@@ -225,7 +226,7 @@ WHERE i.canvas_id=? AND i.team_id=? AND i.accepted_user_id=? AND i.status='accep
 	identityhttp.SetSocketAccessCredentials(request, false, login.AccessToken, login.CSRFToken)
 	response, err := backendServer.Client().Do(request)
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func() { assert.NoError(t, response.Body.Close()) }()
 	require.Equal(t, http.StatusServiceUnavailable, response.StatusCode)
 }
 

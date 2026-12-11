@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 
@@ -98,30 +99,25 @@ func canvasTargetScope(ctx context.Context, db *gorm.DB, source domain.Scope) (d
 		if err != nil {
 			return businessError(err)
 		}
-		target, err = authorizedCanvasScope(tx, source, location)
+		target, err = authorizedCanvasScope(ctx, tx, source, location)
 		return err
 	})
 	return target, err
 }
 
-func authorizedCanvasScope(tx *gorm.DB, source domain.Scope, location canvas.Location) (domain.Scope, error) {
+func authorizedCanvasScope(ctx context.Context, tx *gorm.DB, source domain.Scope, location canvas.Location) (domain.Scope, error) {
 	if location.ProjectID == source.ProjectID && location.ScopeID == source.ScopeID {
 		return source, nil
 	}
 	// Only the author's independent personal project can cross scopes.
-	var owner struct{ OrgID uuid.UUID }
-	row := tx.Raw(`SELECT p.org_id FROM workspace.project p
-		JOIN workspace.creation_scope s ON s.id=p.owner_scope_id
-		WHERE p.id=? AND s.id=? AND s.kind='personal' AND s.owner_user_id=?
-		AND p.independent_media AND p.status='active' AND NOT p.is_delete`,
-		location.ProjectID, location.ScopeID, source.ActorID).Scan(&owner)
-	if row.Error != nil {
-		return domain.Scope{}, row.Error
-	}
-	if row.RowsAffected != 1 {
+	orgID, err := pgworkspace.IndependentProjectOrganization(ctx, tx, source.ActorID, location.ScopeID, location.ProjectID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Scope{}, domain.ErrNotFound
 	}
-	source.ProjectID, source.ScopeID, source.OrgID = location.ProjectID, location.ScopeID, owner.OrgID
+	if err != nil {
+		return domain.Scope{}, err
+	}
+	source.ProjectID, source.ScopeID, source.OrgID = location.ProjectID, location.ScopeID, orgID
 	return source, nil
 }
 

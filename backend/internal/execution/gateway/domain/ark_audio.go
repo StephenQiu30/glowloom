@@ -6,6 +6,7 @@ import (
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
 
+// ArkAudioDuration identifies the duration-based tariff used for Ark audio output.
 const ArkAudioDuration = "ark_audio_duration_v1"
 
 // ArkAudioTariff prices each native task's original output time. The amount for

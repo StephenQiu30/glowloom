@@ -29,6 +29,22 @@ func BindOperationCostInTransaction(tx *gorm.DB, receiptID, requestID uuid.UUID)
 	return nil
 }
 
+// ProductionOperationIDs resolves original operations from tool receipts of this Run.
+func ProductionOperationIDs(ctx context.Context, tx *gorm.DB, rootRunID uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	if err := tx.WithContext(ctx).Table("ai.agent_intent AS binding").
+		Joins("JOIN agent_business.call_receipt c ON c.receipt_id = binding.receipt_id AND c.root_run_id = binding.root_run_id").
+		Where("binding.root_run_id = ? AND c.kind = ?", rootRunID, domain.CallKindTool).
+		Order("binding.request_id").Limit(domain.MaxProductionOperations+1).
+		Pluck("binding.request_id", &ids).Error; err != nil {
+		return nil, err
+	}
+	if len(ids) > domain.MaxProductionOperations {
+		return nil, domain.ErrBudget
+	}
+	return ids, nil
+}
+
 // CostSnapshot reads the new single ledger through Execution's public cost projection.
 func (s *Store) CostSnapshot(ctx context.Context, id uuid.UUID) (domain.RootCostSnapshot, error) {
 	var out domain.RootCostSnapshot

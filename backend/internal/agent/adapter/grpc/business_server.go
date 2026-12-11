@@ -66,6 +66,7 @@ type BusinessServer struct {
 	directCreation  func(context.Context, *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error)
 }
 
+// WithCanvasAuthority registers the Canvas authority service on the internal listener.
 func WithCanvasAuthority(authority canvaspb.CanvasAuthorityServer) ServerOption {
 	return func(s *BusinessServer) { s.canvasAuthority = authority }
 }
@@ -136,6 +137,7 @@ func (s *BusinessServer) CheckHealth(_ context.Context, _ *agentpb.HealthRequest
 	return &agentpb.HealthResponse{Status: "ok"}, nil
 }
 
+// ExecuteDirectCreation admits an authenticated form command through the Go gateway.
 func (s *BusinessServer) ExecuteDirectCreation(ctx context.Context, req *agentpb.DirectCreationRequest) (*agentpb.DirectCreationResponse, error) {
 	if s.directCreation == nil {
 		return nil, status.Error(codes.Unavailable, "direct creation is unavailable")

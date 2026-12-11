@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -16,7 +17,8 @@ import (
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	gatewaydomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	pgateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -161,13 +163,13 @@ func loadShotCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, in Shot
 	if node == nil {
 		return task, asset, domain.ErrNotFound
 	}
-	if err = checkShotSource(tx, *node, task, asset); err != nil {
+	if err = checkShotSource(ctx, tx, *node, task, asset); err != nil {
 		return task, asset, err
 	}
 	return task, asset, nil
 }
 
-func checkShotSource(tx *gorm.DB, node canvasdomain.Node, task operation.TaskDetail, asset mediadomain.MediaAsset) error {
+func checkShotSource(ctx context.Context, tx *gorm.DB, node canvasdomain.Node, task operation.TaskDetail, asset mediadomain.MediaAsset) error {
 	if node.NodeType == canvasdomain.NodeTypeVideo {
 		// The gateway resolved the asset and the frozen editor input for this
 		// operation. An independently edited or replaced take needs a new decision.
@@ -211,15 +213,17 @@ func checkShotSource(tx *gorm.DB, node canvasdomain.Node, task operation.TaskDet
 	if node.NodeType != canvasdomain.NodeTypeGeneration || gen == nil || gen.ModelProfileID == nil || strings.TrimSpace(gen.Prompt) != prompt || gen.Capability != task.Capability || gen.Mode != task.Mode || gen.OutputCount != int(task.OutputCount) || domain.ContentHash(gen.Inputs) != domain.ContentHash(references) {
 		return domain.ErrConflict
 	}
-	var row struct{ Contract []byte }
-	if err := tx.Raw("SELECT contract FROM ai.quote WHERE id=?", task.ID).Scan(&row).Error; err != nil {
-		return err
-	}
-	var frozen gatewaydomain.Call
-	if json.Unmarshal(row.Contract, &frozen) != nil || frozen.Model.ID != *gen.ModelProfileID {
+	model, err := pgateway.ReadQuoteModel(ctx, tx, task.ID)
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, gateway.ErrInvalid) {
 		return domain.ErrConflict
 	}
-	params, err := aigateway.NormalizeGenerationParams(frozen.Model, task.Mode, gen.Params)
+	if err != nil {
+		return err
+	}
+	if model.ID != *gen.ModelProfileID {
+		return domain.ErrConflict
+	}
+	params, err := aigateway.NormalizeGenerationParams(model, task.Mode, gen.Params)
 	if err != nil || domain.ContentHash(params) != domain.ContentHash(task.Params) {
 		return domain.ErrConflict
 	}

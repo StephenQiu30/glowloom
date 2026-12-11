@@ -49,6 +49,7 @@ type CanvasBindingReader interface {
 	ReadDocumentBinding(context.Context, uuid.UUID) (canvas.Location, error)
 }
 
+// WithCanvasBindings installs the owner of external Canvas document bindings.
 func (b *Boundary) WithCanvasBindings(reader CanvasBindingReader) *Boundary {
 	b.canvasBindings = reader
 	return b
@@ -204,7 +205,7 @@ func (b *Boundary) CheckCanvas(ctx context.Context, a identity.Principal, projec
 			_, err := canvasTargetScope(ctx, tx, source)
 			return err
 		}
-		target, err := authorizedCanvasScope(tx, source, binding)
+		target, err := authorizedCanvasScope(ctx, tx, source, binding)
 		if err != nil {
 			return err
 		}

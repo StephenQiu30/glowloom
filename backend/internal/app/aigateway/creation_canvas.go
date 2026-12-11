@@ -111,7 +111,7 @@ func (c Creation) canvasTasks(ctx context.Context, a identity.Principal, project
 		return page, domain.ErrInvalid
 	}
 	if c.CanvasBindings == nil {
-		return page, errors.New("Canvas binding service unavailable")
+		return page, errors.New("canvas binding service unavailable")
 	}
 	binding, err := httpapi.CursorBinding([]uuid.UUID{a.ID, a.ScopeID, project, canvas})
 	if err != nil {

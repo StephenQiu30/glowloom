@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -35,7 +36,7 @@ func independentCanvasLifecycle(t *testing.T) (*gorm.DB, *canvaswire.LifecycleCl
 	t.Cleanup(func() { _ = client.Close() })
 	untrusted, err := canvaswire.NewLifecycleClient(origin, uuid.NewString())
 	require.NoError(t, err)
-	defer untrusted.Close()
+	defer func() { assert.NoError(t, untrusted.Close()) }()
 	_, err = untrusted.Client.RegisterProject(t.Context(), registration())
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 	return db, client

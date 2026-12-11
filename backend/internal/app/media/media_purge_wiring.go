@@ -108,6 +108,7 @@ func ProvideMediaPurgeStore(database *gorm.DB) *pgmedia.PurgeStore {
 	return pgmedia.NewScopedPurgeStore(database, NewMediaLibraryProjectAccess, provideMediaLibraryWorkGuards, provideMediaReferenceOwners, time.Now, NewMediaScopeAccess)
 }
 
+// ProvideIndependentCanvasMediaPurgeStore configures purge persistence for Canvas-owned references.
 func ProvideIndependentCanvasMediaPurgeStore(database *gorm.DB) *pgmedia.PurgeStore {
 	return ProvideMediaPurgeStore(database).WithCanvasFence()
 }
@@ -128,6 +129,7 @@ func NewRoutedMediaPurgeWorker(database *gorm.DB, registry *objectstorage.Regist
 	return mediaapp.NewPurgeWorker(store, mediaobjects.NewRoutedPurgeObjects(registry)), store
 }
 
+// NewIndependentCanvasMediaPurgeWorker coordinates Media removal with Canvas purge receipts.
 func NewIndependentCanvasMediaPurgeWorker(database *gorm.DB, registry *objectstorage.Registry, canvas mediaapp.PurgeCanvasBoundary) (*mediaapp.PurgeWorker, *pgmedia.PurgeStore) {
 	store := ProvideMediaPurgeWorkerStore(database).WithCanvasFence()
 	worker := mediaapp.NewPurgeWorker(store, mediaobjects.NewRoutedPurgeObjects(registry)).WithCanvasFence(store, canvas)

@@ -43,6 +43,7 @@ func workspaceCanvasStore(database *gorm.DB) *pgcanvas.Store {
 		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
 }
 
+// NewIndependentCanvasRouter registers independent Canvas HTTP, live editing, and MCP routes.
 func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) *gin.Engine {
 	router := canvasHTTPRouter(database, origin)
 	store := pgcanvas.NewIndependentStore(database, nil)
@@ -69,25 +70,31 @@ func canvasHTTPRouter(database *gorm.DB, origin string) *gin.Engine {
 	return router
 }
 
+// RunCanvas starts the local standalone Canvas service and manages its shutdown.
 func RunCanvas(ctx context.Context, cfg config.Config, logger *zap.Logger) error {
 	if cfg.Env != "local" {
-		return fmt.Errorf("Canvas preview is restricted to local environments")
+		return fmt.Errorf("canvas preview is restricted to local environments")
 	}
 	if cfg.CanvasRuntimeURL == "" || len(cfg.CanvasRuntimeToken) < 32 || cfg.CanvasRuntimeToken == cfg.CanvasAuthorityToken {
-		return fmt.Errorf("Canvas requires an independently authenticated Yjs runtime")
+		return fmt.Errorf("canvas requires an independently authenticated Yjs runtime")
 	}
 	if len(cfg.CanvasServiceToken) < 32 || cfg.CanvasServiceToken == cfg.CanvasAuthorityToken || cfg.CanvasServiceToken == cfg.CanvasRuntimeToken ||
 		cfg.CanvasServiceToken == cfg.AgentBusinessToken || cfg.CanvasServiceToken == cfg.AgentServiceToken {
-		return fmt.Errorf("Canvas lifecycle requires an independent service credential")
+		return fmt.Errorf("canvas lifecycle requires an independent service credential")
 	}
 	if err := config.ValidatePublicOrigin(cfg.PublicOrigin, cfg.Env); err != nil {
 		return err
+	}
+	closeResource := func(name string, release func() error) {
+		if err := release(); err != nil && !errors.Is(err, net.ErrClosed) {
+			logger.Warn("close Canvas resource", zap.String("resource", name), zap.Error(err))
+		}
 	}
 	authority, err := canvaswire.NewAuthorityClient(cfg.CanvasAuthorityOrigin, cfg.CanvasAuthorityToken)
 	if err != nil {
 		return err
 	}
-	defer authority.Close()
+	defer closeResource("authority connection", authority.Close)
 	if cfg.CanvasDBDSN == "" {
 		return fmt.Errorf("GLOWLOOM_CANVAS_DB_DSN is required")
 	}
@@ -95,7 +102,7 @@ func RunCanvas(ctx context.Context, cfg config.Config, logger *zap.Logger) error
 	if err != nil {
 		return fmt.Errorf("open Canvas database: %w", err)
 	}
-	defer connection.Close()
+	defer closeResource("database connection", connection.Close)
 	var ownership struct {
 		IndependentSchema bool
 		RestrictedLogin   bool
@@ -131,12 +138,12 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 	if err != nil {
 		return fmt.Errorf("listen Canvas lifecycle: %w", err)
 	}
-	defer links.Close()
+	defer closeResource("lifecycle listener", links.Close)
 	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(64<<10), grpc.MaxSendMsgSize(64<<10))
 	canvaspb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(connection.DB), cfg.CanvasServiceToken))
 	defer grpcServer.Stop()
 	server := &http.Server{Addr: addr, Handler: NewIndependentCanvasRouter(ctx, connection.DB, cfg.PublicOrigin, authority, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
-	defer server.Close()
+	defer closeResource("HTTP server", server.Close)
 	result := make(chan error, 3)
 	if cfg.KafkaBrokers != "" {
 		broker, err := kafkaconn.Open(cfg.KafkaBrokers)

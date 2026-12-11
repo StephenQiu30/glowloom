@@ -95,7 +95,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	business := boundary.BusinessHandler(options.BusinessToken)
 	if options.CanvasAuthority != nil {
 		if options.BusinessGRPCAddr == "" || len(options.BusinessToken) < 32 || len(options.CanvasAuthorityToken) < 32 || options.CanvasAuthorityToken == options.BusinessToken || options.CanvasAuthorityToken == options.ServiceToken {
-			return nil, fmt.Errorf("Canvas authority requires the internal gRPC listener and independent credentials")
+			return nil, fmt.Errorf("canvas authority requires the internal gRPC listener and independent credentials")
 		}
 		business.WithCanvasGrantIssuer(boundary.IssueCanvasGrant)
 	}

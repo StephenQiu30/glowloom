@@ -55,6 +55,7 @@ func SocketAuthority(db *gorm.DB, auth *identityhttp.EmailAuthHandler) canvasliv
 	}
 }
 
+// ProjectSocketAuthority verifies a live session and project membership for Canvas sockets.
 type ProjectSocketAuthority func(context.Context, *http.Request, uuid.UUID, uuid.UUID, uuid.UUID, string) (canvasapp.AccessAdmission, error)
 
 // WorkspaceProjectSocketAuthority consumes a document binding looked up by the

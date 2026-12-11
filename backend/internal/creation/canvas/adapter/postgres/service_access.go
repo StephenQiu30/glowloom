@@ -21,6 +21,7 @@ func NewIndependentStore(db *gorm.DB, media MediaReaderFactory) *Store {
 	return store
 }
 
+// IndependentProjectAccess binds Backend admissions to a Canvas-owned transaction.
 func IndependentProjectAccess(tx *gorm.DB) application.ProjectAccess {
 	return independentProjectAccess{tx: tx}
 }
@@ -31,6 +32,7 @@ func (s *Store) DocumentProject(ctx context.Context, document uuid.UUID) (uuid.U
 	return documentProject(s.db.WithContext(ctx), document)
 }
 
+// DocumentRegistration locates an active document in a registered project.
 func (s *Store) DocumentRegistration(ctx context.Context, id uuid.UUID) (application.Location, error) {
 	return s.resolveDocumentRegistration(ctx, id, false)
 }
@@ -59,6 +61,7 @@ WHERE d.id=? AND (NOT d.is_delete OR ?) AND p.state='created'`, id, includeDelet
 	return binding, nil
 }
 
+// ProjectRegistration locates the primary canvas of a registered project.
 func (s *Store) ProjectRegistration(ctx context.Context, id uuid.UUID) (application.Location, error) {
 	var location application.Location
 	read := s.db.WithContext(ctx).Raw(`SELECT canvas_id,project_id,scope_id FROM canvas.project_registration
@@ -72,6 +75,7 @@ WHERE project_id=? AND state='created'`, id).Scan(&location)
 	return location, nil
 }
 
+// ConfirmReadAdmission checks the admitted authority versions against the local fence.
 func (s *Store) ConfirmReadAdmission(ctx context.Context, access application.AccessAdmission) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return FenceAuthority(tx, access.ExpiresAt, access.Versions)

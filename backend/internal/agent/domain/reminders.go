@@ -9,10 +9,12 @@ type ReminderSettings struct {
 	Revision        int64  `json:"revision"`
 }
 
+// DefaultReminderSettings returns the initial reminder preferences for an account.
 func DefaultReminderSettings() ReminderSettings {
 	return ReminderSettings{ReferenceVideo: true, ModelChange: true, CreditMode: "threshold", CreditThreshold: 450}
 }
 
+// Validate checks the credit reminder mode, threshold, and revision.
 func (s ReminderSettings) Validate() error {
 	if s.Revision < 0 || s.CreditThreshold < 1 || (s.CreditMode != "threshold" && s.CreditMode != "off") {
 		return ErrInvalid

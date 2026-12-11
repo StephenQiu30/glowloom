@@ -392,6 +392,7 @@ func (h *Handler) Version(c *gin.Context) {
 	c.JSON(200, result)
 }
 
+// DeleteRoleRequest identifies the expected revision of a short-drama role to delete.
 type DeleteRoleRequest struct {
 	ExpectedRevision *int64 `json:"expected_revision"`
 }
@@ -441,6 +442,7 @@ func (h *Handler) DeleteRole(c *gin.Context) {
 	}
 }
 
+// OpenRoleRequest identifies the short-drama role and target Canvas.
 type OpenRoleRequest struct {
 	ExpectedRevision *int64    `json:"expected_revision"`
 	CanvasID         uuid.UUID `json:"canvas_id"`

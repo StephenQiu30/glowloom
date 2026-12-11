@@ -224,7 +224,7 @@ func TestProjectValidateRejectsInvalidSpecifications(t *testing.T) {
 		{name: "fifty-one Chinese characters", change: func(project *domain.Project) {
 			project.Name = strings.Repeat("剧", 51)
 		}},
-		{name: "unsupported aspect ratio", change: func(project *domain.Project) { project.AspectRatio = "4:3" }},
+		{name: "unsupported aspect ratio", change: func(project *domain.Project) { project.AspectRatio = "5:4" }},
 		{name: "missing aspect ratio", change: func(project *domain.Project) { project.AspectRatio = "" }},
 		{name: "unknown style type", change: func(project *domain.Project) { project.StyleType = "photorealistic" }},
 		{name: "realistic with subtype", change: func(project *domain.Project) { project.StyleSubtype = "anime_jp" }},

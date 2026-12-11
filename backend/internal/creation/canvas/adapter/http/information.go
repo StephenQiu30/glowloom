@@ -14,12 +14,15 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
+// InformationQuery returns project metadata and a page of canvas accounting facts.
 type InformationQuery interface {
 	Read(context.Context, identity.Principal, uuid.UUID, int, int) (application.CanvasInformation, error)
 }
 
+// InformationHandler adapts the canvas information query to the public API.
 type InformationHandler struct{ query InformationQuery }
 
+// RegisterInformation attaches the canvas information endpoint to the protected router.
 func RegisterInformation(group *gin.RouterGroup, query InformationQuery) {
 	group.GET("/canvases/:id/information", (&InformationHandler{query: query}).Read)
 }

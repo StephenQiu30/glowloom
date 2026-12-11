@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -9,6 +10,15 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 )
 
+// ReadRunMediaPreferences returns the immutable media preferences admitted for the Run.
+func ReadRunMediaPreferences(ctx context.Context, tx *gorm.DB, runID uuid.UUID) (json.RawMessage, error) {
+	var raw []byte
+	err := tx.WithContext(ctx).Table("agent_business.run_authorization").Select("model_selection->'media_preferences'").
+		Where("root_run_id = ?", runID).Row().Scan(&raw)
+	return raw, err
+}
+
+// ReminderSettings reads the account's current generation reminder settings.
 func (s *Store) ReminderSettings(ctx context.Context, actorID uuid.UUID) (domain.ReminderSettings, error) {
 	return ReadReminderSettings(s.db.WithContext(ctx), actorID)
 }
@@ -27,6 +37,7 @@ func ReadReminderSettings(tx *gorm.DB, actorID uuid.UUID) (domain.ReminderSettin
 	return settings, nil
 }
 
+// SaveReminderSettings replaces the account settings at the expected revision.
 func (s *Store) SaveReminderSettings(ctx context.Context, actorID uuid.UUID, settings domain.ReminderSettings) (domain.ReminderSettings, error) {
 	if actorID == uuid.Nil {
 		return settings, domain.ErrInvalid

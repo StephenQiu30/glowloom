@@ -37,7 +37,7 @@ type UpdateProjectInput struct {
 	ExpectedRevision    int64
 	Name                *string
 	Description         *string
-	AspectRatio         *string
+	AspectRatio         *string `json:"AspectRatio,omitempty"`
 	StylePresetID       *uuid.UUID
 	AllowOverseasModels *bool
 	RequestID           string

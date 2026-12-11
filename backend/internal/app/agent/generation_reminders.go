@@ -1,7 +1,7 @@
 package agent
 
 import (
-	"encoding/json"
+	"context"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -9,36 +9,31 @@ import (
 	pgagent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
+	pgateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 )
 
-func generationReminders(tx *gorm.DB, s domain.Scope, run uuid.UUID, operations []uuid.UUID, amount int64) ([]string, error) {
-	settings, err := pgagent.ReadReminderSettings(tx, s.ActorID)
+func generationReminders(ctx context.Context, tx *gorm.DB, s domain.Scope, run uuid.UUID, operations []uuid.UUID, amount int64) ([]string, error) {
+	settings, err := pgagent.ReadReminderSettings(tx.WithContext(ctx), s.ActorID)
 	if err != nil {
 		return nil, err
 	}
-	var authorization struct{ Preferences []byte }
-	if err := tx.Raw(`SELECT model_selection->'media_preferences' AS preferences
-		FROM agent_business.run_authorization WHERE root_run_id = ?`, run).Scan(&authorization).Error; err != nil {
-		return nil, err
-	}
-	preferences, err := domain.DecodeMediaPreferences(authorization.Preferences)
+	rawPreferences, err := pgagent.ReadRunMediaPreferences(ctx, tx, run)
 	if err != nil {
 		return nil, err
 	}
-	var quotes []struct{ Input []byte }
-	if err := tx.Raw(`SELECT contract->'Raw' AS input FROM ai.quote
-		WHERE id IN ? AND actor_id = ? AND scope_id = ? AND contract->>'Run' = ?`,
-		operations, s.ActorID, s.ScopeID, run.String()).Scan(&quotes).Error; err != nil {
+	preferences, err := domain.DecodeMediaPreferences(rawPreferences)
+	if err != nil {
+		return nil, err
+	}
+	inputs, err := pgateway.ReadRunQuoteInputs(ctx, tx, s.ScopeID, s.ActorID, run, operations)
+	if err != nil {
 		return nil, err
 	}
 	var referenceIDs []uuid.UUID
 	modelChange := false
-	for _, quote := range quotes {
-		var input gateway.MediaInput
-		if err := json.Unmarshal(quote.Input, &input); err != nil {
-			return nil, err
-		}
+	for _, input := range inputs {
 		switch input.Capability {
 		case "video.generate":
 			for _, reference := range input.References {
@@ -55,8 +50,8 @@ func generationReminders(tx *gorm.DB, s domain.Scope, run uuid.UUID, operations 
 	}
 	var referenceVideo bool
 	if settings.ReferenceVideo && len(referenceIDs) > 0 {
-		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM media.media_asset WHERE id IN ? AND kind = 'video')`,
-			referenceIDs).Scan(&referenceVideo).Error; err != nil {
+		referenceVideo, err = pgmedia.HasVideoReference(ctx, tx, referenceIDs)
+		if err != nil {
 			return nil, err
 		}
 	}

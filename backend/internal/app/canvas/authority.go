@@ -31,10 +31,12 @@ import (
 
 const authorityAudience = "canvas-authority"
 
+// GrantResolver reads the admitted Run and scope from a Canvas grant.
 type GrantResolver interface {
 	ResolveCanvasGrant(context.Context, uuid.UUID) (agent.Grant, error)
 }
 
+// AuthorityServer exposes Backend access checks to the Canvas service.
 type AuthorityServer struct {
 	pb.UnimplementedCanvasAuthorityServer
 	grants       GrantResolver
@@ -46,15 +48,18 @@ type AuthorityServer struct {
 	secure       bool
 }
 
+// NewAuthorityServer configures grant and socket verification for the Canvas service.
 func NewAuthorityServer(grants GrantResolver, socket canvaslive.Authorize, token, origin string) *AuthorityServer {
 	return &AuthorityServer{grants: grants, socket: socket, token: token, secure: strings.HasPrefix(origin, "https://")}
 }
 
+// WithProjectSocketAuthority installs the project-aware socket admission check.
 func (s *AuthorityServer) WithProjectSocketAuthority(project ProjectSocketAuthority) *AuthorityServer {
 	s.project = project
 	return s
 }
 
+// WithGrantProjectAuthority installs the project-aware Agent grant check.
 func (s *AuthorityServer) WithGrantProjectAuthority(project GrantProjectAuthority) *AuthorityServer {
 	s.grantProject = project
 	return s
@@ -73,6 +78,7 @@ func authenticateInternalCanvas(ctx context.Context, token, requiredAudience str
 	return nil
 }
 
+// ResolveGrant returns the scoped grant identified by an authenticated Canvas request.
 func (s *AuthorityServer) ResolveGrant(ctx context.Context, in *pb.ResolveGrantRequest) (*pb.ResolveGrantResponse, error) {
 	if err := s.authenticate(ctx); err != nil {
 		return nil, err
@@ -99,6 +105,7 @@ func (s *AuthorityServer) ResolveGrant(ctx context.Context, in *pb.ResolveGrantR
 	}, nil
 }
 
+// AuthorizeSocket checks browser credentials and returns the current Canvas admission.
 func (s *AuthorityServer) AuthorizeSocket(ctx context.Context, in *pb.AuthorizeSocketRequest) (*pb.AuthorizeSocketResponse, error) {
 	if err := s.authenticate(ctx); err != nil {
 		return nil, err
@@ -158,12 +165,14 @@ func (s *AuthorityServer) AuthorizeSocket(ctx context.Context, in *pb.AuthorizeS
 	return out, nil
 }
 
+// AuthorityClient calls the authenticated Backend authority RPCs.
 type AuthorityClient struct {
 	conn   *grpc.ClientConn
 	client pb.CanvasAuthorityClient
 	token  string
 }
 
+// NewAuthorityClient configures the connection and credential for Backend authority.
 func NewAuthorityClient(origin, token string) (*AuthorityClient, error) {
 	conn, err := newInternalCanvasConn(origin, token)
 	if err != nil {
@@ -189,6 +198,7 @@ func newInternalCanvasConn(origin, token string) (*grpc.ClientConn, error) {
 	return grpc.NewClient(u.Host, grpc.WithTransportCredentials(transport))
 }
 
+// Close releases the authority client connection.
 func (c *AuthorityClient) Close() error { return c.conn.Close() }
 
 func (c *AuthorityClient) credentials(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -200,6 +210,7 @@ func internalCanvasCredentials(ctx context.Context, token, audience string) (con
 	return context.WithTimeout(ctx, 5*time.Second)
 }
 
+// ResolveCanvasGrant reads the scoped grant from Backend.
 func (c *AuthorityClient) ResolveCanvasGrant(ctx context.Context, id uuid.UUID) (agent.Grant, error) {
 	ctx, cancel := c.credentials(ctx)
 	defer cancel()
@@ -224,6 +235,7 @@ func readGrant(out *pb.ResolveGrantResponse, id uuid.UUID) (agent.Grant, error) 
 	return grant, nil
 }
 
+// AuthorizeGrantProject rechecks an Agent grant against a Canvas project and document.
 func (s *AuthorityServer) AuthorizeGrantProject(ctx context.Context, req *pb.AuthorizeGrantProjectRequest) (*pb.AuthorizeGrantProjectResponse, error) {
 	if err := s.authenticate(ctx); err != nil {
 		return nil, err
@@ -271,6 +283,7 @@ func (s *AuthorityServer) AuthorizeGrantProject(ctx context.Context, req *pb.Aut
 	return result, nil
 }
 
+// AuthorizeGrantProject asks Backend for the grant and current project admission.
 func (c *AuthorityClient) AuthorizeGrantProject(ctx context.Context, id, documentID, projectID uuid.UUID) (agent.Grant, canvas.AccessAdmission, error) {
 	ctx, cancel := c.credentials(ctx)
 	defer cancel()
@@ -298,11 +311,13 @@ func (c *AuthorityClient) AuthorizeGrantProject(ctx context.Context, id, documen
 	return grant, access, err
 }
 
+// AuthorizeSocket asks Backend to verify a browser Canvas request.
 func (c *AuthorityClient) AuthorizeSocket(ctx context.Context, r *http.Request, canvasID, scopeID uuid.UUID, csrf string) (identity.Principal, bool, error) {
 	admission, err := c.authorizeSocket(ctx, r, canvasID, uuid.Nil, scopeID, csrf)
 	return admission.Actor, admission.Writable, err
 }
 
+// AuthorizeProjectSocket verifies a browser Canvas request against its project.
 func (c *AuthorityClient) AuthorizeProjectSocket(ctx context.Context, r *http.Request, canvasID, projectID, scopeID uuid.UUID, csrf string) (canvas.AccessAdmission, error) {
 	if projectID == uuid.Nil {
 		return canvas.AccessAdmission{}, canvas.ErrNotFound
@@ -337,7 +352,7 @@ func (c *AuthorityClient) authorizeSocket(ctx context.Context, r *http.Request, 
 		case codes.PermissionDenied:
 			return canvas.AccessAdmission{}, identity.ErrForbidden
 		default:
-			return canvas.AccessAdmission{}, fmt.Errorf("Canvas authorization unavailable: %w", err)
+			return canvas.AccessAdmission{}, fmt.Errorf("canvas authorization unavailable: %w", err)
 		}
 	}
 	actor := identity.Principal{CredentialEpoch: out.CredentialEpoch, PlatformEpoch: out.PlatformEpoch, PlatformRole: out.PlatformRole, LoginName: out.LoginName, DisplayName: out.DisplayName, Role: identitydomain.Role(out.Role)}

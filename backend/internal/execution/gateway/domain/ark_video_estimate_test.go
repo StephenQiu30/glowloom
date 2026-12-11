@@ -1,8 +1,9 @@
 package domain
 
 import (
-	"github.com/google/uuid"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestArkVideoEstimateFloorsPerOutputAndRoundsAfterCounting(t *testing.T) {

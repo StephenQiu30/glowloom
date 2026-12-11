@@ -20,16 +20,20 @@ import (
 // ServiceLifecycle owns durable cross-service commands in the Canvas database.
 type ServiceLifecycle struct{ db *gorm.DB }
 
+// NewServiceLifecycle binds lifecycle operations to the Canvas database.
 func NewServiceLifecycle(db *gorm.DB) *ServiceLifecycle { return &ServiceLifecycle{db: db} }
 
+// ReadDocumentBinding reads the location and revision of an active canvas.
 func (s *ServiceLifecycle) ReadDocumentBinding(ctx context.Context, id uuid.UUID) (application.DocumentBinding, error) {
 	return (&Store{db: s.db}).readDocumentBinding(ctx, id, false)
 }
 
+// RegisterProject creates or replays the document bound to the project creation.
 func (s *ServiceLifecycle) RegisterProject(ctx context.Context, input application.ProjectRegistration) (application.ProjectRegistrationState, error) {
 	return s.setProjectRegistration(ctx, input, application.ProjectRegistered)
 }
 
+// AbortProject records cancellation of a project registration.
 func (s *ServiceLifecycle) AbortProject(ctx context.Context, input application.ProjectRegistration) (application.ProjectRegistrationState, error) {
 	return s.setProjectRegistration(ctx, input, application.ProjectAborted)
 }

@@ -115,7 +115,6 @@ func TestScriptEpisodesPGWholeConfirmationHistoryRetainsIdentityAndPreface(t *te
 	if err != nil || len(old.Episodes) != 2 || old.Episodes[1].End != first.Episodes[1].End {
 		t.Fatal("original version changed", err)
 	}
-
 }
 
 func TestScriptStructuresPGImmutableCandidatesConfirmAndMissingImpactFence(t *testing.T) {

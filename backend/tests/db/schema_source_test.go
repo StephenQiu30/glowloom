@@ -21,18 +21,23 @@ func TestSchemaDoesNotScheduleRetiredRuntimeDDL(t *testing.T) {
 
 func TestBackendSQLHasCanonicalSchemaModulesAndPresetData(t *testing.T) {
 	backend := filepath.Join("..", "..")
+	database := filepath.Join(backend, "db")
 	allowed := map[string]bool{
-		filepath.Join(backend, "db", "schema.sql"): false,
-		filepath.Join(backend, "db", "data.sql"):   false,
+		filepath.Join(database, "data.sql"): false,
 	}
-	modules, err := schemafixture.Modules(filepath.Join(backend, "db", "schema.sql"))
-	if err != nil {
+	if _, err := schemafixture.Modules(filepath.Join(database, "schema.sql")); err != nil {
 		t.Fatal(err)
 	}
-	for _, module := range modules {
-		allowed[filepath.Join(backend, "db", module)] = false
+	for _, manifest := range []string{"schema.sql", "canvas.sql"} {
+		files, err := schemafixture.Files(filepath.Join(database, manifest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			allowed[file] = false
+		}
 	}
-	err = filepath.WalkDir(backend, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(backend, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -40,7 +45,7 @@ func TestBackendSQLHasCanonicalSchemaModulesAndPresetData(t *testing.T) {
 			return nil
 		}
 		if _, ok := allowed[path]; !ok {
-			t.Errorf("unexpected SQL file %s; expected schema.sql, a declared schema module, or data.sql", path)
+			t.Errorf("unexpected SQL file %s; expected an initializer, a referenced schema module, or data.sql", path)
 		} else {
 			allowed[path] = entry.Type().IsRegular()
 		}

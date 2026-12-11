@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
@@ -138,7 +138,7 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	grantReq.Header.Set("Content-Type", "application/json")
 	grantResp, err := backendHTTP.Client().Do(grantReq)
 	require.NoError(t, err)
-	defer grantResp.Body.Close()
+	defer func() { assert.NoError(t, grantResp.Body.Close()) }()
 	require.Equal(t, http.StatusOK, grantResp.StatusCode)
 	var credential struct {
 		GrantID uuid.UUID `json:"grant_id"`
@@ -190,9 +190,7 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	_, err = wrongAudience.ResolveCanvasGrant(ctx, credential.GrantID)
 	require.Error(t, err)
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/canvases/" + canvasID.String() + "/live?yjs_delta=1"
-	socket, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: cookies.Header})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = socket.CloseNow() })
+	socket := dialCanvasService(ctx, t, wsURL, cookies.Header)
 	liveSend(t, socket, map[string]any{"type": "join", "protocol_version": canvasapp.ProtocolVersion, "client_id": uuid.New(), "scope_id": actor.ScopeID, "csrf_token": login.CSRFToken})
 	joined := readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" })
 	require.Zero(t, joined.State.CommitSeq)
@@ -236,9 +234,7 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	duplicate, err := toolSession.CallTool(ctx, params)
 	require.NoError(t, err)
 	require.Equal(t, result.StructuredContent, duplicate.StructuredContent)
-	lateSocket, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: cookies.Header})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = lateSocket.CloseNow() })
+	lateSocket := dialCanvasService(ctx, t, wsURL, cookies.Header)
 	liveSend(t, lateSocket, map[string]any{"type": "join", "protocol_version": canvasapp.ProtocolVersion, "client_id": uuid.New(), "scope_id": actor.ScopeID, "csrf_token": login.CSRFToken})
 	lateJoin := readYjsUntil(t, lateSocket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" })
 	require.Len(t, lateJoin.State.Document.Nodes, 1)

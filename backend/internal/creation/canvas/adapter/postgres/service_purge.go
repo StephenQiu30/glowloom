@@ -12,14 +12,17 @@ import (
 	canvascontract "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 )
 
+// PrepareAssetPurge fences new references while Media removes the asset.
 func (s *ServiceLifecycle) PrepareAssetPurge(ctx context.Context, purge canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
 	return s.setAssetPurge(ctx, purge, canvascontract.AssetPurgePrepared)
 }
 
+// CancelAssetPurge clears the pending removal fence.
 func (s *ServiceLifecycle) CancelAssetPurge(ctx context.Context, purge canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
 	return s.setAssetPurge(ctx, purge, canvascontract.AssetPurgeCancelled)
 }
 
+// CompleteAssetPurge records permanent removal using the original purge identity.
 func (s *ServiceLifecycle) CompleteAssetPurge(ctx context.Context, purge canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
 	return s.setAssetPurge(ctx, purge, canvascontract.AssetPurgeCompleted)
 }

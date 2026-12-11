@@ -27,6 +27,7 @@ type Information struct {
 	canvas DocumentMetadataReader
 }
 
+// NewInformation combines Canvas metadata with settled accounting facts.
 func NewInformation(db *gorm.DB, canvas DocumentMetadataReader) *Information {
 	return &Information{db: db, canvas: canvas}
 }
@@ -37,7 +38,7 @@ func (s *Information) Read(ctx context.Context, actor identity.Principal, id uui
 		return out, domain.ErrInvalidCommand
 	}
 	if s.canvas == nil {
-		return out, errors.New("Canvas metadata service unavailable")
+		return out, errors.New("canvas metadata service unavailable")
 	}
 	document, err := s.canvas.ReadDocumentMetadata(ctx, id)
 	if err != nil {

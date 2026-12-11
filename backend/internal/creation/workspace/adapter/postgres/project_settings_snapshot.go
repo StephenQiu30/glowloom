@@ -6,10 +6,23 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 )
+
+// ReadProjectAspectRatio reads an authorized project setting. When lock is set,
+// the caller keeps its transaction open through any dependent write.
+func ReadProjectAspectRatio(ctx context.Context, tx *gorm.DB, id uuid.UUID, lock bool) (string, error) {
+	query := tx.WithContext(ctx).Table("workspace.project").Select("aspect_ratio").Where("id = ?", id)
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	var ratio string
+	err := query.Row().Scan(&ratio)
+	return ratio, err
+}
 
 // ReadProjectSettings reads the revision covered by a project content authorization.
 // Use the same store and transaction that authorized access.

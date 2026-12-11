@@ -1,16 +1,28 @@
 package postgres
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 )
+
+// LockQuoteDocumentRevision reads the revision while holding the authorized
+// project's canvas row until the caller's quote transaction ends.
+func LockQuoteDocumentRevision(ctx context.Context, tx *gorm.DB, projectID, canvasID uuid.UUID) (int64, error) {
+	var revision int64
+	err := tx.WithContext(ctx).Table("canvas.document").Select("revision").
+		Where("id = ? AND project_id = ? AND NOT is_delete", canvasID, projectID).
+		Clauses(clause.Locking{Strength: "SHARE"}).Row().Scan(&revision)
+	return revision, err
+}
 
 // LockOrdinaryQuoteSource verifies node provenance and returns the content version
 // protected by share locks until the quote transaction ends.

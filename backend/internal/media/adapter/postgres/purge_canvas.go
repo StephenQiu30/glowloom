@@ -5,11 +5,12 @@ import (
 
 	"gorm.io/gorm"
 
-	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
+// PlanCanvasPurge reads the required Canvas fence from a Media purge item.
 func (s *PurgeStore) PlanCanvasPurge(ctx context.Context, lease application.PurgeLease, index int) (*application.CanvasPurgePlan, error) {
 	var plan *application.CanvasPurgePlan
 	err := s.withLease(ctx, lease, false, func(tx *gorm.DB, row purgeJobRow, _ libraryRow, _ application.LibraryProjectFacts) error {
@@ -37,6 +38,7 @@ func (s *PurgeStore) PlanCanvasPurge(ctx context.Context, lease application.Purg
 	return plan, err
 }
 
+// ConfirmCanvasPurge persists the Canvas fence state for the original purge item.
 func (s *PurgeStore) ConfirmCanvasPurge(ctx context.Context, lease application.PurgeLease, index int, plan application.CanvasPurgePlan, state canvas.AssetPurgeState) error {
 	return s.withLease(ctx, lease, false, func(tx *gorm.DB, row purgeJobRow, _ libraryRow, _ application.LibraryProjectFacts) error {
 		item, frozen, err := readPurgeItem(tx, row.ID, index)

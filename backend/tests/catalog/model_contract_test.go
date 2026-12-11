@@ -69,6 +69,7 @@ func TestKnownModelsRejectUnsupportedParameterContracts(t *testing.T) {
 		{"volcengine_ark", "ark-video-fast", "resolution", `[{"field":"resolution","label":"R","component":"select","type":"string","enum":["720p","1080p"],"default":"720p"}]`},
 		{"volcengine_ark", "ark-video", "duration_ms", `[{"field":"duration_ms","label":"D","component":"input","type":"integer","min":4000,"max":16000,"step":1000,"default":5000}]`},
 		{"volcengine_ark", "ark-image-flash-50", "size", `[{"field":"size","label":"S","component":"select","type":"string","enum":["2K","4K"],"default":"2K"}]`},
+		{"volcengine_ark", "ark-image-flash-50", "layer_size", `[{"field":"layer_size","label":"S","component":"select","type":"string","enum":["2K","4K"],"default":"2K","for_modes":["image_layers"]}]`},
 	} {
 		t.Run(tc.key+"/"+tc.field, func(t *testing.T) {
 			var candidate domain.ModelCandidatePreset

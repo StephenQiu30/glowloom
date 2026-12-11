@@ -15,6 +15,7 @@ import (
 )
 
 var (
+	// ErrServiceConflict marks an incompatible retry or invalid service state.
 	ErrServiceConflict = errors.New("canvas service command conflicts with its original input")
 )
 
@@ -28,17 +29,21 @@ type ProjectRegistration struct {
 	Name        string
 }
 
+// Valid reports whether the registration IDs and display name can be accepted.
 func (p ProjectRegistration) Valid() bool {
 	return p.OperationID != uuid.Nil && p.ProjectID != uuid.Nil && p.CanvasID != uuid.Nil &&
 		p.OrgID != uuid.Nil && p.ScopeID != uuid.Nil && strings.TrimSpace(p.Name) == p.Name &&
 		p.Name != "" && utf8.ValidString(p.Name) && utf8.RuneCountInString(p.Name) <= 128 && !strings.ContainsRune(p.Name, 0)
 }
 
+// ProjectRegistrationState describes the persisted outcome of a project registration.
 type ProjectRegistrationState string
 
 const (
+	// ProjectRegistered identifies an active registration. ProjectAborted identifies a cancelled one.
 	ProjectRegistered ProjectRegistrationState = "created"
-	ProjectAborted    ProjectRegistrationState = "aborted"
+	// ProjectAborted identifies a cancelled project registration.
+	ProjectAborted ProjectRegistrationState = "aborted"
 )
 
 // AuthorityVersion pairs a Backend fact with the version later fenced by Canvas.
@@ -63,10 +68,12 @@ type AccessAdmission struct {
 
 type accessAdmissionKey struct{}
 
+// WithAccessAdmission makes Backend authority available to the Canvas operation.
 func WithAccessAdmission(ctx context.Context, admission AccessAdmission) context.Context {
 	return context.WithValue(ctx, accessAdmissionKey{}, admission)
 }
 
+// ReadAccessAdmission returns the Backend authority attached to the operation.
 func ReadAccessAdmission(ctx context.Context) (AccessAdmission, bool) {
 	admission, ok := ctx.Value(accessAdmissionKey{}).(AccessAdmission)
 	return admission, ok

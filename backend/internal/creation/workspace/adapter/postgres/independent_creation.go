@@ -11,6 +11,17 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+// IndependentProjectOrganization resolves a live personal project owned by the actor.
+func IndependentProjectOrganization(ctx context.Context, tx *gorm.DB, actorID, scopeID, projectID uuid.UUID) (uuid.UUID, error) {
+	var orgID uuid.UUID
+	err := tx.WithContext(ctx).Table("workspace.project AS p").Select("p.org_id").
+		Joins("JOIN workspace.creation_scope s ON s.id = p.owner_scope_id").
+		Where("p.id = ? AND s.id = ? AND s.kind = 'personal' AND s.owner_user_id = ?", projectID, scopeID, actorID).
+		Where("p.independent_media AND p.status = ? AND NOT p.is_delete", domain.ProjectStatusActive).
+		Row().Scan(&orgID)
+	return orgID, err
+}
+
 // EnsureIndependentCreation resolves a hidden, stable media container after
 // rechecking the active creation scope in the same transaction.
 func (s *Store) EnsureIndependentCreation(ctx context.Context, actor identity.Principal) (domain.Project, error) {

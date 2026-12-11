@@ -17,6 +17,7 @@ import (
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -235,16 +236,16 @@ func sceneShotBindings(ctx context.Context, store *pgcanvas.Store, scope domain.
 func sceneInputs(ctx context.Context, db *gorm.DB, scope domain.Scope, original draftDelivery, shots []app.SceneTimelineShot, lock bool) (app.SceneTimeline, error) {
 	result := app.SceneTimeline{CanvasID: original.CanvasID, Shots: slices.Clone(shots), FPS: 24}
 	project := scope.ProjectID
-	query := "SELECT aspect_ratio FROM workspace.project WHERE id=?"
 	assets := pgmedia.NewDeliveryAssets(db)
 	read := assets.ReadDeliveryAssets
 	if lock {
-		query += " FOR SHARE"
 		read = assets.LockDeliveryAssets
 	}
-	if err := db.WithContext(ctx).Raw(query, project).Row().Scan(&result.AspectRatio); err != nil {
+	ratio, err := pgworkspace.ReadProjectAspectRatio(ctx, db, project, lock)
+	if err != nil {
 		return result, err
 	}
+	result.AspectRatio = ratio
 	var ids []uuid.UUID
 	for _, shot := range shots {
 		if shot.AssetID != nil {

@@ -3,14 +3,23 @@
 package catalogfixture
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
+
+type modelSeed struct {
+	Slug            string                      `json:"slug"`
+	PresetVersionID string                      `json:"preset_version_id"`
+	Ordinal         int                         `json:"ordinal"`
+	Model           domain.ModelCandidatePreset `json:"model"`
+}
 
 type providerSeed struct {
 	Slug     string `json:"slug"`
@@ -64,11 +73,7 @@ func source(adapter string) (domain.PresetDocument, domain.ModelCandidateCatalog
 			break
 		}
 	}
-	var entries []struct {
-		Slug            string                      `json:"slug"`
-		PresetVersionID string                      `json:"preset_version_id"`
-		Model           domain.ModelCandidatePreset `json:"model"`
-	}
+	var entries []modelSeed
 	seed("model_presets", &entries)
 	var copies []struct {
 		Slug                  string                     `json:"slug"`
@@ -77,30 +82,51 @@ func source(adapter string) (domain.PresetDocument, domain.ModelCandidateCatalog
 		ParamSchemas          map[string]json.RawMessage `json:"param_schemas"`
 	}
 	seed("model_preset_version_copies", &copies)
+	byVersion := make(map[string][]modelSeed)
 	for _, entry := range entries {
-		if entry.Slug == slug && entry.PresetVersionID == catalog.Version {
-			catalog.Models = append(catalog.Models, entry.Model)
+		if entry.Slug == slug {
+			byVersion[entry.PresetVersionID] = append(byVersion[entry.PresetVersionID], entry)
 		}
 	}
-	for _, copy := range copies {
-		if copy.Slug != slug || copy.PresetVersionID != catalog.Version {
-			continue
+
+	active := make(map[string]bool)
+	var versionedModels func(string) []modelSeed
+	versionedModels = func(version string) []modelSeed {
+		if active[version] {
+			panic("cyclic model preset inheritance: " + version)
 		}
-		for _, entry := range entries {
-			if entry.Slug != slug || entry.PresetVersionID != copy.SourcePresetVersionID {
+		active[version] = true
+		defer delete(active, version)
+		models := slices.Clone(byVersion[version])
+		explicit := make(map[string]bool, len(models))
+		for _, model := range models {
+			explicit[model.Model.Key] = true
+		}
+		for _, copy := range copies {
+			if copy.Slug != slug || copy.PresetVersionID != version {
 				continue
 			}
-			model := entry.Model
-			if params, ok := copy.ParamSchemas[model.Key]; ok {
-				if model.Execution == nil {
-					panic("parameter override requires model execution: " + model.Key)
+			for _, entry := range versionedModels(copy.SourcePresetVersionID) {
+				if explicit[entry.Model.Key] {
+					continue
 				}
-				execution := *model.Execution
-				execution.ParamSchema = params
-				model.Execution = &execution
+				if params, ok := copy.ParamSchemas[entry.Model.Key]; ok {
+					if entry.Model.Execution == nil {
+						panic("SQL parameter replacement requires an execution contract")
+					}
+					execution := *entry.Model.Execution
+					execution.ParamSchema = params
+					entry.Model.Execution = &execution
+				}
+				models = append(models, entry)
 			}
-			catalog.Models = append(catalog.Models, model)
 		}
+		return models
+	}
+	models := versionedModels(catalog.Version)
+	slices.SortStableFunc(models, func(a, b modelSeed) int { return cmp.Compare(a.Ordinal, b.Ordinal) })
+	for _, model := range models {
+		catalog.Models = append(catalog.Models, model.Model)
 	}
 	return document, catalog
 }

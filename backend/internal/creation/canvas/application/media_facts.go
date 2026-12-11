@@ -17,6 +17,7 @@ type mediaPreparation interface {
 	PrepareYjsMedia(context.Context, DocumentDTO) (map[uuid.UUID]media.AssetSummary, error)
 }
 
+// ReadPreparedMedia returns a previously resolved media fact from the request context.
 func ReadPreparedMedia(ctx context.Context, id uuid.UUID) (media.AssetSummary, bool) {
 	facts, _ := ctx.Value(preparedMediaKey{}).(map[uuid.UUID]media.AssetSummary)
 	fact, ok := facts[id]

@@ -16,9 +16,9 @@ import (
 
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
-	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 	pb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
@@ -64,7 +64,7 @@ func TestMediaPurgeIndependentCanvasFenceRetainsUnknownAndReleasesOnlyAfterCance
 			db := libraryRuntimeDB(t)
 			actor, _, in, keys, objects := purgeBinaryFixture(t, db)
 			repo := mediaPurgeStore(db, libraryTestAccess, transferTestGuards, purgeTestReferenceFactory, time.Now)
-			repo.PurgeStore.WithCanvasFence()
+			repo.WithCanvasFence()
 			repo.Worker.WithCanvasFence()
 			created, err := repo.CreatePurge(t.Context(), mediaActor(actor), in)
 			require.NoError(t, err)

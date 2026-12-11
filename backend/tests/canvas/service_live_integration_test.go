@@ -19,8 +19,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+
+	"gorm.io/gorm"
 
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
@@ -44,7 +47,6 @@ import (
 	kafkaoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/kafka"
 	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
-	"gorm.io/gorm"
 )
 
 func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
@@ -172,9 +174,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	cookies.AddCookie(&http.Cookie{Name: "glowloom_access", Value: login.AccessToken})
 	cookies.AddCookie(&http.Cookie{Name: "glowloom_csrf", Value: login.CSRFToken})
 	socketURL := "ws" + strings.TrimPrefix(origin, "http") + "/api/canvases/" + project.CanvasID.String() + "/live?yjs_delta=1"
-	socket, _, err := websocket.Dial(ctx, socketURL, &websocket.DialOptions{HTTPHeader: cookies.Header})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = socket.CloseNow() })
+	socket := dialCanvasService(ctx, t, socketURL, cookies.Header)
 	liveSend(t, socket, map[string]any{"type": "join", "protocol_version": canvasapp.ProtocolVersion, "client_id": uuid.New(), "scope_id": actor.ScopeID, "csrf_token": login.CSRFToken})
 	joined := readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" || packet.Type == "error" })
 	require.Equal(t, "yjs_snapshot", joined.Type, "%+v", joined)
@@ -217,8 +217,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 		output, err := command.CombinedOutput()
 		require.NoError(t, err, "%s", output)
 		t.Log(strings.TrimSpace(string(output)))
-		socket, _, err = websocket.Dial(ctx, socketURL, &websocket.DialOptions{HTTPHeader: cookies.Header})
-		require.NoError(t, err)
+		socket = dialCanvasService(ctx, t, socketURL, cookies.Header)
 		liveSend(t, socket, map[string]any{"type": "join", "protocol_version": canvasapp.ProtocolVersion, "client_id": uuid.New(), "scope_id": actor.ScopeID, "csrf_token": login.CSRFToken})
 		readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" })
 	}
@@ -253,6 +252,14 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rejected.Status)
 }
 
+func dialCanvasService(ctx context.Context, t *testing.T, address string, headers http.Header) *websocket.Conn {
+	t.Helper()
+	socket, _, err := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPHeader: headers}) //nolint:bodyclose // Dial owns the handshake body.
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = socket.CloseNow() })
+	return socket
+}
+
 func verifyIndependentMCPUpdateAndDelete(t *testing.T, origin string, business *agentwire.Boundary, run uuid.UUID, lifecycle *canvaswire.LifecycleClient, document, node uuid.UUID, socket *websocket.Conn) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -263,7 +270,7 @@ func verifyIndependentMCPUpdateAndDelete(t *testing.T, origin string, business *
 		Endpoint: origin + "/internal/canvas-mcp", HTTPClient: &http.Client{Transport: canvasGrantTransport(grant.GrantID.String())}, DisableStandaloneSSE: true,
 	}, nil)
 	require.NoError(t, err)
-	defer client.Close()
+	defer func() { assert.NoError(t, client.Close()) }()
 	head, err := lifecycle.ReadDocumentMetadata(ctx, document)
 	require.NoError(t, err)
 	patched, err := client.CallTool(ctx, &mcp.CallToolParams{Name: "patch_nodes", Arguments: map[string]any{

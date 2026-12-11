@@ -6,18 +6,21 @@ import (
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/media/contract"
 )
 
+// CanvasPurgePlan records the fence state of a Media asset scheduled for removal.
 type CanvasPurgePlan struct {
 	Purge  canvas.AssetPurge
 	State  canvas.AssetPurgeState
 	Cancel bool
 }
 
+// PurgeCanvasBoundary changes the asset fence in the Canvas service.
 type PurgeCanvasBoundary interface {
 	PrepareAssetPurge(context.Context, canvas.AssetPurge) (canvas.AssetPurgeState, error)
 	CancelAssetPurge(context.Context, canvas.AssetPurge) (canvas.AssetPurgeState, error)
 	CompleteAssetPurge(context.Context, canvas.AssetPurge) (canvas.AssetPurgeState, error)
 }
 
+// PurgeCanvasSource reads and records the Canvas fence against a Media purge lease.
 type PurgeCanvasSource interface {
 	PlanCanvasPurge(context.Context, PurgeLease, int) (*CanvasPurgePlan, error)
 	ConfirmCanvasPurge(context.Context, PurgeLease, int, CanvasPurgePlan, canvas.AssetPurgeState) error
@@ -28,6 +31,7 @@ type purgeCanvasWork struct {
 	owner  PurgeCanvasBoundary
 }
 
+// WithCanvasFence binds Media removal to the Canvas fence and its durable receipt.
 func (w *PurgeWorker) WithCanvasFence(source PurgeCanvasSource, owner PurgeCanvasBoundary) *PurgeWorker {
 	w.canvas = &purgeCanvasWork{source: source, owner: owner}
 	return w

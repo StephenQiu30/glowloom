@@ -35,6 +35,14 @@ func LockActiveProjectForScope(ctx context.Context, tx *gorm.DB, scopeID, projec
 	return lockProjectForScope(ctx, active, projectID)
 }
 
+// ActiveProjectForScope checks whether an already authorized scope owns a live project.
+func ActiveProjectForScope(ctx context.Context, tx *gorm.DB, scopeID, projectID uuid.UUID) (bool, error) {
+	var count int64
+	err := projectsForScope(tx.WithContext(ctx), scopeID).Where("id = ? AND status = ?", projectID, domain.ProjectStatusActive).
+		Count(&count).Error
+	return count == 1, err
+}
+
 func projectsForScope(tx *gorm.DB, scopeID uuid.UUID) *gorm.DB {
 	return tx.Table("workspace.project").Where("owner_scope_id = ? AND NOT is_delete", scopeID)
 }

@@ -15,6 +15,7 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+// GrantProjectAuthority rechecks the actor and project bound to a Canvas grant.
 type GrantProjectAuthority func(context.Context, agent.Grant, uuid.UUID) (app.AccessAdmission, error)
 
 // WorkspaceGrantProjectAuthority authorizes only the admitted target. A

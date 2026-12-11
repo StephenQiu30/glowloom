@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pgagent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -89,12 +90,9 @@ func goalCompletion(goal domain.GoalContract, deliveries []map[string]any) (doma
 // root's receipts. The operation owner supplies its exact lifecycle state;
 // model text and unbound project tasks cannot enter the durable wait set.
 func productionOperationsSnapshot(ctx context.Context, tx *gorm.DB, g domain.Grant) ([]map[string]any, error) {
-	var ids []uuid.UUID
-	if err := tx.Table("ai.agent_intent AS binding").Select("binding.request_id").Joins("JOIN agent_business.call_receipt c ON c.receipt_id=binding.receipt_id").Where("c.root_run_id=? AND c.kind=?", g.RootRunID, domain.CallKindTool).Order("binding.request_id").Limit(domain.MaxProductionOperations + 1).Scan(&ids).Error; err != nil {
+	ids, err := pgagent.ProductionOperationIDs(ctx, tx, g.RootRunID)
+	if err != nil {
 		return nil, err
-	}
-	if len(ids) > domain.MaxProductionOperations {
-		return nil, domain.ErrBudget
 	}
 	result := []map[string]any{}
 	for _, id := range ids {

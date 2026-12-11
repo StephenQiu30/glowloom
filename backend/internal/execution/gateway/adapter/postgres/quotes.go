@@ -79,9 +79,56 @@ func (s *Store) Quote(ctx context.Context, call domain.Call) (Quote, error) {
 			return err
 		}
 		result.Credits = credits
-		return tx.Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id=?),0)", call.Scope).Scan(&result.Available).Error
+		result.Available, err = AvailableCredits(ctx, tx, call.Scope)
+		return err
 	})
 	return result, err
+}
+
+// AvailableCredits returns the payer's current balance without creating a hold.
+func AvailableCredits(ctx context.Context, tx *gorm.DB, scopeID uuid.UUID) (int64, error) {
+	var available int64
+	err := tx.WithContext(ctx).Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id = ?), 0)", scopeID).Row().Scan(&available)
+	return available, err
+}
+
+// ReadQuoteModel returns the frozen model of a quote already authorized by the caller.
+func ReadQuoteModel(ctx context.Context, tx *gorm.DB, id uuid.UUID) (domain.Model, error) {
+	var raw []byte
+	if err := tx.WithContext(ctx).Table("ai.quote").Select("contract->'Model'").
+		Where("id = ?", id).Row().Scan(&raw); err != nil {
+		return domain.Model{}, err
+	}
+	var model domain.Model
+	if err := json.Unmarshal(raw, &model); err != nil {
+		return domain.Model{}, domain.ErrInvalid
+	}
+	return model, nil
+}
+
+// ReadQuoteInputHash returns the input digest of a quote already authorized by the caller.
+func ReadQuoteInputHash(ctx context.Context, tx *gorm.DB, id uuid.UUID) (string, error) {
+	var hash string
+	err := tx.WithContext(ctx).Table("ai.quote").Select("input_hash").Where("id = ?", id).Row().Scan(&hash)
+	return hash, err
+}
+
+// ReadRunQuoteInputs returns only inputs frozen for the requesting actor and Run.
+func ReadRunQuoteInputs(ctx context.Context, tx *gorm.DB, scopeID, actorID, runID uuid.UUID, ids []uuid.UUID) ([]domain.MediaInput, error) {
+	var rows []struct{ Input []byte }
+	if err := tx.WithContext(ctx).Table("ai.quote").
+		Select("contract->'Raw' AS input").
+		Where("id IN ? AND actor_id = ? AND scope_id = ? AND contract->>'Run' = ?", ids, actorID, scopeID, runID.String()).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	inputs := make([]domain.MediaInput, len(rows))
+	for i, row := range rows {
+		if err := json.Unmarshal(row.Input, &inputs[i]); err != nil {
+			return nil, err
+		}
+	}
+	return inputs, nil
 }
 
 // LoadQuote verifies the original payer and scope; a confirmed replay can outlive expiry.

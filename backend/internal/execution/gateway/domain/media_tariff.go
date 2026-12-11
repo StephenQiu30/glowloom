@@ -44,6 +44,7 @@ type ImagePixelTariff struct {
 	ReferenceUnitPrice  string           `json:"reference_unit_price" binding:"required"`
 }
 
+// ImagePixelTier defines the charge for a configured image output size.
 type ImagePixelTier struct {
 	// Zero marks a final tier without a supplier-defined upper boundary.
 	MaxPixels int64  `json:"max_pixels"`
@@ -264,6 +265,7 @@ func (p Price) ImageUpperCost(refs int64, count int, layers bool) (int64, error)
 	return p.convert(m.imageUpperMicros(refs, count, layers))
 }
 
+// MaxMediaOutputs returns the model limit for output count.
 func (m Model) MaxMediaOutputs() int {
 	if t := m.Price.MediaTariff; t != nil && t.Image != nil {
 		return max(1, t.Image.GroupMax)
@@ -271,6 +273,7 @@ func (m Model) MaxMediaOutputs() int {
 	return 1
 }
 
+// ImageLayerCount estimates the number of billable layers for the image request.
 func (in MediaInput) ImageLayerCount(tariff ImagePixelTariff) int {
 	if in.Mode != "image_layers" {
 		return in.OutputCount

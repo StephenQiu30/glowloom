@@ -17,6 +17,7 @@ import (
 
 const lifecycleAudience = "canvas-service"
 
+// LifecycleStore persists project bindings, authority invalidations, and asset purge fences.
 type LifecycleStore interface {
 	RegisterProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
 	AbortProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
@@ -27,24 +28,29 @@ type LifecycleStore interface {
 	CompleteAssetPurge(context.Context, canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error)
 }
 
+// LifecycleServer serves the authenticated Canvas lifecycle RPCs.
 type LifecycleServer struct {
 	pb.UnimplementedCanvasLifecycleServer
 	store LifecycleStore
 	token string
 }
 
+// NewLifecycleServer binds the lifecycle store and service credential to the gRPC adapter.
 func NewLifecycleServer(store LifecycleStore, token string) *LifecycleServer {
 	return &LifecycleServer{store: store, token: token}
 }
 
+// RegisterProject creates or replays the Canvas binding for a Backend project.
 func (s *LifecycleServer) RegisterProject(ctx context.Context, req *pb.ProjectRegistrationRequest) (*pb.ProjectRegistrationReceipt, error) {
 	return s.project(ctx, req, s.store.RegisterProject)
 }
 
+// AbortProject retires the registration associated with the original project creation.
 func (s *LifecycleServer) AbortProject(ctx context.Context, req *pb.ProjectRegistrationRequest) (*pb.ProjectRegistrationReceipt, error) {
 	return s.project(ctx, req, s.store.AbortProject)
 }
 
+// GetDocumentBinding returns the current document location and revision.
 func (s *LifecycleServer) GetDocumentBinding(ctx context.Context, req *pb.DocumentBindingRequest) (*pb.DocumentBinding, error) {
 	if err := authenticateInternalCanvas(ctx, s.token, lifecycleAudience); err != nil {
 		return nil, err
@@ -93,6 +99,7 @@ func (s *LifecycleServer) project(ctx context.Context, req *pb.ProjectRegistrati
 	return out, nil
 }
 
+// InvalidateAuthority records Backend version changes for subsequent Canvas writes.
 func (s *LifecycleServer) InvalidateAuthority(ctx context.Context, req *pb.AuthorityInvalidationRequest) (*pb.AuthorityInvalidationReceipt, error) {
 	if err := authenticateInternalCanvas(ctx, s.token, lifecycleAudience); err != nil {
 		return nil, err
@@ -118,14 +125,17 @@ func (s *LifecycleServer) InvalidateAuthority(ctx context.Context, req *pb.Autho
 	return &pb.AuthorityInvalidationReceipt{EventId: eventID.String()}, nil
 }
 
+// PrepareAssetPurge establishes the Canvas fence for an asset before removal.
 func (s *LifecycleServer) PrepareAssetPurge(ctx context.Context, req *pb.AssetPurgeRequest) (*pb.AssetPurgeReceipt, error) {
 	return s.purge(ctx, req, s.store.PrepareAssetPurge)
 }
 
+// CancelAssetPurge releases the fence for a cancelled removal.
 func (s *LifecycleServer) CancelAssetPurge(ctx context.Context, req *pb.AssetPurgeRequest) (*pb.AssetPurgeReceipt, error) {
 	return s.purge(ctx, req, s.store.CancelAssetPurge)
 }
 
+// CompleteAssetPurge records that Media finished removing the asset.
 func (s *LifecycleServer) CompleteAssetPurge(ctx context.Context, req *pb.AssetPurgeRequest) (*pb.AssetPurgeReceipt, error) {
 	return s.purge(ctx, req, s.store.CompleteAssetPurge)
 }
@@ -173,6 +183,7 @@ type LifecycleClient struct {
 	Client pb.CanvasLifecycleClient
 }
 
+// NewLifecycleClient connects Backend to the authenticated Canvas lifecycle RPCs.
 func NewLifecycleClient(origin, token string) (*LifecycleClient, error) {
 	conn, err := newInternalCanvasConn(origin, token)
 	if err != nil {
@@ -184,8 +195,10 @@ func NewLifecycleClient(origin, token string) (*LifecycleClient, error) {
 	}, nil
 }
 
+// Close releases the lifecycle client connection.
 func (c *LifecycleClient) Close() error { return c.conn.Close() }
 
+// ReadDocumentBinding resolves the stored Canvas document location.
 func (c *LifecycleClient) ReadDocumentBinding(ctx context.Context, canvasID uuid.UUID) (app.Location, error) {
 	binding, err := c.ReadDocumentMetadata(ctx, canvasID)
 	return binding.Location, err
@@ -200,6 +213,7 @@ func (c *LifecycleClient) HasDocument(ctx context.Context, project, scope, canva
 	return err == nil && binding.ProjectID == project && binding.ScopeID == scope, err
 }
 
+// ReadDocumentMetadata returns the document binding, timestamps, and current revision.
 func (c *LifecycleClient) ReadDocumentMetadata(ctx context.Context, canvasID uuid.UUID) (app.DocumentBinding, error) {
 	var binding app.DocumentBinding
 	out, err := c.Client.GetDocumentBinding(ctx, &pb.DocumentBindingRequest{CanvasId: canvasID.String()})
@@ -219,10 +233,12 @@ func (c *LifecycleClient) ReadDocumentMetadata(ctx context.Context, canvasID uui
 	return binding, nil
 }
 
+// RegisterProject submits the original operation ID to create or replay a Canvas binding.
 func (c *LifecycleClient) RegisterProject(ctx context.Context, input app.ProjectRegistration) (app.ProjectRegistrationState, error) {
 	return lifecycleProject(ctx, input, c.Client.RegisterProject)
 }
 
+// AbortProject cancels the original Canvas registration.
 func (c *LifecycleClient) AbortProject(ctx context.Context, input app.ProjectRegistration) (app.ProjectRegistrationState, error) {
 	return lifecycleProject(ctx, input, c.Client.AbortProject)
 }
@@ -251,14 +267,17 @@ func lifecycleProject(ctx context.Context, input app.ProjectRegistration, action
 	}
 }
 
+// PrepareAssetPurge asks Canvas to fence an asset before deletion.
 func (c *LifecycleClient) PrepareAssetPurge(ctx context.Context, input canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
 	return lifecycleAsset(ctx, input, c.Client.PrepareAssetPurge)
 }
 
+// CancelAssetPurge asks Canvas to release a pending purge fence.
 func (c *LifecycleClient) CancelAssetPurge(ctx context.Context, input canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
 	return lifecycleAsset(ctx, input, c.Client.CancelAssetPurge)
 }
 
+// CompleteAssetPurge records Media removal in Canvas.
 func (c *LifecycleClient) CompleteAssetPurge(ctx context.Context, input canvascontract.AssetPurge) (canvascontract.AssetPurgeState, error) {
 	return lifecycleAsset(ctx, input, c.Client.CompleteAssetPurge)
 }

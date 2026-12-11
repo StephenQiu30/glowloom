@@ -48,14 +48,28 @@ func Read(manifest string) ([]byte, error) {
 	var sql strings.Builder
 	active := make(map[string]bool)
 	for _, module := range modules {
-		if err := appendSQL(&sql, filepath.Join(filepath.Dir(manifest), module), active); err != nil {
+		if err := appendSQL(&sql, filepath.Join(filepath.Dir(manifest), module), active, nil); err != nil {
 			return nil, err
 		}
 	}
 	return []byte(sql.String()), nil
 }
 
-func appendSQL(sql *strings.Builder, file string, active map[string]bool) error {
+// Files returns the SQL files reached by a manifest, including the manifest itself.
+func Files(manifest string) ([]string, error) {
+	var sql strings.Builder
+	var files []string
+	seen := make(map[string]bool)
+	err := appendSQL(&sql, filepath.Clean(manifest), make(map[string]bool), func(file string) {
+		if !seen[file] {
+			seen[file] = true
+			files = append(files, file)
+		}
+	})
+	return files, err
+}
+
+func appendSQL(sql *strings.Builder, file string, active map[string]bool, visit func(string)) error {
 	if active[file] {
 		return fmt.Errorf("schema include cycle: %s", file)
 	}
@@ -65,6 +79,9 @@ func appendSQL(sql *strings.Builder, file string, active map[string]bool) error 
 	}
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("schema module is not a regular file: %s", file)
+	}
+	if visit != nil {
+		visit(file)
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -81,7 +98,7 @@ func appendSQL(sql *strings.Builder, file string, active map[string]bool) error 
 		if match == nil {
 			return fmt.Errorf("invalid relative schema module in %s: %q", file, line)
 		}
-		if err := appendSQL(sql, filepath.Join(filepath.Dir(file), match[1]), active); err != nil {
+		if err := appendSQL(sql, filepath.Join(filepath.Dir(file), match[1]), active, visit); err != nil {
 			return err
 		}
 	}

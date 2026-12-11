@@ -12,8 +12,10 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+// ProjectCanvasProvisionTopic carries the operation that provisions a project canvas.
 const ProjectCanvasProvisionTopic = "glowloom.workspace.project_canvas_provision"
 
+// ProjectProvisioning identifies a pending project and its original creation authority.
 type ProjectProvisioning struct {
 	Actor       identity.Principal
 	OperationID uuid.UUID
@@ -21,6 +23,7 @@ type ProjectProvisioning struct {
 	State       string
 }
 
+// ProjectProvisioningSource persists project visibility, failure, and provisioning receipts.
 type ProjectProvisioningSource interface {
 	ReadProjectProvisioning(context.Context, uuid.UUID) (ProjectProvisioning, error)
 	PublishProjectProvisioning(context.Context, ProjectProvisioning) error
@@ -28,16 +31,19 @@ type ProjectProvisioningSource interface {
 	FinishProjectProvisioningAbort(context.Context, uuid.UUID) error
 }
 
+// ProjectCanvasProvisioner owns creation and compensation of the Canvas binding.
 type ProjectCanvasProvisioner interface {
 	RegisterProject(context.Context, canvas.ProjectRegistration) (canvas.ProjectRegistrationState, error)
 	AbortProject(context.Context, canvas.ProjectRegistration) (canvas.ProjectRegistrationState, error)
 }
 
+// ProjectProvisioningWorker coordinates project creation with the Canvas owner.
 type ProjectProvisioningWorker struct {
 	source ProjectProvisioningSource
 	canvas ProjectCanvasProvisioner
 }
 
+// NewProjectProvisioningWorker binds the durable project state and the Canvas owner.
 func NewProjectProvisioningWorker(source ProjectProvisioningSource, canvas ProjectCanvasProvisioner) *ProjectProvisioningWorker {
 	return &ProjectProvisioningWorker{source: source, canvas: canvas}
 }

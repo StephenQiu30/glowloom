@@ -22,6 +22,7 @@ type libraryRoleCanvas struct {
 	service *canvasapp.YjsService
 }
 
+// NewLibraryRoleCanvas binds Bible role changes to the owning Canvas transaction.
 func NewLibraryRoleCanvas(tx *gorm.DB, media pgcanvas.MediaReaderFactory, runtime canvasapp.YjsRuntime) bibleapp.LibraryRoleCanvas {
 	store := pgcanvas.NewScopedStore(tx, media, mediawire.NewCanvasProjectAccess).
 		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))

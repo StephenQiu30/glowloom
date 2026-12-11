@@ -19,6 +19,7 @@ import (
 
 type mediaFactReader func(context.Context, identity.Principal, bool, uuid.UUID, []uuid.UUID) ([]media.AssetSummary, error)
 
+// WithMediaFacts provides the owner that resolves project media evidence.
 func (s *AuthorityServer) WithMediaFacts(database *gorm.DB) *AuthorityServer {
 	s.mediaFacts = func(ctx context.Context, actor identity.Principal, worker bool, project uuid.UUID, ids []uuid.UUID) ([]media.AssetSummary, error) {
 		scopes := mediawire.NewMediaScopeAccess
@@ -42,6 +43,7 @@ func (s *AuthorityServer) WithMediaFacts(database *gorm.DB) *AuthorityServer {
 	return s
 }
 
+// ResolveMediaFacts returns current media facts for the authorized Canvas operation.
 func (s *AuthorityServer) ResolveMediaFacts(ctx context.Context, req *pb.ResolveMediaFactsRequest) (*pb.ResolveMediaFactsResponse, error) {
 	if err := s.authenticate(ctx); err != nil {
 		return nil, err

@@ -26,6 +26,7 @@ import (
 // not touch session activity; heartbeat traffic is not human activity.
 type Authorize func(context.Context, *http.Request, uuid.UUID, uuid.UUID, string) (identity.Principal, bool, error)
 
+// ResolveAdmission obtains document access for a Canvas socket before it joins.
 type ResolveAdmission func(context.Context, *http.Request, uuid.UUID, uuid.UUID, string) (application.AccessAdmission, error)
 
 // Handler owns only bounded connection notification hints, never document data.
@@ -45,6 +46,7 @@ func NewHandler(authorize Authorize, origin string) *Handler {
 	return &Handler{authorize: authorize, origin: origin, watchers: make(map[uuid.UUID]map[chan struct{}]struct{})}
 }
 
+// WithAdmission installs the callback that rechecks socket authority.
 func (h *Handler) WithAdmission(resolve ResolveAdmission) *Handler {
 	h.admit = resolve
 	return h

@@ -48,6 +48,8 @@ Go 源码以 [Google Go Style Guide](https://google.github.io/styleguide/go/guid
 
 整改以正常入口和原错误合同为基线。先固定模块所有权、请求与存储边界，再逐域改动。涉及事务、并发、权限或既有数据的变更用隔离 PostgreSQL 与适用 HTTP 用例验证，按仓库 CI 执行构建、架构门禁、Go 质量及漏洞检查。进度与证据归[Plan42](./content/plan/42-Go模块化单体架构改造执行计划.md)，其中 Agent 接入由[Plan48](./content/plan/48-Agent执行链路解耦与任务恢复实施计划.md)联验。
 
+每次运行 Backend CI 都检查全 Go 模块的构建、`golangci-lint`、`go vet` 和 `govulncheck`。日常回归覆盖框架依赖、Agent 创作路径的查询所有权和两种数据库初始化入口。单体由 `backend/db/schema.sql` 初始化，独立 Canvas 服务由 `backend/db/canvas.sql` 初始化，SQL 模块沿各自的 `\ir` 引用维护。
+
 ### NestJS 服务
 
 NestJS 的组织基准以服务实际锁定的框架主版本和本地 CLI 为准。仓库里的多语言工程可以分别使用 Nest CLI 的 Standard mode。只有由 Nest CLI 统一管理多应用或库时，才启用其 Monorepo mode。目录名 `modules/`、`common/`、`infrastructure/` 和 `generated/` 各有项目用途，框架通过模块元数据确定依赖关系。 [官方 CLI 工作区说明](https://docs.nestjs.com/v11/cli/monorepo)

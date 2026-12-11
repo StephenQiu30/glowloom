@@ -142,43 +142,27 @@ func readBatchCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, run, i
 	if id == uuid.Nil || run == uuid.Nil {
 		return out, domain.ErrInvalid
 	}
-	var rows []struct {
-		Item             batchItem `gorm:"embedded"`
-		Count            int
-		Available        bool
-		MediaParams      []byte
-		MaxTokens        int64
-		MediaPreferences bool
+	rows, err := aigateway.ReadCreationBatchQuotes(ctx, tx, app.Principal(s), s.ProjectID, run, id, creationOrigin)
+	if err != nil {
+		return out, businessError(err)
 	}
-	err := tx.WithContext(ctx).Raw(`SELECT c.id AS operation_id, q.contract->'Model'->>'name' AS model_key,
-		b.response->'items'->((i.ord-1)::int)->>'mode' AS mode, c.presentation->>'final_prompt' AS final_prompt,
-		(c.presentation->>'QuoteMicros')::bigint AS quote_micros,(q.contract->'Model'->>'id')::uuid AS price_version,
-		q.input_hash,(c.source->>'canvas_id')::uuid AS canvas_id,(c.source->>'node_id')::uuid AS node_id,q.expires_at,
-		q.contract#>'{Raw,params}' AS media_params, jsonb_exists(auth.model_selection,'media_preferences') AS media_preferences,
-		COALESCE(q.contract#>>'{Raw,max_tokens}',q.contract#>>'{Raw,max_completion_tokens}',q.contract#>>'{Raw,max_output_tokens}','0')::bigint AS max_tokens,
-		jsonb_array_length(b.quotes) AS count,(c.state='quoted' AND q.expires_at>clock_timestamp()) AS available
-		FROM ai.batch b CROSS JOIN LATERAL jsonb_array_elements_text(b.quotes) WITH ORDINALITY AS i(id,ord)
-		JOIN ai.creation c ON c.id=i.id::uuid JOIN ai.quote q ON q.id=c.id
-		JOIN agent_business.run_authorization auth ON auth.root_run_id=(q.contract->>'Run')::uuid
-		WHERE b.id=? AND b.scope_id=? AND b.project_id=? AND b.actor_id=?
-		AND (c.scope_id,c.project_id,c.actor_id)=(b.scope_id,b.project_id,b.actor_id)
-		AND q.contract->>'Run'=? AND q.contract->>'Origin'=?
-		ORDER BY i.ord`, id, s.ScopeID, s.ProjectID, s.ActorID, run.String(), creationOrigin).Scan(&rows).Error
+	preferences, err := pg.ReadRunMediaPreferences(ctx, tx, run)
 	if err != nil {
 		return out, err
 	}
-	if len(rows) == 0 || len(rows) != rows[0].Count {
-		return out, domain.ErrNotFound
-	}
 	for _, row := range rows {
-		item := row.Item
-		if !row.Available || item.QuoteMicros < 0 || out.TotalMicros > math.MaxInt64-item.QuoteMicros {
+		item := batchItem{
+			OperationID: row.OperationID, ModelKey: row.ModelKey, Mode: row.Mode, FinalPrompt: row.FinalPrompt,
+			QuoteMicros: row.QuoteMicros, PriceVersion: row.PriceVersion, InputHash: row.InputHash,
+			CanvasID: row.CanvasID, NodeID: row.NodeID, ExpiresAt: row.ExpiresAt,
+		}
+		if item.QuoteMicros < 0 || out.TotalMicros > math.MaxInt64-item.QuoteMicros {
 			return out, domain.ErrConflict
 		}
 		if s.CanvasID != nil && item.CanvasID != nil && *s.CanvasID != *item.CanvasID {
 			return out, domain.ErrNotFound
 		}
-		revision, err := gatewayQuoteRevision(ctx, tx, s, item.OperationID)
+		revision, err := gatewayQuoteRevision(ctx, tx, s, row.Source)
 		if err != nil {
 			return out, err
 		}
@@ -188,7 +172,7 @@ func readBatchCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, run, i
 		if item.CanvasID == nil {
 			item.CanvasID = s.CanvasID
 		}
-		item.Params, err = displayBatchParams(row.MediaParams, row.MaxTokens, row.MediaPreferences)
+		item.Params, err = displayBatchParams(row.MediaParams, row.MaxTokens, len(preferences) > 0)
 		if err != nil {
 			return out, err
 		}
@@ -216,7 +200,7 @@ func (v proposalValidator) validateBatch(ctx context.Context, s domain.Scope, p 
 	if !reflect.DeepEqual(current, frozen) || p.BudgetMicros != current.TotalMicros || p.CanvasRevision != current.CanvasRevision || p.PriceVersion != current.BatchID.String() {
 		return frozen, domain.ErrConflict
 	}
-	return current, v.checkAvailableCredits(s, current.TotalMicros)
+	return current, v.checkAvailableCredits(ctx, s, current.TotalMicros)
 }
 
 func (b *Boundary) proposeBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
@@ -242,7 +226,7 @@ func (b *Boundary) proposeBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	for _, item := range candidate.Items {
 		operations = append(operations, item.OperationID)
 	}
-	return b.submitCreationProposal(tx, s, key, in.Grant, raw, candidate.CanvasRevision, candidate.BatchID.String(), candidate.TotalMicros, operations)
+	return b.submitCreationProposal(ctx, tx, s, key, in.Grant, raw, candidate.CanvasRevision, candidate.BatchID.String(), candidate.TotalMicros, operations)
 }
 
 type confirmedBatchItem struct {

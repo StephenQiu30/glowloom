@@ -22,14 +22,14 @@ func TestShotDeliveryReadsAdoptedVideoAndFrozenInput(t *testing.T) {
 	}}
 	quoted := draft
 	task := operation.TaskDetail{EditorDraft: &quoted}
-	require.NoError(t, checkShotSource(nil, node, task, asset))
+	require.NoError(t, checkShotSource(t.Context(), nil, node, task, asset))
 	asset.Revision = 4
-	require.ErrorIs(t, checkShotSource(nil, node, task, asset), domain.ErrConflict)
+	require.ErrorIs(t, checkShotSource(t.Context(), nil, node, task, asset), domain.ErrConflict)
 	asset.Revision = 3
 	node.Config.Editor.Files[0].FileID = uuid.New()
-	require.ErrorIs(t, checkShotSource(nil, node, task, asset), domain.ErrConflict)
+	require.ErrorIs(t, checkShotSource(t.Context(), nil, node, task, asset), domain.ErrConflict)
 	node.Config.Editor.Files[0].FileID = asset.ID
 	modified := prompt.NewTextDraft("对白：等一下。")
 	node.Config.Draft.Composer = &modified
-	require.ErrorIs(t, checkShotSource(nil, node, task, asset), domain.ErrConflict)
+	require.ErrorIs(t, checkShotSource(t.Context(), nil, node, task, asset), domain.ErrConflict)
 }

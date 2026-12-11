@@ -3,15 +3,18 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pgagent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	pgateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	gatewaydomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -33,11 +36,11 @@ func gatewayWorkerAuthority(ctx context.Context, tx *gorm.DB, a identity.Princip
 	if pid == uuid.Nil {
 		return nil
 	}
-	var n int64
-	if err := tx.Raw("SELECT count(*) FROM workspace.project WHERE id=? AND owner_scope_id=? AND status='active' AND NOT is_delete", pid, sid).Scan(&n).Error; err != nil {
+	active, err := pgworkspace.ActiveProjectForScope(ctx, tx, sid, pid)
+	if err != nil {
 		return err
 	}
-	if n != 1 {
+	if !active {
 		return gatewaydomain.ErrForbidden
 	}
 	return nil
@@ -67,19 +70,19 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	var version uuid.UUID
-	if err := tx.Raw("SELECT (contract->'Model'->>'id')::uuid FROM ai.quote WHERE id=?", quote.OperationID).Row().Scan(&version); err != nil {
+	model, err := pgateway.ReadQuoteModel(ctx, tx, quote.OperationID)
+	if err != nil {
 		return domain.CallResult{}, err
 	}
-	raw, _ := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "expires_at": quote.ExpiresAt, "price_version": version, "model_version": version, "source": input.Source})
-	return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, nil
+	raw, err := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "expires_at": quote.ExpiresAt, "price_version": model.ID, "model_version": model.ID, "source": input.Source})
+	return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, err
 }
 
 // gatewayItems applies the admitted conversation settings to single and batch quotes
 // in the same transaction as their MCP receipt. The model cannot replace these pins.
 func gatewayItems(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid.UUID, inputs []quoteInput) ([]operationhttp.QuoteItemRequest, error) {
-	var raw []byte
-	if err := tx.WithContext(ctx).Raw("SELECT model_selection->'media_preferences' FROM agent_business.run_authorization WHERE root_run_id=?", run).Row().Scan(&raw); err != nil {
+	raw, err := pgagent.ReadRunMediaPreferences(ctx, tx, run)
+	if err != nil {
 		return nil, err
 	}
 	prefs, err := domain.DecodeMediaPreferences(raw)
@@ -131,48 +134,12 @@ func (input quoteInput) gatewayItem(ctx context.Context, tx *gorm.DB, s domain.S
 	return item, err
 }
 
-func newGatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, run, id uuid.UUID) (operation.CreateFreeQuoteResult, uuid.UUID, error) {
-	var row struct {
-		Presentation, Contract []byte
-		State                  string
-		ActorID                uuid.UUID
-	}
-	q := tx.WithContext(ctx).Raw(`SELECT c.presentation,c.state,c.actor_id,q.contract FROM ai.creation c JOIN ai.quote q ON q.id=c.id
-		WHERE c.id=? AND c.scope_id=? AND c.project_id=? AND q.contract->>'Run'=? AND q.contract->>'Origin'=? FOR SHARE OF c`, id, s.ScopeID, s.ProjectID, run.String(), creationOrigin).Scan(&row)
-	if q.Error != nil {
-		return operation.CreateFreeQuoteResult{}, uuid.Nil, q.Error
-	}
-	if q.RowsAffected != 1 || row.ActorID != s.ActorID {
-		return operation.CreateFreeQuoteResult{}, uuid.Nil, domain.ErrNotFound
-	}
-	var out operation.CreateFreeQuoteResult
-	var contract struct{ Model struct{ ID uuid.UUID } }
-	if json.Unmarshal(row.Presentation, &out) != nil || json.Unmarshal(row.Contract, &contract) != nil {
-		return out, uuid.Nil, domain.ErrInvalid
-	}
-	if row.State != "quoted" || !out.ExpiresAt.After(time.Now()) {
-		return out, uuid.Nil, domain.ErrConflict
-	}
-	return out, contract.Model.ID, nil
+func newGatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, run, id uuid.UUID) (aigateway.PendingCreationQuote, error) {
+	quote, err := aigateway.LockPendingCreationQuote(ctx, tx, app.Principal(s), s.ProjectID, run, id, creationOrigin)
+	return quote, businessError(err)
 }
 
-func gatewayQuoteRevision(ctx context.Context, tx *gorm.DB, s domain.Scope, id uuid.UUID) (int64, error) {
-	var row struct{ Source []byte }
-	q := tx.WithContext(ctx).Raw("SELECT source FROM ai.creation WHERE id=? AND scope_id=? AND project_id=?", id, s.ScopeID, s.ProjectID).Scan(&row)
-	if q.Error != nil {
-		return 0, q.Error
-	}
-	if q.RowsAffected != 1 {
-		return 0, domain.ErrNotFound
-	}
-	var source struct {
-		CanvasID uuid.UUID `json:"canvas_id"`
-		NodeID   uuid.UUID `json:"node_id"`
-		Revision int64     `json:"revision"`
-	}
-	if json.Unmarshal(row.Source, &source) != nil {
-		return 0, domain.ErrInvalid
-	}
+func gatewayQuoteRevision(ctx context.Context, tx *gorm.DB, s domain.Scope, source aigateway.QuoteCanvasSource) (int64, error) {
 	if s.CanvasID != nil && source.CanvasID != uuid.Nil && *s.CanvasID != source.CanvasID {
 		return 0, domain.ErrNotFound
 	}
@@ -182,8 +149,8 @@ func gatewayQuoteRevision(ctx context.Context, tx *gorm.DB, s domain.Scope, id u
 		}
 		source.CanvasID = *s.CanvasID
 	}
-	var revision int64
-	if err := tx.Raw("SELECT revision FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete FOR SHARE", source.CanvasID, s.ProjectID).Row().Scan(&revision); err != nil {
+	revision, err := pgcanvas.LockQuoteDocumentRevision(ctx, tx, s.ProjectID, source.CanvasID)
+	if err != nil {
 		return 0, err
 	}
 	if source.Revision > 0 && source.Revision != revision {

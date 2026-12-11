@@ -33,6 +33,7 @@ type SeedanceReferenceLimits struct {
 	Audio int `json:"audios"`
 }
 
+// SeedanceReferences reports the accepted Seedance media reference limits.
 func SeedanceReferences(model string) SeedanceReferenceLimits {
 	switch model {
 	case "doubao-seedance-2-5-260628":
@@ -69,8 +70,9 @@ func ModelParameterContract(model string) (map[string]ParameterContract, bool) {
 	switch model {
 	case "doubao-seedream-5-0-flash-260915", "doubao-seedream-5-0-pro-260628", "dola-seedream-5-0-flash-260915", "dola-seedream-5-0-pro-260628":
 		return map[string]ParameterContract{
-			"size":      {Type: "string", Values: []string{"1K", "1.5K", "2K"}},
-			"watermark": {Type: "boolean"},
+			"size":       {Type: "string", Values: []string{"1K", "1.5K", "2K"}},
+			"layer_size": {Type: "string", Values: []string{"1K", "1.5K", "2K"}},
+			"watermark":  {Type: "boolean"},
 		}, true
 	case "gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare":
 		return map[string]ParameterContract{

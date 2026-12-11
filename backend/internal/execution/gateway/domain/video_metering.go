@@ -62,6 +62,7 @@ func (p Price) VideoUnitPrice(u Usage) (int64, error) {
 	return rates.Output, nil
 }
 
+// ArkVideoPublishedRates returns the published video rates for the estimate profile.
 func ArkVideoPublishedRates(profile ArkVideoEstimateProfile) map[string]VideoRates {
 	rates := make(map[string]VideoRates, len(profile.Resolutions))
 	for resolution, rate := range profile.Resolutions {
@@ -172,6 +173,7 @@ func (m Model) VideoTokenTerms(in MediaInput) (VideoTokenTerms, error) {
 	}, nil
 }
 
+// MediaReferenceLimit returns the allowed number of media references for the generation mode.
 func (m Model) MediaReferenceLimit() int {
 	if m.VideoMetering == nil {
 		return MaxMediaReferences
@@ -182,6 +184,7 @@ func (m Model) MediaReferenceLimit() int {
 	return MaxMediaReferences
 }
 
+// AdaptiveVideoMode reports whether the mode uses adaptive video metering.
 func (m Model) AdaptiveVideoMode(mode string) bool {
 	return m.VideoMetering != nil && m.VideoMetering.AdaptiveInputs &&
 		slices.Contains([]string{"image2video", "video_edit", "video_extend"}, mode)
@@ -199,7 +202,7 @@ func (m Model) adaptiveEstimateRatio(in MediaInput, geometries map[string]VideoG
 			continue
 		}
 		input := float64(ref.Geometry.Width) / float64(ref.Geometry.Height)
-		var best float64 = math.Inf(1)
+		best := math.Inf(1)
 		keys := slices.Collect(maps.Keys(geometries))
 		sort.Strings(keys)
 		for _, key := range keys {
@@ -343,7 +346,9 @@ func (m Model) validVideoContract() bool {
 		m.VideoMetering.valid(m.MaxOutput) && m.Parameters["resolution"].Type == "string" &&
 		m.Parameters["ratio"].Type == "string" && m.Parameters["duration"].Type == "integer" &&
 		!slices.ContainsFunc(m.Modes, func(mode string) bool {
-			return mode != "text2video" && mode != "image2video" && !((mode == "omni_reference" || m.AdaptiveVideoMode(mode)) && m.VideoMetering.MaxReferenceSeconds > 0 && m.Price.VideoReferenceOutput > 0)
+			usesReferences := mode == "omni_reference" || m.AdaptiveVideoMode(mode)
+			meteredReferences := m.VideoMetering.MaxReferenceSeconds > 0 && m.Price.VideoReferenceOutput > 0
+			return mode != "text2video" && mode != "image2video" && (!usesReferences || !meteredReferences)
 		}) &&
 		m.Parameters["aspect_ratio"].Type == "" && m.Parameters["duration_ms"].Type == "" &&
 		(!m.VideoMetering.AdaptiveInputs ||
@@ -393,6 +398,7 @@ func (m Model) AcceptsMediaPrice(p Price) bool {
 	return p.Request > 0 && p.Output == 0
 }
 
+// VideoUsage builds the video metering input from the requested output and references.
 func (in MediaInput) VideoUsage(tokens int64) Usage {
 	resolution, _ := in.Params["resolution"].(string)
 	return Usage{Output: tokens, VideoResolution: resolution, VideoReference: VideoHasReference(in)}

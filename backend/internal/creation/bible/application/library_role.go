@@ -9,9 +9,12 @@ import (
 )
 
 const (
+	// CreateLibraryRole identifies the durable library role creation command.
 	CreateLibraryRole = "library_role_create"
+	// DeleteLibraryRole identifies the durable library role deletion command.
 	DeleteLibraryRole = "library_role_delete"
-	OpenLibraryRole   = "library_role_open"
+	// OpenLibraryRole identifies the durable command that opens a library role on Canvas.
+	OpenLibraryRole = "library_role_open"
 )
 
 // LibraryRoleInput identifies one source from the short-drama asset list.

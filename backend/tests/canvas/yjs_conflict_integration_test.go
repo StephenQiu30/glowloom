@@ -158,8 +158,8 @@ func TestYjsTwoAccountsGuardConflictingWritesAndRetryOriginal(t *testing.T) {
 		t.Fatal("expected retired protocol rejection, got", denied.Code)
 	}
 	_ = retired.CloseNow()
-	a, snapshot := join(first, clientA, canvas.ProtocolVersion)
-	b, snapshot = join(second, clientB, canvas.ProtocolVersion)
+	a, _ = join(first, clientA, canvas.ProtocolVersion)
+	b, snapshot := join(second, clientB, canvas.ProtocolVersion)
 	replayedDelete := request(a, "yjs_resolve", deleteNode, "accepted", "")
 	replayedRejection := request(b, "yjs_submit", titleB, "rejected", "FIELD_CONFLICT")
 	if !reflect.DeepEqual(replayedDelete, deleted) || !reflect.DeepEqual(replayedRejection, rejectedTitle) {

@@ -35,6 +35,7 @@ type PurgeStore struct {
 	canvasFence bool
 }
 
+// WithCanvasFence requires Canvas receipts before removing referenced assets.
 func (s *PurgeStore) WithCanvasFence() *PurgeStore {
 	s.canvasFence = true
 	return s

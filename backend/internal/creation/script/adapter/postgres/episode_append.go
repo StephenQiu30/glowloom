@@ -2,9 +2,10 @@ package postgres
 
 import (
 	"encoding/json"
+	"slices"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"slices"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"

@@ -96,7 +96,6 @@ jobs:
       - name: Build Go
         run: go build ./...
       - name: Check full Go quality
-        if: env.FULL_REGRESSION == 'true'
         run: |
           GOBIN="$RUNNER_TEMP/go-tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           "$RUNNER_TEMP/go-tools/golangci-lint" run ./...
@@ -233,6 +232,10 @@ jobs:
             TestPublicRouterGeneratedSwaggerContract
             TestPublicBusinessRoutesRequireSession
             TestPublicSwaggerMatchesAgentGovernanceProxy
+            TestInternalPackageDependencyDirection
+            TestAgentCreationUsesOwnerStores
+            TestBackendSQLHasCanonicalSchemaModulesAndPresetData
+            TestBackendCIEnforcesFullGoQuality
             TestSchemaInitializesEmptyDatabaseAndRejectsReplay
             TestOwnerRuntimeIsolation
             TestSessionRevocationRuntimePrivileges
@@ -246,7 +249,7 @@ jobs:
           test_pattern=$(IFS='|'; echo "${cases[*]}")
           report="$RUNNER_TEMP/backend-boundaries.jsonl"
           go test -race -count=1 -json -run "^($test_pattern)$" \
-            ./tests/{app,db,identity,billing,objectstorage} | tee "$report" | jq -rj '
+            ./tests/{app,boundaries,db,deployment,identity,billing,objectstorage} | tee "$report" | jq -rj '
               select(.Action == "output" or .Action == "build-output") | .Output // empty
             '
           for name in "${cases[@]}"; do

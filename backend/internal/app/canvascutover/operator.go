@@ -5,11 +5,13 @@ package canvascutover
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -29,7 +31,7 @@ func Run(args []string) error {
 	return run(ctx, *commit)
 }
 
-func run(ctx context.Context, commit bool) error {
+func run(ctx context.Context, commit bool) (err error) {
 	sourceDSN := os.Getenv("GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN")
 	targetDSN := os.Getenv("GLOWLOOM_CANVAS_CUTOVER_TARGET_DSN")
 	if sourceDSN == "" || targetDSN == "" {
@@ -39,12 +41,19 @@ func run(ctx context.Context, commit bool) error {
 	if err != nil {
 		return fmt.Errorf("connect Backend snapshot: %w", err)
 	}
-	defer source.Close(context.WithoutCancel(ctx))
+	closeConnection := func(name string, conn *pgx.Conn) {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if closeErr := conn.Close(closeCtx); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close %s connection: %w", name, closeErr))
+		}
+	}
+	defer closeConnection("source", source)
 	target, err := pgx.Connect(ctx, targetDSN)
 	if err != nil {
 		return fmt.Errorf("connect Canvas destination: %w", err)
 	}
-	defer target.Close(context.WithoutCancel(ctx))
+	defer closeConnection("destination", target)
 	report, err := transfer(ctx, source, target, commit)
 	if err != nil {
 		return err

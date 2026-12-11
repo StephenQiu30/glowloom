@@ -16,25 +16,31 @@ import (
 )
 
 const (
+	// AuthorityInvalidationTopic carries Backend access version changes to Canvas.
 	AuthorityInvalidationTopic = "glowloom.canvas.authority_invalidated"
-	AuthorityReceiptConsumer   = "canvas-authority-invalidation"
-	DocumentChangedTopic       = "glowloom.canvas.document_changed"
+	// AuthorityReceiptConsumer identifies the inbox that deduplicates access changes.
+	AuthorityReceiptConsumer = "canvas-authority-invalidation"
+	// DocumentChangedTopic carries committed Canvas changes back to Backend.
+	DocumentChangedTopic = "glowloom.canvas.document_changed"
 )
 
 type authorityReceipts interface {
 	ProcessOnce(context.Context, string, string, func(context.Context, *gorm.DB) error) (bool, error)
 }
 
+// LifecycleEvents applies Canvas boundary events with durable inbox receipts.
 type LifecycleEvents struct {
 	projects inbox.Handler
 	client   *LifecycleClient
 	receipts authorityReceipts
 }
 
+// NewLifecycleEvents wires the lifecycle event consumer to its storage and owner.
 func NewLifecycleEvents(projects inbox.Handler, client *LifecycleClient, receipts authorityReceipts) *LifecycleEvents {
 	return &LifecycleEvents{projects: projects, client: client, receipts: receipts}
 }
 
+// Handle applies the delivered authority or document event.
 func (h *LifecycleEvents) Handle(ctx context.Context, record inbox.Record) error {
 	if record.Topic == DocumentChangedTopic {
 		return h.projectActivity(ctx, record)

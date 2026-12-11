@@ -269,7 +269,7 @@ func (d *SecureDownloader) download(ctx context.Context, rawURL, authorization s
 	}
 	declared, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	_, textAlias := d.plainTextTypes[declared]
-	if declared != "" && declared != "application/octet-stream" && declared != detected && !(detected == "text/plain" && textAlias) {
+	if declared != "" && declared != "application/octet-stream" && declared != detected && (detected != "text/plain" || !textAlias) {
 		return nil, ErrUnsupportedMedia
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {

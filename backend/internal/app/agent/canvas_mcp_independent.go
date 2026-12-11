@@ -16,6 +16,7 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+// CanvasGrantProjectClient resolves a Canvas grant through the Backend authority.
 type CanvasGrantProjectClient interface {
 	ResolveCanvasGrant(context.Context, uuid.UUID) (domain.Grant, error)
 	AuthorizeGrantProject(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (domain.Grant, canvas.AccessAdmission, error)

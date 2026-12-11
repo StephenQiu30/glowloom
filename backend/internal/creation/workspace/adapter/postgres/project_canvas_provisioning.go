@@ -132,6 +132,7 @@ func (s *Store) reserveCanvasProject(ctx context.Context, actor identity.Princip
 	return result, err
 }
 
+// ReadProjectProvisioning recovers the saved project creation intent and Canvas receipt identity.
 func (s *Store) ReadProjectProvisioning(ctx context.Context, operation uuid.UUID) (application.ProjectProvisioning, error) {
 	row, err := readProvisioningRow(s.db.WithContext(ctx), operation, false)
 	if err != nil {
@@ -157,6 +158,7 @@ func readProvisioningRow(tx *gorm.DB, operation uuid.UUID, lock bool) (projectCa
 	return row, nil
 }
 
+// PublishProjectProvisioning makes a provisioned project visible with its budget and events.
 func (s *Store) PublishProjectProvisioning(ctx context.Context, intent application.ProjectProvisioning) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.requireScope(ctx, tx, intent.Actor, true); err != nil {
@@ -211,6 +213,7 @@ WHERE id=? AND org_id=? AND owner_scope_id=? AND status='provisioning' AND initi
 	})
 }
 
+// BeginProjectProvisioningAbort reserves cancellation of a pending project creation.
 func (s *Store) BeginProjectProvisioningAbort(ctx context.Context, operation uuid.UUID) (bool, error) {
 	var started bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -235,6 +238,7 @@ func (s *Store) BeginProjectProvisioningAbort(ctx context.Context, operation uui
 	return started, err
 }
 
+// FinishProjectProvisioningAbort records failure after Canvas compensation completes.
 func (s *Store) FinishProjectProvisioningAbort(ctx context.Context, operation uuid.UUID) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row, err := readProvisioningRow(tx, operation, true)
