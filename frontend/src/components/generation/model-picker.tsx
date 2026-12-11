@@ -8,6 +8,7 @@ import type { ComponentProps } from "react";
 import { providerConnectionName } from "@/lib/provider-connection-name";
 import { Box, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   ComposerChoiceMenu,
   ComposerHoverPopover,
@@ -58,6 +59,7 @@ export function ModelSelectList({
 type ModelOptionContentProps = {
   name: string;
   description?: string;
+  features?: string[];
   detailed?: boolean;
   unavailable?: boolean;
   providerAdapterKey?: string;
@@ -67,6 +69,7 @@ type ModelOptionContentProps = {
 export function ModelSelectOption({
   name,
   description,
+  features,
   detailed,
   unavailable,
   providerAdapterKey,
@@ -79,6 +82,7 @@ export function ModelSelectOption({
       <ModelOptionContent
         name={name}
         description={description}
+        features={features}
         detailed={detailed}
         unavailable={unavailable}
         providerAdapterKey={providerAdapterKey}
@@ -91,22 +95,24 @@ export function ModelSelectOption({
 function ModelOptionContent({
   name,
   description,
+  features,
   detailed = false,
   unavailable = false,
   providerAdapterKey,
   providerLogoAssetID,
 }: ModelOptionContentProps) {
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
+    <span className="flex min-w-0 flex-1 items-center gap-3">
       {detailed && (
         <span
           aria-hidden="true"
-          className="flex size-[42px] shrink-0 items-center justify-center rounded-lg"
+          className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-background"
         >
           <ProviderLogo
             adapterKey={providerAdapterKey}
             logoAssetID={providerLogoAssetID}
             iconOnly
+            className="size-6"
           />
         </span>
       )}
@@ -117,22 +123,165 @@ function ModelOptionContent({
           iconOnly
         />
       )}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate" title={name}>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="block truncate font-medium" title={name}>
           {name}
           {unavailable && !description ? " · 当前不可用" : ""}
         </span>
-        {description && (
+        {detailed && features?.length ? (
+          <span className="flex min-w-0 flex-wrap items-center gap-1">
+            {features.map((feature) => (
+              <Badge
+                key={feature}
+                variant="secondary"
+                className="h-5 rounded-md px-1.5"
+              >
+                {feature}
+              </Badge>
+            ))}
+          </span>
+        ) : description ? (
           <span
-            className="mt-0.5 block truncate text-xs text-muted-foreground"
+            className="block truncate text-xs text-muted-foreground"
             title={description}
           >
             {description}
           </span>
-        )}
+        ) : null}
       </span>
     </span>
   );
+}
+
+type DisplayField = {
+  field?: string;
+  for_modes?: string[];
+  enum?: unknown[];
+  min?: number;
+  max?: number;
+};
+
+function modelParameterHighlights(
+  model: API.ModelResponse,
+  mode?: string | null,
+) {
+  const schema: unknown = model.current_version?.param_schema;
+  if (!Array.isArray(schema)) return [];
+
+  const fields = schema.filter((value): value is DisplayField => {
+    if (!value || typeof value !== "object") return false;
+    const field = value as DisplayField;
+    return (
+      typeof field.field === "string" &&
+      (!mode ||
+        !Array.isArray(field.for_modes) ||
+        field.for_modes.includes(mode))
+    );
+  });
+  const values = (field: DisplayField) =>
+    Array.isArray(field.enum)
+      ? field.enum.filter(
+          (value): value is string | number =>
+            typeof value === "string" ||
+            (typeof value === "number" && Number.isFinite(value)),
+        )
+      : [];
+  const duration = fields.find(
+    ({ field }) => field === "duration_ms" || field === "duration",
+  );
+  const resolution = fields.find(
+    ({ field }) => field === "resolution" || field === "output_resolution",
+  );
+  const ratio = fields.find(
+    ({ field }) => field === "aspect_ratio" || field === "ratio",
+  );
+  const imageSize = fields.find(({ field }) => field === "size");
+  const quality = fields.find(({ field }) => field === "quality");
+  const highlights: string[] = [];
+
+  if (duration) {
+    const divisor = duration.field === "duration_ms" ? 1000 : 1;
+    const options = values(duration)
+      .filter((value): value is number => typeof value === "number")
+      .map((value) => value / divisor)
+      .sort((left, right) => left - right);
+    const min = Number.isFinite(duration.min)
+      ? duration.min! / divisor
+      : undefined;
+    const max = Number.isFinite(duration.max)
+      ? duration.max! / divisor
+      : undefined;
+    const supportedDurations =
+      options.length > 3
+        ? `${options.length} 档时长`
+        : options.length
+          ? `${options.join(" / ")} 秒`
+          : min !== undefined && max !== undefined
+            ? `${min}–${max} 秒`
+            : undefined;
+    if (supportedDurations) highlights.push(supportedDurations);
+  }
+
+  const appendOptions = (
+    field: DisplayField | undefined,
+    kind: "resolution" | "ratio" | "size" | "quality",
+  ) => {
+    if (!field) return;
+    const options = values(field);
+    if (!options.length) return;
+    const label =
+      kind === "resolution"
+        ? "分辨率"
+        : kind === "ratio"
+          ? "画幅"
+          : kind === "size"
+            ? "尺寸"
+            : "画质";
+    if (options.length > 3) {
+      highlights.push(`${options.length} 种${label}`);
+      return;
+    }
+    const display = options.map((value) => {
+      if (kind === "resolution") return String(value).toUpperCase();
+      if (kind === "quality") {
+        const qualityLabels: Record<string, string> = {
+          low: "低",
+          medium: "中",
+          high: "高",
+          standard: "标准",
+          hd: "高清",
+        };
+        return qualityLabels[String(value).toLowerCase()] ?? String(value);
+      }
+      return String(value);
+    });
+    if (kind === "size" && display.join(" / ").length > 18) {
+      highlights.push(`${options.length} 种${label}`);
+      return;
+    }
+    highlights.push(
+      kind === "ratio"
+        ? display.join(" · ")
+        : kind === "quality"
+          ? `${label} ${display.join(" / ")}`
+          : display.join(" / "),
+    );
+  };
+
+  appendOptions(resolution, "resolution");
+  appendOptions(ratio, "ratio");
+  appendOptions(imageSize, "size");
+  appendOptions(quality, "quality");
+
+  const maxOutputs = Number(model.current_version?.limits?.max_outputs);
+  if (
+    model.capability?.startsWith("image.") &&
+    Number.isInteger(maxOutputs) &&
+    maxOutputs > 1
+  )
+    highlights.push(`最多 ${maxOutputs} 张`);
+
+  return highlights.slice(0, 3);
 }
 
 /** Selection updates the owning editor and leaves submission to its separate action. */
@@ -174,9 +323,8 @@ export function ModelPicker({
         model,
         name,
         description:
-          !compact && provider && !name.endsWith(` · ${provider}`)
-            ? provider
-            : undefined,
+          provider && !name.endsWith(` · ${provider}`) ? provider : undefined,
+        features: modelParameterHighlights(model, mode),
       },
     ];
   });
@@ -234,7 +382,7 @@ export function ModelPicker({
       value={current?.id ?? ""}
       disabled={disabled || !choices.length}
       align={compact ? "end" : "start"}
-      className={cn(styles.list, !compact && styles.detail)}
+      className={cn(styles.list, styles.detail)}
       onChange={(next) => {
         const choice = choices.find(({ id }) => id === next);
         if (choice) onSelect(choice.model);
@@ -269,7 +417,7 @@ export function ModelPicker({
         </ComposerToolbarButton>
       }
     >
-      {choices.map(({ id, model, name, description }) => (
+      {choices.map(({ id, model, name, description, features }) => (
         <DropdownMenuRadioItem
           key={id}
           value={id}
@@ -280,8 +428,9 @@ export function ModelPicker({
             name={name}
             providerAdapterKey={model.provider_adapter_key}
             providerLogoAssetID={model.provider_logo_asset_id}
-            detailed={!compact}
+            detailed
             description={description}
+            features={features}
           />
         </DropdownMenuRadioItem>
       ))}

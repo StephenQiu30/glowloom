@@ -41,8 +41,9 @@
   background: var(--creation-track);
 }
 .detail .option {
-  --model-option-height: 64px;
-  padding-left: 12px;
+  --model-option-height: 72px;
+  height: auto;
+  padding: 10px 36px 10px 12px;
   border-radius: 12px;
 }
 @media (max-width: 767px), (pointer: coarse) {
