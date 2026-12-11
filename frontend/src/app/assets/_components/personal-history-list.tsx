@@ -682,7 +682,7 @@ export function PersonalHistoryList({
       )}
       {!pending && !error && !cards.length && (
         <ContentState
-          className="asset-history-empty"
+          className="asset-history-empty min-h-[clamp(20rem,50dvh,28.75rem)]"
           icon={null}
           title={
             hasAssetFilters(filters)

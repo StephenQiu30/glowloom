@@ -36,8 +36,10 @@ export function PageLayout({
   children,
   search,
   hideSearch = false,
+  className,
 }: Omit<PageOptions, "owner"> & {
   children: ReactNode;
+  className?: string;
 }) {
   const setOptions = useContext(PageOptionsContext);
   const owner = useRef(Symbol("page"));
@@ -56,6 +58,7 @@ export function PageLayout({
       className={cn(
         "product-page workspace-page",
         screen === "conversations" && "h-full",
+        className,
       )}
     >
       {children}

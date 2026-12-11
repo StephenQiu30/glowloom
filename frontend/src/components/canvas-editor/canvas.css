@@ -146,9 +146,6 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
       flex-shrink: 1;
     }
   }
-  [data-slot="dialog-overlay"]:has(+ .canvas-design-panel) {
-    backdrop-filter: none;
-  }
 }
 @layer utilities {
   .canvas-node-composer[data-slot="popover-content"] {
@@ -306,15 +303,6 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     align-items: center;
     flex: 1;
     gap: 0.25rem;
-  }
-  .canvas-prompt-submit {
-    height: 2.5rem;
-    width: 2.5rem;
-    flex-shrink: 0;
-    align-self: flex-end;
-  }
-  .canvas-prompt-submit > span {
-    gap: 0.5rem;
   }
   .canvas-prompt-parameters [data-slot="button"],
   .canvas-prompt-parameters [data-slot="popover-trigger"] {
@@ -544,11 +532,6 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   }
   .canvas-node-sheet .canvas-prompt-panel {
     padding: 1rem;
-  }
-
-  .canvas-node-sheet .canvas-prompt-submit {
-    width: 2.25rem;
-    flex-shrink: 0;
   }
 }
 

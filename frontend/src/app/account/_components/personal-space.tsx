@@ -16,7 +16,6 @@ import { ContentState } from "@/components/layout/content-state";
 import { CreditActivity } from "./credit-activity";
 import { ProfileActions } from "./profile-actions";
 import { SettingsSkeleton } from "./settings-skeleton";
-import "./personal-space.css";
 
 const FavoriteAssets = dynamic(() =>
   import("@/components/account/favorite-assets").then((m) => m.FavoriteAssets),
@@ -45,10 +44,10 @@ export function PersonalSpace({
   return (
     <PageLayout screen="account">
       <PageHeader title="个人空间" hideTitle />
-      <div className="personal-space-layout">
-        <aside className="personal-profile" aria-label="个人资料">
+      <div className="grid items-start gap-(--layout-gap) @min-[800px]/product-content:grid-cols-[minmax(12rem,16rem)_minmax(0,1fr)]">
+        <aside className="grid min-w-0 gap-3" aria-label="个人资料">
           <section aria-label="账号资料" className="grid min-w-0 gap-3">
-            <div className="personal-profile-identity">
+            <div className="flex min-w-0 items-center gap-4">
               <BoundAvatar
                 size="profile"
                 assetID={actor.avatar_asset_id}
@@ -56,25 +55,25 @@ export function PersonalSpace({
                 load={(signal) => getMyAvatar({ signal })}
                 label={actor.display_name}
               />
-              <div className="personal-profile-copy">
-                <h2>{actor.display_name}</h2>
-                <p className="personal-profile-details">{actor.email}</p>
+              <div className="grid min-w-0 gap-1 wrap-anywhere">
+                <h2 className="text-base font-medium">{actor.display_name}</h2>
+                <p className="text-sm text-muted-foreground">{actor.email}</p>
               </div>
             </div>
             {actor.bio && (
-              <p className="personal-profile-details whitespace-pre-wrap">
+              <p className="text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
                 {actor.bio}
               </p>
             )}
           </section>
           <ProfileActions key={actor.id} actorId={actor.id} />
         </aside>
-        <div className="profile-main">
+        <div className="grid min-w-0 gap-8">
           {content !== "settings" && <CreditActivity key={actor.id} />}
           <Tabs
             value={content}
             onValueChange={setContent}
-            className="personal-content"
+            className="gap-(--layout-gap)"
           >
             <HeaderNavigation label="个人空间视图" active={content}>
               <TabsList variant="line" aria-label="个人内容">

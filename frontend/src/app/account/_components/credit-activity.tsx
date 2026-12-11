@@ -70,25 +70,19 @@ function PersonalActivityCard({
       }
     >
       <div className="grid gap-4">
-        <dl className="credit-metrics">
-          <div>
-            <dt>年度消耗</dt>
-            <dd>
-              {cal.total.toLocaleString("zh-CN")} <small>积分</small>
-            </dd>
-          </div>
-          <div>
-            <dt>单日最高</dt>
-            <dd>
-              {cal.peak.toLocaleString("zh-CN")} <small>积分</small>
-            </dd>
-          </div>
-          <div>
-            <dt>消耗天数</dt>
-            <dd>
-              {cal.active} <small>天</small>
-            </dd>
-          </div>
+        <dl className="grid grid-cols-3 gap-3">
+          {[
+            { label: "年度消耗", value: cal.total, unit: "积分" },
+            { label: "单日最高", value: cal.peak, unit: "积分" },
+            { label: "消耗天数", value: cal.active, unit: "天" },
+          ].map(({ label, value, unit }) => (
+            <div key={label} className="grid min-w-0 gap-1">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="font-medium wrap-anywhere tabular-nums">
+                {value.toLocaleString("zh-CN")} <small>{unit}</small>
+              </dd>
+            </div>
+          ))}
         </dl>
         <CreditActivityCalendar
           year={activity.year}
@@ -113,7 +107,7 @@ export function CreditActivity() {
     getPersonalCreditActivity({ year }, { signal }),
   );
   return (
-    <section className="credit-activity" aria-label="个人积分活动">
+    <section className="min-w-0" aria-label="个人积分活动">
       {read.error ? (
         <ReadState error={read.error} retry={read.refresh} />
       ) : read.data ? (

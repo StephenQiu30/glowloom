@@ -1,5 +1,4 @@
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import styles from "./space-avatar.module.css";
 
 export function SpaceAvatar({
   name,
@@ -9,8 +8,8 @@ export function SpaceAvatar({
   small?: boolean;
 }) {
   return (
-    <Avatar className={styles.avatar} data-small={small} aria-hidden="true">
-      <AvatarFallback className={styles.initial}>
+    <Avatar size={small ? "sm" : "default"} aria-hidden="true">
+      <AvatarFallback>
         {Array.from(name.trim())[0]?.toLocaleUpperCase()}
       </AvatarFallback>
     </Avatar>

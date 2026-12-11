@@ -8,6 +8,7 @@ import type { ComponentProps } from "react";
 import { modelPickerLabel } from "./model-picker-label";
 import { Box, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
   ComposerChoiceMenu,
@@ -26,8 +27,12 @@ import {
   DropdownMenuItem,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
-import { SelectGroup, SelectContent, SelectItem } from "@/components/ui/select";
-import styles from "./model-picker.module.css";
+import {
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+} from "@/components/ui/select";
 
 export function ModelSelectList({
   compact,
@@ -45,16 +50,21 @@ export function ModelSelectList({
       align={compact ? "end" : "start"}
       sideOffset={8}
       collisionPadding={16}
-      className={cn(styles.list, !compact && styles.detail)}
+      className={cn(
+        "max-h-[min(24.5rem,var(--radix-select-content-available-height))] max-w-[min(calc(100vw-2rem),var(--radix-select-content-available-width))]",
+        compact ? "w-70" : "w-110",
+      )}
       onEscapeKeyDown={(event) => event.stopPropagation()}
       {...props}
     >
-      {!compact && (
-        <div className="min-w-0 px-3 pt-2 pb-1 text-xs wrap-anywhere text-muted-foreground">
-          选择模型{current ? `：${current}` : ""}
-        </div>
-      )}
-      <SelectGroup className="flex flex-col gap-2 p-0">{children}</SelectGroup>
+      <SelectGroup>
+        {!compact && (
+          <SelectLabel className="wrap-anywhere">
+            选择模型{current ? `：${current}` : ""}
+          </SelectLabel>
+        )}
+        {children}
+      </SelectGroup>
     </SelectContent>
   );
 }
@@ -81,7 +91,11 @@ export function ModelSelectOption({
 }: Omit<ComponentProps<typeof SelectItem>, "children" | "className"> &
   ModelOptionContentProps) {
   return (
-    <SelectItem textValue={name} {...props} className={styles.option}>
+    <SelectItem
+      textValue={name}
+      className={detailed ? "min-h-18" : "min-h-9"}
+      {...props}
+    >
       <ModelOptionContent
         name={name}
         description={description}
@@ -107,17 +121,15 @@ function ModelOptionContent({
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
       {detailed && (
-        <span
-          aria-hidden="true"
-          className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-background"
-        >
-          <ProviderLogo
-            adapterKey={providerAdapterKey}
-            logoAssetID={providerLogoAssetID}
-            iconOnly
-            className="size-6"
-          />
-        </span>
+        <Avatar size="lg" aria-hidden="true">
+          <AvatarFallback>
+            <ProviderLogo
+              adapterKey={providerAdapterKey}
+              logoAssetID={providerLogoAssetID}
+              iconOnly
+            />
+          </AvatarFallback>
+        </Avatar>
       )}
       {!detailed && (providerAdapterKey || providerLogoAssetID) && (
         <ProviderLogo
@@ -134,11 +146,7 @@ function ModelOptionContent({
         {detailed && features?.length ? (
           <span className="flex min-w-0 flex-wrap items-center gap-1">
             {features.map((feature) => (
-              <Badge
-                key={feature}
-                variant="secondary"
-                className="h-5 rounded-md px-1.5"
-              >
+              <Badge key={feature} variant="secondary">
                 {feature}
               </Badge>
             ))}
@@ -337,7 +345,7 @@ export function ModelPicker({
         disabled={disabled}
         width="compact"
         align={compact ? "end" : "start"}
-        className={cn(styles.projectPrompt, "p-0")}
+        className="p-0"
         aria-label="选择模型"
         trigger={
           <ComposerToolbarButton
@@ -383,7 +391,7 @@ export function ModelPicker({
       value={current?.id ?? ""}
       disabled={disabled || (!choices.length && !onOpen)}
       align={compact ? "end" : "start"}
-      className={cn(styles.list, styles.detail)}
+      className="max-h-[min(24.5rem,var(--radix-dropdown-menu-content-available-height))] w-110 max-w-[min(calc(100vw-2rem),var(--radix-dropdown-menu-content-available-width))]"
       onOpen={onOpen}
       onChange={(next) => {
         const choice = choices.find(({ id }) => id === next);
@@ -427,7 +435,7 @@ export function ModelPicker({
           key={id}
           value={id}
           textValue={name}
-          className={cn(styles.option, "ps-2")}
+          className="min-h-18 data-[state=checked]:bg-accent"
         >
           <ModelOptionContent
             name={name}

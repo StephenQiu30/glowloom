@@ -1,7 +1,6 @@
 "use client";
 
 import { defaultAssetFilters as defaultFilters } from "@/components/assets/asset-collection";
-import "./asset-workspace.css";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -204,12 +203,12 @@ function WorkspaceScope({
     }));
   };
   return (
-    <PageLayout screen="assets" hideSearch>
+    <PageLayout screen="assets" hideSearch className="flex flex-col">
       <PageHeader title="资产和主体" hideTitle />
       <Tabs
         value={view}
         onValueChange={(value) => changeView(value as AssetSource)}
-        className="asset-workspace-tabs"
+        className="flex-1 gap-(--layout-gap)"
       >
         <HeaderNavigation label="资产分类" active={view}>
           <TabsList variant="line" aria-label="资产来源">
@@ -331,11 +330,14 @@ function WorkspaceScope({
               }
             />
           )}
-        <TabsContent value={view} className="min-w-0">
+        <TabsContent
+          value={view}
+          className="data-active:flex data-active:flex-col"
+        >
           {!authenticated ? (
             <ContentState
               icon={null}
-              className="asset-guest-empty"
+              className="asset-guest-empty min-h-[clamp(20rem,50dvh,28.75rem)] flex-1"
               title="登录查看你的资产"
               actions={<Button onClick={login}>登录 / 注册</Button>}
             />

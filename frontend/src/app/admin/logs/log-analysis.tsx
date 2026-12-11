@@ -129,7 +129,7 @@ export function CollectionCoverage({
   const healthy = counts.get("healthy") ?? 0;
   return (
     <Panel title="采集状态" description="各来源最近一次采集检查">
-      <div className="lc-coverage">
+      <div className="grid grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] items-center gap-(--layout-gap)">
         <div className="relative">
           <ChartContainer config={config} className="aspect-square w-full">
             <PieChart accessibilityLayer>
@@ -248,7 +248,10 @@ export function LogAnalysis({
       }).format(faults / total)
     : "—";
   return (
-    <section className="lc-analysis" aria-label="时段日志分析">
+    <section
+      className="grid gap-(--layout-gap) *:min-w-0 @min-[48rem]/product-content:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+      aria-label="时段日志分析"
+    >
       <Panel
         title="事件趋势"
         description={`已入库 ${total.toLocaleString()} 条 · 异常 ${faults.toLocaleString()} 条`}

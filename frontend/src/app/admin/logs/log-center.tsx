@@ -31,7 +31,15 @@ import {
 } from "@/components/governance/table-filters";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { displayStage, formatTime, outcomes, sources, states } from "./labels";
-import "./log-center.css";
+import { ContentState } from "@/components/layout/content-state";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
 
 const LogAnalysis = dynamic(() =>
   import("./log-analysis").then((m) => m.LogAnalysis),
@@ -261,7 +269,7 @@ function Workspace({
   }
   return (
     <PageLayout screen="platform/logs" hideSearch>
-      <section className="lc-workspace">
+      <section className="grid w-full min-w-0 gap-4">
         <h1 className="sr-only">日志与诊断</h1>
         {!showLogTabs && <AdminHeaderTitle title="日志与诊断" />}
         {showingLogData && (
@@ -394,7 +402,7 @@ function Workspace({
               <Loading />
             ) : (
               <>
-                <p className="lc-meta">
+                <p className="text-sm wrap-anywhere text-muted-foreground">
                   {data.environment} · {formatTime(data.from)} 至{" "}
                   {formatTime(data.to)}
                   {expired && " · 部分时段已超过保留期"}
@@ -406,7 +414,7 @@ function Workspace({
                     {q.lookup && (
                       <Panel title="执行时间线" description={q.lookup}>
                         {tasks.length > 1 ? (
-                          <div className="lc-actions">
+                          <div className="flex flex-wrap items-center gap-2">
                             命中多个任务，请选择
                             {tasks.map((id) => (
                               <Button
@@ -420,9 +428,11 @@ function Workspace({
                             ))}
                           </div>
                         ) : events.length > 0 ? (
-                          <div className="lc-facts">
+                          <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
                             <div>
-                              <small>本页最后确认的正常步骤</small>
+                              <p className="text-xs text-muted-foreground">
+                                本页最后确认的正常步骤
+                              </p>
                               <b>
                                 {last
                                   ? displayStage(last.operation)
@@ -430,7 +440,9 @@ function Workspace({
                               </b>
                             </div>
                             <div>
-                              <small>本页首个可证实异常</small>
+                              <p className="text-xs text-muted-foreground">
+                                本页首个可证实异常
+                              </p>
                               <b>
                                 {first
                                   ? displayStage(first.operation) +
@@ -484,30 +496,38 @@ function Workspace({
                             </Button>
                           </Panel>
                         ))}
-                      {data.alerts?.map((alert) => (
-                        <article className="lc-issue" key={alert.to_time}>
-                          <Button
-                            variant="link"
-                            size="sm"
-                            className="px-0 text-left whitespace-normal"
-                            onClick={() =>
-                              open({
-                                environment: data.environment,
-                                group: alert.fingerprint,
-                                from: alert.from_time,
-                                to: alert.to_time,
-                              })
-                            }
-                          >
-                            视频供应商回执失败 · {alert.failed} / {alert.total}{" "}
-                            个任务
-                          </Button>
-                          <small>
-                            {formatTime(alert.from_time)} 至{" "}
-                            {formatTime(alert.to_time)}
-                          </small>
-                        </article>
-                      ))}
+                      {!!data.alerts?.length && (
+                        <ItemGroup>
+                          {data.alerts.map((alert) => (
+                            <Item role="listitem" key={alert.to_time} size="sm">
+                              <ItemContent className="min-w-0">
+                                <ItemTitle>
+                                  <Button
+                                    variant="link"
+                                    size="sm"
+                                    className="h-auto min-w-0 px-0 text-left whitespace-normal"
+                                    onClick={() =>
+                                      open({
+                                        environment: data.environment,
+                                        group: alert.fingerprint,
+                                        from: alert.from_time,
+                                        to: alert.to_time,
+                                      })
+                                    }
+                                  >
+                                    视频供应商回执失败 · {alert.failed} /{" "}
+                                    {alert.total} 个任务
+                                  </Button>
+                                </ItemTitle>
+                                <ItemDescription>
+                                  {formatTime(alert.from_time)} 至{" "}
+                                  {formatTime(alert.to_time)}
+                                </ItemDescription>
+                              </ItemContent>
+                            </Item>
+                          ))}
+                        </ItemGroup>
+                      )}
                       <IssueInvestigations
                         key={q.group ?? "overview"}
                         issues={data.issues}
@@ -529,22 +549,26 @@ function Workspace({
                         )}
                       {!!data.history?.length && (
                         <Panel title="处置记录">
-                          {data.history.map((item) => (
-                            <div className="lc-source" key={item.at}>
-                              <strong>{states[item.action]}</strong>
-                              <small>
-                                {formatTime(item.at)} · {item.actor_id}
-                              </small>
-                              {item.observed_from && item.observed_to && (
-                                <p>
-                                  {formatTime(item.observed_from)} 至{" "}
-                                  {formatTime(item.observed_to)} ·{" "}
-                                  {item.successes} 个成功样本，要求{" "}
-                                  {item.required_successes} 个
-                                </p>
-                              )}
-                            </div>
-                          ))}
+                          <ItemGroup>
+                            {data.history.map((item) => (
+                              <Item key={item.at} role="listitem" size="sm">
+                                <ItemContent className="min-w-0">
+                                  <ItemTitle>{states[item.action]}</ItemTitle>
+                                  <ItemDescription className="line-clamp-none wrap-anywhere">
+                                    {formatTime(item.at)} · {item.actor_id}
+                                  </ItemDescription>
+                                  {item.observed_from && item.observed_to && (
+                                    <p>
+                                      {formatTime(item.observed_from)} 至{" "}
+                                      {formatTime(item.observed_to)} ·{" "}
+                                      {item.successes} 个成功样本，要求{" "}
+                                      {item.required_successes} 个
+                                    </p>
+                                  )}
+                                </ItemContent>
+                              </Item>
+                            ))}
+                          </ItemGroup>
                         </Panel>
                       )}
                     </TabsContent>
@@ -613,9 +637,10 @@ function Workspace({
                           inspect={inspect}
                         />
                       ) : (
-                        <p className="lc-empty">
-                          {coverageMessage ?? "没有匹配的可见事件。"}
-                        </p>
+                        <ContentState
+                          icon={null}
+                          title={coverageMessage ?? "没有匹配的可见事件。"}
+                        />
                       )}
                       <ListPagination
                         label="日志事件分页"
@@ -648,27 +673,38 @@ function Workspace({
                       {coverage.length > 0 && (
                         <CollectionCoverage coverage={coverage} />
                       )}
-                      <p className="lc-meta">
+                      <p className="text-sm wrap-anywhere text-muted-foreground">
                         最近 7 天可查。Web
                         和后端请求在持久确认前使用有界缓冲，进程中断可能留下缺口。业务回执可在保留期内重放。
                       </p>
-                      {coverage.map((src) => (
-                        <div className="lc-source" key={src.service}>
-                          <strong>{sources[src.service]}</strong>
-                          <Badge variant="outline">{states[src.status]}</Badge>
-                          <small>
-                            检查{" "}
-                            {src.checked_at
-                              ? formatTime(src.checked_at)
-                              : "尚无记录"}{" "}
-                            · 最后入索引{" "}
-                            {src.indexed_at
-                              ? formatTime(src.indexed_at)
-                              : "尚无记录"}
-                            {src.drops > 0 && " · 入库前丢弃 " + src.drops}
-                          </small>
-                        </div>
-                      ))}
+                      {coverage.length > 0 && (
+                        <ItemGroup>
+                          {coverage.map((src) => (
+                            <Item key={src.service} role="listitem" size="sm">
+                              <ItemContent className="min-w-0">
+                                <ItemTitle>{sources[src.service]}</ItemTitle>
+                                <ItemDescription className="line-clamp-none wrap-anywhere">
+                                  检查{" "}
+                                  {src.checked_at
+                                    ? formatTime(src.checked_at)
+                                    : "尚无记录"}{" "}
+                                  · 最后入索引{" "}
+                                  {src.indexed_at
+                                    ? formatTime(src.indexed_at)
+                                    : "尚无记录"}
+                                  {src.drops > 0 &&
+                                    " · 入库前丢弃 " + src.drops}
+                                </ItemDescription>
+                              </ItemContent>
+                              <ItemActions>
+                                <Badge variant="outline">
+                                  {states[src.status]}
+                                </Badge>
+                              </ItemActions>
+                            </Item>
+                          ))}
+                        </ItemGroup>
+                      )}
                     </TabsContent>
                   </>
                 )}
