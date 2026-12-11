@@ -9,10 +9,9 @@ export type MediaKind = keyof typeof mediaKinds;
 
 export const mediaParameters = [
   { label: "画面比例", keys: ["aspect_ratio", "ratio"] },
-  {
-    label: "清晰度",
-    keys: ["resolution", "output_resolution", "quality", "size", "image_size"],
-  },
+  { label: "清晰度", keys: ["resolution", "output_resolution"] },
+  { label: "尺寸", keys: ["size", "image_size"] },
+  { label: "画质", keys: ["quality"] },
 ] as const;
 type ParameterKey = (typeof mediaParameters)[number]["keys"][number];
 type MediaParams = Partial<Record<ParameterKey, string>>;
@@ -43,6 +42,8 @@ export function mediaCatalog(models: API.ModelResponse[], kind: MediaKind) {
         key: model.key,
         name: model.display_name || model.key,
         release,
+        providerAdapterKey: model.provider_adapter_key,
+        providerLogoAssetID: model.provider_logo_asset_id,
         schemas: modes.map((mode) => fieldsForMode(version.param_schema, mode)),
       },
     ];

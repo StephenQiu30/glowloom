@@ -4,7 +4,6 @@ import {
   canSubmitConversation,
   mergeMessages,
   mergeRun,
-  budgetMicros,
   selectSkillVersion,
   skillManifest,
 } from "@/components/conversations/conversation-state";
@@ -53,7 +52,6 @@ function ready(draft = emptyPromptDraft()) {
     draft,
     planningModel: model,
     authorized: true,
-    budget: "1",
     busy: false,
     active: false,
   };
@@ -156,12 +154,6 @@ it("merges committed message parts by identity without collapsing repeated text"
       (p) => p.part_index,
     ),
   ).toEqual([0, 1]);
-});
-it("parses a budget as exact micros and rejects invalid numbers", () => {
-  expect(budgetMicros("0.12")).toBe(120000);
-  expect(budgetMicros("1.000001")).toBe(1000001);
-  for (const value of ["0", "NaN", "1e6", "-1", "0.0000001", "1000001"])
-    expect(budgetMicros(value)).toBeUndefined();
 });
 it("exposes a recovery gap while retaining progress for overlapping snapshots", () => {
   const part = (n: number) => ({

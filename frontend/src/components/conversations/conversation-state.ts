@@ -203,7 +203,6 @@ export interface SubmitCheck {
   draft: PromptDraft;
   planningModel?: API.ModelResponse;
   authorized: boolean;
-  budget: string;
   busy: boolean;
   active: boolean;
 }
@@ -260,20 +259,10 @@ export function draftText(draft: PromptDraft) {
     )
     .join("\n");
 }
-export function budgetMicros(value: string): number | undefined {
-  if (!/^(0|[1-9]\d{0,6})(\.\d{1,6})?$/.test(value)) return;
-  const [whole, fraction = ""] = value.split(".");
-  const micros =
-    BigInt(whole!) * BigInt(1000000) + BigInt(fraction.padEnd(6, "0"));
-  return micros > BigInt(0) && micros <= BigInt(1000000000000)
-    ? Number(micros)
-    : undefined;
-}
 export function canSubmitConversation({
   draft,
   planningModel: model,
   authorized,
-  budget,
   busy,
   active,
 }: SubmitCheck): { allowed: boolean; reason?: string } {
@@ -289,8 +278,6 @@ export function canSubmitConversation({
     !model.current_price?.id
   )
     return blocked("请选择可用的规划模型");
-  if (budgetMicros(budget) === undefined)
-    return blocked("请输入有效的预算上限");
   let media = 0,
     visuals = 0,
     subjectText = false;

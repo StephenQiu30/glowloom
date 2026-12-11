@@ -31,7 +31,7 @@ function controller(active = false) {
     models: [],
     skills: [],
     refreshSkillCatalog: mockFn(),
-    settings: { budget: "1", skills: [] },
+    settings: { skills: [] },
     quote: null,
     changeDraft: mockFn(),
     changeSettings: mockFn(),

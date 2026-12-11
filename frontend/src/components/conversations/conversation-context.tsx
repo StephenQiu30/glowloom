@@ -25,7 +25,6 @@ export interface ConversationSkillPin {
 }
 export interface ConversationSettings {
   modelKey?: string;
-  budget: string;
   mediaPreferences?: MediaPreferences;
   skills: ConversationSkillPin[];
 }

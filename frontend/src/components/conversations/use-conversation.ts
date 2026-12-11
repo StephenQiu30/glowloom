@@ -44,7 +44,6 @@ import {
 import {
   applyPlanStepUpdate,
   applyStreamingEvent,
-  budgetMicros,
   isVersionedSkill,
   isSameSkillVersion,
   canSubmitConversation,
@@ -205,8 +204,11 @@ interface PendingInput {
   title: string;
   sent: boolean;
 }
+// The public run contract still requires an execution limit. Keep the existing
+// default when starting a run; retries use the original accepted limit.
+const defaultRunLimitMicros = 1_000_000;
+
 const defaultSettings = (): ConversationSettings => ({
-  budget: "1",
   skills: [],
 });
 function initialView(identity: string, sessionID?: string): View {
@@ -243,7 +245,7 @@ function message(error: unknown) {
     if (error.code === "agent_authorization_blocked")
       return "原任务尚有结果待核对，请先查看原任务。";
     if (error.code === "agent_budget_exceeded")
-      return "当前预算不足，请核对预算后再操作。";
+      return "当前方案超出可执行额度，请调整任务规模后再试。";
     if (error.code === "agent_private_canvas_target_required")
       return "请在个人空间创建私有画布，或打开要使用的团队画布后再发送。草稿已保留。";
     if (error.code.includes("conflict"))
@@ -485,7 +487,6 @@ export function useConversation({
       draft,
       planningModel: model,
       authorized,
-      budget: settings.budget,
       busy: submissionBusy,
       active,
     });
@@ -1244,11 +1245,10 @@ export function useConversation({
             activeRun?.snapshot.state.execution_revision ??
             state.session?.execution_revision ??
             0,
-          budget_micros: budgetMicros(settings.budget)!,
+          budget_micros: defaultRunLimitMicros,
           manifest: {
             model_key: model.key,
             media_preferences: structuredClone(settings.mediaPreferences ?? {}),
-            max_micros: budgetMicros(settings.budget)!,
             params: {},
             ...skillManifest(settings.skills),
             ...(studioContext ? { studio_context: studioContext } : {}),
@@ -1759,7 +1759,7 @@ export function useConversation({
           budget_micros:
             typeof previous.manifest.max_micros === "number"
               ? previous.manifest.max_micros
-              : budgetMicros(settings.budget)!,
+              : defaultRunLimitMicros,
           manifest: previous.manifest,
           ...(previous.manifest.goal_contract
             ? {

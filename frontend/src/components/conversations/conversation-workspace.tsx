@@ -286,7 +286,7 @@ export function ConversationWorkspace({
       data-conversation-welcome={welcome || undefined}
       className={cn(
         "flex min-h-0 min-w-0 flex-col",
-        !embedded && !panel && "[--conversation-column:50rem]",
+        !embedded && !panel && "[--conversation-column:63rem]",
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >
@@ -470,7 +470,7 @@ export function ConversationWorkspace({
       c.error ||
       c.connection !== "connected" ||
       (c.unresolved.length > 0 && !(options.studioContext && c.active)) ? (
-        <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,880px)] empty:hidden">
+        <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,1014px)] empty:hidden">
           <FeedbackNotice
             inline={Boolean(panel)}
             key={`${identity}/${c.phase === "unknown" ? "unknown" : c.error || c.connection}`}

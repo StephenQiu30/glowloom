@@ -164,7 +164,7 @@ export function ConversationThread({
             className={
               drama
                 ? "mx-auto w-full gap-6 px-5 pt-4 pb-6"
-                : "mx-auto w-full max-w-[var(--conversation-column,1014px)] gap-6 pt-4 pb-8"
+                : "mx-auto w-full max-w-[var(--conversation-column,1014px)] gap-6 pt-4 pb-8 sm:gap-8"
             }
           >
             {c.hasOlderRuns ? (
@@ -365,7 +365,7 @@ export function ConversationThread({
                     <Message align="end" aria-label="用户消息">
                       <MessageContent>
                         <Bubble align="end" variant="muted">
-                          <BubbleContent className="px-4 py-3">
+                          <BubbleContent className="px-4 py-3 leading-relaxed">
                             {skillLabels.length > 0 ? (
                               <p className="mb-2 inline-flex items-center rounded-md bg-background/60 px-2 py-0.5 text-xs text-muted-foreground">
                                 技能 · {skillLabels.join("、")}
@@ -672,7 +672,7 @@ export function ConversationThread({
                               className={
                                 drama
                                   ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
-                                  : "break-words"
+                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
                               }
                             />
                           </article>
@@ -684,7 +684,7 @@ export function ConversationThread({
                               className={
                                 drama
                                   ? "min-w-0 text-[15px] leading-6 wrap-anywhere [&_a]:text-primary [&_a]:underline [&_li]:my-1 [&_p]:my-2 [&_pre]:overflow-x-auto"
-                                  : "break-words"
+                                  : "min-w-0 text-[15px] leading-relaxed wrap-anywhere"
                               }
                             />
                             {!drama &&

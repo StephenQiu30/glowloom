@@ -5,7 +5,13 @@ import useSWR from "swr";
 import { Button } from "@/components/ui/button";
 import { Field, FieldTitle } from "@/components/ui/field";
 import { Check, Layers, Scaling } from "lucide-react";
-import { RatioShape } from "@/components/generation/generation-parameters";
+import {
+  generationAspectRatioLabel,
+  generationImageSizeLabel,
+  generationQualityLabel,
+  RatioShape,
+} from "@/components/generation/generation-parameters";
+import { ProviderLogo } from "@/components/providers/provider-logo";
 import { cn } from "cn";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -39,7 +45,7 @@ export function ConversationMediaSettings({
   ...props
 }: Props) {
   return (
-    <Tabs defaultValue="video">
+    <Tabs defaultValue="video" className="gap-2">
       <TabsList variant="line" aria-label="媒体创作设置" className="self-start">
         {kinds.map((kind) => (
           <TabsTrigger key={kind} value={kind}>
@@ -142,17 +148,19 @@ function MediaSettingsFields({
   function selectModel(release: string) {
     if (!release) return;
     const model = models.find((entry) => entry.release === release);
-    const bound = model?.schemas
-      .map((fields) => bindPreferenceParams(fields, params))
-      .find(Boolean);
+    const bound = model
+      ? model.schemas
+          .map((fields) => bindPreferenceParams(fields, params))
+          .find(Boolean)
+      : preference.params;
     onChange({
       ...(model ? { model_key: model.key, release_id: model.release } : {}),
-      ...(preference.params ? { params: bound ?? preference.params } : {}),
+      ...(bound && Object.keys(bound).length ? { params: bound } : {}),
     });
   }
   const modelLabel = id + "-model";
   return (
-    <div className="grid min-w-0 gap-4 border-t pt-3 sm:grid-cols-2">
+    <div className="grid min-w-0 items-start gap-3 border-t pt-2 sm:grid-cols-2 sm:gap-4">
       <Field>
         <FieldTitle id={modelLabel} className="sr-only">
           {mediaKinds[kind]}模型
@@ -162,12 +170,15 @@ function MediaSettingsFields({
           orientation="vertical"
           spacing={1}
           aria-labelledby={modelLabel}
-          className="max-h-48 w-full overflow-y-auto sm:max-h-64"
+          className="max-h-36 w-full overflow-y-auto px-1 py-1 sm:max-h-64"
           disabled={disabled}
           value={preference.release_id ?? "smart"}
           onValueChange={selectModel}
         >
-          <ToggleGroupItem value="smart" className="justify-start">
+          <ToggleGroupItem
+            value="smart"
+            className="min-h-9 justify-start px-2 pointer-coarse:min-h-11"
+          >
             <Layers />
             智能模型
             {!preference.release_id && <Check className="ml-auto" />}
@@ -176,18 +187,29 @@ function MediaSettingsFields({
             <ToggleGroupItem
               disabled
               value={preference.release_id}
-              className="justify-start"
+              className="min-h-9 justify-start px-2"
             >
-              {preference.model_key} · 当前不可用
+              <span className="truncate">
+                {preference.model_key} · 当前不可用
+              </span>
             </ToggleGroupItem>
           )}
           {models.map((model) => (
             <ToggleGroupItem
               key={model.release}
               value={model.release}
-              className="justify-start"
+              className="min-h-9 justify-start px-2 pointer-coarse:min-h-11"
             >
-              <span className="truncate">{model.name}</span>
+              {(model.providerAdapterKey || model.providerLogoAssetID) && (
+                <ProviderLogo
+                  adapterKey={model.providerAdapterKey}
+                  logoAssetID={model.providerLogoAssetID}
+                  iconOnly
+                />
+              )}
+              <span className="truncate" title={model.name}>
+                {model.name}
+              </span>
               {current?.release === model.release && (
                 <Check className="ml-auto" />
               )}
@@ -200,7 +222,7 @@ function MediaSettingsFields({
           </p>
         )}
       </Field>
-      <div className="grid content-start gap-4 empty:hidden sm:border-l sm:pl-4">
+      <div className="grid min-w-0 content-start gap-3 empty:hidden sm:border-l sm:pl-4">
         {mediaParameters.map((group) => {
           const key = group.keys.find((key) => params[key] !== undefined);
           const selected = key ? params[key] : undefined;
@@ -249,7 +271,13 @@ function MediaSettingsFields({
                   .map((value) => (
                     <ToggleGroupItem key={value} value={"value:" + value}>
                       {ratio && <RatioShape value={value} />}
-                      <span>{value}</span>
+                      <span>
+                        {ratio
+                          ? generationAspectRatioLabel(value)
+                          : group.keys[0] === "quality"
+                            ? generationQualityLabel(value)
+                            : generationImageSizeLabel(value)}
+                      </span>
                     </ToggleGroupItem>
                   ))}
               </ToggleGroup>

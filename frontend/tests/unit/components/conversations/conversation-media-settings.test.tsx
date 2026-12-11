@@ -98,9 +98,10 @@ it("pins the public release and exact enum keys, keeps media kinds independent a
       name: "3:4",
     }),
   );
-  const quality = screen.getByLabelText("清晰度");
-  expect(within(quality).queryByRole("radio", { name: "high" })).toBeNull();
-  fireEvent.click(within(quality).getByRole("radio", { name: "2K" }));
+  expect(screen.queryByLabelText("画质")).toBeNull();
+  fireEvent.click(
+    within(screen.getByLabelText("尺寸")).getByRole("radio", { name: "2K" }),
+  );
   fireEvent.click(
     within(screen.getByLabelText("图片模型")).getByRole("radio", {
       name: "印画",
@@ -139,7 +140,7 @@ it("preserves a withdrawn pin and allows an explicit return to smart selection",
   expect(JSON.parse(document.querySelector("output")!.value)).toEqual({});
 });
 
-it("matches smart ratio and quality across models that use different schema keys", async () => {
+it("matches smart ratio and resolution across models that declare different ratio keys", async () => {
   readCatalog.mockResolvedValue([
     model(
       "模型甲",
@@ -167,4 +168,42 @@ it("matches smart ratio and quality across models that use different schema keys
   expect(JSON.parse(document.querySelector("output")!.value)).toEqual({
     image: { params: { aspect_ratio: "16:9", resolution: "2K" } },
   });
+});
+
+it("keeps image size and quality as independent published parameters", async () => {
+  readCatalog.mockResolvedValue([
+    model(
+      "图片模型甲",
+      "image.generate",
+      ["text2image"],
+      [field("size", ["1024x1024"]), field("quality", ["low", "high"])],
+    ),
+    model(
+      "图片模型乙",
+      "image.generate",
+      ["text2image"],
+      [field("size", ["2048x2048"])],
+    ),
+  ]);
+  show();
+  fireEvent.click(await screen.findByRole("radio", { name: "图片模型甲" }));
+  fireEvent.click(
+    within(screen.getByLabelText("尺寸")).getByRole("radio", {
+      name: "1024 × 1024",
+    }),
+  );
+  fireEvent.click(
+    within(screen.getByLabelText("画质")).getByRole("radio", { name: "高" }),
+  );
+  expect(
+    JSON.parse(document.querySelector("output")!.value).image.params,
+  ).toEqual({
+    size: "1024x1024",
+    quality: "high",
+  });
+  fireEvent.click(screen.getByRole("radio", { name: "图片模型乙" }));
+  expect(
+    JSON.parse(document.querySelector("output")!.value).image.params,
+  ).toBeUndefined();
+  expect(screen.queryByLabelText("画质")).toBeNull();
 });

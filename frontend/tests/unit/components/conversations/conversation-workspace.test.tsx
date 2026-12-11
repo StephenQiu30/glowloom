@@ -61,7 +61,7 @@ function setup(overrides: Partial<ConversationController> = {}) {
     unresolved: [],
     phase: "idle",
     skills: [featured],
-    settings: { budget: "1", skills: [existing] },
+    settings: { skills: [existing] },
     changeSettings: mockFn(),
     changeDraft: mockFn(),
     send: mockFn(),
@@ -147,7 +147,6 @@ it("selects the exact enabled skill version without changing the draft or sendin
   expect(screen.queryByText("未绑定技能")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "试一试：系列套图生成" }));
   expect(c.changeSettings).toHaveBeenCalledWith({
-    budget: "1",
     skills: [
       existing,
       {
@@ -182,7 +181,6 @@ it("首页 Agent 只显示当前项目可用的版本化技能，点击只选择
   expect(screen.queryByText("未绑定技能")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: featured.name }));
   expect(c.changeSettings).toHaveBeenCalledWith({
-    budget: "1",
     skills: [
       existing,
       {

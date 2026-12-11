@@ -48,10 +48,8 @@ import {
   type CatalogSkill,
 } from "./conversation-skill-picker";
 import { ConversationMediaSettings } from "./conversation-media-settings";
-import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { ComposerLight } from "@/components/generation/composer-light";
-import { Input } from "@/components/ui/input";
 import {
   Popover,
   PopoverAnchor,
@@ -175,8 +173,7 @@ export function ConversationComposer({
   }, [c.draft, textReference]);
   const [initial] = useState(() => structuredClone(editorDraft));
   const last = useRef(canonical(initial));
-  const budgetID = useId(),
-    hintID = useId();
+  const hintID = useId();
   useImperativeHandle(
     ref,
     () => ({
@@ -330,13 +327,9 @@ export function ConversationComposer({
   const preferences = (
     <ComposerHoverPopover
       width="media-preferences"
-      className={cn(
-        "gap-3",
-        drama &&
-          "max-h-(--radix-popover-content-available-height) overflow-y-auto",
-      )}
+      className="gap-3"
       aria-label={preferencesLabel}
-      hover={!drama}
+      hover={false}
       trigger={
         <ComposerToolbarButton
           type="button"
@@ -361,7 +354,9 @@ export function ConversationComposer({
         </ComposerToolbarButton>
       }
     >
-      <PopoverTitle>{preferencesLabel}</PopoverTitle>
+      <PopoverTitle className={cn(!drama && "sr-only")}>
+        {preferencesLabel}
+      </PopoverTitle>
       {drama && (
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm">对话模型</span>
@@ -378,20 +373,6 @@ export function ConversationComposer({
         }
       />
       {projectSetting}
-      <Field>
-        <FieldLabel htmlFor={budgetID}>本轮预算上限（元）</FieldLabel>
-        <Input
-          id={budgetID}
-          inputMode="decimal"
-          value={c.settings.budget}
-          onChange={(event) =>
-            c.changeSettings({
-              ...c.settings,
-              budget: event.target.value,
-            })
-          }
-        />
-      </Field>
     </ComposerHoverPopover>
   );
   const referenceControls = session ? (
