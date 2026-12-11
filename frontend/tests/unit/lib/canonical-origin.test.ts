@@ -168,11 +168,12 @@ it("ignores a legacy public origin when the canonical origin is missing", () => 
 
 const composeOrigins = [
   ...readFileSync("../docker-compose.yml", "utf8").matchAll(
-    /GLOWLOOM_PUBLIC_ORIGIN: "([^"\n]+)"/g,
+    /^\s+GLOWLOOM_PUBLIC_ORIGIN:\s+\$\{GLOWLOOM_PUBLIC_ORIGIN:-([^}\n]+)\}\s*$/gm,
   ),
 ].map((match) => match[1]);
-it("default Compose keeps frontend and backend on the actual localhost entry point", () => {
+it("default Compose gives Canvas, Backend and Frontend the same localhost entry point", () => {
   expect(composeOrigins).toEqual([
+    "http://localhost:1122",
     "http://localhost:1122",
     "http://localhost:1122",
   ]);

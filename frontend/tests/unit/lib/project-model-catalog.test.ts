@@ -79,9 +79,9 @@ it("derives the continuation from the response even when passed wider query and 
   ]);
 });
 
-it("includes later Canvas models and keeps the first definition of each parameter", async () => {
+it("reads later project model pages without merging separate release schemas", async () => {
   const project_id = "00000000-0000-4000-8000-000000000001";
-  const options = { params: { project_id, modality: "image", limit: 1 } };
+  const filter = { project_id, capability: "image.generate", limit: 1 };
   const first = {
     items: [
       {
@@ -119,31 +119,28 @@ it("includes later Canvas models and keeps the first definition of each paramete
     next_cursor: null,
   };
   list.mockResolvedValueOnce(first).mockResolvedValueOnce(last);
-  await expect(
-    requestCanvas("/generation/models/image", options),
-  ).resolves.toMatchObject({
-    data: [{ modelId: "first-release" }, { modelId: "second-release" }],
-  });
-  list.mockResolvedValueOnce(first).mockResolvedValueOnce(last);
-  await expect(
-    requestCanvas("/generation/options", options),
-  ).resolves.toMatchObject({
-    data: {
-      parameters: [{ key: "width", label: "First width" }, { key: "height" }],
-    },
-  });
+  await expect(readProjectModelCatalog(filter)).resolves.toEqual([
+    ...first.items,
+    ...last.items,
+  ]);
   expect(list).toHaveBeenLastCalledWith(
-    { project_id, capability: "image.generate", limit: 200, cursor: "next" },
-    {},
+    { ...filter, cursor: "next" },
+    undefined,
   );
   list.mockResolvedValueOnce(first).mockResolvedValueOnce(last);
   await expect(
-    requestCanvas("/generation/options", {
-      params: { ...options.params, release_id: "second-release" },
-    }),
-  ).resolves.toMatchObject({
-    data: {
-      parameters: [{ key: "width", label: "width" }, { key: "height" }],
-    },
-  });
+    findProjectModelVersion(filter, "second-release"),
+  ).resolves.toEqual(last.items[0]);
+});
+
+it("keeps retired Canvas request aliases out of the project model catalog", async () => {
+  const options = {
+    params: { project_id: "00000000-0000-4000-8000-000000000001" },
+  };
+  for (const alias of ["/generation/models/image", "/generation/options"]) {
+    await expect(requestCanvas(alias, options)).rejects.toMatchObject({
+      code: 50100,
+    });
+  }
+  expect(list).not.toHaveBeenCalled();
 });

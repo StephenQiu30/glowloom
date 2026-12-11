@@ -4,8 +4,30 @@ modules:
 lint:
   use:
     - STANDARD
-  except:
-    - PACKAGE_VERSION_SUFFIX
+  # Published gRPC names and shared message types are part of the wire contract.
+  ignore_only:
+    PACKAGE_VERSION_SUFFIX:
+      - api/proto/glowloom/agent/runtime.proto
+      - api/proto/glowloom/canvas/authority.proto
+      - api/proto/glowloom/canvas/lifecycle.proto
+      - api/proto/glowloom/canvas/runtime.proto
+    SERVICE_SUFFIX:
+      - api/proto/glowloom/agent/runtime.proto
+      - api/proto/glowloom/canvas/authority.proto
+      - api/proto/glowloom/canvas/lifecycle.proto
+      - api/proto/glowloom/canvas/runtime.proto
+    RPC_REQUEST_RESPONSE_UNIQUE:
+      - api/proto/glowloom/agent/runtime.proto
+      - api/proto/glowloom/canvas/lifecycle.proto
+      - api/proto/glowloom/canvas/runtime.proto
+    RPC_REQUEST_STANDARD_NAME:
+      - api/proto/glowloom/agent/runtime.proto
+      - api/proto/glowloom/canvas/lifecycle.proto
+      - api/proto/glowloom/canvas/runtime.proto
+    RPC_RESPONSE_STANDARD_NAME:
+      - api/proto/glowloom/agent/runtime.proto
+      - api/proto/glowloom/canvas/lifecycle.proto
+      - api/proto/glowloom/canvas/runtime.proto
 breaking:
   use:
     - FILE

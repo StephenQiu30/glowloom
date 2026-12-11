@@ -110,7 +110,7 @@
 ```mermaid
 flowchart LR
   Browser[浏览器] <-->|HTTP / SSE / WS| FE[Frontend<br/>Next.js :1122]
-  FE <-->|同站代理 HTTP / SSE / WS| BE[Glowloom Backend<br/>Go 模块化单体 :1123]
+  FE <-->|同源 HTTP / SSE 代理| BE[Glowloom Backend<br/>Go 模块化单体 :8080]
 
   subgraph Go 单体进程内高内聚模块
     BE --- M_ID[identity 身份与账号]
@@ -126,7 +126,8 @@ flowchart LR
   BE <-->|缓存 / 限流 / 短期状态| RD[(Redis)]
   BE <-->|对象读写| COS[(对象存储 COS)]
 
-  BE <-->|gRPC + Protobuf| Canvas[Canvas Runtime<br/>Node.js / Fastify / Yjs · gRPC :4402]
+  FE <-->|同源 WebSocket 代理| Canvas[Canvas<br/>Yjs / MCP / 独立存储]
+  BE <-->|gRPC + Protobuf| Canvas
   BE <-->|双向 gRPC + Server Stream| Agent[Agent Runtime<br/>Node.js / Pi · gRPC :4402]
   Agent <-->|独立 agent schema| PG
 ```
@@ -134,8 +135,8 @@ flowchart LR
 | 服务        | 技术栈                 | 唯一职责                                                     | 通信方式                           |
 | ----------- | ---------------------- | ------------------------------------------------------------ | ---------------------------------- |
 | `frontend`  | Next.js / React / TS   | 界面呈现、同站代理、消费 `@glowloom/canvas` 公开协作内核子路径           | 对外 HTTP/WS/SSE；对内直连 `backend` |
-| `backend`   | Go 模块化单体          | 全部核心业务权威、认证授权、计费、媒体/文档处理、后台任务    | 对外 HTTP/SSE/WS；对 `canvas`/`agent` 走 gRPC |
-| `canvas`    | Node.js / Fastify / Yjs | 无状态 Yjs 候选合并与投影计算（无 DB 访问） | gRPC `:4402`，探针与内部兼容 HTTP `:4400` |
+| `backend`   | Go 模块化单体          | 全部核心业务权威、认证授权、计费、媒体/文档处理、后台任务    | 内网 HTTP `8080` 供前端代理，和 Canvas／Agent 通过 gRPC 集成 |
+| `canvas`    | Node.js / Fastify / Yjs | 负责画布持久化、Yjs 协作和 Canvas MCP，使用独立数据库 | gRPC 计算 `4402`、生命周期 `4411`，HTTP 与 WebSocket `4410` |
 | `agent`     | Node.js / Pi / Temporal | Agent 会话、规划与恢复执行（独立 `agent` schema），旧 Mastra 运行沿原路径收尾 | gRPC `:4402`、内部 MCP 与模型网关，HTTP 探针 `:4401` |
 | `workspace` | Next.js / Fumadocs     | 项目知识库阅读与搜索（`:1130`）                              | 独立静态/预渲染站点                |
 
@@ -143,7 +144,7 @@ flowchart LR
 
 实施改造时，以下微服务过渡产物将按阶段有序移除（不保留兼容双轨或空壳目录）：
 
-1. **独立网关层**：移除 `backend/gateway/`（`main.go`、`app/`、`proxy/`、`Dockerfile`）及 Compose 中的 `gateway` 服务；`backend` 直接监听公开端口 `1123`（容器内 `8080`），前端 `GLOWLOOM_BACKEND_ORIGIN` 直指 `http://backend:18080`。
+1. **独立网关层**：移除 `backend/gateway/`（`main.go`、`app/`、`proxy/`、`Dockerfile`）及 Compose 中的 `gateway` 服务；`backend` 的 Go HTTP 监听容器内回环 `18080`，通过私网 `backend:8080` 接收前端代理请求。
 2. **独立 Go 计算微服务**：
    - 移除 `backend/creation/main.go`、`creation/app/`、`creation/Dockerfile` 及 Compose `creation` 服务；TXT/DOCX 提取直接由进程内 `creation/document` 包调用，配 `semaphore.Weighted` 控制并发上限。
    - 移除 `backend/media/main.go`、`media/app/`、`media/Dockerfile` 及 Compose `media` 服务；WebM→H264 MP4 规范化由进程内 `media/processing` 调用本地 FFmpeg，配 `semaphore.Weighted` 与受控临时目录。
@@ -288,9 +289,9 @@ Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go �
 #### 7.6 精简后的部署与开发拓扑
 
 - `docker-compose.yml` 应用服务收敛为 5 个：
-  1. `frontend`（Next.js，宿主 `127.0.0.1:1122`，直连 `http://backend:18080`）
-  2. `backend`（Go 单体，公开 HTTP 宿主 `127.0.0.1:1123 -> 18080`，Agent 内部协议按设计48部署）
-  3. `canvas`（Node.js Yjs 运行时，内网 gRPC `4402`，HTTP `4400`）
+  1. `frontend`（Next.js，宿主 `127.0.0.1:1122`，同源代理到 `http://backend:8080` 和 `http://canvas:4410`）
+  2. `backend`（Go 单体，私网 HTTP `8080` 和业务 gRPC `4403`，容器内 Go HTTP 回环端口 `18080`）
+  3. `canvas`（独立画布服务，内网计算 gRPC `4402`、HTTP／WebSocket／MCP `4410`、生命周期 gRPC `4411`）
   4. `agent`（Node.js Pi 运行时与 Temporal 客户端，内网 gRPC `4402`，HTTP 探针 `4401`）
   5. `workspace`（Fumadocs 知识库，宿主 `127.0.0.1:1130`）
 - 移除 `gateway`、`creation`、`media`、`worker`、`relay` 五个冗余容器及其专属环境变量（`GLOWLOOM_GATEWAY_*`、`GLOWLOOM_CREATION_EXTRACTION_*`、`GLOWLOOM_MEDIA_NORMALIZATION_*`）。
@@ -317,7 +318,7 @@ Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go �
 
 | ID           | 前置与动作                                         | 可观察接受结果                                                      |
 | ------------ | -------------------------------------------------- | ------------------------------------------------------------------- |
-| CASE-GOMO-01 | 单一 `glowloom` 进程启动，经 `1123` 访问公开 `/api` | 认证、Cookie、CSRF、幂等、SSE、WebSocket 与改造前合同完全一致       |
+| CASE-GOMO-01 | 单一 `glowloom` 进程启动，经前端 `1122` 同源访问公开 `/api` | 认证、Cookie、CSRF、幂等、SSE、WebSocket 与改造前合同完全一致       |
 | CASE-GOMO-02 | 上传 WebM 视频与导入 TXT/DOCX 文档                 | 单体进程内经有界信号量完成规范化与文本提取，无独立计算容器，临时文件无泄漏 |
 | CASE-GOMO-03 | 并发报价确认、账号撤权与项目关闭                   | 本地 PostgreSQL ACID 事务保证唯一预占、立即撤权生效与引用保护       |
 | CASE-GOMO-04 | 画布多人并发编辑触发 Go → Canvas gRPC `Prepare`    | Protobuf 二进制更新正确合并并投影；超时取消能及时释放服务端计算槽   |

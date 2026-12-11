@@ -147,7 +147,7 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | [`docker-compose.yml`](docker-compose.yml) | 正式应用入口，启动前端、Backend、Canvas、Agent 和 Workspace。 | `docker compose up -d --build --wait` |
 | [`docker-compose-env.yml`](docker-compose-env.yml) | 环境启动入口，启动 PostgreSQL、Redis、Kafka 和 Temporal，管理私有网络及持久卷。 | `docker compose -f docker-compose-env.yml up -d --wait` |
 | [`.env.example`](.env.example) 与本地 `.env` | 两个入口共用的变量模板和实例配置。 | 配置实际连接和密钥后启动。 |
-| [`backend/buf.yaml`](backend/buf.yaml)、[`backend/buf.gen.yaml`](backend/buf.gen.yaml) | Proto 模块 lint/breaking 规则，以及 Go 和 gRPC 代码生成插件配置。 | 可在 `backend/` 手动执行 `buf lint`、`buf generate`；当前 CI 工作流没有执行 Buf 校验或生成一致性检查。 |
+| [`backend/buf.yaml`](backend/buf.yaml)、[`backend/buf.gen.yaml`](backend/buf.gen.yaml) | Proto 模块 lint/breaking 规则，以及 Go 和 gRPC 代码生成插件配置。 | Backend CI 检查 lint、协议兼容性与 Go 生成一致性。可在 `backend/` 使用 Buf 1.69.0、`protoc-gen-go` 1.36.12 和 `protoc-gen-go-grpc` 1.6.1 复现。 |
 | [`backend/.golangci.yml`](backend/.golangci.yml) | Go lint/format 规则；由 `golangci-lint` 自动发现。 | CI 在 `backend/` 执行 `golangci-lint run ./...`，会读取此配置。 |
 | [`backend/observability/alerts.yaml`](backend/observability/alerts.yaml) | Prometheus 告警规则，引用 Go 日志投影、拒绝和未确认投递指标；仓库内没有 Prometheus 服务或自动加载配置。 | 接入外部 Prometheus 的规则加载配置后才生效；可用 `promtool check rules backend/observability/alerts.yaml` 校验。 |
 | `agent/`、`canvas/`、`frontend/`、`workspace/` 下的 `pnpm-workspace.yaml` | 各独立 Node 项目的 pnpm 安装策略（如允许哪些依赖运行构建脚本、例外的新版本等待期）；它们没有声明一个跨目录共享 workspace。 | CI 在对应项目目录安装依赖时读取；各项目配置不同，不合并。 |
@@ -157,7 +157,7 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | `agent/resources/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
 
 
-截图中的 `alerts.yaml` 只在外部 Prometheus 加载后才生效。Buf 配置目前没有 CI 门禁；技能元数据和 pnpm 策略则分别由技能发布流程和 pnpm 安装流程消费。
+截图中的 `alerts.yaml` 只在外部 Prometheus 加载后才生效。技能元数据和 pnpm 策略分别由技能发布流程和 pnpm 安装流程读取。
 
 ## 仓库结构
 

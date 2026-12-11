@@ -76,6 +76,8 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
@@ -93,6 +95,34 @@ jobs:
           cache_dependency_path: |
             agent/pnpm-lock.yaml
             canvas/pnpm-lock.yaml
+      - name: Check protobuf compatibility and generated Go
+        shell: bash
+        env:
+          PROTO_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          tools="$RUNNER_TEMP/proto-tools"
+          mkdir -p "$tools"
+          curl -fsSL --retry 3 https://github.com/bufbuild/buf/releases/download/v1.69.0/buf-Linux-x86_64 -o "$tools/buf"
+          echo "c1989e0f23143c044cc4f3e1d5c0d3453fa5f83f8330aed6bab76080192740b2  $tools/buf" | sha256sum --check
+          chmod +x "$tools/buf"
+          export PATH="$tools:$PATH"
+          GOBIN="$tools" go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+          GOBIN="$tools" go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.1
+          buf lint
+          base="$PROTO_BASE_SHA"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base="$(git rev-parse HEAD^)"
+          fi
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          baseline="$RUNNER_TEMP/proto-baseline"
+          mkdir -p "$baseline"
+          git -C .. archive "$base" -- backend/buf.yaml backend/api/proto | tar -x -C "$baseline"
+          buf breaking --against "$baseline/backend"
+          generated="$RUNNER_TEMP/proto-generated"
+          buf generate --output "$generated"
+          diff -ru internal/gen "$generated/internal/gen"
       - name: Build Go
         run: go build ./...
       - name: Check full Go quality

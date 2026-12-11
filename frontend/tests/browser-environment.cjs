@@ -33,7 +33,13 @@ class BrowserEnvironment extends BaseEnvironment {
     };
     this.global.fetch = (input, init) =>
       globalThis.fetch(input, nodeRequestInit(init));
-    this.global.URL.createObjectURL ??= globalThis.URL.createObjectURL;
+    // jsdom does not load blob URLs. Keep native object URLs for Node blobs,
+    // while DOM File previews use an opaque URL from their own browser realm.
+    let nextPreview = 0;
+    this.global.URL.createObjectURL ??= (blob) =>
+      blob instanceof this.global.Blob
+        ? `blob:${this.global.location.origin}/jest-preview-${++nextPreview}`
+        : globalThis.URL.createObjectURL(blob);
     this.global.URL.revokeObjectURL ??= globalThis.URL.revokeObjectURL;
     for (const name of [
       "Response",
