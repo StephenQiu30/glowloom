@@ -210,7 +210,7 @@ jobs:
             echo "The offline importer accepted a source with unpublished Canvas events"
             exit 1
           fi
-          rg -q 'drain pending Canvas outbox' "$RUNNER_TEMP/canvas-preflight.log"
+          grep -Fq 'drain pending Canvas outbox' "$RUNNER_TEMP/canvas-preflight.log"
           # The fixture's already tested events model a drained source snapshot.
           psql "$GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN" -X -v ON_ERROR_STOP=1 -c \
             "UPDATE infra.outbox SET published_at=clock_timestamp() WHERE topic IN ('glowloom.canvas.document_changed','glowloom.canvas.collaboration_committed')"
