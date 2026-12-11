@@ -99,7 +99,7 @@ docker compose up -d --build --no-deps --wait frontend
 
 Backend、Canvas 和前端复用同一个 `GLOWLOOM_PUBLIC_ORIGIN`，本地默认为 `http://localhost:1122`。Canvas、Agent、Yjs 计算及 worker/relay 的健康检查使用容器内端口。
 
-基础设施入口启动 PostgreSQL、Redis、Kafka 和 Temporal。COS 和可选的 Milvus 由环境提供。部署前核对 `.env`、身份密钥和数据库结构。
+基础设施入口启动 PostgreSQL、Redis、Kafka 和 Temporal。运行 `--role=all` 时，Backend 的 Worker 需要通过 `GLOWLOOM_OBJECT_STORAGE_CONFIG` 配置可访问的 COS 写入配置及其凭据。Milvus 按语义检索需要由环境提供。部署前核对 `.env`、身份密钥和数据库结构。
 
 部署管理员创建空业务库 `glowloom`、`glowloom_app NOLOGIN NOSUPERUSER`、加入该组的业务运行账号及独立的受限 `glowloom_agent LOGIN NOSUPERUSER`，再配置登录凭据。由结构所有者执行一次空库初始化：
 
