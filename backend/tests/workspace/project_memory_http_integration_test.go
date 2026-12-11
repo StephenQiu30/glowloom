@@ -1,6 +1,8 @@
 package workspace_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"sync"
@@ -66,7 +68,22 @@ func TestProjectMemoryHTTPPublishesCurrentRevisionIntoAgentSnapshot(t *testing.T
 	if empty := view(); empty.Items == nil || len(empty.Items) != 0 || !empty.CanEdit {
 		t.Fatalf("unexpected empty project: %+v", empty)
 	}
-	emptyVersion := snapshot()["project_memory_version"]
+	initial := snapshot()
+	emptyVersion := initial["project_memory_version"]
+	projectJSON, err := json.Marshal(initial["project"])
+	if err != nil {
+		t.Fatalf("marshal project snapshot: %v", err)
+	}
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal(projectJSON, &settings); err != nil {
+		t.Fatalf("decode project snapshot: %v", err)
+	}
+	if string(settings["id"]) != `"`+project.String()+`"` ||
+		string(settings["revision"]) != "1" ||
+		string(settings["style_subtype"]) != "null" ||
+		string(settings["style_preset_id"]) != "null" {
+		t.Fatalf("project settings contract changed: %s", projectJSON)
+	}
 	canvasID := uuid.New()
 	lifecycleFixtureSQL(t, db, "INSERT INTO canvas.document(id,project_id,name) VALUES(?,?,'开场')", canvasID, project)
 	agentSnapshot := agentwire.NewBoundary(db, nil).Capabilities.Snapshot
@@ -134,6 +151,45 @@ func TestProjectMemoryHTTPPublishesCurrentRevisionIntoAgentSnapshot(t *testing.T
 		t.Fatalf("project archival/edit authority: %d %s", archive.Code, archive.Body)
 	}
 	write(uuid.NewString(), `{"expected_revision":3,"statement":"已归档"}`, 409)
+}
+
+func TestAgentProjectEvidenceVersionTracksPublishedChunks(t *testing.T) {
+	ctx, db := workspaceMigrationDB(t)
+	actor, project := lifecycleActorProject(ctx, t, db)
+	lifecycleFixtureSQL(t, db, `UPDATE workspace.project SET description=repeat('字',2500) WHERE id=?`, project)
+	boundary := agentwire.NewBoundary(db, nil)
+	version, err := boundary.ActiveProjectEvidenceVersion(ctx, uuid.New())
+	if err != nil || version != "" {
+		t.Fatalf("empty evidence version = %q, %v", version, err)
+	}
+	readVersion := func() string {
+		t.Helper()
+		version, err := boundary.ActiveProjectEvidenceVersion(ctx, project)
+		decoded, decodeErr := hex.DecodeString(version)
+		if err != nil || decodeErr != nil || len(decoded) != sha256.Size {
+			t.Fatalf("invalid version = %q, %v", version, err)
+		}
+		return version
+	}
+	brief := readVersion()
+	// Change only the last chunk to verify that it contributes to the version.
+	lifecycleFixtureSQL(t, db, `UPDATE workspace.project SET description=repeat('字',2499)||'尾' WHERE id=?`, project)
+	updated := readVersion()
+	if brief == updated {
+		t.Fatal("changing the last brief chunk preserved the previous version")
+	}
+
+	resp := projectHTTPRequest(ctx, memoryRouter(db, actor), http.MethodPut,
+		"/api/projects/"+project.String()+"/memory/direction", uuid.NewString(),
+		[]byte(`{"expected_revision":0,"statement":"保留同期声"}`))
+	var revision workspace.ProjectMemory
+	if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &revision) != nil {
+		t.Fatalf("invalid evidence receipt: %d %s", resp.Code, resp.Body)
+	}
+	withDecision := readVersion()
+	if withDecision == updated || readVersion() != withDecision {
+		t.Fatal("the evidence version did not change once when the decision was published")
+	}
 }
 
 func TestProjectMemoryTeamMemberReceivesPublishedDecisionsUntilRevoked(t *testing.T) {

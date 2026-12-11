@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.26.11-alpine AS build
+FROM golang:1.26.12-alpine AS build
 ARG GOPROXY="https://goproxy.cn,direct"
 ENV GOPROXY=${GOPROXY}
 WORKDIR /src

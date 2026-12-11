@@ -2,15 +2,11 @@ package agent
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
-	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 
 	"github.com/google/uuid"
@@ -22,7 +18,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
-	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -87,130 +82,10 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 		b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: binding.descriptor})
 	}
 	b.Capabilities.Snapshot = func(ctx context.Context, s domain.Scope) (any, error) {
-		var out map[string]any
-		err := database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			actor := app.Principal(s)
-			project, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, actor, s.ProjectID, false)
-			if err != nil {
-				return err
-			}
-			if project.OwnerScopeID != s.ScopeID {
-				return domain.ErrGrant
-			}
-			canvases, err := canvasService(tx).List(ctx, actor, s.ProjectID)
-			if err != nil {
-				return err
-			}
-			script, err := scriptService(tx).Workspace(ctx, scriptwire.Actor(actor), s.ProjectID)
-			if err != nil {
-				return err
-			}
-			memory, err := workspacepg.ReadActiveProjectMemories(tx, s.ProjectID)
-			if err != nil {
-				return err
-			}
-			var facts map[string]any
-			if err := tx.Raw(`SELECT id,revision,name,description,aspect_ratio,resolution,style_type,style_subtype,style_preset_id FROM workspace.project WHERE id=?`, s.ProjectID).Scan(&facts).Error; err != nil {
-				return err
-			}
-			out = map[string]any{
-				"canvases": canvases, "script": script, "project": facts,
-				"project_memory": memory, "project_memory_version": workspacepg.ProjectMemoryVersion(memory),
-			}
-			if s.CanvasID != nil {
-				for _, doc := range canvases {
-					if doc.ID == *s.CanvasID {
-						out["active_canvas"] = doc
-						return nil
-					}
-				}
-				target, err := canvasTargetScope(ctx, tx, s)
-				if err != nil {
-					return err
-				}
-				doc, err := canvasService(tx).Get(ctx, app.Principal(target), *s.CanvasID)
-				if err != nil {
-					return businessError(err)
-				}
-				out["active_canvas"] = doc
-			}
-			return nil
-		})
-		return out, err
+		return b.projectSnapshot(ctx, s)
 	}
-	b.Capabilities.RunSnapshot = func(ctx context.Context, g domain.Grant) (any, error) {
-		g, err := b.Store.ValidateGrant(ctx, g)
-		if err != nil {
-			return nil, err
-		}
-		authority, err := b.Store.CurrentAuthority(ctx, g.RootRunID)
-		if err != nil {
-			return nil, err
-		}
-		out, err := b.Capabilities.Snapshot(ctx, g.Scope)
-		if err != nil {
-			return nil, err
-		}
-		deliveries, err := shotDeliverySnapshot(ctx, database.WithContext(ctx), g)
-		if err != nil {
-			return nil, err
-		}
-		view := out.(map[string]any)
-		view["shot_deliveries"] = deliveries
-		completion, err := goalCompletion(authority.GoalContract, deliveries)
-		if err != nil {
-			return nil, err
-		}
-		cost, err := b.Store.CostSnapshot(ctx, g.RootRunID)
-		if err != nil {
-			return nil, err
-		}
-		view["goal_contract"] = authority.GoalContract
-		view["goal_completion"] = completion
-		operations, err := productionOperationsSnapshot(ctx, database.WithContext(ctx), g)
-		if err != nil {
-			return nil, err
-		}
-		view["production_operations"] = operations
-		view["cost"] = cost
-		return view, nil
-	}
+	b.Capabilities.RunSnapshot = b.runSnapshot
 	return b
-}
-
-// ActiveProjectMemory reads currently confirmed L3 project constraints and version hash.
-func (b *Boundary) ActiveProjectMemory(ctx context.Context, projectID uuid.UUID) (any, string, error) {
-	items, err := workspacepg.ReadActiveProjectMemories(b.db.WithContext(ctx), projectID)
-	if err != nil {
-		return nil, "", err
-	}
-	return items, workspacepg.ProjectMemoryVersion(items), nil
-}
-
-// ActiveProjectEvidenceVersion computes a deterministic version hash over currently
-// authorized project evidence sources so Agent can invalidate stale session summaries
-// whenever documents, scripts, or project decisions change.
-func (b *Boundary) ActiveProjectEvidenceVersion(ctx context.Context, projectID uuid.UUID) (string, error) {
-	var rows []struct {
-		Kind            string
-		ID              string
-		Revision        int64
-		IdentityVersion string
-	}
-	if err := b.db.WithContext(ctx).Raw(
-		`SELECT DISTINCT kind, id::text AS id, revision, identity_version FROM workspace.current_project_evidence WHERE project_id = ? ORDER BY kind, id, revision, identity_version`,
-		projectID,
-	).Scan(&rows).Error; err != nil {
-		return "", err
-	}
-	if len(rows) == 0 {
-		return "", nil
-	}
-	h := sha256.New()
-	for _, r := range rows {
-		_, _ = fmt.Fprintf(h, "%s:%s:%d:%s\n", r.Kind, r.ID, r.Revision, r.IdentityVersion)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // AtomicTool executes a business tool in the transaction that owns its receipt.

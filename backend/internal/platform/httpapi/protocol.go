@@ -96,28 +96,37 @@ func Middleware(origin string) gin.HandlerFunc {
 	}
 }
 
-// Decode accepts exactly one JSON object, unknown fields are rejected and bodies are bounded.
+// Decode reads a single JSON value under the default request limit.
 func Decode(c *gin.Context, out any) bool {
+	return DecodeLimit(c, out, 1<<20)
+}
+
+// DecodeLimit uses the public JSON contract with an endpoint-specific body limit.
+func DecodeLimit(c *gin.Context, out any, maxBytes int64) bool {
 	contentType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
 	if err != nil || contentType != "application/json" {
-		WriteProblem(c, 415, "unsupported_media_type", nil)
+		WriteProblem(c, http.StatusUnsupportedMediaType, "unsupported_media_type", nil)
 		return false
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			WriteProblem(c, 413, "request_too_large", nil)
-		} else {
-			WriteProblem(c, 422, "invalid_request", nil)
-		}
+		writeDecodeProblem(c, err)
 		return false
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
-		WriteProblem(c, 422, "invalid_request", nil)
+		writeDecodeProblem(c, err)
 		return false
 	}
 	return true
+}
+
+func writeDecodeProblem(c *gin.Context, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		WriteProblem(c, http.StatusRequestEntityTooLarge, "request_too_large", nil)
+		return
+	}
+	WriteProblem(c, http.StatusUnprocessableEntity, "invalid_request", nil)
 }

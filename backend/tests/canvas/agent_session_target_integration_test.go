@@ -2,13 +2,13 @@ package canvas_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,56 +16,67 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
+type agentSessionTargetRuntime struct {
+	agentpb.UnimplementedAgentRuntimeServer
+	created atomic.Int32
+	records sync.Map
+}
+
+func (r *agentSessionTargetRuntime) CreateSession(_ context.Context, in *agentpb.CreateSessionRequest) (*agentpb.SessionPayloadResponse, error) {
+	r.created.Add(1)
+	identity := in.GetIdentity()
+	session := runtimeclient.SessionView{
+		Id: uuid.NewSHA1(uuid.NameSpaceOID, []byte(in.GetRequestId())).String(), ActorId: identity.GetActorId(),
+		OrgId: identity.GetOrgId(), ScopeId: identity.GetScopeId(), ProjectId: identity.GetProjectId(), Title: in.GetTitle(),
+	}
+	if canvasID := in.GetCanvasId(); canvasID != "" {
+		session.CanvasId = &canvasID
+	}
+	raw, err := json.Marshal(session)
+	if err != nil {
+		return nil, err
+	}
+	r.records.Store(session.Id, raw)
+	return &agentpb.SessionPayloadResponse{StatusCode: http.StatusCreated, PayloadJson: raw}, nil
+}
+
+func (r *agentSessionTargetRuntime) GetSession(_ context.Context, in *agentpb.GetSessionRequest) (*agentpb.SessionPayloadResponse, error) {
+	raw, ok := r.records.Load(in.GetSessionId())
+	if !ok {
+		return &agentpb.SessionPayloadResponse{StatusCode: http.StatusNotFound}, nil
+	}
+	return &agentpb.SessionPayloadResponse{StatusCode: http.StatusOK, PayloadJson: raw.([]byte)}, nil
+}
+
 func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
-	var created atomic.Int32
-	var records sync.Map
-	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			row, found := records.Load(strings.TrimPrefix(r.URL.Path, "/internal/agent/sessions/"))
-			if !found {
-				http.NotFound(w, r)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			if err := json.NewEncoder(w).Encode(row); err != nil {
-				t.Error(err)
-			}
-			return
-		}
-		if r.Method != http.MethodPost || r.URL.Path != "/internal/agent/sessions" {
-			http.NotFound(w, r)
-			return
-		}
-		var in runtimeclient.CreateSessionRequest
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			http.Error(w, "invalid fixture input", 400)
-			return
-		}
-		created.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		session := runtimeclient.SessionView{Id: uuid.NewSHA1(uuid.NameSpaceOID, []byte(in.RequestId)).String(), ActorId: in.ActorId, OrgId: in.OrgId, ScopeId: in.ScopeId, ProjectId: in.ProjectId, CanvasId: in.CanvasId, Title: in.Title}
-		records.Store(session.Id, session)
-		if err := json.NewEncoder(w).Encode(session); err != nil {
-			t.Error(err)
-		}
-	}))
-	t.Cleanup(runtime.Close)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	runtime := &agentSessionTargetRuntime{}
+	server := grpc.NewServer()
+	agentpb.RegisterAgentRuntimeServer(server, runtime)
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- server.Serve(listener) }()
+	t.Cleanup(func() {
+		server.Stop()
+		require.NoError(t, <-serveDone)
+	})
 
 	owner, member, team, _ := newTeamLiveFixtures(t, func(cfg *config.Config) {
-		cfg.AgentOrigin = runtime.URL
+		cfg.AgentOrigin = "grpc://" + listener.Addr().String()
 		cfg.AgentBusinessToken = uuid.NewString()
 		cfg.AgentServiceToken = uuid.NewString()
 	})
@@ -171,7 +182,7 @@ func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
 	require.NoError(t, json.Unmarshal(call(member, http.MethodPost, sessions, map[string]any{"request_id": uuid.New(), "title": "已有团队画布", "canvas_id": owner.doc.ID}, 201), &shared))
 	require.NotNil(t, shared.CanvasId)
 	require.Equal(t, owner.doc.ID.String(), *shared.CanvasId)
-	require.EqualValues(t, 3, created.Load())
+	require.EqualValues(t, 3, runtime.created.Load())
 
 	call(owner, http.MethodPost, "/api/teams/"+team.String()+"/members/"+member.actor.ID.String()+"/remove",
 		map[string]string{"expected_revision": "1", "reason": "本次团队合作已经结束"}, 204)

@@ -473,8 +473,7 @@ func (h *PublicHandler) Update(c *gin.Context) {
 		return
 	}
 	var input UpdateSessionRequest
-	if c.ShouldBindJSON(&input) != nil {
-		send(c, nil, domain.ErrInvalid)
+	if !httpapi.Decode(c, &input) {
 		return
 	}
 	switch input.Action {

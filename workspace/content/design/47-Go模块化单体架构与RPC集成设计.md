@@ -2,6 +2,8 @@
 
 状态：已确认方向（RPC 方案 A 与保留 Kafka 已由 `SRC-GO-MONO-02` 确认）。唯一需求来源：[需求32：Go模块化单体架构改造需求](../requirement/32-Go模块化单体架构改造需求.md#src-go-mono-01)。本设计自 2026-11-25 起替代原 Go 微服务拆分设计（已清理删除，历史见 Git）；实施进度与调度仍只在 [BACKLOG](../../../BACKLOG.md) 维护。
 
+编码、HTTP 适配与持久化执行遵循[项目 Go、Gin 与 GORM 规范](../../PROJECT.md#go-engineering-standards)。本设计维护领域所有权、依赖方向和业务合同。
+
 ## 1. 设计目标、约束与对应规格
 
 需求来源为 [需求32](../requirement/32-Go模块化单体架构改造需求.md)。

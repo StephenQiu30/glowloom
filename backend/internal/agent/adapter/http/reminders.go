@@ -9,6 +9,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
 type reminderSettingsStore interface {
@@ -18,6 +19,7 @@ type reminderSettingsStore interface {
 
 type reminderSettingsHandler struct{ store reminderSettingsStore }
 
+// RegisterReminderSettings exposes the current account's reminder preferences.
 func RegisterReminderSettings(group *gin.RouterGroup, store reminderSettingsStore) {
 	handler := reminderSettingsHandler{store: store}
 	group.GET("/me/agent/reminder-settings", handler.read)
@@ -42,6 +44,7 @@ func (h reminderSettingsHandler) read(c *gin.Context) {
 	send(c, settings, err)
 }
 
+// ReminderSettingsUpdate replaces the account's preferences at the expected revision.
 type ReminderSettingsUpdate struct {
 	ReferenceVideo  *bool  `json:"reference_video" binding:"required"`
 	ModelChange     *bool  `json:"model_change" binding:"required"`
@@ -67,7 +70,7 @@ func (h reminderSettingsHandler) save(c *gin.Context) {
 		return
 	}
 	var update ReminderSettingsUpdate
-	if !decodeBounded(c, &update, 4096) {
+	if !httpapi.DecodeLimit(c, &update, 4096) {
 		return
 	}
 	if update.ReferenceVideo == nil || update.ModelChange == nil || update.Revision == nil {

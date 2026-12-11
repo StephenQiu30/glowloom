@@ -49,6 +49,9 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			checkedInfra++
 		}
 		for _, dependency := range pkg.Imports {
+			if inner && (dependency == "github.com/gin-gonic/gin" || strings.HasPrefix(dependency, "github.com/gin-gonic/gin/") || dependency == "gorm.io/gorm" || strings.HasPrefix(dependency, "gorm.io/")) {
+				t.Errorf("application and domain must receive framework-free contracts: %s -> %s", source, dependency)
+			}
 			if !strings.HasPrefix(dependency, module) {
 				continue
 			}
