@@ -1,6 +1,12 @@
 "use client";
 
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -80,6 +86,7 @@ export function ComposerChoiceMenu({
   alignOffset,
   children,
   onChange,
+  onOpen,
 }: {
   trigger: ReactElement;
   label: string;
@@ -90,8 +97,13 @@ export function ComposerChoiceMenu({
   align?: ComponentProps<typeof DropdownMenuContent>["align"];
   children: ReactNode;
   onChange: (value: string) => void;
+  onOpen?: () => void;
 }) {
   const menu = useHoverDropdown(!disabled);
+  const opened = useEffectEvent(() => onOpen?.());
+  useEffect(() => {
+    if (menu.open) opened();
+  }, [menu.open]);
   return (
     <DropdownMenu
       modal={false}

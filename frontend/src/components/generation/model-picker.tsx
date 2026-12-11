@@ -5,7 +5,7 @@ import { modelAvailableForMode } from "./model-availability";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 
 import type { ComponentProps } from "react";
-import { providerConnectionName } from "@/lib/provider-connection-name";
+import { modelPickerLabel } from "./model-picker-label";
 import { Box, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,7 +22,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { PopoverClose } from "@/components/ui/popover";
-import { DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenuItem,
+  DropdownMenuRadioItem,
+} from "@/components/ui/dropdown-menu";
 import { SelectGroup, SelectContent, SelectItem } from "@/components/ui/select";
 import styles from "./model-picker.module.css";
 
@@ -195,7 +198,9 @@ function modelParameterHighlights(
   const ratio = fields.find(
     ({ field }) => field === "aspect_ratio" || field === "ratio",
   );
-  const imageSize = fields.find(({ field }) => field === "size");
+  const imageSize = fields.find(
+    ({ field }) => field === "size" || field === "image_size",
+  );
   const quality = fields.find(({ field }) => field === "quality");
   const highlights: string[] = [];
 
@@ -291,6 +296,7 @@ export function ModelPicker({
   value,
   disabled,
   onSelect,
+  onOpen,
   onChooseProject,
   compact,
   label = "生成模型",
@@ -307,23 +313,18 @@ export function ModelPicker({
   value: string | null | undefined;
   disabled: boolean;
   onSelect: (model: API.ModelResponse) => void;
+  onOpen?: () => void;
   onChooseProject?: () => void;
   compact?: boolean;
 }) {
   const choices = models.flatMap((model) => {
     const id = model.current_version?.id;
     if (!id || !modelAvailableForMode(model, mode)) return [];
-    const name = model.display_name || model.key || "未命名模型";
-    const provider = model.provider_name
-      ? providerConnectionName({ name: model.provider_name })
-      : undefined;
     return [
       {
         id,
         model,
-        name,
-        description:
-          provider && !name.endsWith(` · ${provider}`) ? provider : undefined,
+        name: modelPickerLabel(model),
         features: modelParameterHighlights(model, mode),
       },
     ];
@@ -380,9 +381,10 @@ export function ModelPicker({
     <ComposerChoiceMenu
       label={label}
       value={current?.id ?? ""}
-      disabled={disabled || !choices.length}
+      disabled={disabled || (!choices.length && !onOpen)}
       align={compact ? "end" : "start"}
       className={cn(styles.list, styles.detail)}
+      onOpen={onOpen}
       onChange={(next) => {
         const choice = choices.find(({ id }) => id === next);
         if (choice) onSelect(choice.model);
@@ -417,7 +419,10 @@ export function ModelPicker({
         </ComposerToolbarButton>
       }
     >
-      {choices.map(({ id, model, name, description, features }) => (
+      {!choices.length && (
+        <DropdownMenuItem disabled>{unavailableLabel}</DropdownMenuItem>
+      )}
+      {choices.map(({ id, model, name, features }) => (
         <DropdownMenuRadioItem
           key={id}
           value={id}
@@ -429,7 +434,6 @@ export function ModelPicker({
             providerAdapterKey={model.provider_adapter_key}
             providerLogoAssetID={model.provider_logo_asset_id}
             detailed
-            description={description}
             features={features}
           />
         </DropdownMenuRadioItem>

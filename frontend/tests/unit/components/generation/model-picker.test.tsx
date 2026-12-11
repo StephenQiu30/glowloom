@@ -86,11 +86,11 @@ it("键盘打开模型列表并选择真实模型", async () => {
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });
 
-it("模型名称已有供应商后缀时只展示一次供应商", async () => {
+it("供应商由标识展示，菜单和已选模型都隐藏重复后缀", async () => {
   const model = {
     ...models[0],
     display_name: "GPT Image 2.5 Sunburst · OpenAI",
-    provider_name: "OpenAI",
+    provider_name: "创作团队接入 · 12345678",
     provider_adapter_key: "openai",
   };
   render(
@@ -101,18 +101,55 @@ it("模型名称已有供应商后缀时只展示一次供应商", async () => {
       onSelect={mockFn()}
     />,
   );
-  fireEvent.keyDown(screen.getByRole("button", { name: "生成模型" }), {
-    key: "ArrowDown",
-  });
+  const trigger = screen.getByRole("button", { name: "生成模型" });
+  expect(trigger.textContent).toBe("GPT Image 2.5 Sunburst");
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const option = await screen.findByRole("menuitemradio", {
-    name: model.display_name,
+    name: "GPT Image 2.5 Sunburst",
   });
-  expect(option.textContent).toBe(model.display_name);
+  expect(option.textContent).toBe("GPT Image 2.5 Sunburst");
   expect(
     Array.from(option.querySelectorAll("span")).some(({ style }) =>
       style.maskImage.includes("/brand/providers/openai.svg"),
     ),
   ).toBe(true);
+});
+
+it("打开空目录也能刷新，并显示随后返回的模型和参数", async () => {
+  const open = mockFn();
+  const props = {
+    value: null,
+    disabled: false,
+    onSelect: mockFn(),
+    onOpen: open,
+  };
+  const { rerender } = render(<ModelPicker {...props} models={[]} />);
+  fireEvent.keyDown(screen.getByRole("button", { name: "生成模型" }), {
+    key: "ArrowDown",
+  });
+  await screen.findByRole("menuitem", { name: "暂无可用模型" });
+  expect(open).toHaveBeenCalledTimes(1);
+  const currentVersion = {
+    id: "new-version",
+    param_schema: [{ field: "image_size", enum: ["2K"] }],
+  } as API.ModelVersion;
+  rerender(
+    <ModelPicker
+      {...props}
+      models={[
+        {
+          ...models[0],
+          display_name: "新模型 · 公测",
+          current_version: currentVersion,
+        },
+      ]}
+    />,
+  );
+  const option = await screen.findByRole("menuitemradio", {
+    name: /新模型 · 公测/,
+  });
+  expect(option.textContent).toBe("新模型 · 公测2K");
+  expect(open).toHaveBeenCalledTimes(1);
 });
 
 it("仅展示当前模式可用模型，生命周期与Key不能点亮状态", async () => {
@@ -169,7 +206,7 @@ it("火山方舟模型在列表和选中后使用同一品牌图标和预设名�
   const trigger = screen.getByRole("button", { name: "生成模型" });
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const option = await screen.findByRole("menuitemradio", {
-    name: /Seedance 2.0 Mini.*火山方舟/,
+    name: "Seedance 2.0 Mini",
   });
   expect(option.querySelector("img")?.getAttribute("src")).toBe(
     "/brand/providers/volcengine.svg",

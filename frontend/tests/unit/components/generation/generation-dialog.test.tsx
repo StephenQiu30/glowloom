@@ -1875,6 +1875,33 @@ it("恢复的画布报价可取消且不扣费", async () => {
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
+it("首页打开模型菜单时读取当前项目目录并更新已发布模型", async () => {
+  const available = await api.models();
+  api.models.mockClear();
+  api.models
+    .mockResolvedValueOnce({ items: [] })
+    .mockResolvedValueOnce(available);
+  render(
+    <RichGeneration
+      projectID={project.id}
+      presentation="home"
+      seed={{ project, prompt: "", capability: "image" }}
+    />,
+  );
+  const trigger = await screen.findByRole("button", { name: "生成模型" });
+  await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  expect(
+    await screen.findByRole("menuitemradio", { name: /真实模型/ }),
+  ).toBeTruthy();
+  expect(api.models).toHaveBeenCalledTimes(2);
+  expect(api.models.mock.calls.at(-1)?.[0]).toMatchObject({
+    project_id: project.id,
+    capability: "image.generate",
+  });
+  expect(api.quote).not.toHaveBeenCalled();
+});
+
 it("首页取消报价后继续编辑，第二次检查费用仍打开确认弹窗", async () => {
   render(
     <RichGeneration
@@ -2500,7 +2527,7 @@ it.each(["home", "conversation"] as const)(
       await waitFor(() => expect(model.hasAttribute("disabled")).toBe(false));
       fireEvent.keyDown(model, { key: "ArrowDown" });
       fireEvent.click(
-        await screen.findByRole("menuitemradio", { name: "图片模型" }),
+        await screen.findByRole("menuitemradio", { name: /^图片模型/ }),
       );
     }
     expect(
@@ -2546,7 +2573,7 @@ it("首页图片使用比例尺寸摘要，隐藏重复尺寸输入和可沿用�
   await waitFor(() => expect(picker.hasAttribute("disabled")).toBe(false));
   fireEvent.keyDown(picker, { key: "ArrowDown" });
   fireEvent.click(
-    await screen.findByRole("menuitemradio", { name: model.display_name }),
+    await screen.findByRole("menuitemradio", { name: /^GPT Image 2\.5 Flare/ }),
   );
 
   const format = screen.getByRole("button", { name: "生成参数" });

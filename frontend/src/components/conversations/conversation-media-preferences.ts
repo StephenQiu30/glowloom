@@ -3,6 +3,7 @@ import {
   type ParamField,
 } from "@/components/generation/contracts";
 import { availableModelModes } from "@/components/generation/model-availability";
+import { modelPickerLabel } from "@/components/generation/model-picker-label";
 
 export const mediaKinds = { video: "视频", image: "图片" } as const;
 export type MediaKind = keyof typeof mediaKinds;
@@ -40,7 +41,7 @@ export function mediaCatalog(models: API.ModelResponse[], kind: MediaKind) {
     return [
       {
         key: model.key,
-        name: model.display_name || model.key,
+        name: modelPickerLabel(model),
         release,
         providerAdapterKey: model.provider_adapter_key,
         providerLogoAssetID: model.provider_logo_asset_id,

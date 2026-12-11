@@ -1933,6 +1933,7 @@ function EditorWorkspace({
       models={models}
       value={draft.modelVersion}
       disabled={frozen || !session}
+      onOpen={() => void retryModels()}
       onSelect={(target) => {
         if (target.current_version?.id)
           void selectMode(
