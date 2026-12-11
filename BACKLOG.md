@@ -61,8 +61,10 @@
 | AG-13 · P1 同一部短剧贯通三类任务 | AG-07、AG-10、AG-12 | 首章交付可编辑分镜和两镜样片，对一镜进行跨集复核、定向改写与复评，再将已确认的流程用于下一章并回开工程。记录分镜采用、审稿改文采用、第二章配置工时和单位采用成本。 | 各环节已有独立记录；贯穿同一作品的结果待取得。[产品总览](workspace/content/design/24-产品总览与交付边界设计.md#creative-agent-product-boundary) · [短剧制作计划](workspace/content/plan/44-AI短剧制作多Agent编排执行计划.md#agent-service-delivery) |
 | AG-14 · P1 商品广告接入复验 | AG-05、AG-10、AG-12 | 登记 SKU、包装及卖点资料，接入广告专家、Skill、表单和商品工具。两个项目只共享明确授权的资产。三镜新品片只换第二镜包装，保留首尾镜、音轨和手改，原任务重试只产生一次有效收费，私有售价暴露为零。记录通用调度是否被迫新增领域分支。 | 设计已给出第二领域用例。接入准备可与短剧并行，通用性须以第二个领域走完同一授权、局改与导出流程验证。[第二领域验收](workspace/content/research/12-Agent与项目RAG产品方向决策报告.md#用第二个领域检验通用是否成立) |
 | AG-15 · P1 BeefTV 同题盲评与效果判定 | AG-02、AG-13 | 执行两镜文字改向、八镜只做两镜、跨画布设定局改、断线恢复、真实影音审片与交付、跨集审稿六题。双方交付去品牌工件，分别报告可编辑稿采用、判断与证据找齐、可采用镜头和成片、人工时间及失败重做成本。未授权收费、越权和破坏手改须逐项过线。 | 正式双侧盲评未运行。按预登记指标和作品配对区间判定持平、落后或证据不足。单列同模型与各自最佳配置，缺交付计失败；可接受损失建议为零，最终规则在 AG-02 锁定。[研究12 §8–9](workspace/content/research/12-Agent与项目RAG产品方向决策报告.md#8-怎样判定效果至少与-beeftv-一致) |
+| AG-16 · Agent 四模块、工具委派与恢复（优先级待确认） | AG-01、AG-04、AG-09 | 建立感知、决策、记忆、执行四个模块。各入口的用户 Run 只有一个通用主 Agent，工具调用和其他专业角色均在父 Run 中以子 Agent 执行。新增领域能力通过 owner 合同注册，不需修改 Agent 通用执行内核；Go owner 唯一执行授权、业务规则、幂等、账务和副作用；planned_dag 在 Worker 重启后从同一 Run 恢复，已完成写入和计费不重复。 | 2026-12-11 源码审计发现 Agent Session 领域语义集中、Go Agent 边界集中扇出、DAG 步骤状态在进程内；未实施、未验收。各模块独立验收后由 Plan48 联验 Agent Loop、ReAct 与恢复。负责人、优先级和容量待确认。[Plan48](workspace/content/plan/48-Agent执行链路解耦与任务恢复实施计划.md) · [需求38](workspace/content/requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [设计56](workspace/content/design/56-Agent意图识别与工具调用及任务编排架构设计.md) · [感知 Plan49](workspace/content/plan/49-Agent感知模块实施计划.md) · [决策 Plan50](workspace/content/plan/50-Agent决策模块与运行循环实施计划.md) · [记忆 Plan51](workspace/content/plan/51-Agent记忆模块实施计划.md) · [执行 Plan52](workspace/content/plan/52-Agent执行模块与工具委派实施计划.md) |
 
 **需要产品负责人另行决定的事项。** 工作室私有 Skill 的发布治理、第三方独立专家托管、专家直接接手对话，以及即梦企业多租户代调用分别评审。前两项先看 AG-11 与 AG-14 的接入和授权结果，对话交接先看 AG-04 的用户验证。若评估企业代调用，先核对账号授权、覆盖的制作阶段、报价、配额、原单回执、交付与账单归属。上述决定可以独立推进。现有媒体派单沿用用户批准的具体清单。[设计48](workspace/content/design/48-Agent服务Pi架构与技术选型设计.md#domain-capability-contract) · [即梦接入边界](workspace/content/research/12-Agent与项目RAG产品方向决策报告.md#接入自己的领域和接入即梦服务)
+
 
 ### 验收标注
 

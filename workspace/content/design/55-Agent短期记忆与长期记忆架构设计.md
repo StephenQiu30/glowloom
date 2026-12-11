@@ -261,6 +261,14 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 
 ---
 
+### 4.7 Agent Loop 的记忆接口
+
+<a id="memory-loop-interface"></a>
+
+读取入口以组织、成员、项目、会话和当前 Run 为范围，返回带来源、版本、范围和失效状态的记忆快照。主 Agent 加载快照供决策使用，感知独立提供本次证据。ReAct 工具观察在 L0 工作记忆内处理，进入其他 Run 的内容按 L1–L3 规则与实时授权过滤。
+
+写入入口接收明示偏好或既有策略允许的摘要更新。执行模块传递授权范围、变更类型和操作标识，记忆模块校验并返回变更回执。暂停恢复和新 Run 重新核对来源版本及授权，旧快照仅用于定位历史记录。对应 PRD38 AC-MEM-08 和 Plan51 T-MEM-01、05。
+
 ## 5. 异常、风险与恢复
 
 | 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
@@ -276,17 +284,17 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 
 ## 6. 技术验证
 
-本设计对应的产品验收条件见[PRD38 §5](../prd/38-Agent短期记忆与长期记忆.md#mem-ac)；实施任务与真库联验计划待立项（`Plan 待立项（待确认）`）。
+本设计对应的产品验收条件见[PRD38 §5](../prd/38-Agent短期记忆与长期记忆.md#mem-ac)；实施任务与真库联验见 [Plan51](../plan/51-Agent记忆模块实施计划.md)。
 
 | SRS ID | 设计章节或 DEC ID | 技术保证与验证条件 | 对应 PRD 或 Plan |
 | --- | --- | --- | --- |
-| `FR-MEM-01` | §4.1 · `DEC-MEM-01` | Pi 循环内保留 `thinking` + `signature`，跨轮剥离 `reasoning`；`compactInLoopMessages` 超预算折叠早期 `toolResult` 且不破坏成对结构；子专家历史与步数隔离单测通过 | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
-| `FR-MEM-02`、`NFR-MEM-04` | §4.2 · `DEC-MEM-02`、`DEC-MEM-04` | 达到 `compactionRecommended` 或 ≥ 6 轮触发压缩，保护最近 4 轮原文，写入真实 PostgreSQL `agent.context_summaries` 满足 64 位 SHA-256 `CHECK` 约束；超 4 条摘要触发 Roll-up 并置旧行 `invalidated_at`；模型失败降级确定性抽取单测通过 | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
-| `FR-MEM-03`、`IR-MEM-01` | §4.3.1 · §4.5 · `DEC-MEM-06` | Go HTTP + gRPC 偏好列表、幂等创建/更新与软删除接口测试通过；`project` 偏好同键覆盖 `actor`；跨组织/跨用户访问拒绝且不泄露存在性 | [PRD38 AC-MEM-03](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
-| `FR-MEM-04` | §4.3.1 · `DEC-MEM-06` | 明示持久偏好指令触发受控写入并发送可撤销提示事件；普通单次要求不误写入；任何指令不静默写入 L3 项目约定 | [PRD38 AC-MEM-04](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
-| `FR-MEM-05`、`NFR-MEM-01` | §4.3.2 · `DEC-MEM-05` | 同 `(org_id, actor_id, project_id)` 新会话正确召回历史会话高分决策摘要，时间衰减与决策权重排序符合公式，占用严格 `<= min(8% 窗口, 1200 tokens)`；不同成员/项目 0 召回 | [PRD38 AC-MEM-02、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
-| `FR-MEM-06` | §3 · §4.3.3 · `DEC-MEM-03` | L3 项目约定固定落入 Layer 4 不被裁剪；构造 L2 偏好与 L3 约定冲突用例时，Context 优先级顺序与模型遵循约束测试通过 | [PRD38 AC-MEM-05](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
-| `FR-MEM-07`、`NFR-MEM-03` | §4.4 · §5 · `DEC-MEM-05` | 删除偏好或注入 `project_evidence_changed` / `project_memory_changed` 后，PG 立即失效并触发 Milvus 删除；模拟 Milvus 删除失败与离线故障时，PG 白名单复核仍保证 0 毫秒不可见且词法降级正常 | [PRD38 AC-MEM-05、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
-| `FR-MEM-08`、`NFR-MEM-02` | §4.6 · `DEC-MEM-06` | 真实 PostgreSQL 验证每轮 Run 幂等落盘 `agent.context_manifests` 且字段完整；压测热路径装配附加耗时并校准 P95 `<= 120 ms`（待验证） | [PRD38 AC-MEM-07](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · Plan 待立项 |
+| `FR-MEM-01` | §4.1 · `DEC-MEM-01` | Pi 循环内保留 `thinking` + `signature`，跨轮剥离 `reasoning`；`compactInLoopMessages` 超预算折叠早期 `toolResult` 且不破坏成对结构；子专家历史与步数隔离单测通过 | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-02`、`NFR-MEM-04` | §4.2 · `DEC-MEM-02`、`DEC-MEM-04` | 达到 `compactionRecommended` 或 ≥ 6 轮触发压缩，保护最近 4 轮原文，写入真实 PostgreSQL `agent.context_summaries` 满足 64 位 SHA-256 `CHECK` 约束；超 4 条摘要触发 Roll-up 并置旧行 `invalidated_at`；模型失败降级确定性抽取单测通过 | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-03`、`IR-MEM-01` | §4.3.1 · §4.5 · `DEC-MEM-06` | Go HTTP + gRPC 偏好列表、幂等创建/更新与软删除接口测试通过；`project` 偏好同键覆盖 `actor`；跨组织/跨用户访问拒绝且不泄露存在性 | [PRD38 AC-MEM-03](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-04` | §4.3.1 · `DEC-MEM-06` | 明示持久偏好指令触发受控写入并发送可撤销提示事件；普通单次要求不误写入；任何指令不静默写入 L3 项目约定 | [PRD38 AC-MEM-04](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-05`、`NFR-MEM-01` | §4.3.2 · `DEC-MEM-05` | 同 `(org_id, actor_id, project_id)` 新会话正确召回历史会话高分决策摘要，时间衰减与决策权重排序符合公式，占用严格 `<= min(8% 窗口, 1200 tokens)`；不同成员/项目 0 召回 | [PRD38 AC-MEM-02、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-06` | §3 · §4.3.3 · `DEC-MEM-03` | L3 项目约定固定落入 Layer 4 不被裁剪；构造 L2 偏好与 L3 约定冲突用例时，Context 优先级顺序与模型遵循约束测试通过 | [PRD38 AC-MEM-05](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-07`、`NFR-MEM-03` | §4.4 · §5 · `DEC-MEM-05` | 删除偏好或注入 `project_evidence_changed` / `project_memory_changed` 后，PG 立即失效并触发 Milvus 删除；模拟 Milvus 删除失败与离线故障时，PG 白名单复核仍保证 0 毫秒不可见且词法降级正常 | [PRD38 AC-MEM-05、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-08`、`NFR-MEM-02` | §4.6 · `DEC-MEM-06` | 真实 PostgreSQL 验证每轮 Run 幂等落盘 `agent.context_manifests` 且字段完整；压测热路径装配附加耗时并校准 P95 `<= 120 ms`（待验证） | [PRD38 AC-MEM-07](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 
 [返回设计导航](00-设计导航.md) · [需求37](../requirement/37-Agent短期记忆与长期记忆需求.md) · [PRD38](../prd/38-Agent短期记忆与长期记忆.md) · [设计53 · 推理链路与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)

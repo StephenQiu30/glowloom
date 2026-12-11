@@ -1,9 +1,9 @@
 # Agent 意图识别与工具调用及任务编排架构设计
 
-> **状态**：2026-12-07 · 架构设计评审稿（待评审通过后立项实施）。
+> **状态**：2026-12-11 · 架构设计评审稿增补；能力边界与持久恢复方案待评审、实施。
 > **关联文档**：[需求38 · Agent 意图识别与工具调用及任务编排需求](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [PRD39 · Agent 意图识别与工具调用及任务编排](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [设计57 · Agent 模式视频媒体生产闭环与 Skill 运行时治理](57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计49 · 短剧领域 Agent 与六阶段工作流](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](55-Agent短期记忆与长期记忆架构设计.md)
 
-本设计承接[需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)的全部软件需求规格（`FR-ORCH-01`～`08`、`NFR-ORCH-01`～`04`、`DR-ORCH-01`、`IR-ORCH-01`），作为[设计53 §4.3](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#43-tool-calling-安全治理策略矩阵与-hitl-审批)的专项深化，建立织光（Glowloom）创作 Agent 的 **四段式统一编排控制环**：**两级意图路由（`IntentRouterService`） → 意图驱动工具编排与监督器（`ToolOrchestratorService`） → Plan-and-Execute DAG 任务编排引擎（`TaskOrchestratorService`） → 交付前约束自检与流式可视审计（`CriticGate` + Live Plan UI）**。
+本设计承接需求38的意图、工具、DAG 与恢复规格，以及新增的四模块与主子 Agent 协作规格。感知、决策、记忆、执行是运行职责。意图路由、工具监督、任务编排和交付核验是这些模块内的能力。§4.9–§4.10 定义目标接口与调用方向，现有代码和迁移验收见 Plan48。
 
 ---
 
@@ -20,17 +20,26 @@
 
 | 规格来源 | 覆盖条目 | 本设计承接职责 | 协同专题设计 |
 | --- | --- | --- | --- |
-| [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) | `FR-ORCH-01`～`08`、`NFR-ORCH-01`～`04`、`DR-ORCH-01`、`IR-ORCH-01` | 两级意图路由、动态 Skill 推荐、工具集裁剪与监督器、Plan-and-Execute DAG 引擎、动态重规划、Critic 自检与实时计划 UI 协议 | 本设计为主设计 |
+| [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) | `FR-ORCH-01`～`15`、`NFR-ORCH-01`～`05`、`DR-ORCH-01`～`02`、`IR-ORCH-01` | 感知、决策、记忆与执行合同，主子 Agent 委派，意图与 Skill 路由，工具监督、DAG 恢复及可见状态 | 本设计为主设计 |
 | [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | `FR-AGV2-04`、`FR-AGV2-05`、`FR-AGV2-07` | 遵守既有 Pi ReAct、官方 MCP、四重工具策略与 Temporal HITL 审批契约 | [设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md) |
 | [需求34](../requirement/34-AI短剧制作多Agent编排需求.md) | 短剧三层角色与六阶段 SOP | 静态短剧阶段模板接入统一 `TaskOrchestratorService` 调度内核 | [设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md) |
 | [需求37](../requirement/37-Agent短期记忆与长期记忆需求.md) | L0–L3 记忆与 6 级冲突裁决 | 消费 L3 项目约定与个人偏好作为规划和 Critic 自检约束，将编排摘要写入 `context_manifests` | [设计55](55-Agent短期记忆与长期记忆架构设计.md) |
+
+独立模块的交付范围与实施入口见下表。PRD39 承接跨模块旅程。
+
+| 模块 | 主 PRD | 模块实施计划 |
+| --- | --- | --- |
+| 感知 | [PRD42](../prd/42-Agent感知模块.md) | [Plan49](../plan/49-Agent感知模块实施计划.md) |
+| 决策 | [PRD43](../prd/43-Agent决策模块与运行循环.md) | [Plan50](../plan/50-Agent决策模块与运行循环实施计划.md) |
+| 记忆 | [PRD38](../prd/38-Agent短期记忆与长期记忆.md) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| 执行 | [PRD44](../prd/44-Agent执行模块与工具委派.md) | [Plan52](../plan/52-Agent执行模块与工具委派实施计划.md) |
 
 ### 1.3 不可违背的架构约束与未知项
 
 1. **权限只收不放（`NFR-ORCH-01`）**：意图分类器、工具裁剪器与任务规划器无权绕过 `ToolPolicyService` 四重权限交集；任何 `effect === 'billable'` 步骤必须走 Temporal HITL 挂起并经 Go 唯一确认扣费。
 2. **零新增业务库 DDL（`NFR-ORCH-04`）**：意图路由结果、任务计划与步骤执行轨迹复用 `agent.context_manifests.manifest` JSONB 与现有 `run.completed` / `run.failed` 持久事件，不新建数据库表。
 3. **严格资源与成本硬顶（`NFR-ORCH-03`）**：`maxPlanSteps <= 6`、`maxReplans <= 1`、单步超时独立控制，全部步骤共享单次 Run 的 `maxTotalTurns` 与 `maxToolSteps` 总预算，杜绝无限循环。
-4. **NestJS 5 层与 Temporal 沙箱边界**：新增模块放置于 `agent/src/modules/orchestration/` 与 `agent/src/modules/tool-calling/`，遵循 kebab-case 角色后缀（`*.service.ts`、`*.types.ts`、`*.adapter.ts`），Temporal Workflow 文件严禁引入 NestJS/Prisma/HTTP 依赖。
+4. **NestJS 5 层与 Temporal 沙箱边界**：运行模块在 `agent/src/modules/` 内按 §4.9 分工，优先收敛已有职责，遵循 kebab-case 角色后缀（`*.service.ts`、`*.types.ts`、`*.adapter.ts`），Temporal Workflow 文件严禁引入 NestJS/Prisma/HTTP 依赖。
 5. **待确认与待验证事项**：
    - `OPEN-ORCH-01`（待确认）：多步非计费写入计划是默认自动推进并实时展示步骤条（建议），还是执行前暂停等待用户确认计划。
    - `OPEN-ORCH-02`（待确认）：低置信度反问澄清阈值（建议 `0.55`）。
@@ -40,76 +49,32 @@
 
 ## 2. 关键场景与流程
 
-### 2.1 四段式统一编排控制环全景
+### 2.1 四个运行模块的协作
 
 ```mermaid
-flowchart TB
-  Start["创作者输入 Goal + Manifest + Context"] --> Router["L1 IntentRouterService\n显式Skill > 短语精确匹配 > 规则路由 > 轻量LLM兜底"]
-  Router -->|"低置信度 且 缺必填槽位"| Clarify["返回聚焦澄清问题\n零副作用直出"]
-  Router -->|"complexity = direct"| Direct["直答路径\n零规划开销 + 仅保留轻量记忆/只读工具"]
-  Router -->|"complexity = tool_loop"| ToolLoop["单域 ReAct 路径\nToolOrchestrator 动态裁剪工具 + 监督执行"]
-  Router -->|"complexity = planned_dag"| Planner["L3 TaskPlanner\n生成 2..6 步结构化 TaskPlan DAG"]
-
-  Planner --> Validate{"DAG 无环校验\n+ 四重权限预检"}
-  Validate -->|"规划非法 / 超时"| ToolLoop
-  Validate -->|"通过 (发射 plan.created)"| Scheduler["DAG 拓扑调度器\n无依赖只读并发 / 写步串行 / 计费挂起 HITL"]
-
-  Scheduler --> Supervisor["L2 ToolOrchestratorService\n参数校验自修复 / 只读退避重试 / 写步幂等熔断"]
-  Supervisor --> StepResult{"单步结果"}
-  StepResult -->|"成功 (plan.step.updated)"| NextLayer{"还有下游步骤?"}
-  StepResult -->|"可选步失败"| SkipStep["标记 skipped + 记录缺口"] --> NextLayer
-  StepResult -->|"必需步失败且 replans < 1"| Replan["局部动态重规划\n保留已完成成果，重排剩余步骤"] --> Validate
-  StepResult -->|"不可恢复 / 审批拒绝"| PartialFinish["诚实汇总已完成与失败原因"]
-
-  NextLayer -->|"是"| Scheduler
-  NextLayer -->|"否"| Critic["L4 CriticGate + CitationVerifier\n核查 L3 项目约定 / [E1] 引用 / 目标完整性"]
-  Direct --> Audit["落盘 ContextManifest + run.completed + Langfuse Trace"]
-  ToolLoop --> Critic
-  Critic --> Audit
-  PartialFinish --> Audit
+flowchart LR
+  Start["产品入口 · Go 准入"] --> Main["主 Agent · 持有 Run 和目标"]
+  Main --> Perception["感知 · 当前输入与证据"]
+  Main --> Memory["记忆 · 按范围读写"]
+  Perception --> Decision["决策 · 澄清 / 直答 / 选择行动"]
+  Memory --> Decision
+  Decision -->|"澄清或直答"| Result["汇总 · 回执 / 证据 / 缺口"]
+  Decision -->|"步骤或委派"| Execution["执行 · 校验 / 调度 / 审批 / 回执"]
+  Execution -->|"有界子任务"| Agent["工具调用 Agent / 领域专家"]
+  Agent -->|"提出获准调用"| Execution
+  Execution -->|"MCP / gRPC"| Domain["业务服务 · 权限 / 命令 / 回执"]
+  Domain --> Execution
+  Execution -->|"步骤结果回流"| Main
+  Main --> Result
 ```
 
-### 2.2 复合多域任务执行时序示例
+### 2.2 跨域任务的端到端交接
 
-场景：创作者发送“先查第 1～3 集林晚银戒的伏笔矛盾，再在画布整理出人物线索板，顺便记住以后分镜默认用表格输出”。
+创作者要求核查第 1～3 集的银戒伏笔、把线索写入画布，并保存分镜表格偏好。
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant UI as 前端对话流 (Plan 卡片)
-  participant SVC as SessionService
-  participant IR as IntentRouterService
-  participant TO as TaskOrchestratorService
-  participant SUP as ToolOrchestratorService
-  participant MCP as Go Business & Canvas MCP
-
-  SVC->>IR: classify(goal, history, skills, manifest)
-  IR-->>SVC: composite_workflow (planned_dag, confidence=0.93)
-  SVC-->>UI: SSE intent.classified
-  SVC->>TO: buildPlan(intent, availableTools, L3Constraints)
-  TO-->>SVC: TaskPlan [S1:查1-3集银戒(read), S2:记表格偏好(write), S3:画布建线索板(write, deps=S1)]
-  SVC-->>UI: SSE plan.created
-
-  par Layer 1 无依赖并发/独立步
-    TO->>SUP: 执行 S1 (continuity_reviewer, 只读RAG工具子集)
-    SUP->>MCP: search_and_verify_project_knowledge
-    MCP-->>SUP: [E1][E2] 授权原文与矛盾点
-    TO-->>UI: SSE plan.step.updated (S1 completed)
-  and
-    TO->>SUP: 执行 S2 (producer, 记忆工具子集)
-    SUP-->>TO: 已保存偏好 (发射 memory.preference.updated)
-    TO-->>UI: SSE plan.step.updated (S2 completed)
-  end
-
-  Note over TO,MCP: Layer 2 依赖 S1 结论，串行执行写画布
-  TO->>SUP: 执行 S3 (producer, Canvas MCP 工具子集 + S1 精炼摘要)
-  SUP->>MCP: canvas_inspect -> canvas_create_scene (带确定性 operation_id)
-  MCP-->>SUP: 自动同步画布修订 + created_node_ids
-  TO-->>UI: SSE plan.step.updated (S3 completed)
-
-  TO->>SVC: CriticGate 核对 L3 约定 + CitationVerifier 核验 [E1][E2]
-  SVC-->>UI: run.completed (含 intent, task_plan, canvas_scene, memory_updates)
-```
+1. Go 准入后，主 Agent 用感知模块核对分集和画布引用，用记忆模块读取有权访问的项目约定和个人偏好。决策模块产出「取证 → 写画布」和独立的偏好更新步骤。缺少必需目标时先澄清。
+2. 主 Agent 通过执行模块委派连戏专家核查设定。专家通过统一执行接口读取经过 Go 复核的来源并返回引用和冲突点。需要根据结果选择画布命令和修复入参时，再委派工具调用 Agent。执行模块向 Canvas MCP 发起受控调用，并领取领域写入回执。
+3. 偏好更新按记忆合同校验作用域与来源，经执行模块启用同一类写入保护。仅无依赖只读步可并发，写动作按现有约束串行执行。主 Agent 汇总时核对引用、节点回执和偏好写入结果，向前端报告同一 Run 的已完成、待核实或未完成项。
 
 ---
 
@@ -315,6 +280,152 @@ export interface TaskPlanSnapshot {
 
 ---
 
+### 4.6 服务调用顺序与领域能力边界
+
+<a id="service-order-and-capability-boundary"></a>
+
+本节按一次 Agent Run 的调用顺序界定职责。它是现有 Agent/Go 部署形态上的边界治理，不要求拆分微服务。Go Agent 应用层作为唯一组合根可以连接多个领域 owner；领域之间不互相调用，组合根也不复制它们的业务规则或直接拼装数据库实现。
+
+| 顺序 | 服务/模块 | 唯一职责 | 目标依赖与合同 |
+| --- | --- | --- | --- |
+| 1. 请求准入 | 前端 → Go Agent HTTP 边界 | 建立 Run、确认当前用户/项目/角色/授权并提供事件订阅入口 | 请求身份和资源范围以 Go 为准；前端不直接调用 Agent 私有运行时或业务数据库 |
+| 2. Runtime 控制 | Go Agent → AgentRuntime gRPC StartRun | 创建 Agent Run，将已经过边界校验的运行身份、输入和资源快照交给 Agent | 用有版本的结构化 DTO 代替无版本 map/JSON 作为长期合同；保留现有 v1 兼容读取 |
+| 3. Agent 执行内核 | 主 Agent → 感知、记忆与决策模块 | 整理当前输入和记忆，选择澄清、直答或有界行动 | 通用内核只依赖意图/能力描述和端口，不依赖具体 Go 领域、工具名分支或业务数据模型 |
+| 4. 工作流执行 | direct、tool_loop 或 planned_dag | 简单路径低开销运行；长 DAG 按持久步骤推进、等待审批、重启恢复 | planned_dag 由 Temporal Workflow 驱动；外部 I/O、模型调用和工具副作用全部经 Activity；Workflow 本身保持确定性 |
+| 5. 能力调用 | 执行模块 → Business MCP / Canvas MCP，按需由工具调用 Agent 提出调用 | 按最小授权能力执行只读、写入或计费操作 | 工具合同含 capability ID、合同版本、effect、输入/输出 schema 和 operation identity；MCP 是能力调用协议，不是权限真源 |
+| 6. 业务事实与副作用 | Go Agent 组合根 → Canvas / Script / Media / Identity / Catalog 等领域 owner | 领域 owner 再校验 ACL、业务规则、当前 revision、事务、幂等、计价和副作用 | owner 提供窄的查询/命令接口；Agent 组合根只绑定/路由端口，不直接 SQL 读写或重复实现领域规则 |
+| 7. 结果回传 | Agent Run Event → Go SSE Proxy → 前端 | 推送意图、计划、步骤状态、审批等待与终态 | 临时进度事件可丢后重建；终态、持久步骤状态和 owner 回执可按 run_id 回读 |
+
+gRPC 管理 Run、授权上下文与模型/计费控制；MCP 暴露模型可调用的业务能力；SSE 传递用户可见进度。三者有明确职责，不合并成一个万能 JSON 接口。账务仍由 Go 的已批准业务合同完成，Agent 仅持有执行状态与回执引用。
+
+**当前耦合判断**：
+
+| 耦合点 | 当前等级 | 原因 | 目标 |
+| --- | --- | --- | --- |
+| Agent Session 与业务域 | 高 | 大型 SessionService 同时协调意图、上下文、RAG、Skill、工具、审批和 DAG；领域枚举与路由规则分散硬编码 | 按 §4.9 建立四个运行模块，Session 保留 Run 生命周期，产品能力按合同注册 |
+| Go Agent 应用边界与业务域 | 中高的集中扇出 | wiring/tools 集中构造多个业务服务、读取多个领域数据并用 tool-name switch 分发；这是集中集成点，不是业务域间网状依赖 | 组合根只依赖领域 owner 的窄端口；逐域迁移，禁止 Agent 边界直接 SQL 和拥有者规则复制 |
+| gRPC/MCP 内部合同 | 中 | 部分运行输入/快照依赖 bytes JSON 或 map，字段与语义需要跨语言共同推断 | 结构化、带版本的请求/响应/错误和能力描述，提供兼容迁移 |
+| planned_dag 与进程内状态 | 高 | 当前 TaskOrchestrator 在进程内持有 plan 与 stepOutputs；Worker 重启后无法以此对象恢复 | Temporal History 持久驱动长 DAG，每个副作用用领域幂等回执保护 |
+| Go 鉴权、预算与扣费 | 低到中 | 有明确 Go owner 与 gRPC/MCP 边界，但 Agent workflow 需要避免误把 tool descriptor 当授权或计费事实 | 保持 Go 唯一裁决，只允许 Agent 缩小工具候选并携带回执引用 |
+
+### 4.7 Domain-owned 能力注册与版本化执行合同
+
+**DEC-ORCH-07：能力由领域声明，Agent 负责组合。** 每个领域 owner 声明能力描述与端口实现；描述至少包含 capability_id、contract_version、可用角色/场景、数据范围、effect（read/write/billable）、输入和输出 schema、超时与重试类别。Skill 负责提供方法和提示，不拥有权限或事务。Agent Catalog 在 Run 开始时形成有版本的能力快照，Run 内冻结版本；变更不影响在途 Run。
+
+调用方向如下：
+
+1. Agent 从已授权 Capability Catalog 筛选本次允许的能力，意图/计划只可进一步收窄，不可扩大授权。
+2. Tool Runner 校验版本、schema、effect 与预算，再通过 MCP/gRPC adapter 调用 Go capability endpoint。
+3. Go Agent 组合根根据 capability_id 路由到领域 owner 暴露的 query/command port；领域 owner 再做实时授权、目标 revision、业务校验与本域事务。
+4. 写入端收到稳定 operation_key；重复请求返回原 operation receipt。计费仍走原 Go 计价/冻结/审批/结算合同，不能因 Agent 重放生成第二笔账务。
+5. 返回类型使用结构化结果或错误码；跨步骤大型内容存于其 owner 的原生存储，Agent/Workflow 传输摘要和稳定引用。
+
+**Go 模块内的依赖规则**：Agent application/composition root 可以依赖 Canvas、Script、Media 等领域公开的应用接口来装配 provider，但不得直接构造 Postgres Store、拼原始 SQL、调用领域私有适配器或复制权限判断。各业务领域不得反向依赖 Agent。注册可以静态完成，避免为了“插件化”引入无必要的动态加载框架。
+
+**Agent 模块内的依赖规则**：IntentRouter 输出任务类别和所需能力标签，不维护每个业务工具的硬编码表；Tool Catalog 过滤声明式 descriptors；TaskOrchestrator 只操作通用步骤类型和 TaskStepRunner；SessionService 作为薄的用例入口，不再承载完整执行策略。Go 边界以 capability ID/contract version 路由，不维护平行的业务含义。
+
+### 4.8 planned_dag 的持久执行与恢复（DEC-ORCH-08）
+
+<a id="durable-dag-execution"></a>
+
+1. **路径分层**：direct 与短 tool_loop 保留同步/轻量执行；跨域或可能等待用户审批的 planned_dag 才进入 Temporal Workflow，避免每条问答都承担工作流复杂度。
+2. **持久化边界**：Workflow 输入冻结 run_id、plan_id/version、调用者与 scope 身份、能力版本快照、总预算及有限步数。Temporal History 记录步骤转换、Activity 结果、重规划版本和 HITL 信号。输出只保存裁剪后的摘要或结果引用，不保存大段原文、密钥或敏感快照；现有 Run event/context manifest 继续作为界面与审计读模型，不承担 Activity 副作用的唯一去重职责。
+3. **副作用与幂等**：每个写/计费步骤从 run_id + plan_version + step_id + capability_id 派生稳定 operation_key。Activity 重试时将同一个 key 交给 Go owner；owner 查询并返回原始回执或继续未完成的原操作。任何不支持幂等/对账的写能力不得由可自动重试 Activity 调用。
+4. **重启恢复**：Worker 退出后由 Temporal 重放确定性 Workflow 历史；已成功 Activity 读取原结果，下一个未完成步骤继续执行。模型生成、MCP、数据库读写和所有非确定性行为只能在 Activity 中完成，不能写入 Workflow 主逻辑。
+5. **审批挂起**：计费 Activity 返回等待确认状态后 Workflow 等待由 Go 验证的审批信号；拒绝、撤权、报价过期或 Run 取消后，停止尚未执行步骤并生成部分完成摘要。审批恢复时重用冻结报价与原 operation identity。
+6. **版本兼容**：Workflow 和 Capability Contract 均冻结版本；历史执行继续使用其历史兼容实现，新增版本只影响新 Run。Temporal 保留期、Activity 重试策略、payload 尺寸和 Workflow 数量在 Plan48 的隔离验证阶段确认。
+
+### 4.9 感知、决策、记忆、执行模块
+
+<a id="agent-module-design"></a>
+
+**DEC-ORCH-09** 由主 Agent 组合四个独立模块。Session 层接收请求、加载 Run、调用主 Agent 并发送事件。各模块暴露按职责定义的接口，Agent 角色共用执行政策与持久状态合同。首期保存在现有 Agent 服务内，按下表复用已有实现。
+
+| 模块 | 接收并产出 | 拥有的规则与状态 | 当前实现迁移 |
+| --- | --- | --- | --- |
+| 感知 | 接收已准入输入、选区、附件引用和获准的当前证据，返回带来源、版本、缺项的观察结果 | 输入规范化、目标引用解析、证据来源和不可信数据标记。需要补充证据时返回证据缺项或发出受权只读请求 | 收口 Session 的上下文输入装配与 RAG 证据整理，沿用设计53的授权回源 |
+| 决策 | 接收目标、观察结果、记忆快照、能力目录和剩余预算，返回澄清、直答、调用、委派、计划或停止 | 路由、模式选择、规划、结果反馈后的有界重规划。输出行动建议与约束，执行结果由执行模块确认 | 复用 IntentRouter、TaskPlan 生成和 Pi 推理能力，将调度和外部副作用移出决策 |
+| 记忆 | 接收主体、项目、会话和目标范围，返回带范围及版本的快照。接收明确的写入请求，返回变更结果 | L0–L3 记忆来源、冲突裁决、压缩、保留和更新规则按设计55。写入按 §4.10 检查，失败回传原状态 | 收口 Session 中的记忆装配，复用 ContextMemoryRepository、Compactor 和现有读写合同 |
+| 执行 | 接收已校验行动、允许能力、预算、取消信号和 operation identity，返回状态、结果、证据或回执 | 工具校验、受限委派、DAG 调度、审批、幂等对账、错误与恢复。Go owner 提供业务写入和账务回执 | 复用 ToolPolicy、Pi 工具装配、MCP、HITL 和 TaskOrchestrator 调度部分。按 §4.8 接入长 DAG |
+
+模块通过结构化结果和装配入口协作。Run 固定目标、计划/合同版本与能力候选，执行时复核当前权限。决策只消费观察、记忆和回执，执行只消费显式行动，反馈回到主 Agent 决定是否继续。感知与记忆的查询使用各自受控读接口，统一沿用 Go 数据权限，领域写操作和由模型发起的工具调用经过执行模块。各模块独立校验输入、错误与输出，采用同一 Run 关联标识。子任务只收到被分配的证据引用和工作上下文。
+
+### 4.10 主 Agent、工具调用 Agent 与领域能力
+
+<a id="agent-delegation-design"></a>
+
+**DEC-ORCH-10** 主 Agent 持有用户目标、计划、共享预算与最终交付。领域专家负责需要领域判断的子任务。工具调用 Agent 负责在受限能力集合内选择工具、组织或修复参数、解释结构化故障。三类角色复用 Pi 宿主，角色通过现有装配入口注册。
+
+| 场景 | 路径 |
+| --- | --- |
+| 工具与入参已明确 | 主 Agent 或专家提交结构化命令，执行模块直接调用目标能力 |
+| 需要从多个工具选择、组合读取或处理参数校验失败 | 主 Agent 委派工具调用 Agent。子 Agent 在本步骤的许可、次数和截止时间内提出调用，执行模块校验后经 MCP 或 gRPC 执行 |
+| 需要独立领域判断 | 按现有 Pi 委派合同调用领域专家。Skill 提供方法和输出约束，工具调用遵循同一执行接口 |
+| 确定性业务操作 | 画布、剧本、媒体、目录、身份、账务等服务以 owner 能力注册或受权控制接口接入，执行实时 ACL、事务、幂等与账务规则 |
+
+委派请求至少包含 Run/步骤标识、子目标、可用能力及版本、允许读取的来源、共享预算、截止时间与取消信号。子 Agent 返回完成状态、结果引用、证据或 owner 回执，以及剩余缺口。首批由主 Agent 单层委派，子 Agent 只能在本任务内提出工具调用，子步骤预算从同一 Run 扣减。工具候选取 Run、角色、Skill、步骤与实时权限的交集。审批由 Go 决定，取消停止后续动作，已受理的副作用按原回执核对。失败时主 Agent 根据结构化结果澄清、回传缺口或按已有约束重规划。
+
+### 4.11 Agent Loop 的状态、反馈与终止
+
+<a id="agent-loop"></a>
+
+**DEC-ORCH-11** 由主 Agent 驱动一轮 Run 的外层循环，Session 保留准入、事件发布和生命周期入口。Agent Loop 通过四模块合同推进。Pi 继续持有模型与工具结果之间的 ReAct 内循环，见[设计53 的步进合同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop)。DAG 调度属于执行模块，每个计划步可直接调用或在明确的步预算内使用 Pi ReAct。
+
+```mermaid
+flowchart TD
+  A["Go 准入并建立 Run"] --> B["感知输入并读取获准记忆"]
+  B --> C["决策：澄清 / 直答 / 行动 / 委派 / DAG"]
+  C -->|"澄清 / 直答"| G["汇总并记录终态"]
+  C -->|"行动 / 委派 / 已校验计划"| D["执行：校验权限、预算与输入"]
+  D -->|"需要确认"| E["暂停 · 原 Run 等待审批"]
+  E -->|"批准且权限有效"| D
+  D -->|"有回执 / 失败 / 部分结果"| F["归一化为新观察并核对剩余目标"]
+  F -->|"可继续且有预算"| C
+  F -->|"目标完成或达到停止条件"| G
+  E -->|"拒绝 / 超时 / 撤权"| G
+  D -->|"写结果未知"| H["按原操作标识查询回执"]
+  H --> F
+```
+
+| 状态或分支 | 进入与输出 | 责任 |
+| --- | --- | --- |
+| 准备与决策 | 会话入口绑定 Run、用户目标、能力版本和共享预算。感知给出目标与证据，记忆提供带作用域的快照，决策输出可校验的下一步或终止原因 | 主 Agent 保持当前目标和剩余目标。缺少关键输入时返回澄清，本次 Run 结束，补充输入进入后续 Run |
+| direct | 流式回答或澄清，结束前核对必要的来源与交付状态 | 不触发业务写、副作用委派或 DAG。Simple path 的已有只读上下文读取按感知和记忆合同完成 |
+| tool_loop | Pi 驱动决策、调用提案、执行结果回注。允许在同一 Run 的步数与截止时间内继续 | 仅指定的步可启动子 Agent。外层不重复发动 Pi 已执行的工具。工具结果与调用 ID 成对传入 |
+| planned_dag | 校验依赖、能力和预算后由执行模块调度。每步执行回执供后续步或外层汇总使用 | Temporal 保存计划版本、审批等待和步骤状态。完成步骤和原操作回执跨重启复用。按 §4.8 对账后推进剩余步骤 |
+| 等待与退出 | 审批、待核实、部分完成和终态分别发布业务事实。取消、撤权、预算耗尽、无进展或不可恢复失败停止后续调用 | 取消沿 Run 传播到 Pi、工具和子 Agent。已受理副作用用原回执核对。能恢复的等待状态复用原 Run，终态根据成果和缺口写入现有 Run 事件 |
+
+**运行状态与事件**
+
+| 触发条件 | 状态推进 | 必需记录或用户反馈 |
+| --- | --- | --- |
+| 输入已准入 | 准备 → 决策 | 关联 Run、入口、输入引用和可用能力版本。只在状态发生变化时推送用户可见事件。 |
+| 行动经校验 | 决策 → 执行 → 观察 | 模型或子 Agent 行动用调用 ID 匹配结果，写操作额外关联 operation identity。执行结果进入观察后，由主 Agent 或当前 Pi 步判断可否继续。 |
+| 需要审批或写结果未知 | 执行 → 等待 | 对审批记录审批对象，对未知写入保留原操作标识。已受权的审批事件或确认回执唤醒原步骤，拒绝及过期直接生成对应步结果。 |
+| 完成、部分失败或停止 | 观察或等待 → 汇总 → 终态 | 从已核验成果和缺口汇总。标记预算耗尽、取消、无进展或失败原因。通过既有 Run 持久事件和步骤读模型提供刷新回读。 |
+
+**推进与恢复规则**
+
+- 一次模型步最多消耗一笔该步预算。模型轮次、工具尝试和委派配额由 Run 汇总，超时和取消传给内层。达到限制后提交现有可交付结果及未完成原因。
+- 外部结果只作为观察。可继续的典型信号是新增有效证据、修正了必填参数，或完成了一个计划步。重复同一失败调用且输入与授权未变时停止该分支。写结果未知先对账，禁止借重规划重新创建操作。
+- 持久等待记录 Run、计划/步骤版本、操作标识和回执引用。恢复前读取实时授权与剩余预算。短 Pi 循环以可核对的已完成结果结束或提示重试，长 DAG 的逐步恢复由 Temporal 承担。
+- 事件和用户输出记录状态、可公开的证据、工具结果摘要与原因码。供应商同轮协议需要的推理块由 Pi 保持，后续 Run 使用可授权的结果与记忆快照。
+
+### 4.12 通用主 Agent 与子智能体的不变量
+
+<a id="general-agent-root"></a>
+
+**DEC-ORCH-12** 每个用户 Run 由同一通用主 Agent 实现负责。多个用户和 Run 各自隔离，上下文、授权与计划随 Run 装配。首页、画布和短剧工作室只传入口信息、选区、范围与显式 Skill。导演、编剧、连戏审稿、媒体制作和工具调用等具备模型判断的专业角色统一为子 Agent。确定性节点仍使用执行模块直接调用领域能力。
+
+| 对象 | 行为和交接 |
+| --- | --- |
+| 通用主 Agent | 唯一持有用户目标、计划版本、共享预算、用户可见状态和交付汇总。基于能力目录选择直答、工具调用或子 Agent。维持明确的行为基线，领域产出要求作为步骤合同装配。 |
+| 子 Agent | 由派发入口解析已注册的角色和能力版本。接收父 Run、步骤与委派 ID、子目标、授权证据、能力集合、剩余配额和中止信号。按同一 Pi ReAct 合同执行，返回完成、失败、等待或待核实状态及证据、产物和回执引用。 |
+| Skill 与静态流程 | Skill 描述方法、工具与产物要求。显式选择固定任务合同。静态画布节点和短剧阶段进入主 Agent 管理的步骤，模型判断步骤调用子 Agent，确定性步骤通过能力执行。 |
+| 入口与恢复 | 入口传受权上下文，领域服务维护业务权威数据。恢复保持原 Run 身份和角色配置版本，重新核验当前权限、剩余预算和已有回执。子任务取消后停止新调用，已受理副作用按原操作核对。 |
+
+验收须通过实际调度角色与主子关联核对。仅在提示词写入角色名无法证明对应专家执行。新增专家或领域能力以注册合同及领域适配为交付，不要求修改通用主 Agent、会话编排或 DAG 的领域分支。[源码差距与实施顺序](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#agent-implementation-gaps)。
+
 ## 5. 异常、风险与恢复
 
 | 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
@@ -330,16 +441,28 @@ export interface TaskPlanSnapshot {
 
 ## 6. 技术验证
 
-本设计对应的产品验收条件见[PRD39 §5](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac)；具体实施任务与真库联验计划待立项（`Plan 待立项（待确认）`）。
+本设计对应的产品验收条件见[PRD39 §5](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac)；具体实施任务与真库联验见 [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)，实际实施状态以 BACKLOG 为准。
 
 | SRS ID | 设计章节或 DEC ID | 技术保证与验证条件 | 对应 PRD 或 Plan |
 | --- | --- | --- | --- |
-| `FR-ORCH-01`、`FR-ORCH-02` | §4.1 · `DEC-ORCH-01`、`DEC-ORCH-02` | 单测覆盖显式 Skill 优先、多域规则直达、轻量 LLM 兜底与超时降级、低置信度缺参触发澄清、以及 `searchSkills` 推荐 | [PRD39 AC-ORCH-01、AC-ORCH-02](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · Plan 待立项 |
-| `FR-ORCH-03`、`NFR-ORCH-01` | §4.2.1 · `DEC-ORCH-03` | 单测验证各意图域动态裁剪工具集显著缩减暴露数量，且永远是 `ToolPolicyService` 四重权限交集的子集，0 越权、0 静默扣费 | [PRD39 AC-ORCH-03](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · Plan 待立项 |
-| `FR-ORCH-04` | §4.2.2 · `DEC-ORCH-03` | 故障注入单测验证：只读工具瞬时超时最多退避重试 2 次并成功恢复；写工具遇到故障 0 自动重试；参数校验错返回结构化修复指引 | [PRD39 AC-ORCH-04](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · Plan 待立项 |
-| `FR-ORCH-05`、`NFR-ORCH-03` | §4.3.1～§4.3.2 · `DEC-ORCH-04` | 单测验证 `2..6` 步 DAG 无环校验、同层只读并发与写步串行栅栏、计费步挂起 HITL、非法 DAG 自动降级 `tool_loop` 及静态 `PipelineRegistry` 兼容转换 | [PRD39 AC-ORCH-05](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · Plan 待立项 |
-| `FR-ORCH-06` | §4.3.2 · `DEC-ORCH-04` | 故障注入集成测验证：可选步失败自动 `skipped` 不中断；必需步失败触发最多 1 次局部重规划且保留已完成成果；超限后诚实报告失败边界 | [PRD39 AC-ORCH-06](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · Plan 待立项 |
-| `FR-ORCH-07` | §4.4 · `DEC-ORCH-05` | 单测验证多步汇聚输出经 Critic Gate 与 `CitationVerifier` 检查，拦截漏答与伪造 `[E*]` 引用，超时安全放行 | [PRD39 AC-ORCH-07](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · Plan 待立项 |
-| `FR-ORCH-08`、`NFR-ORCH-02`、`NFR-ORCH-04`、`DR-ORCH-01`、`IR-ORCH-01` | §4.5 · `DEC-ORCH-06` | 前后端联测验证 `intent.classified`/`plan.created`/`plan.step.updated` 实时流与 `run.completed` 刷新回放、`agent.context_manifests` JSONB 零 DDL 落盘、以及规则/LLM 路由时延基准（待验证） | [PRD39 AC-ORCH-08](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · Plan 待立项 |
+| `FR-ORCH-01`、`FR-ORCH-02` | §4.1 · `DEC-ORCH-01`、`DEC-ORCH-02` | 单测覆盖显式 Skill 优先、多域规则直达、轻量 LLM 兜底与超时降级、低置信度缺参触发澄清、以及 `searchSkills` 推荐 | [PRD39 AC-ORCH-01、AC-ORCH-02](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+| `FR-ORCH-03`、`NFR-ORCH-01` | §4.2.1 · `DEC-ORCH-03` | 单测验证各意图域动态裁剪工具集显著缩减暴露数量，且永远是 `ToolPolicyService` 四重权限交集的子集，0 越权、0 静默扣费 | [PRD39 AC-ORCH-03](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+| `FR-ORCH-04` | §4.2.2 · `DEC-ORCH-03` | 故障注入单测验证：只读工具瞬时超时最多退避重试 2 次并成功恢复；写工具遇到故障 0 自动重试；参数校验错返回结构化修复指引 | [PRD39 AC-ORCH-04](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+| `FR-ORCH-05`、`NFR-ORCH-03` | §4.3.1～§4.3.2 · `DEC-ORCH-04` | 单测验证 `2..6` 步 DAG 无环校验、同层只读并发与写步串行栅栏、计费步挂起 HITL、非法 DAG 自动降级 `tool_loop` 及静态 `PipelineRegistry` 兼容转换 | [PRD39 AC-ORCH-05](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+| `FR-ORCH-06` | §4.3.2 · `DEC-ORCH-04` | 故障注入集成测验证：可选步失败自动 `skipped` 不中断；必需步失败触发最多 1 次局部重规划且保留已完成成果；超限后诚实报告失败边界 | [PRD39 AC-ORCH-06](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+| `FR-ORCH-07` | §4.4 · `DEC-ORCH-05` | 单测验证多步汇聚输出经 Critic Gate 与 `CitationVerifier` 检查，拦截漏答与伪造 `[E*]` 引用，超时安全放行 | [PRD39 AC-ORCH-07](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+| `FR-ORCH-08`、`NFR-ORCH-02`、`NFR-ORCH-04`、`DR-ORCH-01`、`IR-ORCH-01` | §4.5 · `DEC-ORCH-06` | 前后端联测验证 `intent.classified`/`plan.created`/`plan.step.updated` 实时流与 `run.completed` 刷新回放、`agent.context_manifests` JSONB 零 DDL 落盘、以及规则/LLM 路由时延基准（待验证） | [PRD39 AC-ORCH-08](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+
+### 6.1 执行链路边界与恢复验证补充
+
+| SRS ID | 设计章节或 DEC ID | 技术保证与验证条件 | 对应 PRD 或 Plan |
+| --- | --- | --- | --- |
+| FR-ORCH-09、NFR-ORCH-05、DR-ORCH-02 | §4.6–§4.7 · DEC-ORCH-07 | 依赖检查证明 Agent 内核不反向依赖领域实现；Go 组合根仅依赖领域公开接口；新增测试领域只通过 descriptor/provider 接入，权限与错误仍由 owner 决定 | [PRD39 AC-ORCH-09](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 T-ORCH-02～05](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) |
+| FR-ORCH-10 | §4.8 · DEC-ORCH-08 | 隔离 Temporal 故障注入覆盖 Activity 完成前后 Worker 重启、审批暂停/恢复、未知写入回执与历史重放；每次重试使用同一 operation_key 且副作用、扣费均至多一次 | [PRD39 AC-ORCH-10](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 T-ORCH-06～08](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) |
+| FR-ORCH-11 | §4.9 · DEC-ORCH-09 | 分别验证标准输入、决策变体、记忆隔离和执行回执，再经不同入口对照同一目标的证据与业务结果 | [PRD39 AC-ORCH-11](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 QA-ORCH-09](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-verification) |
+| FR-ORCH-12 | §4.10 · DEC-ORCH-10 | 在同一 Run 核对工具委派、能力交集、共享预算、取消传播、计费等待和具备回执的结果回传 | [PRD39 AC-ORCH-12](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 QA-ORCH-10](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-verification) |
+| FR-ORCH-13 | §4.11 · DEC-ORCH-11 | 核对三档模式、状态推进、取消传播、审批等待与终态收口 | [PRD43 AC-DEC-01、AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) · [Plan50 QA-DEC-01、02](../plan/50-Agent决策模块与运行循环实施计划.md) |
+| FR-ORCH-14 | [设计53 ReAct](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop) | 工具提案、授权执行、同一调用 ID 的结果回注、参数修复、有界重试与无进展停止 | [PRD43 AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) · [PRD44 AC-EXEC-01、AC-EXEC-02](../prd/44-Agent执行模块与工具委派.md) |
+| FR-ORCH-15 | §4.12 · DEC-ORCH-12 | 分别通过三个 Agent 入口、静态工作流与动态计划核对同一通用主角色，按实际委派角色、父 Run、步骤和业务回执验证 | [PRD39 AC-ORCH-13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 T-ORCH-11](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) |
 
 [返回设计导航](00-设计导航.md) · [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md) · [设计53 · 推理链路与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)

@@ -2,7 +2,7 @@
 
 > 2026-12-07 · 需求评审稿。面向织光（Glowloom）创作者、短剧协作团队与 Agent 平台研发，定义创作 Agent 的短期记忆、长期记忆与项目共享权威记忆协同边界及软件需求规格（SRS）。
 >
-> **关联文档**：[主设计55 · Agent 短期记忆与长期记忆架构设计](../design/55-Agent短期记忆与长期记忆架构设计.md) · [产品交付 PRD38](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [需求33 · Agent 服务架构重构](33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作 Agent 与项目知识库](19-完整创作Agent与Skill多Agent需求.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 实施计划：`Plan 待立项（待确认）`
+> **关联文档**：[主设计55 · Agent 短期记忆与长期记忆架构设计](../design/55-Agent短期记忆与长期记忆架构设计.md) · [产品交付 PRD38](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [需求33 · Agent 服务架构重构](33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作 Agent 与项目知识库](19-完整创作Agent与Skill多Agent需求.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 实施计划：[Plan51](../plan/51-Agent记忆模块实施计划.md)
 
 ## 1. 背景、利益相关方、系统边界与问题证据
 
@@ -107,15 +107,15 @@
 
 | 规格 ID | 来源与基线 | 设计章节 / DEC ID | PRD 交付项或验收项 | Plan 任务、验证与证据 |
 | --- | --- | --- | --- | --- |
-| `FR-MEM-01` | `PROB-MEM-01`、`SRC-MEM-02` | [设计55 §4.1](../design/55-Agent短期记忆与长期记忆架构设计.md#l0-working-memory) · `DEC-MEM-01` | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `FR-MEM-02` | `PROB-MEM-01`、`PROB-MEM-02`、`SRC-MEM-01` | [设计55 §4.2](../design/55-Agent短期记忆与长期记忆架构设计.md#l1-session-memory) · `DEC-MEM-02`、`DEC-MEM-04` | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `FR-MEM-03` | `PROB-MEM-04`、`SRC-MEM-01` | [设计55 §4.3.1、§4.5](../design/55-Agent短期记忆与长期记忆架构设计.md#user-preferences) · `DEC-MEM-06` | [PRD38 AC-MEM-03](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `FR-MEM-04` | `PROB-MEM-04`、`SRC-MEM-01` | [设计55 §4.3.1](../design/55-Agent短期记忆与长期记忆架构设计.md#user-preferences) · `DEC-MEM-06` | [PRD38 AC-MEM-04](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `FR-MEM-05` | `PROB-MEM-03`、`SRC-MEM-01` | [设计55 §4.3.2](../design/55-Agent短期记忆与长期记忆架构设计.md#cross-session-memory) · `DEC-MEM-05` | [PRD38 AC-MEM-02](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `FR-MEM-06` | `PROB-MEM-05`、`SRC-MEM-02` | [设计55 §3、§4.3.3](../design/55-Agent短期记忆与长期记忆架构设计.md#conflict-precedence) · `DEC-MEM-03` | [PRD38 AC-MEM-05](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `FR-MEM-07` | `PROB-MEM-05`、`SRC-MEM-02` | [设计55 §4.4](../design/55-Agent短期记忆与长期记忆架构设计.md#memory-invalidation) · `DEC-MEM-05` | [PRD38 AC-MEM-05、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `FR-MEM-08` | `PROB-MEM-06`、`SRC-MEM-01` | [设计55 §4.6](../design/55-Agent短期记忆与长期记忆架构设计.md#manifest-audit) · `DEC-MEM-06` | [PRD38 AC-MEM-07](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
-| `NFR-MEM-01`～`04`、`DR-MEM-01`～`02`、`IR-MEM-01` | `SRC-MEM-01`、`SRC-MEM-02` | [设计55 §1、§4、§5、§6](../design/55-Agent短期记忆与长期记忆架构设计.md#6-技术验证) · `DEC-MEM-01`～`06` | [PRD38 AC-MEM-01～07](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | Plan 待立项（待确认） |
+| `FR-MEM-01` | `PROB-MEM-01`、`SRC-MEM-02` | [设计55 §4.1](../design/55-Agent短期记忆与长期记忆架构设计.md#l0-working-memory) · `DEC-MEM-01` | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-02` | `PROB-MEM-01`、`PROB-MEM-02`、`SRC-MEM-01` | [设计55 §4.2](../design/55-Agent短期记忆与长期记忆架构设计.md#l1-session-memory) · `DEC-MEM-02`、`DEC-MEM-04` | [PRD38 AC-MEM-01](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-03` | `PROB-MEM-04`、`SRC-MEM-01` | [设计55 §4.3.1、§4.5](../design/55-Agent短期记忆与长期记忆架构设计.md#user-preferences) · `DEC-MEM-06` | [PRD38 AC-MEM-03](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-04` | `PROB-MEM-04`、`SRC-MEM-01` | [设计55 §4.3.1](../design/55-Agent短期记忆与长期记忆架构设计.md#user-preferences) · `DEC-MEM-06` | [PRD38 AC-MEM-04](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-05` | `PROB-MEM-03`、`SRC-MEM-01` | [设计55 §4.3.2](../design/55-Agent短期记忆与长期记忆架构设计.md#cross-session-memory) · `DEC-MEM-05` | [PRD38 AC-MEM-02](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-06` | `PROB-MEM-05`、`SRC-MEM-02` | [设计55 §3、§4.3.3](../design/55-Agent短期记忆与长期记忆架构设计.md#conflict-precedence) · `DEC-MEM-03` | [PRD38 AC-MEM-05](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-07` | `PROB-MEM-05`、`SRC-MEM-02` | [设计55 §4.4](../design/55-Agent短期记忆与长期记忆架构设计.md#memory-invalidation) · `DEC-MEM-05` | [PRD38 AC-MEM-05、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `FR-MEM-08` | `PROB-MEM-06`、`SRC-MEM-01` | [设计55 §4.6](../design/55-Agent短期记忆与长期记忆架构设计.md#manifest-audit) · `DEC-MEM-06` | [PRD38 AC-MEM-07](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| `NFR-MEM-01`～`04`、`DR-MEM-01`～`02`、`IR-MEM-01` | `SRC-MEM-01`、`SRC-MEM-02` | [设计55 §1、§4、§5、§6](../design/55-Agent短期记忆与长期记忆架构设计.md#6-技术验证) · `DEC-MEM-01`～`06` | [PRD38 AC-MEM-01～08](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 
 需求工程与质量属性分别参考 [ISO/IEC/IEEE 29148](https://www.iso.org/standard/72089.html) 和 [ISO/IEC 25010](https://www.iso.org/standard/78176.html)。
 
