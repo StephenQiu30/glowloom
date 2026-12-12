@@ -160,16 +160,45 @@ afterAll(async () => {
     ]);
     store = new SessionStore(db.db);
     const eventBus = new InMemoryEventBus();
+    const pipelines = new PipelineRegistry();
+    pipelines.register({
+      id: 'requires-quote',
+      version: '1.0.0',
+      description: 'test only',
+      defaultAspectRatio: '9:16',
+      stages: [
+        {
+          id: 'review',
+          name: '核对输入',
+          role: 'continuity_reviewer',
+          skill: 'fixture-review',
+          maxReviewRounds: 1,
+        },
+        {
+          id: 'quote',
+          name: '确认报价',
+          role: 'production',
+          skill: 'fixture-review',
+          maxReviewRounds: 1,
+          approvalGate: {
+            required: true,
+            stageKey: 'quote',
+            quoteTool: 'missing_quote',
+          },
+        },
+      ],
+    });
     const team = createAgentTeam({
       gatewayConfig: gateway,
       prompts: new PromptRegistry(undefined, logger),
       skills,
-      pipelines: new PipelineRegistry(),
+      pipelines,
     });
     service = new SessionService({
       store,
       eventBus,
       agentTeam: team,
+      pipelines,
       mcpConfig: gateway,
       skills,
       logger,
@@ -189,6 +218,51 @@ afterAll(async () => {
     });
     return {identity, session};
   }
+
+  it('replays the plan and fails a required approval without an available quote tool', async () => {
+    const {identity, session} = await createSession();
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '核对输入并确认报价',
+      manifest: {model_key: 'test-model', pipeline_id: 'requires-quote'},
+    });
+    const runId = String(accepted.root_run_id);
+    await retryAssertion(
+      async () => {
+        const view = await service.getRun(identity, runId);
+        expect(view.state.status).toBe('failed');
+      },
+      {timeout: 6000},
+    );
+    const snapshot = await service.getRun(identity, runId);
+    expect(snapshot.state.error_code).toBe('plan_incomplete');
+    for (const event of snapshot.events.filter(e =>
+      e.event_type.startsWith('plan.'),
+    ))
+      expect(event.payload.root_run_id).toBe(runId);
+    expect(JSON.stringify(requests[0]?.messages)).toContain('核实原有回执');
+    expect(
+      snapshot.events
+        .filter(e => e.event_type === 'skill.applied')
+        .map(e => e.payload.step_id),
+    ).toEqual(['S1']);
+    expect(snapshot.events.map(e => e.event_type)).toContain('plan.created');
+    expect(
+      snapshot.events
+        .filter(e => e.event_type === 'plan.step.updated')
+        .map(e => e.payload.status),
+    ).toEqual(['running', 'completed', 'running', 'failed']);
+    expect(
+      snapshot.events.find(e => e.event_type === 'run.failed')?.payload
+        .task_plan,
+    ).toMatchObject({steps: [{status: 'completed'}, {status: 'failed'}]});
+    expect(snapshot.events.map(e => e.event_type)).not.toContain(
+      'run.completed',
+    );
+  });
 
   it('pins a selected Glowloom Skill and reads its bundled reference in a conversation', async () => {
     const {identity, session} = await createSession();
@@ -231,6 +305,17 @@ afterAll(async () => {
       },
       {timeout: 16_000},
     );
+    const receipt = (await service.getRun(identity, runId)).events.filter(e =>
+      e.event_type.startsWith('skill.'),
+    );
+    expect(receipt.map(e => e.event_type)).toEqual([
+      'skill.applied',
+      'skill.reference_read',
+    ]);
+    expect(receipt[1]?.payload).toMatchObject({
+      skill_digest: skill.digest,
+      resource_path: 'references/candidate-review.md',
+    });
     const pinned = await new SessionStore(db.db).skillsForRun(runId);
     expect(pinned.map(({name}) => name)).toEqual([extractionSkill]);
     expect(pinned[0]?.tree.entries).toHaveProperty([

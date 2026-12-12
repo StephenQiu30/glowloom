@@ -60,6 +60,8 @@
 
 <a id="agent-gov-ac"></a>
 
+**人工决定的重复提交（AC-AGOV-01）** 同一中断与决定 ID 的同参重试或省略原编辑数据的查询，返回首次保存的动作、编辑内容和反馈。换动作或显式更改内容返回冲突，不能覆盖原记录、再次唤醒工作流或用新请求拼装恢复指令。
+
 ## 5. 可观察验收标准
 
 - **`AC-AGOV-01`（统一 HITL 四类中断与五种动作）**：① `clarification`、`plan_review`、`action_approval`、`checkpoint_handoff` 均通过统一 `run.interrupted` 事件与 `<InterruptCard />` 渲染；② `approve` 计费提案后 DAG 自动续跑后续步骤；③ `edit` 可改参/改计划原地续跑；④ `reject_with_feedback` 不杀死 Run 且原地重规划；⑤ `autonomous` 模式仍强制拦截 Tier 2 计费动作。

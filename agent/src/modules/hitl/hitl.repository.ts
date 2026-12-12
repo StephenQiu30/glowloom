@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import {Injectable, Optional} from '@nestjs/common';
 import {AgentError} from '../../common/errors/agent.errors.js';
@@ -400,12 +401,31 @@ export class HitlRepository {
       resolvedBy?: string;
     },
   ): Promise<{record: AgentInterruptRecord; deduplicated: boolean}> {
-    const existing = await this.findInterruptById(id);
+    const replay = (record: AgentInterruptRecord) => {
+      if (
+        record.resolutionAction !== input.action ||
+        (input.payload !== undefined &&
+          !isDeepStrictEqual(record.resolutionPayload ?? {}, input.payload)) ||
+        (input.resolvedBy !== undefined &&
+          record.resolvedBy !== input.resolvedBy)
+      ) {
+        throw new AgentError(
+          'conflict',
+          'Decision does not match the original resolution',
+          409,
+        );
+      }
+      return {record, deduplicated: true};
+    };
+    // The in-memory adapter must compare and update without yielding between reads.
+    const existing = this.prisma
+      ? await this.findInterruptById(id)
+      : this.memInterrupts.get(id);
     if (!existing) {
       throw new AgentError('not_found', `Interrupt ${id} not found`, 404);
     }
     if (existing.decisionId && existing.decisionId === input.decisionId) {
-      return {record: existing, deduplicated: true};
+      return replay(existing);
     }
     const now = new Date();
     if (existing.status === 'pending' && new Date(existing.expiresAt) <= now) {
@@ -466,7 +486,7 @@ export class HitlRepository {
     }
     if (updatedCount.count === 0) {
       if (refreshed.decisionId === input.decisionId) {
-        return {record: refreshed, deduplicated: true};
+        return replay(refreshed);
       }
       throw new AgentError(
         'conflict',

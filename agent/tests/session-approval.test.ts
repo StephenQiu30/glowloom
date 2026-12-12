@@ -55,7 +55,12 @@ const {
   ApprovalConfirmationDeclined,
   ApprovalReceiptError,
 } = await import('../src/infrastructure/go-business/approval.client.js');
-const {createPrismaDatabaseBundle} =
+const {HitlRepository} = await import('../src/modules/hitl/hitl.repository.js');
+const {HitlCheckpointService} =
+  await import('../src/modules/hitl/hitl-checkpoint.service.js');
+const {HitlPolicyEngineService} =
+  await import('../src/modules/hitl/hitl-policy.service.js');
+const {PrismaService, createPrismaDatabaseBundle} =
   await import('../src/infrastructure/prisma/prisma.service.js');
 const {PipelineRegistry} =
   await import('../src/modules/orchestration/pipelines/pipeline-engine.service.js');
@@ -345,6 +350,62 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         });
       }
       expect(await db.db.serviceControlInbox.count({where})).toBe(1);
+    });
+
+    it('keeps one durable edit across competing responses and a new coordinator', async () => {
+      const input = await draft();
+      const {runId} = await store.admitRun(
+        input,
+        randomUUID(),
+        30_000,
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
+      );
+      const create = () => {
+        const repo = new HitlRepository(new PrismaService(db));
+        return new HitlCheckpointService(
+          repo,
+          new HitlPolicyEngineService(repo),
+        );
+      };
+      const coordinator = create();
+      const interrupt = await coordinator.openInterrupt({
+        runId,
+        sessionId: input.sessionId,
+        ...input.identity,
+        kind: 'plan_review',
+        title: 'Review',
+        allowedActions: ['edit'],
+        checkpoint: {},
+        timeoutSec: 100,
+      });
+      const decisionId = randomUUID();
+      const resumed = jest.fn<() => void>();
+      const results = await Promise.allSettled(
+        ['A', 'B'].map(goal =>
+          coordinator.respondInterrupt(
+            interrupt.id,
+            {decisionId, action: 'edit', data: {goal}, feedback: 'original'},
+            {onResumed: resumed},
+          ),
+        ),
+      );
+      expect(
+        results.filter(result => result.status === 'rejected'),
+      ).toMatchObject([{reason: {code: 'conflict'}}]);
+      expect(resumed).toHaveBeenCalledTimes(1);
+      const saved = await create().waitForResolution(
+        interrupt.id,
+        AbortSignal.timeout(2000),
+      );
+      const replay = await create().respondInterrupt(interrupt.id, {
+        decisionId,
+        action: 'edit',
+      });
+      expect(replay.resumeDirective).toEqual(saved.resumeDirective);
+      expect(replay.resumeDirective.editedArgs).toEqual({
+        goal: saved.interrupt.resolutionPayload?.goal,
+      });
+      expect(replay.resumeDirective.feedback).toBe('original');
     });
 
     it('fences concurrent dispatch and late writes after takeover', async () => {

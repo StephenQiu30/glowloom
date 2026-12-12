@@ -303,6 +303,7 @@ const readSkillFileInputSchema = z.object({
 export function createSkillTools(
   skills: SkillWorkspaceHandle,
   onActivated?: (name: string) => Promise<void>,
+  onReferenceRead?: (name: string, path: string) => Promise<void>,
 ): Record<string, unknown> {
   return {
     skill_activate: {
@@ -363,6 +364,7 @@ export function createSkillTools(
             error: `Binary asset cannot be read as text: ${skillName}/${relPath}`,
           };
         }
+        await onReferenceRead?.(skillName, relPath);
         return content.toString('utf8');
       },
     },

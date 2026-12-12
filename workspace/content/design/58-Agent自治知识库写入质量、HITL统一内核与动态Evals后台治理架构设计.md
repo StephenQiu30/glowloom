@@ -227,6 +227,8 @@ flowchart LR
   - 消费 `run.interrupted` / `run.resumed` SSE 事件；
   - 按 `kind` 渲染 4 种轻量面板（选项/表单、可勾选重排计划清单、报价/Diff 确认卡、阶段审阅反馈框），全部使用项目语义 Token，状态纯内存管理，零 `localStorage/sessionStorage` 业务持久化。
 
+**重放与通知** 同一中断的竞争提交以条件更新胜者为准。重复请求在首次读取和竞争失败重读时均核验动作、显式载荷与提交人。恢复指令只从已保存的决定生成。进程内先注册等待者再回读，避免决定先到导致永久等待。跨进程通知仍需单独验证 Temporal 信号与原决定一致。
+
 ### 4.3 `EvalModule`（`agent/src/modules/evals/`）
 
 - **`GraderRegistryService`**（纯算法插件，零数据/阈值硬编码）：

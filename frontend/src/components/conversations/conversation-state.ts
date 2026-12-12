@@ -698,6 +698,7 @@ export function applyPlanStepUpdate(
   if (
     !nonBlank(value.plan_id) ||
     value.plan_id !== current.plan_id ||
+    (value.version !== undefined && value.version !== current.version) ||
     !nonBlank(value.step_id) ||
     typeof value.status !== "string" ||
     !taskPlanStepStatuses.has(value.status as ConversationTaskPlanStepStatus)
@@ -812,6 +813,29 @@ export function mergeRun(
       incoming.state.execution_revision
       ? current.snapshot.state
       : incoming.state;
+  let taskPlan = current?.taskPlan;
+  if (fresh) {
+    for (const { event_type, payload } of incoming.events ?? []) {
+      if (event_type === "plan.step.updated") {
+        taskPlan = applyPlanStepUpdate(taskPlan, payload);
+      } else if (
+        event_type === "plan.created" ||
+        event_type === "run.completed" ||
+        event_type === "run.failed"
+      ) {
+        const snapshot = readTaskPlan(
+          event_type === "plan.created" ? payload : payload.task_plan,
+        );
+        if (
+          snapshot &&
+          (!taskPlan ||
+            (snapshot.plan_id === taskPlan.plan_id &&
+              snapshot.version >= taskPlan.version))
+        )
+          taskPlan = snapshot;
+      }
+    }
+  }
   const keepStreaming =
     !terminalStatuses.has(state.status) &&
     !page.items.some(
@@ -831,7 +855,7 @@ export function mergeRun(
       ? { memoryUpdates: current.memoryUpdates }
       : {}),
     ...(current?.intent ? { intent: current.intent } : {}),
-    ...(current?.taskPlan ? { taskPlan: current.taskPlan } : {}),
+    ...(taskPlan ? { taskPlan } : {}),
   };
 }
 export function readMessageParts(

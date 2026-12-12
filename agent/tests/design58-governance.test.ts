@@ -140,6 +140,23 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
       action: 'edit',
     });
     expect(replay.deduplicated).toBe(true);
+    expect(replay.resumeDirective).toEqual(first.resumeDirective);
+    const restarted = new HitlCheckpointService(repo, policyEngine);
+    await expect(
+      restarted.waitForResolution(interrupt.id, AbortSignal.timeout(1000)),
+    ).resolves.toMatchObject({
+      deduplicated: true,
+      resumeDirective: first.resumeDirective,
+    });
+    for (const change of [
+      {action: 'edit' as const, data: {steps: []}},
+      {action: 'edit' as const, data: {}},
+      {action: 'cancel' as const},
+    ]) {
+      await expect(
+        checkpoints.respondInterrupt(interrupt.id, {decisionId, ...change}),
+      ).rejects.toMatchObject({code: 'conflict'});
+    }
 
     // Second interrupt resolved with reject_with_feedback.
     const int2 = await checkpoints.openInterrupt({

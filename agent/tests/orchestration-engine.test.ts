@@ -654,7 +654,9 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       isReadOnlyStep: () => true,
       availableToolNames: ['search_and_verify_project_knowledge'],
       signal: new AbortController().signal,
-      onPlanUpdated: p => planUpdates.push(p.version),
+      onPlanUpdated: p => {
+        planUpdates.push(p.version);
+      },
       runStep: async ({step}) => {
         if (step.stepId === 'S1') return {text: '已核查证据 [E1]'};
         if (step.stepId === 'S2') throw new Error('pref_read_timeout');
@@ -687,6 +689,76 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
     signal: new AbortController().signal,
     isReadOnlyStep: () => true,
   };
+
+  it('blocks downstream calls when restored steps only have a display summary', async () => {
+    const calls: string[] = [];
+    const result = await orchestrator.executePlan({
+      ...chain,
+      plan: {
+        ...chain.plan,
+        steps: chain.plan.steps.map(step =>
+          step.stepId === 'A'
+            ? {...step, status: 'completed' as const, outputSummary: 'preview'}
+            : step,
+        ),
+      },
+      isReadOnlyStep: () => false,
+      runStep: async ({step}) => {
+        calls.push(step.stepId);
+        return {text: 'wrong'};
+      },
+    });
+    expect(calls).toEqual([]);
+    expect(result.status).toBe('failed');
+    expect(result.gaps.join(' ')).toContain('A');
+  });
+
+  it('reuses only a verified original output and does not repeat its step', async () => {
+    const calls: string[] = [];
+    const result = await orchestrator.executePlan({
+      ...chain,
+      plan: {
+        ...chain.plan,
+        steps: chain.plan.steps.map(step =>
+          step.stepId === 'A'
+            ? {...step, status: 'completed' as const, outputSummary: 'preview'}
+            : step,
+        ),
+      },
+      loadConfirmedOutput: async (
+        planId: string,
+        version: number,
+        stepId: string,
+      ) =>
+        planId === 'chain' && version === 1 && stepId === 'A'
+          ? 'verified'
+          : undefined,
+      runStep: async ({step, upstreamSummaries}) => {
+        calls.push(step.stepId);
+        return {text: upstreamSummaries[0]?.summary ?? 'missing'};
+      },
+    });
+    expect(calls).toEqual(['B', 'C']);
+    expect(result.stepOutputs.at(-1)?.text).toBe('verified');
+    expect(result.status).toBe('completed');
+  });
+
+  it('does not replan an executed step when its progress cannot be committed', async () => {
+    const calls: string[] = [];
+    await expect(
+      orchestrator.executePlan({
+        ...chain,
+        onStepUpdated: async (_, step) => {
+          if (step.status === 'completed') throw new Error('storage_offline');
+        },
+        runStep: async ({step}) => {
+          calls.push(step.stepId);
+          return {text: 'verified'};
+        },
+      }),
+    ).rejects.toThrow('storage_offline');
+    expect(calls).toEqual(['A']);
+  });
 
   it('preserves pending dependencies and capability bounds after recovery', async () => {
     const result = await orchestrator.executePlan({

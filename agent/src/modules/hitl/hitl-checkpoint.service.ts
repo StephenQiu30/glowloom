@@ -62,7 +62,7 @@ export class HitlCheckpointService {
     hooks?: InterruptLifecycleHooks,
   ): Promise<RespondInterruptResult> {
     const input = respondInterruptSchema.parse(rawInput);
-    const payload: Record<string, unknown> = {
+    const requested: Record<string, unknown> = {
       ...(input.data ?? {}),
       ...(input.feedback ? {feedback: input.feedback} : {}),
     };
@@ -71,11 +71,34 @@ export class HitlCheckpointService {
       {
         decisionId: input.decisionId,
         action: input.action,
-        ...(Object.keys(payload).length > 0 ? {payload} : {}),
+        ...(input.data !== undefined || input.feedback !== undefined
+          ? {payload: requested}
+          : {}),
         ...(input.actorId ? {resolvedBy: input.actorId} : {}),
       },
     );
 
+    const result = this.resolution(record, deduplicated);
+    if (!deduplicated) {
+      await hooks?.onResumed?.(result);
+      const pendingWaiters = this.waiters.get(interruptId);
+      if (pendingWaiters) {
+        this.waiters.delete(interruptId);
+        for (const resolve of pendingWaiters) {
+          resolve(result);
+        }
+      }
+    }
+    return result;
+  }
+
+  private resolution(
+    record: AgentInterruptRecord,
+    deduplicated: boolean,
+  ): RespondInterruptResult {
+    const action = record.resolutionAction;
+    if (!action) throw new Error('Missing interrupt resolution action');
+    const {feedback, ...payload} = record.resolutionPayload ?? {};
     const editedStepsRaw = Array.isArray(payload.steps)
       ? payload.steps
       : undefined;
@@ -91,33 +114,21 @@ export class HitlCheckpointService {
         ...(typeof item.goal === 'string' ? {goal: item.goal} : {}),
       }));
 
-    const result: RespondInterruptResult = {
+    return {
       interrupt: record,
       deduplicated,
       resumeDirective: {
-        action: record.resolutionAction ?? input.action,
-        ...(input.action === 'edit' && input.data
-          ? {editedArgs: input.data}
+        action,
+        ...(action === 'edit' && record.resolutionPayload
+          ? {editedArgs: payload}
           : {}),
         ...(editedSteps && editedSteps.length > 0 ? {editedSteps} : {}),
-        ...(input.action === 'provide_input' && input.data
-          ? {providedSlots: input.data}
+        ...(action === 'provide_input' && record.resolutionPayload
+          ? {providedSlots: payload}
           : {}),
-        ...(input.feedback ? {feedback: input.feedback} : {}),
+        ...(typeof feedback === 'string' ? {feedback} : {}),
       },
     };
-
-    if (!deduplicated) {
-      await hooks?.onResumed?.(result);
-      const pendingWaiters = this.waiters.get(interruptId);
-      if (pendingWaiters) {
-        this.waiters.delete(interruptId);
-        for (const resolve of pendingWaiters) {
-          resolve(result);
-        }
-      }
-    }
-    return result;
   }
 
   waitForResolution(
@@ -130,22 +141,38 @@ export class HitlCheckpointService {
         return;
       }
       const list = this.waiters.get(interruptId) ?? [];
-      const onAbort = () => {
+      const remove = () => {
+        signal?.removeEventListener('abort', onAbort);
         const current = this.waiters.get(interruptId);
-        if (current) {
-          const next = current.filter(fn => fn !== wrappedResolve);
-          if (next.length > 0) this.waiters.set(interruptId, next);
-          else this.waiters.delete(interruptId);
-        }
+        if (!current) return;
+        const next = current.filter(fn => fn !== wrappedResolve);
+        if (next.length) this.waiters.set(interruptId, next);
+        else this.waiters.delete(interruptId);
+      };
+      const onAbort = () => {
+        remove();
         reject(new Error('Interrupt wait aborted'));
       };
       const wrappedResolve = (res: RespondInterruptResult) => {
-        signal?.removeEventListener('abort', onAbort);
+        remove();
         resolve(res);
       };
       signal?.addEventListener('abort', onAbort, {once: true});
       list.push(wrappedResolve);
       this.waiters.set(interruptId, list);
+      // Register first so a concurrent resolution cannot fall between read and subscribe.
+      void this.repository
+        .findInterruptById(interruptId)
+        .then(record => {
+          if (!record || record.status === 'expired')
+            throw new Error('Interrupt unavailable');
+          if (record.status !== 'pending')
+            wrappedResolve(this.resolution(record, true));
+        })
+        .catch((error: unknown) => {
+          remove();
+          reject(error);
+        });
     });
   }
 

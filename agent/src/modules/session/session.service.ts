@@ -1,3 +1,4 @@
+import {planProgress, planStepProgress} from './plan-progress.helper.js';
 import {createDelegationRecorder} from './delegation-recorder.helper.js';
 import {mediaPlanningContext} from './media-planning.helper.js';
 import {ContextAssemblerService} from '../context/context-assembler.service.js';
@@ -1328,6 +1329,8 @@ export class SessionService implements AgentApplication {
     input: StartRunInput,
     domain?: DomainSnapshot,
   ): Promise<void> {
+    let lastTaskPlan: TaskPlanSnapshot | undefined;
+    let failedPlan = false;
     let failedDomainTool: DomainError | undefined;
     let unconfirmedDraft: string | undefined;
     const controller = new AbortController();
@@ -1983,22 +1986,24 @@ export class SessionService implements AgentApplication {
           );
         }
       }
-      const recordSkill = async (
-        event: 'skill.applied' | 'skill.activated',
-        digest: string,
-      ) => {
-        try {
-          await this.emitDurableEvent(runId, event, {skill_digest: digest});
-        } catch {
-          this.options.logger.warn(
-            {runId, event},
-            'Skill usage receipt could not be published',
-          );
-        }
-      };
-      const onSkillActivated = async (name: string) => {
-        const skill = packages.find(item => item.name === name);
-        if (skill) await recordSkill('skill.activated', skill.digest);
+      // Keep the existing analytics keys. A method, an activation and a resource read
+      // are different facts. None is an owner receipt for a delivered artifact.
+      const skillUsage = {
+        onSkillActivated: async (name: string) => {
+          const skill = packages.find(item => item.name === name);
+          if (skill)
+            await this.emitDurableEvent(runId, 'skill.activated', {
+              skill_digest: skill.digest,
+            });
+        },
+        onSkillReferenceRead: async (name: string, path: string) => {
+          const skill = packages.find(item => item.name === name);
+          if (skill)
+            await this.emitDurableEvent(runId, 'skill.reference_read', {
+              skill_digest: skill.digest,
+              resource_path: path,
+            });
+        },
       };
       let recordedAppliedSkills = false;
       const collectedReasoningParts: string[] = [];
@@ -2154,7 +2159,7 @@ export class SessionService implements AgentApplication {
       let lastCompactionRecommended = false;
       let lastIncludedEvidenceCitations: string[] = [];
       let lastIntentClassification: IntentClassification | undefined;
-      let lastTaskPlan: TaskPlanSnapshot | undefined;
+
       let lastCriticAdjusted = false;
       const orchestratorMode = resolveOrchestratorMode();
       const memorySnapshots = new ContextMemorySnapshotService(
@@ -2193,19 +2198,22 @@ export class SessionService implements AgentApplication {
               .discover(input.identity.projectId)
               .catch(() => [])
           : [];
+        const pinnedNames = new Set(packages.map(pkg => pkg.name));
         const routerSkillCandidates =
           discoveredSkills.length > 0
-            ? discoveredSkills.map(pkg => ({
-                skillId: pkg.name,
-                name: pkg.name,
-                title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
-                description: pkg.description,
-                version: pkg.runtime.version,
-                deliveryKind: pkg.runtime.deliveryKind,
-                ...(pkg.runtime.studioPhrases.length > 0
-                  ? {triggers: pkg.runtime.studioPhrases}
-                  : {}),
-              }))
+            ? discoveredSkills
+                .filter(pkg => pinnedNames.has(pkg.name))
+                .map(pkg => ({
+                  skillId: pkg.name,
+                  name: pkg.name,
+                  title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
+                  description: pkg.description,
+                  version: pkg.runtime.version,
+                  deliveryKind: pkg.runtime.deliveryKind,
+                  ...(pkg.runtime.studioPhrases.length > 0
+                    ? {triggers: pkg.runtime.studioPhrases}
+                    : {}),
+                }))
             : packages.map(pkg => ({
                 skillId: pkg.name,
                 name: pkg.name,
@@ -2545,25 +2553,30 @@ export class SessionService implements AgentApplication {
               .catch(() => undefined);
           }
         }
-        const producer = await this.options.agentTeam.createScopedProducer(
-          identity,
-          prompts,
-          modelOptions,
-          context.systemPrompt,
-          workspace,
-          false,
-          domain?.contract.experts ?? (input.retryOfRunId ? undefined : []),
-          {
-            producerInstructions: baseInstructions,
-            sharedInstructions: sharedContext.systemPrompt,
-            reasoningEffort,
-            reasoningBudgetTokens: resolvedReasoning.budgetTokens,
-          },
-        );
+        const createProducer = (scope: typeof workspace) =>
+          this.options.agentTeam.createScopedProducer(
+            identity,
+            prompts,
+            modelOptions,
+            context.systemPrompt,
+            scope,
+            false,
+            domain?.contract.experts ?? [],
+            {
+              producerInstructions: baseInstructions,
+              sharedInstructions: sharedContext.systemPrompt,
+              reasoningEffort,
+              reasoningBudgetTokens: resolvedReasoning.budgetTokens,
+            },
+          );
+        const producer = await createProducer(workspace);
         if (explicitlySelected && !recordedAppliedSkills) {
           recordedAppliedSkills = true;
           for (const skill of packages)
-            await recordSkill('skill.applied', skill.digest);
+            await this.emitDurableEvent(runId, 'skill.applied', {
+              skill_digest: skill.digest,
+              phase: 'instructions',
+            });
         }
 
         const staticPipelineId =
@@ -2574,6 +2587,11 @@ export class SessionService implements AgentApplication {
           ? this.options.pipelines?.get(staticPipelineId)
           : undefined;
 
+        if (staticPipelineId && !staticPipeline)
+          throw new DomainError(
+            'domain_dependency_unavailable',
+            '指定的工作流不可用。',
+          );
         // L3 Plan-and-Execute DAG Orchestration for composite multi-domain tasks or static pipelines (Design 56 §4.3 / Design 57 §4.3).
         if (
           !delegated &&
@@ -2610,28 +2628,29 @@ export class SessionService implements AgentApplication {
           });
           if (plan) {
             lastTaskPlan = plan;
-            publishEphemeralEvent('plan.created', {
-              plan_id: plan.planId,
-              version: plan.version,
-              replan_count: plan.replanCount,
-              steps: plan.steps.map(s => ({
-                step_id: s.stepId,
-                title: s.title,
-                kind: s.kind,
-                role: s.role,
-                depends_on: s.dependsOn,
-                status: s.status,
-              })),
-            });
+            await this.emitDurableEvent(
+              runId,
+              'plan.created',
+              planProgress(plan),
+            );
 
             const fullSupervisedTools =
               this.toolOrchestrator.superviseToolset(modelTools);
-            const stepTools = (step: TaskPlanStep) =>
-              this.toolOrchestrator.pruneToolsForIntent(
+            const stageSkill = (step: TaskPlanStep) =>
+              packages.find(pkg => pkg.name === step.skillName);
+            const stepTools = (step: TaskPlanStep) => {
+              const scoped = this.toolOrchestrator.pruneToolsForIntent(
                 fullSupervisedTools,
                 effectiveIntent,
                 step.allowedTools,
               ).tools;
+              return step.skillName
+                ? filterToolsByAllowlist(
+                    scoped,
+                    stageSkill(step)?.allowedTools ?? [],
+                  )
+                : scoped;
+            };
             const isReadOnlyStep = (step: TaskPlanStep) =>
               step.kind !== 'approval' &&
               Object.values(stepTools(step)).every(
@@ -2639,49 +2658,25 @@ export class SessionService implements AgentApplication {
               );
             const dagResult = await taskOrchestrator.executePlan({
               isReadOnlyStep,
-              mayRecoverStep: isReadOnlyStep,
+              mayRecoverStep: step => !step.skillName && isReadOnlyStep(step),
               plan,
               goal: ragQuestion,
               availableToolNames: Object.keys(modelTools),
               signal: controller.signal,
-              onPlanUpdated: updatedPlan => {
+              onPlanUpdated: async updatedPlan => {
                 lastTaskPlan = updatedPlan;
-                publishEphemeralEvent('plan.created', {
-                  plan_id: updatedPlan.planId,
-                  version: updatedPlan.version,
-                  replan_count: updatedPlan.replanCount,
-                  steps: updatedPlan.steps.map(s => ({
-                    step_id: s.stepId,
-                    title: s.title,
-                    kind: s.kind,
-                    role: s.role,
-                    depends_on: s.dependsOn,
-                    status: s.status,
-                    ...(s.outputSummary
-                      ? {output_summary: s.outputSummary}
-                      : {}),
-                    ...(s.errorCode ? {error_code: s.errorCode} : {}),
-                    ...(s.durationMs !== undefined
-                      ? {duration_ms: s.durationMs}
-                      : {}),
-                  })),
-                });
+                await this.emitDurableEvent(
+                  runId,
+                  'plan.created',
+                  planProgress(updatedPlan),
+                );
               },
-              onStepUpdated: (activePlan, step) => {
+              onStepUpdated: async (activePlan, step) => {
                 lastTaskPlan = activePlan;
-                publishEphemeralEvent('plan.step.updated', {
+                await this.emitDurableEvent(runId, 'plan.step.updated', {
                   plan_id: activePlan.planId,
                   version: activePlan.version,
-                  step_id: step.stepId,
-                  title: step.title,
-                  status: step.status,
-                  ...(step.outputSummary
-                    ? {output_summary: step.outputSummary}
-                    : {}),
-                  ...(step.errorCode ? {error_code: step.errorCode} : {}),
-                  ...(step.durationMs !== undefined
-                    ? {duration_ms: step.durationMs}
-                    : {}),
+                  ...planStepProgress(step),
                 });
               },
               runStep: async ({step, upstreamSummaries, signal}) => {
@@ -2700,20 +2695,33 @@ export class SessionService implements AgentApplication {
                       step.kind === 'approval') &&
                     Object.keys(available).length === 0
                   ) {
-                    throw new Error('Plan step has no available capability');
+                    throw new Error('plan_step_capability_unavailable');
                   }
-                  const stepGen = await producer.generate(stepPrompt, {
+                  const pinned = stageSkill(step);
+                  if (step.skillName && !pinned)
+                    throw new Error('plan_step_skill_unavailable');
+                  const worker = pinned
+                    ? await createProducer(await skillWorkspace([pinned]))
+                    : producer;
+                  if (pinned)
+                    await this.emitDurableEvent(runId, 'skill.applied', {
+                      phase: 'instructions',
+                      step_id: step.stepId,
+                      skill_digest: pinned.digest,
+                    });
+                  const stepGen = await worker.generate(stepPrompt, {
                     runBudget,
                     delegation: {
                       id: role,
                       role,
+                      ...(pinned ? {instructions: pinned.instructions} : {}),
                       stepId: step.stepId,
                       delegationId: runIdentifier(
                         runId,
                         `plan:${plan.planId}:step:${step.stepId}`,
                       ),
                     },
-                    onSkillActivated,
+                    ...skillUsage,
                     recordDelegation,
                     onEvent: handlePiRuntimeEvent,
                     ...(currentCanvasId ? {currentCanvasId} : {}),
@@ -2781,6 +2789,21 @@ export class SessionService implements AgentApplication {
               persistContextAudit();
               return '';
             }
+            if (
+              dagResult.status === 'failed' ||
+              dagResult.plan.steps.some(
+                step =>
+                  !step.optional &&
+                  (step.status === 'failed' ||
+                    step.status === 'pending' ||
+                    step.status === 'running' ||
+                    step.status === 'skipped'),
+              )
+            ) {
+              failedPlan = true;
+              persistContextAudit();
+              throw new Error('Required plan step incomplete');
+            }
             const combinedDraft = dagResult.stepOutputs
               .map(o => `### ${o.title}\n\n${o.text.trim()}`)
               .join('\n\n');
@@ -2833,7 +2856,7 @@ export class SessionService implements AgentApplication {
             intentClassification?.complexity === 'tool_loop' &&
             Object.keys(supervisedTools).length > 1,
           ),
-          onSkillActivated,
+          ...skillUsage,
           recordDelegation,
           onEvent: handlePiRuntimeEvent,
           ...(currentCanvasId ? {currentCanvasId} : {}),
@@ -2977,7 +3000,7 @@ export class SessionService implements AgentApplication {
                       `canvas:node:${node.id}`,
                     ),
                   },
-                  onSkillActivated,
+                  ...skillUsage,
                   recordDelegation,
                   onEvent: handlePiRuntimeEvent,
                   abortSignal: AbortSignal.any([controller.signal, signal]),
@@ -3205,30 +3228,7 @@ export class SessionService implements AgentApplication {
                   },
                 }
               : {}),
-            ...(lastTaskPlan
-              ? {
-                  task_plan: {
-                    plan_id: lastTaskPlan.planId,
-                    version: lastTaskPlan.version,
-                    replan_count: lastTaskPlan.replanCount,
-                    steps: lastTaskPlan.steps.map(s => ({
-                      step_id: s.stepId,
-                      title: s.title,
-                      kind: s.kind,
-                      role: s.role,
-                      depends_on: s.dependsOn,
-                      status: s.status,
-                      ...(s.outputSummary
-                        ? {output_summary: s.outputSummary}
-                        : {}),
-                      ...(s.errorCode ? {error_code: s.errorCode} : {}),
-                      ...(s.durationMs !== undefined
-                        ? {duration_ms: s.durationMs}
-                        : {}),
-                    })),
-                  },
-                }
-              : {}),
+            ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
             ...(proposal
               ? {shot_field_proposal: proposal}
               : delivery
@@ -3283,7 +3283,12 @@ export class SessionService implements AgentApplication {
           'run.failed',
           {
             code:
-              error instanceof DomainError ? error.code : 'execution_failed',
+              error instanceof DomainError
+                ? error.code
+                : failedPlan
+                  ? 'plan_incomplete'
+                  : 'execution_failed',
+            ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
             ...(error instanceof DomainError ? {reason: error.message} : {}),
             ...(error instanceof CanvasNodeExecutionError
               ? {node_id: error.nodeId}
@@ -3294,7 +3299,11 @@ export class SessionService implements AgentApplication {
               ? {assistantText: unconfirmedDraft}
               : {}),
             errorCode:
-              error instanceof DomainError ? error.code : 'execution_failed',
+              error instanceof DomainError
+                ? error.code
+                : failedPlan
+                  ? 'plan_incomplete'
+                  : 'execution_failed',
           },
         ),
       );
@@ -3642,11 +3651,10 @@ export class SessionService implements AgentApplication {
     eventType: string,
     payload: Record<string, unknown>,
   ): Promise<void> {
-    const event = await this.options.store.appendEvent(
-      runId,
-      eventType,
-      payload,
-    );
-    await this.options.eventBus.publish(event);
+    const event = await this.options.store.appendEvent(runId, eventType, {
+      ...payload,
+      root_run_id: runId,
+    });
+    await this.publishEvents([event]);
   }
 }

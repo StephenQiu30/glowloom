@@ -144,6 +144,41 @@ describe("conversation task plan & intent state", () => {
 
     expect(merged.intent).toEqual(current.intent);
     expect(merged.taskPlan).toEqual(current.taskPlan);
+    const restored = mergeRun(undefined, {
+      ...baseSnapshot,
+      events: [
+        {
+          event_type: "plan.created",
+          payload: { ...current.taskPlan, version: 2 },
+        },
+        {
+          event_type: "plan.step.updated",
+          payload: {
+            plan_id: "plan:abc",
+            version: 2,
+            step_id: "S1",
+            status: "completed",
+          },
+        },
+        {
+          event_type: "plan.step.updated",
+          payload: {
+            plan_id: "plan:abc",
+            version: 1,
+            step_id: "S1",
+            status: "running",
+          },
+        },
+      ],
+    });
+    expect(restored.taskPlan?.steps[0]?.status).toBe("completed");
+    const terminal = mergeRun(undefined, {
+      ...baseSnapshot,
+      events: [
+        { event_type: "run.failed", payload: { task_plan: current.taskPlan } },
+      ],
+    });
+    expect(terminal.taskPlan).toEqual(current.taskPlan);
   });
 
   it("extracts confirmed single and batch operation IDs from run.completed payload", () => {

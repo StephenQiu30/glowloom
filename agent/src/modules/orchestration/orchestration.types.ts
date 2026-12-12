@@ -45,6 +45,8 @@ export type PlanStepStatus =
   | 'skipped';
 
 export interface TaskPlanStep {
+  /** Only trusted pipeline definitions can bind an exact Run Skill. */
+  skillName?: string;
   stepId: string;
   title: string;
   kind: PlanStepKind;

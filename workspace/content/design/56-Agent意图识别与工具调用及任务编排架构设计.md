@@ -428,6 +428,55 @@ flowchart TD
 
 验收须通过实际调度角色与主子关联核对。仅在提示词写入角色名无法证明对应专家执行。新增专家或领域能力以注册合同及领域适配为交付，不要求修改通用主 Agent、会话编排或 DAG 的领域分支。[源码差距与实施顺序](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#agent-implementation-gaps)。
 
+**主角色与分支恢复的目标架构**
+
+```mermaid
+flowchart TD
+    Entry["首页 · 画布 · 工作室"] --> Go["Go 准入、范围与预算"]
+    Go --> Root["主 Agent · 原会话与目标"]
+    Context["感知 · 授权证据 · 记忆"] --> Root
+    Catalog["冻结的 Skill、专家与工具版本"] --> Root
+    Root --> Choice{"决策"}
+    Choice -->|直答| Join["核验回执、产物与缺项"]
+    Choice -->|专业判断| Expert["Pi 专家 · 受限上下文和预算"]
+    Choice -->|长任务| DAG["Temporal · 版本化计划"]
+    DAG --> Expert
+    DAG -->|确定性步骤| Tools["执行模块 · 能力交集"]
+    Expert --> Tools
+    Expert -.->|跨服务目标| Remote["A2A · 原远端任务"]
+    Remote --> Join
+    Tools --> Owner["Go 领域服务 · 原操作和正式结果"]
+    Owner --> Join
+    Join --> View["Run 事件与读模型"]
+    View --> Entry
+```
+
+实线表示目标依赖，远端服务单独验收。当前接线范围见[实施基线](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#agent-implementation-gaps)。
+
+```mermaid
+sequenceDiagram
+    participant R as 主 Agent
+    participant D as 调度器
+    participant H as 人工决定仓储
+    participant O as 业务服务
+    R->>D: 原计划与步骤身份
+    D->>H: 读取已提交的决定
+    alt 同键换参
+        H-->>D: 冲突，保留首次决定
+    else 已确认
+        H-->>D: 按持久内容还原指令
+        D->>O: 按原操作查证
+        alt 所需结果齐备
+            O-->>D: 原回执与产物引用
+            D-->>R: 仅推进未执行步骤
+        else 缺失或在途
+            D-->>R: 保留等待或失败原因，禁止依赖写入
+        end
+    end
+```
+
+**实现边界** 会话负责准入与投影，Pi 角色选择不依赖重试标记。调度器只消费经核实的前序输出，展示摘要不作为写授权。已执行步骤缺原结果时停止依赖派发。人工决定按中断 ID、决定 ID 和动作校验，JSON 对象字段顺序不影响比较，数组保持顺序。首次提交与竞争失败后的重读采用相同规则。只在首次提交后通知等待方。
+
 ### 4.13 服务间 A2A 任务委派
 
 <a id="agent-to-agent"></a>

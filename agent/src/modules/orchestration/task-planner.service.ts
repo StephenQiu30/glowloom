@@ -186,6 +186,7 @@ export class TaskPlannerService {
     const steps: TaskPlanStep[] = pipeline.stages.map((stage, idx) => ({
       stepId: `S${idx + 1}`,
       title: stage.name,
+      skillName: stage.skill,
       kind: stage.approvalGate?.required
         ? ('approval' as PlanStepKind)
         : stage.reviewer

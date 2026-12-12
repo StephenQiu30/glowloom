@@ -150,6 +150,7 @@ export interface GenerateOptions {
   modelSettings?: Record<string, unknown>;
   toolsets?: Record<string, Record<string, unknown>>;
   onSkillActivated?: (name: string) => Promise<void>;
+  onSkillReferenceRead?: (name: string, path: string) => Promise<void>;
   recordDelegation?: (event: PiDelegationEvent) => Promise<void>;
   onEvent?: (event: PiRuntimeEvent) => void;
 }
@@ -394,7 +395,11 @@ export function createScopedPiProducer(
       const resources =
         workspaceSkills && skillList.length
           ? await piTools(
-              createSkillTools(workspaceSkills, options.onSkillActivated),
+              createSkillTools(
+                workspaceSkills,
+                options.onSkillActivated,
+                options.onSkillReferenceRead,
+              ),
             )
           : [];
 

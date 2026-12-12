@@ -44,11 +44,20 @@ export class TaskOrchestratorService {
     goal: string;
     availableToolNames: readonly string[];
     runStep: TaskStepRunner;
+    /** Bound to the current Run by the caller. Display summaries are not evidence. */
+    loadConfirmedOutput?: (
+      planId: string,
+      version: number,
+      stepId: string,
+    ) => Promise<string | undefined>;
     signal: AbortSignal;
     isReadOnlyStep?: (step: TaskPlanStep) => boolean;
     mayRecoverStep?: (step: TaskPlanStep) => boolean;
-    onPlanUpdated?: (plan: TaskPlanSnapshot) => void;
-    onStepUpdated?: (plan: TaskPlanSnapshot, step: TaskPlanStep) => void;
+    onPlanUpdated?: (plan: TaskPlanSnapshot) => void | Promise<void>;
+    onStepUpdated?: (
+      plan: TaskPlanSnapshot,
+      step: TaskPlanStep,
+    ) => void | Promise<void>;
   }): Promise<TaskOrchestrationResult> {
     let currentPlan: TaskPlanSnapshot = {
       ...input.plan,
@@ -68,7 +77,7 @@ export class TaskOrchestratorService {
     ): Promise<'completed' | 'waiting_approval' | 'failed' | 'skipped'> => {
       input.signal.throwIfAborted();
       step.status = 'running';
-      input.onStepUpdated?.(currentPlan, {...step});
+      await input.onStepUpdated?.(currentPlan, {...step});
       const startedAt = Date.now();
       const upstreamSummaries = step.dependsOn
         .map(depId => {
@@ -97,7 +106,7 @@ export class TaskOrchestratorService {
         if (res.waitingApproval) {
           step.status = 'waiting_approval';
           step.outputSummary = res.text.slice(0, 240);
-          input.onStepUpdated?.(currentPlan, {...step});
+          await input.onStepUpdated?.(currentPlan, {...step});
           return 'waiting_approval';
         }
         if (res.truncated) throw new Error('plan_step_output_truncated');
@@ -105,26 +114,33 @@ export class TaskOrchestratorService {
         step.status = 'completed';
         step.outputSummary = res.text.replace(/\s+/g, ' ').trim().slice(0, 240);
         outputByStep.set(step.stepId, {title: step.title, text: res.text});
-        input.onStepUpdated?.(currentPlan, {...step});
+        await input.onStepUpdated?.(currentPlan, {...step});
         return 'completed';
       } catch (error: unknown) {
+        // A failed progress write must not cause an already executed step to run again.
+        if (step.status !== 'running') throw error;
         input.signal.throwIfAborted();
         step.durationMs = Date.now() - startedAt;
         const message =
           error instanceof Error
             ? error.message
             : String(error ?? 'step_failed');
-        step.errorCode = message.slice(0, 120);
+        // Only project stable reason codes into the public event stream.
+        step.errorCode = /^(plan_step_[a-z_]{1,60}|canvas_unavailable)$/.test(
+          message,
+        )
+          ? message
+          : 'step_failed';
         if (step.optional && canRecover(step)) {
           step.status = 'skipped';
           gaps.push(
             `可选步骤「${step.title}」未能完成（${step.errorCode}），已跳过。`,
           );
-          input.onStepUpdated?.(currentPlan, {...step});
+          await input.onStepUpdated?.(currentPlan, {...step});
           return 'skipped';
         }
         step.status = 'failed';
-        input.onStepUpdated?.(currentPlan, {...step});
+        await input.onStepUpdated?.(currentPlan, {...step});
         return 'failed';
       }
     };
@@ -142,6 +158,26 @@ export class TaskOrchestratorService {
           })),
           gaps: [...gaps, validation.reason ?? 'invalid_plan_dag'],
         };
+      }
+
+      for (const step of currentPlan.steps) {
+        if (step.status !== 'completed' || outputByStep.has(step.stepId))
+          continue;
+        const text = await input.loadConfirmedOutput?.(
+          currentPlan.planId,
+          currentPlan.version,
+          step.stepId,
+        );
+        input.signal.throwIfAborted();
+        if (!text?.trim()) {
+          return {
+            plan: currentPlan,
+            status: 'failed',
+            stepOutputs: [],
+            gaps: [`步骤 ${step.stepId} 缺少已确认结果，需核对原操作。`],
+          };
+        }
+        outputByStep.set(step.stepId, {title: step.title, text});
       }
 
       if (
@@ -183,7 +219,7 @@ export class TaskOrchestratorService {
             step.status = 'skipped';
             step.errorCode = 'upstream_evidence_incomplete';
             gaps.push(`上游依据不完整，未执行「${step.title}」。`);
-            input.onStepUpdated?.(currentPlan, {...step});
+            await input.onStepUpdated?.(currentPlan, {...step});
             continue;
           }
         }
@@ -255,7 +291,7 @@ export class TaskOrchestratorService {
             `步骤「${failedStep.title}」执行失败，已触发局部重规划（第 ${replanned.replanCount} 次）。`,
           );
           currentPlan = replanned;
-          input.onPlanUpdated?.(currentPlan);
+          await input.onPlanUpdated?.(currentPlan);
           continue;
         }
         gaps.push(
