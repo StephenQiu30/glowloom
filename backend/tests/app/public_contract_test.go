@@ -139,6 +139,45 @@ func TestPublicRouterRemovedAuthenticationRoutes(t *testing.T) {
 	}
 }
 
+func TestRetiredCatalogDiagnosticsStayOffPublicRouter(t *testing.T) {
+	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
+		Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t),
+	}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "00000000-0000-4000-8000-000000000001"
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/api/admin/provider-checks/" + id},
+		{http.MethodGet, "/api/admin/providers/" + id + "/checks"},
+		{http.MethodGet, "/api/admin/providers/" + id + "/test-models"},
+		{http.MethodPost, "/api/admin/providers/" + id + "/checks/reachability"},
+		{http.MethodPost, "/api/admin/provider-checks/" + id + "/query"},
+		{http.MethodPost, "/api/admin/provider-checks/" + id + "/end-tracking"},
+	} {
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), route.method, route.path, nil))
+		if recorder.Code != http.StatusNotFound {
+			t.Errorf("retired %s %s returned %d, want 404", route.method, route.path, recorder.Code)
+		}
+	}
+	current := map[string]bool{
+		"GET /api/ai/admin/configuration":          false,
+		"POST /api/ai/admin/onboarding/:id/verify": false,
+	}
+	for _, route := range router.Routes() {
+		key := route.Method + " " + route.Path
+		if _, ok := current[key]; ok {
+			current[key] = true
+		}
+	}
+	for route, registered := range current {
+		if !registered {
+			t.Errorf("current AI Gateway route %s is missing", route)
+		}
+	}
+}
+
 func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
 		Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t),

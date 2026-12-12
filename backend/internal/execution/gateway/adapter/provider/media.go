@@ -150,6 +150,9 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 		}
 		req := &agentpb.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseUrl: t.fence.route.BaseURL, ApiKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskId: t.taskID, ModelId: t.fence.route.UpstreamModel, RequestId: r.Header.Get("X-Api-Request-Id")}
+		if t.fence.clientRequestID != "" {
+			req.RequestId = t.fence.clientRequestID
+		}
 		reply, err := t.fence.client.mediaGateway.GenerateMedia(r.Context(), req)
 		if err != nil || reply == nil || reply.HttpStatus < 200 || reply.HttpStatus > 599 {
 			return nil, domain.ErrUnknown
@@ -188,7 +191,7 @@ func (c *Client) sendMedia(ctx context.Context, d application.Dispatch, key stri
 	if _, installed := providerhttp.GetDriver(config.AdapterKey); !installed {
 		return domain.Receipt{}, mediaPreflightError(d)
 	}
-	transport := &mediaTransport{operation: model.Capability, taskID: d.PollTask, fence: fenced{client: c, route: d.Route, key: key, mediaAdapter: config.AdapterKey}}
+	transport := &mediaTransport{operation: model.Capability, taskID: d.PollTask, fence: fenced{client: c, route: d.Route, key: key, mediaAdapter: config.AdapterKey, clientRequestID: arkClientRequestID(d)}}
 	driver := providerhttp.NewClient(&http.Client{Transport: transport})
 	var result operation.GenerationResult
 	var err error

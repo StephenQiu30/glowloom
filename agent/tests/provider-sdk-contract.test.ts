@@ -113,8 +113,10 @@ describe('Agent image gateway', () => {
         data: [{ b64_json: 'iVBORw0KGgo=' }],
         usage: { input_tokens: 5, output_tokens: 7, total_tokens: 12 },
       });
+      const requestId = '359522ff-a843-4dd6-914e-d9d6348af33b';
       const result = await runGatewayImage(
         {
+          request_id: requestId,
           adapter,
           base_url,
           api_key: 'fixture',
@@ -128,6 +130,9 @@ describe('Agent image gateway', () => {
           expect(String(url)).toBe(base_url + path);
           expect(new Headers(init?.headers).get('authorization')).toBe(
             'Bearer fixture',
+          );
+          expect(new Headers(init?.headers).get('x-client-request-id')).toBe(
+            adapter === 'volcengine_ark' ? requestId : null,
           );
           const sent = JSON.parse(String(init?.body));
           expect(sent).toMatchObject({ model, prompt: 'sun', ...params });

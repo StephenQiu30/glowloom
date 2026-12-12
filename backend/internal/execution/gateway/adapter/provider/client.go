@@ -56,11 +56,21 @@ func public(a netip.Addr) bool {
 	return httpclient.IsPublicAddr(a)
 }
 
+// arkClientRequestID uses the durable attempt ID so it remains recoverable
+// even if the supplier never returns a response. Polls keep their own identity.
+func arkClientRequestID(d application.Dispatch) string {
+	if d.Route.BaseURL == "https://ark.cn-beijing.volces.com/api/v3" && d.PollTask == "" && d.Attempt != uuid.Nil {
+		return d.Attempt.String()
+	}
+	return ""
+}
+
 type fenced struct {
 	client             *Client
 	route              domain.Route
 	key                string
 	mediaAdapter       string
+	clientRequestID    string
 	speechKeyHandshake bool
 }
 
@@ -96,6 +106,9 @@ func (f fenced) Do(r *http.Request) (*http.Response, error) {
 	}
 	clone := r.Clone(r.Context())
 	clone.Header = http.Header{"Content-Type": []string{"application/json"}, "Accept": []string{"application/json, text/event-stream"}}
+	if f.clientRequestID != "" {
+		clone.Header.Set("X-Client-Request-Id", f.clientRequestID)
+	}
 	switch {
 	case f.speechKeyHandshake:
 		clone.Header.Set("X-Api-Key", f.key)
@@ -234,11 +247,12 @@ func (c *Client) Send(ctx context.Context, d application.Dispatch, emit func(jso
 	if !d.Route.Purchase.AvailableAt(startedAt) || !d.Route.Purchase.AvailableAt(d.Call.Deadline) {
 		return domain.Receipt{}, application.ErrNotSent
 	}
+	transport := fenced{client: c, route: d.Route, key: envelope.APIKey, clientRequestID: arkClientRequestID(d)}
 	if d.Route.Protocol == "messages" {
-		sdk := anthropic.NewClient(ao.WithAPIKey(envelope.APIKey), ao.WithBaseURL(base), ao.WithMaxRetries(0), ao.WithHTTPClient(fenced{client: c, route: d.Route, key: envelope.APIKey}))
+		sdk := anthropic.NewClient(ao.WithAPIKey(envelope.APIKey), ao.WithBaseURL(base), ao.WithMaxRetries(0), ao.WithHTTPClient(transport))
 		err = sdk.Post(ctx, path, json.RawMessage(raw), &response)
 	} else {
-		sdk := openai.NewClient(oo.WithAPIKey(envelope.APIKey), oo.WithBaseURL(base), oo.WithMaxRetries(0), oo.WithHTTPClient(fenced{client: c, route: d.Route, key: envelope.APIKey}))
+		sdk := openai.NewClient(oo.WithAPIKey(envelope.APIKey), oo.WithBaseURL(base), oo.WithMaxRetries(0), oo.WithHTTPClient(transport))
 		err = sdk.Post(ctx, path, json.RawMessage(raw), &response)
 	}
 	if err != nil || response == nil {

@@ -75,6 +75,9 @@ describe('SDK media dispatch', () => {
       expect(new Headers(init?.headers).get('authorization')).toBe(
         'Bearer fixture',
       );
+      expect(new Headers(init?.headers).get('x-client-request-id')).toBe(
+        adapter === 'volcengine_ark' && calls.length === 1 ? id : null,
+      );
       if (calls.length === 1)
         expect(JSON.parse(String(init?.body))).toEqual(payload);
       return Response.json(

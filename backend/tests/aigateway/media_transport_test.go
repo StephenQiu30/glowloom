@@ -723,6 +723,37 @@ func (s *sdkImageFixture) GenerateMedia(_ context.Context, r *agentpb.GatewayMed
 	}
 	return &agentpb.GatewayMediaChunk{Data: fmt.Appendf(nil, `{"data":[{"b64_json":%q}]}`, mediaPNG), RequestId: "req_sdk", HttpStatus: 200}, nil
 }
+func TestArkAttemptCorrelationSurvivesUnknownSubmit(t *testing.T) {
+	for _, protocol := range []string{"chat", "media", "media-sdk"} {
+		t.Run(protocol, func(t *testing.T) {
+			dispatch := mediaDispatch(t, "volcengine_ark", "image.generate", "text2image", "seedream-fixture")
+			dispatch.Attempt = uuid.New()
+			if protocol == "chat" {
+				dispatch.Route.Protocol, dispatch.Call.Model.Protocol = "chat", "chat"
+				dispatch.Call.Raw = json.RawMessage(`{"messages":[{"role":"user","content":"fixture"}]}`)
+				dispatch.Call.Deadline = time.Now().Add(time.Minute)
+			}
+			calls := 0
+			client := mediaClient(func(request *http.Request) (*http.Response, error) {
+				require.NotEqual(t, "media-sdk", protocol)
+				calls++
+				require.Equal(t, dispatch.Attempt.String(), request.Header.Get("X-Client-Request-Id"))
+				return nil, io.ErrUnexpectedEOF
+			})
+			if protocol == "media-sdk" {
+				client = client.WithMediaGateway(sdkMediaFunc(func(request *agentpb.GatewayMediaRequest) (*agentpb.GatewayMediaChunk, error) {
+					calls++
+					require.Equal(t, dispatch.Attempt.String(), request.RequestId)
+					return nil, io.ErrUnexpectedEOF
+				}))
+			}
+			_, err := client.Send(t.Context(), dispatch, nil)
+			require.ErrorIs(t, err, domain.ErrUnknown)
+			require.Equal(t, 1, calls)
+		})
+	}
+}
+
 func TestImageSDKDispatchDoesNotReplay(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		d := mediaDispatch(t, "openai", "image.generate", "text2image", "gpt-image-1")

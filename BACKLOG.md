@@ -12,9 +12,9 @@
 | 资产工作台两级导航与游标续载 | 完成来源和筛选行的桌面与窄屏验收，生成历史按日合组，资产列表按游标滚动续载并取消每页控件。 | [Plan22](workspace/content/plan/22-资产对齐即梦实施计划.md#两级导航按日历史与游标续载) |
 | Go 域边界实施 | 本轮公共 API、Worker 的查询收敛已通过回归，覆盖 Evidence 对 Media／Task Runtime 和 Agent 对 Canvas／Gateway 的依赖。旧 Operation 历史、派单与 Catalog 诊断任务的处置按下方待办核对真实部署和历史回执。 | [工程规范](workspace/PROJECT.md#go-engineering-standards) · [Plan42 整改顺序](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#go-standards-rollout) |
 | 模型采购计量与对账 | 比对官方估算、实际渠道用量与账号账单，跟踪未知结果。 | [采购实施计划](workspace/content/plan/36-模型采购计量与对账实施计划.md) |
-| 旧 Operation 历史与作品入口 | 待确认。根据部署调用及历史记录核对旧画布与个人历史分页、作品读写的保留范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
-| 旧 Operation 派单处置 | 待确认。当前仓库的旧供应商、Codex 和流程派单注册器只在测试装配中调用。核对部署版本、未消费任务和历史回执保留要求后决定退役范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
-| 旧 Catalog 诊断任务处置 | 待确认。仓库中旧探测构造入口仅由集成测试调用。退役前核对部署队列、在途诊断、历史 `catalog.provider_check` 证据及保留要求。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
+| 旧 Operation 历史与作品入口 | 项目和个人历史的公开入口仍在使用。核对其他部署的旧作品、公开 ID、存量历史读取与命令回执后，决定旧适配器的退役范围。 | [Plan42 退役核验](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#operation-catalog-retirement) |
+| 旧 Operation 派单处置 | 已提供旧单只读取证与对账入口，逐单读取原提交、回执及预留账本，复核原账号证据的匹配和结清条件。本机 7 笔共预留 1,200,000 微单位，均缺可归属的原供应商结果和费用证据，当前 0 笔可结清。取得证据后按授权处置，另核对目标部署队列和旧报价。 | [Plan42 退役核验](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#operation-catalog-retirement) |
+| 旧 Catalog 诊断任务处置 | 已清理未装配的旧诊断 HTTP Handler。本机 14 条任务均完成，18 条检查和 590 条候选引用已核对。旧消费者和主题退役须核对目标部署。 | [Plan42 退役核验](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#operation-catalog-retirement) |
 | 主体语音存量执行 | P2。`328324cf9` 将公开请求切到 `ai.voice_intent` 并卸下旧 worker。核对生产 `subject.voice_job` 的状态和消费者，确认旧 ID 与永久键的查询、恢复和重复接单语义，再决定存量适配或退役范围。 | [设计25](workspace/content/design/25-统一主体库与创作引用设计.md#78-豆包智能配音) · [Plan21](workspace/content/plan/21-统一主体库与创作引用实施计划.md#62-智能配音可用性) |
 | 工程架构治理 · 前端与运行状态 | 逐项核查共享 UI、请求与缓存、应用交互状态和协作逻辑的重复实现与调用方。裁剪、拆分和放大共用固定版本来源读取。接续核对其他操作是否仅消费展示地址，以及哪些历史引用需要正式的存量读取合同。 | [架构治理台账](workspace/content/operations/03-架构治理台账.md) · [Plan23 §9](workspace/content/plan/23-无限画布一致性改造实施计划.md#派生图片的固定版本读取) |
 | 画布引用预览的固定版本合同 | 待确认。Go 项目预览返回当前可读素材。媒体状态变更、取消清理均可推进修订。用存量画布文件与富文本绑定核对修订、物理对象身份和恢复入口，确认固定版本授权与旧引用修复规则。 | [设计10 §7.1](workspace/content/design/10-画布交互设计.md#71-编辑器与宿主) · [Plan23](workspace/content/plan/23-无限画布一致性改造实施计划.md#富文本绑定预览的回执与到期) |

@@ -23,7 +23,8 @@ export async function runGatewayImage(
   request: Pick<
     GatewayMediaRequest,
     'adapter' | 'base_url' | 'api_key' | 'payload' | 'timeout_ms'
-  >,
+  > &
+    Partial<Pick<GatewayMediaRequest, 'request_id'>>,
   controlled: typeof fetch,
   signal: AbortSignal,
 ) {
@@ -54,8 +55,13 @@ export async function runGatewayImage(
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     if (adapter === 'volcengine_ark') delete body.n;
     const path = adapter === 'openrouter' ? '/images' : '/images/generations';
+    const headers = new Headers(init.headers);
+    if (adapter === 'volcengine_ark' && request.request_id) {
+      headers.set('X-Client-Request-Id', z.uuid().parse(request.request_id));
+    }
     const response = await controlled(baseURL + path, {
       ...init,
+      headers,
       body: JSON.stringify(body),
     });
     if (!response.ok || !response.body) {

@@ -188,7 +188,12 @@ export async function runGatewayMedia(
         .parse(r.adapter);
       const [base, start, query] = videoRoutes[adapter];
       if (r.base_url !== base) throw new Error('Invalid video route');
-      const headers = { Authorization: 'Bearer ' + r.api_key };
+      const headers: Record<string, string> = {
+        Authorization: 'Bearer ' + r.api_key,
+      };
+      if (adapter === 'volcengine_ark' && !r.task_id && r.request_id) {
+        headers['X-Client-Request-Id'] = z.uuid().parse(r.request_id);
+      }
       const model = {
         ...shared,
         maxVideosPerCall: 1,
