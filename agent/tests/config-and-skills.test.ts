@@ -3,8 +3,8 @@ import {
   loadConfig,
   resourceDirectory,
 } from '../src/config/agent.config.js';
-import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
+import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
   filterToolsByAllowlist,
   loadDeclarativeSkills,

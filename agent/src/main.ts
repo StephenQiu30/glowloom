@@ -10,15 +10,15 @@ import {
 } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
 import { z } from 'zod';
-import { evidencePin } from './infrastructure/go-business/project-evidence.client.js';
+import { evidencePin } from './modules/rag/run-evidence.store.js';
 import { BusinessApproval } from './infrastructure/go-business/approval.client.js';
 import { loadConfig } from './config/agent.config.js';
-import { createDatabaseBundle } from './infrastructure/prisma/prisma.service.js';
+import { createPrismaDatabaseBundle } from './infrastructure/prisma/prisma.service.js';
 import { protobufPackage } from './generated/proto/glowloom/agent/runtime.js';
 import {
   BusinessGrpcClient,
   maxGrpcMessageBytes,
-} from './infrastructure/go-business/business-grpc.service.js';
+} from './infrastructure/go-business/business-grpc.client.js';
 import type { PrismaModuleOptions } from './infrastructure/prisma/prisma.module.js';
 import type { GatewayModuleOptions } from './modules/gateway/gateway.module.js';
 import type {
@@ -36,8 +36,8 @@ import { SkillParserService } from './modules/skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from './modules/skill/skill-registry.service.js';
 import type { SkillModuleOptions } from './modules/skill/skill.module.js';
 import type { HealthDrainState } from './modules/transport/http/health.controller.js';
-import { PromptRegistry } from './infrastructure/observability/langfuse.service.js';
-import { createAgentLogger } from './infrastructure/observability/logger.service.js';
+import { PromptRegistry } from './infrastructure/observability/prompt-registry.service.js';
+import { createAgentLogger } from './infrastructure/observability/agent-logger.factory.js';
 import { createAgentTeam } from './modules/pi/pi-team.service.js';
 import { createEventBus } from './modules/session/session-event-bus.service.js';
 import { SessionService } from './modules/session/session.service.js';
@@ -189,7 +189,7 @@ export async function bootstrapAgentProcess(
   const config = loadConfig(env);
   const logger = createAgentLogger(config.logLevel);
   const prompts = new PromptRegistry(config.langfuse, logger);
-  let dbBundle: ReturnType<typeof createDatabaseBundle> | undefined;
+  let dbBundle: ReturnType<typeof createPrismaDatabaseBundle> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
   let knowledgeStagingStore: RedisKnowledgeStagingStore | undefined;
   let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
@@ -239,7 +239,7 @@ export async function bootstrapAgentProcess(
     await pipelines.reload(skills);
     if (closing) return;
 
-    dbBundle = createDatabaseBundle(config.dbDsn, config.poolMax);
+    dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
     eventBus = createEventBus(config.redisUrl, logger);
     if (config.redisUrl) {
       knowledgeStagingStore = new RedisKnowledgeStagingStore(config.redisUrl);

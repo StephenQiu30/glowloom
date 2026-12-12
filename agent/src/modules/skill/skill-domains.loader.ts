@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { asSchema } from 'ai';
-import { isBillableTool } from '../../infrastructure/go-business/canvas-bridge.client.js';
+import { isBillableTool } from '../tool-calling/canvas-tool-harness.adapter.js';
 import {
   draftCardKind,
   parseDraftResult,

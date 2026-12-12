@@ -1,3 +1,4 @@
+import type { RunIdentityHeaders } from '../../infrastructure/go-business/run-identity.types.js';
 import type { DomainExpert } from '../skill/skill-domains.loader.js';
 import type { GatewayOrchestratorService } from '../gateway/gateway-orchestrator.service.js';
 import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
@@ -19,12 +20,11 @@ import {
   createGatewayModel,
   type CreateGatewayModelOptions,
   type GatewayProviderConfig,
-  type RunIdentityHeaders,
 } from '../gateway/business-gateway.provider.js';
 import type {
   PromptRegistry,
   PromptSnapshot,
-} from '../../infrastructure/observability/langfuse.service.js';
+} from '../../infrastructure/observability/prompt-registry.service.js';
 import type {
   SkillRegistry,
   SkillWorkspace,

@@ -1,15 +1,15 @@
 import { resourceDirectory } from '../src/config/agent.config.js';
 import { z } from 'zod';
 import { createGatewayModel } from '../src/modules/gateway/business-gateway.provider.js';
-import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
+import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
   createScopedPiProducer,
   type PiRuntimeEvent,
 } from '../src/modules/pi/pi-producer.service.js';
 import { RunLoopBudget } from '../src/modules/pi/run-loop-budget.service.js';
-import { createCanvasMcpClient } from '../src/infrastructure/go-business/mcp-business.client.js';
-import { wrapMcpToolsetWithHarness } from '../src/infrastructure/go-business/canvas-bridge.client.js';
+import { createCanvasMcpClient } from '../src/infrastructure/go-business/business-mcp.client.js';
+import { wrapMcpToolsetWithHarness } from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
 import {
   filterToolsByAllowlist,
   SkillRegistry,

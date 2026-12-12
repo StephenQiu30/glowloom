@@ -4,7 +4,7 @@ import { z } from 'zod';
 import {
   OfficialMcpClient,
   type MCPClient,
-} from '../../infrastructure/go-business/mcp-business.client.js';
+} from '../../infrastructure/go-business/business-mcp.client.js';
 import {
   DomainError,
   domainToolName,

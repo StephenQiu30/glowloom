@@ -4,11 +4,11 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Pool } from 'pg';
+import { createRuntimePool } from '../postgres/postgres-pool.factory.js';
 import { PrismaClient } from '../../generated/prisma/client.js';
 
 export interface PrismaDatabaseBundle {
-  pool: Pool;
+  pool: ReturnType<typeof createRuntimePool>;
   db: PrismaClient;
   close(): Promise<void>;
 }
@@ -21,17 +21,7 @@ export function createPrismaDatabaseBundle(
   connectionString: string,
   maxConnections: number,
 ): PrismaDatabaseBundle {
-  const pool = new Pool({
-    connectionString,
-    // Prisma serializes UTC timestamps without an offset. Keep leases aligned
-    // with clock_timestamp() even on hosts using a local database timezone.
-    options: '-c timezone=UTC',
-    max: maxConnections,
-    connectionTimeoutMillis: 5000,
-    idleTimeoutMillis: 30000,
-    statement_timeout: 10000,
-  });
-
+  const pool = createRuntimePool(connectionString, maxConnections);
   const adapter = new PrismaPg(pool);
   const db = new PrismaClient({ adapter });
 
@@ -60,7 +50,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     return this.bundle.db;
   }
 
-  get pool(): Pool {
+  get pool(): ReturnType<typeof createRuntimePool> {
     return this.bundle.pool;
   }
 
@@ -74,6 +64,3 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 }
-
-export type DatabaseBundle = PrismaDatabaseBundle;
-export const createDatabaseBundle = createPrismaDatabaseBundle;

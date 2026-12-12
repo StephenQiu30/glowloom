@@ -44,7 +44,7 @@
 | 任务 ID | 范围与核心动作 | 关键代码落点 | 可验证交付物与退出条件 | 对应验收 |
 | --- | --- | --- | --- | --- |
 | `T-AGOV-07` | **动态 Evals 数据层与插件评估器**：在 `agent/prisma/schema.prisma` 新增 `eval_datasets / eval_cases / eval_suites / eval_runs / eval_results` 5 张表；实现 `GraderRegistryService`（7 类确定性 + LLM-as-a-Judge 评估器）与 `EvalRunnerService`（并发限流、预算上限、库内阈值门禁、基线 Diff）。 | `agent/src/modules/evals/grader-registry.service.ts`、`eval-runner.service.ts`、`eval.repository.ts` | 零静态 JSON 文件依赖；动态 CRUD、7 类 Grader、预算熔断与基线 Diff 集成测试通过。 | `AC-AGOV-03` |
-| `T-AGOV-08` | **线上自动记分、Langfuse 同步与坏例一键沉淀**：扩展 `LangfuseService.recordScore` 在每次 Run 结束自动上报零成本确定性信号；实现 `EvalCaptureService` 支持从任意历史 Run 一键脱敏沉淀为 `eval_cases`；提供动态 `pnpm eval:run --suite <slug>` CLI 入口。 | `agent/src/infrastructure/observability/langfuse.service.ts`、`agent/src/modules/evals/eval-capture.service.ts`、`agent/src/modules/evals/eval.cli.ts` | 线上 Run 自动记分测试、坏例一键沉淀测试与动态 CLI 退出码验证通过。 | `AC-AGOV-03` |
+| `T-AGOV-08` | **线上自动记分、Langfuse 同步与坏例一键沉淀**：扩展 `LangfuseService.recordScore` 在每次 Run 结束自动上报零成本确定性信号；实现 `EvalCaptureService` 支持从任意历史 Run 一键脱敏沉淀为 `eval_cases`；提供动态 `pnpm eval:run --suite <slug>` CLI 入口。 | `agent/src/infrastructure/observability/prompt-registry.service.ts`、`agent/src/modules/evals/eval-capture.service.ts`、`agent/src/modules/evals/eval.cli.ts` | 线上 Run 自动记分测试、坏例一键沉淀测试与动态 CLI 退出码验证通过。 | `AC-AGOV-03` |
 | `T-AGOV-09` | **管理后台「动态 Evals」与「HITL 看板」视图**：在 `/admin/agent-governance` 补齐「动态 Evals 中心」（数据集/用例/套件阈值 CRUD、一键沉淀坏例、触发评测、趋势与基线 Diff 抽屉）与「HITL 中断与策略看板」（实时挂起/历史台账、采纳/改参/打回率、全局与项目默认策略编辑）。 | `frontend/src/app/admin/agent-governance/_components/evals-panel.tsx`、`hitl-panel.tsx` | 全量 4 个后台治理视图交互测试、主题/存储策略测试与全仓库 CI 100% 绿灯。 | `AC-AGOV-03`、`AC-AGOV-04`、`AC-AGOV-05` |
 
 <a id="agov-verify"></a>

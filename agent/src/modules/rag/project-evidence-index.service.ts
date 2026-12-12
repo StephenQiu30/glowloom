@@ -1,4 +1,4 @@
-import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';

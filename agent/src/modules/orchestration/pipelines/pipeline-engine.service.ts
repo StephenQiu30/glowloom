@@ -1,3 +1,4 @@
+import { promptByRole } from '../../../config/agent-prompts.config.js';
 import { readdir, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -8,10 +9,9 @@ import {
   type SkillRegistry,
 } from '../../skill/skill-definition.loader.js';
 import {
-  promptByRole,
   promptSnapshotSchema,
   type PromptRegistry,
-} from '../../../infrastructure/observability/langfuse.service.js';
+} from '../../../infrastructure/observability/prompt-registry.service.js';
 
 const roles = z.custom<keyof typeof promptByRole>(
   (value) => typeof value === 'string' && Object.hasOwn(promptByRole, value),

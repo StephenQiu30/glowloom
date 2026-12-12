@@ -3,15 +3,15 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
-import { createDatabaseBundle } from '../dist/src/infrastructure/prisma/prisma.service.js';
+import { createPrismaDatabaseBundle } from '../dist/src/infrastructure/prisma/prisma.service.js';
 import { PipelineRegistry } from '../dist/src/modules/orchestration/pipelines/pipeline-engine.service.js';
 import {
   stageApprovalSignalName,
   stageDagWorkflowType,
 } from '../dist/src/modules/orchestration/temporal/temporal.contracts.js';
 import { SessionStore } from '../dist/src/modules/session/session.repository.js';
-import { PromptRegistry } from '../dist/src/infrastructure/observability/langfuse.service.js';
-import { createAgentLogger } from '../dist/src/infrastructure/observability/logger.service.js';
+import { PromptRegistry } from '../dist/src/infrastructure/observability/prompt-registry.service.js';
+import { createAgentLogger } from '../dist/src/infrastructure/observability/agent-logger.factory.js';
 import {
   SkillRegistry,
   skillWorkspace,
@@ -21,7 +21,7 @@ const [phase, originalId, freshId, directory, codePath] = process.argv.slice(2);
 const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
 const taskQueue = 'restart-' + originalId;
-const db = createDatabaseBundle(
+const db = createPrismaDatabaseBundle(
   process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN,
   4,
 );

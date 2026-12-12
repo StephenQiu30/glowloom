@@ -1,11 +1,3 @@
-export type RunStatus =
-  | 'queued'
-  | 'running'
-  | 'waiting_approval'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
-
 export type GatewayDispatchStatus =
   'admitted' | 'dispatching' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
 

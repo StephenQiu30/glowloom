@@ -1,7 +1,6 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { AgentError } from '../../common/errors/agent.errors.js';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
 import { EvalRepository } from './eval.repository.js';
 import type { EvalCaseRecord } from './eval.types.js';
 
@@ -21,10 +20,7 @@ export type CaptureRunCaseInput = z.infer<typeof captureRunCaseSchema>;
  */
 @Injectable()
 export class EvalCaptureService {
-  constructor(
-    private readonly repository: EvalRepository,
-    @Optional() private readonly prisma?: PrismaService,
-  ) {}
+  constructor(private readonly repository: EvalRepository) {}
 
   async captureFromRun(
     runId: string,
@@ -36,18 +32,8 @@ export class EvalCaptureService {
     let allowedCitations: string[] = [];
     let orchestrationSummary: Record<string, unknown> = {};
 
-    if (this.prisma) {
-      const run = await this.prisma.client.serviceRun.findUnique({
-        where: { id: runId },
-        include: {
-          contextManifest: true,
-          publicMessages: {
-            where: { kind: 'assistant' },
-            orderBy: { seq: 'desc' },
-            take: 1,
-          },
-        },
-      });
+    const run = await this.repository.findCaptureSource(runId);
+    if (run !== undefined) {
       if (!run) {
         throw new AgentError('not_found', `Run ${runId} not found`, 404);
       }

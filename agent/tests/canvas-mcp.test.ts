@@ -4,7 +4,7 @@ import {
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
   type CanvasSceneAppliedEvent,
-} from '../src/infrastructure/go-business/canvas-bridge.client.js';
+} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
 import { RedisKnowledgeStagingStore } from '../src/modules/rag/redis-knowledge-staging.store.js';
 import { ToolPolicyService } from '../src/modules/tool-calling/tool-policy.service.js';
 

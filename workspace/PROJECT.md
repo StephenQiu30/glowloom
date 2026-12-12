@@ -119,6 +119,22 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 
 ## 4. 质量门禁
 
+### 开发时如何确定代码归属
+
+先找出谁有权改变这项事实。由该模块定义合法状态、授权条件和幂等键。入口负责校验输入，用例协调操作，仓储负责条件写入和事务。对外调用放在事务外，状态与本地持久事件一同提交，提交后再通知订阅方。超时后先按原请求查询，不能凭超时推断外部操作失败。
+
+| 修改范围  | 需要守住的边界                                                 | 在对应目录执行                                                                            |
+| --------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Backend   | 业务所有权、包依赖方向、跨模块访问                             | `go test -count=1 ./tests/boundaries`                                                     |
+| Agent     | 模块依赖、驱动归属、仓储访问、工作流隔离、Run 状态转换         | `pnpm test --runTestsByPath tests/module-boundaries.test.ts tests/run-transition.test.ts` |
+| Canvas    | 浏览器共享内核不依赖服务端实现，导出合同可在前端使用           | `pnpm build && node --test tests/architecture.test.mjs`                                   |
+| Frontend  | 共享逻辑不反向依赖视图，组件不导入路由实现，跨服务使用公开合同 | `pnpm test --runTestsByPath tests/unit/module-boundaries.test.ts`                         |
+| Workspace | 专题关联、导航与可达性                                         | `node --test tests/content-navigation.test.mjs`                                           |
+
+涉及状态转换时，补充成功、拒绝、重复调用与竞争写入的测试。修改服务合同还要验证消费方能否读取并确认回执。隔离 PostgreSQL 用例沿用 CI 的受限角色和空库初始化步骤，禁止接入开发业务库。
+
+### 持续集成
+
 [CI 工作流](https://github.com/StephenQiu30/glowloom/blob/main/.github/workflows/ci.yml) 在 PR 和主分支提交上验证生产构建、公开 API 和生成客户端、会话与项目权限、PostgreSQL 角色隔离与账务幂等、Agent/Canvas 协议以及 standalone 入口。关键数据库用例必须实际通过，缺少夹具导致跳过视为门禁失败。
 
 完整回归每日运行，也可以在同一工作流手动触发。它包含完整测试套件、全量 Go lint、格式检查及 Kafka、Temporal、Milvus 和私有对象存储集成。部署与真实供应商验收独立验证。

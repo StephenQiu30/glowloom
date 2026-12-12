@@ -1,5 +1,6 @@
+import { status as grpcStatus } from '@grpc/grpc-js';
 import { randomUUID } from 'node:crypto';
-import { createDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
+import { createPrismaDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
 import { GatewayDispatchRepository } from '../src/modules/gateway/gateway-dispatch.repository.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import {
@@ -204,6 +205,71 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('GatewayOrchestratorService end-to-end text & streaming with maxRetries: 0', () => {
+    it.each([
+      grpcStatus.PERMISSION_DENIED,
+      grpcStatus.DEADLINE_EXCEEDED,
+      grpcStatus.UNAVAILABLE,
+    ])(
+      'only closes an explicitly denied text dispatch (gRPC %i)',
+      async (code) => {
+        const error = Object.assign(new Error('plan rejected'), { code });
+        const updateMany = jest
+          .fn<(input: unknown) => Promise<{ count: number }>>()
+          .mockResolvedValue({ count: 1 });
+        const repository = new GatewayDispatchRepository({
+          gatewayDispatch: {
+            createMany: async () => ({ count: 1 }),
+            findUniqueOrThrow: async () => ({ id: 'dispatch' }),
+            updateMany,
+          },
+        } as unknown as ConstructorParameters<
+          typeof GatewayDispatchRepository
+        >[0]);
+        const settleDispatch =
+          jest.fn<GatewayBusinessBridge['settleDispatch']>();
+        const gateway = new GatewayOrchestratorService(
+          new ProviderFactoryService(new HttpClientService()),
+          new RouteSelectorService(),
+          new UsageNormalizerService(),
+          new ReasoningPolicyService(),
+          repository,
+          {
+            resolveDispatchPlan: async () => {
+              throw error;
+            },
+            settleDispatch,
+          },
+        );
+        await expect(
+          gateway.generateText({
+            identity: { actorId: 'actor', orgId: 'org', scopeId: 'scope' },
+            purpose: 'intent',
+            timeoutMs: 1000,
+            requestId: 'request',
+            idempotencyKey: 'test',
+            modelKey: 'test',
+            messages: [{ role: 'user', content: 'hello' }],
+          }),
+        ).rejects.toBe(error);
+        expect(settleDispatch).not.toHaveBeenCalled();
+        if (code === grpcStatus.PERMISSION_DENIED) {
+          expect(updateMany).toHaveBeenCalledWith({
+            where: {
+              id: 'dispatch',
+              status: 'admitted',
+              freezeId: null,
+              attempts: { none: {} },
+            },
+            data: expect.objectContaining({
+              status: 'failed',
+              errorCode: 'dispatch_forbidden',
+              settlementStatus: 'settled',
+            }),
+          });
+        } else expect(updateMany).not.toHaveBeenCalled();
+      },
+    );
+
     it('keeps the main channel available after a classifier deadline without releasing uncertain usage', async () => {
       const server = await startMockServer(() => {});
       const selector = new RouteSelectorService();
@@ -872,7 +938,9 @@ const projectLedgerDSN = process.env.GLOWLOOM_TEST_RAG_AGENT_DB_DSN;
         return { settlementStatus: 'settled' };
       },
     };
-    const run = async (db: ReturnType<typeof createDatabaseBundle>['db']) => {
+    const run = async (
+      db: ReturnType<typeof createPrismaDatabaseBundle>['db'],
+    ) => {
       const runtime = new GatewayOrchestratorService(
         new ProviderFactoryService(new HttpClientService()),
         new RouteSelectorService(),
@@ -895,8 +963,8 @@ const projectLedgerDSN = process.env.GLOWLOOM_TEST_RAG_AGENT_DB_DSN;
         },
       });
     };
-    const first = createDatabaseBundle(projectLedgerDSN, 2);
-    const restarted = createDatabaseBundle(projectLedgerDSN, 2);
+    const first = createPrismaDatabaseBundle(projectLedgerDSN, 2);
+    const restarted = createPrismaDatabaseBundle(projectLedgerDSN, 2);
     try {
       const incomplete = await run(first.db);
       expect(incomplete.settlementStatus).toBe('reconciliation_required');

@@ -5,7 +5,7 @@ import {
   deterministicOperationId,
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
-} from '../src/infrastructure/go-business/canvas-bridge.client.js';
+} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
 import { createGatewayModel } from '../src/modules/gateway/business-gateway.provider.js';
 import {
   ModelBudgetExhaustedError,

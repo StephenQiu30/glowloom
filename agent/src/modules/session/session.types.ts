@@ -1,4 +1,4 @@
-import type { RunStatus } from '../../infrastructure/prisma/database.types.js';
+import type { RunStatus } from './run-status.types.js';
 import type { BuiltinSkill } from '../skill/skill-catalog.service.js';
 
 export interface Identity {

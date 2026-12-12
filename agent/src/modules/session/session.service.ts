@@ -50,14 +50,14 @@ import {
   ToolPolicyService,
 } from '../tool-calling/tool-policy.service.js';
 import type { PipelineRegistry } from '../orchestration/pipelines/pipeline-engine.service.js';
-import type { MCPClient } from '../../infrastructure/go-business/mcp-business.client.js';
+import type { MCPClient } from '../../infrastructure/go-business/business-mcp.client.js';
 import { McpServiceRegistry } from '../mcp/mcp-registry.loader.js';
-import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
 import {
   RunEvidence,
   evidenceReviewInstructions,
   openPinnedEvidence,
-} from '../../infrastructure/go-business/project-evidence.client.js';
+} from '../rag/run-evidence.store.js';
 import {
   AgenticRagOrchestratorService,
   createMcpProjectEvidenceGateway,
@@ -65,7 +65,7 @@ import {
 import { CitationVerifierService } from '../rag/citation-verifier.service.js';
 import { RunPerceptionService } from '../rag/run-perception.service.js';
 import type { GatewayRagIntelligenceProvider } from '../rag/gateway-rag-intelligence.provider.js';
-import type { PromptRegistry } from '../../infrastructure/observability/langfuse.service.js';
+import type { PromptRegistry } from '../../infrastructure/observability/prompt-registry.service.js';
 import type { PrivateVectorIndexService } from '../rag/private-vector-index.service.js';
 import type {
   MemoryIndexDocument,
@@ -92,10 +92,11 @@ import {
 import { loadPrivateSkills } from '../skill/providers/run-skills.resolver.js';
 import { resolveBuiltinSkills } from '../skill/skill-catalog.service.js';
 import {
+  type CanvasBridgeOptions,
   isBillableTool,
   wrapMcpToolsetWithHarness,
-} from '../../infrastructure/go-business/canvas-bridge.client.js';
-import type { BusinessMcpConfig } from '../../infrastructure/go-business/mcp-business.client.js';
+} from '../tool-calling/canvas-tool-harness.adapter.js';
+import type { BusinessMcpConfig } from '../../infrastructure/go-business/business-mcp.client.js';
 import type { GatewayProtocol } from '../gateway/business-gateway.provider.js';
 import {
   ApprovalConfirmationDeclined,
@@ -956,29 +957,15 @@ export class SessionService implements AgentApplication {
         );
       return this.options.store.decisionReceipt(input);
     }
+    if (recorded.resumedEvents) {
+      await this.publishEvents(recorded.resumedEvents);
+      return this.options.store.decisionReceipt(input);
+    }
     if (recorded.deduplicated) {
       return {
         decision_id: input.decisionId,
         applied: true,
         deduplicated: true,
-      };
-    }
-
-    if (
-      (input.action === 'approve' || input.action === 'reject') &&
-      recorded.workflowRunId
-    ) {
-      const status = input.action === 'reject' ? 'cancelled' : 'completed';
-      await this.options.store.updateRunStatus(input.runId, status);
-      await this.emitDurableEvent(input.runId, 'workflow.resumed', {
-        root_run_id: input.runId,
-        workflow_run_id: recorded.workflowRunId,
-        status: 'success',
-      });
-      return {
-        decision_id: input.decisionId,
-        applied: true,
-        workflow_status: 'success',
       };
     }
 
@@ -1597,8 +1584,7 @@ export class SessionService implements AgentApplication {
           })
           .catch(() => undefined);
       };
-      const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
-        observeResult: (name, result) => evidence.observe(name, result),
+      const harnessOptions: CanvasBridgeOptions = {
         runId,
         ...(domain
           ? {
@@ -1669,9 +1655,17 @@ export class SessionService implements AgentApplication {
           persistedCanvasScene = payload;
           publishEphemeralEvent('canvas.scene.applied', payload);
         },
+      };
+      const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
+        ...harnessOptions,
+        observeResult: (name, result) => evidence.observe(name, result),
       });
+      // Retrieval assigns citations only after the requested locator and version match.
       const projectEvidenceGateway = projectRagEnabled
-        ? createMcpProjectEvidenceGateway(rawTools, `session-${runId}`)
+        ? createMcpProjectEvidenceGateway(
+            wrapMcpToolsetWithHarness(scopedTools, harnessOptions),
+            `session-${runId}`,
+          )
         : undefined;
       let approvalHandedOff = false;
       const toolsFor = (allowlist?: string[]) => {

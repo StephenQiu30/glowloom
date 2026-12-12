@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { promptByRole } from '../src/infrastructure/observability/langfuse.service.js';
+import { promptByRole } from '../src/config/agent-prompts.config.js';
 import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 
 import { expect, it } from '@jest/globals';

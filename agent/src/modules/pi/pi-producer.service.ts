@@ -1,3 +1,4 @@
+import { promptByRole } from '../../config/agent-prompts.config.js';
 import { createHash } from 'node:crypto';
 import type { DomainExpert } from '../skill/skill-domains.loader.js';
 import {
@@ -19,10 +20,7 @@ import {
 } from '@earendil-works/pi-ai';
 import { asSchema } from 'ai';
 import { z } from 'zod';
-import {
-  promptByRole,
-  type PromptSnapshot,
-} from '../../infrastructure/observability/langfuse.service.js';
+import { type PromptSnapshot } from '../../infrastructure/observability/prompt-registry.service.js';
 import { ContextCompactorService } from '../context/context-compactor.service.js';
 import { TokenBudgetService } from '../context/token-budget.service.js';
 import {

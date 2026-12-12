@@ -8,16 +8,16 @@ import * as protoLoader from '@grpc/proto-loader';
 import { startAgentHybridServer } from '../src/main.js';
 import { z } from 'zod';
 import { BusinessApproval } from '../src/infrastructure/go-business/approval.client.js';
-import { createDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
+import { createPrismaDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
 import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 import { createAgentTeam } from '../src/modules/pi/pi-team.service.js';
-import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
+import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
 import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
 import { SessionService } from '../src/modules/session/session.service.js';
 import { SessionStore } from '../src/modules/session/session.repository.js';
 import { SkillRegistry } from '../src/modules/skill/skill-definition.loader.js';
-import { runIdentifier } from '../src/infrastructure/go-business/run-identity.types.js';
+import { runIdentifier } from '../src/infrastructure/identity/run-identifier.helper.js';
 import type { TemporalRunGateway } from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
 import { connectTemporalRuns } from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 
@@ -349,7 +349,7 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
       businessOrigin: 'http://127.0.0.1:' + bound.port,
       defaultModel: 'fixture',
     };
-    const storage = createDatabaseBundle(dsn, 4);
+    const storage = createPrismaDatabaseBundle(dsn, 4);
     const skills = new SkillRegistry();
     const logger = createAgentLogger('error');
     const promptRegistry = new PromptRegistry(undefined, logger);

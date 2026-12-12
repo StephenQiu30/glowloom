@@ -254,15 +254,29 @@ flowchart LR
 | 目录 / 模块 | NestJS 11 + Pi 权威职责 |
 | --- | --- |
 | `agent/resources/skills/<name>/` | 唯一内置 Skill 开发真源（`SKILL.md` + `metadata['glowloom.*']` + `references/`），离线幂等同步入 Go PG；本地开发支持 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` |
-| `agent/prompts/` | 角色本地兜底系统指令（Langfuse 不可达时启用） |
-| `prisma/schema.prisma`、`prisma.config.ts` | Prisma 7 数据模型定义（严格镜像 `backend/db/schema.sql` 的 `agent` schema，ESM Client 输出至 `src/generated/prisma/`，禁用自动迁移） |
-| `src/main.ts`、`app.module.ts`、`config/`、`common/`、`generated/` | Hybrid 启动（Fastify `:4401` + gRPC `:4402`）、Zod 配置与校验管道、Service Auth 守卫、`traceparent` 拦截器、`ts-proto` 与 Prisma 7 生成产物 |
-| `src/infrastructure/` | `prisma/`（`PrismaService` + `@prisma/adapter-pg` + `pg.Pool`，零 DDL）、`http/`（`undici` 出站封装）、`go-business/`（`AgentBusiness` gRPC Client）、`redis/`、`milvus/`（分离的 `agent_*` 私有集合和受限项目向量 adapter）、`observability/`（`nestjs-pino` + OTel + Langfuse） |
-| `src/modules/transport/`、`session/` | 薄 gRPC/HTTP 控制器与拆解用例（`session`、`run-admission`、`run-executor`、`approval`、`event-stream`、`recovery`） |
-| `src/modules/skill/`、`mcp/`、`tool-calling/` | 三层动态 Skill 加载；官方 `@modelcontextprotocol/sdk` 客户端与连接池；四重授权交集、幂等/裁剪/冲突熔断/HITL 门禁工具管线 |
-| `src/modules/gateway/`、`reasoning/`、`context/`、`rag/`、`pi/`、`delivery/` | Vercel AI SDK 运行时网关（[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)）；思考链策略/保真/脱敏/流式映射；8 层上下文装配与循环内/跨轮动态压缩（`ContextCompactorService`）；独立 Agentic RAG（`QueryOptimizerService`、`RrfRerankerService`、`SemanticRerankerService`、`ScriptChunkerService`、`ProjectEvidenceIndexService`、`PrivateVectorIndexService`、`rag-eval.cli.ts`）；Pi 循环、独立网关适配（`pi-gateway.adapter.ts`）与隔离专家委派；零硬编码 `DeliveryStrategyRegistry` |
-| `src/modules/orchestration/temporal/` | 物理沙箱隔离的 `workflows/`（零 NestJS / I/O 导入）与 DI 注入的 `activities/` |
-| `agent/tests/` | `architecture/module-boundaries.test.ts` AST 静态门禁、单元/集成测试与轨迹评测 |
+| `prisma/`、`src/generated/` | Prisma 模型镜像 Go 的 agent schema，生成 Prisma Client 和 Protobuf 合同。禁止手改生成物或由 Agent 迁移数据库。 |
+| `src/main.ts`、`src/app.module.ts` | 进程启动、依赖装配、资源释放。主 Agent 的决策与委派留在业务模块。 |
+| `src/config/`、`src/common/` | 配置解析与校验，角色映射与兜底指令由 `agent-prompts.config.ts` 维护。守卫、异常、管道与追踪拦截器归 common。 |
+| `src/infrastructure/` | 连接工厂、客户端、协议转换与观测。具体目录见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。仅依赖本层、配置与生成合同。 |
+| `src/modules/transport/`、`session/` | HTTP 和 gRPC 入站、会话与 Run 生命周期、事件和恢复。会话状态由 session 定义。 |
+| `orchestration/`、`pi/` | 编排、预算合同与 Temporal 工作流。Pi 驱动主 Agent 循环和专业子 Agent 委派。工作流只做确定性决策，外部访问由 Activity 执行。 |
+| `skill/`、`mcp/`、`tool-calling/`、`hitl/` | Skill 发现与装配、MCP 会话管理、工具授权和执行、人工确认。画布冲突处理归工具执行。 |
+| `context/`、`rag/` | 上下文和记忆、检索与回源、Run 引用登记。检索结果经授权与版本校验后进入上下文。 |
+| `gateway/`、`reasoning/` | 模型选路、派发状态、用量、Go 结算衔接和推理策略。配额脚本归 gateway。 |
+| `delivery/`、`evals/`、`governance/` | 交付策略、运行评测和管理入口。 |
+| `agent/tests/` | `module-boundaries.test.ts` 检查分层、驱动归属、循环依赖和文件名，运行测试覆盖恢复与交付。 |
+
+**命名与依赖**
+
+业务目录均相对 `src/modules/`。按能力归属组织文件，模块内使用 `<职责>.<角色>.ts`，多词用短横线。客户端用 `.client.ts`，连接创建用 `.factory.ts`，仓储用 `.repository.ts`，运行状态容器用 `.store.ts`，类型声明用 `.types.ts`。直接导入拥有者，避免经无关模块转导。纯类型文件不承载运行逻辑。
+
+基础设施只负责技术接入。连接由创建方关闭，传入的共享连接由调用方管理。新增业务状态、工具策略或证据规则时，应放到消费这些规则的业务模块。禁止基础设施反向引用业务模块。
+
+**Run 状态与决策回执**
+
+`session/run-transition.policy.ts` 定义合法来源和目标，仓储在事务内再次按实际状态条件更新。已完成或已取消的 Run 不得重新执行。失败后的迟到确认只允许 Temporal 在原错误为 `execution_outcome_unknown` 且提供决策 ID 时处理。过期租约的恢复由仓储按租约条件处理。
+
+本地审批在同一事务中锁定 Run、登记决策、更新状态、标记回执并写入事件。Temporal 审批先持久化控制请求，再由工作流执行。重复决策按原 ID、授权版本和内容校验，返回相同的回执 ID 和执行版本。旧工作流缺少已应用标记时，只有终态和恢复事件都能对应原工作流才补记。实时通知失败可按事件序号重放。
 
 **容器与路径隔离**：镜像将应用与 `runtime.proto` 打包至 `/app`，以只读根文件系统运行（仅 `/tmp` 可写）；扩展外部 MCP 注册文件以父目录只读挂载支持原子替换。容器根目录、Git 仓库、宿主机目录与其他项目路径均在模型可访问范围之外。
 

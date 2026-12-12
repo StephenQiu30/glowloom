@@ -83,12 +83,10 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v7
-        if: env.FULL_REGRESSION == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
       - uses: pnpm/action-setup@v6
-        if: env.FULL_REGRESSION == 'true'
         with:
           package_json_file: agent/package.json
           cache: true
@@ -165,7 +163,7 @@ jobs:
           createdb glowloom_ci_seed
           psql -d glowloom_ci_seed -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
           createdb schema_probe
-          for database in glowloom_owner_ci_test glowloom_governance glowloom_billing_ci_test; do
+          for database in glowloom_owner_ci_test glowloom_governance glowloom_billing_ci_test glowloom_agent_test glowloom_studio_inputs_test; do
             createdb --template=glowloom_ci_seed "$database"
           done
           if [[ "$FULL_REGRESSION" != true ]]; then
@@ -190,11 +188,22 @@ jobs:
             glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test \
             glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test \
             glowloom_receipt glowloom_stage_handoff_test glowloom_media_ingest_test glowloom_media_store_test \
-            glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test \
+            glowloom_gateway_test glowloom_ai_rebuild_test \
             glowloom_script_recovery_ci_test glowloom_library notifications_ci_test glowloom_document_ci_test \
-            glowloom_agent_test glowloom_approval_ci_test; do
+            glowloom_approval_ci_test; do
             createdb --template=glowloom_ci_seed "$database"
           done
+      - name: Check all Go module ownership boundaries
+        if: env.FULL_REGRESSION != 'true'
+        run: go test -count=1 ./tests/boundaries
+      - name: Verify Agent decisions, replay and dispatch against PostgreSQL
+        if: env.FULL_REGRESSION != 'true'
+        working-directory: agent
+        run: |
+          pnpm install --frozen-lockfile
+          report="$RUNNER_TEMP/agent-postgres.json"
+          pnpm test --runInBand --runTestsByPath tests/{session-approval,gateway-runtime,canvas-skill-runtime}.test.ts --json --outputFile="$report"
+          jq -e '.numPassedTestSuites == 3 and .numPendingTests == 0 and .numTodoTests == 0' "$report"
       - name: Check Agent and build the entry point used by Go tests
         if: env.FULL_REGRESSION == 'true'
         working-directory: agent
@@ -390,7 +399,7 @@ jobs:
         if: env.FULL_REGRESSION != 'true'
         run: |
           pnpm test --runTestsByPath \
-            tests/unit/{api-generation,business-storage-policy,canvas-live-proxy,proxy,theme-policy}.test.ts \
+            tests/unit/{module-boundaries,api-generation,business-storage-policy,canvas-live-proxy,proxy,theme-policy}.test.ts \
             tests/unit/session-recovery-integration.test.tsx \
             tests/unit/app/api/\[...path\]/*.test.ts \
             tests/unit/app/invitations/_components/invitations-page.test.tsx \
@@ -425,10 +434,13 @@ jobs:
           cache: true
           cache_dependency_path: agent/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: Build Agent
-        run: pnpm build
-      - name: Test Agent module and transport boundaries
-        run: pnpm test --runTestsByPath tests/{module-boundaries,grpc-and-health,nestjs-hybrid-transport,provider-sdk-contract}.test.ts
+      - name: Check Agent architecture, types and runtime behavior
+        run: |
+          pnpm lint
+          pnpm format:check
+          pnpm build
+          pnpm exec tsc --noEmit
+          pnpm test
 
   workspace:
     runs-on: ubuntu-24.04

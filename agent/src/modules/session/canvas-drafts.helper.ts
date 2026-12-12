@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
 import { DomainError } from '../skill/skill-domains.loader.js';
 import type { PinnedSkill } from '../skill/skill-definition.loader.js';
 

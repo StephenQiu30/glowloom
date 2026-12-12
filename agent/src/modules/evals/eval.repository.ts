@@ -68,6 +68,24 @@ export class EvalRepository {
 
   constructor(@Optional() private readonly prisma?: PrismaService) {}
 
+  // undefined identifies the standalone in-memory fixture; null means the DB has no such run.
+  async findCaptureSource(runId: string) {
+    if (!this.prisma) return undefined;
+    return this.prisma.client.serviceRun.findUnique({
+      where: { id: runId },
+      select: {
+        goal: true,
+        contextManifest: { select: { manifest: true } },
+        publicMessages: {
+          where: { kind: 'assistant' },
+          orderBy: { seq: 'desc' },
+          take: 1,
+          select: { content: true },
+        },
+      },
+    });
+  }
+
   async createDataset(raw: CreateEvalDatasetInput): Promise<EvalDatasetRecord> {
     const input = createEvalDatasetSchema.parse(raw);
     const id = randomUUID();

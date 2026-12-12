@@ -2,7 +2,7 @@ import { expect, it } from '@jest/globals';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { createCanvasMcpClient } from '../src/infrastructure/go-business/mcp-business.client.js';
+import { createCanvasMcpClient } from '../src/infrastructure/go-business/business-mcp.client.js';
 
 it('uses fresh Canvas grants and rejects redirects without forwarding them', async () => {
   const issued = new Set<string>();

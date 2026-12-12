@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { HttpClientService } from '../http/http-client.service.js';
 import { UpstreamHttpError } from '../http/http.errors.js';
-import { runIdentifier } from './run-identity.types.js';
-import type { BusinessMcpConfig } from './mcp-business.client.js';
+import { runIdentifier } from '../identity/run-identifier.helper.js';
+import type { BusinessClientConfig } from './business-client.config.js';
 
 const uuid = z.uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -194,7 +194,7 @@ export class ApprovalConfirmationDeclined extends Error {}
 
 export class BusinessApproval {
   constructor(
-    private readonly config: BusinessMcpConfig,
+    private readonly config: BusinessClientConfig,
     private readonly httpClient = new HttpClientService(),
   ) {}
 

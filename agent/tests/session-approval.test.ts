@@ -8,7 +8,7 @@ import { mockFn, retryAssertion } from './test-mocks.js';
 const originalPropose = (() => mockFn())();
 
 jest.unstable_mockModule(
-  '../src/infrastructure/go-business/mcp-business.client.js',
+  '../src/infrastructure/go-business/business-mcp.client.js',
   () => ({
     OfficialMcpClient: class {
       listTools = async () => ({});
@@ -55,16 +55,16 @@ const {
   ApprovalConfirmationDeclined,
   ApprovalReceiptError,
 } = await import('../src/infrastructure/go-business/approval.client.js');
-const { createDatabaseBundle } =
+const { createPrismaDatabaseBundle } =
   await import('../src/infrastructure/prisma/prisma.service.js');
 const { PipelineRegistry } =
   await import('../src/modules/orchestration/pipelines/pipeline-engine.service.js');
 const { createAgentTeam } =
   await import('../src/modules/pi/pi-team.service.js');
 const { createAgentLogger } =
-  await import('../src/infrastructure/observability/logger.service.js');
+  await import('../src/infrastructure/observability/agent-logger.factory.js');
 const { PromptRegistry } =
-  await import('../src/infrastructure/observability/langfuse.service.js');
+  await import('../src/infrastructure/observability/prompt-registry.service.js');
 const { InMemoryEventBus } =
   await import('../src/modules/session/session-event-bus.service.js');
 const { HttpClientService } =
@@ -76,7 +76,7 @@ const { SessionStore, hashContent } =
 const { SkillRegistry } =
   await import('../src/modules/skill/skill-definition.loader.js');
 const { runIdentifier } =
-  await import('../src/infrastructure/go-business/run-identity.types.js');
+  await import('../src/infrastructure/identity/run-identifier.helper.js');
 const { temporalWorkflowId } =
   await import('../src/modules/orchestration/temporal/session-workflow.contracts.js');
 
@@ -229,7 +229,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 (!dsn ? describe.skip : describe)(
   'Session approval ownership and public projections',
   () => {
-    let db: ReturnType<typeof createDatabaseBundle>;
+    let db: ReturnType<typeof createPrismaDatabaseBundle>;
     let service: SessionService;
     let store: SessionStore;
     let team: ReturnType<typeof createAgentTeam>;
@@ -253,7 +253,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         !url.pathname.endsWith('_test')
       )
         throw new Error('Use a restricted, isolated Agent test database');
-      db = createDatabaseBundle(url.toString(), 4);
+      db = createPrismaDatabaseBundle(url.toString(), 4);
       const skills = new SkillRegistry();
       const logger = createAgentLogger('error');
       const config = {
@@ -308,6 +308,126 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         manifest: {},
       };
     }
+
+    async function legacyApproval() {
+      const input = await draft();
+      const { runId } = await store.admitRun(
+        input,
+        randomUUID(),
+        30_000,
+        async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+      );
+      await db.db.serviceRun.update({
+        where: { id: runId },
+        data: { workflowRunId: 'legacy:' + runId, status: 'waiting_approval' },
+      });
+      return {
+        identity: input.identity,
+        runId,
+        decisionId: randomUUID(),
+        action: 'approve',
+        authorizationRevision: 2,
+        payload: {},
+      };
+    }
+
+    it.each(['approve', 'reject'])(
+      'commits a legacy %s receipt and event exactly once',
+      async (action) => {
+        const decision = { ...(await legacyApproval()), action };
+        const receipts = await Promise.all([
+          service.applyDecision(decision),
+          service.applyDecision(decision),
+        ]);
+        const receipt = {
+          receipt_id: runIdentifier(decision.decisionId, 'applied-receipt'),
+          decision_id: decision.decisionId,
+          authorization_revision: decision.authorizationRevision,
+          execution_revision: 1,
+          status: 'applied',
+        };
+        expect(receipts).toEqual([receipt, receipt]);
+        const view = await service.getRun(decision.identity, decision.runId);
+        expect(view.state.status).toBe(
+          action === 'approve' ? 'completed' : 'cancelled',
+        );
+        expect(
+          view.events.filter((e) => e.event_type === 'workflow.resumed'),
+        ).toHaveLength(1);
+        const inbox = await db.db.serviceControlInbox.findFirstOrThrow({
+          where: { decisionId: decision.decisionId },
+        });
+        expect(inbox.receipt).toMatchObject({ applied: true });
+      },
+    );
+
+    it('does not acknowledge an approval for an ordinary run', async () => {
+      const decision = await legacyApproval();
+      await db.db.serviceRun.update({
+        where: { id: decision.runId },
+        data: { workflowRunId: null, status: 'running' },
+      });
+      await expect(service.applyDecision(decision)).rejects.toMatchObject({
+        code: 'revision_conflict',
+      });
+      expect(
+        await db.db.serviceControlInbox.count({
+          where: { decisionId: decision.decisionId },
+        }),
+      ).toBe(0);
+    });
+
+    it('recovers a receipt only when the old worker persisted its matching event', async () => {
+      const decision = await legacyApproval();
+      await db.db.serviceControlInbox.create({
+        data: {
+          decisionId: decision.decisionId,
+          rootRunId: decision.runId,
+          authorizationRevision: BigInt(decision.authorizationRevision),
+          contentHash: hashContent(decision.payload),
+          input: decision.payload,
+          receipt: { accepted: true, action: 'approve' },
+        },
+      });
+      await db.db.serviceRun.update({
+        where: { id: decision.runId },
+        data: { status: 'completed' },
+      });
+      await expect(service.applyDecision(decision)).rejects.toMatchObject({
+        code: 'revision_conflict',
+      });
+      await store.appendEvent(decision.runId, 'workflow.resumed', {
+        workflow_run_id: 'legacy:' + decision.runId,
+        status: 'success',
+      });
+      expect(await service.applyDecision(decision)).toMatchObject({
+        status: 'applied',
+        decision_id: decision.decisionId,
+      });
+    });
+
+    it('rejects a stale approval without overwriting cancellation or persisting a receipt', async () => {
+      const decision = await legacyApproval();
+      await service.applyDecision({
+        ...decision,
+        action: 'cancel',
+        decisionId: randomUUID(),
+        authorizationRevision: 1,
+      });
+      await expect(service.applyDecision(decision)).rejects.toMatchObject({
+        code: 'revision_conflict',
+      });
+      const view = await service.getRun(decision.identity, decision.runId);
+      expect(view.state.status).toBe('cancelled');
+      expect(
+        view.events.filter((e) => e.event_type === 'workflow.resumed'),
+      ).toHaveLength(0);
+      expect(
+        await db.db.serviceControlInbox.count({
+          where: { decisionId: decision.decisionId },
+        }),
+      ).toBe(0);
+    });
 
     it('returns the accepted input for an original conversation retry', async () => {
       const input = await draft();

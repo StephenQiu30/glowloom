@@ -1,4 +1,4 @@
-import { Redis } from 'ioredis';
+import { createRedisClient } from '../../infrastructure/redis/redis-client.factory.js';
 import type {
   KnowledgeStagingStore,
   StagedEpisodeKnowledge,
@@ -35,10 +35,7 @@ export class RedisKnowledgeStagingStore implements KnowledgeStagingStore {
   ) {
     this.ttlSeconds = Math.max(60, Math.floor(ttlSeconds));
     if (typeof redisUrlOrClient === 'string') {
-      this.client = new Redis(redisUrlOrClient, {
-        lazyConnect: false,
-        maxRetriesPerRequest: 3,
-      });
+      this.client = createRedisClient(redisUrlOrClient);
       this.ownsClient = true;
     } else {
       this.client = redisUrlOrClient;

@@ -1,8 +1,10 @@
-import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
 import { createHash } from 'node:crypto';
 import { Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
-import { RunEvidence } from '../../infrastructure/go-business/project-evidence.client.js';
+import { ToolBudgetExhaustedError } from '../tool-calling/canvas-tool-harness.adapter.js';
+import { DomainError } from '../skill/skill-domains.loader.js';
+import { RunEvidence } from './run-evidence.store.js';
 import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
 import { QueryOptimizerService } from './query-optimizer.service.js';
 import { RrfRerankerService } from './rrf-reranker.service.js';
@@ -244,11 +246,43 @@ export class AgenticRagOrchestratorService {
         ? request.projectEvidenceIndex
         : undefined;
 
-    // 1. Exact shot-decision lookup + 2. Parallel multi-query Go MCP + Milvus search.
+    let failedSearches = 0;
+    const attempt = async (
+      call: () => Promise<ProjectEvidenceToolResult>,
+    ): Promise<ProjectEvidenceToolResult> => {
+      request.signal?.throwIfAborted();
+      try {
+        const response = await call();
+        request.signal?.throwIfAborted();
+        return response;
+      } catch (error) {
+        request.signal?.throwIfAborted();
+        if (
+          error instanceof DomainError ||
+          error instanceof ToolBudgetExhaustedError ||
+          (error instanceof Error && error.name === 'AbortError')
+        )
+          throw error;
+        return { status: 'unavailable', items: [] };
+      }
+    };
+    const search = async (input: ProjectEvidenceSearchToolInput) => {
+      const result = await attempt(() => gateway.search(input, request.signal));
+      if (result.status === 'unavailable' || result.status === 'changed') {
+        failedSearches++;
+        return { ...result, items: [] };
+      }
+      const observed =
+        result.status === 'no_match' ? { ...result, items: [] } : result;
+      this.recordSearchObservation(evidenceTracker, observed);
+      return observed;
+    };
+
     const shotTask = request.shotId
-      ? gateway
-          .search({ shot_id: request.shotId }, request.signal)
-          .then((shotResult) => ({ shotId: request.shotId!, shotResult }))
+      ? search({ shot_id: request.shotId }).then((shotResult) => ({
+          shotId: request.shotId!,
+          shotResult,
+        }))
       : Promise.resolve(undefined);
 
     const subQueryTasks = plannedQueries.map(async (query, idx) => {
@@ -258,7 +292,7 @@ export class AgenticRagOrchestratorService {
         ...(request.episodeId ? { episode_id: request.episodeId } : {}),
         ...(request.kinds?.length ? { kinds: request.kinds } : {}),
       };
-      const result = await gateway.search(searchInput, request.signal);
+      const result = await search(searchInput);
       let vectorUnavailable = false;
       let vectorCandidates: EvidenceCandidate[] = [];
 
@@ -341,7 +375,7 @@ export class AgenticRagOrchestratorService {
 
     if (shotOutcome) {
       const { shotId, shotResult } = shotOutcome;
-      this.recordSearchObservation(evidenceTracker, shotResult);
+
       searchedQueries.push(`shot:${shotId}`);
       if (shotResult.retrieval_mode) {
         retrievalModes.add(shotResult.retrieval_mode);
@@ -361,7 +395,7 @@ export class AgenticRagOrchestratorService {
     for (const outcome of subQueryOutcomes) {
       const { idx, query, result, vectorCandidates, vectorUnavailable } =
         outcome;
-      this.recordSearchObservation(evidenceTracker, result);
+
       searchedQueries.push(query);
 
       if (result.retrieval_mode) {
@@ -397,9 +431,9 @@ export class AgenticRagOrchestratorService {
     const fused = this.reranker.fuse(rankedLists, { limit: rrfPoolLimit });
 
     // 4. Parallel version-pinned authoritative read-back via Go Control Plane.
-    const readOutcomes = await Promise.all(
-      fused.map(async (candidate) => {
-        const readResult = await gateway.read(
+    const verifyCandidate = async (candidate: (typeof fused)[number]) => {
+      const readResult = await attempt(() =>
+        gateway.read(
           {
             kind: candidate.kind,
             id: candidate.id,
@@ -408,28 +442,29 @@ export class AgenticRagOrchestratorService {
             ...(candidate.vectorId ? { vector_id: candidate.vectorId } : {}),
           },
           request.signal,
-        );
-        if (readResult.status !== 'ok' || readResult.items.length !== 1) {
-          return { ok: false as const };
-        }
-        const verified = readResult.items[0]!;
-        if (
-          verified.kind !== candidate.kind ||
-          verified.id !== candidate.id ||
-          verified.part !== candidate.part ||
-          verified.version !== candidate.version
-        ) {
-          return { ok: false as const };
-        }
-        return {
-          ok: true as const,
-          key: candidateKey(verified),
-          candidate,
-          verified,
-          readResult,
-        };
-      }),
-    );
+        ),
+      );
+      if (readResult.status !== 'ok' || readResult.items.length !== 1) {
+        return { ok: false as const };
+      }
+      const verified = readResult.items[0]!;
+      if (
+        verified.kind !== candidate.kind ||
+        verified.id !== candidate.id ||
+        verified.part !== candidate.part ||
+        verified.version !== candidate.version
+      ) {
+        return { ok: false as const };
+      }
+      return {
+        ok: true as const,
+        key: candidateKey(verified),
+        candidate,
+        verified,
+        readResult,
+      };
+    };
+    const readOutcomes = await Promise.all(fused.map(verifyCandidate));
 
     let staleOrUnavailableCount = 0;
     const verifiedPool: Array<{
@@ -472,21 +507,12 @@ export class AgenticRagOrchestratorService {
         }> = [];
         for (const fallbackQuery of fallbackQueries) {
           searchedQueries.push(fallbackQuery);
-          const refinedRes = await gateway
-            .search(
-              {
-                query: fallbackQuery,
-                ...(request.episodeId ? { episode_id: request.episodeId } : {}),
-                ...(request.kinds ? { kinds: request.kinds } : {}),
-                limit: perQueryLimit,
-              },
-              request.signal,
-            )
-            .catch((): ProjectEvidenceToolResult => ({
-              status: 'unavailable',
-              items: [],
-            }));
-          this.recordSearchObservation(evidenceTracker, refinedRes);
+          const refinedRes = await search({
+            query: fallbackQuery,
+            ...(request.episodeId ? { episode_id: request.episodeId } : {}),
+            ...(request.kinds ? { kinds: request.kinds } : {}),
+            limit: perQueryLimit,
+          });
           if (refinedRes.retrieval_mode) {
             retrievalModes.add(refinedRes.retrieval_mode);
           }
@@ -503,36 +529,7 @@ export class AgenticRagOrchestratorService {
             limit: rrfPoolLimit,
           });
           const refinedReads = await Promise.all(
-            refinedFused.map(async (candidate) => {
-              const readResult = await gateway.read(
-                {
-                  kind: candidate.kind,
-                  id: candidate.id,
-                  part: candidate.part,
-                  version: candidate.version,
-                },
-                request.signal,
-              );
-              if (readResult.status !== 'ok' || readResult.items.length !== 1) {
-                return { ok: false as const };
-              }
-              const verified = readResult.items[0]!;
-              if (
-                verified.kind !== candidate.kind ||
-                verified.id !== candidate.id ||
-                verified.part !== candidate.part ||
-                verified.version !== candidate.version
-              ) {
-                return { ok: false as const };
-              }
-              return {
-                ok: true as const,
-                key: candidateKey(verified),
-                candidate,
-                verified,
-                readResult,
-              };
-            }),
+            refinedFused.map(verifyCandidate),
           );
           for (const outcome of refinedReads) {
             if (outcome.ok) {
@@ -645,7 +642,12 @@ export class AgenticRagOrchestratorService {
     }
 
     // 6. Explicit gap reporting for transparent "证据不足" disclosure.
+    request.signal?.throwIfAborted();
     const gaps: string[] = [];
+    if (failedSearches)
+      gaps.push(
+        `有 ${failedSearches} 个项目检索请求未完成，不能据此判断资料不存在。`,
+      );
     if (scriptIndexPending) {
       gaps.push('剧本索引仍在更新中，当前结果可能未覆盖最新分集正文。');
     }
@@ -662,7 +664,7 @@ export class AgenticRagOrchestratorService {
         `有 ${staleOrUnavailableCount} 条候选在回源核验时已换版、撤回或失权，已自动过滤。`,
       );
     }
-    if (evidence.length === 0) {
+    if (evidence.length === 0 && !failedSearches && !staleOrUnavailableCount) {
       gaps.push('在当前已授权项目资料范围内未找到可验证的匹配原文证据。');
     }
 
@@ -674,6 +676,7 @@ export class AgenticRagOrchestratorService {
       staleOrUnavailableCount,
       scriptIndexPending,
       gaps,
+      ...(failedSearches ? { failedSearchCount: failedSearches } : {}),
       queryPlan,
     };
   }

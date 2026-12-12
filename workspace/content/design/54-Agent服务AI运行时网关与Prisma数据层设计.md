@@ -87,32 +87,12 @@ sequenceDiagram
 
 ### 4.1 独立 Agent 服务的 Google TS + NestJS 11 标准目录组织
 
-遵循 Google TypeScript Style Guide 与 NestJS 11 模块化规范，禁止无职责 `utils/` 与手写 `index.ts` barrel；所有业务文件使用 `kebab-case` 与明确职责后缀（`.module.ts`、`.controller.ts`、`.service.ts`、`.repository.ts`、`.types.ts`、`.guard.ts`、`.pipe.ts`）：
+全服务目录和文件命名见[设计48](48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。下列目录聚焦技术接入和运行网关。驱动导入归属由 `tests/module-boundaries.test.ts` 检查，出站 HTTP 由共享客户端和 ESLint 规则约束。
 
 ```text
 agent/
-├── package.json                         # 独立包清单（prisma, @prisma/client, @prisma/adapter-pg, ai, @ai-sdk/*, @nestjs/*, fastify, undici, zod）
-├── prisma.config.ts                     # Prisma 7 配置（指向 prisma/schema.prisma；严禁启用自动迁移）
-├── prisma/
-│   └── schema.prisma                    # 严格镜像 backend/db/schema.sql 的 agent schema（provider = "prisma-client", output = "../src/generated/prisma"）
-├── Dockerfile                           # 多阶段构建：pnpm prisma:generate -> pnpm build -> 精简只读运行镜像
-├── resources/skills/                      # 内置标准 Skill 开发真源（生产同步至 Go PG，Dev 支持热覆盖）
-├── prompts/                             # 角色本地兜底 Prompt（Langfuse 不可达时使用）
+├── prisma/schema.prisma                 # Go agent schema 的映射
 ├── src/
-│   ├── main.ts                          # NestJS Hybrid 启动（Fastify 5 :4401 探针 + gRPC :4402 + 优雅停机）
-│   ├── app.module.ts                    # 根模块装配
-│   ├── config/
-│   │   ├── env.schema.ts                # Zod 环境变量强校验
-│   │   └── config.module.ts             # 全局只读配置提供者
-│   ├── generated/
-│   │   ├── proto/                       # ts-proto (nestJs=true) 自动生成（禁手改）
-│   │   └── prisma/                      # Prisma 7 ESM Client 自动生成（禁手改）
-│   ├── common/                          # 横切原语（禁止业务逻辑与无职责 utils）
-│   │   ├── tokens.ts                    # 显式 DI Injection Tokens
-│   │   ├── errors/rpc-exception.filter.ts
-│   │   ├── guards/service-auth.guard.ts
-│   │   ├── interceptors/trace-context.interceptor.ts
-│   │   └── pipes/zod-validation.pipe.ts
 │   ├── infrastructure/                  # 跨服务通信与存储基础设施（仅单向被 modules/ 消费）
 │   │   ├── prisma/
 │   │   │   ├── prisma.module.ts         # @Global() 注册 PrismaService
@@ -121,43 +101,33 @@ agent/
 │   │   │   ├── http-client.module.ts
 │   │   │   ├── http-client.service.ts   # 全仓唯一出站 undici 封装（SSRF/DNS 固定/禁 30x 重定向/traceparent）
 │   │   │   └── http.errors.ts
-│   │   ├── redis/
-│   │   │   ├── redis.module.ts
-│   │   │   └── redis.service.ts         # ioredis 连接管理与共享配额 Lua 原子脚本
+│   │   ├── postgres/postgres-pool.factory.ts   # Prisma 与离线 Skill 同步分别配置连接池
+│   │   ├── redis/redis-client.factory.ts        # 独立发布、订阅和知识暂存连接
+│   │   ├── identity/run-identifier.helper.ts    # 从命名空间和标签确定性派生 ID
 │   │   ├── go-business/
-│   │   │   ├── go-business.module.ts
-│   │   │   └── business-grpc.service.ts # 强类型 AgentBusiness gRPC 客户端
-│   │   ├── milvus/                      # Agent 私有 agent_* 与项目 RAG adapter 分离；项目向量仅存稳定 ID / 过滤字段
-│   │   └── observability/               # nestjs-pino / OTel / Langfuse / AsyncLocalStorage
-│   └── modules/                         # 领域业务模块（严格单向依赖，由 AST 单测守护）
+│   │   │   ├── business-client.config.ts       # Go 地址、凭据和超时合同
+│   │   │   ├── business-grpc.client.ts         # AgentBusiness RPC
+│   │   │   ├── business-mcp.client.ts          # MCP 客户端与受控传输
+│   │   │   ├── approval.client.ts              # 审批请求与回执校验
+│   │   │   └── run-identity.types.ts           # 请求身份字段
+│   │   ├── milvus/                             # 私有集合和受限项目索引分离
+│   │   └── observability/                      # 日志工厂、追踪上下文与 Langfuse 提示词注册
+│   └── modules/
 │       ├── gateway/                     # ★ Vercel AI SDK AI 运行时网关模块
 │       │   ├── gateway.module.ts
+│       │   ├── dispatch-status.types.ts      # 派发、尝试和结算状态
 │       │   ├── gateway.types.ts         # 派发计划、尝试状态、归一化 Usage 类型合同
 │       │   ├── provider-factory.service.ts     # 多厂商 @ai-sdk/* 装配 + maxRetries:0 + 受控 undici
 │       │   ├── route-selector.service.ts       # 主备选路 + Redis 共享配额占额与分级冷却
-│       │   ├── gateway-middleware.ts           # wrapLanguageModel（PromptCache 锚点 + CoT 参数 + 预算前检）
+│       │   ├── gateway.middleware.ts           # wrapLanguageModel（PromptCache 锚点 + CoT 参数 + 预算前检）
 │       │   ├── usage-normalizer.service.ts     # 跨厂商 Usage / reasoningTokens / providerRequestId 归一化
 │       │   ├── gateway-dispatch.repository.ts  # Prisma 仓储（gateway_dispatches / gateway_attempts）
 │       │   ├── gateway-orchestrator.service.ts # 统一文本/流式/向量派发、恢复与 Go 结算状态机
-│       │   └── media-dispatcher.service.ts     # 异步媒体任务协议适配与原单回查
-│       ├── transport/
-│       │   ├── transport.module.ts
-│       │   ├── grpc/agent-runtime.controller.ts
-│       │   ├── grpc/ai-gateway.controller.ts   # 薄 gRPC 控制器，委托 GatewayOrchestratorService
-│       │   └── http/health.controller.ts
-│       ├── reasoning/                   # 跨厂商思考链策略与脱敏
-│       ├── context/                     # 8 层上下文装配、预算、压缩摘要与 Prisma MemoryRepository
-│       ├── skill/                       # 零硬编码动态 Skill 三层提供者
-│       ├── mcp/                         # 官方 @modelcontextprotocol/sdk 会话与命名空间管理
-│       ├── tool-calling/                # 四重授权交集、幂等、裁剪与 HITL 门禁
-│       ├── pi/                          # Pi Producer / 专家委派与真流式 PiStreamAdapterService
-│       ├── delivery/                    # 按 glowloom.delivery 分发的零硬编码交付策略注册表
-│       ├── session/                     # 会话、Run 受理、审批、事件流与 Prisma SessionRepository
-│       └── orchestration/temporal/      # workflows/ 物理沙箱隔离 + activities/ NestJS DI 注入
+│       │   └── media-gateway.service.ts        # 媒体网关
+│       └── transport/grpc/ai-gateway.controller.ts
 └── tests/
-    ├── architecture/module-boundaries.test.ts  # AST 静态门禁（单向依赖 + Temporal 纯洁性 + 禁裸 fetch + 禁 Prisma 进沙箱）
-    ├── gateway/                                # Provider 工厂、选路冷却、SSRF、断流/未知恢复、Usage 归一化单测与集成测
-    └── ...                                     # 会话、审批、Skill 与隔离 PG 集成测试
+    ├── module-boundaries.test.ts
+    └── gateway-runtime.test.ts
 ```
 
 ### 4.2 Prisma 7 数据层规范与防漂移约束

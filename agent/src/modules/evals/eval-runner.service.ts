@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { AgentError } from '../../common/errors/agent.errors.js';
-import { PromptRegistry } from '../../infrastructure/observability/langfuse.service.js';
+import { PromptRegistry } from '../../infrastructure/observability/prompt-registry.service.js';
 import type { GatewayTextGenerator } from '../orchestration/orchestration.types.js';
 import { EvalRepository } from './eval.repository.js';
 import type {

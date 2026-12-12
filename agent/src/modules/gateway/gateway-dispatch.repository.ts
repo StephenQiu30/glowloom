@@ -5,7 +5,7 @@ import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
   GatewaySettlementStatus,
-} from '../../infrastructure/prisma/database.types.js';
+} from './dispatch-status.types.js';
 import {
   Prisma,
   type GatewayAttempt,
@@ -90,6 +90,26 @@ export class GatewayDispatchRepository {
       );
     }
     return { record: this.toDispatchRecord(existing), deduplicated: true };
+  }
+
+  async rejectBeforeDispatch(dispatchId: string): Promise<void> {
+    const now = new Date();
+    await this.db.gatewayDispatch.updateMany({
+      where: {
+        id: dispatchId,
+        status: 'admitted',
+        freezeId: null,
+        attempts: { none: {} },
+      },
+      data: {
+        status: 'failed',
+        errorCode: 'dispatch_forbidden',
+        // Go rejected authorization before creating a hold.
+        settlementStatus: 'settled',
+        completedAt: now,
+        updatedAt: now,
+      },
+    });
   }
 
   async attachDispatchPlan(

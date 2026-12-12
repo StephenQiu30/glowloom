@@ -10,7 +10,7 @@ import {
   type ToolCall,
 } from '@earendil-works/pi-ai';
 import type { ModelMessage } from 'ai';
-import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
 import type { GatewayOrchestratorService } from '../gateway/gateway-orchestrator.service.js';
 import type {
   GatewayDispatchIdentity,

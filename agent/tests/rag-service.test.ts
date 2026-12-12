@@ -5,7 +5,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { RunEvidence } from '../src/infrastructure/go-business/project-evidence.client.js';
+import { RunEvidence } from '../src/modules/rag/run-evidence.store.js';
 import { HttpClientService } from '../src/infrastructure/http/http-client.service.js';
 import { AgentMilvusClientService } from '../src/infrastructure/milvus/milvus-client.service.js';
 import { ContextAssemblerService } from '../src/modules/context/context-assembler.service.js';
@@ -308,6 +308,78 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
   });
 
   describe('AgenticRagOrchestratorService', () => {
+    it('retains verified siblings when a search and a read fail independently', async () => {
+      const rag = new AgenticRagOrchestratorService(new RrfRerankerService());
+      const good = {
+        kind: 'character',
+        id: ID_1,
+        version: VER_A,
+        part: 1,
+        title: '林舟',
+        excerpt: '纸船',
+      };
+      const gateway: ProjectEvidenceGateway = {
+        async search(input) {
+          if (input.shot_id) throw new Error('unavailable');
+          return {
+            status: 'ok',
+            items: [good, { ...good, id: ID_2, title: '未核验' }],
+          };
+        },
+        async read(input) {
+          if (input.id === ID_2) throw new Error('unavailable');
+          return { status: 'ok', items: [good] };
+        },
+      };
+      const tracker = new RunEvidence();
+      const result = await rag.retrieve(
+        gateway,
+        { question: '纸船', shotId: ID_2 },
+        tracker,
+      );
+      expect(result.evidence.map((e) => e.citation)).toEqual(['E1']);
+      expect(tracker.sources.map((s) => s.id)).toEqual([ID_1]);
+      expect(result.staleOrUnavailableCount).toBe(1);
+      expect(result.failedSearchCount).toBeGreaterThan(0);
+      expect(result.gaps.join('')).toContain('检索请求未完成');
+    });
+
+    it('does not turn a failed search into proof of absence or a review receipt', async () => {
+      const rag = new AgenticRagOrchestratorService(new RrfRerankerService());
+      const tracker = new RunEvidence();
+      const result = await rag.retrieve(
+        {
+          search: async () => ({ status: 'unavailable', items: [] }),
+          read: async () => {
+            throw new Error('unexpected');
+          },
+        },
+        { question: '纸船' },
+        tracker,
+      );
+      expect(result.gaps.join('')).not.toContain('未找到');
+      expect(() => tracker.review('{}')).toThrow('尚未取得项目检索回执');
+    });
+
+    it('propagates cancellation during retrieval', async () => {
+      const controller = new AbortController();
+      const rag = new AgenticRagOrchestratorService(new RrfRerankerService());
+      await expect(
+        rag.retrieve(
+          {
+            search: async () => {
+              controller.abort(new Error('cancelled'));
+              return { status: 'no_match', items: [] };
+            },
+            read: async () => {
+              throw new Error('unexpected');
+            },
+          },
+          { question: '纸船', signal: controller.signal },
+        ),
+      ).rejects.toThrow('cancelled');
+    });
+
     it('plans supporting + counter queries, fuses via RRF, reads pinned versions into [E1], filters stale reads, and feeds ContextAssembler L5', async () => {
       const orchestrator = new AgenticRagOrchestratorService(
         new RrfRerankerService(),

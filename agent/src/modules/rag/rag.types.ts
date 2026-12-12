@@ -244,6 +244,7 @@ export interface AgenticRagEvidenceItem extends ContextEvidenceSnippet {
 }
 
 export interface AgenticRagResult {
+  failedSearchCount?: number;
   evidence: AgenticRagEvidenceItem[];
   searchedQueries: string[];
   retrievalModes: string[];

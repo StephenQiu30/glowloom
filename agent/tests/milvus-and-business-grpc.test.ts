@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { describe, expect, it } from '@jest/globals';
-import { buildBusinessGrpcMetadata } from '../src/infrastructure/go-business/business-grpc.service.js';
+import { buildBusinessGrpcMetadata } from '../src/infrastructure/go-business/business-grpc.client.js';
 import { HttpClientService } from '../src/infrastructure/http/http-client.service.js';
 import { AgentMilvusClientService } from '../src/infrastructure/milvus/milvus-client.service.js';
 import { runWithTraceContext } from '../src/infrastructure/observability/trace-context.store.js';

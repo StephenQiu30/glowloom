@@ -2,8 +2,8 @@ import { z } from 'zod';
 import {
   createBusinessMcpClient,
   type BusinessMcpConfig,
-} from '../../../infrastructure/go-business/mcp-business.client.js';
-import type { RunIdentityHeaders } from '../../gateway/business-gateway.provider.js';
+} from '../../../infrastructure/go-business/business-mcp.client.js';
+import type { RunIdentityHeaders } from '../../../infrastructure/go-business/run-identity.types.js';
 import { pinSkill, type PinnedSkill } from '../skill-definition.loader.js';
 
 const skillPinSchema = z

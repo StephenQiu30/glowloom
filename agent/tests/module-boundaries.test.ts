@@ -27,7 +27,18 @@ const allowedDependencies = new Map<string, readonly string[]>([
   ['modules', ['common', 'config', 'generated', 'infrastructure']],
 ]);
 
+const driverOwners = new Map([
+  ['pg', 'postgres'],
+  ['ioredis', 'redis'],
+  ['undici', 'http'],
+  ['@prisma/adapter-pg', 'prisma'],
+  ['@modelcontextprotocol/sdk', 'go-business'],
+  ['langfuse', 'observability'],
+]);
+
 const allowedRoleSuffixes = [
+  '.policy.ts',
+  '.factory.ts',
   '.module.ts',
   '.controller.ts',
   '.service.ts',
@@ -128,20 +139,27 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
     const { importedFiles } = ts.preProcessFile(source, true, true);
     const isTemporalWorkflow = file.includes('/temporal/workflows/');
     for (const { fileName } of importedFiles) {
+      const sandbox =
+        isTemporalWorkflow ||
+        (file.includes('/temporal/') && file.endsWith('.contracts.ts'));
       if (
-        isTemporalWorkflow &&
-        (fileName.startsWith('@nestjs/') ||
-          fileName === 'reflect-metadata' ||
-          fileName === 'undici' ||
-          fileName === 'pg' ||
-          fileName === 'ioredis' ||
-          fileName === '@prisma/client' ||
-          fileName === '@prisma/adapter-pg' ||
-          fileName.includes('generated/prisma'))
+        sandbox &&
+        !fileName.startsWith('.') &&
+        fileName !== '@temporalio/workflow'
       ) {
         violations.push(
-          `${file} -> ${fileName}: Temporal workflow sandbox must stay free of NestJS and I/O`,
+          `${file} -> ${fileName}: Temporal workflows may only import the workflow SDK and deterministic local contracts`,
         );
+      }
+      for (const [driver, directory] of driverOwners) {
+        if (
+          (fileName === driver || fileName.startsWith(driver + '/')) &&
+          !file.startsWith(`infrastructure/${directory}/`)
+        ) {
+          violations.push(
+            `${file}: import ${driver} only in infrastructure/${directory}/`,
+          );
+        }
       }
       if (!fileName.startsWith('.')) continue;
       const target = path
@@ -152,6 +170,28 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
           `${file} -> ${fileName}: local import must resolve inside src`,
         );
         continue;
+      }
+      if (
+        sandbox &&
+        !(
+          target.startsWith('modules/orchestration/temporal/') &&
+          (target.endsWith('.contracts.ts') || target.includes('/workflows/'))
+        )
+      ) {
+        violations.push(
+          `${file} -> ${target}: move external I/O to a Temporal activity`,
+        );
+      }
+      if (
+        owner === 'modules' &&
+        (target.startsWith('generated/prisma/') ||
+          target.startsWith('infrastructure/prisma/')) &&
+        !file.endsWith('.repository.ts') &&
+        !file.endsWith('.module.ts')
+      ) {
+        violations.push(
+          `${file} -> ${target}: access Prisma through a repository; only modules may wire the client`,
+        );
       }
       imports.push(target);
       const dependency = moduleOf(target);

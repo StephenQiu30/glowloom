@@ -58,6 +58,27 @@ test('Canvas controllers belong to their feature modules and source uses named e
       );
     }
     const body = await readFile(file, 'utf8');
+    const {importedFiles} = ts.preProcessFile(body, true, true);
+    for (const {fileName} of importedFiles) {
+      if (!fileName.startsWith('.')) continue;
+      const target = relative(
+        sourceRoot,
+        resolve(dirname(file), fileName),
+      ).replaceAll('\\', '/');
+      if (target.startsWith('../') && !target.startsWith('../types/')) {
+        violations.push(
+          `${rel} -> ${target}: import only Canvas sources or public types`,
+        );
+      }
+      if (
+        ['collaboration', 'document', 'protocol'].includes(segments[0]) &&
+        !/^(collaboration|document|protocol|\.\.\/types)\//.test(target)
+      ) {
+        violations.push(
+          `${rel} -> ${target}: keep the browser kernel independent of server code`,
+        );
+      }
+    }
     if (/^\s*export\s+default\b/m.test(body)) {
       violations.push(`${rel}: export default is forbidden by Google TS`);
     }

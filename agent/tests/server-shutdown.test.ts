@@ -51,7 +51,7 @@ jest.unstable_mockModule('../src/config/agent.config.js', () => ({
   }),
 }));
 jest.unstable_mockModule(
-  '../src/infrastructure/observability/logger.service.js',
+  '../src/infrastructure/observability/agent-logger.factory.js',
   () => ({
     createAgentLogger: () => ({
       info: logInfo,
@@ -61,9 +61,8 @@ jest.unstable_mockModule(
   }),
 );
 jest.unstable_mockModule(
-  '../src/infrastructure/observability/langfuse.service.js',
+  '../src/infrastructure/observability/prompt-registry.service.js',
   () => ({
-    promptByRole: {},
     promptSnapshotSchema: {},
     PromptRegistry: class {
       async validateLocal() {}
@@ -97,7 +96,6 @@ jest.unstable_mockModule(
   () => ({
     PrismaService: class {},
     createPrismaDatabaseBundle: () => ({ close: closeDatabase }),
-    createDatabaseBundle: () => ({ close: closeDatabase }),
   }),
 );
 jest.unstable_mockModule(

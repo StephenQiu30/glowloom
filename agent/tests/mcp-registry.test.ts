@@ -1,5 +1,5 @@
 import { expect, it } from '@jest/globals';
-import type { MCPClient } from '../src/infrastructure/go-business/mcp-business.client.js';
+import type { MCPClient } from '../src/infrastructure/go-business/business-mcp.client.js';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';

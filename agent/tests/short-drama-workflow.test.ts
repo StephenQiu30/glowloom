@@ -4,8 +4,8 @@ import {
   PipelineRegistry,
 } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 import { SkillRegistry } from '../src/modules/skill/skill-definition.loader.js';
-import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
+import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 

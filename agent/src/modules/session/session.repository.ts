@@ -1,3 +1,9 @@
+import {
+  asRunStatus,
+  isTerminalStatus,
+  assertRunTransition,
+} from './run-transition.policy.js';
+import { promptByRole } from '../../config/agent-prompts.config.js';
 import { z } from 'zod';
 import {
   approvalProposalSchema,
@@ -15,13 +21,12 @@ import {
   temporalWorkflowId,
   type DeclinedAction,
 } from '../orchestration/temporal/session-workflow.contracts.js';
-import type { RunStatus } from '../../infrastructure/prisma/database.types.js';
-import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import type { RunStatus } from './run-status.types.js';
+import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
 import {
-  promptByRole,
   promptSnapshotSchema,
   type PromptSnapshot,
-} from '../../infrastructure/observability/langfuse.service.js';
+} from '../../infrastructure/observability/prompt-registry.service.js';
 import {
   domainSnapshotSchema,
   type DomainSnapshot,
@@ -45,26 +50,6 @@ import type {
 
 export function hashContent(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
-export function isTerminalStatus(status: RunStatus): boolean {
-  return (
-    status === 'completed' || status === 'failed' || status === 'cancelled'
-  );
-}
-
-function asRunStatus(value: string): RunStatus {
-  switch (value) {
-    case 'queued':
-    case 'running':
-    case 'waiting_approval':
-    case 'completed':
-    case 'failed':
-    case 'cancelled':
-      return value;
-    default:
-      throw new AgentError('internal_error', `Unexpected run status: ${value}`);
-  }
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -800,30 +785,6 @@ export class SessionStore {
     });
   }
 
-  async updateRunStatus(
-    runId: string,
-    status: RunStatus,
-    extra?: { workflowRunId?: string | null; errorCode?: string | null },
-  ): Promise<void> {
-    const now = new Date();
-    await this.db.serviceRun.updateMany({
-      where: { id: runId },
-      data: {
-        status,
-        ...(extra?.workflowRunId !== undefined
-          ? { workflowRunId: extra.workflowRunId }
-          : {}),
-        ...(extra?.errorCode !== undefined
-          ? { errorCode: extra.errorCode }
-          : {}),
-        updatedAt: now,
-        ...(isTerminalStatus(status)
-          ? { completedAt: now, leaseUntil: null }
-          : {}),
-      },
-    });
-  }
-
   async renewLease(
     runId: string,
     ownerId: string,
@@ -871,6 +832,7 @@ export class SessionStore {
     deduplicated: boolean;
     workflowRunId: string | null;
     stopEvents?: RunEvent[];
+    resumedEvents?: RunEvent[];
   }> {
     if (
       !z.uuid().safeParse(input.decisionId).success ||
@@ -982,7 +944,67 @@ export class SessionStore {
         deduplicated: Boolean(existing),
         workflowRunId: run.workflow_run_id,
       };
-      if (temporal || !stopping) return recorded;
+      if (temporal) return recorded;
+      if (!stopping) {
+        if (!['approve', 'reject'].includes(input.action)) return recorded;
+        if (existingReceipt.applied) return { ...recorded, resumedEvents: [] };
+        if (!run.workflow_run_id)
+          throw new AgentError(
+            'revision_conflict',
+            'Run has no approval workflow',
+            409,
+          );
+        // Older workers stored the inbox record before advancing the workflow.
+        // A replay must never re-open a terminal run or announce a second event.
+        if (
+          existing &&
+          terminal &&
+          runStatus === (input.action === 'reject' ? 'cancelled' : 'completed')
+        ) {
+          const resumed = await trx.serviceRunEvent.findFirst({
+            where: {
+              runId: run.id,
+              eventType: 'workflow.resumed',
+              payload: {
+                path: ['workflow_run_id'],
+                equals: run.workflow_run_id,
+              },
+            },
+            select: { seq: true },
+          });
+          if (!resumed)
+            throw new AgentError(
+              'revision_conflict',
+              'Cannot verify prior workflow decision',
+              409,
+            );
+          await markDecisionApplied(trx, run.id, input.decisionId);
+          return { ...recorded, resumedEvents: [] };
+        }
+        if (runStatus !== 'waiting_approval') {
+          throw new AgentError(
+            'revision_conflict',
+            'Run is not waiting for approval',
+            409,
+          );
+        }
+        const resumedEvents = await this.transitionRunInTransaction(
+          trx,
+          run.id,
+          ['waiting_approval'],
+          input.action === 'reject' ? 'cancelled' : 'completed',
+          'workflow.resumed',
+          { workflow_run_id: run.workflow_run_id, status: 'success' },
+          { appliedDecisionId: input.decisionId },
+        );
+        if (!resumedEvents.length)
+          throw new AgentError(
+            'revision_conflict',
+            'Workflow no longer available',
+            409,
+          );
+        return { ...recorded, resumedEvents };
+      }
       if (existingReceipt.applied) return { ...recorded, stopEvents: [] };
 
       if (terminal) {
@@ -1385,6 +1407,7 @@ export class SessionStore {
     options: RunTransitionOptions,
   ): Promise<RunEvent[]> {
     if (from.length === 0) return [];
+    assertRunTransition(from, status, options);
 
     const setClauses: Prisma.Sql[] = [
       Prisma.sql`status = ${status}`,

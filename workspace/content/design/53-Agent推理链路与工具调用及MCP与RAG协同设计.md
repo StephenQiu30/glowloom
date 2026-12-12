@@ -266,14 +266,14 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 
 以下画布工具描述记录当前 Backend 实现。目标合同由[独立 Canvas 服务设计 §4.6](59-独立Canvas服务架构设计.md#46-canvas-mcp-与-agent-自主调用)统一维护。Agent、Skill 与前端同批切换到 Canvas 端点和单一结构化回执，旧工具适配、旧端点和地址回退同批退役。
 
-- **双内部 MCP 客户端实现**：`agent/src/infrastructure/go-business/mcp-business.client.ts`（基于 `@modelcontextprotocol/sdk` 的 `Client` + `StreamableHTTPClientTransport`）与 `agent/src/modules/mcp/mcp-session.service.ts`（`McpSessionManagerService`），每次运行统一管理两个内部 Streamable HTTP MCP 会话，并在运行 `finally` 阶段保证断开所有连接：
+- **双内部 MCP 客户端实现**：`agent/src/infrastructure/go-business/business-mcp.client.ts`（基于 `@modelcontextprotocol/sdk` 的 `Client` + `StreamableHTTPClientTransport`）与 `agent/src/modules/mcp/mcp-session.service.ts`（`McpSessionManagerService`），每次运行统一管理两个内部 Streamable HTTP MCP 会话，并在运行 `finally` 阶段保证断开所有连接：
   - **业务 MCP（`serverId = "glowloom"` → Go `/internal/agent-mcp`）**：承载项目证据取证、剧本/主体/媒体资产查询、模型目录与计费提案等业务工具。
   - **画布 MCP（`serverId = "canvas"`，现行端点为 Go Backend `/internal/canvas-mcp`）**：将无限画布注册为标准声明式 MCP Server（借鉴 `drawcast.me` 的渐进式指南、紧凑场景 DSL 与强校验自修复闭环），向 Agent 暴露 5 个高内聚工具：
     - `canvas_read_guide`（`read`）：按 topic（`quickstart`/`nodes`/`layout`/`grouping`/`edges`/`media`）按需返回紧凑指南，避免膨胀 System Prompt；
     - `canvas_inspect`（`read`）：返回修订基线、`bounds` 外接框、节点索引（完整保留 `node_type`）与按 `node_ids` 下钻详情；省略 `canvas_id` 时自动定位当前会话或短剧工作室项目主画布（`project.initial_canvas_id`）；
     - `canvas_create_scene`（`write`）：接收短 `ref`、`kind`（`group`/`text`/`sticky_note`/`image`/`video`/`audio`，不含已退役的 `storyboard` 历史概念）、`parent_ref`、`edges` 与自动布局策略（`auto_right`/`auto_below`/`origin` + `grid`/`flow_horizontal`/`flow_vertical`/`manual`），由 Go 编译器预校验引用、6 色便签规范、项目媒体归属与禁连便签等规则后编译为闭集 `[]canvasdomain.Operation`；校验失败时返回结构化 `{ errors, warnings }` 供模型自修复重调；
     - `canvas_patch_nodes` / `canvas_delete_elements`（`write`）：基于显式 `expected_revision` 增量更新或删除节点与连线。
-- **全自动同步与零手动确认**：画布创建/修改/删除均属非计费协作编辑，通过 Go `PrepareCommands(Node Yjs) -> CommitCommands(PG) -> b.canvasNotify(canvasID)` 原子落库并实时推送前端 Yjs WebSocket（同步补齐底层 `canvas_commands` 的 `b.canvasNotify`），无需创作者手动刷新或弹窗确认；Agent 侧 `canvas-bridge.client.ts` 自动注入确定性 `operation_id`、处理 `expected_revision` 冲突熔断并在 `canvas_create_scene` 成功后通过 SSE 发出 `canvas.scene.applied` 且同步持久化到 `run.completed` 的 `canvas_scene` 字段，驱动前端同画布页及短剧工作室主画布自动平滑 `focusNode` 定位新建区域，在非画布 Tab 及刷新后仍提供「在画布中查看」直达入口；同时内置 `canvas-scene-builder` Skill 与可选 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN` 独立端点配置。
+- **全自动同步与零手动确认**：画布创建/修改/删除均属非计费协作编辑，通过 Go `PrepareCommands(Node Yjs) -> CommitCommands(PG) -> b.canvasNotify(canvasID)` 原子落库并实时推送前端 Yjs WebSocket（同步补齐底层 `canvas_commands` 的 `b.canvasNotify`），无需创作者手动刷新或弹窗确认；Agent 侧 `agent/src/modules/tool-calling/canvas-tool-harness.adapter.ts` 自动注入确定性 `operation_id`、处理 `expected_revision` 冲突熔断并在 `canvas_create_scene` 成功后通过 SSE 发出 `canvas.scene.applied` 且同步持久化到 `run.completed` 的 `canvas_scene` 字段，驱动前端同画布页及短剧工作室主画布自动平滑 `focusNode` 定位新建区域，在非画布 Tab 及刷新后仍提供「在画布中查看」直达入口；同时内置 `canvas-scene-builder` Skill 与可选 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN` 独立端点配置。
 - **身份与隔离**：所有内部 MCP 调用通过受权头透传 `actorId`、`orgId`、`scopeId`、`projectId`、`runId`、`traceparent` 与 `BusinessToken`，由 Go 侧（`backend/internal/agent/adapter/http/mcp.go` + `backend/internal/app/agent/canvas_mcp.go`）在每次工具调用前复核项目权限、资产归属与画布修订号；普通画布对话与短剧工作室对话全量注入 `currentCanvasId`。
 - **外部 MCP 白名单**：通过 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 配置并由 `McpServiceRegistry` 在运行受理时固定绑定摘要；首期仅开放目录审核并固定版本的只读工具（`effect === 'read'`），效果未知或未核准时拒绝，单步执行施加显式超时。
 
@@ -283,7 +283,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | --- | --- | --- | --- |
 | Go → Agent `AgentRuntime` | gRPC `:4402`（`ts-proto nestJs=true`） | 会话/运行管理、`ListBuiltinSkills` 目录发现、`ApplyDecision` 审批控制、`StreamRunEvents` 服务端流式事件、`CheckHealth` | `agent/src/modules/transport/grpc/agent-runtime.controller.ts` |
 | Go → Agent `AiRuntimeGateway` | gRPC `:4402` | 独立于对话 Run 的模型计量（如 `EstimateVideoTokens`） | `agent/src/modules/transport/grpc/ai-gateway.controller.ts` |
-| Agent → Go `AgentBusiness` | gRPC `:4403`（`GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR`） | 恒定时间 Bearer Token + `x-agent-audience: agent-business` 校验；`ListProjectSkills`（返回 DB 已发布与项目私有 Skill 完整包）、`LoadSkillBundle`、`CheckHealth` | Go: `backend/internal/agent/adapter/grpc/business_server.go`<br/>Agent: `agent/src/infrastructure/go-business/business-grpc.service.ts` |
+| Agent → Go `AgentBusiness` | gRPC `:4403`（`GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR`） | 恒定时间 Bearer Token + `x-agent-audience: agent-business` 校验；`ListProjectSkills`（返回 DB 已发布与项目私有 Skill 完整包）、`LoadSkillBundle`、`CheckHealth` | Go: `backend/internal/agent/adapter/grpc/business_server.go`<br/>Agent: `agent/src/infrastructure/go-business/business-grpc.client.ts` |
 | 运维探针 HTTP | Fastify 5 `:4401` | 仅承载 `/healthz` 与 `/readyz`（支持优雅退出 drain 标记） | `agent/src/modules/transport/http/health.controller.ts` |
 | Agent 出站 HTTP | `undici`（`HttpClientService`） | 统一访问 Go 审批/模型网关/Milvus/外部只读服务，自动从 `AsyncLocalStorage` 注入 `traceparent` | `agent/src/infrastructure/http/http-client.service.ts` |
 

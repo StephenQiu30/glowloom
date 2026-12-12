@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BudgetReservation } from './run-identity.types.js';
+import type { BudgetReservation } from '../orchestration/run-budget.types.js';
 
 export const MAX_CANVAS_VIEW_BYTES = 39_000;
 const MAX_INLINE_FIELD_BYTES = 1_500;

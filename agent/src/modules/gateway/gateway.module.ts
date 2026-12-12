@@ -1,5 +1,5 @@
 import { Module, type DynamicModule, type Provider } from '@nestjs/common';
-import type { Redis } from 'ioredis';
+import type { RedisQuotaClient } from '../../infrastructure/redis/redis-client.factory.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { HttpClientModule } from '../../infrastructure/http/http-client.module.js';
 import { ReasoningModule } from '../reasoning/reasoning.module.js';
@@ -16,7 +16,7 @@ import { UsageNormalizerService } from './usage-normalizer.service.js';
 
 export interface GatewayModuleOptions {
   prisma?: PrismaClient;
-  redis?: Redis;
+  redis?: RedisQuotaClient;
   businessBridge?: GatewayBusinessBridge;
 }
 

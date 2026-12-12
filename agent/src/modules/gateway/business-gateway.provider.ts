@@ -4,12 +4,8 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { wrapLanguageModel } from 'ai';
 import type { RunIdentityHeaders } from '../../infrastructure/go-business/run-identity.types.js';
-import {
-  createHarnessModelMiddleware,
-  type BudgetReservation,
-} from './gateway.middleware.js';
-
-export type { RunIdentityHeaders };
+import type { BudgetReservation } from '../orchestration/run-budget.types.js';
+import { createHarnessModelMiddleware } from './gateway.middleware.js';
 
 export type GatewayProtocol =
   'openai-compatible' | 'openai' | 'openai-responses' | 'anthropic' | 'google';

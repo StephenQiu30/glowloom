@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BusinessGrpcClient } from '../../infrastructure/go-business/business-grpc.service.js';
+import type { BusinessGrpcClient } from '../../infrastructure/go-business/business-grpc.client.js';
 import type { KnowledgeAuditRepository } from './knowledge-audit.repository.js';
 import type {
   EpisodeSourceDocument,

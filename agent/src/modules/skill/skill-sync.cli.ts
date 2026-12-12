@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Pool } from 'pg';
+import { createSkillSyncPool } from '../../infrastructure/postgres/postgres-pool.factory.js';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
@@ -86,7 +86,7 @@ export async function syncBuiltinSkillsToDatabase(
   skillsDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY),
 ): Promise<{ synced: number; names: string[] }> {
   const records = await buildBuiltinSkillSyncRecords(skillsDir);
-  const pool = new Pool({ connectionString: dsn, max: 2 });
+  const pool = createSkillSyncPool(dsn);
   try {
     const client = await pool.connect();
     try {

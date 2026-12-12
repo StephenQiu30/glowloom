@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { Redis } from 'ioredis';
+import { createRedisClient } from '../../infrastructure/redis/redis-client.factory.js';
 import type { Logger } from 'pino';
 import type { RunEvent } from './session.types.js';
 
@@ -35,22 +35,16 @@ export class InMemoryEventBus implements RunEventBus {
 const channelPrefix = 'glowloom:agent:run:';
 
 export class RedisEventBus implements RunEventBus {
-  private readonly pub: Redis;
-  private readonly sub: Redis;
+  private readonly pub: ReturnType<typeof createRedisClient>;
+  private readonly sub: ReturnType<typeof createRedisClient>;
   private readonly handlers = new Map<string, Set<(event: RunEvent) => void>>();
 
   constructor(
     redisUrl: string,
     private readonly logger: Logger,
   ) {
-    this.pub = new Redis(redisUrl, {
-      lazyConnect: false,
-      maxRetriesPerRequest: 3,
-    });
-    this.sub = new Redis(redisUrl, {
-      lazyConnect: false,
-      maxRetriesPerRequest: 3,
-    });
+    this.pub = createRedisClient(redisUrl);
+    this.sub = createRedisClient(redisUrl);
     for (const client of [this.pub, this.sub]) {
       client.on('error', (err: NodeJS.ErrnoException) => {
         this.logger.warn(

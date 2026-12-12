@@ -2,11 +2,11 @@ import { resourceDirectory } from '../src/config/agent.config.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { createDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
+import { createPrismaDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
 import { createAgentTeam } from '../src/modules/pi/pi-team.service.js';
 import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
-import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
+import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
 import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
 import { SessionService } from '../src/modules/session/session.service.js';
 import { SessionStore } from '../src/modules/session/session.repository.js';
@@ -33,7 +33,7 @@ afterAll(async () => {
 });
 
 (!dsn ? describe.skip : describe)('PostgreSQL canvas workflows', () => {
-  let db: ReturnType<typeof createDatabaseBundle>;
+  let db: ReturnType<typeof createPrismaDatabaseBundle>;
   let store: SessionStore;
   let service: SessionService;
   const firstOutput = `已完成审查并读取固定版本的阶段契约。审查编号 ${randomUUID()}`;
@@ -62,7 +62,7 @@ afterAll(async () => {
     ) {
       throw new Error('Expected a restricted, isolated test database');
     }
-    db = createDatabaseBundle(dsn, 5);
+    db = createPrismaDatabaseBundle(dsn, 5);
     closers.push(() => db.close());
     const mock = createServer(async (request, response) => {
       if (request.url !== '/internal/agent-gateway/chat/completions') {

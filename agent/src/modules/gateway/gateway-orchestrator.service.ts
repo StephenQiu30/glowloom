@@ -1,3 +1,4 @@
+import { status as grpcStatus } from '@grpc/grpc-js';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   embedMany,
@@ -11,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type {
   GatewayAttemptStatus,
   GatewaySettlementStatus,
-} from '../../infrastructure/prisma/database.types.js';
+} from './dispatch-status.types.js';
 import { AgentError } from '../../common/errors/agent.errors.js';
 import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
 import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
@@ -1060,18 +1061,31 @@ export class GatewayOrchestratorService {
       }
       plan = await resolveProjectPlan(input.projectEvidence);
     } else if (!plan && this.businessBridge) {
-      plan = await this.businessBridge.resolveDispatchPlan({
-        identity: input.identity,
-        dispatchId: input.dispatchId,
-        requestId: input.requestId,
-        idempotencyKey: input.idempotencyKey,
-        inputHash: input.inputHash,
-        modelKey: input.modelKey,
-        capability: input.capability,
-        ...(input.maxOutputTokens !== undefined
-          ? { maxOutputTokens: input.maxOutputTokens }
-          : {}),
-      });
+      try {
+        plan = await this.businessBridge.resolveDispatchPlan({
+          identity: input.identity,
+          dispatchId: input.dispatchId,
+          requestId: input.requestId,
+          idempotencyKey: input.idempotencyKey,
+          inputHash: input.inputHash,
+          modelKey: input.modelKey,
+          capability: input.capability,
+          ...(input.maxOutputTokens !== undefined
+            ? { maxOutputTokens: input.maxOutputTokens }
+            : {}),
+        });
+      } catch (error) {
+        // A transport failure may hide a committed hold. Only a definitive
+        // authorization rejection can close the local dispatch here.
+        if (
+          input.capability === 'text' &&
+          isRecord(error) &&
+          error.code === grpcStatus.PERMISSION_DENIED
+        ) {
+          await this.repository?.rejectBeforeDispatch(input.dispatchId);
+        }
+        throw error;
+      }
     }
 
     if (

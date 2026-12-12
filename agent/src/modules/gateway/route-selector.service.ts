@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { Redis } from 'ioredis';
+import type { RedisQuotaClient } from '../../infrastructure/redis/redis-client.factory.js';
 import {
   GATEWAY_REDIS_TOKEN,
   type GatewayCandidateChannel,
@@ -65,7 +65,7 @@ export class RouteSelectorService {
   constructor(
     @Optional()
     @Inject(GATEWAY_REDIS_TOKEN)
-    private readonly redis?: Redis,
+    private readonly redis?: RedisQuotaClient,
   ) {}
 
   async acquireRoute(

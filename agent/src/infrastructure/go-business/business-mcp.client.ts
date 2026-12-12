@@ -5,12 +5,11 @@ import { z } from 'zod';
 import { HttpClientService } from '../http/http-client.service.js';
 import type { RunIdentityHeaders } from './run-identity.types.js';
 
-export interface BusinessMcpConfig {
-  businessOrigin: string;
+import type { BusinessClientConfig } from './business-client.config.js';
+
+export interface BusinessMcpConfig extends BusinessClientConfig {
   canvasMcpOrigin?: string;
   enableCanvasMcp?: boolean;
-  businessToken: string;
-  timeoutMs?: number;
 }
 
 export interface McpExecutableTool {

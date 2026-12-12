@@ -1,6 +1,6 @@
 import { status } from '@grpc/grpc-js';
 import { Context } from '@temporalio/activity';
-import type { BusinessGrpcClient } from '../../infrastructure/go-business/business-grpc.service.js';
+import type { BusinessGrpcClient } from '../../infrastructure/go-business/business-grpc.client.js';
 import type { AgentMilvusConfig } from '../../infrastructure/milvus/milvus-client.service.js';
 import type { ProjectEvidenceMilvusIndexService } from '../../infrastructure/milvus/project-evidence-milvus-index.service.js';
 import type { ProjectEvidenceIndexService } from './project-evidence-index.service.js';

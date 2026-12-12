@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
-import type { RunEvidence } from '../../infrastructure/go-business/project-evidence.client.js';
-import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import type { RunEvidence } from './run-evidence.store.js';
+import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
 import type { AgenticRagOrchestratorService } from './agentic-rag-orchestrator.service.js';
 import type {
   AgenticRagRequest,
@@ -43,7 +43,7 @@ export class RunPerceptionService {
     } = input;
     signal.throwIfAborted();
     try {
-      return await this.orchestrator.retrieve(
+      const result = await this.orchestrator.retrieve(
         gateway,
         {
           question,
@@ -71,6 +71,17 @@ export class RunPerceptionService {
         },
         evidence,
       );
+      if (result.failedSearchCount) {
+        this.logger.warn(
+          {
+            runId,
+            code: 'project_rag_search_degraded',
+            failedSearchCount: result.failedSearchCount,
+          },
+          'Some project searches failed',
+        );
+      }
+      return result;
     } catch {
       signal.throwIfAborted();
       this.logger.warn(
