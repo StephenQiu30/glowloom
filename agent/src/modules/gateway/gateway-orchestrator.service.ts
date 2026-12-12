@@ -270,6 +270,7 @@ export class GatewayOrchestratorService {
         remainingMs,
       );
       if (!lease) {
+        await this.closeUnroutedText(input, dispatch.id, plan);
         throw new AgentError(
           'no_healthy_channel',
           `No eligible model channel available for ${input.modelKey}`,
@@ -285,6 +286,7 @@ export class GatewayOrchestratorService {
         candidate,
       );
 
+      const deadlineSignal = AbortSignal.timeout(remainingMs);
       let dispatchedToNetwork = false;
       try {
         const model = this.providerFactory.createLanguageModel({
@@ -326,8 +328,8 @@ export class GatewayOrchestratorService {
             : {}),
           maxRetries: 0,
           abortSignal: input.signal
-            ? AbortSignal.any([input.signal, AbortSignal.timeout(remainingMs)])
-            : AbortSignal.timeout(remainingMs),
+            ? AbortSignal.any([input.signal, deadlineSignal])
+            : deadlineSignal,
         });
 
         const { normalized, rawRecord } =
@@ -377,11 +379,17 @@ export class GatewayOrchestratorService {
         };
       } catch (error: unknown) {
         const failure = classifyFailure(error);
-        await this.routeSelector.recordFailure(
-          candidate,
-          failure.category,
-          failure.retryAfterMs,
-        );
+        // A local classification deadline is not evidence of an unhealthy provider.
+        if (!(
+          input.purpose === 'intent' &&
+          failure.errorCode === 'provider_outcome_unknown' &&
+          (deadlineSignal.aborted || Date.now() >= deadlineAt)
+        ))
+          await this.routeSelector.recordFailure(
+            candidate,
+            failure.category,
+            failure.retryAfterMs,
+          );
 
         const canSafeRetry =
           failure.definitelyPreSend &&
@@ -489,6 +497,7 @@ export class GatewayOrchestratorService {
       deadlineMs,
     );
     if (!lease) {
+      await this.closeUnroutedText(input, dispatch.id, plan);
       throw new AgentError(
         'no_healthy_channel',
         `No eligible streaming channel available for ${input.modelKey}`,
@@ -964,6 +973,40 @@ export class GatewayOrchestratorService {
     }
   }
 
+  private async closeUnroutedText(
+    input: GatewayTextInput,
+    dispatchId: string,
+    plan: GatewayDispatchPlan,
+  ) {
+    // No route was acquired. Previous fallback attempts, if any, were proven pre-send.
+    const settlement =
+      input.preResolvedPlan || !this.businessBridge
+        ? 'pending'
+        : 'reconciliation_required';
+    await this.repository?.failUnrouted(dispatchId, settlement);
+    if (input.preResolvedPlan || !this.businessBridge) return;
+    const result = await this.businessBridge
+      .settleDispatch({
+        identity: input.identity,
+        dispatchId,
+        freezeId: plan.freezeId,
+        attemptId: '',
+        channelId: '',
+        credentialVersion: '',
+        purchaseRevision: '0',
+        status: 'failed_pre_send',
+        errorCode: 'no_healthy_channel',
+        usage: this.usageNormalizer.missingUsage(),
+        rawUsage: {},
+      })
+      .catch(() => undefined);
+    if (result)
+      await this.repository?.updateSettlementStatus(
+        dispatchId,
+        result.settlementStatus,
+      );
+  }
+
   private async claimDispatch(
     identity: GatewayTextInput['identity'],
     requestId: string,
@@ -975,7 +1018,7 @@ export class GatewayOrchestratorService {
     if (!this.repository) {
       return { id: randomUUID() };
     }
-    const { record } = await this.repository.claimOrGetDispatch({
+    const { record, deduplicated } = await this.repository.claimOrGetDispatch({
       identity,
       requestId,
       idempotencyKey,
@@ -983,6 +1026,12 @@ export class GatewayOrchestratorService {
       modelKey,
       protocol,
     });
+    if (deduplicated && protocol !== 'embedding')
+      throw new AgentError(
+        'idempotency_conflict',
+        'Text dispatch already claimed',
+        409,
+      );
     return { id: record.id };
   }
 

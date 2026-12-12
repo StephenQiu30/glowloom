@@ -204,6 +204,98 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('GatewayOrchestratorService end-to-end text & streaming with maxRetries: 0', () => {
+    it('keeps the main channel available after a classifier deadline without releasing uncertain usage', async () => {
+      const server = await startMockServer(() => {});
+      const selector = new RouteSelectorService();
+      const candidate = makeCandidate({ baseUrl: server.url });
+      const settleDispatch = jest
+        .fn<GatewayBusinessBridge['settleDispatch']>()
+        .mockResolvedValue({ settlementStatus: 'reconciliation_required' });
+      const gateway = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        selector,
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+        undefined,
+        {
+          resolveDispatchPlan: async () => ({
+            modelReleaseId: 'release',
+            freezeId: 'hold',
+            candidates: [candidate],
+          }),
+          settleDispatch,
+        },
+      );
+      try {
+        await expect(
+          gateway.generateText({
+            identity: { actorId: 'actor', orgId: 'org', scopeId: 'scope' },
+            purpose: 'intent',
+            timeoutMs: 1000,
+            requestId: 'request',
+            idempotencyKey: 'test',
+            modelKey: 'test',
+            messages: [{ role: 'user', content: 'hello' }],
+          }),
+        ).rejects.toThrow();
+        expect(settleDispatch.mock.calls[0]?.[0].status).not.toBe(
+          'failed_pre_send',
+        );
+        const lease = await selector.acquireRoute([candidate]);
+        expect(lease).toBeDefined();
+        await lease?.release();
+      } finally {
+        await server.close();
+      }
+    });
+
+    it.each(['text', 'stream'])(
+      'settles a %s dispatch without claiming an upstream attempt when no route is eligible',
+      async (kind) => {
+        const selector = new RouteSelectorService();
+        jest.spyOn(selector, 'acquireRoute').mockResolvedValue(undefined);
+        const settleDispatch = jest
+          .fn<GatewayBusinessBridge['settleDispatch']>()
+          .mockResolvedValue({ settlementStatus: 'settled' });
+        const gateway = new GatewayOrchestratorService(
+          new ProviderFactoryService(new HttpClientService()),
+          selector,
+          new UsageNormalizerService(),
+          new ReasoningPolicyService(),
+          undefined,
+          {
+            resolveDispatchPlan: async () => ({
+              modelReleaseId: 'release',
+              freezeId: 'hold',
+              candidates: [makeCandidate({})],
+            }),
+            settleDispatch,
+          },
+        );
+        const input = {
+          identity: { actorId: 'actor', orgId: 'org', scopeId: 'scope' },
+          requestId: 'request',
+          idempotencyKey: 'test',
+          modelKey: 'test',
+          messages: [{ role: 'user' as const, content: 'hello' }],
+        };
+        await expect(
+          kind === 'text'
+            ? gateway.generateText(input)
+            : gateway.streamText(input).next(),
+        ).rejects.toThrow('No eligible');
+        expect(settleDispatch).toHaveBeenCalledTimes(1);
+        expect(settleDispatch).toHaveBeenCalledWith(
+          expect.objectContaining({
+            status: 'failed_pre_send',
+            freezeId: 'hold',
+            channelId: '',
+            attemptId: '',
+          }),
+        );
+      },
+    );
+
     it('safely falls back once on pre-send connection error and settles usage via Go bridge', async () => {
       let backupHits = 0;
       const backupServer = await startMockServer((req, res) => {

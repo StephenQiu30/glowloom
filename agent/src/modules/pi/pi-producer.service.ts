@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { DomainExpert } from '../skill/skill-domains.loader.js';
 import {
   createSkillTools,
@@ -83,22 +84,25 @@ export type PiRuntimeEvent =
       durationMs?: number;
       delegationId?: string;
     }
-  | {
-      type: 'delegation.start';
-      expertId: string;
-      role: AgentRole;
-      delegationId: string;
-      stepId?: string;
-    }
+  | PiDelegationEvent;
+
+export type PiDelegationEvent = {
+  expertId: string;
+  role: PiSubAgentAssignment['role'];
+  delegationId: string;
+  stepId?: string;
+  remainingBudget?: ReturnType<RunLoopBudget['remaining']>;
+  configurationDigest: string;
+  toolNames: readonly string[];
+} & (
+  | { type: 'delegation.start' }
   | {
       type: 'delegation.end';
-      expertId: string;
-      role: AgentRole;
-      delegationId: string;
-      stepId?: string;
       durationMs: number;
       isError: boolean;
-    };
+      status: 'completed' | 'failed' | 'truncated' | 'cancelled';
+    }
+);
 
 export interface ScopedPiStreamFactoryInput {
   stepMs: number;
@@ -148,6 +152,7 @@ export interface GenerateOptions {
   modelSettings?: Record<string, unknown>;
   toolsets?: Record<string, Record<string, unknown>>;
   onSkillActivated?: (name: string) => Promise<void>;
+  recordDelegation?: (event: PiDelegationEvent) => Promise<void>;
   onEvent?: (event: PiRuntimeEvent) => void;
 }
 
@@ -794,40 +799,72 @@ export function createScopedPiProducer(
             : role === 'workflow_worker'
               ? '完成当前工作流交付步骤，按实际结果与回执报告。'
               : runtime.prompts[promptByRole[role]].text;
-        let isError = true;
-        emitRuntimeEvent({
-          type: 'delegation.start',
+        const instructions = [roleInstructions, assignment.instructions]
+          .filter(Boolean)
+          .join('\n\n');
+        const available = await toolsForRole(role);
+        signal.throwIfAborted();
+        const contracts = available
+          .map(({ name, parameters, executionMode, description }) => ({
+            name,
+            parameters,
+            executionMode,
+            description,
+          }))
+          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        const identity = {
           expertId: id,
           role,
           delegationId,
           ...(stepId ? { stepId } : {}),
-        });
+          toolNames: contracts.map((tool) => tool.name),
+          configurationDigest: createHash('sha256')
+            .update(JSON.stringify({ id, role, instructions, contracts }))
+            .digest('hex'),
+        };
+        const budgetSnapshot = () =>
+          options.runBudget
+            ? { remainingBudget: options.runBudget.remaining() }
+            : {};
+        const start: PiDelegationEvent = {
+          ...identity,
+          type: 'delegation.start',
+          ...budgetSnapshot(),
+        };
+        await options.recordDelegation?.(start);
+        emitRuntimeEvent(start);
+        let status: Extract<
+          PiDelegationEvent,
+          { type: 'delegation.end' }
+        >['status'] = 'failed';
         try {
+          signal.throwIfAborted();
           const result = await runLoop({
             role,
-            instructions: [roleInstructions, assignment.instructions]
-              .filter(Boolean)
-              .join('\n\n'),
+            instructions,
             task,
-            available: await toolsForRole(role),
+            available,
             signal,
             previous,
             localMaxSteps: maxExpertSteps,
             delegationId,
             allowLengthContinuation: false,
           });
-          isError = result.truncated;
+          signal.throwIfAborted();
+          status = result.truncated ? 'truncated' : 'completed';
           return result;
         } finally {
-          emitRuntimeEvent({
+          if (signal.aborted) status = 'cancelled';
+          const end: PiDelegationEvent = {
+            ...identity,
             type: 'delegation.end',
-            expertId: id,
-            role,
-            delegationId,
-            ...(stepId ? { stepId } : {}),
+            ...budgetSnapshot(),
             durationMs: Date.now() - startedAt,
-            isError,
-          });
+            isError: status !== 'completed',
+            status,
+          };
+          await options.recordDelegation?.(end);
+          emitRuntimeEvent(end);
         }
       }
 

@@ -595,12 +595,22 @@ describe('assigned Pi sub-agents', () => {
     ).toBe(false);
     expect(events).toContainEqual({
       type: 'delegation.start',
+      remainingBudget: { turns: 2, toolCalls: 3 },
+      configurationDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+      toolNames: [],
       expertId: 'reviewer',
       role: 'continuity_reviewer',
       delegationId: 'subtask-review',
       stepId: 'step-review',
     });
 
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'delegation.end',
+        remainingBudget: { turns: 1, toolCalls: 3 },
+        status: 'completed',
+      }),
+    );
     await runtime.generate('汇总', { ...defaultOptions, runBudget });
     await expect(
       runtime.generate('重复汇总', { ...defaultOptions, runBudget }),

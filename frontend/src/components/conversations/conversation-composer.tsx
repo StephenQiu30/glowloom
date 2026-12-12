@@ -296,6 +296,7 @@ export function ConversationComposer({
   const modelPicker = (
     <ModelPicker
       compact
+      compactRows
       label="对话模型"
       triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
       unavailableLabel={

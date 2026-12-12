@@ -307,6 +307,7 @@ export function ModelPicker({
   onOpen,
   onChooseProject,
   compact,
+  compactRows = false,
   label = "生成模型",
   shortLabel,
   triggerClassName,
@@ -324,6 +325,7 @@ export function ModelPicker({
   onOpen?: () => void;
   onChooseProject?: () => void;
   compact?: boolean;
+  compactRows?: boolean;
 }) {
   const choices = models.flatMap((model) => {
     const id = model.current_version?.id;
@@ -391,7 +393,10 @@ export function ModelPicker({
       value={current?.id ?? ""}
       disabled={disabled || (!choices.length && !onOpen)}
       align={compact ? "end" : "start"}
-      className="max-h-[min(24.5rem,var(--radix-dropdown-menu-content-available-height))] w-110 max-w-[min(calc(100vw-2rem),var(--radix-dropdown-menu-content-available-width))]"
+      className={cn(
+        "max-h-[min(24.5rem,var(--radix-dropdown-menu-content-available-height))] max-w-[min(calc(100vw-2rem),var(--radix-dropdown-menu-content-available-width))]",
+        compactRows ? "w-70" : "w-110",
+      )}
       onOpen={onOpen}
       onChange={(next) => {
         const choice = choices.find(({ id }) => id === next);
@@ -435,13 +440,16 @@ export function ModelPicker({
           key={id}
           value={id}
           textValue={name}
-          className="min-h-18 data-[state=checked]:bg-accent"
+          className={cn(
+            "data-[state=checked]:bg-accent",
+            compactRows ? "min-h-10 pointer-coarse:min-h-11" : "min-h-18",
+          )}
         >
           <ModelOptionContent
             name={name}
             providerAdapterKey={model.provider_adapter_key}
             providerLogoAssetID={model.provider_logo_asset_id}
-            detailed
+            detailed={!compactRows}
             features={features}
           />
         </DropdownMenuRadioItem>

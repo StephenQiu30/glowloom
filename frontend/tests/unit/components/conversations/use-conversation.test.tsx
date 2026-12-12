@@ -512,6 +512,36 @@ it("keeps the original request and session when refreshing an unresolved send", 
   expect(calls.create).toHaveBeenCalledTimes(1);
   expect(calls.start.mock.calls[1]![1].request_id).toBe(original);
 });
+it("restores the latest conversation model without silently replacing an unavailable model", async () => {
+  calls.models.mockResolvedValue({
+    items: [{ ...model, key: "first" }, model],
+  });
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "会话",
+    execution_revision: 2,
+    run: { ...snapshot, manifest: { model_key: "planner" } },
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.runs).toHaveLength(1));
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  act(() =>
+    result.current.changeSettings({
+      ...result.current.settings,
+      modelKey: "first",
+    }),
+  );
+  expect(result.current.model?.key).toBe("first");
+});
 it("preserves the current draft and coalesces double clicks on regenerate", async () => {
   const source = {
     ...snapshot,
@@ -1780,7 +1810,7 @@ it("applies ephemeral SSE streaming events without advancing Last-Event-ID and c
     reasoningActive: true,
     text: "第一场建议从雨夜切入。",
     activeTools: [{ id: "call-1", name: "search_project_evidence" }],
-    activeDelegation: null,
+    activeDelegations: [],
   });
 
   // Committed message batch replaces ephemeral streaming state.

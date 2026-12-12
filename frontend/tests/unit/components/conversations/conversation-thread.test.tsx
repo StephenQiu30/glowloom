@@ -559,10 +559,10 @@ it("shows live activity and the streaming reply without exposing reasoning or in
     reasoningActive: true,
     text: "这里是正在生成的回复内容",
     activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
-    activeDelegation: null,
+    activeDelegations: [],
   };
   render(<ConversationThread conversation={c} projectID="project" writable />);
-  expect(screen.getByText(/^正在创作…?$/)).toBeTruthy();
+  expect(screen.getByText(/^正在调用工具…?$/)).toBeTruthy();
   expect(screen.queryByText(/search_project_evidence/)).toBeNull();
   expect(screen.queryByText("正在比对人物小传与当前场次")).toBeNull();
   expect(screen.getByText("这里是正在生成的回复内容")).toBeTruthy();
@@ -596,7 +596,7 @@ it("uses the step status and public output summary in the short-drama thread", (
     reasoningActive: false,
     text: "",
     activeTools: [],
-    activeDelegation: null,
+    activeDelegations: [],
   };
 
   render(<ConversationThread conversation={c} projectID="project" drama />);

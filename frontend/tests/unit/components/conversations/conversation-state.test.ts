@@ -244,11 +244,13 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     reasoningActive: true,
     text: "",
     activeTools: [{ id: "tc-1", name: "search_project_evidence" }],
-    activeDelegation: {
-      id: "del-1",
-      expertId: "script-expert",
-      role: "script",
-    },
+    activeDelegations: [
+      {
+        id: "del-1",
+        expertId: "script-expert",
+        role: "script",
+      },
+    ],
   });
   streaming = applyStreamingEvent(streaming, "tool.completed", {
     tool_call_id: "tc-1",
@@ -265,7 +267,7 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     reasoningActive: false,
     text: "已为你整理好第一场方案。",
     activeTools: [],
-    activeDelegation: null,
+    activeDelegations: [],
   });
 
   const runningRun = {
@@ -290,4 +292,19 @@ it("accumulates ephemeral streaming reasoning, text, tools, and delegation and c
     state: { status: "completed", execution_revision: 2 },
   });
   expect(completed.streaming).toBeUndefined();
+});
+
+it("keeps concurrent experts independent when events replay and finish out of order", () => {
+  const start = { delegation_id: "a", role: "scriptwriter" };
+  let state = applyStreamingEvent(undefined, "delegation.started", start);
+  state = applyStreamingEvent(state, "delegation.started", start);
+  state = applyStreamingEvent(state, "delegation.started", {
+    delegation_id: "b",
+    role: "production",
+  });
+  expect(state?.activeDelegations.map((x) => x.id)).toEqual(["a", "b"]);
+  state = applyStreamingEvent(state, "delegation.completed", {
+    delegation_id: "b",
+  });
+  expect(state?.activeDelegations.map((x) => x.id)).toEqual(["a"]);
 });

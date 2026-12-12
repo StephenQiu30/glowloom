@@ -46,6 +46,17 @@ const makeStep = (overrides: Partial<TaskPlanStep>): TaskPlanStep => ({
 });
 
 describe('IntentRouterService (Design 56 §4.1)', () => {
+  it('routes synopsis writing without an auxiliary model dispatch', async () => {
+    const generateText = jest.fn<GatewayTextGenerator['generateText']>();
+    const res = await new IntentRouterService({ generateText }).classify({
+      goal: '请为一部短片写两句梗概，主角叫林舟，道具是一只靛蓝色纸船。不要生成媒体，不要修改项目。',
+      identity: testIdentity,
+      modelKey: 'test',
+    });
+    expect(res.primaryDomain).toBe('script_creation');
+    expect(generateText).not.toHaveBeenCalled();
+  });
+
   it('prioritizes explicit Skill or domain contract above heuristic rules', async () => {
     const generateTextMock = jest.fn<GatewayTextGenerator['generateText']>();
     const gateway: GatewayTextGenerator = {

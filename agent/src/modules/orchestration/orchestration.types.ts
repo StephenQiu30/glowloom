@@ -98,6 +98,7 @@ export interface GatewayTextGenerator {
     maxOutputTokens?: number;
     temperature?: number;
     reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
+    purpose?: 'intent';
     timeoutMs?: number;
     signal?: AbortSignal;
   }): Promise<{ text: string }>;

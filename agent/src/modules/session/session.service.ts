@@ -1,3 +1,4 @@
+import { createDelegationRecorder } from './delegation-recorder.helper.js';
 import { mediaPlanningContext } from './media-planning.helper.js';
 import { ContextAssemblerService } from '../context/context-assembler.service.js';
 import { ContextMemorySnapshotService } from '../context/context-memory-snapshot.service.js';
@@ -2060,24 +2061,15 @@ export class SessionService implements AgentApplication {
               ? { delegation_id: event.delegationId }
               : {}),
           });
-        } else if (event.type === 'delegation.start') {
-          publishEphemeralEvent('delegation.started', {
-            expert_id: event.expertId,
-            role: event.role,
-            delegation_id: event.delegationId,
-            ...(event.stepId ? { step_id: event.stepId } : {}),
-          });
-        } else if (event.type === 'delegation.end') {
-          publishEphemeralEvent('delegation.completed', {
-            expert_id: event.expertId,
-            role: event.role,
-            delegation_id: event.delegationId,
-            ...(event.stepId ? { step_id: event.stepId } : {}),
-            duration_ms: event.durationMs,
-            is_error: event.isError,
-          });
         }
       };
+
+      const recordDelegation = createDelegationRecorder(
+        runId,
+        this.options.store,
+        this.options.eventBus,
+        () => approvalHandedOff,
+      );
 
       const projectMemorySnapshot = this.extractProjectMemorySnapshot(
         input.input,
@@ -2735,6 +2727,7 @@ export class SessionService implements AgentApplication {
                       ),
                     },
                     onSkillActivated,
+                    recordDelegation,
                     onEvent: handlePiRuntimeEvent,
                     ...(currentCanvasId ? { currentCanvasId } : {}),
                     includeSkillInventory: false,
@@ -2854,6 +2847,7 @@ export class SessionService implements AgentApplication {
             Object.keys(supervisedTools).length > 1,
           ),
           onSkillActivated,
+          recordDelegation,
           onEvent: handlePiRuntimeEvent,
           ...(currentCanvasId ? { currentCanvasId } : {}),
           includeSkillInventory: false,
@@ -2997,6 +2991,7 @@ export class SessionService implements AgentApplication {
                     ),
                   },
                   onSkillActivated,
+                  recordDelegation,
                   onEvent: handlePiRuntimeEvent,
                   abortSignal: AbortSignal.any([controller.signal, signal]),
                   modelSettings: {

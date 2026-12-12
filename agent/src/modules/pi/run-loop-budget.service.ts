@@ -8,6 +8,13 @@ export class RunLoopBudget {
     private readonly maxToolCalls: number,
   ) {}
 
+  remaining() {
+    return {
+      turns: this.maxTurns - this.turns,
+      toolCalls: this.maxToolCalls - this.toolCalls,
+    };
+  }
+
   hasTurn(): boolean {
     return this.turns < this.maxTurns;
   }

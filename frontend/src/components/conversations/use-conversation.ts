@@ -423,8 +423,17 @@ export function useConversation({
     flight = useRef(false);
   const runRequests = useRef(new Map<string, Promise<API.RunSnapshot>>());
   const controlRequests = useRef(new Map<string, ControlRequest>());
-  const model = settings.modelKey
-    ? state.models.find((item) => item.key === settings.modelKey)
+  const latestSummary = state.summaries.at(-1);
+  const lastModelKey: unknown = latestSummary
+    ? state.runs[latestSummary.root_run_id]?.snapshot.manifest?.model_key
+    : undefined;
+  const selectedKey =
+    settings.modelKey ??
+    (typeof lastModelKey === "string" && lastModelKey.trim()
+      ? lastModelKey
+      : undefined);
+  const model = selectedKey
+    ? state.models.find((item) => item.key === selectedKey)
     : state.models[0];
   const activeRun = state.activeRunID
     ? state.runs[state.activeRunID]

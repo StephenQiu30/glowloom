@@ -222,6 +222,23 @@ export class GatewayDispatchRepository {
     };
   }
 
+  async failUnrouted(
+    dispatchId: string,
+    settlementStatus: GatewaySettlementStatus,
+  ) {
+    const now = new Date();
+    await this.db.gatewayDispatch.update({
+      where: { id: dispatchId, status: 'dispatching' },
+      data: {
+        status: 'failed',
+        settlementStatus,
+        errorCode: 'no_healthy_channel',
+        completedAt: now,
+        updatedAt: now,
+      },
+    });
+  }
+
   async updateSettlementStatus(
     dispatchId: string,
     settlementStatus: GatewaySettlementStatus,

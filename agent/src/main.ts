@@ -562,6 +562,8 @@ export async function bootstrapAgentProcess(
               });
               return {
                 settlementStatus:
+                  (req.status === 'failed_pre_send' &&
+                    resp.settlement_status === 'released') ||
                   resp.settlement_status === 'settled'
                     ? 'settled'
                     : resp.settlement_status === 'pending'

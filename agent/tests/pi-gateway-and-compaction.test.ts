@@ -1,3 +1,5 @@
+import { createDelegationRecorder } from '../src/modules/session/delegation-recorder.helper.js';
+import type { RunEvent } from '../src/modules/session/session.types.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -207,7 +209,31 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
           },
         ],
       });
+      const stored: RunEvent[] = [];
+      const recordDelegation = createDelegationRecorder(
+        'root',
+        {
+          async appendEvent(runId, event, data) {
+            const entry = {
+              runId,
+              event,
+              data,
+              id: String(stored.length + 1),
+              seq: stored.length + 1,
+            };
+            stored.push(entry);
+            return entry;
+          },
+        },
+        {
+          async publish() {
+            throw new Error('offline');
+          },
+        },
+        () => false,
+      );
       await producer.generate('核查', {
+        recordDelegation,
         maxSteps: 6,
         abortSignal: new AbortController().signal,
         toolsets: {
@@ -222,8 +248,72 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       });
       expect(calls).toBe(4);
       expect(peak).toBe(expected);
+      expect(stored).toHaveLength(4);
+      for (const id of ['writer', 'reviewer']) {
+        const pair = stored.filter((e) => e.data.expert_id === id);
+        expect(pair.map((e) => e.event)).toEqual([
+          'delegation.started',
+          'delegation.completed',
+        ]);
+        expect(pair[0]?.data).toMatchObject({
+          root_run_id: 'root',
+          tool_names: id === 'writer' ? ['script_tool'] : [],
+          configuration_digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+        expect(pair[1]?.data).toMatchObject({
+          ...pair[0]!.data,
+          status: 'completed',
+          is_error: false,
+        });
+      }
+      expect(JSON.stringify(stored)).not.toContain('核对剧本');
     },
   );
+
+  it('does not invoke the expert if recording fails or cancellation arrives during dispatch', async () => {
+    const generate = jest.fn<GatewayModel['doGenerate']>();
+    const producer = createScopedPiProducer({
+      model: createStubModel({ doGenerate: generate }),
+      prompts,
+      extraInstructions: undefined,
+      workspace: undefined,
+      stageOnly: false,
+    });
+    const controller = new AbortController();
+    const opts = {
+      maxSteps: 4,
+      abortSignal: controller.signal,
+      delegation: {
+        id: 'review',
+        role: 'continuity_reviewer' as const,
+        delegationId: 'call',
+      },
+    };
+    await expect(
+      producer.generate('复核', {
+        ...opts,
+        recordDelegation: async () => {
+          throw new Error('offline');
+        },
+      }),
+    ).rejects.toThrow('offline');
+    const records: PiRuntimeEvent[] = [];
+    await expect(
+      producer.generate('复核', {
+        ...opts,
+        recordDelegation: async (e) => {
+          records.push(e);
+          controller.abort(new Error('cancelled'));
+        },
+      }),
+    ).rejects.toThrow('cancelled');
+    expect(records.at(-1)).toMatchObject({
+      type: 'delegation.end',
+      status: 'cancelled',
+      isError: true,
+    });
+    expect(generate).not.toHaveBeenCalled();
+  });
 
   it('reports truncated expert work and an empty producer continuation as incomplete', async () => {
     let calls = 0;

@@ -392,7 +392,7 @@ export interface ConversationStreamingState {
   reasoningActive: boolean;
   text: string;
   activeTools: ConversationStreamingTool[];
-  activeDelegation: ConversationStreamingDelegation | null;
+  activeDelegations: ConversationStreamingDelegation[];
 }
 export function applyStreamingEvent(
   current: ConversationStreamingState | undefined,
@@ -404,7 +404,7 @@ export function applyStreamingEvent(
     reasoningActive: false,
     text: "",
     activeTools: [],
-    activeDelegation: null,
+    activeDelegations: [],
   };
   switch (eventName) {
     case "assistant.reasoning.start": {
@@ -466,20 +466,29 @@ export function applyStreamingEvent(
         !data.role
       )
         return undefined;
+      if (base.activeDelegations.some((item) => item.id === data.delegation_id))
+        return base;
       return {
         ...base,
-        activeDelegation: {
-          id: data.delegation_id,
-          expertId: typeof data.expert_id === "string" ? data.expert_id : "",
-          role: data.role,
-        },
+        activeDelegations: [
+          ...base.activeDelegations,
+          {
+            id: data.delegation_id,
+            expertId: typeof data.expert_id === "string" ? data.expert_id : "",
+            role: data.role,
+          },
+        ],
       };
     }
     case "delegation.completed": {
       if (typeof data.delegation_id !== "string" || !data.delegation_id)
         return undefined;
-      if (base.activeDelegation?.id !== data.delegation_id) return base;
-      return { ...base, activeDelegation: null };
+      return {
+        ...base,
+        activeDelegations: base.activeDelegations.filter(
+          (item) => item.id !== data.delegation_id,
+        ),
+      };
     }
     default:
       return undefined;

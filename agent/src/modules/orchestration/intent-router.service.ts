@@ -48,7 +48,7 @@ const DOMAIN_PATTERNS: ReadonlyArray<{
   {
     domain: 'script_creation',
     pattern:
-      /(剧本|分场|分镜|台词|对白|大纲|剧情|拆镜|改写|续写|重写|钩子|三幕|角色设定|人物小传|场次)/i,
+      /(剧本|梗概|故事简介|分场|分镜|台词|对白|大纲|剧情|拆镜|改写|续写|重写|钩子|三幕|角色设定|人物小传|场次)/i,
     weight: 0.82,
   },
 ];
@@ -372,6 +372,7 @@ export class IntentRouterService {
       temperature: 0,
       reasoningEffort: 'none',
       timeoutMs: LLM_INTENT_TIMEOUT_MS,
+      purpose: 'intent',
       ...(input.signal ? { signal: input.signal } : {}),
     });
 

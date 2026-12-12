@@ -90,6 +90,12 @@ const labels: Record<string, string> = {
   rejected: "方案已驳回",
 };
 const roleLabels: Record<string, string> = {
+  scriptwriter: "编剧",
+  asset_director: "美术指导",
+  production: "制作",
+  continuity_reviewer: "连戏审稿",
+  tool_operator: "工具调用",
+  workflow_worker: "工作流",
   script: "编剧",
   art: "美术",
   storyboard: "分镜",
@@ -334,7 +340,7 @@ export function ConversationThread({
                 streaming &&
                 (streaming.reasoningActive ||
                   streaming.activeTools.length > 0 ||
-                  streaming.activeDelegation !== null),
+                  streaming.activeDelegations.length > 0),
               );
               const retryAction =
                 !needsReconciliation &&
@@ -479,7 +485,7 @@ export function ConversationThread({
                                 </TraceLine>
                               </TraceCollapsibleTrigger>
                               <TraceCollapsibleContent>
-                                <ol className="space-y-2">
+                                <ol className="flex flex-col gap-2">
                                   {state.plan?.map((item) => (
                                     <li key={item.id}>
                                       {item.title}
@@ -656,13 +662,28 @@ export function ConversationThread({
                         !state.plan?.length &&
                         !state.delegations?.length ? (
                           <Trace>
-                            <TraceLine role="status" status="running">
-                              <TraceTitle>
-                                {streaming?.activeDelegation
-                                  ? `正在处理${roleLabels[streaming.activeDelegation.role] ?? "专业任务"}…`
-                                  : "正在创作…"}
-                              </TraceTitle>
-                            </TraceLine>
+                            {streaming?.activeDelegations.length ? (
+                              streaming.activeDelegations.map((item) => (
+                                <TraceLine
+                                  role="status"
+                                  status="running"
+                                  key={item.id}
+                                >
+                                  <TraceTitle>
+                                    正在处理
+                                    {roleLabels[item.role] ?? "专业任务"}…
+                                  </TraceTitle>
+                                </TraceLine>
+                              ))
+                            ) : (
+                              <TraceLine role="status" status="running">
+                                <TraceTitle>
+                                  {streaming?.activeTools.length
+                                    ? "正在调用工具…"
+                                    : "正在创作…"}
+                                </TraceTitle>
+                              </TraceLine>
+                            )}
                           </Trace>
                         ) : null}
                         {!messages.length && streaming?.text ? (

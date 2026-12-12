@@ -89,6 +89,7 @@ export interface GatewayTextInput {
   temperature?: number;
   reasoningEffort?: ReasoningEffort;
   reasoningBudgetTokens?: number;
+  purpose?: 'intent';
   timeoutMs?: number;
   signal?: AbortSignal;
   preResolvedPlan?: GatewayDispatchPlan;
