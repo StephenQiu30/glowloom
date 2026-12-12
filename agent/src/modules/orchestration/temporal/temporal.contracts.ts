@@ -8,9 +8,17 @@ export interface FrozenDagNode {
   skill: string;
   after: string[];
   requiresApproval?: boolean;
+  /** Only a frozen owner capability can opt into parallel read retries. */
+  capability?: {
+    capabilityId: string;
+    contractVersion: 'v1';
+    effect: 'read' | 'write';
+    replay: 'safe' | 'idempotent' | 'unsafe';
+  };
 }
 
 export interface StageDagInput {
+  plan?: {id: string; version: number};
   runId: string;
   projectId: string;
   nodes: FrozenDagNode[];
@@ -30,6 +38,7 @@ export interface StageApprovalPayload {
 
 export interface StageDagActivities {
   executeDagNode(input: {
+    plan?: StageDagInput['plan'];
     runId: string;
     projectId: string;
     node: FrozenDagNode;
@@ -68,3 +77,28 @@ export interface KnowledgeIngestActivities {
     summaries: EpisodeParsedSummary[];
   }): Promise<{committed: boolean}>;
 }
+
+export interface SessionPlanDispatch {
+  runId: string;
+  projectId: string;
+  planId: string;
+  version: number;
+  nodes: Array<{
+    id: string;
+    after: string[];
+    readOnly: boolean;
+    digest: string;
+  }>;
+}
+export type StepDispatch = Omit<SessionPlanDispatch, 'nodes'> & {
+  node: SessionPlanDispatch['nodes'][number];
+};
+export type DispatchState =
+  'completed' | 'skipped' | 'waiting_approval' | 'failed';
+export interface PlanDispatchActivities {
+  dispatchSessionStep(input: StepDispatch): Promise<DispatchState>;
+}
+export type StartSessionPlan = (input: SessionPlanDispatch) => Promise<{
+  result(): Promise<DispatchState>;
+  cancel(): Promise<unknown>;
+}>;

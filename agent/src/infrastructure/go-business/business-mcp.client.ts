@@ -1,3 +1,8 @@
+import {
+  operationCheckpoint,
+  lookupOperation,
+  type OperationJournal,
+} from './operation-receipt.client.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {jsonSchema} from 'ai';
@@ -6,6 +11,22 @@ import {HttpClientService} from '../http/http-client.service.js';
 import type {RunIdentityHeaders} from './run-identity.types.js';
 
 import type {BusinessClientConfig} from './business-client.config.js';
+
+const capabilityKey = 'glowloom.dev/capability';
+const capabilitySchema = z.strictObject({
+  capability_id: z.string().min(1),
+  contract_version: z.literal('v1'),
+  effect: z.enum(['read', 'write', 'billable']),
+  replay: z.enum(['safe', 'idempotent', 'unsafe']),
+});
+
+function pinCapability(name: string, meta?: Record<string, unknown>) {
+  if (!meta || !(capabilityKey in meta)) return undefined;
+  const contract = capabilitySchema.parse(meta[capabilityKey]);
+  if (contract.capability_id !== name || contract.effect !== meta.effect)
+    throw new Error('capability_contract_mismatch');
+  return Object.freeze(contract);
+}
 
 export interface BusinessMcpConfig extends BusinessClientConfig {
   canvasMcpOrigin?: string;
@@ -21,7 +42,12 @@ export interface McpExecutableTool {
   };
   execute(
     input: unknown,
-    context?: {toolCallId?: string; abortSignal?: AbortSignal},
+    context?: {
+      operationKey?: string;
+      journal?: OperationJournal;
+      toolCallId?: string;
+      abortSignal?: AbortSignal;
+    },
   ): Promise<unknown>;
 }
 
@@ -32,6 +58,7 @@ export interface McpServerTarget {
 }
 
 export interface McpClientOptions {
+  business?: {config: BusinessClientConfig; runId: string};
   id: string;
   timeout?: number;
   servers: Record<string, McpServerTarget>;
@@ -83,6 +110,7 @@ export class OfficialMcpClient {
           });
           for (const tool of page.tools) {
             const key = `${serverId}_${tool.name}`;
+            const capability = pinCapability(tool.name, tool._meta);
             const rawSchema =
               tool.inputSchema && typeof tool.inputSchema === 'object'
                 ? tool.inputSchema
@@ -110,16 +138,85 @@ export class OfficialMcpClient {
                   input && typeof input === 'object' && !Array.isArray(input)
                     ? (input as Record<string, unknown>)
                     : {};
-                return client.callTool(
-                  {name: tool.name, arguments: args},
-                  undefined,
-                  {
-                    timeout: this.timeoutMs,
-                    ...(context?.abortSignal
-                      ? {signal: context.abortSignal}
-                      : {}),
-                  },
+                const send = () =>
+                  client.callTool(
+                    {
+                      name: tool.name,
+                      arguments: args,
+                      ...(capability
+                        ? {
+                            _meta: {
+                              [capabilityKey]: capability,
+                              ...(capability.effect === 'write' &&
+                              context?.operationKey
+                                ? {
+                                    'glowloom.dev/operation-key':
+                                      context.operationKey,
+                                  }
+                                : {}),
+                            },
+                          }
+                        : {}),
+                    },
+                    undefined,
+                    {
+                      timeout: this.timeoutMs,
+                      ...(context?.abortSignal
+                        ? {signal: context.abortSignal}
+                        : {}),
+                    },
+                  );
+                const business = this.options.business;
+                if (
+                  !business ||
+                  !context?.journal ||
+                  !context.operationKey ||
+                  capability?.effect !== 'write'
+                )
+                  return send();
+                const op = operationCheckpoint(
+                  business.runId,
+                  tool.name,
+                  context.operationKey,
+                  args,
                 );
+                await context.journal(op);
+                context.abortSignal?.throwIfAborted();
+                const result = await send().catch(() => undefined);
+                if (result?.isError) return result;
+                const receipt = z
+                  .object({
+                    receipt_id: z.uuid(),
+                    run_id: z.literal(business.runId),
+                    call_id: z.literal(op.callId),
+                    input_hash: z.literal(op.inputHash),
+                  })
+                  .safeParse(result?._meta?.['glowloom.dev/receipt']);
+                if (result && receipt.success) {
+                  await context.journal(op, receipt.data.receipt_id);
+                  return result;
+                }
+                context.abortSignal?.throwIfAborted();
+                const stored = await lookupOperation(
+                  business.config,
+                  business.runId,
+                  op,
+                  context.abortSignal,
+                ).catch(() => undefined);
+                if (!stored)
+                  throw new Error('plan_step_write_receipt_unconfirmed');
+                await context.journal(op, stored.receipt_id);
+                return {
+                  content: [
+                    {
+                      type: 'text',
+                      text: JSON.stringify({
+                        status: stored.status,
+                        result: stored.result,
+                      }),
+                    },
+                  ],
+                };
               },
             };
           }
@@ -152,6 +249,7 @@ export function createBusinessMcpClient(
   const headers = buildMcpIdentityHeaders(config, identity);
 
   return new OfficialMcpClient({
+    ...(identity.runId ? {business: {config, runId: identity.runId}} : {}),
     id: `glowloom-business-mcp-${identity.runId ?? identity.projectId}`,
     timeout: config.timeoutMs ?? 15_000,
     servers: {

@@ -180,16 +180,19 @@ export class TaskPlannerService {
     goal: string,
     availableToolNames: readonly string[],
   ): TaskPlanSnapshot {
-    const availableSet = new Set(availableToolNames);
+    const availableSet = new Set(
+      availableToolNames.map(name => name.replace(/^glowloom_/, '')),
+    );
     if (!pipeline.stages.length || pipeline.stages.length > MAX_PLAN_STEPS)
       throw new Error('invalid_pipeline_stage_count');
     const steps: TaskPlanStep[] = pipeline.stages.map((stage, idx) => ({
       stepId: `S${idx + 1}`,
       title: stage.name,
       skillName: stage.skill,
+      ...(stage.remoteReview ? {remoteReview: true as const} : {}),
       kind: stage.approvalGate?.required
         ? ('approval' as PlanStepKind)
-        : stage.reviewer
+        : stage.reviewer || stage.remoteReview
           ? ('review' as PlanStepKind)
           : ('delegate' as PlanStepKind),
       role: stage.role as PlanStepRole,
@@ -197,9 +200,12 @@ export class TaskPlannerService {
         ? 'media_generation'
         : 'script_creation',
       dependsOn: idx > 0 ? [`S${idx}`] : [],
-      allowedTools:
-        stage.approvalGate?.quoteTool &&
-        availableSet.has(stage.approvalGate.quoteTool)
+      allowedTools: stage.remoteReview
+        ? ['read_project_evidence']
+        : stage.approvalGate?.quoteTool &&
+            availableSet.has(
+              stage.approvalGate.quoteTool.replace(/^glowloom_/, ''),
+            )
           ? [stage.approvalGate.quoteTool]
           : [],
       optional: false,
@@ -317,7 +323,9 @@ export class TaskPlannerService {
     ]);
     const available = new Set(input.availableToolNames);
     const pickTools = (patterns: RegExp[]) =>
-      input.availableToolNames.filter(name => patterns.some(p => p.test(name)));
+      input.availableToolNames.filter(name =>
+        patterns.some(p => p.test(name.replace(/^glowloom_/, ''))),
+      );
 
     const steps: TaskPlanStep[] = [];
     let seq = 0;
@@ -357,6 +365,7 @@ export class TaskPlannerService {
         stepId: memStepId,
         title: '保存或更新个人长期偏好',
         kind: 'tool',
+        requiresWrite: true,
         role: 'producer',
         domain: 'memory_preference',
         dependsOn: [],
@@ -401,6 +410,7 @@ export class TaskPlannerService {
         stepId: canvasStepId,
         title: '在画布构建与同步可视化节点',
         kind: 'tool',
+        requiresWrite: true,
         role: 'producer',
         domain: 'canvas_design',
         dependsOn: deps,
@@ -492,7 +502,9 @@ export class TaskPlannerService {
     const parsed = llmPlanSchema.safeParse(extractJsonObject(res.text));
     if (!parsed.success) return undefined;
 
-    const allowedSet = new Set(input.availableToolNames);
+    const allowedSet = new Set(
+      input.availableToolNames.map(name => name.replace(/^glowloom_/, '')),
+    );
     const steps: TaskPlanStep[] = parsed.data.steps.map(s => ({
       stepId: s.stepId,
       title: s.title,
@@ -500,7 +512,10 @@ export class TaskPlannerService {
       role: s.role,
       domain: s.domain,
       dependsOn: s.dependsOn,
-      allowedTools: s.allowedTools.filter(t => allowedSet.has(t)),
+      allowedTools: s.allowedTools.filter(t =>
+        allowedSet.has(t.replace(/^glowloom_/, '')),
+      ),
+      ...(s.allowedTools.length ? {requiresCapability: true} : {}),
       optional: s.optional,
       goal: s.goal,
       status: 'pending',

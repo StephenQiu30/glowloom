@@ -59,6 +59,142 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
       };
     }
 
+    it('pins a read plan across retries, worker replacement and completed redelivery', async () => {
+      const runId = randomUUID();
+      const queue = 'read-dag-' + runId;
+      const capability = {
+        capabilityId: 'open_evidence',
+        effect: 'read',
+        contractVersion: 'v1',
+        replay: 'safe',
+      } as const;
+      const input = {
+        runId,
+        projectId: randomUUID(),
+        planId: 'plan:review',
+        version: 1,
+        nodes: [
+          {id: 'sources', skill: 'research', after: [], capability},
+          {id: 'review', skill: 'review', after: ['sources'], capability},
+        ],
+      };
+      const first = await open(queue);
+      let execution = '';
+      const calls: string[] = [];
+      try {
+        await first.startWorker(fakeActivities(), undefined, async step => {
+          calls.push(step.node.id);
+          if (step.node.id === 'review')
+            throw new Error('private activity detail');
+          return 'source:1';
+        });
+        const original = await first.startReadPlan(input);
+        execution = (await original.describe()).runId;
+        await expect(
+          first.startReadPlan({...input, projectId: randomUUID()}),
+        ).rejects.toThrow('stage_plan_identity_conflict');
+        await retryAssertion(
+          () => expect(calls).toEqual(['sources', 'review']),
+          {timeout: 10000},
+        );
+      } finally {
+        await first.close();
+      }
+      const replacement = await open(queue);
+      try {
+        await replacement.startWorker(
+          fakeActivities(),
+          undefined,
+          async step => {
+            calls.push(step.node.id);
+            if (
+              step.plan?.id !== input.planId ||
+              step.plan.version !== 1 ||
+              step.upstream[0]?.text !== 'source:1'
+            )
+              throw new Error('lost plan');
+            return 'review:1';
+          },
+        );
+        const resumed = await replacement.startReadPlan(input);
+        expect(await resumed.result()).toMatchObject({
+          status: 'completed',
+          results: [{text: 'source:1'}, {text: 'review:1'}],
+        });
+        const closed = await replacement.startReadPlan(input);
+        expect((await closed.describe()).runId).toBe(execution);
+        expect(calls).toEqual(['sources', 'review', 'review']);
+        expect(JSON.stringify(await closed.fetchHistory())).not.toContain(
+          'private activity detail',
+        );
+        await expect(
+          replacement.startReadPlan({...input, nodes: input.nodes.slice(0, 1)}),
+        ).rejects.toThrow('stage_plan_identity_conflict');
+      } finally {
+        await replacement.close();
+      }
+    }, 35000);
+
+    it('rejects unbounded results without retry and propagates read cancellation', async () => {
+      const runId = randomUUID();
+      const runtime = await open('cancel-dag-' + runId);
+      const calls: number[] = [];
+      let aborted = false;
+      const plan = {
+        runId,
+        projectId: randomUUID(),
+        planId: 'plan:cancel',
+        version: 1,
+        nodes: [
+          {
+            id: 'read',
+            skill: 'lookup',
+            after: [],
+            capability: {
+              capabilityId: 'evidence',
+              effect: 'read',
+              contractVersion: 'v1',
+              replay: 'safe',
+            } as const,
+          },
+        ],
+      };
+      try {
+        await runtime.startWorker(
+          fakeActivities(),
+          undefined,
+          async (input, signal) => {
+            calls.push(input.plan.version);
+            if (input.plan.version === 1) return 'private result not allowed';
+            return new Promise<string>((_, reject) =>
+              signal.addEventListener(
+                'abort',
+                () => {
+                  aborted = true;
+                  reject(signal.reason);
+                },
+                {once: true},
+              ),
+            );
+          },
+        );
+        const invalid = await runtime.startReadPlan(plan);
+        await expect(invalid.result()).rejects.toThrow();
+        expect(calls).toEqual([1]);
+        const active = await runtime.startReadPlan({...plan, version: 2});
+        await retryAssertion(() => expect(calls).toEqual([1, 2]), {
+          timeout: 10000,
+        });
+        await active.cancel();
+        await retryAssertion(() => expect(aborted).toBe(true), {
+          timeout: 16000,
+        });
+        await expect(active.result()).rejects.toThrow();
+      } finally {
+        await runtime.close();
+      }
+    }, 35000);
+
     it('continues the same waiting run after replacing its worker and replays history', async () => {
       const runId = randomUUID();
       const queue = `approval-test-${runId}`;

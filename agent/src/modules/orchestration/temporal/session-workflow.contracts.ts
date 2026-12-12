@@ -1,3 +1,4 @@
+import type {StepDispatch, DispatchState} from './temporal.contracts.js';
 export type DeclinedAction = 'reject' | 'cancel' | 'stop';
 export type TemporalDecision = 'approve' | DeclinedAction | 'ignore';
 
@@ -7,6 +8,7 @@ export interface TemporalRunGateway {
 }
 
 export interface TemporalRunActivities {
+  pollSessionStep?(input: StepDispatch): Promise<DispatchState | undefined>;
   markWaiting(runId: string): Promise<'ready' | 'closed'>;
   resolveDecision(runId: string, decisionId: string): Promise<TemporalDecision>;
   // False means the decision is no longer current and the workflow should keep waiting.

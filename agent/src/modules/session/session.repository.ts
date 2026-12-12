@@ -1,3 +1,6 @@
+import {planStepProgress} from './plan-progress.helper.js';
+import type {TaskPlanStep} from '../orchestration/orchestration.types.js';
+import {PlanCheckpointRepository} from './plan-checkpoint.repository.js';
 import {
   asRunStatus,
   classifyControl,
@@ -75,7 +78,12 @@ function cursorSequence(cursor: string): bigint {
 
 type StoreClient = PrismaClient | Prisma.TransactionClient;
 
+function activeLease(ownerId: string) {
+  return Prisma.sql`status = 'running' AND lease_owner = ${ownerId} AND lease_until > clock_timestamp()`;
+}
+
 interface RunTransitionOptions {
+  leaseOwner?: string;
   temporal?: boolean;
   expired?: boolean;
   errorCode?: string | null;
@@ -199,13 +207,16 @@ async function admitWithResources<T, R>(
 }
 
 export class SessionStore {
+  readonly checkpoints: PlanCheckpointRepository;
   constructor(
     private readonly db: PrismaClient,
     private readonly runBudget?: {
       maxModelRequests: number;
       maxToolSteps: number;
     },
-  ) {}
+  ) {
+    this.checkpoints = new PlanCheckpointRepository(db, insertEvent);
+  }
 
   async ready(): Promise<boolean> {
     try {
@@ -758,11 +769,22 @@ export class SessionStore {
     runId: string,
     eventType: string,
     payload: Record<string, unknown>,
+    ownerId?: string | {approvalHandoff: true},
   ): Promise<RunEvent> {
+    const guard =
+      ownerId === undefined
+        ? Prisma.empty
+        : typeof ownerId === 'string'
+          ? Prisma.sql`AND ${activeLease(ownerId)}`
+          : Prisma.sql`AND workflow_run_id = ${temporalWorkflowId(runId)} AND status IN ('queued','waiting_approval')`;
     return this.db.$transaction(async trx => {
       const locked = await trx.$queryRaw<Array<{id: string}>>`
-        SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
+        SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid
+        ${guard}
+        FOR UPDATE
       `;
+      if (!locked.length && ownerId !== undefined)
+        throw new AgentError('revision_conflict', 'Run lease lost', 409);
       if (locked.length === 0) {
         throw new AgentError('run_not_found', 'Run not found');
       }
@@ -790,14 +812,15 @@ export class SessionStore {
     runId: string,
     ownerId: string,
     leaseMs: number,
-  ): Promise<void> {
-    await this.db.$executeRaw`
+  ): Promise<boolean> {
+    const changed = await this.db.$executeRaw`
       UPDATE agent.service_runs
       SET lease_until = clock_timestamp() + (${leaseMs} || ' milliseconds')::interval,
           updated_at = clock_timestamp()
       WHERE id = ${runId}::uuid
-        AND lease_owner = ${ownerId}
+        AND ${activeLease(ownerId)}
     `;
+    return changed === 1;
   }
 
   async claimExpiredRuns(limit = 10): Promise<
@@ -821,6 +844,7 @@ export class SessionStore {
       WHERE status IN ('queued', 'running')
         AND (workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')
         AND lease_until < clock_timestamp()
+      ORDER BY lease_until, id
       LIMIT ${limit}
     `;
     return rows.map(row => ({
@@ -1088,7 +1112,7 @@ export class SessionStore {
     owner: string,
     target: ApprovalTarget,
     canvasRevision?: number,
-  ): Promise<RunEvent> {
+  ): Promise<RunEvent[]> {
     return this.db.$transaction(async trx => {
       const locked = await trx.$queryRaw<Array<{id: string}>>`
         SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
@@ -1106,8 +1130,7 @@ export class SessionStore {
             lease_until = NULL,
             updated_at = clock_timestamp()
         WHERE id = ${runId}::uuid
-          AND status = 'running'
-          AND lease_owner = ${owner}
+          AND ${activeLease(owner)}
           AND workflow_run_id IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM agent.service_control_inbox
@@ -1122,18 +1145,49 @@ export class SessionStore {
         );
       }
 
+      const active = await trx.planStep.findMany({
+        where: {runId, state: 'running'},
+      });
+      if (active.length > 1)
+        throw new AgentError(
+          'revision_conflict',
+          'Ambiguous approval step',
+          409,
+        );
+      const events: RunEvent[] = [];
+      if (active.length === 1) {
+        const row = active[0]!;
+        await trx.planStep.updateMany({
+          where: {runId, state: 'running'},
+          data: {state: 'waiting_approval', updatedAt: new Date()},
+        });
+        events.push(
+          await insertEvent(trx, runId, 'plan.step.updated', {
+            root_run_id: runId,
+            plan_id: row.planId,
+            version: row.version,
+            ...planStepProgress({
+              ...(row.definition as unknown as TaskPlanStep),
+              status: 'waiting_approval',
+            }),
+          }),
+        );
+      }
       await enqueueTemporal(trx, {
         kind: 'run',
         subject_id: runId,
         root_run_id: runId,
       });
-      return insertEvent(trx, runId, 'approval.requested', {
-        root_run_id: runId,
-        ...target,
-        ...(canvasRevision === undefined
-          ? {}
-          : {expected_canvas_revision: canvasRevision}),
-      });
+      events.push(
+        await insertEvent(trx, runId, 'approval.requested', {
+          root_run_id: runId,
+          ...target,
+          ...(canvasRevision === undefined
+            ? {}
+            : {expected_canvas_revision: canvasRevision}),
+        }),
+      );
+      return events;
     });
   }
 
@@ -1437,6 +1491,8 @@ export class SessionStore {
         Prisma.sql`(workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')`,
       );
     }
+    if (options.leaseOwner !== undefined)
+      whereClauses.push(activeLease(options.leaseOwner));
     if (options.expired) {
       whereClauses.push(Prisma.sql`lease_until < clock_timestamp()`);
     }
@@ -1774,16 +1830,17 @@ export class SessionStore {
     };
   }
 
-  reserveModelRequest(runId: string) {
-    return this.reserveBudget(runId, 'model');
+  reserveModelRequest(runId: string, ownerId: string) {
+    return this.reserveBudget(runId, ownerId, 'model');
   }
 
-  reserveToolStep(runId: string) {
-    return this.reserveBudget(runId, 'tool');
+  reserveToolStep(runId: string, ownerId: string) {
+    return this.reserveBudget(runId, ownerId, 'tool');
   }
 
   private async reserveBudget(
     runId: string,
+    ownerId: string,
     kind: 'model' | 'tool',
   ): Promise<{allowed: boolean; used: number; max: number}> {
     const updated =
@@ -1793,6 +1850,7 @@ export class SessionStore {
             SET used_model_requests = used_model_requests + 1,
                 updated_at = clock_timestamp()
             WHERE id = ${runId}::uuid
+              AND ${activeLease(ownerId)}
               AND used_model_requests < max_model_requests
             RETURNING used_model_requests AS used, max_model_requests AS max
           `
@@ -1801,6 +1859,7 @@ export class SessionStore {
             SET used_tool_steps = used_tool_steps + 1,
                 updated_at = clock_timestamp()
             WHERE id = ${runId}::uuid
+              AND ${activeLease(ownerId)}
               AND used_tool_steps < max_tool_steps
             RETURNING used_tool_steps AS used, max_tool_steps AS max
           `;

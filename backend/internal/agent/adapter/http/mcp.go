@@ -31,6 +31,13 @@ func boolPtr(v bool) *bool { return &v }
 // operationId/operation_id so crash-replayed billable tool calls hit Go's
 // idempotent execution ledger instead of double-charging.
 func resolveMCPCallID(args json.RawMessage) uuid.UUID {
+	if id, found := explicitMCPCallID(args); found {
+		return id
+	}
+	return uuid.New()
+}
+
+func explicitMCPCallID(args json.RawMessage) (uuid.UUID, bool) {
 	var envelope struct {
 		OperationID      string `json:"operationId"`
 		OperationIDSnake string `json:"operation_id"`
@@ -42,12 +49,57 @@ func resolveMCPCallID(args json.RawMessage) uuid.UUID {
 		}
 		if rawOp != "" {
 			if parsed, err := uuid.Parse(rawOp); err == nil {
-				return parsed
+				return parsed, true
 			}
-			return uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:mcp:op:"+rawOp))
+			return uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:mcp:op:"+rawOp)), true
 		}
 	}
-	return uuid.New()
+	return uuid.Nil, false
+}
+
+const (
+	capabilityMeta = "glowloom.dev/capability"
+	operationMeta  = "glowloom.dev/operation-key"
+)
+
+func capabilityContract(desc app.ToolDescriptor) map[string]any {
+	return map[string]any{
+		"capability_id":    desc.Name,
+		"contract_version": desc.ContractVersion,
+		"effect":           desc.Effect,
+		"replay":           desc.Replay,
+	}
+}
+
+// Metadata only pins the contract. Authorization and input-hash conflicts remain with the owner.
+func resolveVersionedCall(runID uuid.UUID, desc app.ToolDescriptor, params *mcp.CallToolParamsRaw, args json.RawMessage) (uuid.UUID, error) {
+	raw, pinned := params.Meta[capabilityMeta]
+	key, scoped := params.Meta[operationMeta]
+	if !pinned && !scoped {
+		return resolveMCPCallID(args), nil
+	}
+	got, ok := raw.(map[string]any)
+	want := capabilityContract(desc)
+	if !ok || desc.ContractVersion != "v1" || desc.Replay == "" || len(got) != len(want) {
+		return uuid.Nil, errors.New("capability_contract_invalid")
+	}
+	for field, value := range want {
+		if got[field] != value {
+			return uuid.Nil, errors.New("capability_contract_mismatch")
+		}
+	}
+	if !scoped {
+		return resolveMCPCallID(args), nil
+	}
+	operation, ok := key.(string)
+	if !ok || runID == uuid.Nil || desc.Effect != "write" || len(operation) != 64 || strings.Trim(operation, "0123456789abcdef") != "" {
+		return uuid.Nil, errors.New("operation_key_invalid")
+	}
+	// Retain the original identity for tools whose business contract already owns an operation ID.
+	if id, found := explicitMCPCallID(args); found {
+		return id, nil
+	}
+	return uuid.NewSHA1(runID, []byte("mcp:"+desc.Name+":"+desc.ContractVersion+":"+operation)), nil
 }
 
 func isTerminalMCPTaskStatus(status string) bool {
@@ -95,6 +147,9 @@ func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
 				"requiresOptimisticLock": tool.Descriptor.Effect == "write",
 			},
 		}
+		if tool.Descriptor.ContractVersion != "" && tool.Descriptor.Replay != "" {
+			mcpTool.Meta[capabilityMeta] = capabilityContract(tool.Descriptor)
+		}
 		server.AddTool(mcpTool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			caller, _ := ctx.Value(mcpIdentityKey{}).(mcpCallerIdentity)
 			if !caller.valid {
@@ -109,7 +164,11 @@ func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
 			if len(args) == 0 {
 				args = json.RawMessage(`{}`)
 			}
-			callID := resolveMCPCallID(args)
+			callID, contractErr := resolveVersionedCall(caller.runID, tool.Descriptor, req.Params, args)
+			if contractErr != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: contractErr.Error()}}}, nil
+			}
+			var verified mcp.Meta
 			var result domain.CallResult
 			var execErr error
 			switch {
@@ -122,6 +181,9 @@ func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
 					Call: domain.CallIdentity{TaskID: caller.runID.String(), CallID: callID.String(), CheckpointID: grant.SubmissionID.String(), Attempt: 1, ContractVersion: tool.Descriptor.ContractVersion, InputHash: domain.Hash(args)}}
 				receipt, err := h.atomicTool(ctx, tool.Descriptor.Name, in)
 				result, execErr = receipt.CallResult, err
+				if err == nil && receipt.Status == domain.CallStatusCompleted && receipt.ReceiptID != uuid.Nil && receipt.Call.CallID == in.Call.CallID && receipt.Call.InputHash == in.Call.InputHash && receipt.RootRunID == caller.runID && receipt.Name == tool.Descriptor.Name && receipt.SubmissionID == grant.SubmissionID {
+					verified = mcp.Meta{"glowloom.dev/receipt": map[string]any{"receipt_id": receipt.ReceiptID.String(), "call_id": receipt.Call.CallID, "input_hash": receipt.Call.InputHash, "run_id": caller.runID.String()}}
+				}
 			case h.store == nil && tool.Execute != nil:
 				result, execErr = tool.Execute(ctx, caller.scope, callID, args)
 			default:
@@ -137,6 +199,7 @@ func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
 			}
 			payload, _ := json.Marshal(result)
 			return &mcp.CallToolResult{
+				Meta:    verified,
 				IsError: result.Status != domain.CallStatusCompleted,
 				Content: []mcp.Content{
 					&mcp.TextContent{Text: string(payload)},

@@ -10,6 +10,13 @@ import {
   type TemporalRunActivities,
   type TemporalRunGateway,
 } from './session-workflow.contracts.js';
+import {
+  createStageDagClient,
+  createSessionPlanClient,
+  sessionPlanActivities,
+  readStageActivities,
+  type ReadStageExecutor,
+} from './stage-dag.adapter.js';
 import type {KnowledgeIngestActivities} from './temporal.contracts.js';
 import {
   projectEvidenceIndexWorkflowType,
@@ -152,11 +159,14 @@ export async function connectTemporalRuns(
   return {
     gateway,
     runProjectEvidenceIndexPage,
+    startSessionPlan: createSessionPlanClient(client, config.taskQueue),
+    startReadPlan: createStageDagClient(client, config.taskQueue),
     async startWorker(
       service: TemporalRunActivities,
       extraActivities?: Partial<
         KnowledgeIngestActivities & ProjectEvidenceIndexActivities
       >,
+      readStage?: ReadStageExecutor,
     ) {
       if (worker || closing)
         throw new Error('Temporal worker already started or closing');
@@ -198,6 +208,10 @@ export async function connectTemporalRuns(
       const activities = {
         ...(extraActivities ?? {}),
         ...runActivities,
+        ...(service.pollSessionStep
+          ? sessionPlanActivities(input => service.pollSessionStep!(input))
+          : {}),
+        ...(readStage ? readStageActivities(readStage) : {}),
       };
       worker = await Worker.create({
         connection,

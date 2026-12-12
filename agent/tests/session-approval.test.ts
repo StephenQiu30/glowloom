@@ -597,16 +597,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         maxModelRequests: 1,
         maxToolSteps: 2,
       });
+      const owner = randomUUID();
       const {runId} = await configured.admitRun(
         input,
-        randomUUID(),
+        owner,
         30_000,
         async () => ({skills: [], prompts: await team.snapshotPrompts()}),
       );
-      // Concurrent reservations by another worker still use the admitted limits.
+      // Concurrent reservations for the active owner still use the admitted limits.
       const model = await Promise.all([
-        store.reserveModelRequest(runId),
-        store.reserveModelRequest(runId),
+        store.reserveModelRequest(runId, owner),
+        store.reserveModelRequest(runId, owner),
       ]);
       expect(model).toHaveLength(2);
       expect(model).toEqual(
@@ -616,9 +617,9 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         ]),
       );
       const tools = await Promise.all([
-        store.reserveToolStep(runId),
-        store.reserveToolStep(runId),
-        store.reserveToolStep(runId),
+        store.reserveToolStep(runId, owner),
+        store.reserveToolStep(runId, owner),
+        store.reserveToolStep(runId, owner),
       ]);
       expect(tools).toHaveLength(3);
       expect(tools).toEqual(
@@ -628,6 +629,213 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           {allowed: false, used: 2, max: 2},
         ]),
       );
+    });
+
+    it('reconciles an interrupted write without making its Pi step resumable', async () => {
+      const owner = randomUUID();
+      const {runId} = await store.admitRun(
+        await draft(),
+        owner,
+        30000,
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
+      );
+      const planId = randomUUID(),
+        stepId = 'S1',
+        version = 1;
+      const where = {
+        runId_planId_version_stepId: {runId, planId, version, stepId},
+      };
+      await db.db.planStep.create({
+        data: {
+          runId,
+          planId,
+          version,
+          stepId,
+          ordinal: 0,
+          state: 'running',
+          definition: {requiresWrite: true},
+          capabilityDigest: 'a'.repeat(64),
+        },
+      });
+      const op = {
+        key: 'b'.repeat(64),
+        name: 'script_save',
+        callId: randomUUID(),
+        contractVersion: 'v1' as const,
+        inputHash: 'c'.repeat(64),
+      };
+      await store.checkpoints.recordOperation(
+        runId,
+        owner,
+        planId,
+        version,
+        stepId,
+        op,
+      );
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      expect(
+        await store.checkpoints.reclaim(runId, randomUUID(), 30000),
+      ).toBeUndefined();
+      expect(
+        await store.checkpoints.reconcileInterrupted(runId, async () => {
+          throw new Error('unknown');
+        }),
+      ).toBe('plan_step_write_receipt_unconfirmed');
+      const receiptId = randomUUID();
+      let reads = 0;
+      const lookup = async (input: unknown) => {
+        expect(input).toEqual(op);
+        reads++;
+        return receiptId;
+      };
+      for (let i = 0; i < 2; i++)
+        expect(
+          await store.checkpoints.reconcileInterrupted(runId, lookup),
+        ).toBe('plan_step_interrupted');
+      expect(reads).toBe(1);
+      expect(await db.db.planStep.findUniqueOrThrow({where})).toMatchObject({
+        state: 'running',
+        operations: {[op.key]: {...op, receiptId}},
+      });
+      expect(
+        await store.checkpoints.reclaim(runId, randomUUID(), 30000),
+      ).toBeUndefined();
+    });
+
+    it('reclaims a pinned remote review under one new lease with the same task and evidence', async () => {
+      const owner = randomUUID();
+      const {runId} = await store.admitRun(
+        await draft(),
+        owner,
+        30000,
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
+      );
+      const planId = randomUUID(),
+        stepId = 'S1',
+        version = 1;
+      await db.db.planStep.create({
+        data: {
+          runId,
+          planId,
+          version,
+          stepId,
+          ordinal: 0,
+          state: 'running',
+          definition: {
+            stepId,
+            role: 'continuity_reviewer',
+            status: 'pending',
+            remoteReview: true,
+          },
+          capabilityDigest: 'a'.repeat(64),
+        },
+      });
+      const pinned = {
+        digest: 'a'.repeat(64),
+        delegationId: randomUUID(),
+        deadline: Date.now() + 60000,
+        taskId: randomUUID(),
+        contextId: randomUUID(),
+        sources: [
+          {
+            key: 'E1',
+            id: randomUUID(),
+            kind: 'episode_passage' as const,
+            part: 1,
+            version: 'b'.repeat(64),
+          },
+        ],
+      };
+      await store.checkpoints.review(
+        runId,
+        owner,
+        planId,
+        version,
+        stepId,
+        pinned,
+      );
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      const next = randomUUID();
+      expect(
+        (await store.checkpoints.reclaim(runId, next, 30000))?.plan.planId,
+      ).toBe(planId);
+      expect(
+        await store.checkpoints.reclaim(runId, owner, 30000),
+      ).toBeUndefined();
+      expect(
+        (await store.checkpoints.state(runId, planId, version, stepId)).state,
+      ).toBe('ready');
+      await db.db.planStep.updateMany({
+        where: {runId},
+        data: {state: 'running'},
+      });
+      expect(
+        await store.checkpoints.review(runId, next, planId, version, stepId),
+      ).toEqual(pinned);
+      await expect(
+        store.checkpoints.review(runId, next, planId, version, stepId, {
+          ...pinned,
+          taskId: randomUUID(),
+        }),
+      ).rejects.toThrow('delegation_conflict');
+    });
+
+    it('fences stale workers before budget, approval, renewal and completion', async () => {
+      const input = await draft();
+      const owner = randomUUID();
+      const {runId} = await store.admitRun(input, owner, 30_000, async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      }));
+      expect(await store.renewLease(runId, owner, 30000)).toBe(true);
+      async function denied(worker: string) {
+        await expect(
+          store.appendEvent(runId, 'plan.step.updated', {}, worker),
+        ).rejects.toMatchObject({code: 'revision_conflict'});
+        expect(await store.renewLease(runId, worker, 30000)).toBe(false);
+        for (const result of await Promise.all([
+          store.reserveModelRequest(runId, worker),
+          store.reserveToolStep(runId, worker),
+        ])) {
+          expect(result).toMatchObject({allowed: false, used: 0});
+        }
+        expect(
+          await store.transitionRun(
+            runId,
+            ['running'],
+            'completed',
+            'run.completed',
+            {},
+            {leaseOwner: worker, assistantText: 'stale'},
+          ),
+        ).toEqual([]);
+      }
+      await denied(randomUUID());
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      await denied(owner);
+      await expect(
+        store.handOffApproval(runId, owner, {operation_id: randomUUID()}),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      expect(
+        await store.transitionRun(
+          runId,
+          ['running'],
+          'failed',
+          'run.failed',
+          {},
+          {expired: true},
+        ),
+      ).toHaveLength(1);
+      await denied(owner);
     });
 
     it('finds the original canvas draft target across multiple retries', async () => {

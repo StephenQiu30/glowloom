@@ -43,21 +43,21 @@
 
 **当前调用链**
 
-[对话](../../../frontend/src/components/conversations/use-conversation.ts) → [Go 准入与控制](../../../backend/internal/agent/adapter/http/public.go) → AgentRuntime gRPC → [Session](../../../agent/src/modules/session/session.service.ts#L1331) → 意图、现场、记忆与工具装配 → [Pi](../../../agent/src/modules/pi/pi-producer.service.ts#L866) 直答或委派、进程内 DAG、画布节点或分镜场次 → MCP / Go 业务 owner → Run 事件与 Go SSE → 原对话。审批和项目证据索引各有 Temporal 入口。一个 Run 能调用多个 Pi 角色，独立远端 Agent、跨进程可恢复分支和本地角色调用需分别验收。
+[对话](../../../frontend/src/components/conversations/use-conversation.ts) → [Go 准入与控制](../../../backend/internal/agent/adapter/http/public.go) → AgentRuntime gRPC → [Session](../../../agent/src/modules/session/session.service.ts#L1331) → 意图、现场、记忆与工具装配 → [Pi](../../../agent/src/modules/pi/pi-producer.service.ts#L866) 直答或委派、按配置启用 Temporal 的 DAG、画布节点或分镜场次 → MCP / Go 业务 owner → Run 事件与 Go SSE → 原对话。审批和项目证据索引各有 Temporal 入口。一个 Run 能调用多个 Pi 角色，独立远端 Agent、跨进程可恢复分支和本地角色调用需分别验收。
 
 **优先处理的故障与缺口**
 
 | 优先级与验收 | 当前行为与依据 | 用户影响与判定通过的条件 |
 | --- | --- | --- |
-| P0 · 持久恢复 · ORCH-05/10，EXEC-03 | [会话](../../../agent/src/modules/session/session.service.ts#L2640)直接执行计划。[调度器](../../../agent/src/modules/orchestration/task-orchestrator.service.ts#L58)每次新建输出表。[Worker](../../../agent/src/modules/orchestration/temporal/temporal-worker.runtime.ts#L95)启动审批和索引，未见会话把动态计划交给 stageDagWorkflow。无工作流的过期运行会转失败。 | 中断后无法证明从原步骤接续。要能以 run、plan、step、operation 查回原结果，缺上游证据时阻止依赖写入。分别在写成功后、回包丢失后、等待审批时重启，核对同一操作只落账一次。 |
+| P0 · 持久恢复 · ORCH-05/10，EXEC-03 | [会话调度](../../../agent/src/modules/session/session-plan.service.ts)通过 Temporal 放行，[检查点](../../../agent/src/modules/session/plan-checkpoint.repository.ts)记录原步骤、操作与输出。普通执行中断只对账，不自动重跑。 | 跨步骤接管已联验。在途模型与业务写入需分别核对终态及费用。 |
 | P0 · 交付状态 · AH-34/42/46 | [调度器](../../../agent/src/modules/orchestration/task-orchestrator.service.ts#L284)区分 failed、partial 与 completed。[会话汇总](../../../agent/src/modules/session/session.service.ts#L2774)单独处理等待审批，其余结果经 Critic 转成文本，可进入 [run.completed](../../../agent/src/modules/session/session.service.ts#L3182)。Go 另有[作品目标](../../../backend/internal/agent/domain/goal.go)。 | 有回复不代表必需成果齐备。分别注入必需步骤失败、可选缺项和作品未注册，核对 Run、计划、作品状态及界面提示。尚无证据表明 Go 已将失败作品记为交付。 |
 | P0 · 人工编辑重放 · AGOV-01，AH-39 | [HITL 存储](../../../agent/src/modules/hitl/hitl.repository.ts#L407)按 decisionId 返回原记录，[恢复指令](../../../agent/src/modules/hitl/hitl-checkpoint.service.ts#L97)却读取当前请求内容。[管理入口](../../../agent/src/modules/governance/admin-governance.controller.ts#L438)返回这份指令。 | 同一决定可能返回与持久记录不符的修改。已复现实验见下。按原记录重建指令，显式换参报冲突，无参数查询可回放，重复调用不触发第二次恢复。 |
 | P0 · 控制与接管 · AH-15/32，ORCH-05 | [Go 控制](../../../backend/internal/agent/adapter/http/public.go#L848)只对 Temporal 审批限制暂停。Agent [策略](../../../agent/src/modules/session/run-transition.policy.ts)对其他 pause/resume 返回 pending，仅入箱时[回执读取](../../../agent/src/modules/session/session.repository.ts#L1375)返回待确认错误。 | 可能反复投递，用户无法确认是否停住。运行时未支持的操作应在准入前明确拒绝。支持后验证暂停禁止新副作用、在途操作对账、唯一续执行、停止覆盖恢复。 |
 | P0 · 统一主角色 · ORCH-13，DEC-04 | [普通首跑](../../../agent/src/modules/session/session.service.ts#L2555)无领域时传空专家列表，重试传 undefined，触发 [Pi 默认专家](../../../agent/src/modules/pi/pi-producer.service.ts#L868)。单专家直接执行，DAG 把 producer 步映射为 tool_operator，画布和分镜有单独入口。 | 同目标重试可能改变可委派角色。应冻结获准专家目录与版本，恢复时复核实时权限。首页、画布、短剧各验一次原主角色接收任务、派发、校验结果并在原会话汇总。 |
 | P0 · Skill 归因与权限 · AH-09/25/45/51 | [选择](../../../agent/src/modules/session/session.service.ts#L604)可冻结多个包。显式非领域路径合并包的工具声明，[生成前](../../../agent/src/modules/session/session.service.ts#L2563)逐包记 applied，按需展开另记 activated。[记录失败](../../../agent/src/modules/session/session.service.ts#L1986)仅告警。 | 仅凭 applied 无法证明成功调用或交付。分开验证推荐、选中、注入、展开、工具调用、正式结果。用两个权限不同的包检查每步最小工具集、同名来源、撤权、版本更新与重放。未证实存在越权调用。 |
-| P1 · 专家与远端服务 · EXEC-02/04/05，AH-03/48 | [领域定义](../../../agent/src/modules/skill/skill-domains.loader.ts#L10)限定四种专家角色。[本地委派](../../../agent/src/modules/pi/pi-producer.service.ts#L786)有独立循环、受限工具、取消和禁止递归。[事件](../../../agent/src/modules/session/delegation-recorder.helper.ts)含身份、配置摘要和状态，结果主要作为文本回到父调用。未找到 A2A 远端任务适配入口。 | 同角色可配置多个专家，新增角色仍需改内核。需能按委派 ID 取回产物与 owner 回执，单分支失败不重做兄弟任务。先验证本地两专家，再用独立只读审稿服务验证远端任务查询、撤权、取消与丢包恢复。 |
+| P1 · 专家与远端服务 · EXEC-02/04/05，AH-03/48 | [领域定义](../../../agent/src/modules/skill/skill-domains.loader.ts#L10)限定四种专家角色。[本地委派](../../../agent/src/modules/pi/pi-producer.service.ts#L786)有独立循环、受限工具、取消和禁止递归。[事件](../../../agent/src/modules/session/delegation-recorder.helper.ts)含身份、配置摘要和状态，结果主要作为文本回到父调用。[只读审稿适配](../../../agent/src/modules/delegation/review-agent.client.ts)已接入受信静态流程，默认关闭。 | 同角色可配置多个专家，新增角色仍需改内核。需能按委派 ID 取回产物与 owner 回执，单分支失败不重做兄弟任务。先验证本地两专家，再用独立只读审稿服务验证远端任务查询、撤权、取消与丢包恢复。 |
 | P1 · 扩展与预算 · ORCH-09/11/12，AH-07/41 | Session 仍直接装配路由、计划、Critic 和短剧分支。[Pi 预算](../../../agent/src/modules/session/session.service.ts#L2165)在本轮共享，角色和工具仍依赖枚举及名称规则。 | 新领域接入需改公共路径。用新增测试专家验证只变更注册与领域适配。核对辅助模型、主模型、子任务、重规划和恢复累计消耗，分别记录步数、资源槽和资金，不能用 Pi 剩余轮次推断账务。 |
-| P1 · 回放与审计 · ORCH-08，AH-12/33 | [计划更新](../../../agent/src/modules/session/session.service.ts#L2615)和部分工具进度走临时事件，委派事件写库，完成时可附计划摘要。[前端](../../../frontend/src/components/conversations/conversation-state.ts)维护活动委派。 | 运行途中断线可能丢失过程。分别在并行中、待审批、部分失败时刷新，由持久快照与游标恢复计划版本、分支、缺项、结果引用和允许动作。 |
+| P1 · 回放与审计 · ORCH-08，AH-12/33 | [计划更新](../../../agent/src/modules/session/session.service.ts#L2615)已持久化，部分工具进度走临时事件，委派事件写库，完成时可附计划摘要。[前端](../../../frontend/src/components/conversations/conversation-state.ts)维护活动委派。 | 运行途中断线可能丢失过程。分别在并行中、待审批、部分失败时刷新，由持久快照与游标恢复计划版本、分支、缺项、结果引用和允许动作。 |
 
 **其他需求的证据边界**
 
@@ -76,7 +76,7 @@
 
 - 以 HitlRepository 的内存实现打开 plan_review，连续两次用同一 decisionId 提交 edit，目标依次为 A 和 B。第二次返回 deduplicated=true，存储仍为 A，resumeDirective.editedArgs 却为 B。复现的是响应不一致，未观察到重复执行或扣费。此路径与 Go 控制收件箱分别验收。
 - 对编译后的 TaskOrchestratorService 注入两步计划，第二步依赖第一步，使用记录调用的替身。将第一步置为 completed 并提供 outputSummary，第二步收到 0 条上游摘要，仍被调用且计划返回 completed。改为 running 后无步骤执行，计划返回 failed。改为 pending 并让首次只读执行失败，进入 R2 降级，依赖写步骤跳过，返回 partial。前两项是直接传入快照的恢复实验，未产生实际业务写入。
-- 本地 PostgreSQL、Temporal、Milvus 下 Agent 44 个套件通过，244 项通过，独立 Canvas 用例另由 Go 启动 Pi → MCP → Yjs 验证通过。Go agentbusiness 竞态检查 79 项通过，另 1 项使用本地 COS 协议夹具通过。覆盖审批恢复、租约接管、迟到回写、乱序回执和工具调用，未覆盖真实供应商收费或三入口完整产品接受。
+- 前期基线。本地 PostgreSQL、Temporal、Milvus 下 Agent 44 个套件通过，244 项通过，独立 Canvas 用例另由 Go 启动 Pi → MCP → Yjs 验证通过。Go agentbusiness 竞态检查 79 项通过，另 1 项使用本地 COS 协议夹具通过。覆盖审批恢复、租约接管、迟到回写、乱序回执和工具调用，未覆盖真实供应商收费或三入口完整产品接受。
 - 修复顺序建议先固定任务、委派、版本、原操作与结果引用，再打通恢复、控制与终态，随后统一主角色和 Skill 调用，最后验证独立服务和界面回放。排期与阻塞继续归 [BACKLOG](../../../BACKLOG.md)。
 
 ### 本次实施与验收顺序
@@ -135,9 +135,9 @@
 | 任务或验证 ID | 对应验收 | 验证方法与通过条件 | 实际结果、证据与边界 |
 | --- | --- | --- | --- |
 | QA-ORCH-01 · 依赖方向 | AC-ORCH-09 | Go module/static dependency checks 与 Agent module boundary checks；Agent 通用内核不导入具体 Go 业务模块或领域包，业务域不依赖 Agent；组合根仅依赖 owner 公布的接口。 | 部分通过。Go 包依赖方向与 Agent 模块边界通过，尚未完成全部领域注册迁移。 |
-| QA-ORCH-02 · 合同兼容 | AC-ORCH-08、AC-ORCH-09 | 生成 gRPC/MCP DTO；旧版本 StartRun 和新版本 descriptor 并行运行；未知版本被结构化拒绝，过渡字段可按计划移除前须确认所有调用方。 | 未运行。 |
+| QA-ORCH-02 · 合同兼容 | AC-ORCH-08、AC-ORCH-09 | 生成 gRPC/MCP DTO；旧版本 StartRun 和新版本 descriptor 并行运行；未知版本被结构化拒绝，过渡字段可按计划移除前须确认所有调用方。 | 部分通过。MCP 兼容与拒绝用例见 QA-EXEC-01，StartRun 版本迁移仍未验收。 |
 | QA-ORCH-03 · 域接入 | AC-ORCH-03、AC-ORCH-09 | 用一个独立 fixture domain 注册读/写能力；覆盖有权、只读、撤权、未知参数和版本不兼容；能力进入 Agent 内核不需要领域专属分支。 | 未运行。 |
-| QA-ORCH-04 · Temporal 恢复 | AC-ORCH-05、AC-ORCH-06、AC-ORCH-10 | 隔离 PostgreSQL/Temporal 环境中，分别在步骤开始前、owner 副作用成功后但响应丢失、步骤回执持久后杀停 Worker；重启后按原 Run 恢复。 | 部分通过。调度器恢复时拒绝只含展示摘要的输入，可信结果夹具可跳过已完成步。生产 planned_dag 尚未绑定持久结果读取，三处故障注入未完成。 |
+| QA-ORCH-04 · Temporal 恢复 | AC-ORCH-05、AC-ORCH-06、AC-ORCH-10 | 隔离 PostgreSQL/Temporal 环境中，分别在步骤开始前、owner 副作用成功后但响应丢失、步骤回执持久后杀停 Worker；重启后按原 Run 恢复。 | 部分通过。调度器恢复时拒绝只含展示摘要的输入，可信结果夹具可跳过已完成步。隔离 PostgreSQL、Temporal 和受控模型下替换 Session，后继步骤成功读取原结果，两步共两次模型调用。三处联合故障注入仍待验收。 |
 | QA-ORCH-05 · 幂等与账务 | AC-ORCH-04、AC-ORCH-10 | 同一 operation identity 并发提交与重放；核对唯一业务结果、原回执和唯一账务记录；未知状态先对账而非创建新 operation。 | 部分通过。独立 PostgreSQL 验证控制决定竞争、旧租约、丢失确认、未知调用不重复预留。未验完整复合任务的资金流水。 |
 | QA-ORCH-06 · UI/SSE 状态回放 | AC-ORCH-08、AC-ORCH-10 | 执行中断线、刷新、重新订阅；前端按 run_id 恢复同一计划、步骤状态、等待审批和部分结果，且每项与持久 Run/Temporal/owner 结果一致。 | 部分通过。PostgreSQL 留存计划及步骤事件。Chrome 隔离对话夹具在 1366 和 390 像素宽度回放待确认步骤，旧版本更新被忽略。尚未以同一真实 Run 验证跨服务 SSE 断线续接。 |
 | QA-ORCH-07 · 原功能回归 | AC-ORCH-01～08 | 对规则/LLM 降级、权限收窄、Skill、只读重试、写入禁止盲重、Critic、计划卡片和模型/账务路径执行针对性回归。 | 局部回归通过。见下方套件和环境。真实模型账务未验。 |
@@ -148,10 +148,15 @@
 
 **2026-12-11 首批本地实现证据**。Agent Runtime 将画布节点、短剧专业步骤与动态 DAG 步接到真实 Pi 子角色，并将角色与步骤关联回原 Run。感知取证与记忆读快照已从会话主体中提取。当前 Pi 循环共享轮次和工具额度，显式步骤权限保持交集，写入按回执确认。Agent 类型检查通过，Jest 173 项通过、36 项跳过。A2A 双进程、Temporal Worker 重启、三入口产品联验以及真实供应商验收仍按本计划分别执行。
 
-### 2026-12-12 首批验收
+### 2026-12-12 本地验收
 
-Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Temporal、Milvus 下 44 个套件、249 项通过。跳过的独立 Canvas 场景由 Go 的 TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor 另行拉起并通过，验证 Pi、MCP、Redis 和在线编辑器更新。Go 竞态检测覆盖包依赖与 5 项控制投递、回执和预算回归。
+Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Temporal、Milvus 下 46 个套件、264 项通过。跳过的独立 Canvas 场景由 Go 的 TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor 另行拉起并通过，验证 Pi、MCP、Redis 和在线编辑器更新。Go 竞态检测覆盖包依赖与 5 项控制投递、回执和预算回归。
 
+- [业务 MCP 互操作](../../../backend/tests/agent/adapter/http/mcp_interop_test.go)使用构建后的 Agent 和 Go HTTP 测试服务。两个独立 Node 进程恢复相同步骤，协商 MCP 2025-11-25 后取得相同调用标识。首次丢弃 Go 响应，Agent 通过原 GET 路径查回回执。第二次直接收到回执，合计仅查询一次。复跑时先在 agent 执行 `pnpm build`，再在 backend 执行 `GLOWLOOM_TEST_AGENT_MCP_INTEROP=1 go test -race -count=1 ./tests/agent/adapter/http`。此处 Go 使用内存回执，数据库去重另测。
+- [会话恢复](../../../agent/tests/canvas-skill-runtime.test.ts)在隔离 Temporal 和 PostgreSQL 中完成首步后停止 Session，替换实例从原计划继续，受控网关记录两次 Pi 请求，第二次包含首步原输出。另用受限数据库角色验证中断写入只回查一次已确认回执，不能据此重跑或完成 Pi 步骤。空库加载完整 schema 后可读取私有步骤表。
+- [跨进程审稿](../../../agent/tests/review-agent.test.ts)用独立 HTTP 子进程验证丢包、取消、回查与拒绝条件。[检查点接管](../../../agent/tests/session-approval.test.ts)验证只读审稿独占新租约，保留原任务与证据，拒绝改绑。两组隔离测试分别取证，未接入真实远端审核服务。
+- [只读计划运行时](../../../agent/tests/temporal-approval.test.ts)连接隔离 Temporal，读取函数使用受控结果引用。首个 Worker 完成取证、复核时报错，替换后复核复用原引用，两步分别执行一次和两次。相同身份替换项目或节点被拒绝，已完成计划重连保持原执行 ID。非引用结果直接失败，取消传到 Activity。待接入可按 Run 查验权限和结果的业务读取函数。
+- [Worker 重启](../../../agent/tests/resource-restart.test.ts)在审批等待时替换进程和资源版本，原任务继续读取 v1 Skill、附件和提示，新任务读取 v2。受控 Activity 验证环、重复节点、缺失依赖和错误版本均零派发，错误节点结果被拒绝，安全读取失败后重试一次成功，未知写入仅调用一次且未启动后续写入。
 - [人工决定](../../../agent/tests/session-approval.test.ts)在受限 PostgreSQL 角色下并发提交不同编辑，只有一个决定生效。重复提交返回首次决定，协调器重建后读取原内容。内存仓储的同键换参和迟到订阅也已回归。
 - [调度用例](../../../agent/tests/orchestration-engine.test.ts)验证缺结果不写、加载原结果只执行剩余步骤、进度保存异常不触发重复执行。[会话集成](../../../agent/tests/canvas-skill-runtime.test.ts)验证缺报价能力不报成功、Skill 指令注入和文件读取分开记账。Skill 使用事件不代表计费或作品交付。
 - [前端计划回放](../../../frontend/tests/unit/task-plan-state.test.ts)与对话状态、消息线程共 42 项通过。浏览器通过本地 Vite 模拟接口注入已提交事件，未连接生产环境。页面回放依赖快照携带的事件，长历史截断后仍需验证游标补读。
@@ -257,8 +262,8 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 | 验证 ID | 对应验收 | 验证步骤 | 实际证据 |
 | --- | --- | --- | --- |
-| QA-EXEC-01 | AC-EXEC-01 | 在 Go owner 隔离环境验证旧合同、只读重试、版本拒绝、撤权、写结果未知和原回执查询。 | 未运行 |
-| QA-EXEC-02 | AC-EXEC-02 | 用现有 Pi fixture 加夹具工具覆盖参数修复、权限变化、预算耗尽和取消，并核对业务调用数。 | 未运行 |
-| QA-EXEC-03 | AC-EXEC-03 | 隔离 Temporal、PostgreSQL、Go 和 SSE，以三个故障点重复运行，核对 History、原回执、隔离账本和页面。 | 未运行 |
-| QA-EXEC-04 | AC-EXEC-04 | 在隔离场景核对步骤与实际 Pi 角色、允许能力交集、受限并发、等待状态、取消及写入回执。 | 部分通过。受控模型与 PostgreSQL 验证第一步真实注入审查 Skill，第二步缺报价能力时停止，Run 返回 plan_incomplete，原计划保留成功和失败步骤。 |
-| QA-EXEC-05 | AC-EXEC-05 | 运行两个独立服务，记录协议版本、父 Run、委派 ID、远端 taskId 和 Artifact 引用。覆盖重复提交、回包丢失后重启、撤权、取消及能力版本不匹配，核对原 Run 与远端任务记录。 | 未运行 |
+| QA-EXEC-01 | AC-EXEC-01 | 在 Go owner 隔离环境验证旧合同、只读重试、版本拒绝、撤权、写结果未知和原回执查询。 | 部分通过。双端协商与跨进程标识见本地验收。旧调用兼容，错版、附加字段和错误操作键在执行前被拒绝。隔离 PostgreSQL 验证回执重放和未知结果不重复预留。[断响应测试](../../../agent/tests/business-mcp.test.ts)核对一次写入、一次查询及错误摘要拒绝。完整撤权场景待联验。 |
+| QA-EXEC-02 | AC-EXEC-02 | 用现有 Pi fixture 加夹具工具覆盖参数修复、权限变化、预算耗尽和取消，并核对业务调用数。 | 部分通过。Pi 共享预算与受限角色已回归，过期和异主租约不能预留额度、续租、写进度或提交终态。待联验业务权限在执行中撤回。 |
+| QA-EXEC-03 | AC-EXEC-03 | 隔离 Temporal、PostgreSQL、Go 和 SSE，以三个故障点重复运行，核对 History、原回执、隔离账本和页面。 | 部分通过。隔离 Worker 已验证审批中重启和派发限制。只读运行时已验证同键换参拒绝、替换 Worker 后复用上游结果、完成后重投和取消。会话已接入持久调度，验证一次建计划和四次步骤事件。待联验真实 Go 写入后的断响应、审批和浏览器 SSE 重连。 |
+| QA-EXEC-04 | AC-EXEC-04 | 在隔离场景核对步骤与实际 Pi 角色、允许能力交集、受限并发、等待状态、取消及写入回执。 | 部分通过。受控模型与 PostgreSQL 验证第一步真实注入审查 Skill，第二步缺报价能力时停止，Run 返回 plan_incomplete，原计划保留成功和失败步骤。角色与 Skill 交集、候选和已授权引用区分、缺证据时专家事件为失败均已回归。 |
+| QA-EXEC-05 | AC-EXEC-05 | 运行两个独立服务，记录协议版本、父 Run、委派 ID、远端 taskId 和 Artifact 引用。覆盖重复提交、回包丢失后重启、撤权、取消及能力版本不匹配，核对原 Run 与远端任务记录。 | 部分通过。[独立进程用例](../../../agent/tests/review-agent.test.ts)验证受控 HTTP 服务断响应重投、重建客户端按原任务回查、绑定冲突、取消回查、版本变化和项目撤权。真实远端服务与父 Run 联验待完成。 |

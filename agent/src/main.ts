@@ -271,7 +271,14 @@ export async function bootstrapAgentProcess(
       eventBus,
       agentTeam,
       ...(temporal
-        ? {temporal: temporal.gateway, approval: new BusinessApproval(config)}
+        ? {
+            temporal: temporal.gateway,
+            startSessionPlan: temporal.startSessionPlan,
+            approval: new BusinessApproval(config),
+          }
+        : {}),
+      ...(config.reviewRegistryFile
+        ? {reviewRegistryFile: config.reviewRegistryFile}
         : {}),
       ...(config.mcpRegistryFile
         ? {mcpRegistryFile: config.mcpRegistryFile}

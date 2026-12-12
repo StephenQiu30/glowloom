@@ -44,6 +44,10 @@ function optionalAbsoluteFile(name: string) {
 }
 
 const envSchema = z.object({
+  GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE: z
+    .string()
+    .refine(v => !v || path.isAbsolute(v), 'Use an absolute A2A registry path')
+    .optional(),
   GLOWLOOM_AGENT_MCP_REGISTRY_FILE: z
     .string()
     .refine(v => !v || path.isAbsolute(v), 'Use an absolute MCP registry path')
@@ -159,6 +163,7 @@ const envSchema = z.object({
 
 export interface AgentConfig {
   mcpRegistryFile?: string;
+  reviewRegistryFile?: string;
   skillDirectories: string[];
   skillLocalOverride: boolean;
   pipelineDirectories: string[];
@@ -263,6 +268,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
   const hasTemporalTls = Object.keys(temporalTls).length > 0;
 
   return {
+    ...(parsed.GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE
+      ? {reviewRegistryFile: parsed.GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE}
+      : {}),
     ...(parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE
       ? {mcpRegistryFile: parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE}
       : {}),

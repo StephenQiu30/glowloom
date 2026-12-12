@@ -322,6 +322,10 @@ gRPC 管理 Run、授权上下文与模型/计费控制；MCP 暴露模型可调
 4. 写入端收到稳定 operation_key；重复请求返回原 operation receipt。计费仍走原 Go 计价/冻结/审批/结算合同，不能因 Agent 重放生成第二笔账务。
 5. 返回类型使用结构化结果或错误码；跨步骤大型内容存于其 owner 的原生存储，Agent/Workflow 传输摘要和稳定引用。
 
+**业务 MCP 的兼容边界**。沿用项目 MCP 2025-11-25、Streamable HTTP、TypeScript SDK 1.32.2 与 Go SDK v1.8.0。Go 在工具列表的 `_meta["glowloom.dev/capability"]` 声明能力名、合同版本、效果和重放策略。角色与输入仍使用原 roles 和 inputSchema。Agent 固定已发现的 v1 声明并随请求回传，Go 在执行前逐字段比对。声明缺失沿旧路径，出现未知字段、版本漂移或效果不符则拒绝。声明不授予权限。
+
+对 planned_dag 的业务写工具，Agent 按计划 ID、版本、步骤 ID、工具名和该工具在步骤内的调用序号计算 SHA-256，通过 `_meta["glowloom.dev/operation-key"]` 传递。Go 优先兼容原业务 operationId，否则以 Run、能力和版本限定调用标识。参数摘要独立检查。该序号只适合恢复相同调用顺序，不能据此重新规划或重跑未知写入。完整恢复仍需持久化已派发的操作标识、参数摘要与 owner 回执引用。
+
 **Go 模块内的依赖规则**：Agent application/composition root 可以依赖 Canvas、Script、Media 等领域公开的应用接口来装配 provider，但不得直接构造 Postgres Store、拼原始 SQL、调用领域私有适配器或复制权限判断。各业务领域不得反向依赖 Agent。注册可以静态完成，避免为了“插件化”引入无必要的动态加载框架。
 
 **Agent 模块内的依赖规则**：IntentRouter 输出任务类别和所需能力标签，不维护每个业务工具的硬编码表；Tool Catalog 过滤声明式 descriptors；TaskOrchestrator 只操作通用步骤类型和 TaskStepRunner；SessionService 作为薄的用例入口，不再承载完整执行策略。Go 边界以 capability ID/contract version 路由，不维护平行的业务含义。
@@ -336,6 +340,32 @@ gRPC 管理 Run、授权上下文与模型/计费控制；MCP 暴露模型可调
 4. **重启恢复**：Worker 退出后由 Temporal 重放确定性 Workflow 历史；已成功 Activity 读取原结果，下一个未完成步骤继续执行。模型生成、MCP、数据库读写和所有非确定性行为只能在 Activity 中完成，不能写入 Workflow 主逻辑。
 5. **审批挂起**：计费 Activity 返回等待确认状态后 Workflow 等待由 Go 验证的审批信号；拒绝、撤权、报价过期或 Run 取消后，停止尚未执行步骤并生成部分完成摘要。审批恢复时重用冻结报价与原 operation identity。
 6. **版本兼容**：Workflow 和 Capability Contract 均冻结版本；历史执行继续使用其历史兼容实现，新增版本只影响新 Run。Temporal 保留期、Activity 重试策略、payload 尺寸和 Workflow 数量在 Plan48 的隔离验证阶段确认。
+
+**只读计划接入边界**。运行时的 `startReadPlan` 采用 `stage-dag/{runId}/{planId}/{version}` 标识工作流。相同身份必须匹配已冻结的项目、节点顺序、依赖、Skill 标识和能力声明摘要。运行中重投连接原执行，完成后读取原结果。每次最多六个节点，只接受明确标记为安全或幂等的 v1 读取。Worker 注册的读取函数按 Run 回源校验授权与资源版本，向下游传结果引用。History 不接收原文和业务异常详情。该入口用于只读联验。启用 Temporal 的常规计划通过独立的 `sessionPlanWorkflow` 调度。
+
+**会话执行边界**。Session 冻结计划与能力摘要。Temporal 接收 Run、项目、计划版本、节点依赖、读写分类和摘要，同层先并行读取再串行写入。Activity 只放行步骤并等待数据库确认。持有有效租约的 Session 执行 Pi 和工具。未配置 Temporal 时仍使用本地调度。
+
+```mermaid
+sequenceDiagram
+  participant S as Session
+  participant P as PostgreSQL
+  participant T as Temporal
+  participant G as Go 业务服务
+  S->>P: 冻结计划并记录 plan.created
+  S->>T: 按 Run 和计划版本启动或连接
+  T->>P: 校验摘要并放行依赖已完成的步骤
+  S->>P: 持租约认领步骤并登记写操作
+  S->>G: 携带原操作键执行
+  alt 响应丢失
+    S->>G: 按原调用与输入摘要查询回执
+  end
+  S->>P: 保存回执、步骤结果与进度事件
+  T->>P: 读取状态后推进或停止
+```
+
+私有表 `agent.plan_steps` 保留定义、顺序、能力摘要、完整步骤输出和操作标识。上线前按 [Agent schema](../../../backend/db/schema/18-agent-runtime.sql) 由数据库管理员为存量库补表及角色权限。恢复须核对会话版本、取消指令、能力和租约。已完成步骤从私有记录回读，展示摘要不能作为执行输入。审批移交与等待事件同事务提交，后续由原审批工作流处理。普通执行中断后只查询原回执，单个工具完成不足以证明整个步骤完成。未知结果停止自动执行。
+
+**会话与委派约束**。会话在执行前按步骤、专家角色、Skill 和已发现能力求交集。检索、审阅和推理仅允许读取。项目取证须在当前步骤打开原文或取得经核验的检索结果，并匹配当前 Run 登记的引用。专家完成事件在结果核验后发出。活跃 Worker 续租、预留模型或工具额度、记录执行进度、移交审批和提交终态时，数据库同时检查持有者、运行状态和租约有效期。已移交的等待事件改以原审批工作流和等待状态校验。
 
 ### 4.9 感知、决策、记忆、执行模块
 
@@ -482,6 +512,8 @@ sequenceDiagram
 <a id="agent-to-agent"></a>
 
 **DEC-ORCH-13** 通用主 Agent 通过统一委派接口拥有父 Run。角色注册决定使用本进程 Pi 或远端 A2A。跨服务仍只有原 Run 的一个用户入口和一个最终交付者。A2A 负责远端子任务生命周期，MCP 负责工具调用，Go/AgentRuntime gRPC 负责受理、授权及运行控制，Go SSE 负责向用户投影原 Run 状态。Temporal 负责调度及持久等待。主 Agent 在自己的上下文做最终决策。
+
+**启用条件**。仅允许可信静态流程为 `continuity_reviewer` 设置 `remoteReview`。服务从 `GLOWLOOM_AGENT_REVIEW_REGISTRY_FILE` 指定的 JSON 文件加载单个审核服务，校验 url、name、version、skill、skillDigest、projects、bearerEnv 和 idempotentSend。令牌只由指定环境变量提供。默认关闭。委派只发送项目身份和版本化引用，原文在本地通过 Go 前后复核。发送前保存委派 ID、期限和输入摘要，收到任务后记录 taskId、contextId 和产物标识。重连复核配置及引用，仅在服务承诺按消息 ID 幂等时允许同键重投。已绑定任务只回查原任务。注册失效、越权、超时或产物不匹配均停止交付。
 
 首期采用 [官方 A2A v1.0.0](https://a2a-protocol.org/v1.0.0/specification/) 的 HTTP+JSON 绑定，客户端显式发送 A2A-Version: 1.0。运行实例从平台配置的服务目录选用已批准的 Agent Card 与能力版本。首个独立服务承接只读连戏审稿子任务，验证能力注册、SendMessage、GetTask 和 CancelTask。首期用轮询，后续依据 Agent Card 声明接入 SubscribeToTask。服务间数据走现有受控 HTTP 出站。能力目录校对固定主机及服务身份、输入输出模式与允许的技能，目录版本保持在途任务可恢复。
 

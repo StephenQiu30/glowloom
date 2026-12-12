@@ -47,6 +47,10 @@ export type PlanStepStatus =
 export interface TaskPlanStep {
   /** Only trusted pipeline definitions can bind an exact Run Skill. */
   skillName?: string;
+  /** Preserve explicit intent even if discovery removes every requested tool. */
+  requiresCapability?: boolean;
+  requiresWrite?: boolean;
+  remoteReview?: true;
   stepId: string;
   title: string;
   kind: PlanStepKind;

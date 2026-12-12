@@ -67,6 +67,29 @@ export interface ToolAccessContext {
  */
 @Injectable()
 export class ToolPolicyService {
+  filterStepTools<T>(
+    tools: Record<string, T>,
+    step: {role: SkillRole; kind: string; allowedTools: readonly string[]},
+    declaredTools?: readonly string[],
+  ) {
+    const scoped = this.filterTools(tools, {
+      role: step.role,
+      stageAllowedTools: step.allowedTools,
+      ...(declaredTools !== undefined ? {declaredTools} : {}),
+    });
+    if (
+      step.kind !== 'retrieve' &&
+      step.kind !== 'review' &&
+      step.kind !== 'reason'
+    )
+      return scoped;
+    return Object.fromEntries(
+      Object.entries(scoped).filter(
+        ([, tool]) => resolveToolEffect(tool) === 'read',
+      ),
+    );
+  }
+
   filterTools<T>(
     discoveredTools: Record<string, T>,
     ctx: ToolAccessContext,

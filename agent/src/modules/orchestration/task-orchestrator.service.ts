@@ -9,6 +9,8 @@ export interface StepExecutionOutput {
 }
 
 export type TaskStepRunner = (input: {
+  planId: string;
+  version: number;
   step: TaskPlanStep;
   upstreamSummaries: ReadonlyArray<{
     stepId: string;
@@ -57,6 +59,7 @@ export class TaskOrchestratorService {
     onStepUpdated?: (
       plan: TaskPlanSnapshot,
       step: TaskPlanStep,
+      output?: string,
     ) => void | Promise<void>;
   }): Promise<TaskOrchestrationResult> {
     let currentPlan: TaskPlanSnapshot = {
@@ -97,6 +100,8 @@ export class TaskOrchestratorService {
 
       try {
         const res = await input.runStep({
+          planId: currentPlan.planId,
+          version: currentPlan.version,
           step,
           upstreamSummaries,
           signal: input.signal,
@@ -114,7 +119,7 @@ export class TaskOrchestratorService {
         step.status = 'completed';
         step.outputSummary = res.text.replace(/\s+/g, ' ').trim().slice(0, 240);
         outputByStep.set(step.stepId, {title: step.title, text: res.text});
-        await input.onStepUpdated?.(currentPlan, {...step});
+        await input.onStepUpdated?.(currentPlan, {...step}, res.text);
         return 'completed';
       } catch (error: unknown) {
         // A failed progress write must not cause an already executed step to run again.
@@ -194,9 +199,14 @@ export class TaskOrchestratorService {
           .filter(s => s.status === 'completed' || s.status === 'skipped')
           .map(s => s.stepId),
       );
+      // Replay the original topological barrier even when only part of a layer was committed.
+      const activeLayer = validation.layers.find(layer =>
+        layer.some(s => s.status === 'pending'),
+      );
       const ready = currentPlan.steps.filter(
         s =>
           s.status === 'pending' &&
+          activeLayer?.includes(s) &&
           s.dependsOn.every(depId => doneSet.has(depId)),
       );
 

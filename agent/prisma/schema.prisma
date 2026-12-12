@@ -75,6 +75,7 @@ model ServiceRun {
   session           ServiceSession         @relation(fields: [sessionId], references: [id])
   retryOf           ServiceRun?            @relation("RunRetries", fields: [retryOfRunId], references: [id])
   retries           ServiceRun[]           @relation("RunRetries")
+  steps             PlanStep[]
   events            ServiceRunEvent[]
   publicMessages    ServicePublicMessage[]
   controlInbox      ServiceControlInbox[]
@@ -88,6 +89,26 @@ model ServiceRun {
   @@unique([sessionId, requestId])
   @@index([sessionId, acceptedRevision(sort: Desc), id], map: "service_runs_history")
   @@map("service_runs")
+  @@schema("agent")
+}
+
+model PlanStep {
+  runId            String     @map("run_id") @db.Uuid
+  planId           String     @map("plan_id")
+  version          Int
+  stepId           String     @map("step_id")
+  ordinal          Int
+  definition       Json
+  operations       Json       @default("{}")
+  capabilityDigest String     @map("capability_digest")
+  state            String
+  outputText       String?    @map("output_text")
+  updatedAt        DateTime   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  run              ServiceRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, planId, version, stepId])
+  @@unique([runId, version, ordinal])
+  @@map("plan_steps")
   @@schema("agent")
 }
 

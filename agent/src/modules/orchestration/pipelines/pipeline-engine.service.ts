@@ -25,15 +25,23 @@ export const pipelineApprovalGateSchema = z.object({
   summary: z.string().optional(),
 });
 
-export const pipelineStageSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  role: roles,
-  skill: z.string().min(1),
-  reviewer: roles.optional(),
-  maxReviewRounds: z.number().int().min(1).max(5).default(2),
-  approvalGate: pipelineApprovalGateSchema.optional(),
-});
+export const pipelineStageSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    role: roles,
+    skill: z.string().min(1),
+    reviewer: roles.optional(),
+    remoteReview: z.literal(true).optional(),
+    maxReviewRounds: z.number().int().min(1).max(5).default(2),
+    approvalGate: pipelineApprovalGateSchema.optional(),
+  })
+  .refine(
+    stage =>
+      !stage.remoteReview ||
+      (stage.role === 'continuity_reviewer' && !stage.approvalGate),
+    'Remote review must be read-only',
+  );
 
 export const pipelineDefinitionSchema = z
   .object({

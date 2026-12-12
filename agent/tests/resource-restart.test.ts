@@ -131,6 +131,18 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
         status: 'completed',
         results: [{nodeId: 'prepare-v1'}, {nodeId: 'publish-v1'}],
       });
+      expect(after.output.dispatch).toEqual({
+        outcomes: [
+          'InvalidStageDag',
+          'InvalidStageDag',
+          'InvalidStageDag',
+          'InvalidStageDag',
+          'InvalidStageResult',
+          'ActivityFailure',
+          'completed',
+        ],
+        probes: ['retry-read', 'retry-read', 'unknown-write', 'wrong-output'],
+      });
       expect(after.output.fresh).toBe('RUNNING');
       expect(after.executions).toEqual([
         {

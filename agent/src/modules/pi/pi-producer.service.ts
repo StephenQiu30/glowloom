@@ -144,6 +144,8 @@ export interface GenerateOptions {
   runBudget?: RunLoopBudget;
   includeToolOperator?: boolean;
   delegation?: PiSubAgentAssignment;
+  /** Validate the assigned step before publishing a successful expert event. */
+  validateAssignedResult?: () => void;
   declaredTools?: readonly string[];
   stageAllowedTools?: readonly string[];
   abortSignal: AbortSignal;
@@ -854,6 +856,10 @@ export function createScopedPiProducer(
             allowLengthContinuation: false,
           });
           signal.throwIfAborted();
+          if (options.delegation && !result.truncated) {
+            if (!result.text.trim()) throw new Error('plan_step_output_empty');
+            options.validateAssignedResult?.();
+          }
           status = result.truncated ? 'truncated' : 'completed';
           return result;
         } finally {

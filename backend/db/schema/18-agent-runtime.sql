@@ -61,6 +61,27 @@ CREATE TABLE agent.service_runs (
 CREATE INDEX service_runs_history ON agent.service_runs(session_id, accepted_revision DESC, id);
 CREATE INDEX service_runs_active_lease ON agent.service_runs(status, lease_until) WHERE status IN ('queued', 'running');
 
+-- Private execution checkpoints. Public events carry only a bounded projection.
+CREATE TABLE agent.plan_steps (
+    run_id uuid NOT NULL REFERENCES agent.service_runs(id) ON DELETE CASCADE,
+    plan_id text NOT NULL,
+    version integer NOT NULL CHECK (version > 0),
+    step_id text NOT NULL,
+    ordinal integer NOT NULL CHECK (ordinal BETWEEN 0 AND 5),
+    definition jsonb NOT NULL,
+    capability_digest text NOT NULL,
+    operations jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(operations) = 'object'),
+    state text NOT NULL CHECK (state IN ('pending','ready','running','completed','failed','skipped','waiting_approval')),
+    output_text text,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (run_id, plan_id, version, step_id),
+    UNIQUE (run_id, version, ordinal),
+    CHECK ((state = 'completed') = (output_text IS NOT NULL))
+);
+REVOKE ALL ON agent.plan_steps FROM PUBLIC;
+GRANT SELECT, INSERT ON agent.plan_steps TO glowloom_agent;
+GRANT UPDATE (state, output_text, operations, updated_at) ON agent.plan_steps TO glowloom_agent;
+
 CREATE TABLE agent.service_run_events (
     run_id uuid NOT NULL REFERENCES agent.service_runs(id) ON DELETE CASCADE,
     seq bigint NOT NULL CHECK (seq > 0),

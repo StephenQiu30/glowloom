@@ -554,6 +554,36 @@ describe('Pi creative runtime with the Vercel gateway', () => {
 });
 
 describe('assigned Pi sub-agents', () => {
+  it('records a failed delegation when a specialist claims completion without evidence', async () => {
+    gateway(() => '核对完成');
+    const runtime = createScopedPiProducer({
+      model: model(),
+      prompts,
+      stageOnly: false,
+      workspace: undefined,
+      extraInstructions: undefined,
+    });
+    const events: PiRuntimeEvent[] = [];
+    await expect(
+      runtime.generate('核对证据', {
+        ...defaultOptions,
+        delegation: {
+          id: 'reviewer',
+          role: 'continuity_reviewer',
+          delegationId: 'verify',
+          stepId: 'S1',
+        },
+        validateAssignedResult() {
+          throw new Error('plan_step_evidence_unconfirmed');
+        },
+        onEvent: event => events.push(event),
+      }),
+    ).rejects.toThrow('plan_step_evidence_unconfirmed');
+    expect(events.filter(e => e.type === 'delegation.end')).toEqual([
+      expect.objectContaining({status: 'failed', isError: true, stepId: 'S1'}),
+    ]);
+  });
+
   it('uses the assigned specialist role and shares the root budget with later steps', async () => {
     const requests = gateway(() => '核对完成');
     const runtime = createScopedPiProducer({

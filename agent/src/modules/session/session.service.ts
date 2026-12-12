@@ -1,3 +1,13 @@
+import {lookupOperation} from '../../infrastructure/go-business/operation-receipt.client.js';
+import {
+  ReviewAgentClient,
+  type ReviewCheckpoint,
+} from '../delegation/review-agent.client.js';
+import {SessionPlanService} from './session-plan.service.js';
+import type {
+  StepDispatch,
+  StartSessionPlan,
+} from '../orchestration/temporal/temporal.contracts.js';
 import {planProgress, planStepProgress} from './plan-progress.helper.js';
 import {createDelegationRecorder} from './delegation-recorder.helper.js';
 import {mediaPlanningContext} from './media-planning.helper.js';
@@ -156,6 +166,7 @@ export interface SessionServiceOptions {
   store: SessionStore;
   eventBus: RunEventBus;
   temporal?: TemporalRunGateway;
+  startSessionPlan?: StartSessionPlan;
   approval?: Pick<
     BusinessApproval,
     'prepare' | 'confirm' | 'lookupConfirmation'
@@ -163,6 +174,7 @@ export interface SessionServiceOptions {
   agentTeam: AgentTeam;
   mcpConfig: BusinessMcpConfig;
   mcpRegistryFile?: string;
+  reviewRegistryFile?: string;
   skills: SkillRegistry;
   dynamicSkills?: DynamicSkillRegistryService;
   pipelines?: PipelineRegistry;
@@ -999,6 +1011,10 @@ export class SessionService implements AgentApplication {
     this.activeControllers.clear();
   }
 
+  pollSessionStep(input: StepDispatch) {
+    return this.options.store.checkpoints.poll(input);
+  }
+
   private async runRecoverySweep(): Promise<void> {
     if (this.stopping || this.recovering) return;
     this.recovering = true;
@@ -1019,6 +1035,40 @@ export class SessionService implements AgentApplication {
       }
       const expired = await this.options.store.claimExpiredRuns(10);
       for (const run of expired) {
+        let code = 'lease_expired_recovered';
+        if (
+          this.options.startSessionPlan &&
+          !run.workflow_run_id &&
+          !this.activeControllers.has(run.id)
+        ) {
+          const recovered = await this.options.store.checkpoints.reclaim(
+            run.id,
+            this.ownerId,
+            this.options.leaseMs,
+          );
+          if (recovered) {
+            void this.executeRun(
+              run.id,
+              recovered.input,
+              undefined,
+              recovered.plan,
+            );
+            continue;
+          }
+          const signal = AbortSignal.timeout(5000);
+          code = await this.options.store.checkpoints.reconcileInterrupted(
+            run.id,
+            async op =>
+              (
+                await lookupOperation(
+                  this.options.mcpConfig,
+                  run.id,
+                  op,
+                  signal,
+                )
+              ).receipt_id,
+          );
+        }
         if (run.workflow_run_id) {
           await this.publishEvents(
             await this.options.store.transitionRun(
@@ -1037,8 +1087,8 @@ export class SessionService implements AgentApplication {
               ['queued', 'running'],
               'failed',
               'run.failed',
-              {code: 'lease_expired_recovered'},
-              {expired: true, errorCode: 'lease_expired_recovered'},
+              {code},
+              {expired: true, errorCode: code},
             ),
           );
         }
@@ -1328,6 +1378,7 @@ export class SessionService implements AgentApplication {
     runId: string,
     input: StartRunInput,
     domain?: DomainSnapshot,
+    resumedPlan?: TaskPlanSnapshot,
   ): Promise<void> {
     let lastTaskPlan: TaskPlanSnapshot | undefined;
     let failedPlan = false;
@@ -1337,11 +1388,14 @@ export class SessionService implements AgentApplication {
     this.activeControllers.set(runId, controller);
     const leaseTimer = setInterval(
       () => {
-        void this.options.store.renewLease(
-          runId,
-          this.ownerId,
-          this.options.leaseMs,
-        );
+        void this.options.store
+          .renewLease(runId, this.ownerId, this.options.leaseMs)
+          .then(
+            renewed => {
+              if (!renewed) controller.abort();
+            },
+            () => controller.abort(),
+          );
       },
       Math.max(2000, Math.floor(this.options.leaseMs / 3)),
     );
@@ -1428,7 +1482,7 @@ export class SessionService implements AgentApplication {
         ...(modelProtocol ? {protocol: modelProtocol} : {}),
         reserveModelRequest: async () => {
           await authorize();
-          return this.options.store.reserveModelRequest(runId);
+          return this.options.store.reserveModelRequest(runId, this.ownerId);
         },
       };
       const stepTimeoutMs = this.options.stepTimeoutMs ?? 120_000;
@@ -1634,7 +1688,7 @@ export class SessionService implements AgentApplication {
                 'Domain tool grant changed',
               );
           }
-          return this.options.store.reserveToolStep(runId);
+          return this.options.store.reserveToolStep(runId, this.ownerId);
         },
         signal: controller.signal,
         onTaskProgress: async progress => {
@@ -1714,11 +1768,13 @@ export class SessionService implements AgentApplication {
                     controller.signal.throwIfAborted();
                     const {expected_canvas_revision, ...target} =
                       proposalToolInputs[canonical].parse(args);
-                    const budget =
-                      await this.options.store.reserveToolStep(runId);
+                    const budget = await this.options.store.reserveToolStep(
+                      runId,
+                      this.ownerId,
+                    );
                     if (!budget.allowed)
                       throw new Error('Tool step budget exhausted');
-                    const event = await this.options.store.handOffApproval(
+                    const events = await this.options.store.handOffApproval(
                       runId,
                       this.ownerId,
                       target,
@@ -1726,7 +1782,7 @@ export class SessionService implements AgentApplication {
                     );
                     approvalHandedOff = true;
                     controller.abort();
-                    await this.publishEvents([event]);
+                    await this.publishEvents(events);
                     await this.dispatchTemporal({
                       kind: 'run',
                       subject_id: runId,
@@ -2061,6 +2117,7 @@ export class SessionService implements AgentApplication {
         this.options.store,
         this.options.eventBus,
         () => approvalHandedOff,
+        this.ownerId,
       );
 
       const projectMemorySnapshot = this.extractProjectMemorySnapshot(
@@ -2228,7 +2285,7 @@ export class SessionService implements AgentApplication {
           this.privateVectorIndex,
         );
         const intentClassification =
-          orchestratorMode === 'off'
+          resumedPlan || orchestratorMode === 'off'
             ? undefined
             : await intentRouter.classify({
                 goal: ragQuestion,
@@ -2587,7 +2644,7 @@ export class SessionService implements AgentApplication {
           ? this.options.pipelines?.get(staticPipelineId)
           : undefined;
 
-        if (staticPipelineId && !staticPipeline)
+        if (!resumedPlan && staticPipelineId && !staticPipeline)
           throw new DomainError(
             'domain_dependency_unavailable',
             '指定的工作流不可用。',
@@ -2595,7 +2652,8 @@ export class SessionService implements AgentApplication {
         // L3 Plan-and-Execute DAG Orchestration for composite multi-domain tasks or static pipelines (Design 56 §4.3 / Design 57 §4.3).
         if (
           !delegated &&
-          (intentClassification?.complexity === 'planned_dag' ||
+          (resumedPlan ||
+            intentClassification?.complexity === 'planned_dag' ||
             Boolean(staticPipeline)) &&
           !domain &&
           !draftTarget &&
@@ -2615,48 +2673,86 @@ export class SessionService implements AgentApplication {
             };
           const taskPlanner = new TaskPlannerService(this.gatewayOrchestrator);
           const taskOrchestrator = new TaskOrchestratorService(taskPlanner);
-          const plan = await taskPlanner.buildPlan({
-            goal: ragQuestion,
-            intent: effectiveIntent,
-            availableToolNames: Object.keys(modelTools),
-            confirmedConstraints: projectMemorySnapshot.constraints,
-            mode: orchestratorMode,
-            ...(staticPipeline ? {staticPipeline} : {}),
-            identity: mcpIdentity,
-            ...(modelKey ? {modelKey} : {}),
-            signal: controller.signal,
-          });
+          const plan =
+            resumedPlan ??
+            (await taskPlanner.buildPlan({
+              goal: ragQuestion,
+              intent: effectiveIntent,
+              availableToolNames: Object.keys(modelTools),
+              confirmedConstraints: projectMemorySnapshot.constraints,
+              mode: orchestratorMode,
+              ...(staticPipeline ? {staticPipeline} : {}),
+              identity: mcpIdentity,
+              ...(modelKey ? {modelKey} : {}),
+              signal: controller.signal,
+            }));
           if (plan) {
             lastTaskPlan = plan;
-            await this.emitDurableEvent(
-              runId,
-              'plan.created',
-              planProgress(plan),
-            );
+            const durable = this.options.startSessionPlan
+              ? new SessionPlanService(
+                  this.options.store.checkpoints,
+                  this.options.startSessionPlan,
+                  runId,
+                  this.ownerId,
+                  input.identity.projectId,
+                  controller.signal,
+                  events => this.publishEvents(events),
+                )
+              : undefined;
+            if (!durable)
+              await this.emitDurableEvent(
+                runId,
+                'plan.created',
+                planProgress(plan),
+              );
 
             const fullSupervisedTools =
               this.toolOrchestrator.superviseToolset(modelTools);
             const stageSkill = (step: TaskPlanStep) =>
               packages.find(pkg => pkg.name === step.skillName);
-            const stepTools = (step: TaskPlanStep) => {
-              const scoped = this.toolOrchestrator.pruneToolsForIntent(
+            const stepTools = (step: TaskPlanStep) =>
+              this.toolPolicy.filterStepTools(
                 fullSupervisedTools,
-                effectiveIntent,
-                step.allowedTools,
-              ).tools;
-              return step.skillName
-                ? filterToolsByAllowlist(
-                    scoped,
-                    stageSkill(step)?.allowedTools ?? [],
-                  )
-                : scoped;
-            };
+                step,
+                step.skillName
+                  ? (stageSkill(step)?.allowedTools ?? [])
+                  : undefined,
+              );
+            const missingCapability = (step: TaskPlanStep) =>
+              (step.requiresCapability ||
+                step.allowedTools.length > 0 ||
+                ['retrieve', 'tool', 'approval'].includes(step.kind)) &&
+              (Object.keys(stepTools(step)).length === 0 ||
+                (step.requiresWrite === true &&
+                  !Object.values(stepTools(step)).some(
+                    tool => resolveToolEffect(tool) === 'write',
+                  )));
             const isReadOnlyStep = (step: TaskPlanStep) =>
+              !missingCapability(step) &&
               step.kind !== 'approval' &&
               Object.values(stepTools(step)).every(
                 tool => resolveToolEffect(tool) === 'read',
               );
+            const activate = (snapshot: TaskPlanSnapshot) =>
+              durable?.activate(snapshot, isReadOnlyStep, step => [
+                stageSkill(step)?.digest,
+                Object.entries(stepTools(step))
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .map(([name, resource]) => [
+                    name,
+                    resolveToolEffect(resource),
+                    resource &&
+                    typeof resource === 'object' &&
+                    'mcp' in resource
+                      ? resource.mcp
+                      : null,
+                  ]),
+              ]);
+            await activate(plan);
             const dagResult = await taskOrchestrator.executePlan({
+              ...(durable
+                ? {loadConfirmedOutput: durable.load.bind(durable)}
+                : {}),
               isReadOnlyStep,
               mayRecoverStep: step => !step.skillName && isReadOnlyStep(step),
               plan,
@@ -2665,23 +2761,49 @@ export class SessionService implements AgentApplication {
               signal: controller.signal,
               onPlanUpdated: async updatedPlan => {
                 lastTaskPlan = updatedPlan;
+                if (durable) return activate(updatedPlan);
                 await this.emitDurableEvent(
                   runId,
                   'plan.created',
                   planProgress(updatedPlan),
                 );
               },
-              onStepUpdated: async (activePlan, step) => {
+              onStepUpdated: async (activePlan, step, output) => {
                 lastTaskPlan = activePlan;
+                if (durable) return durable.update(activePlan, step, output);
                 await this.emitDurableEvent(runId, 'plan.step.updated', {
                   plan_id: activePlan.planId,
                   version: activePlan.version,
                   ...planStepProgress(step),
                 });
               },
-              runStep: async ({step, upstreamSummaries, signal}) => {
+              runStep: async ({
+                planId,
+                version,
+                step,
+                upstreamSummaries,
+                signal,
+              }) => {
                 const available = stepTools(step);
-                const stepExecution = observeStepToolExecution(available);
+                const stepExecution = observeStepToolExecution(available, {
+                  ...(durable
+                    ? {
+                        journal: (operation, receiptId) =>
+                          this.options.store.checkpoints.recordOperation(
+                            runId,
+                            this.ownerId,
+                            planId,
+                            version,
+                            step.stepId,
+                            operation,
+                            receiptId,
+                          ),
+                      }
+                    : {}),
+                  planId,
+                  version,
+                  stepId: step.stepId,
+                });
                 const upstreamText = upstreamSummaries.length
                   ? `\n\n上游已完成步骤结论（供衔接参考）：\n${upstreamSummaries.map(u => `- [${u.stepId} ${u.title}] ${u.summary}`).join('\n')}`
                   : '';
@@ -2689,17 +2811,139 @@ export class SessionService implements AgentApplication {
                 const role =
                   step.role === 'producer' ? 'tool_operator' : step.role;
                 try {
-                  if (
-                    (step.allowedTools.length > 0 ||
-                      step.kind === 'tool' ||
-                      step.kind === 'approval') &&
-                    Object.keys(available).length === 0
-                  ) {
+                  if (missingCapability(step)) {
                     throw new Error('plan_step_capability_unavailable');
                   }
                   const pinned = stageSkill(step);
                   if (step.skillName && !pinned)
                     throw new Error('plan_step_skill_unavailable');
+                  if (step.remoteReview) {
+                    if (
+                      !durable ||
+                      !this.options.reviewRegistryFile ||
+                      !pinned ||
+                      role !== 'continuity_reviewer'
+                    )
+                      throw new Error('plan_step_remote_review_unavailable');
+                    const delegationId = runIdentifier(
+                      runId,
+                      `plan:${planId}:v${version}:step:${step.stepId}`,
+                    );
+                    const checkpoint = (next?: ReviewCheckpoint) =>
+                      this.options.store.checkpoints.review(
+                        runId,
+                        this.ownerId,
+                        planId,
+                        version,
+                        step.stepId,
+                        next,
+                      );
+                    const prior = await checkpoint();
+                    const sources =
+                      prior?.sources ??
+                      evidence.sources.map(
+                        ({key, kind, id, part, version}) => ({
+                          key,
+                          kind,
+                          id,
+                          part,
+                          version,
+                        }),
+                      );
+                    if (!sources.length)
+                      throw new Error('plan_step_remote_review_unavailable');
+                    const verify = async () => {
+                      for (const {key, ...pin} of sources) {
+                        signal.throwIfAborted();
+                        if (!runBudget.takeToolCall())
+                          throw new Error('plan_step_budget_exhausted');
+                        await openPinnedEvidence(
+                          available,
+                          pin,
+                          runIdentifier(delegationId, key),
+                          signal,
+                        );
+                        if (
+                          !evidence.sources.some(
+                            s =>
+                              s.key === key &&
+                              s.kind === pin.kind &&
+                              s.id === pin.id &&
+                              s.version === pin.version &&
+                              s.part === pin.part,
+                          )
+                        )
+                          throw new Error('plan_step_evidence_changed');
+                      }
+                    };
+                    if (
+                      !runBudget.takeToolCall() ||
+                      (!prior &&
+                        !(
+                          await this.options.store.reserveToolStep(
+                            runId,
+                            this.ownerId,
+                          )
+                        ).allowed)
+                    )
+                      throw new Error('plan_step_budget_exhausted');
+                    const event = {
+                      expertId: 'continuity_reviewer',
+                      role,
+                      stepId: step.stepId,
+                      delegationId,
+                      configurationDigest: pinned.digest,
+                      toolNames: Object.keys(available),
+                    } as const;
+                    const started = Date.now();
+                    await recordDelegation({
+                      ...event,
+                      type: 'delegation.start',
+                      remainingBudget: runBudget.remaining(),
+                    });
+                    let completed = false;
+                    try {
+                      await verify();
+                      const review = await new ReviewAgentClient(
+                        this.options.reviewRegistryFile,
+                      ).run(
+                        {
+                          runId,
+                          projectId: identity.projectId,
+                          actorId: identity.actorId,
+                          scopeId: identity.scopeId,
+                          orgId: identity.orgId,
+                          stepId: step.stepId,
+                          delegationId,
+                          skill: pinned.name,
+                          skillDigest: pinned.digest,
+                          sources,
+                        },
+                        signal,
+                        async next => {
+                          await checkpoint(next);
+                        },
+                        prior,
+                      );
+                      await verify();
+                      const text = evidence.review(JSON.stringify(review));
+                      completed = true;
+                      return {text};
+                    } finally {
+                      await recordDelegation({
+                        ...event,
+                        type: 'delegation.end',
+                        remainingBudget: runBudget.remaining(),
+                        isError: !completed,
+                        status: completed
+                          ? 'completed'
+                          : signal.aborted
+                            ? 'cancelled'
+                            : 'failed',
+                        durationMs: Date.now() - started,
+                      });
+                    }
+                  }
                   const worker = pinned
                     ? await createProducer(await skillWorkspace([pinned]))
                     : producer;
@@ -2709,7 +2953,25 @@ export class SessionService implements AgentApplication {
                       step_id: step.stepId,
                       skill_digest: pinned.digest,
                     });
+                  const validateAssignedResult = () => {
+                    if (approvalHandedOff) return;
+                    stepExecution.requireConfirmedWrites(step.kind === 'tool');
+                    if (
+                      step.kind === 'retrieve' &&
+                      step.domain === 'knowledge_research'
+                    )
+                      stepExecution.requireEvidence(
+                        evidence.sources.map(source => source.key),
+                      );
+                    else if (step.kind === 'retrieve')
+                      stepExecution.requireToolResult();
+                    if (step.kind === 'tool') stepExecution.requireToolResult();
+                    if (step.kind === 'approval') {
+                      throw new Error('plan_step_approval_missing');
+                    }
+                  };
                   const stepGen = await worker.generate(stepPrompt, {
+                    validateAssignedResult,
                     runBudget,
                     delegation: {
                       id: role,
@@ -2718,7 +2980,7 @@ export class SessionService implements AgentApplication {
                       stepId: step.stepId,
                       delegationId: runIdentifier(
                         runId,
-                        `plan:${plan.planId}:step:${step.stepId}`,
+                        `plan:${planId}:v${version}:step:${step.stepId}`,
                       ),
                     },
                     ...skillUsage,
@@ -2759,10 +3021,7 @@ export class SessionService implements AgentApplication {
                       waitingApproval: true,
                     };
                   }
-                  stepExecution.requireConfirmedWrites();
-                  if (step.kind === 'approval') {
-                    throw new Error('plan_step_approval_missing');
-                  }
+                  if (!stepGen.truncated) validateAssignedResult();
                   return {
                     text: stepGen.text ?? '',
                     truncated: !!stepGen.truncated,
@@ -2786,6 +3045,7 @@ export class SessionService implements AgentApplication {
               orchestrationAudit.replanCount = dagResult.plan.replanCount;
             }
             if (dagResult.status === 'waiting_approval' || approvalHandedOff) {
+              await durable?.settle();
               persistContextAudit();
               return '';
             }
@@ -2800,10 +3060,12 @@ export class SessionService implements AgentApplication {
                     step.status === 'skipped'),
               )
             ) {
+              await durable?.settle();
               failedPlan = true;
               persistContextAudit();
               throw new Error('Required plan step incomplete');
             }
+            await durable?.finish();
             const combinedDraft = dagResult.stepOutputs
               .map(o => `### ${o.title}\n\n${o.text.trim()}`)
               .join('\n\n');
@@ -2953,6 +3215,7 @@ export class SessionService implements AgentApplication {
             'run.completed',
             {episode_storyboard: progress},
             {
+              leaseOwner: this.ownerId,
               assistantText: `本集 ${progress.scenes} 场分镜已齐备。本轮完成 ${progress.written} 场，其余沿用已有分镜。`,
             },
           ),
@@ -3198,53 +3461,49 @@ export class SessionService implements AgentApplication {
             }
           : {}),
       });
-      await this.publishEvents(
-        await this.options.store.transitionRun(
-          runId,
-          ['running'],
-          'completed',
-          'run.completed',
-          {
-            ...(evidence.sources.length
-              ? {project_evidence: evidence.sources}
-              : {}),
-            ...(persistedCanvasScene
-              ? {canvas_scene: persistedCanvasScene}
-              : {}),
-            ...(memoryUpdates.length > 0
-              ? {memory_updates: memoryUpdates}
-              : {}),
-            ...(lastIntentClassification
-              ? {
-                  intent: {
-                    primary_domain: lastIntentClassification.primaryDomain,
-                    secondary_domains:
-                      lastIntentClassification.secondaryDomains,
-                    complexity: lastIntentClassification.complexity,
-                    confidence: lastIntentClassification.confidence,
-                    source: lastIntentClassification.source,
-                    recommended_skills:
-                      lastIntentClassification.recommendedSkills,
-                  },
-                }
-              : {}),
-            ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
-            ...(proposal
-              ? {shot_field_proposal: proposal}
-              : delivery
-                ? {canvas_draft: delivery}
-                : missing.length
-                  ? {missing_tools: missing}
-                  : {}),
-          },
-          {
-            assistantText,
-            ...(collectedReasoningParts.length > 0
-              ? {reasoningText: collectedReasoningParts.join('\n\n')}
-              : {}),
-          },
-        ),
+      const completedEvents = await this.options.store.transitionRun(
+        runId,
+        ['running'],
+        'completed',
+        'run.completed',
+        {
+          ...(evidence.sources.length
+            ? {project_evidence: evidence.sources}
+            : {}),
+          ...(persistedCanvasScene ? {canvas_scene: persistedCanvasScene} : {}),
+          ...(memoryUpdates.length > 0 ? {memory_updates: memoryUpdates} : {}),
+          ...(lastIntentClassification
+            ? {
+                intent: {
+                  primary_domain: lastIntentClassification.primaryDomain,
+                  secondary_domains: lastIntentClassification.secondaryDomains,
+                  complexity: lastIntentClassification.complexity,
+                  confidence: lastIntentClassification.confidence,
+                  source: lastIntentClassification.source,
+                  recommended_skills:
+                    lastIntentClassification.recommendedSkills,
+                },
+              }
+            : {}),
+          ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
+          ...(proposal
+            ? {shot_field_proposal: proposal}
+            : delivery
+              ? {canvas_draft: delivery}
+              : missing.length
+                ? {missing_tools: missing}
+                : {}),
+        },
+        {
+          leaseOwner: this.ownerId,
+          assistantText,
+          ...(collectedReasoningParts.length > 0
+            ? {reasoningText: collectedReasoningParts.join('\n\n')}
+            : {}),
+        },
       );
+      if (!completedEvents.length) return;
+      await this.publishEvents(completedEvents);
       void this.persistPostRunMemoryAndSkills({
         runId,
         sessionId: input.sessionId,
@@ -3295,6 +3554,7 @@ export class SessionService implements AgentApplication {
               : {}),
           },
           {
+            leaseOwner: this.ownerId,
             ...(unconfirmedDraft && !failedDomainTool
               ? {assistantText: unconfirmedDraft}
               : {}),
@@ -3651,10 +3911,17 @@ export class SessionService implements AgentApplication {
     eventType: string,
     payload: Record<string, unknown>,
   ): Promise<void> {
-    const event = await this.options.store.appendEvent(runId, eventType, {
-      ...payload,
-      root_run_id: runId,
-    });
+    const event = await this.options.store.appendEvent(
+      runId,
+      eventType,
+      {
+        ...payload,
+        root_run_id: runId,
+      },
+      eventType === 'plan.step.updated' && payload.status === 'waiting_approval'
+        ? {approvalHandoff: true}
+        : this.ownerId,
+    );
     await this.publishEvents([event]);
   }
 }

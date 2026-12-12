@@ -160,8 +160,17 @@ func TestHarnessMCPTaskWaitAndOperationID(t *testing.T) {
 	polls := 0
 	var capturedCallIDs []uuid.UUID
 
+	runID := uuid.New()
 	caps := app.Capabilities{
 		Tools: []app.Tool{
+			{Descriptor: app.ToolDescriptor{Name: "script_save", Effect: "write", ContractVersion: "v1", Replay: "safe"},
+				Execute: func(_ context.Context, _ domain.Scope, id uuid.UUID, args json.RawMessage) (domain.CallResult, error) {
+					if strings.Contains(string(args), "glowloom.dev") {
+						return domain.CallResult{}, context.Canceled
+					}
+					capturedCallIDs = append(capturedCallIDs, id)
+					return domain.CallResult{Status: domain.CallStatusCompleted}, nil
+				}},
 			{
 				Descriptor: app.ToolDescriptor{
 					Name:   "media_submit_image",
@@ -200,6 +209,7 @@ func TestHarnessMCPTaskWaitAndOperationID(t *testing.T) {
 
 	callMCP := func(body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), stdhttp.MethodPost, "/internal/agent-mcp", bytes.NewBufferString(body))
+		req.Header.Set("X-Glowloom-Run-Id", runID.String())
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-Agent-Audience", "agent-business")
 		req.Header.Set("Content-Type", "application/json")
@@ -220,6 +230,31 @@ func TestHarnessMCPTaskWaitAndOperationID(t *testing.T) {
 		t.Fatalf("expected deterministic identical callID for replayed operationId, got %v", capturedCallIDs)
 	}
 
+	listed := callMCP(`{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}`)
+	if !strings.Contains(listed.Body.String(), "glowloom.dev/capability") {
+		t.Fatal(listed.Body.String())
+	}
+	const contract = `{"capability_id":"script_save","contract_version":"v1","effect":"write","replay":"safe"}`
+	body := `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"script_save","arguments":{"title":"A"},"_meta":{"glowloom.dev/capability":` + contract + `,"glowloom.dev/operation-key":"` + strings.Repeat("a", 64) + `"}}}`
+	for _, invalid := range []string{
+		strings.Replace(body, "v1", "v2", 1), strings.Replace(body, "write", "read", 1),
+		strings.Replace(body, contract, contract[:len(contract)-1]+`,"extra":true}`, 1),
+		strings.Replace(body, strings.Repeat("a", 64), "short", 1),
+		strings.Replace(body, "glowloom.dev/capability", "missing", 1),
+	} {
+		rec := callMCP(invalid)
+		if !strings.Contains(rec.Body.String(), `"isError":true`) || len(capturedCallIDs) != 2 {
+			t.Fatalf("invalid contract accepted: %s", rec.Body.String())
+		}
+	}
+	callMCP(body)
+	callMCP(strings.Replace(body, `"A"`, `"B"`, 1))
+	callMCP(strings.Replace(body, strings.Repeat("a", 64), strings.Repeat("b", 64), 1))
+	runID = uuid.New()
+	callMCP(body)
+	if len(capturedCallIDs) != 6 || capturedCallIDs[2] != capturedCallIDs[3] || capturedCallIDs[2] == capturedCallIDs[4] || capturedCallIDs[2] == capturedCallIDs[5] {
+		t.Fatalf("unexpected replay identities: %v", capturedCallIDs)
+	}
 	// Built-in task_wait long-polls until task reaches completed.
 	waitRec := callMCP(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"task_wait","arguments":{"taskIds":["task-99"],"timeoutMs":400}}}`)
 	if waitRec.Code != stdhttp.StatusOK || !strings.Contains(waitRec.Body.String(), "completed") || polls < 2 {

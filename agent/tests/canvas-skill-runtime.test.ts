@@ -1,3 +1,5 @@
+import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
+import {workflowBundle} from './fixtures/workflow-bundle.js';
 import {resourceDirectory} from '../src/config/agent.config.js';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -36,6 +38,7 @@ afterAll(async () => {
   let db: ReturnType<typeof createPrismaDatabaseBundle>;
   let store: SessionStore;
   let service: SessionService;
+  let replaceSession: () => SessionService;
   const firstOutput = `已完成审查并读取固定版本的阶段契约。审查编号 ${randomUUID()}`;
   const secondOutput = '复核了上游审查意见。';
   const emptyTask = '空白输出样例';
@@ -188,24 +191,56 @@ afterAll(async () => {
         },
       ],
     });
+    pipelines.register({
+      id: 'pinned-review',
+      version: '1.0.0',
+      description: 'fixture',
+      defaultAspectRatio: '9:16',
+      stages: ['核对', '复核'].map((name, index) => ({
+        name,
+        id: 'check-' + index,
+        role: 'continuity_reviewer' as const,
+        skill: 'fixture-review',
+        maxReviewRounds: 1,
+      })),
+    });
+    const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
+    const temporal = address
+      ? await connectTemporalRuns(
+          {
+            address,
+            namespace:
+              process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default',
+            taskQueue: 'plan-' + randomUUID(),
+          },
+          workflowBundle,
+        )
+      : undefined;
     const team = createAgentTeam({
       gatewayConfig: gateway,
       prompts: new PromptRegistry(undefined, logger),
       skills,
       pipelines,
     });
-    service = new SessionService({
-      store,
-      eventBus,
-      agentTeam: team,
-      pipelines,
-      mcpConfig: gateway,
-      skills,
-      logger,
-      leaseMs: 30_000,
-      recoveryPollMs: 5_000,
-    });
-  });
+    replaceSession = () =>
+      new SessionService({
+        store,
+        ...(temporal ? {startSessionPlan: temporal.startSessionPlan} : {}),
+        eventBus,
+        agentTeam: team,
+        pipelines,
+        mcpConfig: gateway,
+        skills,
+        logger,
+        leaseMs: 30_000,
+        recoveryPollMs: 5_000,
+      });
+    service = replaceSession();
+    if (temporal) {
+      await temporal.startWorker(service);
+      closers.push(() => temporal.close());
+    }
+  }, 30000);
 
   async function createSession() {
     const identity = {actorId: randomUUID(), projectId: randomUUID()};
@@ -218,6 +253,110 @@ afterAll(async () => {
     });
     return {identity, session};
   }
+
+  (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
+    'dispatches a real Session plan through Temporal, persists outputs, and replays public steps',
+    async () => {
+      const {identity, session} = await createSession();
+      const accepted = await service.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal: '核对并复核',
+        manifest: {model_key: 'test-model', pipeline_id: 'pinned-review'},
+      });
+      const runId = String(accepted.root_run_id);
+      await retryAssertion(
+        async () =>
+          expect((await service.getRun(identity, runId)).state.status).toBe(
+            'completed',
+          ),
+        {timeout: 15000},
+      );
+      const rows = await db.db.planStep.findMany({
+        where: {runId},
+        orderBy: {ordinal: 'asc'},
+      });
+      expect(rows.map(row => [row.state, row.outputText])).toEqual([
+        ['completed', firstOutput],
+        ['completed', secondOutput],
+      ]);
+      const snapshot = await service.getRun(identity, runId);
+      expect(
+        snapshot.events
+          .filter(e => e.event_type === 'plan.step.updated')
+          .map(e => e.payload.status),
+      ).toEqual(['running', 'completed', 'running', 'completed']);
+      expect(requests).toHaveLength(2);
+    },
+    20000,
+  );
+
+  (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
+    'resumes a persisted plan on a replacement Session without repeating the first Pi task',
+    async () => {
+      const {identity, session} = await createSession();
+      const stopped = replaceSession();
+      const accepted = await stopped.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal: '接续核对',
+        manifest: {model_key: 'test-model', pipeline_id: 'pinned-review'},
+      });
+      const runId = String(accepted.root_run_id);
+      let shutdown: Promise<void> | undefined;
+      const off = stopped.subscribeRunEvents(runId, event => {
+        if (
+          event.event === 'plan.step.updated' &&
+          event.data.status === 'completed' &&
+          event.data.step_id === 'S1'
+        )
+          shutdown = stopped.stopRecovery();
+      });
+      await retryAssertion(() => expect(shutdown).toBeDefined(), {
+        timeout: 10000,
+      });
+      await shutdown;
+      off();
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      const replacement = replaceSession();
+      replacement.startRecovery();
+      try {
+        await retryAssertion(
+          async () =>
+            expect(
+              (await replacement.getRun(identity, runId)).state.status,
+            ).toBe('completed'),
+          {timeout: 15000},
+        );
+        const snapshot = await replacement.getRun(identity, runId);
+        expect(
+          snapshot.events.filter(e => e.event_type === 'plan.created'),
+        ).toHaveLength(1);
+        expect(
+          snapshot.events
+            .filter(e => e.event_type === 'plan.step.updated')
+            .map(e => [e.payload.step_id, e.payload.status]),
+        ).toEqual([
+          ['S1', 'running'],
+          ['S1', 'completed'],
+          ['S2', 'running'],
+          ['S2', 'completed'],
+        ]);
+        expect(requests).toHaveLength(2);
+        expect(JSON.stringify(requests[1])).toContain(firstOutput);
+      } finally {
+        await replacement.stopRecovery();
+      }
+    },
+    30000,
+  );
 
   it('replays the plan and fails a required approval without an available quote tool', async () => {
     const {identity, session} = await createSession();

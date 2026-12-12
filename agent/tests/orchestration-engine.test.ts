@@ -1082,3 +1082,95 @@ describe('plan write completion', () => {
     expect(executed).toEqual(['S1']);
   });
 });
+
+describe('planned step authorization and evidence', () => {
+  it('computes the effective role and skill intersection before classifying a step', () => {
+    const tools = {
+      glowloom_script_read: {
+        mcp: {_meta: {roles: ['script', 'qa'], effect: 'read'}},
+      },
+      glowloom_script_save: {
+        mcp: {_meta: {roles: ['script'], effect: 'write'}},
+      },
+    };
+    const policy = new ToolPolicyService();
+    const base = makeStep({
+      role: 'scriptwriter',
+      kind: 'delegate',
+      allowedTools: ['script_read', 'script_save'],
+    });
+    expect(Object.keys(policy.filterStepTools(tools, base))).toEqual(
+      Object.keys(tools),
+    );
+    expect(policy.filterStepTools(tools, base, [])).toEqual({});
+    expect(
+      policy.filterStepTools(tools, {...base, role: 'continuity_reviewer'}, [
+        'script_save',
+      ]),
+    ).toEqual({});
+    for (const kind of ['review', 'retrieve', 'reason']) {
+      expect(
+        Object.keys(policy.filterStepTools(tools, {...base, kind})),
+      ).toEqual(['glowloom_script_read']);
+    }
+  });
+  it('accepts verified sources only from this retrieval, never candidates or failed calls', async () => {
+    async function observe(name: string, result: unknown) {
+      const step = observeStepToolExecution({
+        [name]: {mcp: {_meta: {effect: 'read'}}, execute: async () => result},
+      });
+      await (step.tools[name] as {execute(): Promise<unknown>}).execute();
+      return step;
+    }
+    const evidence = [{citation: 'E1', version: 'v1', excerpt: '原文'}];
+    const verified = await observe('search_and_verify_project_knowledge', {
+      evidence,
+    });
+    expect(() => verified.requireEvidence(['E1'])).not.toThrow();
+    expect(() => verified.requireEvidence(['E2'])).toThrow(
+      'plan_step_evidence_unconfirmed',
+    );
+    for (const data of [
+      {evidence: []},
+      {isError: true, evidence},
+      {evidence: [{citation: 'E1'}]},
+    ]) {
+      const invalid = await observe(
+        'search_and_verify_project_knowledge',
+        data,
+      );
+      expect(() => invalid.requireEvidence(['E1'])).toThrow(
+        'plan_step_evidence_unconfirmed',
+      );
+    }
+    const candidates = await observe('glowloom_search_project_evidence', {
+      status: 'ok',
+      citation: 'E1',
+    });
+    expect(() => candidates.requireEvidence(['E1'])).toThrow(
+      'plan_step_evidence_unconfirmed',
+    );
+    const opened = await observe('glowloom_read_project_evidence', {
+      status: 'ok',
+      citation: 'E1',
+      items: [{version: 'v1', excerpt: '原文'}],
+    });
+    expect(() => opened.requireEvidence(['E1'])).not.toThrow();
+  });
+  it('allows text-only suggestions but requires confirmation once a write is attempted', async () => {
+    const step = observeStepToolExecution({
+      save: {
+        mcp: {_meta: {effect: 'write'}},
+        execute: async () => ({isError: true}),
+      },
+    });
+    expect(() => step.requireConfirmedWrites(false)).not.toThrow();
+    expect(() => step.requireToolResult()).toThrow(
+      'plan_step_tool_result_unconfirmed',
+    );
+    await (step.tools.save as {execute(): Promise<unknown>}).execute();
+    expect(() => step.requireConfirmedWrites(false)).toThrow(
+      'plan_step_write_receipt_unconfirmed',
+    );
+  });
+});

@@ -42,6 +42,8 @@ try {
   await pipelines.reload(skills);
   const pipeline = pipelines.get('resource-restart-example');
   const executions = [];
+  const probes = [];
+
   const worker = await Worker.create({
     connection: workerConnection,
     namespace,
@@ -49,6 +51,21 @@ try {
     workflowBundle: {codePath},
     activities: {
       async executeDagNode({runId, node, decisionId}) {
+        if (node.skill === 'dispatch-probe') {
+          probes.push(node.id);
+          if (node.id === 'unknown-write')
+            throw new Error('unknown write receipt');
+          if (
+            node.id === 'retry-read' &&
+            probes.filter(id => id === node.id).length === 1
+          )
+            throw new Error('transient read');
+          return {
+            nodeId: node.id === 'wrong-output' ? 'other' : node.id,
+            title: node.title,
+            text: 'ok',
+          };
+        }
         const [packages, pinnedPrompts] = await Promise.all([
           store.skillsForRun(runId),
           store.promptsForRun(runId),
@@ -126,6 +143,59 @@ try {
     throw new Error('Preparation did not complete before the approval gate');
   }
 
+  async function verifyDispatch() {
+    const root = {
+      id: 'root',
+      title: 'Probe',
+      skill: 'dispatch-probe',
+      after: [],
+    };
+    const capability = {
+      capabilityId: 'script_save',
+      contractVersion: 'v1',
+      effect: 'write',
+      replay: 'safe',
+    };
+    const scenarios = [
+      [root, {...root, id: 'cycle', after: ['cycle']}],
+      [root, root],
+      [root, {...root, id: 'missing', after: ['unknown']}],
+      [{...root, capability: {...capability, contractVersion: 'v2'}}],
+      [{...root, id: 'wrong-output'}],
+      [
+        {...root, id: 'unknown-write', capability},
+        {...root, id: 'never', capability},
+      ],
+      [
+        {
+          ...root,
+          id: 'retry-read',
+          capability: {
+            ...capability,
+            capabilityId: 'script_read',
+            effect: 'read',
+          },
+        },
+      ],
+    ];
+    const outcomes = await Promise.all(
+      scenarios.map(async nodes => {
+        const handle = await client.workflow.start(stageDagWorkflowType, {
+          taskQueue,
+          workflowId: randomUUID(),
+          workflowExecutionTimeout: '15 seconds',
+          args: [{runId: randomUUID(), projectId: randomUUID(), nodes}],
+        });
+        try {
+          return (await handle.result()).status;
+        } catch (error) {
+          return error.cause?.type ?? error.cause?.name;
+        }
+      }),
+    );
+    return {outcomes, probes: probes.sort()};
+  }
+
   const output = await worker.runUntil(async () => {
     if (phase === 'start') return {status: await startAtGate(originalId)};
     if (phase !== 'restore') throw new Error('Unknown restart phase');
@@ -140,7 +210,7 @@ try {
     await client.workflow
       .getHandle(freshId)
       .terminate('Fixture finished at the approval gate');
-    return {old, fresh};
+    return {old, fresh, dispatch: await verifyDispatch()};
   });
   process.stdout.write(
     JSON.stringify({
