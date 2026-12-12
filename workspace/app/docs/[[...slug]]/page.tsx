@@ -1,4 +1,4 @@
-import { numberedDocumentTitle, source } from '@/lib/source';
+import { documentTitle, numberedDocumentTitle, source } from '@/lib/source';
 import {
   DocsBody,
   DocsDescription,
@@ -21,10 +21,22 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const MDX = page.data.body;
   const markdownUrl = `${page.url}.md`;
   const RelativeLink = createRelativeLink(source, page);
+  const sourcePath = page.path;
+  const repository = `https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/`;
+  function resolveLink(href?: string) {
+    if (!href || /^(?:[a-z][a-z\d+.-]*:|[\/#?])/i.test(href)) return href;
+    const file = new URL(href, repository + 'workspace/' + sourcePath);
+    if (
+      !file.href.startsWith(repository + 'workspace/') ||
+      file.pathname.endsWith('/workspace/README.md')
+    )
+      return file.href;
+    return href.startsWith('.') ? href : './' + href;
+  }
 
   return (
     <DocsPage toc={page.data.toc} full={page.data.full}>
-      <DocsTitle>{page.data.title}</DocsTitle>
+      <DocsTitle>{documentTitle(page)}</DocsTitle>
       <DocsDescription className="mb-0">
         {page.data.description}
       </DocsDescription>
@@ -42,15 +54,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
               ? { h1: ({ id }) => (id ? <span id={id} /> : null) }
               : {}),
             a: ({ href, ...props }) => (
-              <RelativeLink
-                {...props}
-                // Fumadocs resolves file paths prefixed with ./ or ../.
-                href={
-                  href && !/^(?:[a-z][a-z\d+.-]*:|[/.#?])/i.test(href)
-                    ? `./${href}`
-                    : href
-                }
-              />
+              <RelativeLink {...props} href={resolveLink(href)} />
             ),
           })}
         />
@@ -60,7 +64,9 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
 }
 
 export async function generateStaticParams() {
-  return source.generateParams();
+  return source
+    .generateParams()
+    .map(({ slug }) => ({ slug: slug.map(decodeURI) }));
 }
 
 export async function generateMetadata(
@@ -71,7 +77,7 @@ export async function generateMetadata(
   if (!page) notFound();
 
   return {
-    title: page.data.title,
+    title: documentTitle(page),
     description: page.data.description,
     openGraph: {
       images: getPageImageUrl(page).url,

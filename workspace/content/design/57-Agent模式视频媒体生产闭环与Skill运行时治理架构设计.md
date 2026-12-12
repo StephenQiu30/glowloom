@@ -109,7 +109,9 @@ flowchart TB
 
 ## 4. 核心技术契约与详细设计
 
-### 4.1 Go MCP 媒体生产协议与确认一致性 {#go-mcp-media}
+<a id="go-mcp-media"></a>
+
+### 4.1 Go MCP 媒体生产协议与确认一致性
 
 1. **`quoteInput` 补齐 `MediaInputs`（`FR-MEDIA-01`）**：
    - 在 `backend/internal/app/agent/creation.go` 的 `quoteInput` 新增：
@@ -127,7 +129,9 @@ flowchart TB
      收紧为仅拦截跨画布越界：
      `g.Scope.CanvasID != nil && task.Source != nil && task.Source.CanvasID != *g.Scope.CanvasID`。
 
-### 4.2 Skill 运行时治理与契约统一 {#skill-runtime-governance}
+<a id="skill-runtime-governance"></a>
+
+### 4.2 Skill 运行时治理与契约统一
 
 1. **修复方法型 Skill 清空 MCP 工具（`FR-MEDIA-04`）**：
    - `agent/src/modules/session/session.service.ts` L1794–1798：
@@ -153,7 +157,9 @@ flowchart TB
    - `session.service.ts`：优先采用 `domain?.runtime?.reasoningEffort`（如 `canvas-scene-builder` 的 `medium`），缺省再按 `deliveryKind` 推导。
    - `agent/resources/skills/short-drama-produce/SKILL.md`：更新核心执行说明，明确在织光平台内优先调用 `catalog_models` → `operation_quote` / `operation_batch_quote`（含 `media_inputs`）→ `operation_propose` / `operation_batch_propose` 完成报价与人工审批。
 
-### 4.3 意图路由、工具白名单、DAG 审批与审计加固 {#orchestration-hardening}
+<a id="orchestration-hardening"></a>
+
+### 4.3 意图路由、工具白名单、DAG 审批与审计加固
 
 1. **全量 Go MCP 工具白名单对齐表（`FR-MEDIA-03`）**：
 
@@ -173,7 +179,9 @@ flowchart TB
    - 将 `this.contextMemory.recordContextManifest(...)` 移至 `generateText` 即将返回前的统一收口逻辑（`finally` 或各返回分支汇合点），确保 `orchestrationAudit` 内的 `taskPlanId`、`planStepCount`、`replanCount`、`criticAdjusted` 全部持久化到 PostgreSQL。
    - 在 `session.service.ts` 接入 `PipelineRegistry`：当 `input.manifest.pipeline_id` 指定已注册静态管线时，经 `TaskPlannerService.buildPlan({ staticPipeline })` 统一进入 `TaskOrchestratorService` 执行。
 
-### 4.4 前端对话内视频播放与审批体验闭环 {#frontend-video-loop}
+<a id="frontend-video-loop"></a>
+
+### 4.4 前端对话内视频播放与审批体验闭环
 
 1. **提取已确认单条与批量 `operation_id` 渲染 `<ConversationResults>`（`FR-MEDIA-08`）**：
    - 在 `frontend/src/components/conversations/conversation-state.ts` 新增纯函数 `readCompletedOperationIds(payload: unknown): string[]`，同时兼容解析：

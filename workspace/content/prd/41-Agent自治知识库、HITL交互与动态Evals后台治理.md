@@ -58,7 +58,9 @@
 | `BR-AGOV-04` | 动态 Evals 触发执行必须受单次预算上限与并发数限制，不得抢占线上创作会话配额或导致失控模型账单。 | 超预算时立即优雅中止剩余用例并标记 Run 为 `failed (budget_exceeded)`。 |
 | `BR-AGOV-05` | 管理后台 `/admin/agent-governance` 全量接口仅对 `platform_admin` 开放，记忆与对话内容在管理员视图默认做必要脱敏与最小披露。 | 普通用户或失效会话访问统一返回 `403` / `401`。 |
 
-## 5. 可观察验收标准 {#agent-gov-ac}
+<a id="agent-gov-ac"></a>
+
+## 5. 可观察验收标准
 
 - **`AC-AGOV-01`（统一 HITL 四类中断与五种动作）**：① `clarification`、`plan_review`、`action_approval`、`checkpoint_handoff` 均通过统一 `run.interrupted` 事件与 `<InterruptCard />` 渲染；② `approve` 计费提案后 DAG 自动续跑后续步骤；③ `edit` 可改参/改计划原地续跑；④ `reject_with_feedback` 不杀死 Run 且原地重规划；⑤ `autonomous` 模式仍强制拦截 Tier 2 计费动作。
 - **`AC-AGOV-02`（无 PDF/OCR 的知识写入质量闭环）**：① 乱码/空文档被门禁拦截且零 Embedding 消耗；② 合法 Markdown/DOCX/剧本按结构边界切分，所有分片字符偏移 100% 匹配原文，向量输入带 Contextual Header，原文分片不掺入合成头；③ 跨版本未变分片按 `content_hash` 复用向量；④ 每次入库在 `knowledge_ingestion_audits` 产出完整质量指标与告警。

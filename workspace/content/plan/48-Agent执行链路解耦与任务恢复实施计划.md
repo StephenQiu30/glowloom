@@ -1,6 +1,6 @@
 # Agent 执行链路解耦与任务恢复实施计划
 
-> 2026-12-11 · 实施计划草案，待评审与容量排序。主 PRD 为 [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac)，主设计为 [设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md)，需求来源为 [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)。既有 Agent Runtime 与 RAG 迁移见 [Plan43](43-Agent服务Pi架构重构执行计划.md)；Go 模块边界基线见 [Plan42](42-Go模块化单体架构改造执行计划.md)。本计划承接四个运行模块、主子 Agent 协作、业务能力与持久恢复的集成。现有 Runtime 与 RAG 迁移沿用 Plan43。
+> 2026-12-11 · 实施计划草案，待评审与容量排序。主 PRD 为 [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac)，主设计为 [设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md)，需求来源为 [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)。既有 Agent Runtime 与 RAG 迁移见 [Plan43](43-Agent服务Pi架构重构执行计划.md)；Go 模块边界基线见 [Plan42](42-Go模块化单体架构改造执行计划.md)。本计划承接四个运行模块、主子 Agent 协作、业务能力与持久恢复的集成。
 
 ## 1. 交付目标与来源 PRD
 
@@ -30,10 +30,10 @@
 
 | 模块 | 主 PRD | 模块实施计划 |
 | --- | --- | --- |
-| 感知 | [PRD42](../prd/42-Agent感知模块.md) | [Plan49](../plan/49-Agent感知模块实施计划.md) |
-| 决策 | [PRD43](../prd/43-Agent决策模块与运行循环.md) | [Plan50](../plan/50-Agent决策模块与运行循环实施计划.md) |
+| 感知 | [PRD42](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-42) | [Plan49](#plan-49) |
+| 决策 | [PRD43](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-43) | [Plan50](#plan-50) |
 | 记忆 | [PRD38](../prd/38-Agent短期记忆与长期记忆.md) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
-| 执行 | [PRD44](../prd/44-Agent执行模块与工具委派.md) | [Plan52](../plan/52-Agent执行模块与工具委派实施计划.md) |
+| 执行 | [PRD44](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-44) | [Plan52](#plan-52) |
 
 <a id="agent-implementation-gaps"></a>
 
@@ -71,17 +71,17 @@
 | --- | --- | --- | --- |
 | T-ORCH-01 · 现状基线 | 盘点需求38/设计56/PRD39和源码；为 AC-ORCH-01～08逐项记录已实现、部分实现、未接线或未验证；绘制 Go HTTP → gRPC → Session → MCP/gRPC → Go owner → SSE 的实际调用图，并标记纯组合根依赖与业务规则泄漏。与 Plan42/43/44 去重。 | 当前代码事实、模块依赖表、待迁移 capability 清单和验收差距表；不把历史计划中的设计目标误记为当前实现。 | AC-ORCH-01～13 的基线证据 |
 | T-ORCH-02 · 合同与依赖门禁 | 先确定能力 descriptor、版本化输入输出、effect、授权上下文、结构化错误、operation identity 和结果引用；增加 Agent/Go 依赖方向检查。runtime.proto 与 MCP 先做兼容增量，不改变现有调用者的语义。 | 旧调用仍可工作；新增合同拒绝未知版本/字段；静态检查能拦截 Agent 内核导入具体领域包、业务域反向依赖 Agent 或越层访问存储。 | AC-ORCH-09 |
-| T-ORCH-03 · 领域能力接入联验 | 按 [Plan52 T-EXEC-01](../plan/52-Agent执行模块与工具委派实施计划.md) 获取首个 owner 读写能力与权限证据。 | 核对能力注册、回执和兼容接口，再将第二领域接到相同合同。 | AC-ORCH-03、04、09 |
+| T-ORCH-03 · 领域能力接入联验 | 按 [Plan52 T-EXEC-01](#plan-52) 获取首个 owner 读写能力与权限证据。 | 核对能力注册、回执和兼容接口，再将第二领域接到相同合同。 | AC-ORCH-03、04、09 |
 | T-ORCH-04 · 四模块合同 | 在现有 NestJS Agent 宿主内定义感知、决策、记忆、执行各自的接口、状态归属与调用方向。Session 保留生命周期和事件。识别可直接复用的 IntentRouter、记忆仓储、工具策略、MCP、Pi 和调度实现。 | 合同测试可分别替换各模块。新增领域通过能力注册，现有入口继续可用。 | AC-ORCH-01～07、AC-ORCH-09、AC-ORCH-11 |
 | T-ORCH-05 · 能力版本与上下文类型化 | 将 StartRun、能力调用、owner snapshot 和错误响应逐步从开放 map/无版本 JSON 迁到类型化、版本化 DTO；能力快照在 Run 启动时冻结。过渡层仅负责旧合同转换，不承载新的领域判断。 | 双版本读写兼容条件清晰；旧 Run 可读旧合同，新 Run 使用明确版本；未授权能力不会因 Agent manifest 中的角色/Skill 值被放行。 | AC-ORCH-08、AC-ORCH-09 |
-| T-ORCH-09 · 四模块接入与 Loop 联验 | 汇总 [Plan49](../plan/49-Agent感知模块实施计划.md)、[Plan50](../plan/50-Agent决策模块与运行循环实施计划.md)、[Plan51](../plan/51-Agent记忆模块实施计划.md)、[Plan52](../plan/52-Agent执行模块与工具委派实施计划.md) 的接口与验收证据。 | 用两个入口验证感知与记忆快照进入决策，检查 Pi ReAct 工具观察回注与预算，最后核对执行结果及停止原因。 | AC-ORCH-11 |
-| T-ORCH-11 · 唯一通用主角色联验 | 先用三入口的获准取证对照同一主 Agent。依次接显式 Skill、画布节点、短剧场次和动态 DAG 的子任务，落实 [Plan50 T-DEC-04](50-Agent决策模块与运行循环实施计划.md#module-tasks) 与 [Plan52 T-EXEC-04](52-Agent执行模块与工具委派实施计划.md#module-tasks)。 | Run 直属主角色及其子任务的父 Run、步骤、角色、结果可核对。注册第二专家无需修改核心。旧入口的选区、进度、真实产物和回执语义通过回归。 | AC-ORCH-13 |
-| T-ORCH-10 · 工具调用 Agent 联验 | 按 [Plan52 T-EXEC-02](../plan/52-Agent执行模块与工具委派实施计划.md) 的委派合同串接跨集取证与画布写入。 | 同一 Run 中记录子任务、权限、取消、证据和 owner 回执，并对照主 Agent 汇总。 | AC-ORCH-09、12 |
-| T-ORCH-06 · 持久恢复联验 | 按 [Plan52 T-EXEC-03](../plan/52-Agent执行模块与工具委派实施计划.md) 运行 planned_dag 的实际 Runtime 到 Temporal 路径。 | 将相同 Run 的步骤、审批、账务和 owner 回执交叉核对。 | AC-ORCH-05、06、10 |
+| T-ORCH-09 · 四模块接入与 Loop 联验 | 汇总 [Plan49](#plan-49)、[Plan50](#plan-50)、[Plan51](../plan/51-Agent记忆模块实施计划.md)、[Plan52](#plan-52) 的接口与验收证据。 | 用两个入口验证感知与记忆快照进入决策，检查 Pi ReAct 工具观察回注与预算，最后核对执行结果及停止原因。 | AC-ORCH-11 |
+| T-ORCH-11 · 唯一通用主角色联验 | 先用三入口的获准取证对照同一主 Agent。依次接显式 Skill、画布节点、短剧场次和动态 DAG 的子任务，落实 [Plan50 T-DEC-04](#plan-50) 与 [Plan52 T-EXEC-04](#plan-52)。 | Run 直属主角色及其子任务的父 Run、步骤、角色、结果可核对。注册第二专家无需修改核心。旧入口的选区、进度、真实产物和回执语义通过回归。 | AC-ORCH-13 |
+| T-ORCH-10 · 工具调用 Agent 联验 | 按 [Plan52 T-EXEC-02](#plan-52) 的委派合同串接跨集取证与画布写入。 | 同一 Run 中记录子任务、权限、取消、证据和 owner 回执，并对照主 Agent 汇总。 | AC-ORCH-09、12 |
+| T-ORCH-06 · 持久恢复联验 | 按 [Plan52 T-EXEC-03](#plan-52) 运行 planned_dag 的实际 Runtime 到 Temporal 路径。 | 将相同 Run 的步骤、审批、账务和 owner 回执交叉核对。 | AC-ORCH-05、06、10 |
 | T-ORCH-07 · Run 状态回读 | 让 plan/step 状态和精炼结果引用进入既有 Run Event/context manifest 读模型；前端断线/刷新后按 run_id 回读正在运行、等待审批、待核实、部分完成或终态。恢复事件要与 Temporal/owner receipt 一致，避免仅重放临时 SSE 帧。 | 断线重连与页面刷新不丢同一 Run 状态；敏感业务正文仍按 Go 实时授权读取；临时事件序号不冒充持久状态。 | AC-ORCH-08、AC-ORCH-10 |
 | T-ORCH-08 · 跨层验收与渐进切换 | 对单一能力域先做影子/隔离对照，再按 capability 逐项切换；逐条运行 AC-ORCH-01～13，包含只读越权、旧合同兼容、写结果未知、Worker 重启、HITL、撤权和部分失败。只有该能力的回执/计费/状态一致后，才扩大适用范围。 | AC 全部达到后记录提交、环境、样例、实际结果和限制；发现双写、越权、重复扣费或状态虚报立即停止新路径并按原 owner receipt 对账。生产发布和真实付费仍单独授权。 | AC-ORCH-01～13 |
 
-同进程角色、能力合同和 Run 回读稳定后，接入 [Plan52 T-EXEC-05](52-Agent执行模块与工具委派实施计划.md#module-tasks) 的只读远端子 Agent。在隔离环境通过 AC-EXEC-05 后再评估远端写入。
+同进程角色、能力合同和 Run 回读稳定后，接入 [Plan52 T-EXEC-05](#plan-52) 的只读远端子 Agent。在隔离环境通过 AC-EXEC-05 后再评估远端写入。
 
 ### 切换与回退顺序
 
@@ -120,3 +120,99 @@
 - 检查导航、引用、模板必备章节及实际证据。发布、切生产或真实计费需要独立验收与授权。
 
 [Plan 导航](00-Plan导航.md) · [主 PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md) · [设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md) · [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)
+
+## 6. 模块任务与验收
+
+感知、决策、执行共用本计划的切换顺序。先核对当前实现，复用已满足条件的能力并取得当前版本证据。各模块记录版本、环境、样例、Run、结果和限制，再按第 4 节联验。记忆有独立的存储与迁移边界，见 [Plan51](51-Agent记忆模块实施计划.md)。
+
+<a id="plan-49"></a>
+
+### Plan49 · 感知
+
+> 2026-12-11 · 实施计划草案。主 PRD 为 [PRD42](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-42)，主设计为[设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-module-design)。
+
+交付可独立验收的 Agent 感知模块，落实 AC-PER-01～03。让创作者在首页 Agent 模式、画布 Agent 和短剧工作室提交同一目标时，系统能识别其当前选区、附件与项目事实，并在证据或目标不足时给出准确反馈。
+
+复用 Go 准入提供的资源范围、项目版本与回源 ACL。隔离样本包括两个项目、两个成员、有效与撤回的资料、已删除画布节点和不完整附件。用相同目标通过两个现有产品入口采样。
+
+现有迁移入口见 [SessionService](../../../agent/src/modules/session/session.service.ts)、[Agentic RAG](../../../agent/src/modules/rag/agentic-rag-orchestrator.service.ts)、[引用核验](../../../agent/src/modules/rag/citation-verifier.service.ts)。
+
+| 任务 ID | 前置与实施动作 | 交付与退出条件 | 对应验收 |
+| --- | --- | --- | --- |
+| T-PER-01 · 统一输入与目标引用 | 在 SessionService 的 Run 装配处提取输入投影，校验身份、选区、附件引用和版本，输出观察结果或缺项，由两个入口对照同一夹具。 | 可独立调用的感知接口及入口适配。目标引用、输入降级和缺项均有结构化结果。 | AC-PER-01 |
+| T-PER-02 · 当前项目的授权证据 | 组合 RAG 的候选召回、Go 权限回源与 CitationVerifier。观察仅携带已核验的来源标识、版本、引用以及不可用原因，保持数据与指令分离。 | 可复用的授权证据适配与输入标记。证据重新进入模型前复核当前授权。 | AC-PER-02 |
+| T-PER-03 · 缺项与故障反馈 | 将解析、证据为空、超时、冲突与权限阻断收口为感知结果类别，映射到澄清和部分结果，复用现有获准降级路径。 | 不会把超时当作事实为空的结构化状态，日志按 Run 关联。 | AC-PER-03 |
+
+#### 切换与回退
+
+先对比两入口的旧输入投影与新观察结果，再切只读取证。链路可以回退到原输入装配。任一版本出现证据泄露时，该来源停止进入模型上下文。
+
+| 验证 ID | 对应验收 | 验证步骤 | 实际证据 |
+| --- | --- | --- | --- |
+| QA-PER-01 | AC-PER-01 | 隔离 Go 与 Agent 从两个入口发起四类请求，核对传给决策的目标和实际写入数。 | 未运行 |
+| QA-PER-02 | AC-PER-02 | 隔离真实 Go ACL，受控检索返回混合候选。比较获准、撤权和跨项目的上下文证据与用户输出。 | 未运行 |
+| QA-PER-03 | AC-PER-03 | 故障注入比较日志、模型输入、引用 UI 与用户反馈，核对无未授权降级。 | 未运行 |
+
+<a id="plan-50"></a>
+
+### Plan50 · 决策
+
+> 2026-12-11 · 实施计划草案。主 PRD 为 [PRD43](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-43)，主设计为[设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-loop)。
+
+交付可独立验收的 Agent 决策模块，落实 AC-DEC-01～04。让创作者在同一入口获得与目标匹配的答复、澄清或复合任务交付。任务推进可以使用已获得的结果修正下一步，并在达到条件时结束。
+
+与感知、记忆、执行先对齐观察、快照、决策与回执结构。使用受控 Pi 模型、假执行接口、可预置时钟和预算，联合验收依赖 Plan49、51 和 52 的相关分支。
+
+现有迁移入口见 [IntentRouter](../../../agent/src/modules/orchestration/intent-router.service.ts)、[TaskPlanner](../../../agent/src/modules/orchestration/task-planner.service.ts)、[Pi Producer](../../../agent/src/modules/pi/pi-producer.service.ts)、[Pi 回归](../../../agent/tests/pi-runtime.test.ts)。
+
+| 任务 ID | 前置与实施动作 | 交付与退出条件 | 对应验收 |
+| --- | --- | --- | --- |
+| T-DEC-01 · 意图、Skill 与模式分流 | 将 IntentRouter 的输出收口为可判定的直答、澄清、执行、委派、计划、停止分支。接入观察与记忆快照，保留显式 Skill 优先。 | 意图和模式合同，已有入口和规则降级的对照样例。 | AC-DEC-01 |
+| T-DEC-02 · Agent Loop 与 ReAct 反馈 | 让主 Agent 驱动 Run 分支与汇总，Pi runLoop 驱动内层决策。使用一次共享 Run 预算消费，按调用 ID 反馈。接通取消、无进展和终止原因。 | 外层状态与 Pi 钩子映射，无重复调度的两步链，预算、退出与错误合同。 | AC-DEC-02 |
+| T-DEC-03 · 计划选择、局部重规划与汇总 | 从 TaskPlanner 产出计划与能力标签，校验依赖和预算，交给执行模块调度。用原计划回执与剩余目标局部重规划，复用 Critic 核对交付。 | 计划与执行分界，已完成步骤固定，非法计划有安全退出路径。 | AC-DEC-03 |
+| T-DEC-04 · 通用主 Agent 装配 | 从 SessionService 的普通、显式图及整集分镜入口收口到一个主 Agent 用例。当前 Producer 保留为通用身份。显式 Skill、短剧阶段和画布节点转成目标、范围与子任务合同。 | 入口装配与领域提示分离。三入口共享主用例，流程与领域配置不能替换主角色。 | AC-DEC-04 |
+
+#### 切换与回退
+
+先验证直答和澄清，再启用只读 ReAct，再连接复合计划。按新 Run 切换路径，旧 Run 使用原模式和计划版本。
+
+| 验证 ID | 对应验收 | 验证步骤 | 实际证据 |
+| --- | --- | --- | --- |
+| QA-DEC-01 | AC-DEC-01 | 使用受控分类响应和故障模拟，核对分流、Skill、SSE 与执行接口调用次数。 | 未运行 |
+| QA-DEC-02 | AC-DEC-02 | 用 Pi fixture 验证提案、观察回注与再选择，注入截断参数、重复失败、预算耗尽和用户中止。 | 未运行 |
+| QA-DEC-03 | AC-DEC-03 | 受控模型输出有效、成环、越权、超预算计划。核对节点派发、重规划次数和最终输出。 | 未运行 |
+| QA-DEC-04 | AC-DEC-04 | 用相同受控目标跑三个入口，核对实际主角色、显式选择、计划快照和最终交付。验证第二领域通过注册接入。 | 未运行 |
+
+<a id="plan-52"></a>
+
+### Plan52 · 执行与工具委派
+
+> 2026-12-11 · 实施计划草案。主 PRD 为 [PRD44](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-44)，主设计为[设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-delegation-design)。
+
+交付可独立验收的 Agent 执行模块，落实 AC-EXEC-01～05。让 Agent 工具调用、专家任务与长任务按授权行动，创作者能核对结果、审批、失败以及恢复状态。重试或重启后已完成写入和扣费只生效一次。
+
+实施前按[项目 Agent 协作与协议规范](../../PROJECT.md#agent-protocol-standards)记录规范版本、SDK、传输绑定与项目扩展。验证时在 QA-EXEC-01 和 QA-EXEC-05 分别记录双端握手与能力协商、协议错误和业务错误、与规范匹配的授权和结果。
+
+消费 Plan50 的模式、行动、计划输出，同时以稳定能力合同与领域 owner 开发隔离测试。长 DAG 依赖已具备原操作查询和幂等写的 owner、隔离 Temporal 和 Go 回执接口。
+
+现有迁移入口见 [工具监督](../../../agent/src/modules/tool-calling/tool-orchestrator.service.ts)、[Go 组合入口](../../../backend/internal/app/agent/wiring.go)、[DAG Workflow 定义](../../../agent/src/modules/orchestration/temporal/workflows/stage-dag.workflow.ts)、[DAG 回归](../../../agent/tests/orchestration-engine.test.ts)。
+
+| 任务 ID | 前置与实施动作 | 交付与退出条件 | 对应验收 |
+| --- | --- | --- | --- |
+| T-EXEC-01 · 统一受权执行 | 将 Pi 钩子、ToolPolicy、ToolOrchestrator 和 MCP 调用接入同一执行入口。Go 组合根逐域绑定 owner 查询和命令端口，执行时复核实时 ACL。 | 有效果分类、版本、超时、重试和 operation identity 的调用接口，支持旧 MCP 名称兼容。 | AC-EXEC-01 |
+| T-EXEC-02 · 工具调用 Agent 与领域专家 | 复用 Pi delegate 角色装配，增加工具调用角色和委派请求、结果合同。限定单层委派、父预算、有效工具集合和取消传播。统一回传依据、缺口与回执。 | 工具调用与专家委派共用监督路径，按 Run 与步骤有可核对的结果记录。 | AC-EXEC-02 |
+| T-EXEC-03 · 持久执行、回执和恢复 | 让实际 planned_dag 主路径启动 stageDagWorkflow，将 I/O 移至 Activity。按现有 HITL 合同等待，按 operation identity 对账，投影持久状态与回执到现有 Run 读模型。 | Runtime 到 Temporal 的真实接线，持久步骤与回读路径，通过版本保留旧 Run 的恢复能力。 | AC-EXEC-03 |
+| T-EXEC-04 · 真实子角色与步骤执行 | 用角色 ID 和能力版本驱动子 Agent 调度，替换按节点生成 stage-only Producer、按提示词模拟 DAG 专家两条路径。显式允许集合交集为空时返回能力缺失。由已核实的 effect、资源依赖与实际回执决定并发和完成。 | 步骤具有结构化派发和返回合同。专业步骤只作为子任务，确定命令使用执行模块，写入/等待/待核实按回执区分。 | AC-EXEC-04 |
+| T-EXEC-05 · A2A 跨服务委派 | 在统一委派接口增加 A2A HTTP+JSON v1.0 适配。配置 Agent Card、能力与授权。先实现两个独立进程的 SendMessage、GetTask、CancelTask。落定委派键与远端任务映射的持久化方案后，接入原 Run 回读和恢复。详见 [设计56 §4.13](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent)。 | 隔离的远端只读审稿服务可运行。一次中断、重复提交或 Worker 重启仍关联同一任务，有可复查的证据、状态与取消结果。 | AC-EXEC-05 |
+
+#### 切换与回退
+
+按 capability 先切只读再切一个非计费写。失败关闭新 Run 准入并核对在途回执。审批中、待核实和已受理步骤保留原操作身份，核对一致后再恢复准入。
+
+| 验证 ID | 对应验收 | 验证步骤 | 实际证据 |
+| --- | --- | --- | --- |
+| QA-EXEC-01 | AC-EXEC-01 | 在 Go owner 隔离环境验证旧合同、只读重试、版本拒绝、撤权、写结果未知和原回执查询。 | 未运行 |
+| QA-EXEC-02 | AC-EXEC-02 | 用现有 Pi fixture 加夹具工具覆盖参数修复、权限变化、预算耗尽和取消，并核对业务调用数。 | 未运行 |
+| QA-EXEC-03 | AC-EXEC-03 | 隔离 Temporal、PostgreSQL、Go 和 SSE，以三个故障点重复运行，核对 History、原回执、隔离账本和页面。 | 未运行 |
+| QA-EXEC-04 | AC-EXEC-04 | 在隔离场景核对步骤与实际 Pi 角色、允许能力交集、受限并发、等待状态、取消及写入回执。 | 未运行 |
+| QA-EXEC-05 | AC-EXEC-05 | 运行两个独立服务，记录协议版本、父 Run、委派 ID、远端 taskId 和 Artifact 引用。覆盖重复提交、回包丢失后重启、撤权、取消及能力版本不匹配，核对原 Run 与远端任务记录。 | 未运行 |

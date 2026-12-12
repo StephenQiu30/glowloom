@@ -1,5 +1,5 @@
 ---
-title: 01 · 织光总体架构设计
+title: 织光总体架构设计
 description: Glowloom 的通用创作 Agent、领域子 Agent 与 Skill、业务权威、部署拓扑及项目知识设计入口。
 ---
 

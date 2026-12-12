@@ -11,3 +11,5 @@ playwright-report
 
 public/design/project-knowledge/*.html
 public/design/project-knowledge/*.workflow.json
+
+public/design/workspace/guide.html

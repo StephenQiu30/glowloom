@@ -1,3 +1,4 @@
+import { domainTree, readDomains } from './domain-tree';
 import { llms, loader } from 'fumadocs-core/source';
 import { lucideIconsPlugin } from 'fumadocs-core/source/lucide-icons';
 import { docsRoute } from './shared';
@@ -31,6 +32,13 @@ const docs = defineDocs({
         sourceHeading: pageSchema.shape.title
           .optional()
           .transform(() => source.match(/^#\s+(.+)$/m)?.[1]),
+        domains: pageSchema.shape.title
+          .optional()
+          .transform(() =>
+            path.endsWith('requirement/00-需求导航.md')
+              ? readDomains(source)
+              : [],
+          ),
         archived: pageSchema.shape.full.default(false),
       }),
     postprocess: {
@@ -55,15 +63,24 @@ export const source = loader({
   plugins: [lucideIconsPlugin()],
 });
 
+export function documentTitle(
+  page: ReturnType<typeof source.getPages>[number],
+) {
+  if (page.data.domains.length) return '领域索引';
+  return page.data.title.replace(/^\d{2}-/, '');
+}
+
 export const searchableSource: typeof source = {
   ...source,
+  getPageTree: () => domainTree(source, documentTitle),
   getPages(language?: string) {
     return source.getPages(language).filter((page) => !page.data.archived);
   },
 };
 
 export const docsLlms = llms(searchableSource, {
-  renderPage: async (page) => `# ${page.data.title} (${page.url})
+  renderName: (node) => (typeof node.name === 'string' ? node.name : ''),
+  renderPage: async (page) => `# ${documentTitle(page)} (${page.url})
 
 ${await page.data.getText('processed')}`,
 });

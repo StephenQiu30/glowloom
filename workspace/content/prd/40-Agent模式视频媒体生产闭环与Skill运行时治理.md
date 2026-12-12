@@ -61,7 +61,9 @@
 | `BR-MEDIA-04` | Skill 向量索引必须基于当前项目全量已发现目录建立，严禁只写入单轮勾选的 1 个 Skill 污染组织向量库。 | Milvus 不可用时平滑降级全量目录词法匹配。 |
 | `BR-MEDIA-05` | 复合任务（`planned_dag`）推进到计费提案步时，步骤状态必须切为 `waiting_approval`，不得停留在 `running` 或静默失败。 | 用户驳回计费提案后保留前序已完成步骤成果并如实告知。 |
 
-## 5. 可观察验收标准 {#media-ac}
+<a id="media-ac"></a>
+
+## 5. 可观察验收标准
 
 - **`AC-MEDIA-01`（多参考视频报价）**：Agent 调用 `operation_quote` / `operation_batch_quote` 传入 `media_inputs: [{ role: "first_frame", media_asset_id }]` 时，Go MCP 正常解码并透传至统一网关完成报价；传入跨项目素材 ID 被拒绝。
 - **`AC-MEDIA-02`（分镜确认与画布快照）**：为带 `source.shot_id` 的分镜报价执行 `confirmOperation` 返回成功（不再报 `ErrConflict`）；画布会话内无 `source` 报价确认后读取 `RunSnapshot` 正常返回（不再报 `ErrNotFound`）。

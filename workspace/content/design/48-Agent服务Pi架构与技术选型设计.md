@@ -139,10 +139,7 @@ flowchart LR
 | 动态 Skill 与交付 | `agentskills.io` 标准 `SKILL.md` + `metadata['glowloom.*']` + `DeliveryStrategyRegistry` | 零硬编码 Skill 名称；交付写回按声明的 `glowloom.delivery` 策略分发。 |
 | 质量与观测 | Jest、AST 架构边界门禁、`nestjs-pino`、OpenTelemetry、`AsyncLocalStorage`、自托管 Langfuse | W3C `traceparent` 贯穿 gRPC / Temporal / Pi / AI SDK / MCP；轨迹与 `reasoningTokens` 上报 Langfuse 与 Go 计费账本。 |
 
-**思考链（Reasoning / CoT）合同**（详细状态机与流式协议见[设计53 §4.1](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)）：
-1. **统一抽象与分级**：对外统一 `effort: 'none' | 'low' | 'medium' | 'high'` 与 `budgetTokens`，按任务复杂度动态分配，底层映射各厂商原生参数。
-2. **同轮保真、跨轮剥离**：同一次 Run 的多步 Tool Calling 期间原样回传 `thinking` 块与 `providerMetadata`（`signature` / `thoughtSignature`）；跨用户回合装配下一轮 LLM Context 时自动剥离旧轮思考正文。
-3. **流式推送与脱敏落库**：实时发射 `assistant.reasoning.start / delta / end` 事件供前端折叠展示；经内部指令与失效证据脱敏后写入 `agent.service_public_messages(kind='reasoning')` 供刷新回看，单独计量 `reasoningTokens`。
+推理强度、预算、同轮签名回传、跨轮剥离与公开事件脱敏由[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)统一定义。网关适配与存储细节见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。
 
 **公开接口与幂等不变量**：
 1. 自有 AI 公开入口统一按业务命名（`/api/ai/models`、`/api/ai/chat/completions`、`/api/ai/responses`、`/api/ai/messages`），沿用既有授权、幂等键与错误语义。
@@ -248,12 +245,7 @@ flowchart LR
 | 作品知识与证据 | Go PostgreSQL 项目证据权威（来源/版本/ACL/回执）+ Agent 项目向量索引（Milvus `agent_project_evidence`） | Agent 仅接收获授权的版本化来源并返回候选引用；Go 对每个候选按实时 ACL 和当前版本回源核验，原文不写入 Milvus（详见[设计50](50-创作项目知识库设计.md#project-vector-retrieval)） |
 | 工作流状态 | Temporal 历史 + PG 用户投影 + Go 业务回执 | 恢复活动先查原回执与实时权限再重装上下文 |
 
-**装配顺序、预算与清单**：固定按「平台指令与授权工具 → 当前请求与选区 → 任务约束与项目约定 → 授权项目证据 → 有效偏好 → 旧轮区间摘要 → 最近完整轮次」装配；调用前按网关提供的已校验模型窗口扣除输出预留、思考预算与安全余量，计入指令、Skill、工具 Schema、返回与多模态内容，超限时优先裁剪低相关证据与旧历史并保护成对的 `tool_call / tool_result` 连续性。每轮写入 `context_manifests`（Run、角色、选区、消息区间、摘要 ID、证据回执及修订、Prompt/Skill 摘要、模型发布与预算）供复评与排障。不同会话、不同项目与未授权私有画布严格隔离，不自动共享全文或摘要。
-
-**压缩与恢复规则**：
-1. **触发**：达到压缩阈值、连续工具返回挤占预算或网关报窗口超限时，以消息边界切取较早的完整问答区间，保留当前请求、近期完整轮次、在途工具对与已确认约束。
-2. **生成与落库**：经同一 Vercel AI SDK 网关执行受预算约束的结构化摘要调用，仅提取保留目标、用户明确确认约束、未决事项、产物引用与来源消息 ID（严禁将模型猜测写为事实）；按覆盖区间与输入摘要幂等落库，来源撤权或变更时先阻断读取再按仍有权范围重建。
-3. **失败降级**：摘要超时、Schema 校验失败或核验不通过时回退到满足预算的近期完整轮次与关键约束；窗口错误仅在确认尚未产生外部副作用的推理步骤重装一次；已有工具/付费/画布副作用必须按稳定操作 ID 查原回执。
+装配顺序与引用核验见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)，分层、压缩、偏好更正与撤权见[设计55](55-Agent短期记忆与长期记忆架构设计.md)。压缩保留当前请求、完整工具对和已确认约束。窗口超限只允许在没有外部副作用时重装一次。若已写入画布、调用工具或提交付费操作，先用原操作 ID 查询回执。
 
 <a id="agent-resource-layout"></a>
 

@@ -1,4 +1,4 @@
-import { source } from '@/lib/source';
+import { documentTitle, source } from '@/lib/source';
 import { notFound } from 'next/navigation';
 import { generateOGImage } from 'fumadocs-ui/og';
 import { appName, getPageImageUrl } from '@/lib/shared';
@@ -14,7 +14,7 @@ export async function GET(
   if (!page) notFound();
 
   return generateOGImage({
-    title: page.data.title,
+    title: documentTitle(page),
     description: page.data.description,
     site: appName,
   });

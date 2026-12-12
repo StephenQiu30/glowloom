@@ -1,5 +1,5 @@
 ---
-title: 02 · 织光项目工程规范
+title: 织光项目工程规范
 description: Glowloom 的工程工具链、运行约定、数据契约与质量门禁。
 ---
 
@@ -11,7 +11,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 已确认规则保留：邮箱 + 密码、注册验证邮箱；个人与团队创作者共用账号，平台管理与团队管理权限分别校验；账号注销采用即时软删除并撤权。当前实施进度、下一步与剩余接受统一见 [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/main/BACKLOG.md)，历史证据保留在[用户系统设计](./content/design/01-用户系统总体设计.md)和[测试与运行设计](./content/design/01-用户系统总体设计.md)。
 
-[文档索引](./content/index.mdx)提供 Requirement → Design → PRD → Plan 的入口。Requirement 记录问题推导、功能与非功能规格和生命周期追溯。Design 维护技术合同，PRD 维护用户目标、交付与产品验收，Plan 维护执行、验证与实际证据。每份 PRD 指定一个主设计，每份 Plan 指定一个主 PRD，专项依赖用章节链接表达。按[四层模板](./content/templates/00-模板导航.md)和[编写规范](./content/templates/05-编写规范.md)组织正文。BACKLOG 维护当前进度、优先级与阻塞。调研保留来源、适用版本与边界，设计采纳及产品验收各有独立记录。AGENTS 维护长期协作规则，根 DESIGN 维护共享视觉与交互。产品范围沿[产品规格](./content/requirement/01-产品范围.md)与[总 PRD](./content/prd/10-产品总览与交付边界.md)核对。
+[文档索引](./content/index.mdx)按领域组织需求、设计、验收和证据。按[编写规范](./content/templates/05-编写规范.md)更新现有专题。BACKLOG 维护当前进度、优先级与阻塞。调研保留来源、适用版本与边界，设计采纳及产品验收各有独立记录。AGENTS 维护长期协作规则，根 DESIGN 维护共享视觉与交互。产品范围沿[产品规格](./content/requirement/01-产品范围.md)与[总 PRD](./content/prd/10-产品总览与交付边界.md)核对。
 
 ## 2. 可继续使用的工具
 

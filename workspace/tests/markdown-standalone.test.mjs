@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
@@ -62,6 +62,31 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
   assert.equal(direct.status, 200);
   assert.equal(await direct.text(), processed);
 
+  const catalog = await get('/docs/requirement/00-需求导航');
+  assert.equal(catalog.status, 200);
+  assert.match(await catalog.text(), /id="agent"/);
+  const oldPlan = await get('/docs/plan/49-Agent感知模块实施计划');
+  assert.equal(oldPlan.status, 200);
+  assert.match(await oldPlan.text(), /#plan-49/);
+  const plan = await get('/docs/plan/48-Agent执行链路解耦与任务恢复实施计划');
+  assert.equal(plan.status, 200);
+  const body = await plan.text();
+  for (const id of [49, 50, 52]) assert.ok(body.includes(`id="plan-${id}"`));
+  const search = await get('/api/search?query=感知模块');
+  assert.equal(search.status, 200);
+  const results = await search.text();
+  assert.ok(results.includes('Agent意图识别与工具调用及任务编排'));
+  assert.match(results, /prd\/39-Agent/);
+  assert.doesNotMatch(results, /prd\/42-Agent/);
+  const merged = await get('/docs/prd/39-Agent意图识别与工具调用及任务编排');
+  const htmlBody = await merged.text();
+  assert.match(htmlBody, /<h1[^>]*>Agent意图识别与工具调用及任务编排<\/h1>/);
+  for (const id of ['PER', 'DEC', 'EXEC']) {
+    assert.ok(htmlBody.includes('AC-' + id + '-01 · BR-' + id + '-01'));
+  }
+  assert.doesNotMatch(htmlBody, /待归类/);
+  assert.doesNotMatch(results, /plan\/49-Agent/);
+
   const topic = 'design/45-Workspace官方Fumadocs设计.md';
   for (const [url, file] of [
     ['/docs/architecture.md', 'ARCHITECTURE.md'],
@@ -81,6 +106,67 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
     const index = await get(path);
     assert.equal(index.status, 200);
     assert.match(index.headers.get('content-type'), /^text\/plain/);
-    assert.match(await index.text(), /architecture/);
+    const text = await index.text();
+    assert.match(text, /architecture/);
+    if (path === '/llms.txt') {
+      const agent = text
+        .split('- 智能体与知识\n')[1]
+        ?.split('\n- 模型与结算')[0];
+      assert.ok(agent);
+      assert.deepEqual(
+        Array.from(agent.matchAll(/^  - ([^\n]+)/gm), (match) => match[1]),
+        ['需求分析', '技术设计', '产品验收（PRD）', '实施计划'],
+      );
+      assert.doesNotMatch(agent, /\[\d{2}[.-]/);
+      assert.match(text, /Agent服务Pi架构与技术选型设计/);
+      assert.ok(text.includes('/docs/architecture.md'));
+      assert.match(text, /docs\/prd\/39-[^)]+\.md\)/);
+      assert.doesNotMatch(text, /docs\/(?:plan\/49-|prd\/42-)/);
+    }
+  }
+});
+
+test('every topic renders with working internal links and fragment targets', async () => {
+  const content = new URL('content/', workspace);
+  const topics = (await readdir(content, { recursive: true })).filter((path) =>
+    path.endsWith('.md'),
+  );
+  const routes = [
+    '/docs',
+    '/docs/project',
+    '/docs/architecture',
+    ...topics.map((path) => '/docs/' + path.slice(0, -3)),
+  ];
+  const anchors = new Map();
+  const links = [];
+  for (const route of routes) {
+    const html = await readFile(
+      new URL('.next/server/app' + route + '.html', workspace),
+      'utf8',
+    );
+    assert.ok(!html.includes('id="__next_error__"'), route);
+    anchors.set(
+      route,
+      new Set(Array.from(html.matchAll(/ id="([^"]+)"/g), (m) => m[1])),
+    );
+    for (const [, href] of html.matchAll(/<a [^>]*href="([^"]+)"/g)) {
+      if (/^[a-z][a-z\d+.-]*:/i.test(href)) continue;
+      const target = new URL(href, 'https://workspace.test' + route);
+      if (
+        target.origin !== 'https://workspace.test' ||
+        target.pathname === '/' ||
+        target.pathname.startsWith('/design/')
+      )
+        continue;
+      links.push([
+        route,
+        decodeURI(target.pathname),
+        decodeURIComponent(target.hash.slice(1)),
+      ]);
+    }
+  }
+  for (const [from, to, id] of links) {
+    assert.ok(anchors.has(to), from + ' → ' + to);
+    if (id) assert.ok(anchors.get(to).has(id), from + ' → ' + to + '#' + id);
   }
 });

@@ -68,7 +68,9 @@ flowchart TB
 
 ## 2. 核心业务流程
 
-### 2.1 知识库高质量入库与后台可观测闭环 {#knowledge-quality}
+<a id="knowledge-quality"></a>
+
+### 2.1 知识库高质量入库与后台可观测闭环
 
 ```mermaid
 sequenceDiagram
@@ -97,7 +99,9 @@ sequenceDiagram
   Admin->>DB: 管理员查看项目知识库质量面板、分片上下文头预览与异常明细
 ```
 
-### 2.2 统一 HITL 中断、改参续跑与打回重规划流程 {#hitl-kernel}
+<a id="hitl-kernel"></a>
+
+### 2.2 统一 HITL 中断、改参续跑与打回重规划流程
 
 ```mermaid
 sequenceDiagram
@@ -135,7 +139,9 @@ sequenceDiagram
   Agent-->>FE: SSE run.resumed -> 后续步骤实时推进直至 run.completed
 ```
 
-### 2.3 零硬编码动态 Evals 闭环与坏例回流 {#dynamic-evals}
+<a id="dynamic-evals"></a>
+
+### 2.3 零硬编码动态 Evals 闭环与坏例回流
 
 ```mermaid
 flowchart LR
@@ -241,7 +247,9 @@ flowchart LR
   - 提供 `captureFromRun(runId, { datasetId, title, expectations?, rubric? })`：自动从 `service_runs` / `context_manifests` / `agent_interrupts` 拉取脱敏快照写入 `eval_cases`，实现“发现坏例 → 一键变成动态回归用例”。
 - **动态 CLI 入口**：`pnpm eval:run --suite <slug>` 仅通过 Agent API/DB 读取动态套件并执行，依据库内阈值返回退出码 `0 / 1`，仓库不再依赖任何静态 JSON 评测文件。
 
-### 4.4 管理后台治理中心（`/admin/agent-governance`）{#admin-governance}
+<a id="admin-governance"></a>
+
+### 4.4 管理后台治理中心（`/admin/agent-governance`）
 
 - **路由与鉴权**：
   - 在 `frontend/src/components/layout/routes.ts` 与 [admin-destinations.ts](file:///Users/stephenqiu/Desktop/Repository/Glowloom/glowloom-server/frontend/src/components/governance/admin-destinations.ts#L25-L33) 新增导航项 `platform/agent-governance`（「Agent 治理」），复用 `AdminLayout`；

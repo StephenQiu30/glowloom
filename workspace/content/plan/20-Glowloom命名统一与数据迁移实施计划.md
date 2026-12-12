@@ -1,10 +1,13 @@
+---
+archived: true
+---
+
 # Glowloom命名统一与数据迁移实施计划
 
 > 主 PRD：[10-产品总览与交付边界](../prd/10-产品总览与交付边界.md)。
 
-> 历史执行方案（2026-11-04）：当时使用 PostgreSQL 工作记录和 Go worker，Agent 使用独立 TypeScript/Pi Durable 服务；以[设计32](../design/48-Agent服务Pi架构与技术选型设计.md)与[Plan28](https://github.com/StephenQiu30/glowloom/blob/4b697599a30a4e3b3c11f57b8dd0ed73035503ff/workspace/content/plan/28-%E5%AE%8C%E6%95%B4%E5%88%9B%E4%BD%9CAgent%E4%B8%8ESkill%E5%A4%9AAgent%E5%AE%9E%E6%96%BD%E8%AE%A1%E5%88%92.md)记录当时方案。现行 Agent 架构见[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。下文旧 Temporal namespace/测试/启用时间只记录当时观察，不是当前依赖、有效命令或新实现验收。内容清理当前默认不调度，经审阅后将 infra.task_work 的 workspace.retention/periodic 行 next_run_at 设为当前时间显式启用；重启不自动启用。
+> 历史执行方案（2026-11-04）：当时使用 PostgreSQL 工作记录和 Go worker，Agent 使用独立 TypeScript/Pi Durable 服务；以[设计48（原32）](../design/48-Agent服务Pi架构与技术选型设计.md)与[Plan28](https://github.com/StephenQiu30/glowloom/blob/4b697599a30a4e3b3c11f57b8dd0ed73035503ff/workspace/content/plan/28-%E5%AE%8C%E6%95%B4%E5%88%9B%E4%BD%9CAgent%E4%B8%8ESkill%E5%A4%9AAgent%E5%AE%9E%E6%96%BD%E8%AE%A1%E5%88%92.md)记录当时方案。现行 Agent 架构见[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。下文旧 Temporal namespace/测试/启用时间只记录当时观察，不是当前依赖、有效命令或新实现验收。内容清理当前默认不调度，经审阅后将 infra.task_work 的 workspace.retention/periodic 行 next_run_at 设为当前时间显式启用；重启不自动启用。
 
-> 技术合同沿其来源设计；实施进度、优先级、估算、承诺及阻塞只见 [BACKLOG](../../../BACKLOG.md)。
 用户于2026-10-21明确要求当前项目全部使用织光 / Glowloom命名。当前服务目录、Go模块和二进制名称已统一为glowloom-server/glowloom；本次清理其余源码、测试、SQL角色、配置示例、事件主题、会话Cookie、导出格式及文档中的旧品牌。
 
 ## 1. 交付目标与来源 PRD
@@ -30,8 +33,6 @@
 - 本地数据库、对象桶、工作流命名空间及容器配置按保护清单迁移，健康检查与真实画布CRUD通过。
 - 当前画布30天清理计划转入新命名空间，验证只安装项目清理并经实际worker完成一次无到期对象运行。
 - 更新PRD06、设计13与Plan15当前落地状态，区分源码、隔离测试、本地运行与生产接受。
-
-调度及原状态字段见 [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/7aaec94b7e18836c60d30ca3716b457122fb19f5/BACKLOG.md#4177-20-glowloom%E5%91%BD%E5%90%8D%E7%BB%9F%E4%B8%80%E4%B8%8E%E6%95%B0%E6%8D%AE%E8%BF%81%E7%A7%BB%E5%AE%9E%E6%96%BD%E8%AE%A1%E5%88%92%E6%89%A7%E8%A1%8C%E4%B8%8E%E9%AA%8C%E6%94%B6)。
 
 ### 已发布格式兼容
 
@@ -75,3 +76,5 @@
 ## 5. 交付检查与遗留事项
 
 当前切换只以已保存的本地证据及发布格式兼容约束为准，实际线上状态按对应版本复查。 实施状态见 [BACKLOG](../../../BACKLOG.md)。
+
+历史排期快照（按原文顺序） · [1](https://github.com/StephenQiu30/glowloom/blob/7aaec94b7e18836c60d30ca3716b457122fb19f5/BACKLOG.md#4177-20-glowloom%E5%91%BD%E5%90%8D%E7%BB%9F%E4%B8%80%E4%B8%8E%E6%95%B0%E6%8D%AE%E8%BF%81%E7%A7%BB%E5%AE%9E%E6%96%BD%E8%AE%A1%E5%88%92%E6%89%A7%E8%A1%8C%E4%B8%8E%E9%AA%8C%E6%94%B6)

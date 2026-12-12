@@ -1,9 +1,13 @@
-import { numberedDocumentTitle, searchableSource } from '@/lib/source';
+import {
+  documentTitle,
+  numberedDocumentTitle,
+  searchableSource,
+} from '@/lib/source';
 import { createFromSource } from 'fumadocs-core/search/server';
 
 export const { GET } = createFromSource(searchableSource, {
   buildIndex(page) {
-    const { title, description, structuredData } = page.data;
+    const { description, structuredData } = page.data;
     const firstHeading = structuredData.headings[0];
     const sourceHeading =
       numberedDocumentTitle(page.path) &&
@@ -14,7 +18,7 @@ export const { GET } = createFromSource(searchableSource, {
     return {
       id: page.url,
       url: page.url,
-      title,
+      title: documentTitle(page),
       description,
       structuredData: sourceHeading
         ? {

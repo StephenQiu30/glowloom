@@ -186,9 +186,7 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 | 媒体与定时 | 外部读写放入 Activity，分别设定超时和重试。付费提交使用稳定操作 ID，模拟供应商已受理、Activity 未回报结果的中断。完成回调由业务方验签和去重再发送 Signal，另设持久 Timer 到期查询原任务 | Activity 可以多次执行。获准的幂等提交或原回执可以核对同一任务。上游缺少幂等或查询能力且受理未知时转人工核对，留住冻结。计时器与重复回调竞至时可核对一次有效结算 |
 | 交付与发布 | 注入素材已入库、绑镜前中断，或钱包已核销、Worker 尚未收到结果。用原操作恢复。在下一次 Worker 发布前用旧历史回放新 Workflow 代码，核对冻结的图和资源仍可解释 | 回到同一镜头、同一资产和一笔有效核销。Go 校验预期修订，保留人工改稿。报告恢复耗时、重复 Activity 尝试、需要人工接管的操作和各类故障结果 |
 
-**Mastra 工作流模板。** 产品可编辑图采用原生 Temporal TypeScript Workflow 解释受理时冻结的图；模型、媒体及业务操作使用 Activity。另选上述 PoC 的一份固定模板，对原生实现和 `@mastra/temporal` 运行同一故障样例。核对实际包版本与锁文件、静态导出和打包、状态读写、等待与继续、事件可见性及历史回放。特别记录当前实现依赖的 `setState` 有无等价路径，以及创作者改连线是否需要重新构建。旧快照只按已验证的方式交接。官方对集成的限制和本地实测结果分别标注；该固定模板试验独立于原生路线验收。[Mastra Temporal 兼容表](https://mastra.ai/integrations/deploy/temporal#compatibility)
-
-**Mastra 独立模块。** 记录 MCP 调用者、工具发现/鉴权与改动成本，记忆组件的授权及历史可读性，评分器是否能在固定样本上新增有效错例或减少评审工作量。每项给出当前接线、基线与对照、维护成本和保留/替换/待验证结论。采用辅助能力时，Pi 仍执行角色与工具循环，Temporal 仍推进长流程，Go 仍写业务回执。[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#workflow-engine-choice) · [研发调研](../research/01-Agent服务架构与技术选型调研.md#workflow-engine-fit)
+工作流由 Temporal 执行，模型、媒体和业务 I/O 进入 Activity。Mastra 仅保留为[历史评估依据](https://github.com/StephenQiu30/glowloom/blob/7b5991b0d19eeabbbd8e8b3b6c3377eff7fce772/workspace/content/plan/43-Agent%E6%9C%8D%E5%8A%A1Pi%E6%9E%B6%E6%9E%84%E9%87%8D%E6%9E%84%E6%89%A7%E8%A1%8C%E8%AE%A1%E5%88%92.md#L189-L192)。技术取舍以[设计48](../design/48-Agent服务Pi架构与技术选型设计.md)为准。
 
 **已有离线对照（2026-11-30）。** 在 `agent/` 运行 `pnpm exec vitest run evals/short-drama.eval.test.ts evals/trajectory.eval.test.ts`，两份测试共五项通过。轨迹用例包含内存工作流，短剧评分使用固定样本。旧评分器把手动画布重抽标记也算作授权，迁移时须改为核验明确批准的任务清单，再用于付费验收。这次运行覆盖迁移前的评测样本，Temporal 故障恢复和真实创作质量分别按上面的 PoC 验证。
 

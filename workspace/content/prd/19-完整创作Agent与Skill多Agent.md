@@ -1,6 +1,6 @@
 # 完整创作 Agent、Skill 与多 Agent PRD
 
-主设计：[设计32](../design/48-Agent服务Pi架构与技术选型设计.md)。范围与有效确认见[需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md)，运行架构见[设计48](../design/48-Agent服务Pi架构与技术选型设计.md)，实施状态见 [BACKLOG](../../../BACKLOG.md)。
+主设计：[设计48（原32）](../design/48-Agent服务Pi架构与技术选型设计.md)。范围与有效确认见[需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md)，运行架构见[设计48](../design/48-Agent服务Pi架构与技术选型设计.md)，实施状态见 [BACKLOG](../../../BACKLOG.md)。
 
 ## 1. 产品目标与成功指标
 

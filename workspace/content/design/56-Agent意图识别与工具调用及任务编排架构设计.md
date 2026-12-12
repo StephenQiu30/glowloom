@@ -31,10 +31,10 @@
 
 | 模块 | 主 PRD | 模块实施计划 |
 | --- | --- | --- |
-| 感知 | [PRD42](../prd/42-Agent感知模块.md) | [Plan49](../plan/49-Agent感知模块实施计划.md) |
-| 决策 | [PRD43](../prd/43-Agent决策模块与运行循环.md) | [Plan50](../plan/50-Agent决策模块与运行循环实施计划.md) |
+| 感知 | [PRD42](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-42) | [Plan49](../plan/49-Agent感知模块实施计划.md) |
+| 决策 | [PRD43](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-43) | [Plan50](../plan/50-Agent决策模块与运行循环实施计划.md) |
 | 记忆 | [PRD38](../prd/38-Agent短期记忆与长期记忆.md) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
-| 执行 | [PRD44](../prd/44-Agent执行模块与工具委派.md) | [Plan52](../plan/52-Agent执行模块与工具委派实施计划.md) |
+| 执行 | [PRD44](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-44) | [Plan52](../plan/52-Agent执行模块与工具委派实施计划.md) |
 
 ### 1.3 不可违背的架构约束与未知项
 
@@ -507,9 +507,9 @@ sequenceDiagram
 | FR-ORCH-10 | §4.8 · DEC-ORCH-08 | 隔离 Temporal 故障注入覆盖 Activity 完成前后 Worker 重启、审批暂停/恢复、未知写入回执与历史重放；每次重试使用同一 operation_key 且副作用、扣费均至多一次 | [PRD39 AC-ORCH-10](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 T-ORCH-06～08](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) |
 | FR-ORCH-11 | §4.9 · DEC-ORCH-09 | 分别验证标准输入、决策变体、记忆隔离和执行回执，再经不同入口对照同一目标的证据与业务结果 | [PRD39 AC-ORCH-11](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 QA-ORCH-09](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-verification) |
 | FR-ORCH-12 | §4.10 · DEC-ORCH-10 | 在同一 Run 核对工具委派、能力交集、共享预算、取消传播、计费等待和具备回执的结果回传 | [PRD39 AC-ORCH-12](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 QA-ORCH-10](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-verification) |
-| FR-ORCH-13 | §4.11 · DEC-ORCH-11 | 核对三档模式、状态推进、取消传播、审批等待与终态收口 | [PRD43 AC-DEC-01、AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) · [Plan50 QA-DEC-01、02](../plan/50-Agent决策模块与运行循环实施计划.md) |
-| FR-ORCH-14 | [设计53 ReAct](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop) | 工具提案、授权执行、同一调用 ID 的结果回注、参数修复、有界重试与无进展停止 | [PRD43 AC-DEC-02](../prd/43-Agent决策模块与运行循环.md) · [PRD44 AC-EXEC-01、AC-EXEC-02](../prd/44-Agent执行模块与工具委派.md) |
+| FR-ORCH-13 | §4.11 · DEC-ORCH-11 | 核对三档模式、状态推进、取消传播、审批等待与终态收口 | [PRD43 AC-DEC-01、AC-DEC-02](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-43) · [Plan50 QA-DEC-01、02](../plan/50-Agent决策模块与运行循环实施计划.md) |
+| FR-ORCH-14 | [设计53 ReAct](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop) | 工具提案、授权执行、同一调用 ID 的结果回注、参数修复、有界重试与无进展停止 | [PRD43 AC-DEC-02](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-43) · [PRD44 AC-EXEC-01、AC-EXEC-02](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-44) |
 | FR-ORCH-15 | §4.12 · DEC-ORCH-12 | 分别通过三个 Agent 入口、静态工作流与动态计划核对同一通用主角色，按实际委派角色、父 Run、步骤和业务回执验证 | [PRD39 AC-ORCH-13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48 T-ORCH-11](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) |
-| FR-ORCH-16 | §4.13 · DEC-ORCH-13 | 双进程验证能力注册、同一任务重放、回查、取消、撤权和产物回传 | [PRD44 AC-EXEC-05](../prd/44-Agent执行模块与工具委派.md#module-ac) · [Plan52 QA-EXEC-05](../plan/52-Agent执行模块与工具委派实施计划.md#module-tasks) |
+| FR-ORCH-16 | §4.13 · DEC-ORCH-13 | 双进程验证能力注册、同一任务重放、回查、取消、撤权和产物回传 | [PRD44 AC-EXEC-05](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-44) · [Plan52 QA-EXEC-05](../plan/52-Agent执行模块与工具委派实施计划.md#module-tasks) |
 
 [返回设计导航](00-设计导航.md) · [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md) · [设计53 · 推理链路与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)

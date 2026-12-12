@@ -3,11 +3,11 @@
   "pages": [
     "index",
     "requirement",
-    "design",
     "prd",
+    "design",
     "plan",
-    "research",
     "operations",
+    "research",
     "templates"
   ]
 }
