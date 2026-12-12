@@ -26,11 +26,16 @@ function hasReceipt(toolName: string, result: unknown): boolean {
       record.data.status === 'deleted' || record.data.status === 'not_found'
     );
   }
-  if (name.startsWith('canvas_') && structuredContent) {
+  if (name.startsWith('canvas_')) {
+    if (!structuredContent) return false;
+    const { canvas_id, revision, operation_id } = structuredContent;
     return (
-      typeof structuredContent.canvas_id === 'string' &&
-      (typeof structuredContent.revision === 'number' ||
-        typeof structuredContent.operation_id === 'string')
+      typeof canvas_id === 'string' &&
+      canvas_id.trim().length > 0 &&
+      ((typeof revision === 'number' &&
+        Number.isSafeInteger(revision) &&
+        revision >= 0) ||
+        (typeof operation_id === 'string' && operation_id.trim().length > 0))
     );
   }
   const text = content?.[0]?.text;

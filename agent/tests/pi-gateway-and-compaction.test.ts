@@ -152,6 +152,124 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     expect(final.errorMessage).toContain('upstream gateway 502');
   });
 
+  it.each([
+    ['read', 2],
+    ['write', 1],
+  ] as const)(
+    'schedules delegated experts by %s capability',
+    async (effect, expected) => {
+      let calls = 0,
+        active = 0,
+        peak = 0;
+      const model = createStubModel({
+        async doGenerate() {
+          const call = ++calls;
+          if (call === 2 || call === 3) {
+            active++;
+            peak = Math.max(peak, active);
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            active--;
+          }
+          return {
+            content:
+              call === 1
+                ? ['writer', 'reviewer'].map((id) => ({
+                    type: 'tool-call',
+                    toolCallId: id,
+                    toolName: 'delegate_' + id,
+                    input: JSON.stringify({ task: '复核角色设定' }),
+                  }))
+                : [{ type: 'text', text: '完成' }],
+            finishReason:
+              call === 1
+                ? { unified: 'tool-calls', raw: 'tool_calls' }
+                : { unified: 'stop', raw: 'stop' },
+            usage: {
+              inputTokens: { total: 10, noCache: 10 },
+              outputTokens: { total: 5 },
+            },
+            warnings: [],
+          } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
+        },
+      });
+      const producer = createScopedPiProducer({
+        model,
+        prompts,
+        extraInstructions: undefined,
+        workspace: undefined,
+        stageOnly: false,
+        experts: [
+          { id: 'writer', role: 'scriptwriter', instructions: '核对剧本' },
+          {
+            id: 'reviewer',
+            role: 'continuity_reviewer',
+            instructions: '核对角色',
+          },
+        ],
+      });
+      await producer.generate('核查', {
+        maxSteps: 6,
+        abortSignal: new AbortController().signal,
+        toolsets: {
+          glowloom: {
+            script_tool: {
+              mcp: { _meta: { effect, roles: ['scriptwriter'] } },
+              inputSchema: z.object({}),
+              execute: async () => 'ok',
+            },
+          },
+        },
+      });
+      expect(calls).toBe(4);
+      expect(peak).toBe(expected);
+    },
+  );
+
+  it('reports truncated expert work and an empty producer continuation as incomplete', async () => {
+    let calls = 0;
+    const model = createStubModel({
+      async doGenerate() {
+        const empty = ++calls === 3;
+        const reason = empty ? 'stop' : 'length';
+        return {
+          content: [{ type: 'text', text: empty ? ' ' : '部分结论' }],
+          finishReason: { unified: reason, raw: reason },
+          usage: {
+            inputTokens: { total: 10, noCache: 10 },
+            outputTokens: { total: 5 },
+          },
+          warnings: [],
+        } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
+      },
+    });
+    const producer = createScopedPiProducer({
+      model,
+      prompts,
+      extraInstructions: undefined,
+      workspace: undefined,
+      stageOnly: false,
+    });
+    const opts = { maxSteps: 4, abortSignal: new AbortController().signal };
+    const events: unknown[] = [];
+    const expert = await producer.generate('核查', {
+      ...opts,
+      delegation: {
+        id: 'reviewer',
+        role: 'continuity_reviewer',
+        delegationId: 'review',
+      },
+      onEvent: (e) => {
+        events.push(e);
+      },
+    });
+    expect(expert.truncated).toBe(true);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'delegation.end', isError: true }),
+    );
+    expect((await producer.generate('总结', opts)).truncated).toBe(true);
+    expect(calls).toBe(3);
+  });
+
   it('executes read tools in parallel, truncates oversized tool output, isolates producerInstructions from experts, and recovers from length truncation', async () => {
     let callNum = 0;
     const seenSystems: string[] = [];

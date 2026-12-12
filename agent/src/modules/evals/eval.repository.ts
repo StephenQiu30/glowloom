@@ -68,9 +68,7 @@ export class EvalRepository {
 
   constructor(@Optional() private readonly prisma?: PrismaService) {}
 
-  async createDataset(
-    raw: CreateEvalDatasetInput,
-  ): Promise<EvalDatasetRecord> {
+  async createDataset(raw: CreateEvalDatasetInput): Promise<EvalDatasetRecord> {
     const input = createEvalDatasetSchema.parse(raw);
     const id = randomUUID();
     const now = new Date();
@@ -302,9 +300,7 @@ export class EvalRepository {
   ): Promise<EvalCaseRecord[]> {
     if (!this.prisma) {
       return [...this.memCases.values()]
-        .filter(
-          (c) => c.datasetId === datasetId && (!activeOnly || c.active),
-        )
+        .filter((c) => c.datasetId === datasetId && (!activeOnly || c.active))
         .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     }
     const rows = await this.prisma.client.evalCase.findMany({

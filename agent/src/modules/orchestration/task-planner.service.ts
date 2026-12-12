@@ -181,30 +181,30 @@ export class TaskPlannerService {
     availableToolNames: readonly string[],
   ): TaskPlanSnapshot {
     const availableSet = new Set(availableToolNames);
-    const steps: TaskPlanStep[] = pipeline.stages
-      .slice(0, MAX_PLAN_STEPS)
-      .map((stage, idx) => ({
-        stepId: `S${idx + 1}`,
-        title: stage.name,
-        kind: stage.approvalGate?.required
-          ? ('approval' as PlanStepKind)
-          : stage.reviewer
-            ? ('review' as PlanStepKind)
-            : ('delegate' as PlanStepKind),
-        role: stage.role as PlanStepRole,
-        domain: stage.approvalGate?.required
-          ? 'media_generation'
-          : 'script_creation',
-        dependsOn: idx > 0 ? [`S${idx}`] : [],
-        allowedTools:
-          stage.approvalGate?.quoteTool &&
-          availableSet.has(stage.approvalGate.quoteTool)
-            ? [stage.approvalGate.quoteTool]
-            : [],
-        optional: false,
-        goal: `${stage.name}：围绕创作者目标「${goal.slice(0, 120)}」完成本阶段交付（使用技能 ${stage.skill}）`,
-        status: 'pending',
-      }));
+    if (!pipeline.stages.length || pipeline.stages.length > MAX_PLAN_STEPS)
+      throw new Error('invalid_pipeline_stage_count');
+    const steps: TaskPlanStep[] = pipeline.stages.map((stage, idx) => ({
+      stepId: `S${idx + 1}`,
+      title: stage.name,
+      kind: stage.approvalGate?.required
+        ? ('approval' as PlanStepKind)
+        : stage.reviewer
+          ? ('review' as PlanStepKind)
+          : ('delegate' as PlanStepKind),
+      role: stage.role as PlanStepRole,
+      domain: stage.approvalGate?.required
+        ? 'media_generation'
+        : 'script_creation',
+      dependsOn: idx > 0 ? [`S${idx}`] : [],
+      allowedTools:
+        stage.approvalGate?.quoteTool &&
+        availableSet.has(stage.approvalGate.quoteTool)
+          ? [stage.approvalGate.quoteTool]
+          : [],
+      optional: false,
+      goal: `${stage.name}：围绕创作者目标「${goal.slice(0, 120)}」完成本阶段交付（使用技能 ${stage.skill}）`,
+      status: 'pending',
+    }));
 
     return {
       planId: `pipe:${pipeline.id}:${randomUUID().slice(0, 8)}`,
@@ -255,48 +255,45 @@ export class TaskPlannerService {
     availableToolNames: readonly string[];
   }): Promise<TaskPlanSnapshot | undefined> {
     if (input.originalPlan.replanCount >= 1) return undefined;
-    const completed = input.originalPlan.steps.filter(
-      (s) => s.status === 'completed',
-    );
-    const completedIds = new Set(completed.map((s) => s.stepId));
-    const remainingPending = input.originalPlan.steps.filter(
-      (s) => s.status === 'pending' && s.stepId !== input.failedStepId,
-    );
-
+    const { steps } = input.originalPlan;
     const recoveryStepId = `R${input.originalPlan.version + 1}`;
-    const failedStep = input.originalPlan.steps.find(
-      (s) => s.stepId === input.failedStepId,
-    );
-    if (!failedStep) return undefined;
+    const failedStep = steps.find((s) => s.stepId === input.failedStepId);
+    if (
+      failedStep?.status !== 'failed' ||
+      steps.some(
+        (s) =>
+          s.stepId === recoveryStepId ||
+          s.status === 'running' ||
+          s.status === 'waiting_approval' ||
+          (s.status === 'failed' && s !== failedStep),
+      )
+    )
+      return undefined;
 
     // Build a safe degraded recovery step replacing the failed step with Producer reasoning/summary.
     const recoveryStep: TaskPlanStep = {
       stepId: recoveryStepId,
+      degraded: true,
       title: `降级替代：${failedStep.title}`,
       kind: 'reason',
       role: 'producer',
       domain: failedStep.domain,
-      dependsOn: failedStep.dependsOn.filter((id) => completedIds.has(id)),
-      allowedTools: input.availableToolNames.filter((name) =>
-        /search_and_verify_project_knowledge|search_project_evidence|canvas_inspect/.test(
-          name,
-        ),
-      ),
-      optional: true,
+      dependsOn: [...failedStep.dependsOn],
+      allowedTools: [],
+      optional: false,
       goal: `原步骤「${failedStep.title}」执行受阻（${input.errorMessage.slice(0, 120)}）。请基于已完成步骤的可靠信息尽量补全该部分结论并如实说明缺口。`,
       status: 'pending',
     };
 
-    const remappedRemaining = remainingPending.map((step) => ({
-      ...step,
-      dependsOn: step.dependsOn
-        .map((dep) => (dep === input.failedStepId ? recoveryStepId : dep))
-        .filter((dep) => completedIds.has(dep) || dep === recoveryStepId),
-    }));
-
-    const nextSteps = [...completed, recoveryStep, ...remappedRemaining].slice(
-      0,
-      MAX_PLAN_STEPS,
+    const nextSteps = steps.map((step) =>
+      step === failedStep
+        ? recoveryStep
+        : {
+            ...step,
+            dependsOn: step.dependsOn.map((dep) =>
+              dep === failedStep.stepId ? recoveryStepId : dep,
+            ),
+          },
     );
     if (!validateDagPlan(nextSteps).valid) {
       return undefined;

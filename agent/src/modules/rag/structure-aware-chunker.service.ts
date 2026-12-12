@@ -415,7 +415,9 @@ export class StructureAwareChunkerService {
     lengths.sort((a, b) => a - b);
     const chunkCount = chunks.length;
     const orphanChunkRatio =
-      chunkCount > 0 ? Number((orphanIndices.length / chunkCount).toFixed(4)) : 0;
+      chunkCount > 0
+        ? Number((orphanIndices.length / chunkCount).toFixed(4))
+        : 0;
     const duplicateRatio =
       chunkCount > 0
         ? Number((duplicateIndices.length / chunkCount).toFixed(4))
@@ -441,7 +443,8 @@ export class StructureAwareChunkerService {
     if (this.cleaner.hasTemplatePlaceholders(cleaned)) {
       warnings.push({
         code: 'template_placeholder_detected',
-        message: '源文本包含模板占位符（如 TODO / 待补充），建议补全后再正式发布。',
+        message:
+          '源文本包含模板占位符（如 TODO / 待补充），建议补全后再正式发布。',
       });
     }
 

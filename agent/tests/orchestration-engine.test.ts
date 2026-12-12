@@ -467,6 +467,10 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     );
     expect(Object.keys(roleFiltered)).toEqual(['glowloom_catalog_models']);
 
+    expect(
+      policy.filterTools(roleFiltered, { role: 'producer', declaredTools: [] }),
+    ).toEqual({});
+
     // mediaPlanningContext provides media_inputs guidance for empty media_preferences object.
     const guidance = mediaPlanningContext({}, [
       'glowloom_catalog_models',
@@ -619,14 +623,14 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
         makeStep({ stepId: 'S1', title: '首步核查', kind: 'retrieve' }),
         makeStep({
           stepId: 'S2',
-          title: '可选保存偏好',
+          title: '可选读取偏好',
           kind: 'tool',
           dependsOn: ['S1'],
           optional: true,
         }),
         makeStep({
           stepId: 'S3',
-          title: '必需画布写入',
+          title: '必需读取画布',
           kind: 'tool',
           dependsOn: ['S1'],
           optional: false,
@@ -637,13 +641,14 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
     const planUpdates: number[] = [];
     const result = await orchestrator.executePlan({
       plan,
-      goal: '核查并同步画布',
+      goal: '核查画布',
+      isReadOnlyStep: () => true,
       availableToolNames: ['search_and_verify_project_knowledge'],
       signal: new AbortController().signal,
       onPlanUpdated: (p) => planUpdates.push(p.version),
       runStep: async ({ step }) => {
         if (step.stepId === 'S1') return { text: '已核查证据 [E1]' };
-        if (step.stepId === 'S2') throw new Error('pref_write_timeout');
+        if (step.stepId === 'S2') throw new Error('pref_read_timeout');
         if (step.stepId === 'S3') throw new Error('canvas_locked');
         return { text: '降级替代完成并保留建议方案' };
       },
@@ -653,6 +658,117 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
     expect(result.plan.replanCount).toBe(1);
     expect(result.stepOutputs.map((o) => o.stepId)).toEqual(['S1', 'R2']);
     expect(result.gaps.length).toBeGreaterThanOrEqual(2);
+  });
+
+  const chain = {
+    plan: {
+      planId: 'chain',
+      version: 1,
+      replanCount: 0,
+      steps: ['A', 'B', 'C'].map((stepId, i) =>
+        makeStep({
+          stepId,
+          title: stepId,
+          dependsOn: i ? ['ABC'[i - 1]!] : [],
+        }),
+      ),
+    },
+    goal: '核查',
+    availableToolNames: ['canvas_inspect'],
+    signal: new AbortController().signal,
+    isReadOnlyStep: () => true,
+  };
+
+  it('preserves pending dependencies and capability bounds after recovery', async () => {
+    const result = await orchestrator.executePlan({
+      ...chain,
+      runStep: async ({ step, upstreamSummaries }) => {
+        if (step.stepId === 'A') throw new Error('offline');
+        return { text: upstreamSummaries[0]?.stepId ?? 'fallback' };
+      },
+    });
+    expect(result.stepOutputs.at(-1)?.text).toBe('B');
+    expect(result.plan.steps[0]?.allowedTools).toEqual([]);
+    expect(result.status).toBe('partial');
+  });
+
+  it('does not authorize a write through an intermediate read after recovery', async () => {
+    const executed: string[] = [];
+    const result = await orchestrator.executePlan({
+      ...chain,
+      isReadOnlyStep: (step) => step.stepId !== 'C',
+      runStep: async ({ step }) => {
+        executed.push(step.stepId);
+        if (step.stepId === 'A') throw new Error('offline');
+        return { text: 'fallback' };
+      },
+    });
+    expect(executed).toEqual(['A', 'R2', 'B']);
+    expect(result.plan.steps.at(-1)?.errorCode).toBe(
+      'upstream_evidence_incomplete',
+    );
+    expect(result.status).toBe('partial');
+  });
+
+  it('does not execute independent work while approval is pending', async () => {
+    const steps = chain.plan.steps.map((step, i) =>
+      i === 2 ? { ...step, status: 'waiting_approval' as const } : step,
+    );
+    const runStep = jest.fn(async () => ({ text: 'unexpected' }));
+    const result = await orchestrator.executePlan({
+      ...chain,
+      plan: { ...chain.plan, steps },
+      runStep,
+    });
+    expect(result.status).toBe('waiting_approval');
+    expect(runStep).not.toHaveBeenCalled();
+  });
+
+  it('never retries an unclassified tool or an approval as a summary', async () => {
+    for (const kind of ['tool', 'approval'] as const) {
+      const result = await orchestrator.executePlan({
+        ...chain,
+        isReadOnlyStep: () => kind === 'approval',
+        plan: { ...chain.plan, steps: [makeStep({ kind, optional: true })] },
+        runStep: async () => {
+          throw new Error('timeout');
+        },
+      });
+      expect(result.status).toBe('failed');
+      expect(result.plan.replanCount).toBe(0);
+    }
+  });
+
+  it('retains both failed parallel branches and blocks their consumer', async () => {
+    const steps = chain.plan.steps.map((step, i) => ({
+      ...step,
+      dependsOn: i === 2 ? ['A', 'B'] : [],
+    }));
+    const result = await orchestrator.executePlan({
+      ...chain,
+      plan: { ...chain.plan, steps },
+      runStep: async ({ step }) => {
+        if (['A', 'B'].includes(step.stepId)) throw new Error('offline');
+        return { text: 'unexpected' };
+      },
+    });
+    expect(result.status).toBe('failed');
+    expect(result.gaps).toHaveLength(2);
+    expect(result.plan.steps.map((s) => s.status)).toEqual([
+      'failed',
+      'failed',
+      'pending',
+    ]);
+  });
+
+  it('rejects truncated output before releasing dependents', async () => {
+    const result = await orchestrator.executePlan({
+      ...chain,
+      mayRecoverStep: () => false,
+      runStep: async () => ({ text: 'partial', truncated: true }),
+    });
+    expect(result.status).toBe('failed');
+    expect(result.stepOutputs).toEqual([]);
   });
 
   it('suspends gracefully when a step signals waitingApproval', async () => {
@@ -830,6 +946,21 @@ describe('plan write completion', () => {
       'write_receipt_unconfirmed',
     );
 
+    for (const structuredContent of [
+      { canvas_id: ' ', revision: 2 },
+      { canvas_id: 'canvas', revision: -1 },
+      { canvas_id: 'canvas', operation_id: '' },
+    ]) {
+      const invalid = observeStepToolExecution({
+        canvas_patch_nodes: makeWrite({ structuredContent }),
+      });
+      await (
+        invalid.tools.canvas_patch_nodes as ReturnType<typeof makeWrite>
+      ).execute();
+      expect(() => invalid.requireConfirmedWrites()).toThrow(
+        'write_receipt_unconfirmed',
+      );
+    }
     const completed = observeStepToolExecution({
       canvas_patch_nodes: makeWrite({
         structuredContent: { canvas_id: 'canvas', revision: 2 },

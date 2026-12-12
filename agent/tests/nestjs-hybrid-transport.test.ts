@@ -59,6 +59,36 @@ function createStubApplication(): AgentApplication {
 }
 
 describe('NestJS 11 + Fastify 5 + ts-proto gRPC Hybrid Server', () => {
+  it('releases gRPC when the HTTP listener cannot bind', async () => {
+    const occupied = createNetServer();
+    const probe = createNetServer();
+    const host = '127.0.0.1';
+    try {
+      await new Promise<void>((resolve, reject) =>
+        occupied.once('error', reject).listen(0, host, resolve),
+      );
+      const address = occupied.address();
+      if (!address || typeof address === 'string')
+        throw new Error('missing address');
+      const grpcPort = await allocateFreePort();
+      await expect(
+        startAgentHybridServer({
+          service: createStubApplication(),
+          serviceToken: 'test-service-token-at-least-32-characters-long',
+          httpHost: host,
+          httpPort: address.port,
+          grpcAddr: `${host}:${grpcPort}`,
+        }),
+      ).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      await new Promise<void>((resolve, reject) =>
+        probe.once('error', reject).listen(grpcPort, host, resolve),
+      );
+    } finally {
+      occupied.close();
+      probe.close();
+    }
+  });
+
   it('serves Fastify health probes and strongly-typed authenticated gRPC RPCs', async () => {
     const token = 'test-service-token-at-least-32-characters-long';
     const grpcPort = await allocateFreePort();

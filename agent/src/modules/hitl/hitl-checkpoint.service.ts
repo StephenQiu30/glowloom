@@ -149,7 +149,9 @@ export class HitlCheckpointService {
     });
   }
 
-  findInterrupt(interruptId: string): Promise<AgentInterruptRecord | undefined> {
+  findInterrupt(
+    interruptId: string,
+  ): Promise<AgentInterruptRecord | undefined> {
     return this.repository.findInterruptById(interruptId);
   }
 

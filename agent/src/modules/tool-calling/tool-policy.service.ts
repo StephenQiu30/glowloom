@@ -71,9 +71,8 @@ export class ToolPolicyService {
     discoveredTools: Record<string, T>,
     ctx: ToolAccessContext,
   ): Record<string, T> {
-    const declared = ctx.declaredTools?.length
-      ? new Set(ctx.declaredTools)
-      : undefined;
+    const declared =
+      ctx.declaredTools !== undefined ? new Set(ctx.declaredTools) : undefined;
     const stageAllowed =
       ctx.stageAllowedTools !== undefined
         ? new Set(ctx.stageAllowedTools)

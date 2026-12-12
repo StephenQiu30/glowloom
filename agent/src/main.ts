@@ -154,8 +154,13 @@ export async function startAgentHybridServer(options: {
     },
   });
 
-  await app.startAllMicroservices();
-  await app.listen(options.httpPort, options.httpHost);
+  try {
+    await app.startAllMicroservices();
+    await app.listen(options.httpPort, options.httpHost);
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
   const addressInfo = app.getHttpServer().address();
   const httpAddress =
     typeof addressInfo === 'object' && addressInfo

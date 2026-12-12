@@ -158,8 +158,9 @@ export class EvalRunnerService {
     };
 
     await Promise.all(
-      Array.from({ length: Math.min(concurrency, Math.max(1, cases.length)) }, () =>
-        worker(),
+      Array.from(
+        { length: Math.min(concurrency, Math.max(1, cases.length)) },
+        () => worker(),
       ),
     );
 
@@ -194,10 +195,10 @@ export class EvalRunnerService {
     };
     for (const [metric, sum] of metricSums.entries()) {
       const count = metricCounts.get(metric) ?? 1;
-      summaryMetrics[metric] = UPPER_BOUND_METRICS.has(metric) &&
-        metric.endsWith('s')
-        ? sum
-        : Number((sum / count).toFixed(4));
+      summaryMetrics[metric] =
+        UPPER_BOUND_METRICS.has(metric) && metric.endsWith('s')
+          ? sum
+          : Number((sum / count).toFixed(4));
     }
 
     // Dynamic threshold gate checks (loaded exclusively from `eval_suites.thresholdsJson`).

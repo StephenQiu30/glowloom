@@ -395,8 +395,8 @@ export function createScopedPiProducer(
             )
           : [];
 
-      async function toolsForRole(role: AgentRole) {
-        const scoped = toolPolicy.filterTools(mergedBusinessTools, {
+      function businessToolsForRole(role: AgentRole) {
+        return toolPolicy.filterTools(mergedBusinessTools, {
           role: toolPolicyRole(role),
           ...(options.declaredTools
             ? { declaredTools: options.declaredTools }
@@ -405,7 +405,10 @@ export function createScopedPiProducer(
             ? { stageAllowedTools: options.stageAllowedTools }
             : {}),
         });
-        return [...(await piTools(scoped)), ...resources];
+      }
+
+      async function toolsForRole(role: AgentRole) {
+        return [...(await piTools(businessToolsForRole(role))), ...resources];
       }
 
       const toPiHistory = (
@@ -751,7 +754,11 @@ export function createScopedPiProducer(
             );
             const contText = collectAssistantText(continuation);
             const combined = [partialText, contText].filter(Boolean).join('');
-            if (combined.trim().length > 0) {
+            if (
+              contText.trim() &&
+              (contLast?.stopReason === 'stop' ||
+                contLast?.stopReason === 'length')
+            ) {
               return {
                 text: combined,
                 reasoning: reasoningSegments.join('\n\n'),
@@ -809,7 +816,7 @@ export function createScopedPiProducer(
             delegationId,
             allowLengthContinuation: false,
           });
-          isError = false;
+          isError = result.truncated;
           return result;
         } finally {
           emitRuntimeEvent({
@@ -851,7 +858,13 @@ export function createScopedPiProducer(
             description:
               instructions || `将任务委派给 ${role} 专家，返回其意见。`,
             parameters: z.toJSONSchema(delegationSchema),
-            executionMode: 'sequential',
+            executionMode:
+              resources.length === 0 &&
+              Object.values(businessToolsForRole(role)).every(
+                (tool) => resolveToolEffect(tool) === 'read',
+              )
+                ? 'parallel'
+                : 'sequential',
             async execute(toolCallId, args, signal) {
               const parsed = delegationSchema.parse(args);
               const outcome = await runSubAgent(
@@ -869,13 +882,15 @@ export function createScopedPiProducer(
                   : options.abortSignal,
                 role === 'tool_operator' ? [] : expertHistory,
               );
+              if (outcome.truncated)
+                throw new Error('delegation_output_truncated');
               return {
                 content: [{ type: 'text', text: outcome.text }],
                 details: {
                   expertId: id,
                   role,
                   delegationId: toolCallId,
-                  status: outcome.truncated ? 'partial' : 'completed',
+                  status: 'completed',
                   truncated: outcome.truncated,
                 },
               };

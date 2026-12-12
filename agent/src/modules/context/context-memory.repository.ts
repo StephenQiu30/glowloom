@@ -647,9 +647,7 @@ export class ContextMemoryRepository {
         where: { deletedAt: null, scope: 'actor' },
       }),
       this.db.contextManifest.findMany({
-        ...(projectId
-          ? { where: { session: { projectId } } }
-          : {}),
+        ...(projectId ? { where: { session: { projectId } } } : {}),
         orderBy: { createdAt: 'desc' },
         take: 30,
       }),

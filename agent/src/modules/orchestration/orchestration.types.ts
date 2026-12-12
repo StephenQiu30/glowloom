@@ -55,6 +55,8 @@ export interface TaskPlanStep {
   optional: boolean;
   goal: string;
   status: PlanStepStatus;
+  /** A fallback or a conclusion derived from incomplete evidence. */
+  degraded?: boolean;
   outputSummary?: string;
   errorCode?: string;
   durationMs?: number;

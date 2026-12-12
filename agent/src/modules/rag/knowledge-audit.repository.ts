@@ -306,9 +306,15 @@ export class KnowledgeAuditRepository {
         rejectedCount: list.filter((a) => a.status === 'rejected').length,
         failedCount: list.filter((a) => a.status === 'failed').length,
         totalChunks: sum((a) => a.chunkCount),
-        avgOrphanRatio: Number((sum((a) => a.orphanChunkRatio) / count).toFixed(4)),
-        avgDuplicateRatio: Number((sum((a) => a.duplicateRatio) / count).toFixed(4)),
-        avgHeadingCoverage: Number((sum((a) => a.headingCoverage) / count).toFixed(4)),
+        avgOrphanRatio: Number(
+          (sum((a) => a.orphanChunkRatio) / count).toFixed(4),
+        ),
+        avgDuplicateRatio: Number(
+          (sum((a) => a.duplicateRatio) / count).toFixed(4),
+        ),
+        avgHeadingCoverage: Number(
+          (sum((a) => a.headingCoverage) / count).toFixed(4),
+        ),
         avgReusedVectorRatio: Number(
           (sum((a) => a.reusedVectorRatio) / count).toFixed(4),
         ),

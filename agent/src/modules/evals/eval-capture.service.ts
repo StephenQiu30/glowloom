@@ -76,7 +76,8 @@ export class EvalCaptureService {
 
     return this.repository.createCase({
       datasetId: input.datasetId,
-      title: input.title ?? `线上回流 · ${goal.slice(0, 48) || runId.slice(0, 8)}`,
+      title:
+        input.title ?? `线上回流 · ${goal.slice(0, 48) || runId.slice(0, 8)}`,
       tags: [...new Set(['captured', ...input.tags])],
       sourceType: 'captured_from_run',
       sourceRunId: runId,

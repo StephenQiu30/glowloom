@@ -4,7 +4,8 @@ export const humanResponseSignalName = 'humanResponseRecorded';
 export interface HumanResponseSignalPayload {
   interruptId: string;
   decisionId: string;
-  action: 'approve' | 'edit' | 'provide_input' | 'reject_with_feedback' | 'cancel';
+  action:
+    'approve' | 'edit' | 'provide_input' | 'reject_with_feedback' | 'cancel';
 }
 
 export type RunSegmentOutcome =

@@ -123,7 +123,9 @@ export class GraderRegistryService {
 
         let offsetExactCount = 0;
         for (const chunk of report.chunks) {
-          if (text.slice(chunk.startOffset, chunk.endOffset) === chunk.rawBody) {
+          if (
+            text.slice(chunk.startOffset, chunk.endOffset) === chunk.rawBody
+          ) {
             offsetExactCount += 1;
           }
         }
@@ -201,9 +203,7 @@ export class GraderRegistryService {
         }
         const score =
           checks.length > 0
-            ? Number(
-                (checks.filter(Boolean).length / checks.length).toFixed(4),
-              )
+            ? Number((checks.filter(Boolean).length / checks.length).toFixed(4))
             : 1;
         return {
           score: {
@@ -421,9 +421,7 @@ export class GraderRegistryService {
           typeof evalCase.input.replyText === 'string'
             ? evalCase.input.replyText
             : '';
-        const allowedCitations = asStringArray(
-          evalCase.input.allowedCitations,
-        );
+        const allowedCitations = asStringArray(evalCase.input.allowedCitations);
         const checked = this.citationVerifier.verifyAndClean(
           replyText,
           allowedCitations,
@@ -457,7 +455,8 @@ export class GraderRegistryService {
     // 7. Dynamic LLM-as-a-Judge rubric grader (reads rubric & model dynamically from DB)
     this.register({
       id: 'llm.rubric_judge',
-      description: '依据数据库动态 Rubric 与裁判模型对忠实度、相关性与约束遵循打分',
+      description:
+        '依据数据库动态 Rubric 与裁判模型对忠实度、相关性与约束遵循打分',
       evaluate: async ({ evalCase, judgeConfig, judgeGateway, identity }) => {
         const gateway = judgeGateway ?? this.defaultJudgeGateway;
         const rubricText = JSON.stringify(evalCase.rubric);
@@ -479,7 +478,8 @@ export class GraderRegistryService {
             total > 0
               ? Number(
                   (
-                    (hits.length + (mustNotContain.length - violations.length)) /
+                    (hits.length +
+                      (mustNotContain.length - violations.length)) /
                     total
                   ).toFixed(4),
                 )
@@ -526,7 +526,10 @@ export class GraderRegistryService {
             start >= 0 && end > start ? text.slice(start, end + 1) : text,
           ) as { score?: unknown; passed?: unknown; reason?: unknown };
           if (typeof obj.score === 'number' && Number.isFinite(obj.score)) {
-            parsedScore = Math.max(0, Math.min(1, Number(obj.score.toFixed(4))));
+            parsedScore = Math.max(
+              0,
+              Math.min(1, Number(obj.score.toFixed(4))),
+            );
           }
           parsedPassed =
             typeof obj.passed === 'boolean' ? obj.passed : parsedScore >= 0.7;

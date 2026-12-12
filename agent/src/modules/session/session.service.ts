@@ -2716,7 +2716,9 @@ export class SessionService implements AgentApplication {
                   step.role === 'producer' ? 'tool_operator' : step.role;
                 try {
                   if (
-                    step.allowedTools.length > 0 &&
+                    (step.allowedTools.length > 0 ||
+                      step.kind === 'tool' ||
+                      step.kind === 'approval') &&
                     Object.keys(available).length === 0
                   ) {
                     throw new Error('Plan step has no available capability');
@@ -2773,7 +2775,10 @@ export class SessionService implements AgentApplication {
                   if (step.kind === 'approval') {
                     throw new Error('plan_step_approval_missing');
                   }
-                  return { text: stepGen.text ?? '' };
+                  return {
+                    text: stepGen.text ?? '',
+                    truncated: !!stepGen.truncated,
+                  };
                 } catch (stepError: unknown) {
                   if (approvalHandedOff) {
                     return {
@@ -2880,6 +2885,8 @@ export class SessionService implements AgentApplication {
           }
         }
         persistContextAudit();
+        if (generated.truncated && !approvalHandedOff)
+          throw new Error('agent_output_truncated');
         return generated.text ?? '';
       };
       if (input.manifest.script_episode !== undefined) {
@@ -3000,6 +3007,8 @@ export class SessionService implements AgentApplication {
                     : {}),
                 },
               );
+              if (result.truncated)
+                throw new Error('workflow_node_output_truncated');
               if (!result.text.trim())
                 throw new Error(
                   `Workflow node produced no artifact: ${node.id}`,

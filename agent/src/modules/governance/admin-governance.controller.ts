@@ -52,7 +52,9 @@ const auditPreviewSchema = z.object({
   orgId: z.uuid().optional(),
   projectId: z.uuid().optional(),
   sourceId: z.uuid().optional(),
-  sourceKind: z.enum(['script', 'text_document', 'canvas_note']).default('text_document'),
+  sourceKind: z
+    .enum(['script', 'text_document', 'canvas_note'])
+    .default('text_document'),
   sourceTitle: z.string().trim().min(1).max(200),
   sourceVersion: z.string().trim().min(1).max(128).default('preview'),
   text: z.string().max(1_000_000),
@@ -69,15 +71,20 @@ function verifyBearerToken(header: string | undefined, expected: string): void {
   if (!expected) return;
   const prefix = 'Bearer ';
   if (!header || !header.startsWith(prefix)) {
-    throw new AgentError('unauthorized', 'Missing governance service token', 401);
+    throw new AgentError(
+      'unauthorized',
+      'Missing governance service token',
+      401,
+    );
   }
   const supplied = Buffer.from(header.slice(prefix.length), 'utf8');
   const target = Buffer.from(expected, 'utf8');
-  if (
-    supplied.length !== target.length ||
-    !timingSafeEqual(supplied, target)
-  ) {
-    throw new AgentError('unauthorized', 'Invalid governance service token', 401);
+  if (supplied.length !== target.length || !timingSafeEqual(supplied, target)) {
+    throw new AgentError(
+      'unauthorized',
+      'Invalid governance service token',
+      401,
+    );
   }
 }
 
@@ -177,12 +184,7 @@ export class AdminGovernanceController {
       text: input.text,
     });
     let audit;
-    if (
-      input.persist &&
-      input.orgId &&
-      input.projectId &&
-      input.sourceId
-    ) {
+    if (input.persist && input.orgId && input.projectId && input.sourceId) {
       audit = await this.knowledgeAudits.recordAudit({
         orgId: input.orgId,
         projectId: input.projectId,

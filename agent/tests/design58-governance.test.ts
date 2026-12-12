@@ -383,9 +383,11 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
       active: true,
     });
     const judgeGateway: GatewayTextGenerator = {
-      generateText: jest.fn<GatewayTextGenerator['generateText']>().mockResolvedValue({
-        text: '{"score":0.95,"passed":true,"reason":"完整忠实于 [E1] 原文，无幻觉"}',
-      }),
+      generateText: jest
+        .fn<GatewayTextGenerator['generateText']>()
+        .mockResolvedValue({
+          text: '{"score":0.95,"passed":true,"reason":"完整忠实于 [E1] 原文，无幻觉"}',
+        }),
     };
     const judgeRun = await runner.runSuite({
       suiteIdOrSlug: judgeSuite.slug,

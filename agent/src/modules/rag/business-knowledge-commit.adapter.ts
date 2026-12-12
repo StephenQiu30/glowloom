@@ -90,9 +90,7 @@ export class BusinessKnowledgeCommitBridge implements KnowledgeCommitBridge {
     payload: KnowledgeCommitPayload,
   ): Promise<{ committed: boolean }> {
     const allChunks = payload.episodes.flatMap((ep) => ep.chunks);
-    const lengths = allChunks
-      .map((c) => c.text.length)
-      .sort((a, b) => a - b);
+    const lengths = allChunks.map((c) => c.text.length).sort((a, b) => a - b);
     const chunkCount = allChunks.length;
     const totalChars = lengths.reduce((sum, len) => sum + len, 0);
     const orphanCount = lengths.filter((len) => len < 80).length;
@@ -101,9 +99,7 @@ export class BusinessKnowledgeCommitBridge implements KnowledgeCommitBridge {
       payload.episodes.flatMap((ep) => ep.entities ?? []),
     );
     const p50 =
-      lengths.length > 0
-        ? lengths[Math.floor((lengths.length - 1) * 0.5)]!
-        : 0;
+      lengths.length > 0 ? lengths[Math.floor((lengths.length - 1) * 0.5)]! : 0;
     const p95 =
       lengths.length > 0
         ? lengths[Math.floor((lengths.length - 1) * 0.95)]!
