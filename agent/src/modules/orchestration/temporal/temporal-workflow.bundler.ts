@@ -1,8 +1,8 @@
-import { writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { bundleWorkflowCode } from '@temporalio/worker';
+import {writeFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {bundleWorkflowCode} from '@temporalio/worker';
 
-const { code } = await bundleWorkflowCode({
+const {code} = await bundleWorkflowCode({
   workflowsPath: fileURLToPath(
     new URL('./workflows/session-run.workflow.js', import.meta.url),
   ),

@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { RunIdentityHeaders } from '../../infrastructure/go-business/run-identity.types.js';
+import {Injectable} from '@nestjs/common';
+import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
 import {
   createBusinessMcpClient,
   createCanvasMcpClient,
@@ -44,7 +44,7 @@ export class McpSessionManagerService {
           : Promise.resolve({} as Record<string, McpExecutableTool>),
       ]);
       return {
-        tools: { ...businessTools, ...canvasTools },
+        tools: {...businessTools, ...canvasTools},
         close: async () => {
           await Promise.allSettled([
             businessClient.disconnect(),

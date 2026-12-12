@@ -1,4 +1,4 @@
-import { createRedisClient } from '../../infrastructure/redis/redis-client.factory.js';
+import {createRedisClient} from '../../infrastructure/redis/redis-client.factory.js';
 import type {
   KnowledgeStagingStore,
   StagedEpisodeKnowledge,

@@ -1,8 +1,8 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { AgentError } from '../../common/errors/agent.errors.js';
-import { PromptRegistry } from '../../infrastructure/observability/prompt-registry.service.js';
-import type { GatewayTextGenerator } from '../orchestration/orchestration.types.js';
-import { EvalRepository } from './eval.repository.js';
+import {Injectable, Optional} from '@nestjs/common';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
+import type {GatewayTextGenerator} from '../orchestration/orchestration.types.js';
+import {EvalRepository} from './eval.repository.js';
 import type {
   EvalCaseDiffItem,
   EvalGateCheck,
@@ -10,7 +10,7 @@ import type {
   EvalTriggerSource,
   GraderScoreDetail,
 } from './eval.types.js';
-import { GraderRegistryService } from './grader-registry.service.js';
+import {GraderRegistryService} from './grader-registry.service.js';
 
 const UPPER_BOUND_METRICS = new Set([
   'false_positive_rate',
@@ -63,8 +63,8 @@ export class EvalRunnerService {
     const run = await this.repository.createRun({
       suiteId: suite.id,
       triggerSource: input.triggerSource,
-      ...(input.triggeredBy ? { triggeredBy: input.triggeredBy } : {}),
-      ...(suite.baselineRunId ? { baselineRunId: suite.baselineRunId } : {}),
+      ...(input.triggeredBy ? {triggeredBy: input.triggeredBy} : {}),
+      ...(suite.baselineRunId ? {baselineRunId: suite.baselineRunId} : {}),
       targetSnapshot: input.targetSnapshot ?? {},
       langfuseRunName,
     });
@@ -125,8 +125,8 @@ export class EvalRunnerService {
             evalCase,
             spec,
             judgeConfig: suite.judgeConfig,
-            ...(input.judgeGateway ? { judgeGateway: input.judgeGateway } : {}),
-            ...(input.identity ? { identity: input.identity } : {}),
+            ...(input.judgeGateway ? {judgeGateway: input.judgeGateway} : {}),
+            ...(input.identity ? {identity: input.identity} : {}),
           });
           graderScores[spec.id] = evaluated.score;
           actualOutput[spec.id] = evaluated.actualOutput;
@@ -159,7 +159,7 @@ export class EvalRunnerService {
 
     await Promise.all(
       Array.from(
-        { length: Math.min(concurrency, Math.max(1, cases.length)) },
+        {length: Math.min(concurrency, Math.max(1, cases.length))},
         () => worker(),
       ),
     );
@@ -224,9 +224,9 @@ export class EvalRunnerService {
       );
       if (baseline) {
         const baseMap = new Map(
-          baseline.results.map((item) => [item.caseId, item.overallScore]),
+          baseline.results.map(item => [item.caseId, item.overallScore]),
         );
-        diff = results.map((item) => {
+        diff = results.map(item => {
           const baseScore = baseMap.get(item.caseId);
           if (baseScore === undefined) {
             return {
@@ -255,7 +255,7 @@ export class EvalRunnerService {
 
     const gatePassed =
       !budgetExceeded &&
-      checks.every((c) => c.passed) &&
+      checks.every(c => c.passed) &&
       (checks.length > 0 || passedCases === results.length);
 
     const finalized = await this.repository.recordResultsAndFinalizeRun(
@@ -266,8 +266,8 @@ export class EvalRunnerService {
         gateResult: {
           passed: gatePassed,
           checks,
-          ...(diff ? { diff } : {}),
-          ...(budgetExceeded ? { abortReason: 'budget_exceeded' } : {}),
+          ...(diff ? {diff} : {}),
+          ...(budgetExceeded ? {abortReason: 'budget_exceeded'} : {}),
         },
         results,
       },

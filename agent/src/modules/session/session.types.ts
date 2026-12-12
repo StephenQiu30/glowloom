@@ -1,5 +1,5 @@
-import type { RunStatus } from './run-status.types.js';
-import type { BuiltinSkill } from '../skill/skill-catalog.service.js';
+import type {RunStatus} from './run-status.types.js';
+import type {BuiltinSkill} from '../skill/skill-catalog.service.js';
 
 export interface Identity {
   actorId: string;
@@ -58,7 +58,7 @@ export interface RunView {
     authorization_revision?: number;
     proposal?: Record<string, unknown>;
     error_code?: string;
-    failure?: { code: string };
+    failure?: {code: string};
   };
   snapshot_cursor: string;
   messages_page: {
@@ -134,7 +134,7 @@ export interface AgentApplication {
     identity: Identity,
     limit?: number,
     cursor?: string,
-  ): Promise<{ items: SessionView[]; next_cursor?: string }>;
+  ): Promise<{items: SessionView[]; next_cursor?: string}>;
   getSession(identity: Identity, sessionId: string): Promise<SessionView>;
   updateSession(input: UpdateSessionInput): Promise<SessionView>;
   startRun(input: StartRunInput): Promise<Record<string, unknown>>;
@@ -143,7 +143,7 @@ export interface AgentApplication {
     sessionId: string,
     limit?: number,
     cursor?: string,
-  ): Promise<{ items: Array<Record<string, unknown>>; next_cursor?: string }>;
+  ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}>;
   getRun(identity: Identity, runId: string): Promise<RunView>;
   getCurrentSubmission(
     identity: Identity,
@@ -175,7 +175,7 @@ export interface AgentApplication {
     identity: Identity,
     runId: string,
     lastEventId?: string,
-  ): Promise<{ events: RunEvent[]; terminal: boolean }>;
+  ): Promise<{events: RunEvent[]; terminal: boolean}>;
   subscribeRunEvents(
     runId: string,
     handler: (event: RunEvent) => void,
@@ -187,11 +187,11 @@ export interface AgentApplication {
   upsertUserPreference(
     identity: Identity,
     input: UpsertUserPreferenceInput,
-  ): Promise<{ preference: UserPreferenceView }>;
+  ): Promise<{preference: UserPreferenceView}>;
   deleteUserPreference(
     identity: Identity,
     preferenceId: string,
-  ): Promise<{ deleted: boolean; id: string }>;
+  ): Promise<{deleted: boolean; id: string}>;
   startRecovery(): void;
   stopRecovery(): Promise<void>;
 }

@@ -3,9 +3,9 @@ import {
   experimental_getVideoStatus as getVideoStatus,
   generateSpeech,
 } from 'ai';
-import { z } from 'zod';
-import type { GatewayMediaRequest } from '../../generated/proto/glowloom/agent/runtime.js';
-import { readReceipt, runGatewayImage } from './image-gateway.service.js';
+import {z} from 'zod';
+import type {GatewayMediaRequest} from '../../generated/proto/glowloom/agent/runtime.js';
+import {readReceipt, runGatewayImage} from './image-gateway.service.js';
 
 const videoRoutes = {
   volcengine_ark: [
@@ -28,7 +28,7 @@ const task = z.string().regex(/^[a-zA-Z0-9_-]{1,256}$/);
 const videoReply = z.object({
   id: z.string().optional(),
   status: z.string().optional(),
-  content: z.object({ video_url: z.string().optional() }).optional(),
+  content: z.object({video_url: z.string().optional()}).optional(),
   unsigned_urls: z.array(z.string()).optional(),
   data: z
     .object({
@@ -38,7 +38,7 @@ const videoReply = z.object({
     })
     .nullish(),
 });
-const speechFrame = z.object({ code: z.number(), data: z.string().nullish() });
+const speechFrame = z.object({code: z.number(), data: z.string().nullish()});
 
 function speechBytes(raw: string) {
   const parts: Buffer[] = [];
@@ -46,8 +46,8 @@ function speechBytes(raw: string) {
   for (const event of raw.split(/\r?\n\r?\n/)) {
     const data = event
       .split(/\r?\n/)
-      .filter((line) => line.startsWith('data:'))
-      .map((line) => line.slice(5).trimStart())
+      .filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).trimStart())
       .join('\n');
     if (!data) continue;
     const frame = speechFrame.parse(JSON.parse(data));
@@ -101,9 +101,9 @@ export async function runGatewayMedia(
     sent = true;
     const result = await send(r.base_url + path, {
       method: get ? 'GET' : 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
+      headers: {'content-type': 'application/json', ...headers},
       signal,
-      ...(!get ? { body: JSON.stringify(payload) } : {}),
+      ...(!get ? {body: JSON.stringify(payload)} : {}),
     });
     if (!result.body) throw new Error('Missing receipt');
     const receipt = await readReceipt(
@@ -127,7 +127,7 @@ export async function runGatewayMedia(
     provider: r.adapter,
     modelId: r.model_id,
   } as const;
-  const options = { maxRetries: 0, abortSignal: signal };
+  const options = {maxRetries: 0, abortSignal: signal};
   try {
     if (r.operation === 'audio.generate') {
       if (
@@ -147,7 +147,7 @@ export async function runGatewayMedia(
             speaker: undefined,
           }
         : z
-            .object({ text: z.string().min(1), speaker: z.string().min(1) })
+            .object({text: z.string().min(1), speaker: z.string().min(1)})
             .parse(payload.req_params);
       const headers: Record<string, string> = {
         'X-Api-Key': r.api_key,
@@ -160,7 +160,7 @@ export async function runGatewayMedia(
       await generateSpeech({
         ...options,
         text: params.text,
-        ...(params.speaker ? { voice: params.speaker } : {}),
+        ...(params.speaker ? {voice: params.speaker} : {}),
         outputFormat: 'mp3',
         model: {
           ...shared,
@@ -170,10 +170,10 @@ export async function runGatewayMedia(
               headers,
             );
             const audio = omni
-              ? z.object({ audio: z.string().min(1) }).parse(JSON.parse(raw))
+              ? z.object({audio: z.string().min(1)}).parse(JSON.parse(raw))
                   .audio
               : speechBytes(raw);
-            return { audio, warnings: [], response };
+            return {audio, warnings: [], response};
           },
         },
       });
@@ -212,7 +212,7 @@ export async function runGatewayMedia(
             response,
           };
         },
-        async doStatus({ operation }: { operation: unknown }) {
+        async doStatus({operation}: {operation: unknown}) {
           const id = task.parse(operation);
           if (
             query &&
@@ -241,7 +241,7 @@ export async function runGatewayMedia(
               );
             return {
               status: 'completed' as const,
-              videos: [{ type: 'url' as const, url, mediaType: 'video/mp4' }],
+              videos: [{type: 'url' as const, url, mediaType: 'video/mp4'}],
               warnings: [],
               response,
             };
@@ -257,7 +257,7 @@ export async function runGatewayMedia(
               'in_queue',
             ].includes(status)
           )
-            return { status: 'pending' as const, response };
+            return {status: 'pending' as const, response};
           return {
             status: 'error' as const,
             error: 'Video unavailable',
@@ -275,10 +275,10 @@ export async function runGatewayMedia(
           adapter === 'volcengine_ark'
             ? z
                 .array(
-                  z.object({ type: z.string(), text: z.string().optional() }),
+                  z.object({type: z.string(), text: z.string().optional()}),
                 )
                 .parse(payload.content)
-                .find((x) => x.type === 'text')?.text
+                .find(x => x.type === 'text')?.text
             : payload.prompt;
         await startVideo({
           ...options,

@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import { HitlPolicyEngineService } from './hitl-policy.service.js';
-import { HitlRepository } from './hitl.repository.js';
+import {Injectable} from '@nestjs/common';
+import {HitlPolicyEngineService} from './hitl-policy.service.js';
+import {HitlRepository} from './hitl.repository.js';
 import {
   respondInterruptSchema,
   type AgentInterruptRecord,
@@ -64,15 +64,15 @@ export class HitlCheckpointService {
     const input = respondInterruptSchema.parse(rawInput);
     const payload: Record<string, unknown> = {
       ...(input.data ?? {}),
-      ...(input.feedback ? { feedback: input.feedback } : {}),
+      ...(input.feedback ? {feedback: input.feedback} : {}),
     };
-    const { record, deduplicated } = await this.repository.resolveInterrupt(
+    const {record, deduplicated} = await this.repository.resolveInterrupt(
       interruptId,
       {
         decisionId: input.decisionId,
         action: input.action,
-        ...(Object.keys(payload).length > 0 ? { payload } : {}),
-        ...(input.actorId ? { resolvedBy: input.actorId } : {}),
+        ...(Object.keys(payload).length > 0 ? {payload} : {}),
+        ...(input.actorId ? {resolvedBy: input.actorId} : {}),
       },
     );
 
@@ -84,11 +84,11 @@ export class HitlCheckpointService {
         (item): item is Record<string, unknown> =>
           Boolean(item) && typeof item === 'object',
       )
-      .filter((item) => typeof item.stepId === 'string')
-      .map((item) => ({
+      .filter(item => typeof item.stepId === 'string')
+      .map(item => ({
         stepId: String(item.stepId),
         enabled: item.enabled !== false,
-        ...(typeof item.goal === 'string' ? { goal: item.goal } : {}),
+        ...(typeof item.goal === 'string' ? {goal: item.goal} : {}),
       }));
 
     const result: RespondInterruptResult = {
@@ -97,13 +97,13 @@ export class HitlCheckpointService {
       resumeDirective: {
         action: record.resolutionAction ?? input.action,
         ...(input.action === 'edit' && input.data
-          ? { editedArgs: input.data }
+          ? {editedArgs: input.data}
           : {}),
-        ...(editedSteps && editedSteps.length > 0 ? { editedSteps } : {}),
+        ...(editedSteps && editedSteps.length > 0 ? {editedSteps} : {}),
         ...(input.action === 'provide_input' && input.data
-          ? { providedSlots: input.data }
+          ? {providedSlots: input.data}
           : {}),
-        ...(input.feedback ? { feedback: input.feedback } : {}),
+        ...(input.feedback ? {feedback: input.feedback} : {}),
       },
     };
 
@@ -133,7 +133,7 @@ export class HitlCheckpointService {
       const onAbort = () => {
         const current = this.waiters.get(interruptId);
         if (current) {
-          const next = current.filter((fn) => fn !== wrappedResolve);
+          const next = current.filter(fn => fn !== wrappedResolve);
           if (next.length > 0) this.waiters.set(interruptId, next);
           else this.waiters.delete(interruptId);
         }
@@ -143,7 +143,7 @@ export class HitlCheckpointService {
         signal?.removeEventListener('abort', onAbort);
         resolve(res);
       };
-      signal?.addEventListener('abort', onAbort, { once: true });
+      signal?.addEventListener('abort', onAbort, {once: true});
       list.push(wrappedResolve);
       this.waiters.set(interruptId, list);
     });

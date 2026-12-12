@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import type { StreamFn } from '@earendil-works/pi-agent-core';
+import {randomUUID} from 'node:crypto';
+import type {StreamFn} from '@earendil-works/pi-agent-core';
 import {
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,
@@ -9,15 +9,15 @@ import {
   type Model,
   type ToolCall,
 } from '@earendil-works/pi-ai';
-import type { ModelMessage } from 'ai';
-import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
-import type { GatewayOrchestratorService } from '../gateway/gateway-orchestrator.service.js';
+import type {ModelMessage} from 'ai';
+import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
 import type {
   GatewayDispatchIdentity,
   GatewayToolSpec,
 } from '../gateway/gateway.types.js';
-import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
-import { assistantMessage } from './pi-stream.adapter.js';
+import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import {assistantMessage} from './pi-stream.adapter.js';
 
 export interface PiGatewayBinding {
   identity: GatewayDispatchIdentity;
@@ -41,13 +41,13 @@ function toAiSdkMessages(messages: readonly Message[]): ModelMessage[] {
     if (message.role === 'system') continue;
     if (message.role === 'user') {
       if (typeof message.content === 'string') {
-        out.push({ role: 'user', content: message.content });
+        out.push({role: 'user', content: message.content});
       } else {
         out.push({
           role: 'user',
-          content: message.content.map((part) =>
+          content: message.content.map(part =>
             part.type === 'text'
-              ? { type: 'text' as const, text: part.text }
+              ? {type: 'text' as const, text: part.text}
               : {
                   type: 'file' as const,
                   mediaType: part.mimeType,
@@ -58,8 +58,8 @@ function toAiSdkMessages(messages: readonly Message[]): ModelMessage[] {
       }
     } else if (message.role === 'assistant') {
       const parts: Array<
-        | { type: 'text'; text: string }
-        | { type: 'reasoning'; text: string }
+        | {type: 'text'; text: string}
+        | {type: 'reasoning'; text: string}
         | {
             type: 'tool-call';
             toolCallId: string;
@@ -69,9 +69,9 @@ function toAiSdkMessages(messages: readonly Message[]): ModelMessage[] {
       > = [];
       for (const part of message.content) {
         if (part.type === 'text') {
-          parts.push({ type: 'text', text: part.text });
+          parts.push({type: 'text', text: part.text});
         } else if (part.type === 'thinking') {
-          parts.push({ type: 'reasoning', text: part.thinking });
+          parts.push({type: 'reasoning', text: part.thinking});
         } else if (part.type === 'toolCall') {
           parts.push({
             type: 'tool-call',
@@ -81,10 +81,10 @@ function toAiSdkMessages(messages: readonly Message[]): ModelMessage[] {
           });
         }
       }
-      out.push({ role: 'assistant', content: parts });
+      out.push({role: 'assistant', content: parts});
     } else {
       const text = message.content
-        .map((part) => (part.type === 'text' ? part.text : ''))
+        .map(part => (part.type === 'text' ? part.text : ''))
         .join('\n');
       out.push({
         role: 'tool',
@@ -150,7 +150,7 @@ export function piModelFromKey(modelKey: string): Model<'glowloom-gateway'> {
     baseUrl: '',
     reasoning: true,
     input: ['text'],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0},
     contextWindow: 0,
     maxTokens: 0,
   };
@@ -192,7 +192,7 @@ export function createOrchestratorStreamFn(
     try {
       const systemPrompt = getCurrentSystemPrompt(transcript.messages);
       const tools: GatewayToolSpec[] = getCurrentTools(transcript.messages).map(
-        (tool) => ({
+        tool => ({
           name: tool.name,
           description: tool.description,
           inputSchema: tool.parameters as Record<string, unknown>,
@@ -207,19 +207,19 @@ export function createOrchestratorStreamFn(
         requestId,
         idempotencyKey,
         modelKey: binding.modelKey,
-        ...(systemPrompt ? { systemPrompt } : {}),
+        ...(systemPrompt ? {systemPrompt} : {}),
         messages,
-        ...(tools.length > 0 ? { tools } : {}),
+        ...(tools.length > 0 ? {tools} : {}),
         ...(binding.reasoningEffort
-          ? { reasoningEffort: binding.reasoningEffort }
+          ? {reasoningEffort: binding.reasoningEffort}
           : {}),
         ...(binding.reasoningBudgetTokens !== undefined
-          ? { reasoningBudgetTokens: binding.reasoningBudgetTokens }
+          ? {reasoningBudgetTokens: binding.reasoningBudgetTokens}
           : {}),
         timeoutMs: binding.stepMs,
         signal,
         ...(binding.reserveModelRequest
-          ? { reserveModelRequest: binding.reserveModelRequest }
+          ? {reserveModelRequest: binding.reserveModelRequest}
           : {}),
       };
     } catch (error: unknown) {
@@ -245,7 +245,7 @@ export function createOrchestratorStreamFn(
         };
         try {
           const message = assistantMessage(descriptor);
-          eventStream.push({ type: 'start', partial: message });
+          eventStream.push({type: 'start', partial: message});
           let textIndex = -1;
           let thinkingIndex = -1;
           let finishReason: 'stop' | 'toolUse' | 'length' = 'stop';
@@ -260,7 +260,7 @@ export function createOrchestratorStreamFn(
             if (frame.frameType === 'text_delta' && frame.textDelta) {
               if (textIndex < 0) {
                 textIndex = message.content.length;
-                message.content.push({ type: 'text', text: '' });
+                message.content.push({type: 'text', text: ''});
               }
               const block = message.content[textIndex] as {
                 type: 'text';
@@ -279,7 +279,7 @@ export function createOrchestratorStreamFn(
             ) {
               if (thinkingIndex < 0) {
                 thinkingIndex = message.content.length;
-                message.content.push({ type: 'thinking', thinking: '' });
+                message.content.push({type: 'thinking', thinking: ''});
               }
               const block = message.content[thinkingIndex] as {
                 type: 'thinking';
@@ -319,7 +319,7 @@ export function createOrchestratorStreamFn(
 
           if (
             finishReason === 'stop' &&
-            message.content.some((part) => part.type === 'toolCall')
+            message.content.some(part => part.type === 'toolCall')
           ) {
             finishReason = 'toolUse';
           }
@@ -343,10 +343,10 @@ export function createOrchestratorStreamFn(
       signal.throwIfAborted();
       const message = assistantMessage(descriptor);
       if (result.reasoning) {
-        message.content.push({ type: 'thinking', thinking: result.reasoning });
+        message.content.push({type: 'thinking', thinking: result.reasoning});
       }
       if (result.text) {
-        message.content.push({ type: 'text', text: result.text });
+        message.content.push({type: 'text', text: result.text});
       }
       for (const tc of result.toolCalls) {
         message.content.push({
@@ -366,7 +366,7 @@ export function createOrchestratorStreamFn(
         result.toolCalls.length > 0
           ? 'toolUse'
           : mapFinishReason(result.finishReason);
-      eventStream.push({ type: 'done', reason: message.stopReason, message });
+      eventStream.push({type: 'done', reason: message.stopReason, message});
     } catch (error: unknown) {
       pushOrchestratorError(eventStream, descriptor, error, signal);
     }

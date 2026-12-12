@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
+import {existsSync} from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {fileURLToPath} from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import type {
@@ -23,7 +23,7 @@ import type {
   SettleDispatchRequest,
   SettleDispatchResponse,
 } from '../../generated/proto/glowloom/agent/runtime.js';
-import { getTraceContext } from '../observability/trace-context.store.js';
+import {getTraceContext} from '../observability/trace-context.store.js';
 
 export const maxGrpcMessageBytes = 8 * 1024 * 1024;
 
@@ -58,7 +58,7 @@ function resolveProtoPath(): string {
       '../../../../backend/api/proto/glowloom/agent/runtime.proto',
     ),
   ];
-  const found = candidates.find((candidate) => existsSync(candidate));
+  const found = candidates.find(candidate => existsSync(candidate));
   if (!found) {
     throw new Error('AGENT_PROTO_NOT_FOUND');
   }
@@ -106,12 +106,12 @@ interface RawBusinessClient extends grpc.Client {
     ) => void,
   ): grpc.ClientUnaryCall;
   ListProjectSkills(
-    request: { identity?: { project_id?: string }; entry?: string },
+    request: {identity?: {project_id?: string}; entry?: string},
     metadata: grpc.Metadata,
     options: grpc.CallOptions,
     callback: (
       err: grpc.ServiceError | null,
-      response?: { skills?: RawProjectSkillEntry[] },
+      response?: {skills?: RawProjectSkillEntry[]},
     ) => void,
   ): void;
   GetProjectEvidenceIndexContext(
@@ -245,11 +245,11 @@ export class BusinessGrpcClient {
       const deadline = new Date(Date.now() + this.timeoutMs);
       this.client.ListProjectSkills(
         {
-          ...(projectId ? { identity: { project_id: projectId } } : {}),
-          ...(entry ? { entry } : {}),
+          ...(projectId ? {identity: {project_id: projectId}} : {}),
+          ...(entry ? {entry} : {}),
         },
         metadata,
-        { deadline },
+        {deadline},
         (err, response) => {
           if (err) {
             reject(err);
@@ -291,7 +291,7 @@ export class BusinessGrpcClient {
       this.client.ValidateProjectEvidenceCandidates(
         request,
         buildBusinessGrpcMetadata(this.businessToken),
-        { deadline: Date.now() + this.timeoutMs },
+        {deadline: Date.now() + this.timeoutMs},
         (error, response) => {
           if (error) reject(error);
           else if (!response)
@@ -311,7 +311,7 @@ export class BusinessGrpcClient {
       this.client.ResolveDispatchPlan(
         request,
         metadata,
-        { deadline },
+        {deadline},
         (err, response) => {
           if (err) {
             reject(err);
@@ -346,7 +346,7 @@ export class BusinessGrpcClient {
       this.client.SettleDispatch(
         request,
         metadata,
-        { deadline },
+        {deadline},
         (err, response) => {
           if (err) {
             reject(err);
@@ -372,7 +372,7 @@ export class BusinessGrpcClient {
       this.client.GetProjectEvidenceIndexContext(
         request,
         metadata,
-        { deadline },
+        {deadline},
         (err, response) => {
           if (err) {
             reject(err);
@@ -400,7 +400,7 @@ export class BusinessGrpcClient {
       this.client.PrepareProjectEvidenceIndexPage(
         request,
         buildBusinessGrpcMetadata(this.businessToken),
-        { deadline: Date.now() + this.timeoutMs },
+        {deadline: Date.now() + this.timeoutMs},
         (error, response) => {
           if (error) reject(error);
           else if (!response)
@@ -418,7 +418,7 @@ export class BusinessGrpcClient {
       this.client.CommitProjectEvidenceIndexPage(
         request,
         buildBusinessGrpcMetadata(this.businessToken),
-        { deadline: Date.now() + this.timeoutMs },
+        {deadline: Date.now() + this.timeoutMs},
         (error, response) => {
           if (error) reject(error);
           else if (!response)
@@ -438,7 +438,7 @@ export class BusinessGrpcClient {
       this.client.ResolveProjectEvidenceEmbeddingPlan(
         request,
         metadata,
-        { deadline },
+        {deadline},
         (err, response) => {
           if (err) {
             reject(err);
@@ -473,7 +473,7 @@ export class BusinessGrpcClient {
       this.client.SettleProjectEvidenceEmbedding(
         request,
         metadata,
-        { deadline },
+        {deadline},
         (err, response) => {
           if (err) {
             reject(err);
@@ -499,7 +499,7 @@ export class BusinessGrpcClient {
       this.client.ExecuteBusinessTool(
         request,
         metadata,
-        { deadline },
+        {deadline},
         (err, response) => {
           if (err) {
             reject(err);
@@ -530,7 +530,7 @@ export class BusinessGrpcClient {
       const call = this.client.ExecuteDirectCreation(
         request,
         buildBusinessGrpcMetadata(this.businessToken),
-        { deadline: new Date(Date.now() + 25_000) },
+        {deadline: new Date(Date.now() + 25_000)},
         (err, response) => {
           signal.removeEventListener('abort', cancel);
           if (err || !response) {
@@ -541,7 +541,7 @@ export class BusinessGrpcClient {
         },
       );
       const cancel = () => call.cancel();
-      signal.addEventListener('abort', cancel, { once: true });
+      signal.addEventListener('abort', cancel, {once: true});
       if (signal.aborted) cancel();
     });
   }

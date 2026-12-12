@@ -1,10 +1,10 @@
-import type { ModelMessage } from 'ai';
+import type {ModelMessage} from 'ai';
 import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
   GatewaySettlementStatus,
 } from './dispatch-status.types.js';
-import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
+import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
 
 export type GatewayProviderProtocol =
   | 'openai-chat'
@@ -52,7 +52,7 @@ export interface GatewayDispatchPlan {
   embeddingInstruction?: string;
   projectAttemptId?: string;
   projectState?: string;
-  settledEmbedding?: { vector: number[]; usage: GatewayNormalizedUsage };
+  settledEmbedding?: {vector: number[]; usage: GatewayNormalizedUsage};
 }
 
 export interface GatewayNormalizedUsage {
@@ -143,7 +143,7 @@ export interface ProjectEvidenceEmbeddingContext {
   purpose: 'document' | 'query';
   profile: string;
   sourceReference?: ProjectEvidenceSourceReference;
-  indexLease?: { generation: string; owner: string; epoch: number };
+  indexLease?: {generation: string; owner: string; epoch: number};
 }
 
 export interface GatewayEmbeddingInput {

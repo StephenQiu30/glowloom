@@ -1,13 +1,13 @@
-import { timingSafeEqual } from 'node:crypto';
+import {timingSafeEqual} from 'node:crypto';
 import {
   type CanActivate,
   type ExecutionContext,
   Inject,
   Injectable,
 } from '@nestjs/common';
-import { RpcException } from '@nestjs/microservices';
+import {RpcException} from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
-import { AGENT_SERVICE_TOKEN } from '../tokens.js';
+import {AGENT_SERVICE_TOKEN} from '../tokens.js';
 
 export type IdentityFailure = 'unauthorized' | 'invalid_audience' | null;
 

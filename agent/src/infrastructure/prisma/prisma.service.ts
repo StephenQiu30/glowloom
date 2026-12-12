@@ -3,9 +3,9 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { createRuntimePool } from '../postgres/postgres-pool.factory.js';
-import { PrismaClient } from '../../generated/prisma/client.js';
+import {PrismaPg} from '@prisma/adapter-pg';
+import {createRuntimePool} from '../postgres/postgres-pool.factory.js';
+import {PrismaClient} from '../../generated/prisma/client.js';
 
 export interface PrismaDatabaseBundle {
   pool: ReturnType<typeof createRuntimePool>;
@@ -23,7 +23,7 @@ export function createPrismaDatabaseBundle(
 ): PrismaDatabaseBundle {
   const pool = createRuntimePool(connectionString, maxConnections);
   const adapter = new PrismaPg(pool);
-  const db = new PrismaClient({ adapter });
+  const db = new PrismaClient({adapter});
 
   return {
     pool,

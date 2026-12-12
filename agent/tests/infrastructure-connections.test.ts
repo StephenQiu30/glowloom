@@ -1,4 +1,4 @@
-import { expect, it, jest } from '@jest/globals';
+import {expect, it, jest} from '@jest/globals';
 import {
   createRuntimePool,
   createSkillSyncPool,
@@ -29,16 +29,16 @@ it('keeps runtime pool timeouts and UTC independent of the offline sync pool', a
 
 it('only releases a Prisma bundle owned by the service', async () => {
   const close = jest.fn(async () => {});
-  const bundle = { close } as unknown as PrismaDatabaseBundle;
+  const bundle = {close} as unknown as PrismaDatabaseBundle;
   await new PrismaService(bundle).onModuleDestroy();
   expect(close).not.toHaveBeenCalled();
   await new PrismaService(bundle, true).onModuleDestroy();
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-const redis = jest.fn().mockImplementation(() => ({ quit: jest.fn() }));
-jest.unstable_mockModule('ioredis', () => ({ Redis: redis }));
-const { createRedisClient } =
+const redis = jest.fn().mockImplementation(() => ({quit: jest.fn()}));
+jest.unstable_mockModule('ioredis', () => ({Redis: redis}));
+const {createRedisClient} =
   await import('../src/infrastructure/redis/redis-client.factory.js');
 
 it('creates independent Redis connections with bounded request retries', () => {

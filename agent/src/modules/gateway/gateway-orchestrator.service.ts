@@ -1,5 +1,5 @@
-import { status as grpcStatus } from '@grpc/grpc-js';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import {status as grpcStatus} from '@grpc/grpc-js';
+import {Inject, Injectable, Optional} from '@nestjs/common';
 import {
   embedMany,
   generateText,
@@ -8,15 +8,15 @@ import {
   tool,
   type ToolSet,
 } from 'ai';
-import { createHash, randomUUID } from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import type {
   GatewayAttemptStatus,
   GatewaySettlementStatus,
 } from './dispatch-status.types.js';
-import { AgentError } from '../../common/errors/agent.errors.js';
-import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
-import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
-import { GatewayDispatchRepository } from './gateway-dispatch.repository.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
+import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
+import {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
   type GatewayBusinessBridge,
@@ -34,9 +34,9 @@ import {
   type GatewayToolSpec,
   type RouteFailureCategory,
 } from './gateway.types.js';
-import { ProviderFactoryService } from './provider-factory.service.js';
-import { RouteSelectorService } from './route-selector.service.js';
-import { UsageNormalizerService } from './usage-normalizer.service.js';
+import {ProviderFactoryService} from './provider-factory.service.js';
+import {RouteSelectorService} from './route-selector.service.js';
+import {UsageNormalizerService} from './usage-normalizer.service.js';
 
 const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
 
@@ -70,7 +70,7 @@ function buildAiSdkTools(
   const tools: ToolSet = {};
   for (const spec of specs) {
     tools[spec.name] = tool({
-      ...(spec.description ? { description: spec.description } : {}),
+      ...(spec.description ? {description: spec.description} : {}),
       inputSchema: jsonSchema(spec.inputSchema),
     });
   }
@@ -147,7 +147,7 @@ function classifyFailure(error: unknown): {
       definitelyPreSend: false,
     };
   }
-  const statusCode = (error as { statusCode?: unknown }).statusCode;
+  const statusCode = (error as {statusCode?: unknown}).statusCode;
   if (typeof statusCode === 'number') {
     if (statusCode === 401 || statusCode === 403) {
       return {
@@ -247,10 +247,10 @@ export class GatewayOrchestratorService {
       modelKey: input.modelKey,
       capability: 'text',
       ...(input.maxOutputTokens !== undefined
-        ? { maxOutputTokens: input.maxOutputTokens }
+        ? {maxOutputTokens: input.maxOutputTokens}
         : {}),
       ...(input.preResolvedPlan
-        ? { preResolvedPlan: input.preResolvedPlan }
+        ? {preResolvedPlan: input.preResolvedPlan}
         : {}),
     });
 
@@ -295,14 +295,14 @@ export class GatewayOrchestratorService {
           identity: input.identity,
           timeoutMs: remainingMs,
           ...(input.reserveModelRequest
-            ? { reserveModelRequest: input.reserveModelRequest }
+            ? {reserveModelRequest: input.reserveModelRequest}
             : {}),
         });
         const reasoning = this.reasoningPolicy.resolve({
           protocol: mapProtocolForReasoning(candidate.protocol),
           effort,
           ...(input.reasoningBudgetTokens !== undefined
-            ? { budgetTokens: input.reasoningBudgetTokens }
+            ? {budgetTokens: input.reasoningBudgetTokens}
             : {}),
         });
         const sdkTools = buildAiSdkTools(input.tools);
@@ -313,12 +313,12 @@ export class GatewayOrchestratorService {
         const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
         const result = await generateText({
           model,
-          ...(input.systemPrompt ? { system: input.systemPrompt } : {}),
+          ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
           messages: input.messages,
-          ...(sdkTools ? { tools: sdkTools } : {}),
-          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+          ...(sdkTools ? {tools: sdkTools} : {}),
+          ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
           ...(input.temperature !== undefined
-            ? { temperature: input.temperature }
+            ? {temperature: input.temperature}
             : {}),
           ...(Object.keys(reasoning.providerOptions).length > 0
             ? {
@@ -333,7 +333,7 @@ export class GatewayOrchestratorService {
             : deadlineSignal,
         });
 
-        const { normalized, rawRecord } =
+        const {normalized, rawRecord} =
           this.usageNormalizer.normalizeLanguageUsage(
             result.totalUsage ?? result.usage,
             result.providerMetadata,
@@ -347,7 +347,7 @@ export class GatewayOrchestratorService {
           candidate,
           attemptStatus: 'succeeded',
           dispatchStatus: 'succeeded',
-          ...(providerRequestId ? { providerRequestId } : {}),
+          ...(providerRequestId ? {providerRequestId} : {}),
           finishReason: String(result.finishReason ?? 'stop'),
           usage: normalized,
           rawUsage: rawRecord,
@@ -356,7 +356,7 @@ export class GatewayOrchestratorService {
         });
 
         const toolCalls: GatewayToolCallResult[] = (result.toolCalls ?? []).map(
-          (tc) => ({
+          tc => ({
             toolCallId: tc.toolCallId,
             toolName: tc.toolName,
             input:
@@ -369,7 +369,7 @@ export class GatewayOrchestratorService {
         return {
           dispatchId: dispatch.id,
           attemptId,
-          ...(providerRequestId ? { providerRequestId } : {}),
+          ...(providerRequestId ? {providerRequestId} : {}),
           text: result.text ?? '',
           reasoning: result.reasoningText ?? '',
           toolCalls,
@@ -437,7 +437,7 @@ export class GatewayOrchestratorService {
             'provider_pre_send_failed',
             `Upstream pre-send failure (${failure.errorCode})`,
             503,
-            { cause: error },
+            {cause: error},
           );
         }
         throw error;
@@ -484,10 +484,10 @@ export class GatewayOrchestratorService {
       modelKey: input.modelKey,
       capability: 'text',
       ...(input.maxOutputTokens !== undefined
-        ? { maxOutputTokens: input.maxOutputTokens }
+        ? {maxOutputTokens: input.maxOutputTokens}
         : {}),
       ...(input.preResolvedPlan
-        ? { preResolvedPlan: input.preResolvedPlan }
+        ? {preResolvedPlan: input.preResolvedPlan}
         : {}),
     });
 
@@ -516,14 +516,14 @@ export class GatewayOrchestratorService {
         identity: input.identity,
         timeoutMs: deadlineMs,
         ...(input.reserveModelRequest
-          ? { reserveModelRequest: input.reserveModelRequest }
+          ? {reserveModelRequest: input.reserveModelRequest}
           : {}),
       });
       const reasoning = this.reasoningPolicy.resolve({
         protocol: mapProtocolForReasoning(candidate.protocol),
         effort: input.reasoningEffort ?? 'none',
         ...(input.reasoningBudgetTokens !== undefined
-          ? { budgetTokens: input.reasoningBudgetTokens }
+          ? {budgetTokens: input.reasoningBudgetTokens}
           : {}),
       });
       const sdkTools = buildAiSdkTools(input.tools);
@@ -533,12 +533,12 @@ export class GatewayOrchestratorService {
       const maxOutputTokens = plan.maxOutputTokens ?? input.maxOutputTokens;
       const stream = streamText({
         model,
-        ...(input.systemPrompt ? { system: input.systemPrompt } : {}),
+        ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
         messages: input.messages,
-        ...(sdkTools ? { tools: sdkTools } : {}),
-        ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+        ...(sdkTools ? {tools: sdkTools} : {}),
+        ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
         ...(input.temperature !== undefined
-          ? { temperature: input.temperature }
+          ? {temperature: input.temperature}
           : {}),
         ...(Object.keys(reasoning.providerOptions).length > 0
           ? {
@@ -599,7 +599,7 @@ export class GatewayOrchestratorService {
           stream.finishReason,
           stream.providerMetadata,
         ]);
-      const { normalized, rawRecord } =
+      const {normalized, rawRecord} =
         this.usageNormalizer.normalizeLanguageUsage(usageRaw, providerMetadata);
       const providerRequestId = responseMeta?.id;
       const settlementStatus = await this.settleAndFinalize({
@@ -610,7 +610,7 @@ export class GatewayOrchestratorService {
         candidate,
         attemptStatus: 'succeeded',
         dispatchStatus: 'succeeded',
-        ...(providerRequestId ? { providerRequestId } : {}),
+        ...(providerRequestId ? {providerRequestId} : {}),
         finishReason: String(finishReason ?? 'stop'),
         usage: normalized,
         rawUsage: rawRecord,
@@ -623,7 +623,7 @@ export class GatewayOrchestratorService {
         attemptId,
         frameType: 'finish',
         finishReason: String(finishReason ?? 'stop'),
-        ...(providerRequestId ? { providerRequestId } : {}),
+        ...(providerRequestId ? {providerRequestId} : {}),
         usage: normalized,
         rawUsage: rawRecord,
         settlementStatus,
@@ -755,7 +755,7 @@ export class GatewayOrchestratorService {
       modelKey: input.modelKey,
       capability: 'embedding',
       ...(input.preResolvedPlan
-        ? { preResolvedPlan: input.preResolvedPlan }
+        ? {preResolvedPlan: input.preResolvedPlan}
         : {}),
       ...(input.projectEvidence
         ? {
@@ -822,7 +822,7 @@ export class GatewayOrchestratorService {
     const frozenCandidate = plan.candidates[0];
     const lease = input.projectEvidence
       ? plan.candidates.length === 1 && frozenCandidate
-        ? { candidate: frozenCandidate, release: async () => {} }
+        ? {candidate: frozenCandidate, release: async () => {}}
         : undefined
       : await this.routeSelector.acquireRoute(
           plan.candidates,
@@ -856,13 +856,13 @@ export class GatewayOrchestratorService {
         candidate,
         timeoutMs: deadlineMs,
         ...(plan.embeddingDimensions !== undefined
-          ? { embeddingDimensions: plan.embeddingDimensions }
+          ? {embeddingDimensions: plan.embeddingDimensions}
           : {}),
         ...(plan.maxInputTokens !== undefined
-          ? { maxInputTokens: plan.maxInputTokens }
+          ? {maxInputTokens: plan.maxInputTokens}
           : {}),
         ...(plan.embeddingInstruction
-          ? { embeddingInstruction: plan.embeddingInstruction }
+          ? {embeddingInstruction: plan.embeddingInstruction}
           : {}),
       });
       if (input.projectEvidence && this.repository) {
@@ -887,7 +887,7 @@ export class GatewayOrchestratorService {
           : AbortSignal.timeout(deadlineMs),
       });
 
-      const { normalized, rawRecord } =
+      const {normalized, rawRecord} =
         this.usageNormalizer.normalizeEmbeddingUsage(result.usage);
       const arkResponseBody =
         candidate.protocol === 'ark-embedding'
@@ -902,12 +902,12 @@ export class GatewayOrchestratorService {
         ? arkResponse.usage
         : undefined;
       const settlementRawUsage = providerUsage
-        ? { ...rawRecord, providerUsage }
+        ? {...rawRecord, providerUsage}
         : rawRecord;
       knownOutcome = true;
       const settlementStatus = await this.settleAndFinalize({
         ...(input.projectEvidence && result.embeddings[0]
-          ? { embeddingVector: result.embeddings[0] }
+          ? {embeddingVector: result.embeddings[0]}
           : {}),
         identity: input.identity,
         dispatchId: dispatch.id,
@@ -916,19 +916,19 @@ export class GatewayOrchestratorService {
         candidate,
         attemptStatus: 'succeeded',
         dispatchStatus: 'succeeded',
-        ...(providerRequestId ? { providerRequestId } : {}),
+        ...(providerRequestId ? {providerRequestId} : {}),
         finishReason: 'stop',
         usage: normalized,
         rawUsage: settlementRawUsage,
         terminalDispatch: true,
         skipBridgeSettlement: Boolean(input.preResolvedPlan),
-        ...(input.projectEvidence ? { projectEvidence: true } : {}),
+        ...(input.projectEvidence ? {projectEvidence: true} : {}),
       });
 
       return {
         dispatchId: dispatch.id,
         attemptId,
-        ...(providerRequestId ? { providerRequestId } : {}),
+        ...(providerRequestId ? {providerRequestId} : {}),
         embeddings: result.embeddings,
         usage: normalized,
         settlementStatus,
@@ -957,7 +957,7 @@ export class GatewayOrchestratorService {
         rawUsage: {},
         terminalDispatch: true,
         skipBridgeSettlement: Boolean(input.preResolvedPlan),
-        ...(input.projectEvidence ? { projectEvidence: true } : {}),
+        ...(input.projectEvidence ? {projectEvidence: true} : {}),
         provenPreSendFailure,
       });
       if (provenPreSendFailure) {
@@ -965,7 +965,7 @@ export class GatewayOrchestratorService {
           'provider_pre_send_failed',
           `Upstream embedding pre-send failure (${failure.errorCode})`,
           503,
-          { cause: error },
+          {cause: error},
         );
       }
       throw error;
@@ -1015,11 +1015,11 @@ export class GatewayOrchestratorService {
     inputHash: string,
     modelKey: string,
     protocol: string,
-  ): Promise<{ id: string }> {
+  ): Promise<{id: string}> {
     if (!this.repository) {
-      return { id: randomUUID() };
+      return {id: randomUUID()};
     }
-    const { record, deduplicated } = await this.repository.claimOrGetDispatch({
+    const {record, deduplicated} = await this.repository.claimOrGetDispatch({
       identity,
       requestId,
       idempotencyKey,
@@ -1033,7 +1033,7 @@ export class GatewayOrchestratorService {
         'Text dispatch already claimed',
         409,
       );
-    return { id: record.id };
+    return {id: record.id};
   }
 
   private async resolvePlan(input: {
@@ -1071,7 +1071,7 @@ export class GatewayOrchestratorService {
           modelKey: input.modelKey,
           capability: input.capability,
           ...(input.maxOutputTokens !== undefined
-            ? { maxOutputTokens: input.maxOutputTokens }
+            ? {maxOutputTokens: input.maxOutputTokens}
             : {}),
         });
       } catch (error) {
@@ -1132,7 +1132,7 @@ export class GatewayOrchestratorService {
       dispatchId,
       attemptNo,
       candidate,
-      ...(attemptId ? { attemptId } : {}),
+      ...(attemptId ? {attemptId} : {}),
     });
     return attempt.id;
   }
@@ -1178,15 +1178,15 @@ export class GatewayOrchestratorService {
         dispatchStatus: input.dispatchStatus,
         settlementStatus,
         ...(input.providerRequestId
-          ? { providerRequestId: input.providerRequestId }
+          ? {providerRequestId: input.providerRequestId}
           : {}),
-        ...(input.finishReason ? { finishReason: input.finishReason } : {}),
+        ...(input.finishReason ? {finishReason: input.finishReason} : {}),
         rawUsage: input.rawUsage,
         normalizedUsage: input.usage,
         ...(input.embeddingVector
-          ? { embeddingVector: input.embeddingVector }
+          ? {embeddingVector: input.embeddingVector}
           : {}),
-        ...(input.errorCode ? { errorCode: input.errorCode } : {}),
+        ...(input.errorCode ? {errorCode: input.errorCode} : {}),
         terminalDispatch: input.terminalDispatch,
       });
     }
@@ -1206,22 +1206,20 @@ export class GatewayOrchestratorService {
           credentialVersion: input.candidate.credentialVersion,
           purchaseRevision: input.candidate.purchaseRevision,
           ...(input.providerRequestId
-            ? { providerRequestId: input.providerRequestId }
+            ? {providerRequestId: input.providerRequestId}
             : {}),
           status: input.provenPreSendFailure
             ? ('failed_pre_send' as const)
             : input.attemptStatus,
-          ...(input.finishReason ? { finishReason: input.finishReason } : {}),
-          ...(input.errorCode ? { errorCode: input.errorCode } : {}),
+          ...(input.finishReason ? {finishReason: input.finishReason} : {}),
+          ...(input.errorCode ? {errorCode: input.errorCode} : {}),
           usage: input.usage,
           rawUsage: input.rawUsage,
         };
         const settled = input.projectEvidence
           ? await this.businessBridge.settleProjectEvidenceEmbedding?.({
               ...settlementInput,
-              ...(input.embeddingVector
-                ? { vector: input.embeddingVector }
-                : {}),
+              ...(input.embeddingVector ? {vector: input.embeddingVector} : {}),
             })
           : await this.businessBridge.settleDispatch(settlementInput);
         if (!settled) {

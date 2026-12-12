@@ -1,5 +1,5 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
+import {Inject, Injectable, Optional} from '@nestjs/common';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 import {
   RAG_QUERY_REWRITE_PROVIDER_TOKEN,
   type OptimizedQueryPlan,
@@ -112,15 +112,15 @@ export class QueryOptimizerService {
     try {
       const rewritten = await this.rewriteProvider.rewrite({
         question: rulePlan.primaryQuery,
-        ...(input.recentHistory ? { recentHistory: input.recentHistory } : {}),
-        ...(input.aliases ? { aliases: input.aliases } : {}),
+        ...(input.recentHistory ? {recentHistory: input.recentHistory} : {}),
+        ...(input.aliases ? {aliases: input.aliases} : {}),
         ...(input.includeCounterQuery !== undefined
-          ? { includeCounterQuery: input.includeCounterQuery }
+          ? {includeCounterQuery: input.includeCounterQuery}
           : {}),
         maxQueries,
-        ...(input.identity ? { identity: input.identity } : {}),
-        ...(input.modelKey ? { modelKey: input.modelKey } : {}),
-        ...(input.signal ? { signal: input.signal } : {}),
+        ...(input.identity ? {identity: input.identity} : {}),
+        ...(input.modelKey ? {modelKey: input.modelKey} : {}),
+        ...(input.signal ? {signal: input.signal} : {}),
       });
       const merged = this.mergeQueries(
         [rulePlan.primaryQuery, ...rewritten, ...rulePlan.queries],
@@ -176,7 +176,7 @@ export class QueryOptimizerService {
       needsCoref && (historyEntities.length > 0 || historyLocators.length > 0);
     const entityHints = [
       ...new Set([
-        ...(input.aliases ?? []).map((a) => a.trim()).filter(Boolean),
+        ...(input.aliases ?? []).map(a => a.trim()).filter(Boolean),
         ...currentHints.entities,
         ...historyEntities,
       ]),

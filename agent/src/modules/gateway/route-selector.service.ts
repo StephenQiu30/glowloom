@@ -1,5 +1,5 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { RedisQuotaClient } from '../../infrastructure/redis/redis-client.factory.js';
+import {Inject, Injectable, Optional} from '@nestjs/common';
+import type {RedisQuotaClient} from '../../infrastructure/redis/redis-client.factory.js';
 import {
   GATEWAY_REDIS_TOKEN,
   type GatewayCandidateChannel,
@@ -74,7 +74,7 @@ export class RouteSelectorService {
     leaseTtlMs = 120_000,
   ): Promise<RouteLease | undefined> {
     const eligible = candidates.filter(
-      (c) => !excludedChannelIds.has(c.channelId),
+      c => !excludedChannelIds.has(c.channelId),
     );
     if (eligible.length === 0) return undefined;
 
@@ -188,9 +188,9 @@ export class RouteSelectorService {
     }
     if (!this.redis) return false;
 
-    const fullKeys = keys.map((k) => `${REDIS_PREFIX}${k}`);
+    const fullKeys = keys.map(k => `${REDIS_PREFIX}${k}`);
     const values = await this.redis.mget(...fullKeys).catch(() => []);
-    return values.some((v) => v !== null);
+    return values.some(v => v !== null);
   }
 
   private quotaGroupKey(candidate: GatewayCandidateChannel): string {

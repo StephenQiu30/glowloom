@@ -1,11 +1,11 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import {Inject, Injectable, Optional} from '@nestjs/common';
+import {createHash} from 'node:crypto';
 import type {
   EpisodeParsedSummary,
   KnowledgeIngestActivities,
 } from '../orchestration/temporal/temporal.contracts.js';
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
-import { ScriptChunkerService } from './script-chunker.service.js';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import {ScriptChunkerService} from './script-chunker.service.js';
 import {
   RAG_EMBEDDING_PROVIDER_TOKEN,
   RAG_KNOWLEDGE_COMMIT_BRIDGE_TOKEN,
@@ -66,7 +66,7 @@ export interface KnowledgeCommitBridge {
   }): Promise<EpisodeSourceDocument>;
   commitCandidate(
     payload: KnowledgeCommitPayload,
-  ): Promise<{ committed: boolean }>;
+  ): Promise<{committed: boolean}>;
 }
 
 /**
@@ -130,7 +130,7 @@ export class KnowledgeIngestActivityService implements KnowledgeIngestActivities
     sourceVersion: string;
     embeddingProfile?: string;
     summaries: EpisodeParsedSummary[];
-  }): Promise<{ committed: boolean }> {
+  }): Promise<{committed: boolean}> {
     if (!this.commitBridge) {
       throw new Error(
         'KnowledgeCommitBridge is not configured for commitKnowledgeCandidate',
@@ -143,7 +143,7 @@ export class KnowledgeIngestActivityService implements KnowledgeIngestActivities
       .digest('hex');
 
     const episodes = await Promise.all(
-      input.summaries.map(async (summary) => {
+      input.summaries.map(async summary => {
         const key = this.stageKey(
           input.projectId,
           input.sourceId,
@@ -180,7 +180,7 @@ export class KnowledgeIngestActivityService implements KnowledgeIngestActivities
 
     if (result.committed) {
       await Promise.all(
-        input.summaries.map(async (summary) => {
+        input.summaries.map(async summary => {
           const key = this.stageKey(
             input.projectId,
             input.sourceId,
@@ -222,8 +222,8 @@ export class KnowledgeIngestActivityService implements KnowledgeIngestActivities
     let vectors: number[][] | undefined;
     const embeddingInputs =
       parsed.childChunks.length > 0
-        ? parsed.childChunks.map((chunk) => chunk.contextualText)
-        : parsed.chunks.map((chunk) => chunk.text);
+        ? parsed.childChunks.map(chunk => chunk.contextualText)
+        : parsed.chunks.map(chunk => chunk.text);
 
     if (
       this.embeddings &&
@@ -243,7 +243,7 @@ export class KnowledgeIngestActivityService implements KnowledgeIngestActivities
       childChunks: parsed.childChunks,
       facts: parsed.facts,
       entities: parsed.entities,
-      ...(vectors ? { embeddings: vectors } : {}),
+      ...(vectors ? {embeddings: vectors} : {}),
     };
   }
 

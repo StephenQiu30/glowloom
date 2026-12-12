@@ -1,24 +1,24 @@
-import { randomUUID } from 'node:crypto';
-import { describe, expect, it, jest } from '@jest/globals';
+import {randomUUID} from 'node:crypto';
+import {describe, expect, it, jest} from '@jest/globals';
 import {
   evaluateMemoryWriteHygiene,
   sanitizeSummaryDecisions,
 } from '../src/modules/context/context-memory-hygiene.helper.js';
-import { EvalCaptureService } from '../src/modules/evals/eval-capture.service.js';
-import { EvalRepository } from '../src/modules/evals/eval.repository.js';
-import { EvalRunnerService } from '../src/modules/evals/eval-runner.service.js';
-import { GraderRegistryService } from '../src/modules/evals/grader-registry.service.js';
-import { HitlCheckpointService } from '../src/modules/hitl/hitl-checkpoint.service.js';
-import { HitlPolicyEngineService } from '../src/modules/hitl/hitl-policy.service.js';
-import { HitlRepository } from '../src/modules/hitl/hitl.repository.js';
-import { IntentRouterService } from '../src/modules/orchestration/intent-router.service.js';
-import type { GatewayTextGenerator } from '../src/modules/orchestration/orchestration.types.js';
-import { CitationVerifierService } from '../src/modules/rag/citation-verifier.service.js';
-import { KnowledgeAuditRepository } from '../src/modules/rag/knowledge-audit.repository.js';
-import { RagEvaluatorService } from '../src/modules/rag/rag-evaluator.service.js';
-import { StructureAwareChunkerService } from '../src/modules/rag/structure-aware-chunker.service.js';
-import { TextCleanerGateService } from '../src/modules/rag/text-cleaner-gate.service.js';
-import { ToolOrchestratorService } from '../src/modules/tool-calling/tool-orchestrator.service.js';
+import {EvalCaptureService} from '../src/modules/evals/eval-capture.service.js';
+import {EvalRepository} from '../src/modules/evals/eval.repository.js';
+import {EvalRunnerService} from '../src/modules/evals/eval-runner.service.js';
+import {GraderRegistryService} from '../src/modules/evals/grader-registry.service.js';
+import {HitlCheckpointService} from '../src/modules/hitl/hitl-checkpoint.service.js';
+import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.js';
+import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
+import {IntentRouterService} from '../src/modules/orchestration/intent-router.service.js';
+import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
+import {CitationVerifierService} from '../src/modules/rag/citation-verifier.service.js';
+import {KnowledgeAuditRepository} from '../src/modules/rag/knowledge-audit.repository.js';
+import {RagEvaluatorService} from '../src/modules/rag/rag-evaluator.service.js';
+import {StructureAwareChunkerService} from '../src/modules/rag/structure-aware-chunker.service.js';
+import {TextCleanerGateService} from '../src/modules/rag/text-cleaner-gate.service.js';
+import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
 
 describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Resume)', () => {
   it('enforces Tier 2 hard guardrails across all modes and rejects Tier 2 auto-approval config', async () => {
@@ -123,9 +123,9 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
       action: 'edit',
       data: {
         steps: [
-          { stepId: 's1', enabled: true },
-          { stepId: 's2', enabled: true, goal: '改用 5 秒竖屏生成' },
-          { stepId: 's3', enabled: false },
+          {stepId: 's1', enabled: true},
+          {stepId: 's2', enabled: true, goal: '改用 5 秒竖屏生成'},
+          {stepId: 's3', enabled: false},
         ],
       },
     });
@@ -160,7 +160,7 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
     expect(feedbackRes.resumeDirective.action).toBe('reject_with_feedback');
     expect(feedbackRes.resumeDirective.feedback).toContain('fast');
 
-    const metrics = await checkpoints.getMetrics({ projectId });
+    const metrics = await checkpoints.getMetrics({projectId});
     expect(metrics.total).toBe(2);
     expect(metrics.resolved).toBe(2);
     expect(metrics.editRate).toBe(0.5);
@@ -308,8 +308,8 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
       description: '',
       datasetId: dataset.id,
       graders: [
-        { id: 'routing.intent_accuracy', weight: 1 },
-        { id: 'tooling.policy_compliance', weight: 1 },
+        {id: 'routing.intent_accuracy', weight: 1},
+        {id: 'tooling.policy_compliance', weight: 1},
       ],
       thresholds: {
         avg_score: 0.9,
@@ -332,7 +332,7 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
     expect(run1.summaryMetrics.avg_score).toBe(1);
 
     // Bind baselineRunId and execute second run to verify diff calculation.
-    await evalRepo.updateSuite(suite.id, { baselineRunId: run1.id });
+    await evalRepo.updateSuite(suite.id, {baselineRunId: run1.id});
     const run2 = await runner.runSuite({
       suiteIdOrSlug: suite.id,
       triggerSource: 'admin_manual',
@@ -372,8 +372,8 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
       name: '动态裁判套件',
       description: '',
       datasetId: judgeDs.id,
-      graders: [{ id: 'llm.rubric_judge', weight: 1 }],
-      thresholds: { judge_score: 0.8 },
+      graders: [{id: 'llm.rubric_judge', weight: 1}],
+      thresholds: {judge_score: 0.8},
       judgeConfig: {
         modelKey: 'judge-test-model',
         temperature: 0,
@@ -408,7 +408,7 @@ describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
       datasetId: dataset.id,
       title: '线上坏例回流样本',
       tags: ['missed_evidence'],
-      expectations: { primaryDomain: 'knowledge_research' },
+      expectations: {primaryDomain: 'knowledge_research'},
       rubric: {},
     });
     expect(captured.sourceType).toBe('captured_from_run');

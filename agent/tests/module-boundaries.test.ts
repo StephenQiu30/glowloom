@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 
-import { expect, it } from '@jest/globals';
+import {expect, it} from '@jest/globals';
 
 const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 
@@ -32,6 +32,7 @@ const driverOwners = new Map([
   ['ioredis', 'redis'],
   ['undici', 'http'],
   ['@prisma/adapter-pg', 'prisma'],
+  ['@prisma/client', 'prisma'],
   ['@modelcontextprotocol/sdk', 'go-business'],
   ['langfuse', 'observability'],
 ]);
@@ -83,7 +84,7 @@ function hasValidNestRoleNaming(file: string): boolean {
   if (!kebabFilePattern.test(base)) {
     return false;
   }
-  return allowedRoleSuffixes.some((suffix) => base.endsWith(suffix));
+  return allowedRoleSuffixes.some(suffix => base.endsWith(suffix));
 }
 
 function findCycles(importsByFile: ReadonlyMap<string, readonly string[]>) {
@@ -109,12 +110,12 @@ function findCycles(importsByFile: ReadonlyMap<string, readonly string[]>) {
 }
 
 it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal sandbox purity', () => {
-  const files = readdirSync(sourceRoot, { encoding: 'utf8', recursive: true })
-    .filter((file) => file.endsWith('.ts'))
+  const files = readdirSync(sourceRoot, {encoding: 'utf8', recursive: true})
+    .filter(file => file.endsWith('.ts'))
     .sort();
   expect(files.length).toBeGreaterThan(0);
   const importsByFile = new Map<string, string[]>(
-    files.map((file) => [file, []]),
+    files.map(file => [file, []]),
   );
   const violations: string[] = [];
 
@@ -136,9 +137,18 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
       continue;
     }
     const source = readFileSync(path.join(sourceRoot, file), 'utf8');
-    const { importedFiles } = ts.preProcessFile(source, true, true);
+    const {importedFiles} = ts.preProcessFile(source, true, true);
     const isTemporalWorkflow = file.includes('/temporal/workflows/');
-    for (const { fileName } of importedFiles) {
+    for (const {fileName} of importedFiles) {
+      if (
+        file.endsWith('.policy.ts') &&
+        !fileName.startsWith('.') &&
+        fileName !== 'zod'
+      ) {
+        violations.push(
+          `${file} -> ${fileName}: keep policy decisions independent of runtime clients`,
+        );
+      }
       const sandbox =
         isTemporalWorkflow ||
         (file.includes('/temporal/') && file.endsWith('.contracts.ts'));
@@ -191,6 +201,16 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
       ) {
         violations.push(
           `${file} -> ${target}: access Prisma through a repository; only modules may wire the client`,
+        );
+      }
+      if (
+        file.endsWith('.policy.ts') &&
+        (target.startsWith('infrastructure/') ||
+          target.startsWith('generated/') ||
+          /\.(service|client|repository|module|controller)\.ts$/.test(target))
+      ) {
+        violations.push(
+          `${file} -> ${target}: pass facts into policies through the application service`,
         );
       }
       imports.push(target);

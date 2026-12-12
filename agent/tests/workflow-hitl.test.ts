@@ -1,6 +1,6 @@
-import { creativeDeliveryWorkflow } from '../src/modules/orchestration/pipelines/creative-delivery.workflow.js';
+import {creativeDeliveryWorkflow} from '../src/modules/orchestration/pipelines/creative-delivery.workflow.js';
 
-import { describe, expect, it } from '@jest/globals';
+import {describe, expect, it} from '@jest/globals';
 
 describe('Native creativeDeliveryWorkflow HITL suspend/resume', () => {
   it('suspends at approval-gate and completes when creator approves', async () => {

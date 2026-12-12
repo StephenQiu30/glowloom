@@ -1,5 +1,5 @@
-import { Global, Module } from '@nestjs/common';
-import { HttpClientService } from './http-client.service.js';
+import {Global, Module} from '@nestjs/common';
+import {HttpClientService} from './http-client.service.js';
 
 @Global()
 @Module({

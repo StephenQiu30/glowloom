@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import { z } from 'zod';
-import type { SkillRole } from '../skill/skill.types.js';
+import {Injectable} from '@nestjs/common';
+import {z} from 'zod';
+import type {SkillRole} from '../skill/skill.types.js';
 
 export type ToolEffect = 'read' | 'write' | 'billable';
 
@@ -42,7 +42,7 @@ export function allowsRole(
 ): boolean {
   const parsed = toolPolicySchema.safeParse(resource);
   if (!parsed.success) return false;
-  const { roles, effect } = parsed.data.mcp._meta;
+  const {roles, effect} = parsed.data.mcp._meta;
   const canonical = name.replace(/^glowloom_/, '');
   // Temporal owns paid submission. Preparation skills scope their own tools.
   if (effect === 'billable' || mediaConfirmationTools.has(canonical)) {
@@ -51,7 +51,7 @@ export function allowsRole(
   // Go also exposes role-less read-only harness helpers to the supervising producer.
   if (!roles?.length) return role === 'producer' && effect === 'read';
   if (role === 'continuity_reviewer' && effect !== 'read') return false;
-  return roles.some((declared) => goRoles[role].includes(declared));
+  return roles.some(declared => goRoles[role].includes(declared));
 }
 
 export interface ToolAccessContext {

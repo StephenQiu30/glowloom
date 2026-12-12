@@ -1,4 +1,4 @@
-import { defineConfig } from 'prisma/config';
+import {defineConfig} from 'prisma/config';
 
 /**
  * Prisma 7 configuration for the standalone Agent service.

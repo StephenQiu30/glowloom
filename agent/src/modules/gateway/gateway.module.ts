@@ -1,18 +1,18 @@
-import { Module, type DynamicModule, type Provider } from '@nestjs/common';
-import type { RedisQuotaClient } from '../../infrastructure/redis/redis-client.factory.js';
-import type { PrismaClient } from '../../generated/prisma/client.js';
-import { HttpClientModule } from '../../infrastructure/http/http-client.module.js';
-import { ReasoningModule } from '../reasoning/reasoning.module.js';
-import { GatewayDispatchRepository } from './gateway-dispatch.repository.js';
-import { GatewayOrchestratorService } from './gateway-orchestrator.service.js';
+import {Module, type DynamicModule, type Provider} from '@nestjs/common';
+import type {RedisQuotaClient} from '../../infrastructure/redis/redis-client.factory.js';
+import type {PrismaClient} from '../../generated/prisma/client.js';
+import {HttpClientModule} from '../../infrastructure/http/http-client.module.js';
+import {ReasoningModule} from '../reasoning/reasoning.module.js';
+import {GatewayDispatchRepository} from './gateway-dispatch.repository.js';
+import {GatewayOrchestratorService} from './gateway-orchestrator.service.js';
 import {
   GATEWAY_BUSINESS_BRIDGE_TOKEN,
   GATEWAY_REDIS_TOKEN,
   type GatewayBusinessBridge,
 } from './gateway.types.js';
-import { ProviderFactoryService } from './provider-factory.service.js';
-import { RouteSelectorService } from './route-selector.service.js';
-import { UsageNormalizerService } from './usage-normalizer.service.js';
+import {ProviderFactoryService} from './provider-factory.service.js';
+import {RouteSelectorService} from './route-selector.service.js';
+import {UsageNormalizerService} from './usage-normalizer.service.js';
 
 export interface GatewayModuleOptions {
   prisma?: PrismaClient;

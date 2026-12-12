@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import {Injectable} from '@nestjs/common';
 import {
   normalizeForContentHash,
   sha256Hex,
@@ -154,7 +154,7 @@ export class StructureAwareChunkerService {
         detectedStructure: 'plain_text',
         status: 'rejected',
         ...(cleanedResult.failureCode
-          ? { failureCode: cleanedResult.failureCode }
+          ? {failureCode: cleanedResult.failureCode}
           : {}),
         chunkCount: 0,
         totalChars: input.text.length,
@@ -172,12 +172,12 @@ export class StructureAwareChunkerService {
       };
     }
 
-    const { cleaned, offsetMap } = cleanedResult;
+    const {cleaned, offsetMap} = cleanedResult;
     const rawLines = cleaned.split('\n');
     const detectedStructure = detectStructure(rawLines);
 
     // 1. Parse lines into logical paragraph/dialogue/heading blocks keeping exact cleaned offsets.
-    const headingStack: Array<{ level: number; text: string }> = [];
+    const headingStack: Array<{level: number; text: string}> = [];
     const blocks: LogicalBlock[] = [];
     let cursor = 0;
     let paraStart = -1;
@@ -224,12 +224,12 @@ export class StructureAwareChunkerService {
         ) {
           headingStack.pop();
         }
-        headingStack.push({ level, text: headingText });
+        headingStack.push({level, text: headingText});
         blocks.push({
           startCleaned: lineStart,
           endCleaned: lineEnd,
           text: line,
-          headingPath: headingStack.map((h) => h.text),
+          headingPath: headingStack.map(h => h.text),
           isHeading: true,
         });
         continue;
@@ -244,12 +244,12 @@ export class StructureAwareChunkerService {
         ) {
           headingStack.pop();
         }
-        headingStack.push({ level, text: trimmed });
+        headingStack.push({level, text: trimmed});
         blocks.push({
           startCleaned: lineStart,
           endCleaned: lineEnd,
           text: line,
-          headingPath: headingStack.map((h) => h.text),
+          headingPath: headingStack.map(h => h.text),
           isHeading: true,
         });
         continue;
@@ -266,7 +266,7 @@ export class StructureAwareChunkerService {
 
       if (paraStart < 0) {
         paraStart = lineStart;
-        paraHeadingPath = headingStack.map((h) => h.text);
+        paraHeadingPath = headingStack.map(h => h.text);
       }
       paraEnd = lineEnd;
     }
@@ -449,14 +449,14 @@ export class StructureAwareChunkerService {
     }
 
     const sampleChunks = [
-      ...chunks.filter((c) => c.isDuplicate || c.isOrphan).slice(0, 4),
+      ...chunks.filter(c => c.isDuplicate || c.isOrphan).slice(0, 4),
       ...chunks.slice(0, 6),
     ]
       .filter(
-        (item, idx, arr) => arr.findIndex((x) => x.part === item.part) === idx,
+        (item, idx, arr) => arr.findIndex(x => x.part === item.part) === idx,
       )
       .slice(0, 8)
-      .map((c) => ({
+      .map(c => ({
         part: c.part,
         startOffset: c.startOffset,
         endOffset: c.endOffset,

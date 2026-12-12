@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import {describe, expect, it, jest} from '@jest/globals';
 
 const stopRecovery = jest.fn(async () => {});
 const startRecovery = jest.fn();
@@ -13,7 +13,7 @@ let pauseStartup: (stage: Stage) => Promise<void>;
 
 const startWorker = jest.fn(async () => {
   await pauseStartup('worker');
-  return { done: Promise.resolve() };
+  return {done: Promise.resolve()};
 });
 const mockCreateApp = jest.fn(async () => {
   await pauseStartup('hybrid');
@@ -22,14 +22,14 @@ const mockCreateApp = jest.fn(async () => {
     startAllMicroservices: jest.fn(async () => {}),
     listen: jest.fn(async () => {}),
     getHttpServer: () => ({
-      address: () => ({ address: '127.0.0.1', port: 4401 }),
+      address: () => ({address: '127.0.0.1', port: 4401}),
     }),
     close: closeHybrid,
   };
 });
 
 jest.unstable_mockModule('@nestjs/core', () => ({
-  NestFactory: { create: mockCreateApp },
+  NestFactory: {create: mockCreateApp},
 }));
 jest.unstable_mockModule('../src/config/agent.config.js', () => ({
   BUILTIN_SKILL_DIRECTORY: 'unused-skill-directory',
@@ -95,13 +95,13 @@ jest.unstable_mockModule(
   '../src/infrastructure/prisma/prisma.service.js',
   () => ({
     PrismaService: class {},
-    createPrismaDatabaseBundle: () => ({ close: closeDatabase }),
+    createPrismaDatabaseBundle: () => ({close: closeDatabase}),
   }),
 );
 jest.unstable_mockModule(
   '../src/modules/session/session-event-bus.service.js',
   () => ({
-    createEventBus: () => ({ close: async () => {} }),
+    createEventBus: () => ({close: async () => {}}),
   }),
 );
 jest.unstable_mockModule('../src/modules/pi/pi-team.service.js', () => ({
@@ -130,7 +130,7 @@ jest.unstable_mockModule(
   () => ({
     connectTemporalRuns: async () => {
       await pauseStartup('connection');
-      return { startWorker, close: closeWorker };
+      return {startWorker, close: closeWorker};
     },
   }),
 );
@@ -140,22 +140,22 @@ const signals = ['SIGTERM', 'SIGINT'] as const;
 describe('Agent NestJS hybrid shutdown during startup', () => {
   it.each(stages)(
     'finishes shutdown when SIGTERM interrupts %s startup',
-    async (stage) => {
+    async stage => {
       jest.resetModules();
       jest.clearAllMocks();
       markDraining.mockClear();
       const existing = signals.map(
-        (signal) => new Set(process.listeners(signal)),
+        signal => new Set(process.listeners(signal)),
       );
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
-      pauseStartup = async (current) => {
+      pauseStartup = async current => {
         if (current === stage) {
           entered.resolve();
           await release.promise;
         }
       };
-      const { bootstrapAgentProcess } = await import('../src/main.js');
+      const {bootstrapAgentProcess} = await import('../src/main.js');
       const launching = bootstrapAgentProcess({});
       try {
         await entered.promise;

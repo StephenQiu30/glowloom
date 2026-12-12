@@ -12,8 +12,8 @@ module.exports = {
       '@swc/jest',
       {
         jsc: {
-          parser: { syntax: 'typescript', decorators: true },
-          transform: { legacyDecorator: true, decoratorMetadata: true },
+          parser: {syntax: 'typescript', decorators: true},
+          transform: {legacyDecorator: true, decoratorMetadata: true},
           target: 'es2024',
         },
       },

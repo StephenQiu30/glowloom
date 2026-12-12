@@ -1,28 +1,28 @@
-import { describe, expect, it, jest } from '@jest/globals';
-import { z } from 'zod';
-import { IntentRouterService } from '../src/modules/orchestration/intent-router.service.js';
+import {describe, expect, it, jest} from '@jest/globals';
+import {z} from 'zod';
+import {IntentRouterService} from '../src/modules/orchestration/intent-router.service.js';
 import {
   TaskPlannerService,
   validateDagPlan,
 } from '../src/modules/orchestration/task-planner.service.js';
-import { TaskOrchestratorService } from '../src/modules/orchestration/task-orchestrator.service.js';
-import { CriticGateService } from '../src/modules/orchestration/critic-gate.service.js';
+import {TaskOrchestratorService} from '../src/modules/orchestration/task-orchestrator.service.js';
+import {CriticGateService} from '../src/modules/orchestration/critic-gate.service.js';
 import {
   ToolOrchestratorService,
   classifyToolError,
 } from '../src/modules/tool-calling/tool-orchestrator.service.js';
-import { ToolPolicyService } from '../src/modules/tool-calling/tool-policy.service.js';
-import { observeStepToolExecution } from '../src/modules/tool-calling/step-execution.service.js';
-import { mediaPlanningContext } from '../src/modules/session/media-planning.helper.js';
-import { selectedDraftKinds } from '../src/modules/session/canvas-drafts.helper.js';
+import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+import {observeStepToolExecution} from '../src/modules/tool-calling/step-execution.service.js';
+import {mediaPlanningContext} from '../src/modules/session/media-planning.helper.js';
+import {selectedDraftKinds} from '../src/modules/session/canvas-drafts.helper.js';
 import type {
   GatewayTextGenerator,
   IntentClassification,
   TaskPlanSnapshot,
   TaskPlanStep,
 } from '../src/modules/orchestration/orchestration.types.js';
-import type { PrivateVectorIndexService } from '../src/modules/rag/private-vector-index.service.js';
-import type { PipelineDefinition } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import type {PrivateVectorIndexService} from '../src/modules/rag/private-vector-index.service.js';
+import type {PipelineDefinition} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 
 const testIdentity = {
   orgId: '00000000-0000-0000-0000-000000000001',
@@ -48,7 +48,7 @@ const makeStep = (overrides: Partial<TaskPlanStep>): TaskPlanStep => ({
 describe('IntentRouterService (Design 56 §4.1)', () => {
   it('routes synopsis writing without an auxiliary model dispatch', async () => {
     const generateText = jest.fn<GatewayTextGenerator['generateText']>();
-    const res = await new IntentRouterService({ generateText }).classify({
+    const res = await new IntentRouterService({generateText}).classify({
       goal: '请为一部短片写两句梗概，主角叫林舟，道具是一只靛蓝色纸船。不要生成媒体，不要修改项目。',
       identity: testIdentity,
       modelKey: 'test',
@@ -248,8 +248,8 @@ describe('IntentRouterService (Design 56 §4.1)', () => {
     expect(storyboardShot.complexity).toBe('tool_loop');
     const pruned = new ToolOrchestratorService().pruneToolsForIntent(
       {
-        glowloom_operation_propose: { execute: async () => ({}) },
-        glowloom_operation_batch_propose: { execute: async () => ({}) },
+        glowloom_operation_propose: {execute: async () => ({})},
+        glowloom_operation_batch_propose: {execute: async () => ({})},
       },
       storyboardShot,
     );
@@ -272,7 +272,7 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     effect: 'read' | 'write',
     execute: (args: unknown) => Promise<unknown>,
   ) => ({
-    mcp: { _meta: { effect } },
+    mcp: {_meta: {effect}},
     execute,
   });
 
@@ -336,7 +336,7 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
           if (readCalls < 3) {
             throw new Error('503 temporarily unavailable');
           }
-          return { items: ['ok'] };
+          return {items: ['ok']};
         }),
         create_scene: makeTool('write', async () => {
           writeCalls += 1;
@@ -346,12 +346,12 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
       {
         maxReadRetries: 2,
         baseRetryDelayMs: 0,
-        onTelemetry: (ev) => telemetry.push(ev),
+        onTelemetry: ev => telemetry.push(ev),
       },
     );
 
     const readOut = await supervised.search_docs.execute({});
-    expect(readOut).toEqual({ items: ['ok'] });
+    expect(readOut).toEqual({items: ['ok']});
     expect(readCalls).toBe(3);
 
     await expect(supervised.create_scene.execute({})).rejects.toThrow(
@@ -375,9 +375,9 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
   });
 
   it('converts Zod validation errors into structured self-repair feedback instead of crashing', async () => {
-    const schema = z.object({ episode_id: z.string().uuid() });
+    const schema = z.object({episode_id: z.string().uuid()});
     const supervised = orchestrator.superviseToolset({
-      read_episode: makeTool('read', async (args) => schema.parse(args)),
+      read_episode: makeTool('read', async args => schema.parse(args)),
     });
 
     const out = (await supervised.read_episode.execute({
@@ -462,24 +462,24 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     const roleFiltered = policy.filterTools(
       {
         glowloom_catalog_models: {
-          mcp: { _meta: { roles: ['producer'], effect: 'read' as const } },
+          mcp: {_meta: {roles: ['producer'], effect: 'read' as const}},
         },
         glowloom_operation_confirm: {
-          mcp: { _meta: { roles: ['producer'], effect: 'write' as const } },
+          mcp: {_meta: {roles: ['producer'], effect: 'write' as const}},
         },
         glowloom_shot_delivery_propose: {
-          mcp: { _meta: { roles: ['producer'], effect: 'write' as const } },
+          mcp: {_meta: {roles: ['producer'], effect: 'write' as const}},
         },
         glowloom_shot_delivery_create: {
-          mcp: { _meta: { roles: ['producer'], effect: 'write' as const } },
+          mcp: {_meta: {roles: ['producer'], effect: 'write' as const}},
         },
       },
-      { role: 'producer' },
+      {role: 'producer'},
     );
     expect(Object.keys(roleFiltered)).toEqual(['glowloom_catalog_models']);
 
     expect(
-      policy.filterTools(roleFiltered, { role: 'producer', declaredTools: [] }),
+      policy.filterTools(roleFiltered, {role: 'producer', declaredTools: []}),
     ).toEqual({});
 
     // mediaPlanningContext provides media_inputs guidance for empty media_preferences object.
@@ -495,9 +495,7 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     const fakeDigest = 'a'.repeat(64);
     const draftKinds = selectedDraftKinds(
       {
-        builtin_skills: [
-          { name: 'short-drama-storyboard', digest: fakeDigest },
-        ],
+        builtin_skills: [{name: 'short-drama-storyboard', digest: fakeDigest}],
       },
       [
         {
@@ -506,7 +504,7 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
           instructions: 'markdown',
           allowedTools: [],
           digest: fakeDigest,
-          tree: { entries: {} },
+          tree: {entries: {}},
           blobs: [],
         },
       ],
@@ -521,8 +519,8 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
 
   it('rejects cyclic DAGs via Kahn topological validation and converts static PipelineDefinition', () => {
     const cyclic = validateDagPlan([
-      makeStep({ stepId: 'S1', dependsOn: ['S2'] }),
-      makeStep({ stepId: 'S2', dependsOn: ['S1'] }),
+      makeStep({stepId: 'S1', dependsOn: ['S2']}),
+      makeStep({stepId: 'S2', dependsOn: ['S1']}),
     ]);
     expect(cyclic.valid).toBe(false);
     expect(cyclic.reason).toContain('Cycle');
@@ -573,8 +571,8 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       version: 1,
       replanCount: 0,
       steps: [
-        makeStep({ stepId: 'S1', title: '读证据A', kind: 'retrieve' }),
-        makeStep({ stepId: 'S2', title: '读证据B', kind: 'review' }),
+        makeStep({stepId: 'S1', title: '读证据A', kind: 'retrieve'}),
+        makeStep({stepId: 'S2', title: '读证据B', kind: 'review'}),
         makeStep({
           stepId: 'S3',
           title: '写画布1',
@@ -598,24 +596,24 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
 
     const result = await orchestrator.executePlan({
       plan,
-      isReadOnlyStep: (step) => step.stepId === 'S1' || step.stepId === 'S2',
+      isReadOnlyStep: step => step.stepId === 'S1' || step.stepId === 'S2',
       goal: '核查并绘制画布',
       availableToolNames: ['canvas_create_scene'],
       signal: new AbortController().signal,
-      runStep: async ({ step, upstreamSummaries }) => {
+      runStep: async ({step, upstreamSummaries}) => {
         if (step.kind === 'retrieve' || step.kind === 'review') {
           activeReads += 1;
           maxConcurrentReads = Math.max(maxConcurrentReads, activeReads);
-          await new Promise((r) => setTimeout(r, 25));
+          await new Promise(r => setTimeout(r, 25));
           activeReads -= 1;
-          return { text: `${step.title} 结论` };
+          return {text: `${step.title} 结论`};
         }
         if (step.stepId === 'S3') upstreamSeenByS3 = upstreamSummaries.length;
         activeWrites += 1;
         maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
-        await new Promise((r) => setTimeout(r, 15));
+        await new Promise(r => setTimeout(r, 15));
         activeWrites -= 1;
-        return { text: `${step.title} 已落盘` };
+        return {text: `${step.title} 已落盘`};
       },
     });
 
@@ -631,7 +629,7 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       version: 1,
       replanCount: 0,
       steps: [
-        makeStep({ stepId: 'S1', title: '首步核查', kind: 'retrieve' }),
+        makeStep({stepId: 'S1', title: '首步核查', kind: 'retrieve'}),
         makeStep({
           stepId: 'S2',
           title: '可选读取偏好',
@@ -656,18 +654,18 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       isReadOnlyStep: () => true,
       availableToolNames: ['search_and_verify_project_knowledge'],
       signal: new AbortController().signal,
-      onPlanUpdated: (p) => planUpdates.push(p.version),
-      runStep: async ({ step }) => {
-        if (step.stepId === 'S1') return { text: '已核查证据 [E1]' };
+      onPlanUpdated: p => planUpdates.push(p.version),
+      runStep: async ({step}) => {
+        if (step.stepId === 'S1') return {text: '已核查证据 [E1]'};
         if (step.stepId === 'S2') throw new Error('pref_read_timeout');
         if (step.stepId === 'S3') throw new Error('canvas_locked');
-        return { text: '降级替代完成并保留建议方案' };
+        return {text: '降级替代完成并保留建议方案'};
       },
     });
 
     expect(planUpdates).toEqual([2]);
     expect(result.plan.replanCount).toBe(1);
-    expect(result.stepOutputs.map((o) => o.stepId)).toEqual(['S1', 'R2']);
+    expect(result.stepOutputs.map(o => o.stepId)).toEqual(['S1', 'R2']);
     expect(result.gaps.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -693,9 +691,9 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
   it('preserves pending dependencies and capability bounds after recovery', async () => {
     const result = await orchestrator.executePlan({
       ...chain,
-      runStep: async ({ step, upstreamSummaries }) => {
+      runStep: async ({step, upstreamSummaries}) => {
         if (step.stepId === 'A') throw new Error('offline');
-        return { text: upstreamSummaries[0]?.stepId ?? 'fallback' };
+        return {text: upstreamSummaries[0]?.stepId ?? 'fallback'};
       },
     });
     expect(result.stepOutputs.at(-1)?.text).toBe('B');
@@ -707,11 +705,11 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
     const executed: string[] = [];
     const result = await orchestrator.executePlan({
       ...chain,
-      isReadOnlyStep: (step) => step.stepId !== 'C',
-      runStep: async ({ step }) => {
+      isReadOnlyStep: step => step.stepId !== 'C',
+      runStep: async ({step}) => {
         executed.push(step.stepId);
         if (step.stepId === 'A') throw new Error('offline');
-        return { text: 'fallback' };
+        return {text: 'fallback'};
       },
     });
     expect(executed).toEqual(['A', 'R2', 'B']);
@@ -723,12 +721,12 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
 
   it('does not execute independent work while approval is pending', async () => {
     const steps = chain.plan.steps.map((step, i) =>
-      i === 2 ? { ...step, status: 'waiting_approval' as const } : step,
+      i === 2 ? {...step, status: 'waiting_approval' as const} : step,
     );
-    const runStep = jest.fn(async () => ({ text: 'unexpected' }));
+    const runStep = jest.fn(async () => ({text: 'unexpected'}));
     const result = await orchestrator.executePlan({
       ...chain,
-      plan: { ...chain.plan, steps },
+      plan: {...chain.plan, steps},
       runStep,
     });
     expect(result.status).toBe('waiting_approval');
@@ -740,7 +738,7 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       const result = await orchestrator.executePlan({
         ...chain,
         isReadOnlyStep: () => kind === 'approval',
-        plan: { ...chain.plan, steps: [makeStep({ kind, optional: true })] },
+        plan: {...chain.plan, steps: [makeStep({kind, optional: true})]},
         runStep: async () => {
           throw new Error('timeout');
         },
@@ -757,15 +755,15 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
     }));
     const result = await orchestrator.executePlan({
       ...chain,
-      plan: { ...chain.plan, steps },
-      runStep: async ({ step }) => {
+      plan: {...chain.plan, steps},
+      runStep: async ({step}) => {
         if (['A', 'B'].includes(step.stepId)) throw new Error('offline');
-        return { text: 'unexpected' };
+        return {text: 'unexpected'};
       },
     });
     expect(result.status).toBe('failed');
     expect(result.gaps).toHaveLength(2);
-    expect(result.plan.steps.map((s) => s.status)).toEqual([
+    expect(result.plan.steps.map(s => s.status)).toEqual([
       'failed',
       'failed',
       'pending',
@@ -776,7 +774,7 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
     const result = await orchestrator.executePlan({
       ...chain,
       mayRecoverStep: () => false,
-      runStep: async () => ({ text: 'partial', truncated: true }),
+      runStep: async () => ({text: 'partial', truncated: true}),
     });
     expect(result.status).toBe('failed');
     expect(result.stepOutputs).toEqual([]);
@@ -788,7 +786,7 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       version: 1,
       replanCount: 0,
       steps: [
-        makeStep({ stepId: 'S1', title: '检索设定', kind: 'retrieve' }),
+        makeStep({stepId: 'S1', title: '检索设定', kind: 'retrieve'}),
         makeStep({
           stepId: 'S2',
           title: '提交生图提案',
@@ -810,12 +808,12 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       goal: '生成封面图',
       availableToolNames: [],
       signal: new AbortController().signal,
-      runStep: async ({ step }) => {
+      runStep: async ({step}) => {
         executed.push(step.stepId);
         if (step.stepId === 'S2') {
-          return { text: '已生成报价，等待确认', waitingApproval: true };
+          return {text: '已生成报价，等待确认', waitingApproval: true};
         }
-        return { text: '完成' };
+        return {text: '完成'};
       },
     });
 
@@ -912,7 +910,7 @@ describe('CriticGateService (Design 56 §4.4)', () => {
       goal: '改写开场',
       allowedCitations: ['E1'],
       confirmedConstraints: ['写实风格'],
-      plan: { planId: 'plan:3', version: 1, replanCount: 0, steps: [] },
+      plan: {planId: 'plan:3', version: 1, replanCount: 0, steps: []},
       identity: testIdentity,
       modelKey: 'gpt-4o-mini',
     });
@@ -935,7 +933,7 @@ describe('explicit step capabilities', () => {
       missingSlots: [],
       rationale: '',
     };
-    const tools = { project_read: {} };
+    const tools = {project_read: {}};
     expect(service.pruneToolsForIntent(tools, intent, []).tools).toEqual({});
     expect(
       service.pruneToolsForIntent(tools, intent, ['retired_reader']).tools,
@@ -947,23 +945,23 @@ describe('explicit step capabilities', () => {
 describe('plan write completion', () => {
   it('requires a confirmed tool receipt and stops an unconfirmed write branch', async () => {
     const makeWrite = (result: unknown) => ({
-      mcp: { _meta: { effect: 'write' } },
+      mcp: {_meta: {effect: 'write'}},
       execute: async () => result,
     });
     const pending = observeStepToolExecution({
-      canvas_patch_nodes: makeWrite({ isError: true }),
+      canvas_patch_nodes: makeWrite({isError: true}),
     });
     expect(() => pending.requireConfirmedWrites()).toThrow(
       'write_receipt_unconfirmed',
     );
 
     for (const structuredContent of [
-      { canvas_id: ' ', revision: 2 },
-      { canvas_id: 'canvas', revision: -1 },
-      { canvas_id: 'canvas', operation_id: '' },
+      {canvas_id: ' ', revision: 2},
+      {canvas_id: 'canvas', revision: -1},
+      {canvas_id: 'canvas', operation_id: ''},
     ]) {
       const invalid = observeStepToolExecution({
-        canvas_patch_nodes: makeWrite({ structuredContent }),
+        canvas_patch_nodes: makeWrite({structuredContent}),
       });
       await (
         invalid.tools.canvas_patch_nodes as ReturnType<typeof makeWrite>
@@ -974,7 +972,7 @@ describe('plan write completion', () => {
     }
     const completed = observeStepToolExecution({
       canvas_patch_nodes: makeWrite({
-        structuredContent: { canvas_id: 'canvas', revision: 2 },
+        structuredContent: {canvas_id: 'canvas', revision: 2},
       }),
     });
     const writer = completed.tools.canvas_patch_nodes as {
@@ -991,8 +989,8 @@ describe('plan write completion', () => {
       version: 1,
       replanCount: 0,
       steps: [
-        makeStep({ stepId: 'S1', kind: 'tool', optional: true }),
-        makeStep({ stepId: 'S2', kind: 'tool', dependsOn: ['S1'] }),
+        makeStep({stepId: 'S1', kind: 'tool', optional: true}),
+        makeStep({stepId: 'S2', kind: 'tool', dependsOn: ['S1']}),
       ],
     };
     const result = await scheduler.executePlan({
@@ -1001,10 +999,10 @@ describe('plan write completion', () => {
       availableToolNames: ['canvas_patch_nodes'],
       signal: new AbortController().signal,
       mayRecoverStep: () => false,
-      runStep: async ({ step }) => {
+      runStep: async ({step}) => {
         executed.push(step.stepId);
         pending.requireConfirmedWrites();
-        return { text: '未确认' };
+        return {text: '未确认'};
       },
     });
     expect(result.status).toBe('failed');

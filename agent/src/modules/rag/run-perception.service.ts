@@ -1,7 +1,7 @@
-import type { Logger } from 'pino';
-import type { RunEvidence } from './run-evidence.store.js';
-import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
-import type { AgenticRagOrchestratorService } from './agentic-rag-orchestrator.service.js';
+import type {Logger} from 'pino';
+import type {RunEvidence} from './run-evidence.store.js';
+import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import type {AgenticRagOrchestratorService} from './agentic-rag-orchestrator.service.js';
 import type {
   AgenticRagRequest,
   ProjectEvidenceGateway,
@@ -53,7 +53,7 @@ export class RunPerceptionService {
           maxOpenedSources: evidenceReview ? 6 : 4,
           includeCounterQuery: evidenceReview,
           identity,
-          ...(modelKey ? { modelKey } : {}),
+          ...(modelKey ? {modelKey} : {}),
           ...(indexContext
             ? {
                 projectEvidenceIndex: {
@@ -85,7 +85,7 @@ export class RunPerceptionService {
     } catch {
       signal.throwIfAborted();
       this.logger.warn(
-        { runId, code: 'project_rag_retrieval_unavailable' },
+        {runId, code: 'project_rag_retrieval_unavailable'},
         'Project RAG retrieval failed; continuing with available tools',
       );
       return undefined;

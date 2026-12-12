@@ -18,7 +18,7 @@ const stageApprovalSignal = defineSignal<[StageApprovalPayload]>(
 
 const stageActivities = proxyActivities<StageDagActivities>({
   startToCloseTimeout: '15 minutes',
-  retry: { initialInterval: '2 seconds', maximumAttempts: 3 },
+  retry: {initialInterval: '2 seconds', maximumAttempts: 3},
 });
 
 /**
@@ -28,21 +28,21 @@ const stageActivities = proxyActivities<StageDagActivities>({
  */
 export async function stageDagWorkflow(
   input: StageDagInput,
-): Promise<{ status: 'completed' | 'rejected'; results: StageNodeOutput[] }> {
+): Promise<{status: 'completed' | 'rejected'; results: StageNodeOutput[]}> {
   const approvals = new Map<string, StageApprovalPayload>();
-  setHandler(stageApprovalSignal, (payload) => {
+  setHandler(stageApprovalSignal, payload => {
     if (!approvals.has(payload.nodeId)) {
       approvals.set(payload.nodeId, payload);
     }
   });
 
   const completed = new Map<string, StageNodeOutput>();
-  const remaining = new Map(input.nodes.map((node) => [node.id, node]));
+  const remaining = new Map(input.nodes.map(node => [node.id, node]));
   const orderedResults: StageNodeOutput[] = [];
 
   while (remaining.size > 0) {
-    const ready = [...remaining.values()].filter((node) =>
-      node.after.every((dep) => completed.has(dep)),
+    const ready = [...remaining.values()].filter(node =>
+      node.after.every(dep => completed.has(dep)),
     );
     if (ready.length === 0) {
       throw new Error('Stage DAG has unsatisfied or cyclic dependencies');
@@ -57,22 +57,22 @@ export async function stageDagWorkflow(
         await condition(() => approvals.has(node.id));
         const decision = approvals.get(node.id)!;
         if (!decision.approved) {
-          return { status: 'rejected', results: orderedResults };
+          return {status: 'rejected', results: orderedResults};
         }
-        approvedReady.push({ node, decisionId: decision.decisionId });
+        approvedReady.push({node, decisionId: decision.decisionId});
       } else {
-        approvedReady.push({ node });
+        approvedReady.push({node});
       }
     }
 
     const batchOutputs = await Promise.all(
-      approvedReady.map(({ node, decisionId }) =>
+      approvedReady.map(({node, decisionId}) =>
         stageActivities.executeDagNode({
           runId: input.runId,
           projectId: input.projectId,
           node,
-          upstream: node.after.map((dep) => completed.get(dep)!),
-          ...(decisionId ? { decisionId } : {}),
+          upstream: node.after.map(dep => completed.get(dep)!),
+          ...(decisionId ? {decisionId} : {}),
         }),
       ),
     );
@@ -84,5 +84,5 @@ export async function stageDagWorkflow(
     }
   }
 
-  return { status: 'completed', results: orderedResults };
+  return {status: 'completed', results: orderedResults};
 }

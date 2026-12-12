@@ -1,22 +1,22 @@
-import { Module, type DynamicModule, type Provider } from '@nestjs/common';
-import type { AgentMilvusConfig } from '../../infrastructure/milvus/milvus-client.service.js';
-import { MilvusModule } from '../../infrastructure/milvus/milvus.module.js';
-import { AgenticRagOrchestratorService } from './agentic-rag-orchestrator.service.js';
-import { CitationVerifierService } from './citation-verifier.service.js';
-import { EntityGraphIndexService } from './entity-graph-index.service.js';
-import { GatewayProjectEvidenceEmbeddingProvider } from './gateway-project-evidence-embedding.provider.js';
-import { GatewayRagEmbeddingProvider } from './gateway-rag-embedding.provider.js';
-import { GatewayRagIntelligenceProvider } from './gateway-rag-intelligence.provider.js';
+import {Module, type DynamicModule, type Provider} from '@nestjs/common';
+import type {AgentMilvusConfig} from '../../infrastructure/milvus/milvus-client.service.js';
+import {MilvusModule} from '../../infrastructure/milvus/milvus.module.js';
+import {AgenticRagOrchestratorService} from './agentic-rag-orchestrator.service.js';
+import {CitationVerifierService} from './citation-verifier.service.js';
+import {EntityGraphIndexService} from './entity-graph-index.service.js';
+import {GatewayProjectEvidenceEmbeddingProvider} from './gateway-project-evidence-embedding.provider.js';
+import {GatewayRagEmbeddingProvider} from './gateway-rag-embedding.provider.js';
+import {GatewayRagIntelligenceProvider} from './gateway-rag-intelligence.provider.js';
 import {
   KnowledgeIngestActivityService,
   type KnowledgeCommitBridge,
   type KnowledgeStagingStore,
 } from './knowledge-ingest-activity.service.js';
-import { KnowledgeAuditRepository } from './knowledge-audit.repository.js';
-import { PrivateVectorIndexService } from './private-vector-index.service.js';
-import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
-import { QueryOptimizerService } from './query-optimizer.service.js';
-import { RagEvaluatorService } from './rag-evaluator.service.js';
+import {KnowledgeAuditRepository} from './knowledge-audit.repository.js';
+import {PrivateVectorIndexService} from './private-vector-index.service.js';
+import {ProjectEvidenceIndexService} from './project-evidence-index.service.js';
+import {QueryOptimizerService} from './query-optimizer.service.js';
+import {RagEvaluatorService} from './rag-evaluator.service.js';
 import {
   PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
   PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN,
@@ -30,11 +30,11 @@ import {
   type RagQueryRewriteProvider,
   type RagSemanticRerankProvider,
 } from './rag.types.js';
-import { RrfRerankerService } from './rrf-reranker.service.js';
-import { ScriptChunkerService } from './script-chunker.service.js';
-import { SemanticRerankerService } from './semantic-reranker.service.js';
-import { StructureAwareChunkerService } from './structure-aware-chunker.service.js';
-import { TextCleanerGateService } from './text-cleaner-gate.service.js';
+import {RrfRerankerService} from './rrf-reranker.service.js';
+import {ScriptChunkerService} from './script-chunker.service.js';
+import {SemanticRerankerService} from './semantic-reranker.service.js';
+import {StructureAwareChunkerService} from './structure-aware-chunker.service.js';
+import {TextCleanerGateService} from './text-cleaner-gate.service.js';
 
 export interface RagModuleOptions {
   milvus?: AgentMilvusConfig;
@@ -94,7 +94,7 @@ export class RagModule {
 
     if (options.milvus) {
       providers.push(
-        { provide: RAG_MILVUS_CONFIG_TOKEN, useValue: options.milvus },
+        {provide: RAG_MILVUS_CONFIG_TOKEN, useValue: options.milvus},
         {
           provide: PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN,
           useValue: options.milvus,

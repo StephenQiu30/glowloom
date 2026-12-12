@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { z } from 'zod';
-import { HttpClientService } from '../http/http-client.service.js';
-import { PROJECT_EVIDENCE_COLLECTION } from './milvus-collections.contracts.js';
+import {Injectable} from '@nestjs/common';
+import {z} from 'zod';
+import {HttpClientService} from '../http/http-client.service.js';
+import {PROJECT_EVIDENCE_COLLECTION} from './milvus-collections.contracts.js';
 
 export interface AgentMilvusConfig {
   origin: string;
@@ -70,7 +70,7 @@ export class AgentMilvusClientService {
   constructor(private readonly httpClient: HttpClientService) {}
 
   private headers(token?: string): Record<string, string> {
-    return token ? { Authorization: `Bearer ${token}` } : {};
+    return token ? {Authorization: `Bearer ${token}`} : {};
   }
 
   async search(
@@ -98,7 +98,7 @@ export class AgentMilvusClientService {
         limit: Math.max(1, Math.min(50, input.limit)),
         filter: filters.join(' && '),
         ...(input.outputFields?.length
-          ? { outputFields: input.outputFields }
+          ? {outputFields: input.outputFields}
           : {}),
       },
     });
@@ -107,7 +107,7 @@ export class AgentMilvusClientService {
         `Milvus search failed: ${res?.message ?? String(res?.code ?? 'empty')}`,
       );
     }
-    return res.data.map(({ id, distance, ...entity }) => ({
+    return res.data.map(({id, distance, ...entity}) => ({
       id,
       distance,
       entity,
@@ -152,7 +152,7 @@ export class AgentMilvusClientService {
     const filters = [`org_id == "${escapeFilterValue(input.orgId)}"`];
     if (input.ids && input.ids.length > 0) {
       const escaped = input.ids
-        .map((id) => `"${escapeFilterValue(id)}"`)
+        .map(id => `"${escapeFilterValue(id)}"`)
         .join(', ');
       filters.push(`id in [${escaped}]`);
     }

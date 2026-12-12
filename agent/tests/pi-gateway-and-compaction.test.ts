@@ -1,17 +1,17 @@
-import { createDelegationRecorder } from '../src/modules/session/delegation-recorder.helper.js';
-import type { RunEvent } from '../src/modules/session/session.types.js';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import {createDelegationRecorder} from '../src/modules/session/delegation-recorder.helper.js';
+import type {RunEvent} from '../src/modules/session/session.types.js';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, jest } from '@jest/globals';
-import { z } from 'zod';
-import type { Message } from '@earendil-works/pi-ai';
-import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
-import type { ContextMemoryRepository } from '../src/modules/context/context-memory.repository.js';
-import { ContextCompactorService } from '../src/modules/context/context-compactor.service.js';
-import { TokenBudgetService } from '../src/modules/context/token-budget.service.js';
-import type { GatewayOrchestratorService } from '../src/modules/gateway/gateway-orchestrator.service.js';
+import {describe, expect, it, jest} from '@jest/globals';
+import {z} from 'zod';
+import type {Message} from '@earendil-works/pi-ai';
+import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+import type {ContextMemoryRepository} from '../src/modules/context/context-memory.repository.js';
+import {ContextCompactorService} from '../src/modules/context/context-compactor.service.js';
+import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
+import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
 import {
   createOrchestratorStreamFn,
   piModelFromKey,
@@ -25,7 +25,7 @@ import {
   piModel,
   type GatewayModel,
 } from '../src/modules/pi/pi-stream.adapter.js';
-import { runRagEvalFile } from '../src/modules/rag/rag-eval.cli.js';
+import {runRagEvalFile} from '../src/modules/rag/rag-eval.cli.js';
 
 const prompts = await new PromptRegistry(
   undefined,
@@ -82,7 +82,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
             });
             controller.enqueue({
               type: 'finish',
-              finishReason: { unified: 'stop', raw: 'stop' },
+              finishReason: {unified: 'stop', raw: 'stop'},
               usage: {
                 inputTokens: {
                   total: 20,
@@ -90,13 +90,13 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
                   cacheRead: 0,
                   cacheWrite: 0,
                 },
-                outputTokens: { total: 10, text: 6, reasoning: 4 },
+                outputTokens: {total: 10, text: 6, reasoning: 4},
               },
             });
             controller.close();
           },
         });
-        return { stream } as Awaited<ReturnType<GatewayModel['doStream']>>;
+        return {stream} as Awaited<ReturnType<GatewayModel['doStream']>>;
       },
     });
 
@@ -115,18 +115,18 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       streaming: true,
       abortSignal: new AbortController().signal,
       modelSettings: {
-        timeout: { stepMs: 10_000, chunkMs: 5_000 },
-        anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } },
+        timeout: {stepMs: 10_000, chunkMs: 5_000},
+        anthropic: {thinking: {type: 'enabled', budgetTokens: 4096}},
       },
-      onEvent: (event) => events.push(event),
+      onEvent: event => events.push(event),
     });
 
     expect(seenProviderOptions).toEqual({
-      anthropic: { thinking: { type: 'enabled', budgetTokens: 4096 } },
+      anthropic: {thinking: {type: 'enabled', budgetTokens: 4096}},
     });
     expect(result.text).toBe('未提前泄露。');
     expect(result.reasoning).toContain('先核对第4集戒指刻字');
-    expect(events.map((e) => e.type)).toEqual([
+    expect(events.map(e => e.type)).toEqual([
       'reasoning.start',
       'reasoning.delta',
       'reasoning.end',
@@ -141,11 +141,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         throw new Error('upstream gateway 502');
       },
     });
-    const streamFn = gatewayStream(model, 5_000, { streaming: false });
+    const streamFn = gatewayStream(model, 5_000, {streaming: false});
     const stream = await streamFn(
       piModel(model),
       {
-        messages: [{ role: 'user', content: 'hi', timestamp: 1 }],
+        messages: [{role: 'user', content: 'hi', timestamp: 1}],
       } as Parameters<typeof streamFn>[1],
       {},
     );
@@ -169,26 +169,26 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
           if (call === 2 || call === 3) {
             active++;
             peak = Math.max(peak, active);
-            await new Promise((resolve) => setTimeout(resolve, 20));
+            await new Promise(resolve => setTimeout(resolve, 20));
             active--;
           }
           return {
             content:
               call === 1
-                ? ['writer', 'reviewer'].map((id) => ({
+                ? ['writer', 'reviewer'].map(id => ({
                     type: 'tool-call',
                     toolCallId: id,
                     toolName: 'delegate_' + id,
-                    input: JSON.stringify({ task: '复核角色设定' }),
+                    input: JSON.stringify({task: '复核角色设定'}),
                   }))
-                : [{ type: 'text', text: '完成' }],
+                : [{type: 'text', text: '完成'}],
             finishReason:
               call === 1
-                ? { unified: 'tool-calls', raw: 'tool_calls' }
-                : { unified: 'stop', raw: 'stop' },
+                ? {unified: 'tool-calls', raw: 'tool_calls'}
+                : {unified: 'stop', raw: 'stop'},
             usage: {
-              inputTokens: { total: 10, noCache: 10 },
-              outputTokens: { total: 5 },
+              inputTokens: {total: 10, noCache: 10},
+              outputTokens: {total: 5},
             },
             warnings: [],
           } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
@@ -201,7 +201,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         workspace: undefined,
         stageOnly: false,
         experts: [
-          { id: 'writer', role: 'scriptwriter', instructions: '核对剧本' },
+          {id: 'writer', role: 'scriptwriter', instructions: '核对剧本'},
           {
             id: 'reviewer',
             role: 'continuity_reviewer',
@@ -239,7 +239,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         toolsets: {
           glowloom: {
             script_tool: {
-              mcp: { _meta: { effect, roles: ['scriptwriter'] } },
+              mcp: {_meta: {effect, roles: ['scriptwriter']}},
               inputSchema: z.object({}),
               execute: async () => 'ok',
             },
@@ -250,8 +250,8 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       expect(peak).toBe(expected);
       expect(stored).toHaveLength(4);
       for (const id of ['writer', 'reviewer']) {
-        const pair = stored.filter((e) => e.data.expert_id === id);
-        expect(pair.map((e) => e.event)).toEqual([
+        const pair = stored.filter(e => e.data.expert_id === id);
+        expect(pair.map(e => e.event)).toEqual([
           'delegation.started',
           'delegation.completed',
         ]);
@@ -273,7 +273,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
   it('does not invoke the expert if recording fails or cancellation arrives during dispatch', async () => {
     const generate = jest.fn<GatewayModel['doGenerate']>();
     const producer = createScopedPiProducer({
-      model: createStubModel({ doGenerate: generate }),
+      model: createStubModel({doGenerate: generate}),
       prompts,
       extraInstructions: undefined,
       workspace: undefined,
@@ -301,7 +301,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     await expect(
       producer.generate('复核', {
         ...opts,
-        recordDelegation: async (e) => {
+        recordDelegation: async e => {
           records.push(e);
           controller.abort(new Error('cancelled'));
         },
@@ -322,11 +322,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         const empty = ++calls === 3;
         const reason = empty ? 'stop' : 'length';
         return {
-          content: [{ type: 'text', text: empty ? ' ' : '部分结论' }],
-          finishReason: { unified: reason, raw: reason },
+          content: [{type: 'text', text: empty ? ' ' : '部分结论'}],
+          finishReason: {unified: reason, raw: reason},
           usage: {
-            inputTokens: { total: 10, noCache: 10 },
-            outputTokens: { total: 5 },
+            inputTokens: {total: 10, noCache: 10},
+            outputTokens: {total: 5},
           },
           warnings: [],
         } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
@@ -339,7 +339,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       workspace: undefined,
       stageOnly: false,
     });
-    const opts = { maxSteps: 4, abortSignal: new AbortController().signal };
+    const opts = {maxSteps: 4, abortSignal: new AbortController().signal};
     const events: unknown[] = [];
     const expert = await producer.generate('核查', {
       ...opts,
@@ -348,13 +348,13 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         role: 'continuity_reviewer',
         delegationId: 'review',
       },
-      onEvent: (e) => {
+      onEvent: e => {
         events.push(e);
       },
     });
     expect(expert.truncated).toBe(true);
     expect(events).toContainEqual(
-      expect.objectContaining({ type: 'delegation.end', isError: true }),
+      expect.objectContaining({type: 'delegation.end', isError: true}),
     );
     expect((await producer.generate('总结', opts)).truncated).toBe(true);
     expect(calls).toBe(3);
@@ -366,7 +366,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     const model = createStubModel({
       async doGenerate(req) {
         callNum += 1;
-        const sys = req.prompt.find((m) => m.role === 'system');
+        const sys = req.prompt.find(m => m.role === 'system');
         seenSystems.push(typeof sys?.content === 'string' ? sys.content : '');
 
         // Turn 1: Producer triggers 2 read tools in parallel
@@ -386,10 +386,10 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
                 input: '{}',
               },
             ],
-            finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+            finishReason: {unified: 'tool-calls', raw: 'tool_calls'},
             usage: {
-              inputTokens: { total: 10, noCache: 10 },
-              outputTokens: { total: 5 },
+              inputTokens: {total: 10, noCache: 10},
+              outputTokens: {total: 5},
             },
             warnings: [],
           } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
@@ -398,7 +398,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         // Turn 2: Producer delegates to continuity_reviewer
         if (callNum === 2) {
           // Verify oversized tool output from read_a was truncated safely.
-          const toolMsgs = req.prompt.filter((m) => m.role === 'tool');
+          const toolMsgs = req.prompt.filter(m => m.role === 'tool');
           const serialized = JSON.stringify(toolMsgs);
           expect(serialized).toContain('已安全截断中间部分');
 
@@ -408,13 +408,13 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
                 type: 'tool-call',
                 toolCallId: 'tc-del',
                 toolName: 'delegate_continuity_reviewer',
-                input: JSON.stringify({ task: '复核道具连续性' }),
+                input: JSON.stringify({task: '复核道具连续性'}),
               },
             ],
-            finishReason: { unified: 'tool-calls', raw: 'tool_calls' },
+            finishReason: {unified: 'tool-calls', raw: 'tool_calls'},
             usage: {
-              inputTokens: { total: 15, noCache: 15 },
-              outputTokens: { total: 5 },
+              inputTokens: {total: 15, noCache: 15},
+              outputTokens: {total: 5},
             },
             warnings: [],
           } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
@@ -423,11 +423,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         // Turn 3: Expert responds (must NOT contain producerInstructions)
         if (callNum === 3) {
           return {
-            content: [{ type: 'text', text: '专家核查：无冲突 [E1]' }],
-            finishReason: { unified: 'stop', raw: 'stop' },
+            content: [{type: 'text', text: '专家核查：无冲突 [E1]'}],
+            finishReason: {unified: 'stop', raw: 'stop'},
             usage: {
-              inputTokens: { total: 15, noCache: 15 },
-              outputTokens: { total: 8 },
+              inputTokens: {total: 15, noCache: 15},
+              outputTokens: {total: 8},
             },
             warnings: [],
           } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
@@ -436,11 +436,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
         // Turn 4: Producer stops with length (triggers automatic continuation)
         if (callNum === 4) {
           return {
-            content: [{ type: 'text', text: '结论前半段：' }],
-            finishReason: { unified: 'length', raw: 'length' },
+            content: [{type: 'text', text: '结论前半段：'}],
+            finishReason: {unified: 'length', raw: 'length'},
             usage: {
-              inputTokens: { total: 20, noCache: 20 },
-              outputTokens: { total: 10 },
+              inputTokens: {total: 20, noCache: 20},
+              outputTokens: {total: 10},
             },
             warnings: [],
           } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
@@ -448,11 +448,11 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
 
         // Turn 5: Continuation completes cleanly
         return {
-          content: [{ type: 'text', text: '无冲突 [E1]。' }],
-          finishReason: { unified: 'stop', raw: 'stop' },
+          content: [{type: 'text', text: '无冲突 [E1]。'}],
+          finishReason: {unified: 'stop', raw: 'stop'},
           usage: {
-            inputTokens: { total: 22, noCache: 22 },
-            outputTokens: { total: 6 },
+            inputTokens: {total: 22, noCache: 22},
+            outputTokens: {total: 6},
           },
           warnings: [],
         } as unknown as Awaited<ReturnType<GatewayModel['doGenerate']>>;
@@ -462,12 +462,12 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     let activeReads = 0;
     let peakParallelReads = 0;
     const makeReadTool = (big: boolean) => ({
-      mcp: { _meta: { effect: 'read' as const, roles: ['producer'] } },
+      mcp: {_meta: {effect: 'read' as const, roles: ['producer']}},
       inputSchema: z.object({}),
       async execute() {
         activeReads += 1;
         peakParallelReads = Math.max(peakParallelReads, activeReads);
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        await new Promise(resolve => setTimeout(resolve, 25));
         activeReads -= 1;
         return big ? 'A'.repeat(30_000) : 'short-evidence';
       },
@@ -574,7 +574,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       workspace: undefined,
       stageOnly: false,
       experts: [],
-      customStreamFactory: ({ stepMs, streaming }) => ({
+      customStreamFactory: ({stepMs, streaming}) => ({
         descriptor: piModelFromKey('claude-sonnet-4'),
         streamFn: createOrchestratorStreamFn(orchestrator, {
           identity: {
@@ -587,7 +587,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
           modelKey: 'claude-sonnet-4',
           runId: 'run-1',
           stepMs,
-          ...(streaming !== undefined ? { streaming } : {}),
+          ...(streaming !== undefined ? {streaming} : {}),
           reasoningEffort: 'medium',
         }),
       }),
@@ -613,21 +613,21 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
   it('folds oversized historical tool results in-loop and persists idempotent session summaries', async () => {
     const compactor = new ContextCompactorService(new TokenBudgetService());
     const messages: Message[] = [
-      { role: 'user', content: '最初目标', timestamp: 1 },
+      {role: 'user', content: '最初目标', timestamp: 1},
       {
         role: 'toolResult',
         toolCallId: 'tc-old',
         toolName: 'read_project_evidence',
-        content: [{ type: 'text', text: '旧剧本长原文。'.repeat(600) }],
+        content: [{type: 'text', text: '旧剧本长原文。'.repeat(600)}],
         isError: false,
         timestamp: 2,
       },
-      { role: 'user', content: '追问1', timestamp: 3 },
-      { role: 'user', content: '追问2', timestamp: 4 },
-      { role: 'user', content: '追问3', timestamp: 5 },
-      { role: 'user', content: '追问4', timestamp: 6 },
-      { role: 'user', content: '追问5', timestamp: 7 },
-      { role: 'user', content: '当前最新问题', timestamp: 8 },
+      {role: 'user', content: '追问1', timestamp: 3},
+      {role: 'user', content: '追问2', timestamp: 4},
+      {role: 'user', content: '追问3', timestamp: 5},
+      {role: 'user', content: '追问4', timestamp: 6},
+      {role: 'user', content: '追问5', timestamp: 7},
+      {role: 'user', content: '当前最新问题', timestamp: 8},
     ];
 
     const compacted = compactor.compactInLoopMessages(messages, 500);
@@ -653,12 +653,12 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       modelKey: 'claude-sonnet-4',
       promptDigest: 'a'.repeat(64),
       history: [
-        { role: 'user', content: '第1轮需求：确定主角穿黑衣' },
-        { role: 'assistant', content: '已确认主角造型为黑衣。' },
-        { role: 'user', content: '第2轮需求：场景偏冷色调' },
-        { role: 'assistant', content: '已确认冷色调电影感。' },
-        { role: 'user', content: '第3轮需求：检查第4集戒指' },
-        { role: 'assistant', content: '第4集戒指尚未交出。' },
+        {role: 'user', content: '第1轮需求：确定主角穿黑衣'},
+        {role: 'assistant', content: '已确认主角造型为黑衣。'},
+        {role: 'user', content: '第2轮需求：场景偏冷色调'},
+        {role: 'assistant', content: '已确认冷色调电影感。'},
+        {role: 'user', content: '第3轮需求：检查第4集戒指'},
+        {role: 'assistant', content: '第4集戒指尚未交出。'},
       ],
       evidenceRefs: ['E1'],
       repository,
@@ -700,7 +700,7 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       expect(report.fabricatedCitationCount).toBe(0);
       expect(report.aclLeakCount).toBe(0);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, {recursive: true, force: true});
     }
   });
 });

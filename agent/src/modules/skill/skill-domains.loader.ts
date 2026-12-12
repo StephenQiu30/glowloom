@@ -1,11 +1,8 @@
-import { createHash } from 'node:crypto';
-import { z } from 'zod';
-import { asSchema } from 'ai';
-import { isBillableTool } from '../tool-calling/canvas-tool-harness.adapter.js';
-import {
-  draftCardKind,
-  parseDraftResult,
-} from './skill-draft-result.parser.js';
+import {createHash} from 'node:crypto';
+import {z} from 'zod';
+import {asSchema} from 'ai';
+import {isBillableTool} from '../tool-calling/canvas-tool-harness.adapter.js';
+import {draftCardKind, parseDraftResult} from './skill-draft-result.parser.js';
 
 const name = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const version = z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/);
@@ -32,7 +29,7 @@ const outputType = z.union([
     description,
     minEpisodes: z.int().min(1).max(8).optional(),
   }),
-  z.strictObject({ type: z.literal('shot-field'), description }),
+  z.strictObject({type: z.literal('shot-field'), description}),
   z.strictObject({
     type: z.literal('canvas-cards'),
     description,
@@ -43,7 +40,7 @@ const outputType = z.union([
 const effect = z.enum(['read', 'write', 'billable']);
 export const domainToolInputSchema = z
   .record(z.string(), z.json())
-  .and(z.object({ type: z.literal('object') }));
+  .and(z.object({type: z.literal('object')}));
 const dependency = z.strictObject({
   server: z
     .string()
@@ -88,16 +85,16 @@ const contractSchema = z
     experts: z
       .array(expert)
       .max(16)
-      .refine((items) => unique(items.map((item) => item.id))),
+      .refine(items => unique(items.map(item => item.id))),
     tools: z
       .array(dependency)
       .max(64)
-      .refine((items) => unique(items.map(domainToolName))),
+      .refine(items => unique(items.map(domainToolName))),
   })
   .refine(
-    (item) =>
+    item =>
       item.tools.every(
-        (tool) =>
+        tool =>
           !domainToolName(tool).startsWith('mcp__') ||
           (tool.server &&
             tool.server !== 'glowloom' &&
@@ -107,9 +104,9 @@ const contractSchema = z
     'External dependencies require an explicit read-only server binding',
   )
   .refine(
-    (item) =>
+    item =>
       !item.studioPhrases ||
-      (item.tools.every((t) => t.effect === 'read') &&
+      (item.tools.every(t => t.effect === 'read') &&
         item.scope !== 'canvas-selection' &&
         ['text', 'json-string-list', 'evidence-review'].includes(
           item.output.type,
@@ -117,21 +114,21 @@ const contractSchema = z
     'Studio discovery requires a read-only domain',
   )
   .refine(
-    (item) =>
+    item =>
       item.output.type !== 'canvas-cards' || item.scope === 'current-project',
     'Canvas delivery requires project scope',
   )
   .refine(
-    (item) =>
+    item =>
       item.output.type !== 'shot-field' || item.scope === 'canvas-selection',
     'Shot changes require a selected node',
   )
   .refine(
-    (item) => item.skills.length + item.experts.length > 0,
+    item => item.skills.length + item.experts.length > 0,
     'A domain requires a Skill or expert',
   )
   .refine(
-    (item) => item.scope !== 'submitted-text' || item.tools.length === 0,
+    item => item.scope !== 'submitted-text' || item.tools.length === 0,
     'Submitted-text domains only receive the current input',
   );
 
@@ -143,7 +140,7 @@ export const domainSelectionSchema = z.strictObject({
 
 function matchesCatalogPin(request: unknown, id: string, digest: string) {
   return z
-    .tuple([z.strictObject({ name: z.literal(id), digest: z.literal(digest) })])
+    .tuple([z.strictObject({name: z.literal(id), digest: z.literal(digest)})])
     .safeParse(request).success;
 }
 
@@ -247,7 +244,7 @@ export function checkDomainSelection(
       'skill_names',
       'approval_operation_id',
       'approval_batch_id',
-    ].some((field) => manifest[field] !== undefined) ||
+    ].some(field => manifest[field] !== undefined) ||
     (manifest.builtin_skills !== undefined &&
       !(
         previous?.catalogDigest &&
@@ -281,7 +278,7 @@ export function checkDomainSelection(
   }
 }
 
-const metadata = z.object({ mcp: z.object({ _meta: z.object({ effect }) }) });
+const metadata = z.object({mcp: z.object({_meta: z.object({effect})})});
 export const domainApprovalTools = new Set([
   'operation_propose',
   'operation_batch_propose',
@@ -297,7 +294,7 @@ export function grantsDomainTool(
   required: z.infer<typeof dependency>,
 ) {
   return current.tools.some(
-    (tool) =>
+    tool =>
       domainToolName(tool) === domainToolName(required) &&
       tool.effect === required.effect &&
       digest(tool.inputSchema) === digest(required.inputSchema),
@@ -336,7 +333,7 @@ export async function domainTools<T>(
     };
     const sameInput =
       schema &&
-      digest({ $schema: expected.$schema, ...schema }) === digest(expected);
+      digest({$schema: expected.$schema, ...schema}) === digest(expected);
     if (
       actual &&
       sameInput &&
@@ -357,5 +354,5 @@ export async function domainTools<T>(
       );
     }
   }
-  return { tools, missing };
+  return {tools, missing};
 }

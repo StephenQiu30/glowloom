@@ -3,14 +3,14 @@ import {
   loadConfig,
   resourceDirectory,
 } from '../src/config/agent.config.js';
-import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
+import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
   filterToolsByAllowlist,
   loadDeclarativeSkills,
 } from '../src/modules/skill/skill-definition.loader.js';
 
-import { describe, expect, it } from '@jest/globals';
+import {describe, expect, it} from '@jest/globals';
 
 describe('config, declarative skills, and prompt fallback', () => {
   it('parses mounted resources once and rejects working-directory-relative overrides', () => {
@@ -30,7 +30,7 @@ describe('config, declarative skills, and prompt fallback', () => {
     ]);
     expect(config.pipelineDirectories.at(-1)).toBe('/opt/agent/pipelines');
     expect(() =>
-      loadConfig({ ...env, GLOWLOOM_AGENT_SKILLS_DIRS: './skills' }),
+      loadConfig({...env, GLOWLOOM_AGENT_SKILLS_DIRS: './skills'}),
     ).toThrow('Use an absolute directory path');
   });
 
@@ -78,7 +78,7 @@ describe('config, declarative skills, and prompt fallback', () => {
 
   it.each([undefined, '', '  '])(
     'loads Agent config with an unset or blank Langfuse URL (%j)',
-    (langfuseBaseURL) => {
+    langfuseBaseURL => {
       const config = loadConfig({
         GLOWLOOM_AGENT_DB_DSN:
           'postgres://glowloom_agent:secret@127.0.0.1:5432/glowloom',
@@ -101,12 +101,12 @@ describe('config, declarative skills, and prompt fallback', () => {
     const skills = await loadDeclarativeSkills(
       resourceDirectory('tests/fixtures/skills'),
     );
-    const pinned = skills.find((s) => s.name === 'fixture-review');
+    const pinned = skills.find(s => s.name === 'fixture-review');
     expect(pinned?.allowedTools).toEqual(['operation_task']);
     expect(
       Object.keys(
         filterToolsByAllowlist(
-          { glowloom_operation_task: {}, glowloom_operation_confirm: {} },
+          {glowloom_operation_task: {}, glowloom_operation_confirm: {}},
           pinned?.allowedTools ?? [],
         ),
       ),

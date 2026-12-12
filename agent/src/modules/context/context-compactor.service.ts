@@ -1,12 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { createHash } from 'node:crypto';
-import type { Message, ToolResultMessage } from '@earendil-works/pi-ai';
+import {Injectable} from '@nestjs/common';
+import {createHash} from 'node:crypto';
+import type {Message, ToolResultMessage} from '@earendil-works/pi-ai';
 import type {
   ActiveSummaryRecord,
   ContextMemoryRepository,
   StructuredSummaryJson,
 } from './context-memory.repository.js';
-import { TokenBudgetService } from './token-budget.service.js';
+import {TokenBudgetService} from './token-budget.service.js';
 
 const PROTECTED_TAIL_MESSAGES = 6;
 const MAX_FOLDED_TOOL_CHARS = 400;
@@ -28,12 +28,12 @@ function messageTextEstimate(message: Message): string {
   if (message.role === 'user') {
     if (typeof message.content === 'string') return message.content;
     return message.content
-      .map((part) => (part.type === 'text' ? part.text : '[binary]'))
+      .map(part => (part.type === 'text' ? part.text : '[binary]'))
       .join('\n');
   }
   if (message.role === 'assistant') {
     return message.content
-      .map((part) => {
+      .map(part => {
         if (part.type === 'text') return part.text;
         if (part.type === 'thinking') return part.thinking;
         if (part.type === 'toolCall') {
@@ -45,7 +45,7 @@ function messageTextEstimate(message: Message): string {
   }
   if (message.role === 'toolResult') {
     return message.content
-      .map((part) => (part.type === 'text' ? part.text : '[binary]'))
+      .map(part => (part.type === 'text' ? part.text : '[binary]'))
       .join('\n');
   }
   return typeof message.content === 'string' ? message.content : '';
@@ -53,7 +53,7 @@ function messageTextEstimate(message: Message): string {
 
 function foldToolResultMessage(message: ToolResultMessage): ToolResultMessage {
   const originalText = message.content
-    .map((part) => (part.type === 'text' ? part.text : '[binary]'))
+    .map(part => (part.type === 'text' ? part.text : '[binary]'))
     .join('\n');
   if (originalText.length <= MAX_FOLDED_TOOL_CHARS + 64) {
     return message;
@@ -86,7 +86,7 @@ function parseOptionalStructuredSummary(
           Array.isArray(value)
             ? value
                 .filter((v): v is string => typeof v === 'string')
-                .map((v) => v.trim())
+                .map(v => v.trim())
                 .filter(Boolean)
                 .slice(0, 8)
             : [];
@@ -98,14 +98,14 @@ function parseOptionalStructuredSummary(
         return {
           schemaVersion: 1,
           text: text.slice(0, 800),
-          ...(goals.length > 0 ? { goals } : {}),
-          ...(decisions.length > 0 ? { decisions } : {}),
-          ...(openQuestions.length > 0 ? { openQuestions } : {}),
-          ...(canvasRefs.length > 0 ? { canvasRefs } : {}),
+          ...(goals.length > 0 ? {goals} : {}),
+          ...(decisions.length > 0 ? {decisions} : {}),
+          ...(openQuestions.length > 0 ? {openQuestions} : {}),
+          ...(canvasRefs.length > 0 ? {canvasRefs} : {}),
           ...(citations.length > 0
-            ? { evidenceCitations: citations }
+            ? {evidenceCitations: citations}
             : evidenceRefs?.length
-              ? { evidenceCitations: [...evidenceRefs].slice(0, 12) }
+              ? {evidenceCitations: [...evidenceRefs].slice(0, 12)}
               : {}),
         };
       }
@@ -117,7 +117,7 @@ function parseOptionalStructuredSummary(
     schemaVersion: 1,
     text: trimmed.slice(0, 800),
     ...(evidenceRefs?.length
-      ? { evidenceCitations: [...evidenceRefs].slice(0, 12) }
+      ? {evidenceCitations: [...evidenceRefs].slice(0, 12)}
       : {}),
   };
 }
@@ -128,7 +128,7 @@ export interface SessionCompactionInput {
   projectId: string;
   modelKey: string;
   promptDigest: string;
-  history: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
+  history: ReadonlyArray<{role: 'user' | 'assistant'; content: string}>;
   evidenceRefs?: readonly string[];
   canvasRefs?: readonly string[];
   compactionRecommended?: boolean;
@@ -165,17 +165,17 @@ export class ContextCompactorService {
   compactInLoopMessages(
     messages: readonly Message[],
     maxInputTokens: number,
-  ): { messages: Message[]; foldedToolResults: number } {
+  ): {messages: Message[]; foldedToolResults: number} {
     if (messages.length === 0 || maxInputTokens <= 0) {
-      return { messages: [...messages], foldedToolResults: 0 };
+      return {messages: [...messages], foldedToolResults: 0};
     }
 
-    const costs = messages.map((msg) =>
+    const costs = messages.map(msg =>
       this.tokenBudget.estimateTokens(messageTextEstimate(msg)),
     );
     let totalTokens = costs.reduce((sum, n) => sum + n, 0);
     if (totalTokens <= maxInputTokens) {
-      return { messages: [...messages], foldedToolResults: 0 };
+      return {messages: [...messages], foldedToolResults: 0};
     }
 
     const result = [...messages];
@@ -198,7 +198,7 @@ export class ContextCompactorService {
       }
     }
 
-    return { messages: result, foldedToolResults };
+    return {messages: result, foldedToolResults};
   }
 
   async compactSessionIfNeeded(
@@ -206,7 +206,7 @@ export class ContextCompactorService {
   ): Promise<SessionCompactionResult> {
     const invalidatedSummaryIds: string[] = [];
     if (input.history.length < MIN_TURNS_FOR_SESSION_COMPACTION) {
-      return { compacted: false, invalidatedSummaryIds };
+      return {compacted: false, invalidatedSummaryIds};
     }
 
     const existingSummaries: ActiveSummaryRecord[] =
@@ -218,10 +218,10 @@ export class ContextCompactorService {
 
     // Separate short-session snapshots from true rolling interval summaries.
     const shortSnapshots = existingSummaries.filter(
-      (s) => s.shortSessionSnapshot,
+      s => s.shortSessionSnapshot,
     );
     const intervalSummaries = existingSummaries.filter(
-      (s) => !s.shortSessionSnapshot,
+      s => !s.shortSessionSnapshot,
     );
 
     const lastCompactedThroughSeq = intervalSummaries.reduce(
@@ -233,7 +233,7 @@ export class ContextCompactorService {
       input.compactionRecommended === true ||
       uncompactedCount >= MIN_TURNS_FOR_SESSION_COMPACTION;
     if (!shouldCompact) {
-      return { compacted: false, invalidatedSummaryIds };
+      return {compacted: false, invalidatedSummaryIds};
     }
 
     const sliceStartIndex = Math.max(0, lastCompactedThroughSeq);
@@ -242,7 +242,7 @@ export class ContextCompactorService {
       input.history.length - RETAINED_RECENT_TURNS,
     );
     if (sliceEndIndex - sliceStartIndex < 2) {
-      return { compacted: false, invalidatedSummaryIds };
+      return {compacted: false, invalidatedSummaryIds};
     }
 
     const fromSeq = sliceStartIndex + 1;
@@ -274,7 +274,7 @@ export class ContextCompactorService {
       );
     }
     if (!structured.text) {
-      return { compacted: false, invalidatedSummaryIds };
+      return {compacted: false, invalidatedSummaryIds};
     }
 
     // Invalidate superseded short-session snapshots now that true L1 compaction runs.
@@ -283,7 +283,7 @@ export class ContextCompactorService {
       typeof input.repository.invalidateSummaryIds === 'function'
     ) {
       const removed = await input.repository.invalidateSummaryIds(
-        shortSnapshots.map((s) => s.id),
+        shortSnapshots.map(s => s.id),
       );
       invalidatedSummaryIds.push(...removed);
     }
@@ -326,7 +326,7 @@ export class ContextCompactorService {
       const mergedFromSeq = oldestBatch[0]!.fromSeq;
       const mergedThroughSeq = oldestBatch[oldestBatch.length - 1]!.throughSeq;
       const mergedTranscript = oldestBatch
-        .map((s) => `[#${s.fromSeq}-${s.throughSeq}] ${s.summaryText}`)
+        .map(s => `[#${s.fromSeq}-${s.throughSeq}] ${s.summaryText}`)
         .join('\n');
       let mergedStructured: StructuredSummaryJson | undefined;
       if (input.summarize) {
@@ -344,7 +344,7 @@ export class ContextCompactorService {
         mergedStructured = {
           schemaVersion: 1,
           text: oldestBatch
-            .map((s) => s.summaryText.slice(0, 220))
+            .map(s => s.summaryText.slice(0, 220))
             .join('\n')
             .slice(0, 760),
           rolledUp: true,
@@ -353,7 +353,7 @@ export class ContextCompactorService {
         mergedStructured.rolledUp = true;
       }
       const mergedEvidenceRefs = [
-        ...new Set(oldestBatch.flatMap((s) => s.evidenceRefs)),
+        ...new Set(oldestBatch.flatMap(s => s.evidenceRefs)),
       ];
       rolledUpSummaryId = await input.repository.saveContextSummary({
         sessionId: input.sessionId,
@@ -369,7 +369,7 @@ export class ContextCompactorService {
       });
       rolledUpSummaryText = mergedStructured.text;
       const rolledOut = await input.repository.invalidateSummaryIds(
-        oldestBatch.map((s) => s.id),
+        oldestBatch.map(s => s.id),
       );
       invalidatedSummaryIds.push(...rolledOut);
     }
@@ -379,14 +379,14 @@ export class ContextCompactorService {
       summaryId,
       summaryText: structured.text,
       hasDecisions: Boolean(structured.decisions?.length),
-      ...(rolledUpSummaryId ? { rolledUpSummaryId } : {}),
-      ...(rolledUpSummaryText ? { rolledUpSummaryText } : {}),
+      ...(rolledUpSummaryId ? {rolledUpSummaryId} : {}),
+      ...(rolledUpSummaryText ? {rolledUpSummaryText} : {}),
       invalidatedSummaryIds,
     };
   }
 
   deterministicExtractStructuredSummary(
-    turns: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+    turns: ReadonlyArray<{role: 'user' | 'assistant'; content: string}>,
     evidenceRefs?: readonly string[],
     canvasRefs?: readonly string[],
   ): StructuredSummaryJson {
@@ -420,14 +420,12 @@ export class ContextCompactorService {
     return {
       schemaVersion: 1,
       text: lines.slice(-6).join('\n'),
-      ...(goals.length > 0 ? { goals } : {}),
-      ...(decisions.length > 0 ? { decisions } : {}),
-      ...(openQuestions.length > 0 ? { openQuestions } : {}),
-      ...(canvasRefs?.length
-        ? { canvasRefs: [...canvasRefs].slice(0, 8) }
-        : {}),
+      ...(goals.length > 0 ? {goals} : {}),
+      ...(decisions.length > 0 ? {decisions} : {}),
+      ...(openQuestions.length > 0 ? {openQuestions} : {}),
+      ...(canvasRefs?.length ? {canvasRefs: [...canvasRefs].slice(0, 8)} : {}),
       ...(evidenceRefs?.length
-        ? { evidenceCitations: [...evidenceRefs].slice(0, 12) }
+        ? {evidenceCitations: [...evidenceRefs].slice(0, 12)}
         : {}),
     };
   }

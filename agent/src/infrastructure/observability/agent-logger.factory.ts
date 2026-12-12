@@ -1,4 +1,4 @@
-import pino, { type Logger } from 'pino';
+import pino, {type Logger} from 'pino';
 
 export function createAgentLogger(
   level: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal' = 'info',

@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { z } from 'zod';
+import {Injectable} from '@nestjs/common';
+import {z} from 'zod';
 import {
   draftCardKind,
   parseDraftResult,
@@ -36,8 +36,8 @@ export class DeliveryRegistryService {
       kind: 'text',
       validate(output) {
         return output.trim().length > 0
-          ? { valid: true }
-          : { valid: false, reason: 'Expected non-empty text output' };
+          ? {valid: true}
+          : {valid: false, reason: 'Expected non-empty text output'};
       },
     });
     this.register({
@@ -49,10 +49,10 @@ export class DeliveryRegistryService {
             .min(1)
             .safeParse(JSON.parse(output)).success;
           return ok
-            ? { valid: true }
-            : { valid: false, reason: 'Expected non-empty JSON string array' };
+            ? {valid: true}
+            : {valid: false, reason: 'Expected non-empty JSON string array'};
         } catch {
-          return { valid: false, reason: 'Invalid JSON string list' };
+          return {valid: false, reason: 'Invalid JSON string list'};
         }
       },
     });
@@ -66,7 +66,7 @@ export class DeliveryRegistryService {
           !/[\r\n]/.test(trimmed) &&
           !output.includes('\0');
         return valid
-          ? { valid: true }
+          ? {valid: true}
           : {
               valid: false,
               reason: 'Expected single-line shot field value (<= 500 chars)',
@@ -84,7 +84,7 @@ export class DeliveryRegistryService {
         );
         const parsed = parseDraftResult(output, allowedKinds);
         if (!parsed || parsed.cards.length === 0) {
-          return { valid: false, reason: 'Expected valid canvas draft cards' };
+          return {valid: false, reason: 'Expected valid canvas draft cards'};
         }
         if (
           meta.deliveryCount !== undefined &&
@@ -95,7 +95,7 @@ export class DeliveryRegistryService {
             reason: `Expected exactly ${meta.deliveryCount} canvas cards, got ${parsed.cards.length}`,
           };
         }
-        return { valid: true };
+        return {valid: true};
       },
     });
     this.register({
@@ -120,10 +120,10 @@ export class DeliveryRegistryService {
             })
             .safeParse(JSON.parse(output));
           return parsed.success
-            ? { valid: true }
-            : { valid: false, reason: 'Expected structured evidence findings' };
+            ? {valid: true}
+            : {valid: false, reason: 'Expected structured evidence findings'};
         } catch {
-          return { valid: false, reason: 'Invalid evidence review JSON' };
+          return {valid: false, reason: 'Invalid evidence review JSON'};
         }
       },
     });

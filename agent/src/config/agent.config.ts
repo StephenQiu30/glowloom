@@ -1,6 +1,6 @@
-import { findPackageJSON } from 'node:module';
+import {findPackageJSON} from 'node:module';
 import path from 'node:path';
-import { z } from 'zod';
+import {z} from 'zod';
 
 export const BUILTIN_SKILL_DIRECTORY = 'resources/skills';
 
@@ -14,10 +14,10 @@ function directoryList(name?: string) {
   return z
     .string()
     .default('')
-    .transform((value) =>
+    .transform(value =>
       value
         .split(',')
-        .map((directory) => directory.trim())
+        .map(directory => directory.trim())
         .filter(Boolean),
     )
     .pipe(
@@ -25,15 +25,15 @@ function directoryList(name?: string) {
         z.string().refine(path.isAbsolute, 'Use an absolute directory path'),
       ),
     )
-    .transform((directories) => [
+    .transform(directories => [
       ...(name ? [resourceDirectory(name)] : []),
-      ...directories.map((directory) => path.normalize(directory)),
+      ...directories.map(directory => path.normalize(directory)),
     ]);
 }
 
 function optionalAbsoluteFile(name: string) {
   return z.preprocess(
-    (value) =>
+    value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z
       .string()
@@ -46,19 +46,16 @@ function optionalAbsoluteFile(name: string) {
 const envSchema = z.object({
   GLOWLOOM_AGENT_MCP_REGISTRY_FILE: z
     .string()
-    .refine(
-      (v) => !v || path.isAbsolute(v),
-      'Use an absolute MCP registry path',
-    )
+    .refine(v => !v || path.isAbsolute(v), 'Use an absolute MCP registry path')
     .optional(),
   GLOWLOOM_AGENT_SKILLS_DIRS: directoryList(BUILTIN_SKILL_DIRECTORY),
   GLOWLOOM_SKILL_LOCAL_OVERRIDE: z
     .enum(['true', 'false', '1', '0'])
     .default('false')
-    .transform((v) => v === 'true' || v === '1'),
+    .transform(v => v === 'true' || v === '1'),
   GLOWLOOM_AGENT_PIPELINES_DIRS: directoryList(),
   GLOWLOOM_AGENT_MILVUS_ORIGIN: z.preprocess(
-    (value) =>
+    value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z.string().url().optional(),
   ),
@@ -71,7 +68,7 @@ const envSchema = z.object({
     .min(32, 'GLOWLOOM_AGENT_SERVICE_TOKEN must be at least 32 chars'),
   GLOWLOOM_AGENT_BUSINESS_ORIGIN: z.string().url(),
   GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN: z.preprocess(
-    (value) =>
+    value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z.string().url().optional(),
   ),
@@ -149,7 +146,7 @@ const envSchema = z.object({
     .default(32),
   GLOWLOOM_REDIS_URL: z.string().optional(),
   LANGFUSE_BASE_URL: z.preprocess(
-    (value) =>
+    value =>
       typeof value === 'string' && value.trim() === '' ? undefined : value,
     z.string().url().optional(),
   ),
@@ -212,7 +209,7 @@ export interface AgentConfig {
   logLevel: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 }
 
-function parseHostPort(addr: string): { host: string; port: number } {
+function parseHostPort(addr: string): {host: string; port: number} {
   const idx = addr.lastIndexOf(':');
   if (idx <= 0) {
     throw new Error(`Invalid listen address: ${addr}`);
@@ -222,7 +219,7 @@ function parseHostPort(addr: string): { host: string; port: number } {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`Invalid listen port in address: ${addr}`);
   }
-  return { host, port };
+  return {host, port};
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
@@ -242,7 +239,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
   if (hasTemporalTlsSettings && !parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS)
     throw new Error('Temporal TLS settings require a Temporal address');
 
-  const { host: httpHost, port: httpPort } = parseHostPort(
+  const {host: httpHost, port: httpPort} = parseHostPort(
     parsed.GLOWLOOM_AGENT_HTTP_ADDR,
   );
   const hasLangfuse =
@@ -251,23 +248,23 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     Boolean(parsed.LANGFUSE_SECRET_KEY);
   const temporalTls = {
     ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE
-      ? { caFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE }
+      ? {caFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE}
       : {}),
     ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE
-      ? { clientCertFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE }
+      ? {clientCertFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE}
       : {}),
     ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE
-      ? { clientKeyFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE }
+      ? {clientKeyFile: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE}
       : {}),
     ...(parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME
-      ? { serverNameOverride: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME }
+      ? {serverNameOverride: parsed.GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME}
       : {}),
   };
   const hasTemporalTls = Object.keys(temporalTls).length > 0;
 
   return {
     ...(parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE
-      ? { mcpRegistryFile: parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE }
+      ? {mcpRegistryFile: parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE}
       : {}),
     skillDirectories: parsed.GLOWLOOM_AGENT_SKILLS_DIRS,
     skillLocalOverride: parsed.GLOWLOOM_SKILL_LOCAL_OVERRIDE,
@@ -277,7 +274,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
           milvus: {
             origin: parsed.GLOWLOOM_AGENT_MILVUS_ORIGIN.replace(/\/+$/, ''),
             ...(parsed.GLOWLOOM_AGENT_MILVUS_TOKEN
-              ? { token: parsed.GLOWLOOM_AGENT_MILVUS_TOKEN }
+              ? {token: parsed.GLOWLOOM_AGENT_MILVUS_TOKEN}
               : {}),
           },
         }
@@ -297,7 +294,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
         }
       : {}),
     ...(parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR
-      ? { businessGrpcAddr: parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR }
+      ? {businessGrpcAddr: parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR}
       : {}),
     businessToken: parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN,
     ...(parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS
@@ -306,7 +303,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
             address: parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS,
             namespace: parsed.GLOWLOOM_AGENT_TEMPORAL_NAMESPACE,
             taskQueue: parsed.GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE,
-            ...(hasTemporalTls ? { tls: temporalTls } : {}),
+            ...(hasTemporalTls ? {tls: temporalTls} : {}),
           },
         }
       : {}),
@@ -319,9 +316,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     chunkTimeoutMs: parsed.GLOWLOOM_AGENT_CHUNK_TIMEOUT_MS,
     maxModelRequests: parsed.GLOWLOOM_AGENT_MAX_MODEL_REQUESTS,
     maxToolSteps: parsed.GLOWLOOM_AGENT_MAX_TOOL_STEPS,
-    ...(parsed.GLOWLOOM_REDIS_URL
-      ? { redisUrl: parsed.GLOWLOOM_REDIS_URL }
-      : {}),
+    ...(parsed.GLOWLOOM_REDIS_URL ? {redisUrl: parsed.GLOWLOOM_REDIS_URL} : {}),
     ...(hasLangfuse
       ? {
           langfuse: {

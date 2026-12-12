@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { HitlRepository } from './hitl.repository.js';
+import {Injectable} from '@nestjs/common';
+import {HitlRepository} from './hitl.repository.js';
 import {
   canonicalHitlToolName,
   isTier2ProtectedTool,
@@ -41,7 +41,7 @@ export class HitlPolicyEngineService {
       return cached.policy;
     }
     const policy = await this.repository.resolveEffectivePolicy(input);
-    this.cache.set(key, { policy, expiresAt: now + POLICY_CACHE_TTL_MS });
+    this.cache.set(key, {policy, expiresAt: now + POLICY_CACHE_TTL_MS});
     return policy;
   }
 
@@ -56,7 +56,7 @@ export class HitlPolicyEngineService {
   }
 
   evaluateGate(input: HitlGateEvaluationInput): HitlGateDecision {
-    const { policy } = input;
+    const {policy} = input;
     const canonicalTool = input.toolName
       ? canonicalHitlToolName(input.toolName)
       : undefined;
@@ -79,7 +79,7 @@ export class HitlPolicyEngineService {
     if (
       canonicalTool &&
       policy.forceInterruptToolNames.some(
-        (name) => canonicalHitlToolName(name) === canonicalTool,
+        name => canonicalHitlToolName(name) === canonicalTool,
       )
     ) {
       return {
@@ -143,7 +143,7 @@ export class HitlPolicyEngineService {
 
     // 7. Tier 1 write tools: honor autoApproveToolNames or policy mode.
     const isAutoApproved = policy.autoApproveToolNames.some(
-      (name) => canonicalHitlToolName(name) === canonicalTool,
+      name => canonicalHitlToolName(name) === canonicalTool,
     );
     if (isAutoApproved || policy.mode === 'autonomous') {
       return {

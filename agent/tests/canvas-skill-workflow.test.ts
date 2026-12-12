@@ -1,14 +1,14 @@
-import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { resourceDirectory } from '../src/config/agent.config.js';
+import {resourceDirectory} from '../src/config/agent.config.js';
 import {
   canvasStageStepId,
   canvasWorkflowSchema,
   createCanvasWorkflow,
 } from '../src/modules/orchestration/pipelines/canvas-delivery.workflow.js';
-import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 import {
   pinnedSkillSchema,
   pinSkill,
@@ -16,7 +16,7 @@ import {
   skillWorkspace,
 } from '../src/modules/skill/skill-definition.loader.js';
 
-import { describe, expect, it } from '@jest/globals';
+import {describe, expect, it} from '@jest/globals';
 
 describe('canvas Skill execution', () => {
   it('opens attachments from exactly the pinned stage packages, including inert script text and binary bytes', async () => {
@@ -27,12 +27,12 @@ describe('canvas Skill execution', () => {
       resourceDirectory('tests/fixtures/pipelines'),
     ]).reload(registry);
     const names = new Set(
-      definitions.flatMap((item) => item.stages.map((stage) => stage.skill)),
+      definitions.flatMap(item => item.stages.map(stage => stage.skill)),
     );
-    const selected = (await registry.discover()).filter((pkg) =>
+    const selected = (await registry.discover()).filter(pkg =>
       names.has(pkg.name),
     );
-    expect(selected.map((s) => s.name)).toEqual(['fixture-review']);
+    expect(selected.map(s => s.name)).toEqual(['fixture-review']);
     const files = new Map([
       [
         'SKILL.md',
@@ -63,7 +63,7 @@ describe('canvas Skill execution', () => {
     const root = await mkdtemp(path.join(tmpdir(), 'glowloom-skills-'));
     try {
       const dir = path.join(root, 'test-skill');
-      await mkdir(path.join(dir, 'references'), { recursive: true });
+      await mkdir(path.join(dir, 'references'), {recursive: true});
       await writeFile(
         path.join(dir, 'SKILL.md'),
         '---\nname: test-skill\ndescription: A test Skill package\n---\n\nUse references/input.md.\n',
@@ -75,7 +75,7 @@ describe('canvas Skill execution', () => {
       await writeFile(attachment, 'replacement');
       const [after] = await registry.discover();
       expect(after?.digest).not.toEqual(before?.digest);
-      await rm(dir, { recursive: true });
+      await rm(dir, {recursive: true});
       expect(await registry.discover()).toEqual([]);
       const first = await skillWorkspace([
         pinnedSkillSchema.parse(JSON.parse(JSON.stringify(before))),
@@ -94,7 +94,7 @@ describe('canvas Skill execution', () => {
         )?.toString(),
       ).toBe('replacement');
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, {recursive: true, force: true});
     }
   });
 
@@ -135,16 +135,16 @@ describe('canvas Skill execution', () => {
     const workflow = createCanvasWorkflow(graph, async (node, inputs) => ({
       nodeId: node.id,
       title: node.title,
-      text: [node.task, ...inputs.map((input) => input.text)].join(' / '),
+      text: [node.task, ...inputs.map(input => input.text)].join(' / '),
       skillDigest: 'a'.repeat(64),
     }));
     for (const node of graph.nodes) node.task = 'Edited after admission';
     const runId = randomUUID();
-    const run = await workflow.createRun({ runId });
-    const result = await run.start({ inputData: { runId } });
+    const run = await workflow.createRun({runId});
+    const result = await run.start({inputData: {runId}});
     expect(result.status).toBe('success');
     if (result.status !== 'success') throw new Error('Canvas workflow failed');
-    expect(result.result.results.map((node) => node.nodeId)).toEqual([
+    expect(result.result.results.map(node => node.nodeId)).toEqual([
       'init',
       '__proto__',
       '设定/一.镜',
@@ -171,13 +171,13 @@ describe('canvas Skill execution', () => {
   });
 
   it.each([
-    { text: '   ' },
-    { nodeId: 'another-source' },
-    { title: 'An unrelated title' },
-    { skillDigest: 'unversioned' },
+    {text: '   '},
+    {nodeId: 'another-source'},
+    {title: 'An unrelated title'},
+    {skillDigest: 'unversioned'},
   ])(
     'marks an invalid node artifact failed and never executes its dependent',
-    async (invalid) => {
+    async invalid => {
       const stage = {
         id: 'source',
         title: 'Source',
@@ -187,10 +187,10 @@ describe('canvas Skill execution', () => {
       };
       const graph = {
         id: 'group',
-        nodes: [stage, { ...stage, id: 'review', after: ['source'] }],
+        nodes: [stage, {...stage, id: 'review', after: ['source']}],
       };
       const calls: string[] = [];
-      const workflow = createCanvasWorkflow(graph, async (node) => {
+      const workflow = createCanvasWorkflow(graph, async node => {
         calls.push(node.id);
         return {
           nodeId: node.id,
@@ -201,8 +201,8 @@ describe('canvas Skill execution', () => {
         };
       });
       const runId = randomUUID();
-      const run = await workflow.createRun({ runId });
-      const result = await run.start({ inputData: { runId } });
+      const run = await workflow.createRun({runId});
+      const result = await run.start({inputData: {runId}});
       expect(result.status).toBe('failed');
       expect(result.steps[canvasStageStepId('source')]).toMatchObject({
         status: 'failed',
@@ -212,7 +212,7 @@ describe('canvas Skill execution', () => {
       expect(
         Object.values(snapshot?.steps ?? {})
           .flat()
-          .filter((step) => step.status === 'failed'),
+          .filter(step => step.status === 'failed'),
       ).toHaveLength(1);
     },
   );

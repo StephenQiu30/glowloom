@@ -1,15 +1,15 @@
-import { describe, expect, it } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import {describe, expect, it} from '@jest/globals';
+import {randomUUID} from 'node:crypto';
+import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
 } from '../src/config/agent.config.js';
-import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
-import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
-import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
+import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
 
 describe('short-drama studio dynamic Skill discovery', () => {
   const parser = new SkillParserService();
@@ -63,12 +63,12 @@ describe('short-drama studio dynamic Skill discovery', () => {
       });
       const result = await registry.matchStudioPhrase('审查两集', project);
       expect(result.matched).toBeUndefined();
-      expect(result.ambiguous?.map((m) => m.skill.name).sort()).toEqual([
+      expect(result.ambiguous?.map(m => m.skill.name).sort()).toEqual([
         'episode-continuity-review',
         'episode-hook-review',
       ]);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, {recursive: true, force: true});
     }
   });
 });

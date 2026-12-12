@@ -1,10 +1,10 @@
-import { status } from '@grpc/grpc-js';
-import { Context } from '@temporalio/activity';
-import type { BusinessGrpcClient } from '../../infrastructure/go-business/business-grpc.client.js';
-import type { AgentMilvusConfig } from '../../infrastructure/milvus/milvus-client.service.js';
-import type { ProjectEvidenceMilvusIndexService } from '../../infrastructure/milvus/project-evidence-milvus-index.service.js';
-import type { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
-import type { ProjectEvidenceIndexActivities } from '../orchestration/temporal/project-evidence-index.contracts.js';
+import {status} from '@grpc/grpc-js';
+import {Context} from '@temporalio/activity';
+import type {BusinessGrpcClient} from '../../infrastructure/go-business/business-grpc.client.js';
+import type {AgentMilvusConfig} from '../../infrastructure/milvus/milvus-client.service.js';
+import type {ProjectEvidenceMilvusIndexService} from '../../infrastructure/milvus/project-evidence-milvus-index.service.js';
+import type {ProjectEvidenceIndexService} from './project-evidence-index.service.js';
+import type {ProjectEvidenceIndexActivities} from '../orchestration/temporal/project-evidence-index.contracts.js';
 
 export function projectEvidenceIndexActivities(
   business: Pick<
@@ -33,8 +33,8 @@ export function projectEvidenceIndexActivities(
         if (page.generation !== lease.generation || vectors.length > 16) {
           throw new Error('Invalid index vector page');
         }
-        const polling = page.keep_polling ? { keepPolling: true } : {};
-        if (!vectors.length) return { accepted: 0, stopped: false, ...polling };
+        const polling = page.keep_polling ? {keepPolling: true} : {};
+        if (!vectors.length) return {accepted: 0, stopped: false, ...polling};
         const scope = {
           orgId: page.org_id,
           projectId: page.project_id,
@@ -43,11 +43,9 @@ export function projectEvidenceIndexActivities(
           profile: page.profile,
         };
         const purchased = vectors.filter(
-          (item) => item.text_to_embed !== undefined,
+          item => item.text_to_embed !== undefined,
         );
-        const cached = vectors.filter(
-          (item) => item.text_to_embed === undefined,
-        );
+        const cached = vectors.filter(item => item.text_to_embed === undefined);
         phase = 'write';
         if (purchased.length) {
           const writer = liveIndex?.();
@@ -69,7 +67,7 @@ export function projectEvidenceIndexActivities(
               indexLease: wireLease,
             },
             requestId: scope.generation,
-            passages: purchased.map((item) => {
+            passages: purchased.map(item => {
               if (!item.reference || !item.text_to_embed)
                 throw new Error('Missing live source');
               return {
@@ -83,7 +81,7 @@ export function projectEvidenceIndexActivities(
           });
           if (
             outcome.length !== purchased.length ||
-            outcome.some(({ indexed }) => !indexed)
+            outcome.some(({indexed}) => !indexed)
           ) {
             throw new Error(
               'Project embedding has no settled vector to acknowledge',
@@ -91,7 +89,7 @@ export function projectEvidenceIndexActivities(
           }
         }
         if (cached.length) {
-          const records = cached.map((vector) => {
+          const records = cached.map(vector => {
             const ref = vector.reference;
             if (!ref) throw new Error('Missing cached vector source');
             return {
@@ -111,11 +109,11 @@ export function projectEvidenceIndexActivities(
         phase = 'commit';
         const result = await business.commitProjectEvidenceIndexPage({
           lease: wireLease,
-          vector_ids: vectors.map(({ vector_id }) => vector_id),
+          vector_ids: vectors.map(({vector_id}) => vector_id),
         });
         if (result.accepted !== vectors.length)
           throw new Error('Incomplete index vector receipt');
-        return { accepted: result.accepted, stopped: false, ...polling };
+        return {accepted: result.accepted, stopped: false, ...polling};
       } catch (error: unknown) {
         signal.throwIfAborted();
         if (
@@ -125,7 +123,7 @@ export function projectEvidenceIndexActivities(
           'code' in error &&
           error.code === status.PERMISSION_DENIED
         ) {
-          return { accepted: 0, stopped: true };
+          return {accepted: 0, stopped: true};
         }
         // Avoid persisting gRPC/body/transport details in Temporal history.
         throw new Error(`Project evidence index page ${phase} failed`);

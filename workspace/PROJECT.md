@@ -61,9 +61,20 @@ NestJS 的组织基准以服务实际锁定的框架主版本和本地 CLI 为�
 | CLI 默认结构 | 已用 `@nestjs/cli@11.0.24` 验证。`nest new <name> --package-manager pnpm --strict` 在 Standard mode 生成 `src/main.ts`、`src/app.module.ts`、示例 Controller 与 Service，以及 `nest-cli.json`、TypeScript 和测试配置。在项目根运行 `nest generate module runtime`、`nest generate controller runtime`、`nest generate service runtime` 会生成同一个 `src/runtime/` 下的文件。Starter 的示例路由、Jest 与 `test/` 属于模板选项。 [官方快速开始](https://docs.nestjs.com/v11/first-steps) · [CLI 命令](https://docs.nestjs.com/v11/cli/usages) |
 | 多协议启动   | HTTP 与 gRPC 共进程时，通过 `NestFactory` 创建应用，以 `connectMicroservice()` 注册 `Transport.GRPC`，再启动微服务和 HTTP 监听。每个传输的鉴权、验证和错误映射在注册时明确配置。Hybrid 微服务默认独立于 HTTP 应用的全局配置。 [Hybrid 应用](https://docs.nestjs.com/v11/faq/hybrid-application) · [gRPC](https://docs.nestjs.com/v11/microservices/grpc) · [生命周期](https://docs.nestjs.com/v11/fundamentals/lifecycle-events)                                                                                                             |
 
-本仓库新建或重构 NestJS 服务时，优先采用 Standard mode 的功能目录布局 `src/<feature>/`。模块使用 `<feature>.module.ts`，按职责就近放置所需的 `.controller.ts`、`.service.ts`、DTO 和守卫等文件。跨功能共享实现放在最小共同拥有者下。新增功能用相同主版本的本地 `pnpm exec nest generate`，生成后核对模块注册与 NodeNext 相对导入的 `.js` 后缀。按 CLI 的 `nest build`、`nest start --watch` 约定构建和开发，部署运行已编译的入口。
+本仓库的 Agent 和 Canvas 在 `src/modules/<feature>/` 组织业务能力。模块使用 `<feature>.module.ts`，Controller、Service、仓储和策略就近放置。明确区分 `.controller.ts` 协议入口、`.service.ts` 用例、`.policy.ts` 规则和 `.repository.ts` 持久化。技术客户端与连接工厂归 `infrastructure/`，守卫和通用错误归 `common/`，环境与静态配置归 `config/`。按实际职责建目录，避免空模块和无职责的转导文件。
+
+Canvas 使用本地 `pnpm exec nest generate module modules/<feature>`，核对生成文件位置和模块注册。Agent 用已有模块模板和 TypeScript 编译入口，构建还会生成 Prisma 客户端并打包 Temporal Workflow。两者的 NodeNext 相对导入均带 `.js` 后缀，CI 通过各服务的构建命令验证入口。
 
 NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeNext 约定。TypeScript 编码以 Google TS 指南为准，使用命名导出、明确区分值与类型导入、在外部边界验证 `unknown`，格式采用 Google GTS 的 Prettier 参数。生成文件由源合同和生成命令维护。供浏览器使用的共享包入口只触达可在浏览器运行的代码，具体包导出由所属服务的边界测试校验。 [Google TypeScript 指南](https://google.github.io/styleguide/tsguide.html) · [GTS 格式配置](https://github.com/google/gts/blob/main/.prettierrc.json)
+
+### 业务用例与状态变更
+
+| 环节       | 实现规则                                                                                                                               | 必测行为                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 入口与授权 | HTTP、RPC 和消息入口解析协议，应用层按可信身份校验组织、项目、资源归属与操作权限。异步执行前复核实时授权。                             | 跨项目、权限撤回、版本过期均不得产生新副作用                           |
+| 决策与存储 | 领域规则或 Agent 的 `*.policy.ts` 只根据输入事实判断。应用层编排，存储适配器在同一事务内校验当前版本、条件更新、保存回执及待投递事件。 | 非法转换被拒绝，竞争写入仅一个成功，事务失败不发事件                   |
+| 幂等与恢复 | 按业务作用域、稳定请求标识和输入摘要去重。同键同参返回原结果，换参报冲突。提交事务后再调用外部服务。结果未知时按原标识查证。           | 重放不重复计费，丢失响应不重复执行                                     |
+| 投递与确认 | 恢复任务原子领取，按任务、所属运行和领取次数限制回写。超时接管沿用原指令标识。区分已受理、已应用和已被后续版本取代。                   | 旧进程不能覆盖接管结果，迟到指令不能重开终态，缺失有效回执不得显示成功 |
 
 ## 3. 数据与契约
 
@@ -119,6 +130,21 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 
 ## 4. 质量门禁
 
+### 开发与检查入口
+
+Go 版本由 `backend/go.mod` 指定。四个 Node 工程分别安装依赖，统一 Node.js 24 和各包声明的同一固定 pnpm 版本。安装用 `pnpm install --frozen-lockfile`。先构建 Canvas 再安装前端，确保本地共享包包含编译产物与类型声明。跨工程工具链一致性由 `backend/tests/deployment/toolchain_test.go` 检查。
+
+| 操作     | Backend 目录                                          | Agent、Canvas、Frontend、Workspace 各自目录        |
+| -------- | ----------------------------------------------------- | -------------------------------------------------- |
+| 开发     | `go run ./cmd/glowloom`                               | `pnpm dev`                                         |
+| 静态检查 | `go vet ./...` 和 CI 锁定的 `golangci-lint run ./...` | `pnpm lint`、`pnpm format:check`、`pnpm typecheck` |
+| 测试     | `go test ./tests/<模块>/...`                          | `pnpm test`                                        |
+| 构建     | `go build ./...`                                      | `pnpm build`                                       |
+
+Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`，独立画布代理使用 `GLOWLOOM_CANVAS_LIVE_ORIGIN`。Workspace 的 `pnpm test` 校验内容导航，构建后另跑 `node --test tests/markdown-standalone.test.mjs`。Next.js 使用各自的组件、MDX 和样式格式配置。
+
+修改 `backend/api/proto/` 时，使用对应服务的 `pnpm proto:generate` 更新 TypeScript 绑定。CI 从空输出目录重建并对比整棵目录。两个服务固定相同的 ts-proto 版本，生成文件省略本机工具版本注释。Go 绑定和兼容性由 Buf 验证，前端业务 API 由 `pnpm api:check` 验证。
+
 ### 开发时如何确定代码归属
 
 先找出谁有权改变这项事实。由该模块定义合法状态、授权条件和幂等键。入口负责校验输入，用例协调操作，仓储负责条件写入和事务。对外调用放在事务外，状态与本地持久事件一同提交，提交后再通知订阅方。超时后先按原请求查询，不能凭超时推断外部操作失败。
@@ -129,7 +155,7 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 | Agent     | 模块依赖、驱动归属、仓储访问、工作流隔离、Run 状态转换         | `pnpm test --runTestsByPath tests/module-boundaries.test.ts tests/run-transition.test.ts` |
 | Canvas    | 浏览器共享内核不依赖服务端实现，导出合同可在前端使用           | `pnpm build && node --test tests/architecture.test.mjs`                                   |
 | Frontend  | 共享逻辑不反向依赖视图，组件不导入路由实现，跨服务使用公开合同 | `pnpm test --runTestsByPath tests/unit/module-boundaries.test.ts`                         |
-| Workspace | 专题关联、导航与可达性                                         | `node --test tests/content-navigation.test.mjs`                                           |
+| Workspace | 专题关联、导航与可达性                                         | `pnpm test`                                                                               |
 
 涉及状态转换时，补充成功、拒绝、重复调用与竞争写入的测试。修改服务合同还要验证消费方能否读取并确认回执。隔离 PostgreSQL 用例沿用 CI 的受限角色和空库初始化步骤，禁止接入开发业务库。
 
@@ -141,7 +167,7 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 
 验证范围与修改风险匹配。文档变更不需要重跑无关业务测试；UI/工程检查、隔离存储、真实邮件、实际数据库迁移和产品接受分别记录。缺少外部条件或未执行的检查不得报告通过。
 
-Go 测试统一放在 `backend/tests/<业务模块>/`，通过模块构造函数、应用接口或真实协议入口验证行为；生产源码目录不放置 `*_test.go`。前端测试统一放在 `frontend/tests/`：单元与组件测试在 `frontend/tests/unit/`，目录与 `src/` 对齐，并通过 `@/` 导入被测模块；浏览器夹具留在 `frontend/tests/browser/`。生产源码目录不放置 `*.test.ts` 或 `*.test.tsx`。测试布局沿用现有工程约定，由本地检查和评审维护；迁移测试时保留原有断言。
+Go 测试统一放在 `backend/tests/<业务模块>/`，通过模块构造函数、应用接口或真实协议入口验证行为；生产源码目录不放置 `*_test.go`。前端测试统一放在 `frontend/tests/`：单元与组件测试在 `frontend/tests/unit/`，目录与 `src/` 对齐，并通过 `@/` 导入被测模块；浏览器夹具留在 `frontend/tests/browser/`。生产源码目录不放置 `*.test.ts` 或 `*.test.tsx`。Agent、Canvas 的测试也放在所属工程的 `tests/`。CI 禁止在生产目录新增测试文件。迁移存量同包测试时保留原有断言和失败场景，通过公开入口验证，不为测试扩大生产接口。
 
 ## 5. 本地文档与交付
 

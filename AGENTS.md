@@ -12,4 +12,4 @@
 - 核心业务变更优先用回归测试固定预期，再修改实现。涉及权限、持久化、收费或并发时，验证相关请求边界和失败路径。
 - 需求、设计、产品验收与实施证据沿 Requirement → Design → PRD → Plan 追溯。改动合同先核对对应设计，整理文档时保留稳定编号、有效确认和历史证据。
 
-工程合同与工具链见 [PROJECT](workspace/PROJECT.md)，视觉与交互见 [DESIGN](DESIGN.md)，自动验证入口见 [CI](.github/workflows/ci.yml)。进入服务目录时，按该目录的 `AGENTS.md` 补充本地规范。
+工程合同与各服务检查入口见 [PROJECT](workspace/PROJECT.md#4-质量门禁)，视觉与交互见 [DESIGN](DESIGN.md)，自动验证入口见 [CI](.github/workflows/ci.yml)。进入服务目录时，按该目录的 `AGENTS.md` 补充本地规范。

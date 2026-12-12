@@ -1,12 +1,12 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import {describe, expect, it, jest} from '@jest/globals';
 import {
   CanvasConflictCircuitOpenError,
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
   type CanvasSceneAppliedEvent,
 } from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
-import { RedisKnowledgeStagingStore } from '../src/modules/rag/redis-knowledge-staging.store.js';
-import { ToolPolicyService } from '../src/modules/tool-calling/tool-policy.service.js';
+import {RedisKnowledgeStagingStore} from '../src/modules/rag/redis-knowledge-staging.store.js';
+import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 
 describe('Canvas MCP Harness & ToolPolicy Integration', () => {
   it('projects Go node_type into nodeIndex instead of unknown', () => {
@@ -15,15 +15,15 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
       name: '短剧主画布',
       revision: 4,
       nodes: [
-        { id: 'n1', node_type: 'group', title: '第一幕' },
-        { id: 'n2', node_type: 'sticky_note', title: '导演提示' },
+        {id: 'n1', node_type: 'group', title: '第一幕'},
+        {id: 'n2', node_type: 'sticky_note', title: '导演提示'},
       ],
       edges: [],
     });
 
     expect(view.nodeIndex).toEqual([
-      { id: 'n1', type: 'group', title: '第一幕' },
-      { id: 'n2', type: 'sticky_note', title: '导演提示' },
+      {id: 'n1', type: 'group', title: '第一幕'},
+      {id: 'n2', type: 'sticky_note', title: '导演提示'},
     ]);
   });
 
@@ -31,7 +31,7 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
     const appliedEvents: CanvasSceneAppliedEvent[] = [];
     const createExec = jest.fn<
       (input: Record<string, unknown>, context?: unknown) => Promise<unknown>
-    >(async (input) => ({
+    >(async input => ({
       isError: false,
       content: [
         {
@@ -45,10 +45,10 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
               focus_node_id: '22222222-2222-4222-8222-222222222222',
               created_count: 2,
               created_nodes: [
-                { node_id: '22222222-2222-4222-8222-222222222222' },
-                { node_id: '33333333-3333-4333-8333-333333333333' },
+                {node_id: '22222222-2222-4222-8222-222222222222'},
+                {node_id: '33333333-3333-4333-8333-333333333333'},
               ],
-              bounds: { min_x: 80, min_y: 80, max_x: 500, max_y: 320 },
+              bounds: {min_x: 80, min_y: 80, max_x: 500, max_y: 320},
               echo_op: input.operation_id,
             },
           }),
@@ -62,7 +62,7 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
           context?: unknown,
         ) => Promise<{
           isError: boolean;
-          content: Array<{ type: string; text: string }>;
+          content: Array<{type: string; text: string}>;
         }>
       >()
       .mockResolvedValueOnce({
@@ -72,7 +72,7 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
             type: 'text',
             text: JSON.stringify({
               status: 'completed',
-              result: { status: 'updated', revision: 6 },
+              result: {status: 'updated', revision: 6},
             }),
           },
         ],
@@ -109,20 +109,20 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
 
     const wrapped = wrapMcpToolsetWithHarness(
       {
-        canvas_inspect: { execute: inspectExec },
-        canvas_create_scene: { execute: createExec },
-        canvas_patch_nodes: { execute: patchExec },
+        canvas_inspect: {execute: inspectExec},
+        canvas_create_scene: {execute: createExec},
+        canvas_patch_nodes: {execute: patchExec},
       },
       {
         runId: 'run-canvas-1',
-        onCanvasSceneApplied: (event) => {
+        onCanvasSceneApplied: event => {
           appliedEvents.push(event);
         },
       },
     );
 
     await wrapped.canvas_create_scene.execute({
-      nodes: [{ ref: 'a', kind: 'text', title: '场次 1', text: '雨夜' }],
+      nodes: [{ref: 'a', kind: 'text', title: '场次 1', text: '雨夜'}],
     });
     expect(createExec).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -140,7 +140,7 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
         ],
         createdCount: 2,
         revision: 5,
-        bounds: { min_x: 80, min_y: 80, max_x: 500, max_y: 320 },
+        bounds: {min_x: 80, min_y: 80, max_x: 500, max_y: 320},
       },
     ]);
 
@@ -151,7 +151,7 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
     });
     expect(patchExec).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ expected_revision: 5 }),
+      expect.objectContaining({expected_revision: 5}),
       undefined,
     );
 
@@ -161,12 +161,12 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
       updates: [],
     });
     await expect(
-      wrapped.canvas_create_scene.execute({ nodes: [] }),
+      wrapped.canvas_create_scene.execute({nodes: []}),
     ).rejects.toThrow(CanvasConflictCircuitOpenError);
 
     // Calling canvas_inspect resets circuit breaker and updates revision to 8.
     await wrapped.canvas_inspect.execute({});
-    await wrapped.canvas_create_scene.execute({ nodes: [] });
+    await wrapped.canvas_create_scene.execute({nodes: []});
     expect(createExec).toHaveBeenCalledTimes(2);
   });
 
@@ -175,23 +175,23 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
     const discovered = {
       canvas_read_guide: {
         mcp: {
-          _meta: { effect: 'read', roles: ['producer', 'continuity_reviewer'] },
+          _meta: {effect: 'read', roles: ['producer', 'continuity_reviewer']},
         },
       },
       canvas_inspect: {
         mcp: {
-          _meta: { effect: 'read', roles: ['producer', 'continuity_reviewer'] },
+          _meta: {effect: 'read', roles: ['producer', 'continuity_reviewer']},
         },
       },
       canvas_create_scene: {
-        mcp: { _meta: { effect: 'write', roles: ['producer', 'production'] } },
+        mcp: {_meta: {effect: 'write', roles: ['producer', 'production']}},
       },
       canvas_delete_elements: {
-        mcp: { _meta: { effect: 'write', roles: ['producer', 'production'] } },
+        mcp: {_meta: {effect: 'write', roles: ['producer', 'production']}},
       },
     };
 
-    const producerTools = policy.filterTools(discovered, { role: 'producer' });
+    const producerTools = policy.filterTools(discovered, {role: 'producer'});
     expect(Object.keys(producerTools).sort()).toEqual([
       'canvas_create_scene',
       'canvas_delete_elements',
@@ -223,9 +223,9 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
     });
     const store = new RedisKnowledgeStagingStore(
       {
-        get: async (key) => backing.get(key) ?? null,
+        get: async key => backing.get(key) ?? null,
         set: setMock,
-        del: async (key) => (backing.delete(key) ? 1 : 0),
+        del: async key => (backing.delete(key) ? 1 : 0),
         quit: async () => 'OK',
       },
       300,

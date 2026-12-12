@@ -1,7 +1,7 @@
-import { EventEmitter } from 'node:events';
-import { createRedisClient } from '../../infrastructure/redis/redis-client.factory.js';
-import type { Logger } from 'pino';
-import type { RunEvent } from './session.types.js';
+import {EventEmitter} from 'node:events';
+import {createRedisClient} from '../../infrastructure/redis/redis-client.factory.js';
+import type {Logger} from 'pino';
+import type {RunEvent} from './session.types.js';
 
 export interface RunEventBus {
   publish(event: RunEvent): Promise<void>;
@@ -48,7 +48,7 @@ export class RedisEventBus implements RunEventBus {
     for (const client of [this.pub, this.sub]) {
       client.on('error', (err: NodeJS.ErrnoException) => {
         this.logger.warn(
-          { code: err.code },
+          {code: err.code},
           'Agent event Redis connection unavailable',
         );
       });
@@ -65,7 +65,7 @@ export class RedisEventBus implements RunEventBus {
         }
       } catch (error: unknown) {
         this.logger.warn(
-          { err: error instanceof Error ? error.message : String(error) },
+          {err: error instanceof Error ? error.message : String(error)},
           'Failed to decode Redis run event',
         );
       }
@@ -86,7 +86,7 @@ export class RedisEventBus implements RunEventBus {
       this.handlers.set(runId, listeners);
       void this.sub.subscribe(`${channelPrefix}${runId}`).catch(() => {
         this.logger.warn(
-          { runId },
+          {runId},
           'Live event subscription failed; events remain available for replay',
         );
       });
@@ -99,7 +99,7 @@ export class RedisEventBus implements RunEventBus {
       if (set.size === 0) {
         this.handlers.delete(runId);
         void this.sub.unsubscribe(`${channelPrefix}${runId}`).catch(() => {
-          this.logger.warn({ runId }, 'Live event unsubscribe failed');
+          this.logger.warn({runId}, 'Live event unsubscribe failed');
         });
       }
     };

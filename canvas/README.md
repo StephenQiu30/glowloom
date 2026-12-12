@@ -14,7 +14,7 @@ Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Yjs CRDT。Yjs 合并并�
 
 Canvas 使用 Nest CLI Standard mode 并按 `agent/` 同款分层组织。`src/main.ts` 启动应用，`AppModule` 装配 `ConfigModule`、`HealthModule` 和 `RuntimeModule`。`src/config/` 校验配置，`src/common/` 维护守卫与错误分类。`src/modules/runtime/grpc/` 中的 Controller 通过 `RuntimeService` 调用 `engine/` 中的无状态 Yjs 候选计算。`src/modules/health/` 提供 HTTP 健康探针。前后端共享的文档、会话及编解码分别位于 `src/document/`、`src/collaboration/`、`src/protocol/`。规范见 [项目工程规范](../workspace/PROJECT.md#nestjs-服务)。
 
-在 `canvas/` 设置 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `pnpm start:dev`。新增功能用 `pnpm exec nest generate module modules/<feature>`，再按需生成 Controller 或 Service。RPC 定义使用 `pnpm proto:generate` 生成 TypeScript 绑定。运行 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 验证改动。
+在 `canvas/` 设置 `GLOWLOOM_COLLAB_RUNTIME_TOKEN` 后运行 `pnpm dev`。新增功能用 `pnpm exec nest generate module modules/<feature>`，再按需生成 Controller 或 Service。RPC 定义使用 `pnpm proto:generate` 生成 TypeScript 绑定。运行 `pnpm lint`、`pnpm format:check`、`pnpm typecheck` 和 `pnpm test` 验证改动。
 
 ## 浏览器编辑器与应用宿主
 
@@ -33,12 +33,12 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 用两个空白隔离库联调。Backend 库加载 `backend/db/schema.sql` 和 `backend/db/data.sql`，Canvas 库加载 `backend/db/canvas.sql`。为 Go Canvas 配置一个仅继承 `glowloom_canvas` 的专用登录。启动会校验独立 schema 和实际登录角色。 [数据库规范](../backend/AGENTS.md) · [Canvas 空库入口](../backend/db/canvas.sql)
 
-| 进程 | 本地配置 |
-| --- | --- |
-| Backend API、Relay、Media Worker | Backend 启用 Access 会话协议、`GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR` 和 `GLOWLOOM_CANVAS_AUTHORITY_TOKEN`。跨库流程联调另设 `GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN=grpc://127.0.0.1:4411` 和专用 `GLOWLOOM_CANVAS_SERVICE_TOKEN` |
-| Go Canvas | 在 `backend` 运行 `go run ./cmd/glowloom --role=canvas`。配置独立 `GLOWLOOM_CANVAS_DB_DSN`、两个方向与 Backend 匹配的令牌、`GLOWLOOM_CANVAS_AUTHORITY_ORIGIN`、同源前台 `GLOWLOOM_PUBLIC_ORIGIN` 及 Node Yjs 地址和令牌。HTTP/MCP 默认监听 `127.0.0.1:4410`，生命周期 gRPC 默认监听 `127.0.0.1:4411` |
-| Agent | 启动时设置 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN=http://127.0.0.1:4410`，从绑定了明确画布的会话发起运行 |
-| 前端 | 启动开发服务器前设置 `GLOWLOOM_CANVAS_LIVE_ORIGIN=http://127.0.0.1:4410`，浏览器继续通过原同源 WebSocket 地址连接 |
+| 进程                             | 本地配置                                                                                                                                                                                                                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend API、Relay、Media Worker | Backend 启用 Access 会话协议、`GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR` 和 `GLOWLOOM_CANVAS_AUTHORITY_TOKEN`。跨库流程联调另设 `GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN=grpc://127.0.0.1:4411` 和专用 `GLOWLOOM_CANVAS_SERVICE_TOKEN`                                                                             |
+| Go Canvas                        | 在 `backend` 运行 `go run ./cmd/glowloom --role=canvas`。配置独立 `GLOWLOOM_CANVAS_DB_DSN`、两个方向与 Backend 匹配的令牌、`GLOWLOOM_CANVAS_AUTHORITY_ORIGIN`、同源前台 `GLOWLOOM_PUBLIC_ORIGIN` 及 Node Yjs 地址和令牌。HTTP/MCP 默认监听 `127.0.0.1:4410`，生命周期 gRPC 默认监听 `127.0.0.1:4411` |
+| Agent                            | 启动时设置 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN=http://127.0.0.1:4410`，从绑定了明确画布的会话发起运行                                                                                                                                                                                                  |
+| 前端                             | 启动开发服务器前设置 `GLOWLOOM_CANVAS_LIVE_ORIGIN=http://127.0.0.1:4410`，浏览器继续通过原同源 WebSocket 地址连接                                                                                                                                                                                    |
 
 也可按[仓库本地部署说明](../README.md)启动基础设施并准备独立库、Access 会话和令牌，再从仓库根目录执行 `docker compose up -d --build --wait`。Compose 接入 `canvas:4410` 的 MCP 与同源实时代理、`canvas:4411` 的生命周期 RPC 和 `backend:4403` 的鉴权 RPC。
 

@@ -1,7 +1,7 @@
-import { readFile, readdir } from 'node:fs/promises';
+import {readFile, readdir} from 'node:fs/promises';
 import path from 'node:path';
-import type { Logger } from 'pino';
-import { SkillParserService } from '../skill-parser.service.js';
+import type {Logger} from 'pino';
+import {type SkillParserService} from '../skill-parser.service.js';
 import type {
   DynamicSkillPackage,
   SkillProvider,
@@ -52,7 +52,7 @@ export class FsSkillProvider implements SkillProvider {
     for (const root of new Set(this.directories)) {
       let entries;
       try {
-        entries = await readdir(root, { withFileTypes: true });
+        entries = await readdir(root, {withFileTypes: true});
       } catch (error: unknown) {
         this.logger?.warn(
           {
@@ -70,7 +70,7 @@ export class FsSkillProvider implements SkillProvider {
         if (entry.name.startsWith('.') || !entry.isDirectory()) continue;
         if (entry.isSymbolicLink()) {
           this.logger?.warn(
-            { skill: entry.name, dir: root },
+            {skill: entry.name, dir: root},
             'Ignoring symlinked Skill directory',
           );
           continue;

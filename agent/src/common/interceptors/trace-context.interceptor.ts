@@ -5,8 +5,8 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import type * as grpc from '@grpc/grpc-js';
-import { Observable } from 'rxjs';
-import { runWithTraceContext } from '../../infrastructure/observability/trace-context.store.js';
+import {Observable} from 'rxjs';
+import {runWithTraceContext} from '../../infrastructure/observability/trace-context.store.js';
 
 @Injectable()
 export class TraceContextInterceptor implements NestInterceptor {
@@ -21,8 +21,8 @@ export class TraceContextInterceptor implements NestInterceptor {
     if (!traceparent) {
       return next.handle();
     }
-    return new Observable((subscriber) => {
-      const subscription = runWithTraceContext({ traceparent }, () =>
+    return new Observable(subscriber => {
+      const subscription = runWithTraceContext({traceparent}, () =>
         next.handle().subscribe(subscriber),
       );
       return () => subscription.unsubscribe();

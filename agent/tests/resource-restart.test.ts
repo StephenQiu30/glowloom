@@ -1,15 +1,15 @@
-import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import {execFile} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { promptByRole } from '../src/config/agent-prompts.config.js';
-import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
+import {promptByRole} from '../src/config/agent-prompts.config.js';
+import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 
-import { expect, it } from '@jest/globals';
-import { workflowBundle } from './fixtures/workflow-bundle.js';
+import {expect, it} from '@jest/globals';
+import {workflowBundle} from './fixtures/workflow-bundle.js';
 
 const exec = promisify(execFile);
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
@@ -18,12 +18,12 @@ const worker = fileURLToPath(
 );
 
 function definition(version: string) {
-  const stage = { role: 'production', skill: 'restart-fixture' };
+  const stage = {role: 'production', skill: 'restart-fixture'};
   return {
     id: 'resource-restart-example',
     version,
     stages: [
-      { ...stage, id: `prepare-${version}`, name: 'Prepare' },
+      {...stage, id: `prepare-${version}`, name: 'Prepare'},
       {
         ...stage,
         id: `publish-${version}`,
@@ -45,7 +45,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
     await expect(
       new PipelineRegistry([path.join(root, 'missing')]).reload(),
     ).rejects.toThrow('missing');
-    const { SkillRegistry } =
+    const {SkillRegistry} =
       await import('../src/modules/skill/skill-definition.loader.js');
     await expect(
       new PipelineRegistry([root]).reload(new SkillRegistry()),
@@ -58,7 +58,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
       'Duplicate pipeline ID',
     );
   } finally {
-    await rm(root, { force: true, recursive: true });
+    await rm(root, {force: true, recursive: true});
   }
 });
 
@@ -93,13 +93,13 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
           path.join(skills, 'references', 'input.txt'),
           `attachment ${version}`,
         ),
-        ...Object.values(promptByRole).map((name) =>
+        ...Object.values(promptByRole).map(name =>
           writeFile(path.join(prompts, `${name}.md`), `${name} ${version}`),
         ),
       ]);
     }
     async function runWorker(phase: string) {
-      const { stdout } = await exec(
+      const {stdout} = await exec(
         process.execPath,
         [worker, phase, oldRunId, newRunId, root, workflowBundle.codePath],
         {
@@ -111,7 +111,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
     }
     try {
       await Promise.all([
-        mkdir(path.join(skills, 'references'), { recursive: true }),
+        mkdir(path.join(skills, 'references'), {recursive: true}),
         mkdir(pipelines),
         mkdir(prompts),
       ]);
@@ -120,7 +120,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
       expect(before.deployedVersion).toBe('v1');
       expect(before.output.status).toBe('RUNNING');
       expect(before.executions).toMatchObject([
-        { stage: 'prepare-v1', rolePrompt: 'production v1' },
+        {stage: 'prepare-v1', rolePrompt: 'production v1'},
       ]);
 
       await publish('v2');
@@ -129,7 +129,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
       expect(after.deployedVersion).toBe('v2');
       expect(after.output.old).toMatchObject({
         status: 'completed',
-        results: [{ nodeId: 'prepare-v1' }, { nodeId: 'publish-v1' }],
+        results: [{nodeId: 'prepare-v1'}, {nodeId: 'publish-v1'}],
       });
       expect(after.output.fresh).toBe('RUNNING');
       expect(after.executions).toEqual([
@@ -148,7 +148,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
         },
       ]);
     } finally {
-      await rm(root, { force: true, recursive: true });
+      await rm(root, {force: true, recursive: true});
     }
   },
   65_000,

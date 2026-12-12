@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
-import { Langfuse } from 'langfuse';
-import type { Logger } from 'pino';
-import { z } from 'zod';
+import {Langfuse} from 'langfuse';
+import type {Logger} from 'pino';
+import {z} from 'zod';
 
 import {
   promptNames,
@@ -90,7 +90,7 @@ export class PromptRegistry {
     const directory = this.promptsDir;
     if (!directory) return;
     await Promise.all(
-      promptNames.map(async (name) => {
+      promptNames.map(async name => {
         const file = path.join(directory, `${name}.md`);
         if (!(await readFile(file, 'utf8')).trim()) {
           throw new Error(`Required local prompt is empty: ${file}`);
@@ -102,7 +102,7 @@ export class PromptRegistry {
   async snapshot(): Promise<PromptSnapshot> {
     const revisions = await Promise.all(
       promptNames.map(
-        async (name) => [name, await this.resolveRevision(name)] as const,
+        async name => [name, await this.resolveRevision(name)] as const,
       ),
     );
     return promptSnapshotSchema.parse(Object.fromEntries(revisions));
@@ -152,9 +152,9 @@ export class PromptRegistry {
     const revision = {
       text,
       digest: createHash('sha256').update(text).digest('hex'),
-      ...(remoteVersion === undefined ? {} : { remoteVersion }),
+      ...(remoteVersion === undefined ? {} : {remoteVersion}),
     };
-    this.cache.set(name, { revision, expiresAt: now + promptTtlMs });
+    this.cache.set(name, {revision, expiresAt: now + promptTtlMs});
     return revision;
   }
 
@@ -176,11 +176,11 @@ export class PromptRegistry {
         name: 'agent.run',
         userId: input.actorId,
         sessionId: input.sessionId,
-        input: { goal: input.goal.slice(0, 500) },
+        input: {goal: input.goal.slice(0, 500)},
         metadata: {
           projectId: input.projectId,
-          ...(input.orgId ? { orgId: input.orgId } : {}),
-          ...(input.modelKey ? { modelKey: input.modelKey } : {}),
+          ...(input.orgId ? {orgId: input.orgId} : {}),
+          ...(input.modelKey ? {modelKey: input.modelKey} : {}),
         },
       });
       return {
@@ -188,11 +188,11 @@ export class PromptRegistry {
           try {
             trace.span({
               name,
-              ...(data.startTime ? { startTime: data.startTime } : {}),
-              ...(data.endTime ? { endTime: data.endTime } : {}),
-              ...(data.input !== undefined ? { input: data.input } : {}),
-              ...(data.output !== undefined ? { output: data.output } : {}),
-              ...(data.metadata ? { metadata: data.metadata } : {}),
+              ...(data.startTime ? {startTime: data.startTime} : {}),
+              ...(data.endTime ? {endTime: data.endTime} : {}),
+              ...(data.input !== undefined ? {input: data.input} : {}),
+              ...(data.output !== undefined ? {output: data.output} : {}),
+              ...(data.metadata ? {metadata: data.metadata} : {}),
             });
           } catch {
             // Telemetry failures must never impact runtime execution.
@@ -203,7 +203,7 @@ export class PromptRegistry {
             trace.score({
               name,
               value,
-              ...(comment ? { comment } : {}),
+              ...(comment ? {comment} : {}),
             });
           } catch {
             // Telemetry failures must never impact runtime execution.
@@ -236,7 +236,7 @@ export class PromptRegistry {
         traceId: input.traceId,
         name: input.name,
         value: input.value,
-        ...(input.comment ? { comment: input.comment } : {}),
+        ...(input.comment ? {comment: input.comment} : {}),
       });
     } catch {
       // Ignore telemetry errors.
@@ -256,7 +256,7 @@ export class PromptRegistry {
     const safeName = name.replace(/[^a-zA-Z0-9_-]/g, '');
     const fallback =
       fallbackText ??
-      hostInstructions[promptNames.find((id) => id === safeName) ?? 'producer'];
+      hostInstructions[promptNames.find(id => id === safeName) ?? 'producer'];
     if (!this.promptsDir) return fallback;
     const filePath = path.join(this.promptsDir, `${safeName}.md`);
     try {

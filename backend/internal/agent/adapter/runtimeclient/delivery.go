@@ -22,7 +22,7 @@ func (c *RuntimeClient) DeliverControls(ctx context.Context, store app.BusinessS
 		case <-ticker.C:
 		}
 		for range 8 {
-			decision, found, err := store.ClaimDecision(ctx, time.Now())
+			claim, found, err := store.ClaimDecision(ctx, time.Now())
 			if err != nil {
 				if onError != nil {
 					onError(err)
@@ -32,13 +32,13 @@ func (c *RuntimeClient) DeliverControls(ctx context.Context, store app.BusinessS
 			if !found {
 				break
 			}
-			err = c.deliver(ctx, store, decision)
+			err = c.deliver(ctx, store, claim.Decision)
 			if err != nil {
 				if onError != nil {
 					onError(err)
 				}
 				retryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				retryErr := store.RetryDecision(retryCtx, decision.DecisionID, time.Now().Add(2*time.Second))
+				retryErr := store.RetryDecision(retryCtx, claim, time.Now().Add(2*time.Second))
 				cancel()
 				if retryErr != nil && onError != nil {
 					onError(retryErr)

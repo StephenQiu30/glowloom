@@ -1,4 +1,4 @@
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 
 export type OrchestratorMode = 'auto' | 'rule_only' | 'off';
 
@@ -94,14 +94,14 @@ export interface GatewayTextGenerator {
     idempotencyKey: string;
     modelKey: string;
     systemPrompt?: string;
-    messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+    messages: Array<{role: 'user' | 'assistant'; content: string}>;
     maxOutputTokens?: number;
     temperature?: number;
     reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
     purpose?: 'intent';
     timeoutMs?: number;
     signal?: AbortSignal;
-  }): Promise<{ text: string }>;
+  }): Promise<{text: string}>;
 }
 
 export function resolveOrchestratorMode(

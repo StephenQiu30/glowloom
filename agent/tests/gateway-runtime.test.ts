@@ -1,30 +1,30 @@
-import { status as grpcStatus } from '@grpc/grpc-js';
-import { randomUUID } from 'node:crypto';
-import { createPrismaDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
-import { GatewayDispatchRepository } from '../src/modules/gateway/gateway-dispatch.repository.js';
-import { describe, expect, it, jest } from '@jest/globals';
+import {status as grpcStatus} from '@grpc/grpc-js';
+import {randomUUID} from 'node:crypto';
+import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
+import {GatewayDispatchRepository} from '../src/modules/gateway/gateway-dispatch.repository.js';
+import {describe, expect, it, jest} from '@jest/globals';
 import {
   createServer,
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type {AddressInfo} from 'node:net';
 import {
   HttpClientService,
   isPrivateOrReservedIp,
 } from '../src/infrastructure/http/http-client.service.js';
-import { runWithTraceContext } from '../src/infrastructure/observability/trace-context.store.js';
-import { GatewayOrchestratorService } from '../src/modules/gateway/gateway-orchestrator.service.js';
+import {runWithTraceContext} from '../src/infrastructure/observability/trace-context.store.js';
+import {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
 import type {
   GatewayBusinessBridge,
   GatewayCandidateChannel,
   GatewayProjectEmbeddingPlanInput,
 } from '../src/modules/gateway/gateway.types.js';
-import { ProviderFactoryService } from '../src/modules/gateway/provider-factory.service.js';
-import { RouteSelectorService } from '../src/modules/gateway/route-selector.service.js';
-import { UsageNormalizerService } from '../src/modules/gateway/usage-normalizer.service.js';
-import { ReasoningPolicyService } from '../src/modules/reasoning/reasoning-policy.service.js';
-import { gatewayStream, piModel } from '../src/modules/pi/pi-stream.adapter.js';
+import {ProviderFactoryService} from '../src/modules/gateway/provider-factory.service.js';
+import {RouteSelectorService} from '../src/modules/gateway/route-selector.service.js';
+import {UsageNormalizerService} from '../src/modules/gateway/usage-normalizer.service.js';
+import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
+import {gatewayStream, piModel} from '../src/modules/pi/pi-stream.adapter.js';
 
 function makeCandidate(
   overrides: Partial<GatewayCandidateChannel> = {},
@@ -50,21 +50,21 @@ function makeCandidate(
 
 async function allocateClosedLocalUrl(): Promise<string> {
   const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await new Promise<void>(resolve => server.close(() => resolve()));
   return `http://127.0.0.1:${address.port}/v1`;
 }
 
 async function startMockServer(
   handler: (req: IncomingMessage, res: ServerResponse) => void,
-): Promise<{ url: string; close(): Promise<void> }> {
+): Promise<{url: string; close(): Promise<void>}> {
   const server = createServer(handler);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${address.port}/v1`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () => new Promise<void>(resolve => server.close(() => resolve())),
   };
 }
 
@@ -91,16 +91,16 @@ describe('AI Runtime Gateway (Design 54)', () => {
       }> = [];
       const fakeFetch = (async (
         input: string | URL,
-        init?: { redirect?: string; headers?: Record<string, string> },
+        init?: {redirect?: string; headers?: Record<string, string>},
       ) => {
         seenInit.push({
           url: String(input),
-          ...(init?.redirect ? { redirect: init.redirect } : {}),
+          ...(init?.redirect ? {redirect: init.redirect} : {}),
           ...(init?.headers?.traceparent
-            ? { trace: init.headers.traceparent }
+            ? {trace: init.headers.traceparent}
             : {}),
         });
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        return new Response(JSON.stringify({ok: true}), {status: 200});
       }) as unknown as ConstructorParameters<typeof HttpClientService>[0];
 
       const client = new HttpClientService(fakeFetch);
@@ -124,7 +124,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
             '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
         },
         async () => {
-          await publicFetch('https://1.1.1.1/v1/chat', { method: 'POST' });
+          await publicFetch('https://1.1.1.1/v1/chat', {method: 'POST'});
         },
       );
 
@@ -185,8 +185,8 @@ describe('AI Runtime Gateway (Design 54)', () => {
         inputTokens: 1200,
         outputTokens: 350,
         totalTokens: 1550,
-        inputTokenDetails: { cacheReadTokens: 800, cacheWriteTokens: 100 },
-        outputTokenDetails: { reasoningTokens: 200 },
+        inputTokenDetails: {cacheReadTokens: 800, cacheWriteTokens: 100},
+        outputTokenDetails: {reasoningTokens: 200},
       });
       expect(ok.normalized).toEqual({
         inputTokens: 1200,
@@ -211,15 +211,15 @@ describe('AI Runtime Gateway (Design 54)', () => {
       grpcStatus.UNAVAILABLE,
     ])(
       'only closes an explicitly denied text dispatch (gRPC %i)',
-      async (code) => {
-        const error = Object.assign(new Error('plan rejected'), { code });
+      async code => {
+        const error = Object.assign(new Error('plan rejected'), {code});
         const updateMany = jest
-          .fn<(input: unknown) => Promise<{ count: number }>>()
-          .mockResolvedValue({ count: 1 });
+          .fn<(input: unknown) => Promise<{count: number}>>()
+          .mockResolvedValue({count: 1});
         const repository = new GatewayDispatchRepository({
           gatewayDispatch: {
-            createMany: async () => ({ count: 1 }),
-            findUniqueOrThrow: async () => ({ id: 'dispatch' }),
+            createMany: async () => ({count: 1}),
+            findUniqueOrThrow: async () => ({id: 'dispatch'}),
             updateMany,
           },
         } as unknown as ConstructorParameters<
@@ -242,13 +242,13 @@ describe('AI Runtime Gateway (Design 54)', () => {
         );
         await expect(
           gateway.generateText({
-            identity: { actorId: 'actor', orgId: 'org', scopeId: 'scope' },
+            identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
             purpose: 'intent',
             timeoutMs: 1000,
             requestId: 'request',
             idempotencyKey: 'test',
             modelKey: 'test',
-            messages: [{ role: 'user', content: 'hello' }],
+            messages: [{role: 'user', content: 'hello'}],
           }),
         ).rejects.toBe(error);
         expect(settleDispatch).not.toHaveBeenCalled();
@@ -258,7 +258,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
               id: 'dispatch',
               status: 'admitted',
               freezeId: null,
-              attempts: { none: {} },
+              attempts: {none: {}},
             },
             data: expect.objectContaining({
               status: 'failed',
@@ -273,10 +273,10 @@ describe('AI Runtime Gateway (Design 54)', () => {
     it('keeps the main channel available after a classifier deadline without releasing uncertain usage', async () => {
       const server = await startMockServer(() => {});
       const selector = new RouteSelectorService();
-      const candidate = makeCandidate({ baseUrl: server.url });
+      const candidate = makeCandidate({baseUrl: server.url});
       const settleDispatch = jest
         .fn<GatewayBusinessBridge['settleDispatch']>()
-        .mockResolvedValue({ settlementStatus: 'reconciliation_required' });
+        .mockResolvedValue({settlementStatus: 'reconciliation_required'});
       const gateway = new GatewayOrchestratorService(
         new ProviderFactoryService(new HttpClientService()),
         selector,
@@ -295,13 +295,13 @@ describe('AI Runtime Gateway (Design 54)', () => {
       try {
         await expect(
           gateway.generateText({
-            identity: { actorId: 'actor', orgId: 'org', scopeId: 'scope' },
+            identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
             purpose: 'intent',
             timeoutMs: 1000,
             requestId: 'request',
             idempotencyKey: 'test',
             modelKey: 'test',
-            messages: [{ role: 'user', content: 'hello' }],
+            messages: [{role: 'user', content: 'hello'}],
           }),
         ).rejects.toThrow();
         expect(settleDispatch.mock.calls[0]?.[0].status).not.toBe(
@@ -317,12 +317,12 @@ describe('AI Runtime Gateway (Design 54)', () => {
 
     it.each(['text', 'stream'])(
       'settles a %s dispatch without claiming an upstream attempt when no route is eligible',
-      async (kind) => {
+      async kind => {
         const selector = new RouteSelectorService();
         jest.spyOn(selector, 'acquireRoute').mockResolvedValue(undefined);
         const settleDispatch = jest
           .fn<GatewayBusinessBridge['settleDispatch']>()
-          .mockResolvedValue({ settlementStatus: 'settled' });
+          .mockResolvedValue({settlementStatus: 'settled'});
         const gateway = new GatewayOrchestratorService(
           new ProviderFactoryService(new HttpClientService()),
           selector,
@@ -339,11 +339,11 @@ describe('AI Runtime Gateway (Design 54)', () => {
           },
         );
         const input = {
-          identity: { actorId: 'actor', orgId: 'org', scopeId: 'scope' },
+          identity: {actorId: 'actor', orgId: 'org', scopeId: 'scope'},
           requestId: 'request',
           idempotencyKey: 'test',
           modelKey: 'test',
-          messages: [{ role: 'user' as const, content: 'hello' }],
+          messages: [{role: 'user' as const, content: 'hello'}],
         };
         await expect(
           kind === 'text'
@@ -366,7 +366,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
       let backupHits = 0;
       const backupServer = await startMockServer((req, res) => {
         backupHits += 1;
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(200, {'Content-Type': 'application/json'});
         res.end(
           JSON.stringify({
             id: 'chatcmpl-backup-1',
@@ -376,7 +376,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
             choices: [
               {
                 index: 0,
-                message: { role: 'assistant', content: 'fallback ok' },
+                message: {role: 'assistant', content: 'fallback ok'},
                 finish_reason: 'stop',
               },
             ],
@@ -409,9 +409,9 @@ describe('AI Runtime Gateway (Design 54)', () => {
             }),
           ],
         })),
-        settleDispatch: jest.fn(async (req) => {
+        settleDispatch: jest.fn(async req => {
           settleCalls.push(req as unknown as Record<string, unknown>);
-          return { settlementStatus: 'settled' as const, receiptId: 'rcpt-1' };
+          return {settlementStatus: 'settled' as const, receiptId: 'rcpt-1'};
         }),
       };
 
@@ -434,7 +434,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
           requestId: '00000000-0000-4000-8000-000000000201',
           idempotencyKey: 'idem-fallback-1',
           modelKey: 'test-model',
-          messages: [{ role: 'user', content: 'hello' }],
+          messages: [{role: 'user', content: 'hello'}],
         });
 
         expect(backupHits).toBe(1);
@@ -458,16 +458,16 @@ describe('AI Runtime Gateway (Design 54)', () => {
           sentBody += chunk.toString('utf8');
         });
         req.on('end', () => {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.writeHead(200, {'Content-Type': 'application/json'});
           res.end(
             JSON.stringify({
               id: 'ark-request-1',
-              data: { embedding: [0.25, 0.75] },
+              data: {embedding: [0.25, 0.75]},
               model: 'test-embedding',
               usage: {
                 prompt_tokens: 2,
                 total_tokens: 2,
-                prompt_tokens_details: { text_tokens: 2 },
+                prompt_tokens_details: {text_tokens: 2},
               },
             }),
           );
@@ -504,7 +504,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
             };
           },
         ),
-        settleProjectEvidenceEmbedding: jest.fn(async (req) => {
+        settleProjectEvidenceEmbedding: jest.fn(async req => {
           projectSettlements.push(req as unknown as Record<string, unknown>);
           return {
             settlementStatus: 'settled' as const,
@@ -556,7 +556,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
           instructions: 'project document embedding instruction',
           dimensions: 2,
           encoding_format: 'float',
-          input: [{ type: 'text', text: 'authorized passage' }],
+          input: [{type: 'text', text: 'authorized passage'}],
         });
         expect(projectPlans).toHaveLength(1);
         expect(projectPlans[0]).toMatchObject({
@@ -581,12 +581,12 @@ describe('AI Runtime Gateway (Design 54)', () => {
       let backupHits = 0;
       const primaryServer = await startMockServer((_req, res) => {
         primaryHits += 1;
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: 'upstream boom' } }));
+        res.writeHead(500, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({error: {message: 'upstream boom'}}));
       });
       const backupServer = await startMockServer((_req, res) => {
         backupHits += 1;
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(200, {'Content-Type': 'application/json'});
         res.end('{}');
       });
 
@@ -610,9 +610,9 @@ describe('AI Runtime Gateway (Design 54)', () => {
           ],
         })),
         settleDispatch: jest.fn<GatewayBusinessBridge['settleDispatch']>(
-          async (req) => {
+          async req => {
             settledStatuses.push(req.status);
-            return { settlementStatus: 'reconciliation_required' as const };
+            return {settlementStatus: 'reconciliation_required' as const};
           },
         ),
       };
@@ -637,7 +637,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
             requestId: '00000000-0000-4000-8000-000000000202',
             idempotencyKey: 'idem-no-retry-500',
             modelKey: 'test-model',
-            messages: [{ role: 'user', content: 'hello' }],
+            messages: [{role: 'user', content: 'hello'}],
           }),
         ).rejects.toThrow();
 
@@ -652,7 +652,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
 
     it('skips Go bridge resolve/settle callbacks when Go supplies a preResolvedPlan', async () => {
       const server = await startMockServer((_req, res) => {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(200, {'Content-Type': 'application/json'});
         res.end(
           JSON.stringify({
             id: 'chatcmpl-preresolved-1',
@@ -662,11 +662,11 @@ describe('AI Runtime Gateway (Design 54)', () => {
             choices: [
               {
                 index: 0,
-                message: { role: 'assistant', content: 'cutover ok' },
+                message: {role: 'assistant', content: 'cutover ok'},
                 finish_reason: 'stop',
               },
             ],
-            usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13 },
+            usage: {prompt_tokens: 9, completion_tokens: 4, total_tokens: 13},
           }),
         );
       });
@@ -701,11 +701,11 @@ describe('AI Runtime Gateway (Design 54)', () => {
           requestId: '00000000-0000-4000-8000-000000000209',
           idempotencyKey: 'idem-preresolved-1',
           modelKey: 'test-model',
-          messages: [{ role: 'user', content: 'cutover' }],
+          messages: [{role: 'user', content: 'cutover'}],
           preResolvedPlan: {
             modelReleaseId: '00000000-0000-4000-8000-000000000099',
             freezeId: '00000000-0000-4000-8000-000000000088',
-            candidates: [makeCandidate({ baseUrl: server.url })],
+            candidates: [makeCandidate({baseUrl: server.url})],
           },
         });
         expect(result.text).toBe('cutover ok');
@@ -718,7 +718,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
 
     it('streams real-time text_delta and finish frames through Vercel AI SDK streamText', async () => {
       const sseServer = await startMockServer((_req, res) => {
-        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.writeHead(200, {'Content-Type': 'text/event-stream'});
         const chunk1 = {
           id: 'chatcmpl-stream-1',
           object: 'chat.completion.chunk',
@@ -727,7 +727,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
           choices: [
             {
               index: 0,
-              delta: { role: 'assistant', content: 'Hello ' },
+              delta: {role: 'assistant', content: 'Hello '},
               finish_reason: null,
             },
           ],
@@ -738,9 +738,9 @@ describe('AI Runtime Gateway (Design 54)', () => {
           created: 1700000000,
           model: 'test-model',
           choices: [
-            { index: 0, delta: { content: 'Glowloom' }, finish_reason: 'stop' },
+            {index: 0, delta: {content: 'Glowloom'}, finish_reason: 'stop'},
           ],
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          usage: {prompt_tokens: 10, completion_tokens: 5, total_tokens: 15},
         };
         res.write(`data: ${JSON.stringify(chunk1)}\n\n`);
         res.write(`data: ${JSON.stringify(chunk2)}\n\n`);
@@ -766,21 +766,21 @@ describe('AI Runtime Gateway (Design 54)', () => {
           requestId: '00000000-0000-4000-8000-000000000203',
           idempotencyKey: 'idem-stream-1',
           modelKey: 'test-model',
-          messages: [{ role: 'user', content: 'stream hi' }],
+          messages: [{role: 'user', content: 'stream hi'}],
           preResolvedPlan: {
             modelReleaseId: '00000000-0000-4000-8000-000000000099',
             freezeId: '00000000-0000-4000-8000-000000000088',
-            candidates: [makeCandidate({ baseUrl: sseServer.url })],
+            candidates: [makeCandidate({baseUrl: sseServer.url})],
           },
         })) {
           frames.push(frame);
         }
 
         const text = frames
-          .filter((f) => f.frameType === 'text_delta')
-          .map((f) => f.textDelta)
+          .filter(f => f.frameType === 'text_delta')
+          .map(f => f.textDelta)
           .join('');
-        const finish = frames.find((f) => f.frameType === 'finish');
+        const finish = frames.find(f => f.frameType === 'finish');
 
         expect(text).toBe('Hello Glowloom');
         expect(finish?.finishReason).toBe('stop');
@@ -803,7 +803,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
                 type: 'reasoning-delta',
                 id: 'r1',
                 delta: 'Step 1. ',
-                providerMetadata: { anthropic: { signature: 'sig-123' } },
+                providerMetadata: {anthropic: {signature: 'sig-123'}},
               });
               controller.enqueue({
                 type: 'text-delta',
@@ -812,7 +812,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
               });
               controller.enqueue({
                 type: 'finish',
-                finishReason: { unified: 'stop', raw: 'end_turn' },
+                finishReason: {unified: 'stop', raw: 'end_turn'},
                 usage: {
                   inputTokens: {
                     total: 20,
@@ -820,7 +820,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
                     cacheRead: 0,
                     cacheWrite: 0,
                   },
-                  outputTokens: { total: 10 },
+                  outputTokens: {total: 10},
                 },
               });
               controller.close();
@@ -829,10 +829,10 @@ describe('AI Runtime Gateway (Design 54)', () => {
         }),
       } as unknown as Parameters<typeof gatewayStream>[0];
 
-      const streamFn = gatewayStream(fakeModel, 10_000, { streaming: true });
+      const streamFn = gatewayStream(fakeModel, 10_000, {streaming: true});
       const descriptor = piModel(fakeModel);
       const stream = await streamFn(descriptor, {
-        messages: [{ role: 'user', content: 'hi', timestamp: Date.now() }],
+        messages: [{role: 'user', content: 'hi', timestamp: Date.now()}],
       } as unknown as Parameters<typeof streamFn>[1]);
 
       const events: string[] = [];
@@ -840,7 +840,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
       for await (const event of stream) {
         events.push(event.type);
         if (event.type === 'done') {
-          const textPart = event.message.content.find((p) => p.type === 'text');
+          const textPart = event.message.content.find(p => p.type === 'text');
           if (textPart && textPart.type === 'text') {
             finalText = textPart.text;
           }
@@ -876,19 +876,19 @@ const projectLedgerDSN = process.env.GLOWLOOM_TEST_RAG_AGENT_DB_DSN;
     let pricingSeen: string | undefined;
     let goAttempt: string | undefined;
     let goFreeze: string | undefined;
-    const vector = Array.from({ length: 1024 }, (_, index) =>
+    const vector = Array.from({length: 1024}, (_, index) =>
       index === 0 ? 1 : 0,
     );
     const modelReleaseId = randomUUID();
     const server = await startMockServer((_req, res) => {
       paidCalls++;
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(200, {'Content-Type': 'application/json'});
       res.end(
         JSON.stringify({
           id: 'controlled-supplier-receipt',
           model: 'fixture',
-          data: { embedding: vector },
-          usage: { prompt_tokens: 5, total_tokens: 5 },
+          data: {embedding: vector},
+          usage: {prompt_tokens: 5, total_tokens: 5},
         }),
       );
     });
@@ -935,7 +935,7 @@ const projectLedgerDSN = process.env.GLOWLOOM_TEST_RAG_AGENT_DB_DSN;
         expect(input.usage.inputTokens).toBe(5);
         pricingSeen = input.purchaseRevision;
         if (settles === 1) throw new Error('lost settle acknowledgement');
-        return { settlementStatus: 'settled' };
+        return {settlementStatus: 'settled'};
       },
     };
     const run = async (

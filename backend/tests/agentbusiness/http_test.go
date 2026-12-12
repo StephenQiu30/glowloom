@@ -105,8 +105,8 @@ type isolatedControlQueue struct {
 	acknowledged bool
 }
 
-func (q *isolatedControlQueue) ClaimDecision(context.Context, time.Time) (domain.Decision, bool, error) {
-	return q.decision, !q.acknowledged, nil
+func (q *isolatedControlQueue) ClaimDecision(context.Context, time.Time) (app.DecisionClaim, bool, error) {
+	return app.DecisionClaim{Decision: q.decision, Attempt: 1}, !q.acknowledged, nil
 }
 func (q *isolatedControlQueue) Acknowledge(ctx context.Context, id uuid.UUID, r domain.AppliedReceipt) error {
 	err := q.BusinessStore.Acknowledge(ctx, id, r)

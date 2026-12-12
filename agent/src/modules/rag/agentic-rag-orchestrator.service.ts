@@ -1,14 +1,14 @@
-import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
-import { createHash } from 'node:crypto';
-import { Injectable, Optional } from '@nestjs/common';
-import { z } from 'zod';
-import { ToolBudgetExhaustedError } from '../tool-calling/canvas-tool-harness.adapter.js';
-import { DomainError } from '../skill/skill-domains.loader.js';
-import { RunEvidence } from './run-evidence.store.js';
-import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
-import { QueryOptimizerService } from './query-optimizer.service.js';
-import { RrfRerankerService } from './rrf-reranker.service.js';
-import { SemanticRerankerService } from './semantic-reranker.service.js';
+import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {createHash} from 'node:crypto';
+import {Injectable, Optional} from '@nestjs/common';
+import {z} from 'zod';
+import {ToolBudgetExhaustedError} from '../tool-calling/canvas-tool-harness.adapter.js';
+import {DomainError} from '../skill/skill-domains.loader.js';
+import {RunEvidence} from './run-evidence.store.js';
+import {ProjectEvidenceIndexService} from './project-evidence-index.service.js';
+import {QueryOptimizerService} from './query-optimizer.service.js';
+import {RrfRerankerService} from './rrf-reranker.service.js';
+import {SemanticRerankerService} from './semantic-reranker.service.js';
 import type {
   AgenticRagEvidenceItem,
   AgenticRagRequest,
@@ -27,7 +27,7 @@ const MAX_READ_POOL = 16;
 const mcpEnvelopeSchema = z.object({
   isError: z.boolean().optional(),
   content: z
-    .array(z.object({ type: z.literal('text'), text: z.string() }))
+    .array(z.object({type: z.literal('text'), text: z.string()}))
     .min(1),
 });
 
@@ -65,7 +65,7 @@ function parseToolEnvelope(raw: unknown): ProjectEvidenceToolResult {
   const env = mcpEnvelopeSchema.safeParse(raw);
   if (env.success) {
     if (env.data.isError) {
-      return { status: 'unavailable', items: [] };
+      return {status: 'unavailable', items: []};
     }
     try {
       const parsed: unknown = JSON.parse(env.data.content[0]!.text);
@@ -83,20 +83,20 @@ function parseToolEnvelope(raw: unknown): ProjectEvidenceToolResult {
         return direct.data as ProjectEvidenceToolResult;
       }
     } catch {
-      return { status: 'unavailable', items: [] };
+      return {status: 'unavailable', items: []};
     }
   }
   const direct = projectEvidenceToolResultSchema.safeParse(raw);
   if (direct.success) {
     return direct.data as ProjectEvidenceToolResult;
   }
-  return { status: 'unavailable', items: [] };
+  return {status: 'unavailable', items: []};
 }
 
 interface ExecutableMcpTool {
   execute(
     input: unknown,
-    context?: { toolCallId?: string; abortSignal?: AbortSignal },
+    context?: {toolCallId?: string; abortSignal?: AbortSignal},
   ): Promise<unknown>;
 }
 
@@ -105,7 +105,7 @@ function isExecutableTool(value: unknown): value is ExecutableMcpTool {
     typeof value === 'object' &&
     value !== null &&
     'execute' in value &&
-    typeof (value as { execute?: unknown }).execute === 'function'
+    typeof (value as {execute?: unknown}).execute === 'function'
   );
 }
 
@@ -133,7 +133,7 @@ export function createMcpProjectEvidenceGateway(
       seq += 1;
       const raw = await searchTool.execute(input, {
         toolCallId: `${callPrefix}-search-${seq}`,
-        ...(signal ? { abortSignal: signal } : {}),
+        ...(signal ? {abortSignal: signal} : {}),
       });
       return parseToolEnvelope(raw);
     },
@@ -144,7 +144,7 @@ export function createMcpProjectEvidenceGateway(
       seq += 1;
       const raw = await readTool.execute(input, {
         toolCallId: `${callPrefix}-read-${seq}`,
-        ...(signal ? { abortSignal: signal } : {}),
+        ...(signal ? {abortSignal: signal} : {}),
       });
       return parseToolEnvelope(raw);
     },
@@ -183,15 +183,13 @@ export class AgenticRagOrchestratorService {
   planQueries(request: AgenticRagRequest): string[] {
     return this.optimizer.planSync({
       question: request.question,
-      ...(request.aliases ? { aliases: request.aliases } : {}),
-      ...(request.recentHistory
-        ? { recentHistory: request.recentHistory }
-        : {}),
+      ...(request.aliases ? {aliases: request.aliases} : {}),
+      ...(request.recentHistory ? {recentHistory: request.recentHistory} : {}),
       ...(request.maxSubQueries !== undefined
-        ? { maxSubQueries: request.maxSubQueries }
+        ? {maxSubQueries: request.maxSubQueries}
         : {}),
       ...(request.includeCounterQuery !== undefined
-        ? { includeCounterQuery: request.includeCounterQuery }
+        ? {includeCounterQuery: request.includeCounterQuery}
         : {}),
     }).queries;
   }
@@ -203,19 +201,17 @@ export class AgenticRagOrchestratorService {
   ): Promise<AgenticRagResult> {
     const queryPlan = await this.optimizer.optimize({
       question: request.question,
-      ...(request.aliases ? { aliases: request.aliases } : {}),
-      ...(request.recentHistory
-        ? { recentHistory: request.recentHistory }
-        : {}),
+      ...(request.aliases ? {aliases: request.aliases} : {}),
+      ...(request.recentHistory ? {recentHistory: request.recentHistory} : {}),
       ...(request.maxSubQueries !== undefined
-        ? { maxSubQueries: request.maxSubQueries }
+        ? {maxSubQueries: request.maxSubQueries}
         : {}),
       ...(request.includeCounterQuery !== undefined
-        ? { includeCounterQuery: request.includeCounterQuery }
+        ? {includeCounterQuery: request.includeCounterQuery}
         : {}),
-      ...(request.identity ? { identity: request.identity } : {}),
-      ...(request.modelKey ? { modelKey: request.modelKey } : {}),
-      ...(request.signal ? { signal: request.signal } : {}),
+      ...(request.identity ? {identity: request.identity} : {}),
+      ...(request.modelKey ? {modelKey: request.modelKey} : {}),
+      ...(request.signal ? {signal: request.signal} : {}),
     });
     const plannedQueries = queryPlan.queries;
     const perQueryLimit = Math.max(
@@ -263,23 +259,23 @@ export class AgenticRagOrchestratorService {
           (error instanceof Error && error.name === 'AbortError')
         )
           throw error;
-        return { status: 'unavailable', items: [] };
+        return {status: 'unavailable', items: []};
       }
     };
     const search = async (input: ProjectEvidenceSearchToolInput) => {
       const result = await attempt(() => gateway.search(input, request.signal));
       if (result.status === 'unavailable' || result.status === 'changed') {
         failedSearches++;
-        return { ...result, items: [] };
+        return {...result, items: []};
       }
       const observed =
-        result.status === 'no_match' ? { ...result, items: [] } : result;
+        result.status === 'no_match' ? {...result, items: []} : result;
       this.recordSearchObservation(evidenceTracker, observed);
       return observed;
     };
 
     const shotTask = request.shotId
-      ? search({ shot_id: request.shotId }).then((shotResult) => ({
+      ? search({shot_id: request.shotId}).then(shotResult => ({
           shotId: request.shotId!,
           shotResult,
         }))
@@ -289,8 +285,8 @@ export class AgenticRagOrchestratorService {
       const searchInput: ProjectEvidenceSearchToolInput = {
         query,
         limit: perQueryLimit,
-        ...(request.episodeId ? { episode_id: request.episodeId } : {}),
-        ...(request.kinds?.length ? { kinds: request.kinds } : {}),
+        ...(request.episodeId ? {episode_id: request.episodeId} : {}),
+        ...(request.kinds?.length ? {kinds: request.kinds} : {}),
       };
       const result = await search(searchInput);
       let vectorUnavailable = false;
@@ -319,7 +315,7 @@ export class AgenticRagOrchestratorService {
                 .digest('hex')}`,
               query,
               limit: perQueryLimit,
-              ...(request.signal ? { signal: request.signal } : {}),
+              ...(request.signal ? {signal: request.signal} : {}),
             })
             .catch(() => {
               request.signal?.throwIfAborted();
@@ -333,7 +329,7 @@ export class AgenticRagOrchestratorService {
             } else if (vectorResult.hits.length > 0) {
               try {
                 const vectorIds = [
-                  ...new Set(vectorResult.hits.map((hit) => hit.vectorId)),
+                  ...new Set(vectorResult.hits.map(hit => hit.vectorId)),
                 ];
                 const candidates = await projectIndex.validateCandidates({
                   context: projectIndex.context,
@@ -341,10 +337,10 @@ export class AgenticRagOrchestratorService {
                   kinds: request.kinds ?? [],
                 });
                 const requestedIds = new Set(vectorIds);
-                const accepted = candidates.filter(({ vectorId }) =>
+                const accepted = candidates.filter(({vectorId}) =>
                   requestedIds.delete(vectorId),
                 );
-                vectorCandidates = accepted.map((candidate) => ({
+                vectorCandidates = accepted.map(candidate => ({
                   ...candidate,
                   title: '',
                   excerpt: '',
@@ -374,7 +370,7 @@ export class AgenticRagOrchestratorService {
     ]);
 
     if (shotOutcome) {
-      const { shotId, shotResult } = shotOutcome;
+      const {shotId, shotResult} = shotOutcome;
 
       searchedQueries.push(`shot:${shotId}`);
       if (shotResult.retrieval_mode) {
@@ -387,14 +383,13 @@ export class AgenticRagOrchestratorService {
         rankedLists.push({
           query: `shot:${shotId}`,
           weight: 1.5,
-          items: shotResult.items.map((item) => ({ ...item, exact: true })),
+          items: shotResult.items.map(item => ({...item, exact: true})),
         });
       }
     }
 
     for (const outcome of subQueryOutcomes) {
-      const { idx, query, result, vectorCandidates, vectorUnavailable } =
-        outcome;
+      const {idx, query, result, vectorCandidates, vectorUnavailable} = outcome;
 
       searchedQueries.push(query);
 
@@ -428,7 +423,7 @@ export class AgenticRagOrchestratorService {
     }
 
     // 3. Stage 1 Rerank: RRF deduplication & fusion across sub-queries.
-    const fused = this.reranker.fuse(rankedLists, { limit: rrfPoolLimit });
+    const fused = this.reranker.fuse(rankedLists, {limit: rrfPoolLimit});
 
     // 4. Parallel version-pinned authoritative read-back via Go Control Plane.
     const verifyCandidate = async (candidate: (typeof fused)[number]) => {
@@ -439,13 +434,13 @@ export class AgenticRagOrchestratorService {
             id: candidate.id,
             part: candidate.part,
             version: candidate.version,
-            ...(candidate.vectorId ? { vector_id: candidate.vectorId } : {}),
+            ...(candidate.vectorId ? {vector_id: candidate.vectorId} : {}),
           },
           request.signal,
         ),
       );
       if (readResult.status !== 'ok' || readResult.items.length !== 1) {
-        return { ok: false as const };
+        return {ok: false as const};
       }
       const verified = readResult.items[0]!;
       if (
@@ -454,7 +449,7 @@ export class AgenticRagOrchestratorService {
         verified.part !== candidate.part ||
         verified.version !== candidate.version
       ) {
-        return { ok: false as const };
+        return {ok: false as const};
       }
       return {
         ok: true as const,
@@ -488,15 +483,15 @@ export class AgenticRagOrchestratorService {
       request.enableSelfRagRefinement !== false
     ) {
       const alreadySearched = new Set(
-        searchedQueries.map((q) => q.toLowerCase()),
+        searchedQueries.map(q => q.toLowerCase()),
       );
       const fallbackQueries = [
         ...queryPlan.entityHints,
         ...queryPlan.locatorHints,
         ...(request.aliases ?? []),
       ]
-        .map((q) => q.trim())
-        .filter((q) => q.length >= 2 && !alreadySearched.has(q.toLowerCase()))
+        .map(q => q.trim())
+        .filter(q => q.length >= 2 && !alreadySearched.has(q.toLowerCase()))
         .slice(0, 2);
 
       if (fallbackQueries.length > 0) {
@@ -509,8 +504,8 @@ export class AgenticRagOrchestratorService {
           searchedQueries.push(fallbackQuery);
           const refinedRes = await search({
             query: fallbackQuery,
-            ...(request.episodeId ? { episode_id: request.episodeId } : {}),
-            ...(request.kinds ? { kinds: request.kinds } : {}),
+            ...(request.episodeId ? {episode_id: request.episodeId} : {}),
+            ...(request.kinds ? {kinds: request.kinds} : {}),
             limit: perQueryLimit,
           });
           if (refinedRes.retrieval_mode) {
@@ -552,27 +547,27 @@ export class AgenticRagOrchestratorService {
     if (useSemanticRerank && verifiedPool.length > 0) {
       const reranked = await this.semanticReranker.rerank({
         query: queryPlan.primaryQuery,
-        documents: verifiedPool.map(({ key, candidate, verified }) => ({
+        documents: verifiedPool.map(({key, candidate, verified}) => ({
           key,
           title: verified.title,
           excerpt: verified.excerpt,
           rrfScore: candidate.rrfScore,
-          ...(candidate.exact ? { exact: true } : {}),
+          ...(candidate.exact ? {exact: true} : {}),
           matchedQueries: candidate.matchedQueries,
         })),
         entityHints: queryPlan.entityHints,
         locatorHints: queryPlan.locatorHints,
         ...(request.includeCounterQuery !== undefined
-          ? { includeCounterQuery: request.includeCounterQuery }
+          ? {includeCounterQuery: request.includeCounterQuery}
           : {}),
         topK: maxOpened,
-        ...(request.identity ? { identity: request.identity } : {}),
-        ...(request.modelKey ? { modelKey: request.modelKey } : {}),
-        ...(request.signal ? { signal: request.signal } : {}),
+        ...(request.identity ? {identity: request.identity} : {}),
+        ...(request.modelKey ? {modelKey: request.modelKey} : {}),
+        ...(request.signal ? {signal: request.signal} : {}),
       });
-      const byKey = new Map(verifiedPool.map((item) => [item.key, item]));
+      const byKey = new Map(verifiedPool.map(item => [item.key, item]));
       selectedEntries = reranked
-        .map((scored) => {
+        .map(scored => {
           const entry = byKey.get(scored.key);
           if (!entry) return undefined;
           return {
@@ -591,15 +586,15 @@ export class AgenticRagOrchestratorService {
           } => item !== undefined,
         );
     } else {
-      selectedEntries = verifiedPool.slice(0, maxOpened).map((entry) => ({
+      selectedEntries = verifiedPool.slice(0, maxOpened).map(entry => ({
         entry,
         rerankMode: 'rrf' as const,
       }));
     }
 
     const evidence: AgenticRagEvidenceItem[] = [];
-    for (const { entry, semanticScore, rerankMode } of selectedEntries) {
-      const { verified, candidate, readResult } = entry;
+    for (const {entry, semanticScore, rerankMode} of selectedEntries) {
+      const {verified, candidate, readResult} = entry;
       const observed = evidenceTracker.observe('read_project_evidence', {
         content: [
           {
@@ -610,12 +605,12 @@ export class AgenticRagOrchestratorService {
             }),
           },
         ],
-      }) as { citation?: string };
+      }) as {citation?: string};
 
       const citation =
         observed?.citation ??
         evidenceTracker.sources.find(
-          (src) =>
+          src =>
             src.kind === verified.kind &&
             src.id === verified.id &&
             src.part === verified.part &&
@@ -636,7 +631,7 @@ export class AgenticRagOrchestratorService {
         version: verified.version,
         excerpt: verified.excerpt,
         rrfScore: candidate.rrfScore,
-        ...(semanticScore !== undefined ? { semanticScore } : {}),
+        ...(semanticScore !== undefined ? {semanticScore} : {}),
         rerankMode,
       });
     }
@@ -676,7 +671,7 @@ export class AgenticRagOrchestratorService {
       staleOrUnavailableCount,
       scriptIndexPending,
       gaps,
-      ...(failedSearches ? { failedSearchCount: failedSearches } : {}),
+      ...(failedSearches ? {failedSearchCount: failedSearches} : {}),
       queryPlan,
     };
   }

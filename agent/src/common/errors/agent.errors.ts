@@ -25,7 +25,7 @@ export class AgentError extends Error {
     readonly code: AgentErrorCode,
     message: string,
     statusCode?: number,
-    options?: { cause?: unknown },
+    options?: {cause?: unknown},
   ) {
     super(message, options);
     this.name = 'AgentError';

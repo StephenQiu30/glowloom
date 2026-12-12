@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import {z} from 'zod';
 
 export const draftCardKind = z.enum([
   'script',
@@ -33,7 +33,7 @@ export function parseDraftResult(
   try {
     const result = draftResult.safeParse(JSON.parse(json));
     return result.success &&
-      result.data.cards.every((card) => allowed.has(card.kind))
+      result.data.cards.every(card => allowed.has(card.kind))
       ? result.data
       : undefined;
   } catch {

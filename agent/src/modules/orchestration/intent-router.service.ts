@@ -1,9 +1,9 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
-import { z } from 'zod';
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
-import type { PrivateVectorIndexService } from '../rag/private-vector-index.service.js';
-import type { SkillIndexDocument } from '../rag/rag.types.js';
+import {Injectable, Optional} from '@nestjs/common';
+import {createHash, randomUUID} from 'node:crypto';
+import {z} from 'zod';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import type {PrivateVectorIndexService} from '../rag/private-vector-index.service.js';
+import type {SkillIndexDocument} from '../rag/rag.types.js';
 import type {
   ExecutionComplexity,
   GatewayTextGenerator,
@@ -209,13 +209,13 @@ export class IntentRouterService {
           embeddingVersion: 'v1',
           candidates: input.availableSkills,
           limit: 3,
-          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.signal ? {signal: input.signal} : {}),
         })
         .catch(() => []);
       if (hits.length > 0) {
         classification = {
           ...classification,
-          recommendedSkills: hits.map((h) => h.metadata.name),
+          recommendedSkills: hits.map(h => h.metadata.name),
         };
       }
     }
@@ -238,7 +238,7 @@ export class IntentRouterService {
 
     for (const rule of DOMAIN_PATTERNS) {
       if (rule.pattern.test(trimmed)) {
-        matchedDomains.push({ domain: rule.domain, weight: rule.weight });
+        matchedDomains.push({domain: rule.domain, weight: rule.weight});
       }
     }
 
@@ -268,7 +268,7 @@ export class IntentRouterService {
       };
     }
 
-    const uniqueDomains = matchedDomains.map((m) => m.domain);
+    const uniqueDomains = matchedDomains.map(m => m.domain);
     const hasCompositeConnector = COMPOSITE_CONNECTOR_RE.test(trimmed);
 
     // Multi-domain composite task -> planned_dag.
@@ -296,7 +296,7 @@ export class IntentRouterService {
 
     if (uniqueDomains.length >= 1) {
       const top = matchedDomains.sort((a, b) => b.weight - a.weight)[0]!;
-      const secondary = uniqueDomains.filter((d) => d !== top.domain);
+      const secondary = uniqueDomains.filter(d => d !== top.domain);
       const complexity: ExecutionComplexity =
         top.domain === 'memory_preference' && secondary.length === 0
           ? 'tool_loop'
@@ -343,7 +343,7 @@ export class IntentRouterService {
     if (!input.identity || !input.modelKey) return undefined;
     const historySnippet = (input.recentHistory ?? [])
       .slice(-4)
-      .map((t) => `[${t.role}] ${t.content.slice(0, 120)}`)
+      .map(t => `[${t.role}] ${t.content.slice(0, 120)}`)
       .join('\n');
     const prompt = [
       `用户请求：${goal.slice(0, 600)}`,
@@ -367,13 +367,13 @@ export class IntentRouterService {
       modelKey: input.modelKey,
       systemPrompt:
         '你是 Glowloom 创作 Agent 意图路由器。仅返回 JSON：{"primaryDomain":"qa_chat|knowledge_research|canvas_design|script_creation|media_generation|memory_preference|composite_workflow","secondaryDomains":[],"complexity":"direct|tool_loop|planned_dag","confidence":0.85,"needsClarification":false,"missingSlots":[],"rationale":"..."}',
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{role: 'user', content: prompt}],
       maxOutputTokens: 256,
       temperature: 0,
       reasoningEffort: 'none',
       timeoutMs: LLM_INTENT_TIMEOUT_MS,
       purpose: 'intent',
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.signal ? {signal: input.signal} : {}),
     });
 
     const parsed = llmIntentSchema.safeParse(extractJsonObject(res.text));

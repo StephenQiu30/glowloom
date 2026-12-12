@@ -1,8 +1,8 @@
-import { Injectable } from '@nestjs/common';
-import { z } from 'zod';
-import { HttpClientService } from '../http/http-client.service.js';
-import type { AgentMilvusConfig } from './milvus-client.service.js';
-import { PROJECT_EVIDENCE_COLLECTION } from './milvus-collections.contracts.js';
+import {Injectable} from '@nestjs/common';
+import {z} from 'zod';
+import {HttpClientService} from '../http/http-client.service.js';
+import type {AgentMilvusConfig} from './milvus-client.service.js';
+import {PROJECT_EVIDENCE_COLLECTION} from './milvus-collections.contracts.js';
 
 // Preserve the project COSINE profile's lower bound before Go authorization.
 const minProjectEvidenceScore = 0.4;
@@ -109,7 +109,7 @@ export class ProjectEvidenceMilvusIndexService {
   constructor(private readonly httpClient: HttpClientService) {}
 
   private headers(config: AgentMilvusConfig): Record<string, string> {
-    return config.token ? { Authorization: `Bearer ${config.token}` } : {};
+    return config.token ? {Authorization: `Bearer ${config.token}`} : {};
   }
 
   async upsert(
@@ -119,10 +119,10 @@ export class ProjectEvidenceMilvusIndexService {
     signal?: AbortSignal,
   ): Promise<void> {
     const scope = checkedScope(rawScope);
-    const records = input.map((item) => vectorRecordSchema.parse(item));
+    const records = input.map(item => vectorRecordSchema.parse(item));
     if (
       records.some(
-        (record) =>
+        record =>
           record.orgId !== scope.orgId ||
           record.projectId !== scope.projectId ||
           record.generation !== scope.generation ||
@@ -141,11 +141,11 @@ export class ProjectEvidenceMilvusIndexService {
       url: `${config.origin}/v2/vectordb/entities/upsert`,
       headers: this.headers(config),
       timeoutMs: config.timeoutMs ?? 10_000,
-      ...(signal ? { signal } : {}),
+      ...(signal ? {signal} : {}),
       schema: writeResponseSchema,
       body: {
         collectionName: PROJECT_EVIDENCE_COLLECTION,
-        data: records.map((record) => ({
+        data: records.map(record => ({
           id: record.vectorId,
           org_id: record.orgId,
           project_id: record.projectId,
@@ -258,7 +258,7 @@ export class ProjectEvidenceMilvusIndexService {
       .max(500)
       .parse([...vectorIds]);
     if (ids.length === 0) return;
-    const idFilter = ids.map((id) => `"${escapeFilterValue(id)}"`).join(', ');
+    const idFilter = ids.map(id => `"${escapeFilterValue(id)}"`).join(', ');
     const response = await this.httpClient.requestJson({
       method: 'POST',
       url: `${config.origin}/v2/vectordb/entities/delete`,

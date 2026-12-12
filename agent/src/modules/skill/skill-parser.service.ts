@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { parse } from 'yaml';
-import { z } from 'zod';
-import { pinSkill } from './skill-definition.loader.js';
+import {Injectable} from '@nestjs/common';
+import {parse} from 'yaml';
+import {z} from 'zod';
+import {pinSkill} from './skill-definition.loader.js';
 import {
   skillRuntimeMetadataSchema,
   type DynamicSkillPackage,
@@ -11,14 +11,14 @@ import {
 function csvList(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value
-      .map((item) => String(item).trim())
-      .filter((item) => item.length > 0);
+      .map(item => String(item).trim())
+      .filter(item => item.length > 0);
   }
   if (typeof value === 'string') {
     return value
       .split(',')
-      .map((item) => item.trim())
-      .filter((item) => item.length > 0);
+      .map(item => item.trim())
+      .filter(item => item.length > 0);
   }
   return [];
 }
@@ -56,23 +56,23 @@ export class SkillParserService {
           ? meta['glowloom.version']
           : '1.0.0',
       ...(typeof meta['glowloom.title'] === 'string'
-        ? { title: meta['glowloom.title'] }
+        ? {title: meta['glowloom.title']}
         : pinned.catalogTitle
-          ? { title: pinned.catalogTitle }
+          ? {title: pinned.catalogTitle}
           : {}),
       ...(typeof meta['glowloom.source'] === 'string'
-        ? { source: meta['glowloom.source'] }
+        ? {source: meta['glowloom.source']}
         : {}),
       ...(typeof meta['glowloom.scope'] === 'string'
-        ? { scope: meta['glowloom.scope'] }
+        ? {scope: meta['glowloom.scope']}
         : {}),
       entries: csvList(meta['glowloom.entries']),
       ...(typeof meta['glowloom.delivery'] === 'string'
-        ? { deliveryKind: meta['glowloom.delivery'] }
+        ? {deliveryKind: meta['glowloom.delivery']}
         : {}),
       deliveryKinds: csvList(meta['glowloom.delivery_kinds']),
       ...(optionalInt(meta['glowloom.delivery_count']) !== undefined
-        ? { deliveryCount: optionalInt(meta['glowloom.delivery_count']) }
+        ? {deliveryCount: optionalInt(meta['glowloom.delivery_count'])}
         : {}),
       ...(optionalInt(meta['glowloom.delivery_min_episodes']) !== undefined
         ? {
@@ -82,20 +82,20 @@ export class SkillParserService {
           }
         : {}),
       ...(typeof meta['glowloom.role'] === 'string'
-        ? { role: meta['glowloom.role'] }
+        ? {role: meta['glowloom.role']}
         : {}),
       tools: csvList(meta['glowloom.tools']),
       optionalTools: csvList(meta['glowloom.tools_optional']),
       mcpServers: csvList(meta['glowloom.mcp_servers']),
       studioPhrases: csvList(meta['glowloom.studio_phrases']),
       ...(typeof meta['glowloom.reasoning_effort'] === 'string'
-        ? { reasoningEffort: meta['glowloom.reasoning_effort'] }
+        ? {reasoningEffort: meta['glowloom.reasoning_effort']}
         : {}),
     });
 
     return {
       ...pinned,
-      ...(runtime.title ? { catalogTitle: runtime.title } : {}),
+      ...(runtime.title ? {catalogTitle: runtime.title} : {}),
       sourceKind,
       runtime,
     };

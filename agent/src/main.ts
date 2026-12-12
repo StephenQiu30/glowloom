@@ -1,64 +1,64 @@
 import 'reflect-metadata';
-import { existsSync } from 'node:fs';
+import {existsSync} from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { NestFactory } from '@nestjs/core';
-import { Transport, type MicroserviceOptions } from '@nestjs/microservices';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {NestFactory} from '@nestjs/core';
+import {Transport, type MicroserviceOptions} from '@nestjs/microservices';
 import {
   FastifyAdapter,
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import { AppModule } from './app.module.js';
-import { z } from 'zod';
-import { evidencePin } from './modules/rag/run-evidence.store.js';
-import { BusinessApproval } from './infrastructure/go-business/approval.client.js';
-import { loadConfig } from './config/agent.config.js';
-import { createPrismaDatabaseBundle } from './infrastructure/prisma/prisma.service.js';
-import { protobufPackage } from './generated/proto/glowloom/agent/runtime.js';
+import {AppModule} from './app.module.js';
+import {z} from 'zod';
+import {evidencePin} from './modules/rag/run-evidence.store.js';
+import {BusinessApproval} from './infrastructure/go-business/approval.client.js';
+import {loadConfig} from './config/agent.config.js';
+import {createPrismaDatabaseBundle} from './infrastructure/prisma/prisma.service.js';
+import {protobufPackage} from './generated/proto/glowloom/agent/runtime.js';
 import {
   BusinessGrpcClient,
   maxGrpcMessageBytes,
 } from './infrastructure/go-business/business-grpc.client.js';
-import type { PrismaModuleOptions } from './infrastructure/prisma/prisma.module.js';
-import type { GatewayModuleOptions } from './modules/gateway/gateway.module.js';
+import type {PrismaModuleOptions} from './infrastructure/prisma/prisma.module.js';
+import type {GatewayModuleOptions} from './modules/gateway/gateway.module.js';
 import type {
   GatewayBusinessBridge,
   GatewayProviderProtocol,
 } from './modules/gateway/gateway.types.js';
-import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.service.js';
-import { AgenticRagOrchestratorService } from './modules/rag/agentic-rag-orchestrator.service.js';
-import { BusinessKnowledgeCommitBridge } from './modules/rag/business-knowledge-commit.adapter.js';
-import { GatewayRagIntelligenceProvider } from './modules/rag/gateway-rag-intelligence.provider.js';
-import type { RagModuleOptions } from './modules/rag/rag.module.js';
-import { DbSkillProvider } from './modules/skill/providers/db-skill.provider.js';
-import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
-import { SkillParserService } from './modules/skill/skill-parser.service.js';
-import { DynamicSkillRegistryService } from './modules/skill/skill-registry.service.js';
-import type { SkillModuleOptions } from './modules/skill/skill.module.js';
-import type { HealthDrainState } from './modules/transport/http/health.controller.js';
-import { PromptRegistry } from './infrastructure/observability/prompt-registry.service.js';
-import { createAgentLogger } from './infrastructure/observability/agent-logger.factory.js';
-import { createAgentTeam } from './modules/pi/pi-team.service.js';
-import { createEventBus } from './modules/session/session-event-bus.service.js';
-import { SessionService } from './modules/session/session.service.js';
-import { SessionStore } from './modules/session/session.repository.js';
-import type { AgentApplication } from './modules/session/session.types.js';
-import { SkillRegistry } from './modules/skill/skill-definition.loader.js';
-import { connectTemporalRuns } from './modules/orchestration/temporal/temporal-worker.runtime.js';
-import { HttpClientService } from './infrastructure/http/http-client.service.js';
-import { ProjectEvidenceMilvusIndexService } from './infrastructure/milvus/project-evidence-milvus-index.service.js';
-import type { RunProjectEvidenceIndexPage } from './modules/orchestration/temporal/project-evidence-index.contracts.js';
-import { projectEvidenceIndexActivities } from './modules/rag/project-evidence-index-activity.service.js';
-import { ProjectEvidenceIndexService } from './modules/rag/project-evidence-index.service.js';
-import { KnowledgeIngestActivityService } from './modules/rag/knowledge-ingest-activity.service.js';
-import { RedisKnowledgeStagingStore } from './modules/rag/redis-knowledge-staging.store.js';
-import { PrivateVectorIndexService } from './modules/rag/private-vector-index.service.js';
-import { ContextMemoryRepository } from './modules/context/context-memory.repository.js';
-import { ContextCompactorService } from './modules/context/context-compactor.service.js';
-import { TokenBudgetService } from './modules/context/token-budget.service.js';
-import { GatewayOrchestratorService } from './modules/gateway/gateway-orchestrator.service.js';
-import { ToolPolicyService } from './modules/tool-calling/tool-policy.service.js';
-import type { KnowledgeIngestActivities } from './modules/orchestration/temporal/temporal.contracts.js';
+import {PipelineRegistry} from './modules/orchestration/pipelines/pipeline-engine.service.js';
+import {AgenticRagOrchestratorService} from './modules/rag/agentic-rag-orchestrator.service.js';
+import {BusinessKnowledgeCommitBridge} from './modules/rag/business-knowledge-commit.adapter.js';
+import {GatewayRagIntelligenceProvider} from './modules/rag/gateway-rag-intelligence.provider.js';
+import type {RagModuleOptions} from './modules/rag/rag.module.js';
+import {DbSkillProvider} from './modules/skill/providers/db-skill.provider.js';
+import {FsSkillProvider} from './modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from './modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from './modules/skill/skill-registry.service.js';
+import type {SkillModuleOptions} from './modules/skill/skill.module.js';
+import type {HealthDrainState} from './modules/transport/http/health.controller.js';
+import {PromptRegistry} from './infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from './infrastructure/observability/agent-logger.factory.js';
+import {createAgentTeam} from './modules/pi/pi-team.service.js';
+import {createEventBus} from './modules/session/session-event-bus.service.js';
+import {SessionService} from './modules/session/session.service.js';
+import {SessionStore} from './modules/session/session.repository.js';
+import type {AgentApplication} from './modules/session/session.types.js';
+import {SkillRegistry} from './modules/skill/skill-definition.loader.js';
+import {connectTemporalRuns} from './modules/orchestration/temporal/temporal-worker.runtime.js';
+import {HttpClientService} from './infrastructure/http/http-client.service.js';
+import {ProjectEvidenceMilvusIndexService} from './infrastructure/milvus/project-evidence-milvus-index.service.js';
+import type {RunProjectEvidenceIndexPage} from './modules/orchestration/temporal/project-evidence-index.contracts.js';
+import {projectEvidenceIndexActivities} from './modules/rag/project-evidence-index-activity.service.js';
+import {ProjectEvidenceIndexService} from './modules/rag/project-evidence-index.service.js';
+import {KnowledgeIngestActivityService} from './modules/rag/knowledge-ingest-activity.service.js';
+import {RedisKnowledgeStagingStore} from './modules/rag/redis-knowledge-staging.store.js';
+import {PrivateVectorIndexService} from './modules/rag/private-vector-index.service.js';
+import {ContextMemoryRepository} from './modules/context/context-memory.repository.js';
+import {ContextCompactorService} from './modules/context/context-compactor.service.js';
+import {TokenBudgetService} from './modules/context/token-budget.service.js';
+import {GatewayOrchestratorService} from './modules/gateway/gateway-orchestrator.service.js';
+import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';
+import type {KnowledgeIngestActivities} from './modules/orchestration/temporal/temporal.contracts.js';
 import type {
   CleanupProjectEvidence,
   DirectCreationAdmission,
@@ -78,7 +78,7 @@ export function resolveRuntimeProtoPath(): string {
       '../../backend/api/proto/glowloom/agent/runtime.proto',
     ),
   ];
-  const found = candidates.find((candidate) => existsSync(candidate));
+  const found = candidates.find(candidate => existsSync(candidate));
   if (!found) {
     throw new Error('AGENT_PROTO_NOT_FOUND');
   }
@@ -113,26 +113,26 @@ export async function startAgentHybridServer(options: {
   directCreation?: DirectCreationAdmission;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
 }): Promise<AgentHybridServer> {
-  const healthState: HealthDrainState = { draining: false };
+  const healthState: HealthDrainState = {draining: false};
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register({
       service: options.service,
       serviceToken: options.serviceToken,
       healthState,
-      ...(options.skills ? { skills: options.skills } : {}),
-      ...(options.prisma ? { prisma: options.prisma } : {}),
-      ...(options.gateway ? { gateway: options.gateway } : {}),
-      ...(options.rag ? { rag: options.rag } : {}),
+      ...(options.skills ? {skills: options.skills} : {}),
+      ...(options.prisma ? {prisma: options.prisma} : {}),
+      ...(options.gateway ? {gateway: options.gateway} : {}),
+      ...(options.rag ? {rag: options.rag} : {}),
       ...(options.directCreation
-        ? { directCreation: options.directCreation }
+        ? {directCreation: options.directCreation}
         : {}),
       ...(options.cleanupProjectEvidence
-        ? { cleanupProjectEvidence: options.cleanupProjectEvidence }
+        ? {cleanupProjectEvidence: options.cleanupProjectEvidence}
         : {}),
-      ...(options.runIndexPage ? { runIndexPage: options.runIndexPage } : {}),
+      ...(options.runIndexPage ? {runIndexPage: options.runIndexPage} : {}),
     }),
-    new FastifyAdapter({ logger: false }),
-    { logger: false },
+    new FastifyAdapter({logger: false}),
+    {logger: false},
   );
   await options.configureApplication?.(app);
 
@@ -212,7 +212,7 @@ export async function bootstrapAgentProcess(
       );
       const catalogClient = businessGrpc;
       dbProvider = new DbSkillProvider(
-        (projectId) => catalogClient.listProjectSkills(projectId),
+        projectId => catalogClient.listProjectSkills(projectId),
         skillParser,
         logger,
       );
@@ -231,7 +231,7 @@ export async function bootstrapAgentProcess(
         skillParser,
         logger,
       ),
-      ...(dbProvider ? { dbProvider } : {}),
+      ...(dbProvider ? {dbProvider} : {}),
       localOverride: config.skillLocalOverride,
     });
 
@@ -271,15 +271,15 @@ export async function bootstrapAgentProcess(
       eventBus,
       agentTeam,
       ...(temporal
-        ? { temporal: temporal.gateway, approval: new BusinessApproval(config) }
+        ? {temporal: temporal.gateway, approval: new BusinessApproval(config)}
         : {}),
       ...(config.mcpRegistryFile
-        ? { mcpRegistryFile: config.mcpRegistryFile }
+        ? {mcpRegistryFile: config.mcpRegistryFile}
         : {}),
       mcpConfig: {
         businessOrigin: config.businessOrigin,
         ...(config.canvasMcpOrigin
-          ? { canvasMcpOrigin: config.canvasMcpOrigin }
+          ? {canvasMcpOrigin: config.canvasMcpOrigin}
           : {}),
         businessToken: config.businessToken,
       },
@@ -337,7 +337,7 @@ export async function bootstrapAgentProcess(
       });
       void worker.done.catch((error: unknown) => {
         logger.error(
-          { err: error instanceof Error ? error.message : String(error) },
+          {err: error instanceof Error ? error.message : String(error)},
           'Temporal Worker stopped',
         );
         process.exitCode = 1;
@@ -369,13 +369,11 @@ export async function bootstrapAgentProcess(
               return {
                 modelReleaseId: resp.model_release_id,
                 freezeId: resp.freeze_id,
-                ...(resp.deadline_ms > 0
-                  ? { deadlineMs: resp.deadline_ms }
-                  : {}),
+                ...(resp.deadline_ms > 0 ? {deadlineMs: resp.deadline_ms} : {}),
                 ...(resp.max_output_tokens > 0
-                  ? { maxOutputTokens: resp.max_output_tokens }
+                  ? {maxOutputTokens: resp.max_output_tokens}
                   : {}),
-                candidates: (resp.candidates ?? []).map((item) => ({
+                candidates: (resp.candidates ?? []).map(item => ({
                   channelId: item.channel_id,
                   providerId: item.provider_id,
                   protocol: (item.protocol ||
@@ -390,7 +388,7 @@ export async function bootstrapAgentProcess(
                   maxConcurrency: item.max_concurrency,
                   rpmLimit: item.rpm_limit,
                   ...(item.extra_headers
-                    ? { extraHeaders: item.extra_headers }
+                    ? {extraHeaders: item.extra_headers}
                     : {}),
                   allowPrivateNetwork: item.allow_private_network,
                   supportsStreaming: item.supports_streaming,
@@ -424,7 +422,7 @@ export async function bootstrapAgentProcess(
                       }
                     : {}),
                   ...(req.projectEvidence.indexLease
-                    ? { index_lease: req.projectEvidence.indexLease }
+                    ? {index_lease: req.projectEvidence.indexLease}
                     : {}),
                   text: req.text,
                 });
@@ -433,7 +431,7 @@ export async function bootstrapAgentProcess(
                 freezeId: resp.freeze_id,
                 projectState: resp.project_state ?? '',
                 ...(resp.project_attempt_id
-                  ? { projectAttemptId: resp.project_attempt_id }
+                  ? {projectAttemptId: resp.project_attempt_id}
                   : {}),
                 ...(resp.settled_vector?.length && resp.settled_usage
                   ? {
@@ -451,19 +449,17 @@ export async function bootstrapAgentProcess(
                       },
                     }
                   : {}),
-                ...(resp.deadline_ms > 0
-                  ? { deadlineMs: resp.deadline_ms }
-                  : {}),
+                ...(resp.deadline_ms > 0 ? {deadlineMs: resp.deadline_ms} : {}),
                 ...(resp.embedding_dimensions > 0
-                  ? { embeddingDimensions: resp.embedding_dimensions }
+                  ? {embeddingDimensions: resp.embedding_dimensions}
                   : {}),
                 ...(resp.max_input_tokens > 0
-                  ? { maxInputTokens: resp.max_input_tokens }
+                  ? {maxInputTokens: resp.max_input_tokens}
                   : {}),
                 ...(resp.embedding_instruction
-                  ? { embeddingInstruction: resp.embedding_instruction }
+                  ? {embeddingInstruction: resp.embedding_instruction}
                   : {}),
-                candidates: (resp.candidates ?? []).map((item) => ({
+                candidates: (resp.candidates ?? []).map(item => ({
                   channelId: item.channel_id,
                   providerId: item.provider_id,
                   protocol: (item.protocol ||
@@ -478,7 +474,7 @@ export async function bootstrapAgentProcess(
                   maxConcurrency: item.max_concurrency,
                   rpmLimit: item.rpm_limit,
                   ...(item.extra_headers
-                    ? { extraHeaders: item.extra_headers }
+                    ? {extraHeaders: item.extra_headers}
                     : {}),
                   allowPrivateNetwork: item.allow_private_network,
                   supportsStreaming: item.supports_streaming,
@@ -525,7 +521,7 @@ export async function bootstrapAgentProcess(
                     : resp.settlement_status === 'pending'
                       ? 'pending'
                       : 'reconciliation_required',
-                ...(resp.receipt_id ? { receiptId: resp.receipt_id } : {}),
+                ...(resp.receipt_id ? {receiptId: resp.receipt_id} : {}),
               };
             },
             async settleDispatch(req) {
@@ -569,7 +565,7 @@ export async function bootstrapAgentProcess(
                     : resp.settlement_status === 'pending'
                       ? 'pending'
                       : 'reconciliation_required',
-                ...(resp.receipt_id ? { receiptId: resp.receipt_id } : {}),
+                ...(resp.receipt_id ? {receiptId: resp.receipt_id} : {}),
               };
             },
           }
@@ -584,7 +580,7 @@ export async function bootstrapAgentProcess(
           }
         : {}),
       ...(temporal && indexActivities
-        ? { runIndexPage: temporal.runProjectEvidenceIndexPage }
+        ? {runIndexPage: temporal.runProjectEvidenceIndexPage}
         : {}),
       serviceToken: config.serviceToken,
       ...(businessGrpc
@@ -596,21 +592,21 @@ export async function bootstrapAgentProcess(
       httpHost: config.httpHost,
       httpPort: config.httpPort,
       grpcAddr: config.grpcAddr,
-      prisma: { bundle: dbBundle, ownsBundle: false },
+      prisma: {bundle: dbBundle, ownsBundle: false},
       gateway: {
         prisma: dbBundle.db,
         ...(gatewayBusinessBridge
-          ? { businessBridge: gatewayBusinessBridge }
+          ? {businessBridge: gatewayBusinessBridge}
           : {}),
       },
       skills: {
         builtinDirs: config.skillDirectories,
-        ...(dbProvider ? { dbProvider } : {}),
+        ...(dbProvider ? {dbProvider} : {}),
         localOverride: config.skillLocalOverride,
       },
       rag: {
-        ...(config.milvus ? { milvus: config.milvus } : {}),
-        ...(knowledgeStagingStore ? { knowledgeStagingStore } : {}),
+        ...(config.milvus ? {milvus: config.milvus} : {}),
+        ...(knowledgeStagingStore ? {knowledgeStagingStore} : {}),
         ...(businessGrpc
           ? {
               knowledgeCommitBridge: new BusinessKnowledgeCommitBridge(
@@ -619,7 +615,7 @@ export async function bootstrapAgentProcess(
             }
           : {}),
       },
-      configureApplication: (nestApp) => {
+      configureApplication: nestApp => {
         if (typeof nestApp.get !== 'function') return;
         liveKnowledgeIngest = nestApp.get(KnowledgeIngestActivityService);
         if (indexActivities)
@@ -651,8 +647,8 @@ export async function bootstrapAgentProcess(
         const business = businessGrpc;
         session.attachProjectEvidenceRag({
           orchestrator: nestApp.get(AgenticRagOrchestratorService),
-          async validateCandidates({ context, vectorIds, kinds }) {
-            const { identity } = context;
+          async validateCandidates({context, vectorIds, kinds}) {
+            const {identity} = context;
             const result = await business.validateProjectEvidenceCandidates({
               identity: {
                 actor_id: identity.actorId,
@@ -666,7 +662,7 @@ export async function bootstrapAgentProcess(
               vector_ids: [...vectorIds],
               kinds: [...kinds],
             });
-            return (result.candidates ?? []).map((candidate) => ({
+            return (result.candidates ?? []).map(candidate => ({
               ...evidencePin.parse(candidate.reference),
               vectorId: z.uuid().parse(candidate.vector_id),
             }));
@@ -719,7 +715,7 @@ export async function bootstrapAgentProcess(
         grpc: hybridServer.grpcAddress,
         businessGrpcEnabled: Boolean(businessGrpc),
         skillLocalOverride: config.skillLocalOverride,
-        pipelines: pipelines.list().map((p) => p.id),
+        pipelines: pipelines.list().map(p => p.id),
         langfuseEnabled: Boolean(config.langfuse),
         temporalEnabled: Boolean(temporal),
         redisEnabled: Boolean(config.redisUrl),
@@ -735,7 +731,7 @@ export async function bootstrapAgentProcess(
       hybridServer?.markDraining();
       const deadline = setTimeout(() => {
         logger.error(
-          { code: 'shutdown_timeout' },
+          {code: 'shutdown_timeout'},
           'Agent shutdown deadline exceeded',
         );
         process.exit(1);
@@ -760,7 +756,7 @@ export async function bootstrapAgentProcess(
           dbBundle?.close(),
         ]);
         if (
-          [...shutdown, ...cleanup].some((entry) => entry.status === 'rejected')
+          [...shutdown, ...cleanup].some(entry => entry.status === 'rejected')
         ) {
           process.exitCode = 1;
         }
@@ -785,7 +781,7 @@ export async function bootstrapAgentProcess(
     await startup;
   } catch (error: unknown) {
     logger.error(
-      { err: error instanceof Error ? error.message : String(error) },
+      {err: error instanceof Error ? error.message : String(error)},
       'Agent NestJS startup failed',
     );
     await close();

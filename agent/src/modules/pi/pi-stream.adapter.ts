@@ -1,4 +1,4 @@
-import type { StreamFn } from '@earendil-works/pi-agent-core';
+import type {StreamFn} from '@earendil-works/pi-agent-core';
 import {
   createAssistantMessageEventStream,
   getCurrentSystemPrompt,
@@ -9,14 +9,14 @@ import {
   type Model,
   type ToolCall,
 } from '@earendil-works/pi-ai';
-import type { createGatewayModel } from '../gateway/business-gateway.provider.js';
+import type {createGatewayModel} from '../gateway/business-gateway.provider.js';
 
 export type GatewayModel = ReturnType<typeof createGatewayModel>;
 type GatewayRequest = Parameters<GatewayModel['doGenerate']>[0];
 type GatewayPrompt = GatewayRequest['prompt'];
 type GatewayAssistantContent = Extract<
   GatewayPrompt[number],
-  { role: 'assistant' }
+  {role: 'assistant'}
 >['content'];
 export type GatewayProviderOptions = GatewayRequest['providerOptions'];
 
@@ -31,7 +31,7 @@ export function piModel(model: GatewayModel): Model<'glowloom-gateway'> {
     baseUrl: '',
     reasoning: false,
     input: ['text'],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0},
     contextWindow: 0,
     maxTokens: 0,
   };
@@ -52,7 +52,7 @@ export function assistantMessage(model: Model<string>): AssistantMessage {
       cacheRead: 0,
       cacheWrite: 0,
       totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0},
     },
   };
 }
@@ -95,23 +95,23 @@ export function gatewayPrompt(
 ): GatewayPrompt {
   const prompt: GatewayPrompt = [];
   const system = getCurrentSystemPrompt(messages);
-  if (system) prompt.push({ role: 'system', content: system });
+  if (system) prompt.push({role: 'system', content: system});
   for (const message of messages) {
     if (message.role === 'system') continue;
     if (message.role === 'user') {
       const parts =
         typeof message.content === 'string'
-          ? [{ type: 'text' as const, text: message.content }]
-          : message.content.map((part) =>
+          ? [{type: 'text' as const, text: message.content}]
+          : message.content.map(part =>
               part.type === 'text'
                 ? part
                 : {
                     type: 'file' as const,
                     mediaType: part.mimeType,
-                    data: { type: 'data' as const, data: part.data },
+                    data: {type: 'data' as const, data: part.data},
                   },
             );
-      prompt.push({ role: 'user', content: parts });
+      prompt.push({role: 'user', content: parts});
     } else if (message.role === 'assistant') {
       // Keep provider-specific signatures and reasoning metadata across tool
       // rounds. Persisted public history contains only the final text.
@@ -121,7 +121,7 @@ export function gatewayPrompt(
           if (part.type === 'text') {
             fallbackParts.push(part);
           } else if (part.type === 'thinking') {
-            fallbackParts.push({ type: 'reasoning', text: part.thinking });
+            fallbackParts.push({type: 'reasoning', text: part.thinking});
           } else if (part.type === 'toolCall') {
             fallbackParts.push({
               type: 'tool-call',
@@ -133,10 +133,10 @@ export function gatewayPrompt(
         }
       }
       const content = native.get(message) ?? fallbackParts;
-      prompt.push({ role: 'assistant', content });
+      prompt.push({role: 'assistant', content});
     } else {
       const text = message.content
-        .map((part) => {
+        .map(part => {
           if (part.type !== 'text')
             throw new Error('Unsupported binary tool result');
           return part.text;
@@ -212,11 +212,11 @@ export function gatewayStream(
         abortSignal: signal,
         ...(streamOptions.providerOptions &&
         Object.keys(streamOptions.providerOptions).length > 0
-          ? { providerOptions: streamOptions.providerOptions }
+          ? {providerOptions: streamOptions.providerOptions}
           : {}),
         ...(tools.length
           ? {
-              tools: tools.map((tool) => ({
+              tools: tools.map(tool => ({
                 type: 'function' as const,
                 name: tool.name,
                 description: tool.description,
@@ -254,12 +254,12 @@ export function gatewayStream(
             signal,
             chunkController.signal,
           ]);
-          const { stream: modelStream } = await model.doStream({
+          const {stream: modelStream} = await model.doStream({
             ...requestPayload,
             abortSignal: streamSignal,
           });
           const message = assistantMessage(descriptor);
-          eventStream.push({ type: 'start', partial: message });
+          eventStream.push({type: 'start', partial: message});
           const nativeParts: GatewayAssistantContent = [];
           const toolCallIds = new Set<string>();
           let textIndex = -1;
@@ -270,15 +270,15 @@ export function gatewayStream(
           resetChunkWatchdog();
           try {
             while (true) {
-              const { value: part, done } = await reader.read();
+              const {value: part, done} = await reader.read();
               if (done) break;
               resetChunkWatchdog();
               streamSignal.throwIfAborted();
               if (part.type === 'text-delta') {
                 if (textIndex < 0) {
                   textIndex = message.content.length;
-                  message.content.push({ type: 'text', text: '' });
-                  nativeParts.push({ type: 'text', text: '' });
+                  message.content.push({type: 'text', text: ''});
+                  nativeParts.push({type: 'text', text: ''});
                 }
                 const block = message.content[textIndex] as {
                   type: 'text';
@@ -299,8 +299,8 @@ export function gatewayStream(
               } else if (part.type === 'reasoning-delta') {
                 if (thinkingIndex < 0) {
                   thinkingIndex = message.content.length;
-                  message.content.push({ type: 'thinking', thinking: '' });
-                  nativeParts.push({ type: 'reasoning', text: '' });
+                  message.content.push({type: 'thinking', thinking: ''});
+                  nativeParts.push({type: 'reasoning', text: ''});
                 }
                 const block = message.content[thinkingIndex] as {
                   type: 'thinking';
@@ -345,7 +345,7 @@ export function gatewayStream(
                   toolName: call.name,
                   input: args,
                   ...(part.providerMetadata
-                    ? { providerOptions: part.providerMetadata }
+                    ? {providerOptions: part.providerMetadata}
                     : {}),
                 });
                 message.content.push(call);
@@ -359,7 +359,7 @@ export function gatewayStream(
                   throw new Error(`Gateway generation ended with ${unified}`);
                 }
                 finishReason = unified;
-                const { inputTokens, outputTokens } = part.usage;
+                const {inputTokens, outputTokens} = part.usage;
                 message.usage.input =
                   inputTokens.noCache ??
                   Math.max(
@@ -415,7 +415,7 @@ export function gatewayStream(
       const toolCallIds = new Set<string>();
       for (const part of result.content) {
         const providerOptions = part.providerMetadata
-          ? { providerOptions: part.providerMetadata }
+          ? {providerOptions: part.providerMetadata}
           : {};
         if (part.type === 'text' || part.type === 'reasoning') {
           nativeParts.push({
@@ -425,8 +425,8 @@ export function gatewayStream(
           });
           message.content.push(
             part.type === 'text'
-              ? { type: 'text', text: part.text }
-              : { type: 'thinking', thinking: part.text },
+              ? {type: 'text', text: part.text}
+              : {type: 'thinking', thinking: part.text},
           );
         } else if (part.type === 'tool-call') {
           if (
@@ -463,7 +463,7 @@ export function gatewayStream(
         throw new Error('Gateway returned an empty tool turn');
       }
       native.set(message, nativeParts);
-      const { inputTokens, outputTokens } = result.usage;
+      const {inputTokens, outputTokens} = result.usage;
       message.usage.input =
         inputTokens.noCache ??
         Math.max(
@@ -478,7 +478,7 @@ export function gatewayStream(
       message.usage.totalTokens =
         (inputTokens.total ?? 0) + message.usage.output;
       message.stopReason = reason === 'tool-calls' ? 'toolUse' : reason;
-      eventStream.push({ type: 'done', reason: message.stopReason, message });
+      eventStream.push({type: 'done', reason: message.stopReason, message});
     } catch (error: unknown) {
       pushTerminalError(eventStream, descriptor, error, signal);
     }

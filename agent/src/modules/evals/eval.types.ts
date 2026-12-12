@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import {z} from 'zod';
 
 export const evalDomainSchema = z.enum([
   'ingestion',
@@ -69,7 +69,7 @@ export const createEvalCaseSchema = z.object({
 export type CreateEvalCaseInput = z.infer<typeof createEvalCaseSchema>;
 
 export const updateEvalCaseSchema = createEvalCaseSchema
-  .omit({ datasetId: true })
+  .omit({datasetId: true})
   .partial();
 export type UpdateEvalCaseInput = z.infer<typeof updateEvalCaseSchema>;
 
@@ -96,7 +96,7 @@ export const createEvalSuiteSchema = z.object({
 export type CreateEvalSuiteInput = z.infer<typeof createEvalSuiteSchema>;
 
 export const updateEvalSuiteSchema = createEvalSuiteSchema
-  .omit({ slug: true })
+  .omit({slug: true})
   .partial();
 export type UpdateEvalSuiteInput = z.infer<typeof updateEvalSuiteSchema>;
 

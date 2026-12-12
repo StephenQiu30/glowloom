@@ -1,10 +1,10 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
-import { fetch as undiciFetch, type Dispatcher } from 'undici';
-import type { z } from 'zod';
-import { getTraceContext } from '../observability/trace-context.store.js';
-import { UpstreamHttpError } from './http.errors.js';
+import {Inject, Injectable, Optional} from '@nestjs/common';
+import {lookup} from 'node:dns/promises';
+import {isIP} from 'node:net';
+import {fetch as undiciFetch, type Dispatcher} from 'undici';
+import type {z} from 'zod';
+import {getTraceContext} from '../observability/trace-context.store.js';
+import {UpstreamHttpError} from './http.errors.js';
 
 export const HTTP_FETCH_IMPL_TOKEN = Symbol('HTTP_FETCH_IMPL');
 
@@ -34,7 +34,7 @@ export interface ControlledFetchOptions {
 
 function isPrivateOrReservedIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+  if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return true;
   const a = parts[0]!;
   const b = parts[1]!;
   if (a === 0 || a === 10 || a === 127) return true;
@@ -103,7 +103,7 @@ async function assertPublicHost(hostname: string): Promise<void> {
     }
     return;
   }
-  const records = await lookup(cleanHost, { all: true });
+  const records = await lookup(cleanHost, {all: true});
   if (records.length === 0) {
     throw new Error(`DNS resolution returned no addresses for ${hostname}`);
   }
@@ -186,7 +186,7 @@ export class HttpClientService {
               >,
             }
           : {}),
-        ...(options.dispatcher ? { dispatcher: options.dispatcher } : {}),
+        ...(options.dispatcher ? {dispatcher: options.dispatcher} : {}),
       });
       return response as unknown as Response;
     }) as typeof globalThis.fetch;
@@ -206,7 +206,7 @@ export class HttpClientService {
     const headers: Record<string, string> = {
       ...(options.body === undefined
         ? {}
-        : { 'Content-Type': 'application/json' }),
+        : {'Content-Type': 'application/json'}),
       ...options.headers,
     };
     if (trace?.traceparent && !headers.traceparent) {
@@ -227,9 +227,9 @@ export class HttpClientService {
           headers,
           ...(options.body === undefined
             ? {}
-            : { body: JSON.stringify(options.body) }),
+            : {body: JSON.stringify(options.body)}),
           signal,
-          ...(options.dispatcher ? { dispatcher: options.dispatcher } : {}),
+          ...(options.dispatcher ? {dispatcher: options.dispatcher} : {}),
         });
 
         if (options.allowNotFound && response.status === 404) {

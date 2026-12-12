@@ -1,13 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {
   parseDraftResult,
   runEpisodeStoryboards,
   writeCanvasDrafts,
 } from '../src/modules/session/canvas-drafts.helper.js';
 
-import { expect, it } from '@jest/globals';
+import {expect, it} from '@jest/globals';
 
-import { mockFn } from './test-mocks.js';
+import {mockFn} from './test-mocks.js';
 
 const card = {
   kind: 'script' as const,
@@ -18,20 +18,16 @@ const card = {
 it('accepts the selected card type and keeps requests for further input in the conversation', () => {
   const allowed = new Set(['script'] as const);
   expect(
-    parseDraftResult(
-      JSON.stringify({ reply: '已拆解', cards: [card] }),
-      allowed,
-    )?.cards,
+    parseDraftResult(JSON.stringify({reply: '已拆解', cards: [card]}), allowed)
+      ?.cards,
   ).toEqual([card]);
   expect(
-    parseDraftResult(
-      JSON.stringify({ reply: '请补充剧本', cards: [] }),
-      allowed,
-    )?.cards,
+    parseDraftResult(JSON.stringify({reply: '请补充剧本', cards: []}), allowed)
+      ?.cards,
   ).toEqual([]);
   expect(
     parseDraftResult(
-      JSON.stringify({ reply: '未经选择', cards: [{ ...card, kind: 'shot' }] }),
+      JSON.stringify({reply: '未经选择', cards: [{...card, kind: 'shot'}]}),
       allowed,
     ),
   ).toBeUndefined();
@@ -44,7 +40,7 @@ it('keeps the original operation and payload through a canvas contention retry',
   const execute = mockFn()
     .mockResolvedValueOnce({
       isError: true,
-      content: [{ type: 'text', text: 'collaboration baseline changed' }],
+      content: [{type: 'text', text: 'collaboration baseline changed'}],
     })
     .mockResolvedValueOnce({
       content: [
@@ -52,20 +48,20 @@ it('keeps the original operation and payload through a canvas contention retry',
           type: 'text',
           text: JSON.stringify({
             status: 'completed',
-            result: { status: 'reused', canvas_id: canvas },
+            result: {status: 'reused', canvas_id: canvas},
           }),
         },
       ],
     });
   await expect(
     writeCanvasDrafts(
-      { glowloom_canvas_append_drafts: { execute } },
+      {glowloom_canvas_append_drafts: {execute}},
       run,
       original,
       [card],
       new AbortController().signal,
     ),
-  ).resolves.toEqual({ status: 'reused', canvas_id: canvas });
+  ).resolves.toEqual({status: 'reused', canvas_id: canvas});
   expect(execute).toHaveBeenCalledTimes(2);
   expect(execute.mock.calls[0]).toEqual(execute.mock.calls[1]);
   expect(execute.mock.calls[0]?.[0]).toMatchObject({
@@ -75,7 +71,7 @@ it('keeps the original operation and payload through a canvas contention retry',
 });
 
 it('keeps the three shots readable without reporting an unconfirmed canvas write as success', async () => {
-  const pin = { episode_id: randomUUID(), continuity: 'a'.repeat(64) };
+  const pin = {episode_id: randomUUID(), continuity: 'a'.repeat(64)};
   const source = {
     ...pin,
     version_id: randomUUID(),
@@ -88,7 +84,7 @@ it('keeps the three shots readable without reporting an unconfirmed canvas write
   const tool = (result: unknown) => ({
     execute: async () => ({
       content: [
-        { type: 'text', text: JSON.stringify({ status: 'completed', result }) },
+        {type: 'text', text: JSON.stringify({status: 'completed', result})},
       ],
     }),
   });
@@ -99,13 +95,13 @@ it('keeps the three shots readable without reporting an unconfirmed canvas write
         script_episode_storyboard_read: tool({
           ...pin,
           canvas_id,
-          scenes: [{ source, title: '码头' }],
+          scenes: [{source, title: '码头'}],
         }),
-        script_excerpt_read: tool({ source, text: '码头亮起灯光' }),
+        script_excerpt_read: tool({source, text: '码头亮起灯光'}),
         canvas_append_drafts: {
           execute: async () => ({
             isError: true,
-            content: [{ type: 'text', text: 'no receipt' }],
+            content: [{type: 'text', text: 'no receipt'}],
           }),
         },
       },
@@ -117,14 +113,14 @@ it('keeps the three shots readable without reporting an unconfirmed canvas write
       async () =>
         JSON.stringify({
           reply: '已成功',
-          cards: [1, 2, 3].map((i) => ({
+          cards: [1, 2, 3].map(i => ({
             kind: 'shot',
             title: '镜头' + i,
             text: '码头',
           })),
         }),
       async () => {},
-      (text) => {
+      text => {
         draft = text;
       },
     ),

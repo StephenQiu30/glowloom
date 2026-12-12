@@ -66,5 +66,5 @@ export interface KnowledgeIngestActivities {
     sourceVersion: string;
     embeddingProfile?: string;
     summaries: EpisodeParsedSummary[];
-  }): Promise<{ committed: boolean }>;
+  }): Promise<{committed: boolean}>;
 }

@@ -1,5 +1,5 @@
-import { BadRequestException, type PipeTransform } from '@nestjs/common';
-import type { z } from 'zod';
+import {BadRequestException, type PipeTransform} from '@nestjs/common';
+import type {z} from 'zod';
 
 export class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
   constructor(private readonly schema: z.ZodType<T>) {}
@@ -9,7 +9,7 @@ export class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
     if (!parsed.success) {
       throw new BadRequestException({
         code: 'invalid_request',
-        message: parsed.error.issues.map((i) => i.message).join('; '),
+        message: parsed.error.issues.map(i => i.message).join('; '),
       });
     }
     return parsed.data;

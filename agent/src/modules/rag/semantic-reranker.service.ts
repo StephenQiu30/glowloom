@@ -1,5 +1,5 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
+import {Inject, Injectable, Optional} from '@nestjs/common';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 import {
   RAG_SEMANTIC_RERANK_PROVIDER_TOKEN,
   type RagSemanticRerankProvider,
@@ -18,7 +18,7 @@ function tokenizeForCrossScore(text: string): Set<string> {
     if (word.length >= 2) {
       tokens.add(word);
     }
-    const cjk = [...word].filter((ch) => /[\u4e00-\u9fa5]/.test(ch));
+    const cjk = [...word].filter(ch => /[\u4e00-\u9fa5]/.test(ch));
     for (let i = 0; i < cjk.length - 1; i += 1) {
       tokens.add(`${cjk[i]}${cjk[i + 1]}`);
     }
@@ -83,7 +83,7 @@ export class SemanticRerankerService {
     if (docs.length === 0) return [];
 
     const topK = Math.max(1, input.topK ?? docs.length);
-    const maxRrf = Math.max(...docs.map((d) => d.rrfScore), 1e-6);
+    const maxRrf = Math.max(...docs.map(d => d.rrfScore), 1e-6);
 
     if (this.provider) {
       try {
@@ -91,16 +91,16 @@ export class SemanticRerankerService {
           query: input.query,
           documents: docs,
           topK,
-          ...(input.identity ? { identity: input.identity } : {}),
-          ...(input.modelKey ? { modelKey: input.modelKey } : {}),
-          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.identity ? {identity: input.identity} : {}),
+          ...(input.modelKey ? {modelKey: input.modelKey} : {}),
+          ...(input.signal ? {signal: input.signal} : {}),
         });
         if (providerScores.length > 0) {
           const scoreByKey = new Map(
-            providerScores.map((item) => [item.key, item.score]),
+            providerScores.map(item => [item.key, item.score]),
           );
           const ranked = docs
-            .map((doc) => {
+            .map(doc => {
               const raw = scoreByKey.get(doc.key);
               const normalizedRrf = doc.rrfScore / maxRrf;
               const combined =
@@ -122,7 +122,7 @@ export class SemanticRerankerService {
               return a.key.localeCompare(b.key);
             })
             .slice(0, topK)
-            .map(({ key, semanticScore, mode }) => ({
+            .map(({key, semanticScore, mode}) => ({
               key,
               semanticScore,
               mode,
@@ -138,14 +138,14 @@ export class SemanticRerankerService {
     const queryTokens = tokenizeForCrossScore(input.query);
     const normalizedQuery = input.query.toLowerCase().trim();
     const entities = (input.entityHints ?? [])
-      .map((item) => item.toLowerCase().trim())
+      .map(item => item.toLowerCase().trim())
       .filter(Boolean);
     const locators = (input.locatorHints ?? [])
-      .map((item) => item.toLowerCase().trim())
+      .map(item => item.toLowerCase().trim())
       .filter(Boolean);
 
     return docs
-      .map((doc) => {
+      .map(doc => {
         const titleLower = doc.title.toLowerCase();
         const excerptLower = doc.excerpt.toLowerCase();
         const combinedText = `${doc.title}\n${doc.excerpt}`;
@@ -219,7 +219,7 @@ export class SemanticRerankerService {
         return a.key.localeCompare(b.key);
       })
       .slice(0, topK)
-      .map(({ key, semanticScore, mode }) => ({
+      .map(({key, semanticScore, mode}) => ({
         key,
         semanticScore,
         mode,

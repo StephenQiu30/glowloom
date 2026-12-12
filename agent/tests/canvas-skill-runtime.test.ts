@@ -1,15 +1,15 @@
-import { resourceDirectory } from '../src/config/agent.config.js';
-import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
-import { once } from 'node:events';
-import { createPrismaDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
-import { createAgentTeam } from '../src/modules/pi/pi-team.service.js';
-import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
-import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
-import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
-import { SessionService } from '../src/modules/session/session.service.js';
-import { SessionStore } from '../src/modules/session/session.repository.js';
+import {resourceDirectory} from '../src/config/agent.config.js';
+import {randomUUID} from 'node:crypto';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
+import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
+import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+import {InMemoryEventBus} from '../src/modules/session/session-event-bus.service.js';
+import {SessionService} from '../src/modules/session/session.service.js';
+import {SessionStore} from '../src/modules/session/session.repository.js';
 import {
   SkillRegistry,
   skillWorkspace,
@@ -24,12 +24,12 @@ import {
   it,
 } from '@jest/globals';
 
-import { retryAssertion } from './test-mocks.js';
+import {retryAssertion} from './test-mocks.js';
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 const closers: Array<() => Promise<void>> = [];
 afterAll(async () => {
-  await Promise.all(closers.map((close) => close()));
+  await Promise.all(closers.map(close => close()));
 });
 
 (!dsn ? describe.skip : describe)('PostgreSQL canvas workflows', () => {
@@ -45,7 +45,7 @@ afterAll(async () => {
   const requests: Array<{
     model: string;
     messages: unknown[];
-    tools?: Array<{ function: { name: string } }>;
+    tools?: Array<{function: {name: string}}>;
   }> = [];
 
   beforeEach(() => {
@@ -76,13 +76,13 @@ afterAll(async () => {
       ) as (typeof requests)[number];
       requests.push(body);
       const tool = body.tools?.find(
-        (candidate) => candidate.function.name === 'skill_read',
+        candidate => candidate.function.name === 'skill_read',
       );
       const text = JSON.stringify(body.messages);
       const hasUpstreamResult = text.includes(firstOutput);
       const extracting = text.includes(extractionGoal);
       const resource = extracting
-        ? { skillName: extractionSkill, path: 'references/candidate-review.md' }
+        ? {skillName: extractionSkill, path: 'references/candidate-review.md'}
         : !hasUpstreamResult && text.includes('审查第一集')
           ? {
               skillName: 'fixture-review',
@@ -90,7 +90,7 @@ afterAll(async () => {
             }
           : undefined;
       const hasToolOutput = body.messages.some(
-        (message) =>
+        message =>
           typeof message === 'object' &&
           message !== null &&
           'role' in message &&
@@ -98,7 +98,7 @@ afterAll(async () => {
       );
       const invoke = tool && resource && !hasToolOutput;
       const output = extracting
-        ? JSON.stringify({ reply: extractionOutput, cards: [] })
+        ? JSON.stringify({reply: extractionOutput, cards: []})
         : hasUpstreamResult
           ? secondOutput
           : firstOutput;
@@ -121,7 +121,7 @@ afterAll(async () => {
             role: 'assistant',
             content: text.includes(emptyTask) ? '   ' : output,
           };
-      response.writeHead(200, { 'Content-Type': 'application/json' }).end(
+      response.writeHead(200, {'Content-Type': 'application/json'}).end(
         JSON.stringify({
           id: randomUUID(),
           model: body.model,
@@ -142,7 +142,7 @@ afterAll(async () => {
     }).listen(0, '127.0.0.1');
     closers.push(async () => {
       await new Promise<void>((resolve, reject) =>
-        mock.close((error) => (error ? reject(error) : resolve())),
+        mock.close(error => (error ? reject(error) : resolve())),
       );
     });
     await once(mock, 'listening');
@@ -179,7 +179,7 @@ afterAll(async () => {
   });
 
   async function createSession() {
-    const identity = { actorId: randomUUID(), projectId: randomUUID() };
+    const identity = {actorId: randomUUID(), projectId: randomUUID()};
     const canvasId = randomUUID();
     const session = await service.createSession({
       identity,
@@ -187,16 +187,16 @@ afterAll(async () => {
       requestId: randomUUID(),
       title: 'Skill workflow integration',
     });
-    return { identity, session };
+    return {identity, session};
   }
 
   it('pins a selected Glowloom Skill and reads its bundled reference in a conversation', async () => {
-    const { identity, session } = await createSession();
+    const {identity, session} = await createSession();
     const skill = (
       await new SkillRegistry([
         resourceDirectory('tests/fixtures/skills'),
       ]).discover()
-    ).find(({ name }) => name === extractionSkill)!;
+    ).find(({name}) => name === extractionSkill)!;
     await expect(
       service.startRun({
         identity,
@@ -205,10 +205,10 @@ afterAll(async () => {
         expectedExecutionRevision: 0,
         goal: extractionGoal,
         manifest: {
-          builtin_skills: [{ name: extractionSkill, digest: '0'.repeat(64) }],
+          builtin_skills: [{name: extractionSkill, digest: '0'.repeat(64)}],
         },
       }),
-    ).rejects.toMatchObject({ code: 'invalid_request' });
+    ).rejects.toMatchObject({code: 'invalid_request'});
     const accepted = await service.startRun({
       identity,
       sessionId: session.id,
@@ -217,7 +217,7 @@ afterAll(async () => {
       goal: extractionGoal,
       manifest: {
         model_key: 'test-model',
-        builtin_skills: [{ name: extractionSkill, digest: skill.digest }],
+        builtin_skills: [{name: extractionSkill, digest: skill.digest}],
       },
     });
     const runId = String(accepted.root_run_id);
@@ -226,13 +226,13 @@ afterAll(async () => {
         const snapshot = await service.getRun(identity, runId);
         expect(snapshot.state.status).toBe('completed');
         expect(snapshot.messages_page.items).toContainEqual(
-          expect.objectContaining({ content: extractionOutput }),
+          expect.objectContaining({content: extractionOutput}),
         );
       },
-      { timeout: 16_000 },
+      {timeout: 16_000},
     );
     const pinned = await new SessionStore(db.db).skillsForRun(runId);
-    expect(pinned.map(({ name }) => name)).toEqual([extractionSkill]);
+    expect(pinned.map(({name}) => name)).toEqual([extractionSkill]);
     expect(pinned[0]?.tree.entries).toHaveProperty([
       'references/candidate-review.md',
     ]);
@@ -248,7 +248,7 @@ afterAll(async () => {
 
   it('reuses the same canvas-bound session when the original creation is submitted concurrently', async () => {
     const input = {
-      identity: { actorId: randomUUID(), projectId: randomUUID() },
+      identity: {actorId: randomUUID(), projectId: randomUUID()},
       canvasId: randomUUID(),
       requestId: randomUUID(),
       title: '同一创作请求',
@@ -260,14 +260,14 @@ afterAll(async () => {
     expect(sessions[0].id).toBe(sessions[1].id);
     expect(sessions[0].canvas_id).toBe(input.canvasId);
     await expect(
-      service.createSession({ ...input, canvasId: randomUUID() }),
+      service.createSession({...input, canvasId: randomUUID()}),
     ).rejects.toMatchObject({
       code: 'idempotency_conflict',
     });
   });
 
   it('persists each pinned canvas step and passes its output to the dependent reviewer', async () => {
-    const { identity, session } = await createSession();
+    const {identity, session} = await createSession();
     const nodeId = randomUUID();
     const followupNodeId = randomUUID();
     const start = {
@@ -306,18 +306,18 @@ afterAll(async () => {
         const run = await service.getRun(identity, runId);
         expect(run.state.status).toBe('completed');
         const content = run.messages_page.items
-          .map((item) => item.content)
+          .map(item => item.content)
           .join(' ');
         expect(content).toContain(firstOutput);
         expect(content).toContain(secondOutput);
         const events = await service.listRunEventsAfter(identity, runId);
         expect(
           events.events
-            .filter((event) => event.event === 'workflow.node.completed')
-            .map((event) => event.data.node_id),
+            .filter(event => event.event === 'workflow.node.completed')
+            .map(event => event.data.node_id),
         ).toEqual([nodeId, followupNodeId]);
       },
-      { timeout: 16_000, interval: 100 },
+      {timeout: 16_000, interval: 100},
     );
     expect(requests).toHaveLength(3);
     expect(requests[1]?.messages).toContainEqual(
@@ -333,10 +333,10 @@ afterAll(async () => {
       }),
     );
     const messages = await service.listMessages(identity, runId);
-    expect(messages.items.some((m) => m.content.includes(firstOutput))).toBe(
+    expect(messages.items.some(m => m.content.includes(firstOutput))).toBe(
       true,
     );
-    expect(messages.items.some((m) => m.content.includes(secondOutput))).toBe(
+    expect(messages.items.some(m => m.content.includes(secondOutput))).toBe(
       true,
     );
     const beforeReplay = await service.getRun(identity, runId);
@@ -345,7 +345,7 @@ afterAll(async () => {
     const prompts = await store.promptsForRun(runId);
     expect(prompts.producer.text).toContain('Glowloom');
     expect(prompts.producer.digest).toMatch(/^[a-f0-9]{64}$/);
-    expect(persisted.map((skill) => skill.name)).toEqual(['fixture-review']);
+    expect(persisted.map(skill => skill.name)).toEqual(['fixture-review']);
     const workspace = await skillWorkspace(persisted);
     expect(
       (
@@ -381,7 +381,7 @@ afterAll(async () => {
   }, 25_000);
 
   it('identifies the failed canvas node and stops before the dependent node', async () => {
-    const { identity, session } = await createSession();
+    const {identity, session} = await createSession();
     const draft = randomUUID();
     const review = randomUUID();
     const nextTask = '下游写回步骤';
@@ -419,17 +419,17 @@ afterAll(async () => {
       async () => {
         const run = await service.getRun(identity, runId);
         expect(run.state.status).toBe('failed');
-        const { events } = await service.listRunEventsAfter(identity, runId);
-        expect(events.find((e) => e.event === 'run.failed')?.data).toEqual({
+        const {events} = await service.listRunEventsAfter(identity, runId);
+        expect(events.find(e => e.event === 'run.failed')?.data).toEqual({
           root_run_id: runId,
           code: 'execution_failed',
           node_id: draft,
         });
-        expect(events.some((e) => e.event === 'workflow.node.completed')).toBe(
+        expect(events.some(e => e.event === 'workflow.node.completed')).toBe(
           false,
         );
       },
-      { timeout: 16_000, interval: 100 },
+      {timeout: 16_000, interval: 100},
     );
     expect(requests).toHaveLength(1);
     expect(JSON.stringify(requests[0]?.messages)).not.toContain(nextTask);

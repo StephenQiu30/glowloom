@@ -1,16 +1,17 @@
 import {
   asRunStatus,
+  classifyControl,
   isTerminalStatus,
   assertRunTransition,
 } from './run-transition.policy.js';
-import { promptByRole } from '../../config/agent-prompts.config.js';
-import { z } from 'zod';
+import {promptByRole} from '../../config/agent-prompts.config.js';
+import {z} from 'zod';
 import {
   approvalProposalSchema,
   approvalTargetSchema,
   type ApprovalTarget,
 } from '../../infrastructure/go-business/approval.client.js';
-import { createHash, randomUUID } from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {
   Prisma,
   type PrismaClient,
@@ -21,8 +22,8 @@ import {
   temporalWorkflowId,
   type DeclinedAction,
 } from '../orchestration/temporal/session-workflow.contracts.js';
-import type { RunStatus } from './run-status.types.js';
-import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
+import type {RunStatus} from './run-status.types.js';
+import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import {
   promptSnapshotSchema,
   type PromptSnapshot,
@@ -35,7 +36,7 @@ import {
   pinnedSkillSchema,
   type PinnedSkill,
 } from '../skill/skill-definition.loader.js';
-import { AgentError } from '../../common/errors/agent.errors.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
 import type {
   ApplyDecisionInput,
   CreateSessionInput,
@@ -129,9 +130,9 @@ async function insertEvent(
 ): Promise<RunEvent> {
   // The caller holds the run row lock, serializing event sequence allocation.
   const last = await trx.serviceRunEvent.findFirst({
-    where: { runId },
-    select: { seq: true },
-    orderBy: { seq: 'desc' },
+    where: {runId},
+    select: {seq: true},
+    orderBy: {seq: 'desc'},
   });
   const seq = Number(last?.seq ?? 0n) + 1;
   await trx.serviceRunEvent.create({
@@ -142,7 +143,7 @@ async function insertEvent(
       payload: data as Prisma.InputJsonValue,
     },
   });
-  return { id: `${seq}:0`, seq, runId, event, data };
+  return {id: `${seq}:0`, seq, runId, event, data};
 }
 
 async function insertMessage(
@@ -152,9 +153,9 @@ async function insertMessage(
   content: string,
 ): Promise<PublicMessageView> {
   const last = await trx.servicePublicMessage.findFirst({
-    where: { runId },
-    select: { seq: true },
-    orderBy: { seq: 'desc' },
+    where: {runId},
+    select: {seq: true},
+    orderBy: {seq: 'desc'},
   });
   const nextSeq = last ? Number(last.seq) + 1 : 1;
   const messageId = randomUUID();
@@ -188,7 +189,7 @@ async function admitWithResources<T, R>(
   admit: (trx: Prisma.TransactionClient, resources?: T) => Promise<R | null>,
 ): Promise<R> {
   const attempt = (resources?: T) =>
-    db.$transaction((trx) => admit(trx, resources), { timeout: 15000 });
+    db.$transaction(trx => admit(trx, resources), {timeout: 15000});
   const existing = await attempt();
   if (existing !== null) return existing;
   const accepted = await attempt(await prepare());
@@ -244,7 +245,7 @@ export class SessionStore {
 
     if (created.count > 0) {
       const inserted = await this.db.serviceSession.findUniqueOrThrow({
-        where: { id: newId },
+        where: {id: newId},
       });
       return this.toSessionView(inserted);
     }
@@ -271,7 +272,7 @@ export class SessionStore {
   async listSessions(
     identity: Identity,
     limit = 20,
-  ): Promise<{ items: SessionView[]; next_cursor?: string }> {
+  ): Promise<{items: SessionView[]; next_cursor?: string}> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
     const rows = await this.db.serviceSession.findMany({
       where: {
@@ -280,11 +281,11 @@ export class SessionStore {
         scopeId: identity.scopeId ?? identity.projectId,
         projectId: identity.projectId,
       },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{createdAt: 'desc'}, {id: 'desc'}],
       take: safeLimit,
     });
 
-    return { items: rows.map((row) => this.toSessionView(row)) };
+    return {items: rows.map(row => this.toSessionView(row))};
   }
 
   async getSession(
@@ -306,8 +307,8 @@ export class SessionStore {
     }
 
     const latestRun = await this.db.serviceRun.findFirst({
-      where: { sessionId },
-      orderBy: { acceptedRevision: 'desc' },
+      where: {sessionId},
+      orderBy: {acceptedRevision: 'desc'},
     });
 
     const view = this.toSessionView(row);
@@ -344,7 +345,7 @@ export class SessionStore {
     }
 
     const row = await this.db.serviceSession.findUniqueOrThrow({
-      where: { id: input.sessionId },
+      where: {id: input.sessionId},
     });
     return this.toSessionView(row);
   }
@@ -507,9 +508,9 @@ export class SessionStore {
         const active = await trx.serviceRun.findFirst({
           where: {
             sessionId: input.sessionId,
-            status: { in: ['queued', 'running', 'waiting_approval'] },
+            status: {in: ['queued', 'running', 'waiting_approval']},
           },
-          select: { id: true },
+          select: {id: true},
         });
         if (active) {
           throw new AgentError(
@@ -565,8 +566,8 @@ export class SessionStore {
               runId: input.retryOfRunId,
               eventType: 'run.accepted',
             },
-            select: { payload: true },
-            orderBy: { seq: 'asc' },
+            select: {payload: true},
+            orderBy: {seq: 'asc'},
           });
           const acceptedPayload = asRecord(accepted?.payload);
           domain = domainSnapshotSchema
@@ -580,8 +581,8 @@ export class SessionStore {
             manifest = {
               ...manifest,
               ...(originalManifest.domain_package !== undefined
-                ? { domain_package: originalManifest.domain_package }
-                : { builtin_skills: originalManifest.builtin_skills }),
+                ? {domain_package: originalManifest.domain_package}
+                : {builtin_skills: originalManifest.builtin_skills}),
             };
           }
           skillRevisions = asStringArray(original.skillRevisions);
@@ -590,12 +591,12 @@ export class SessionStore {
           );
         } else {
           if (!resources) return null;
-          const { skills, prompts } = resources;
+          const {skills, prompts} = resources;
           domain = resources.domain;
           if (domain) {
             domainResources = {
-              skills: skills.map(({ name, digest }) => ({ name, digest })),
-              experts: domain.contract.experts.map(({ id, role }) => ({
+              skills: skills.map(({name, digest}) => ({name, digest})),
+              experts: domain.contract.experts.map(({id, role}) => ({
                 id,
                 role,
                 prompt_digest: prompts[promptByRole[role]].digest,
@@ -603,10 +604,10 @@ export class SessionStore {
             };
           }
           promptRevisions = prompts;
-          skillRevisions = skills.map((skill) => skill.digest);
+          skillRevisions = skills.map(skill => skill.digest);
           if (skills.length > 0) {
             await trx.skillRevision.createMany({
-              data: skills.map((skill) => ({
+              data: skills.map(skill => ({
                 digest: skill.digest,
                 bundle: skill as unknown as Prisma.InputJsonValue,
               })),
@@ -669,11 +670,11 @@ export class SessionStore {
           session_id: input.sessionId,
           accepted_revision: nextRev,
           ...(domain
-            ? { domain_snapshot: domain, domain_resources: domainResources }
+            ? {domain_snapshot: domain, domain_resources: domainResources}
             : {}),
         });
         return {
-          ...(domain ? { domain } : {}),
+          ...(domain ? {domain} : {}),
           runId,
           status,
           workflowRunId,
@@ -688,18 +689,18 @@ export class SessionStore {
 
   async skillsForRun(runId: string): Promise<PinnedSkill[]> {
     const run = await this.db.serviceRun.findUniqueOrThrow({
-      where: { id: runId },
-      select: { skillRevisions: true },
+      where: {id: runId},
+      select: {skillRevisions: true},
     });
     const digests = asStringArray(run.skillRevisions);
     if (digests.length === 0) return [];
     const rows = await this.db.skillRevision.findMany({
-      where: { digest: { in: digests } },
+      where: {digest: {in: digests}},
     });
     const byDigest = new Map(
-      rows.map((row) => [row.digest, pinnedSkillSchema.parse(row.bundle)]),
+      rows.map(row => [row.digest, pinnedSkillSchema.parse(row.bundle)]),
     );
-    return digests.map((digest) => {
+    return digests.map(digest => {
       const skill = byDigest.get(digest);
       if (!skill || skill.digest !== digest) {
         throw new Error('Pinned Skill revision unavailable');
@@ -710,17 +711,17 @@ export class SessionStore {
 
   async canvasIdForRun(runId: string): Promise<string | undefined> {
     const run = await this.db.serviceRun.findUniqueOrThrow({
-      where: { id: runId },
-      select: { session: { select: { canvasId: true } } },
+      where: {id: runId},
+      select: {session: {select: {canvasId: true}}},
     });
     return run.session.canvasId ?? undefined;
   }
 
   async canvasDraftTarget(
     runId: string,
-  ): Promise<{ canvas_id: string; source_run_id: string } | undefined> {
+  ): Promise<{canvas_id: string; source_run_id: string} | undefined> {
     const rows = await this.db.$queryRaw<
-      Array<{ canvas_id: string; source_run_id: string }>
+      Array<{canvas_id: string; source_run_id: string}>
     >`
       WITH RECURSIVE lineage AS (
         SELECT id, session_id, retry_of_run_id, accepted_revision
@@ -747,8 +748,8 @@ export class SessionStore {
 
   async promptsForRun(runId: string): Promise<PromptSnapshot> {
     const run = await this.db.serviceRun.findUniqueOrThrow({
-      where: { id: runId },
-      select: { promptRevisions: true },
+      where: {id: runId},
+      select: {promptRevisions: true},
     });
     return promptSnapshotSchema.parse(run.promptRevisions);
   }
@@ -758,8 +759,8 @@ export class SessionStore {
     eventType: string,
     payload: Record<string, unknown>,
   ): Promise<RunEvent> {
-    return this.db.$transaction(async (trx) => {
-      const locked = await trx.$queryRaw<Array<{ id: string }>>`
+    return this.db.$transaction(async trx => {
+      const locked = await trx.$queryRaw<Array<{id: string}>>`
         SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
       `;
       if (locked.length === 0) {
@@ -774,8 +775,8 @@ export class SessionStore {
     kind: string,
     content: string,
   ): Promise<PublicMessageView> {
-    return this.db.$transaction(async (trx) => {
-      const locked = await trx.$queryRaw<Array<{ id: string }>>`
+    return this.db.$transaction(async trx => {
+      const locked = await trx.$queryRaw<Array<{id: string}>>`
         SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
       `;
       if (locked.length === 0) {
@@ -822,15 +823,15 @@ export class SessionStore {
         AND lease_until < clock_timestamp()
       LIMIT ${limit}
     `;
-    return rows.map((row) => ({
+    return rows.map(row => ({
       ...row,
       status: asRunStatus(row.status),
     }));
   }
 
   async recordDecision(input: ApplyDecisionInput): Promise<{
-    deduplicated: boolean;
     workflowRunId: string | null;
+    superseded?: boolean;
     stopEvents?: RunEvent[];
     resumedEvents?: RunEvent[];
   }> {
@@ -848,7 +849,7 @@ export class SessionStore {
     const orgId = input.identity.orgId ?? input.identity.actorId;
     const scopeId = input.identity.scopeId ?? input.identity.projectId;
 
-    return this.db.$transaction(async (trx) => {
+    return this.db.$transaction(async trx => {
       const locked = await trx.$queryRaw<
         Array<{
           id: string;
@@ -871,20 +872,12 @@ export class SessionStore {
         throw new AgentError('run_not_found', 'Run not found');
       }
 
-      if (
-        run.workflow_run_id === temporalWorkflowId(run.id) &&
-        !['approve', 'reject', 'stop', 'cancel'].includes(input.action)
-      ) {
-        throw new AgentError(
-          'invalid_request',
-          'Unsupported control for this approval workflow',
-        );
-      }
-
+      const temporal = run.workflow_run_id === temporalWorkflowId(run.id);
+      const control = classifyControl(input.action, temporal);
       const existing = await trx.serviceControlInbox.findFirst({
         where: {
           OR: [
-            { decisionId: input.decisionId },
+            {decisionId: input.decisionId},
             {
               rootRunId: input.runId,
               authorizationRevision: BigInt(input.authorizationRevision),
@@ -911,10 +904,17 @@ export class SessionStore {
       }
 
       const runStatus = asRunStatus(run.status);
-      const temporal = run.workflow_run_id === temporalWorkflowId(run.id);
-      const stopping = input.action === 'stop' || input.action === 'cancel';
+      const stopping = control === 'stop';
       const terminal = isTerminalStatus(runStatus);
 
+      // Serialize revision checks with inbox insertion under the run lock.
+      const newer = await trx.serviceControlInbox.findFirst({
+        where: {
+          rootRunId: run.id,
+          authorizationRevision: {gt: BigInt(input.authorizationRevision)},
+        },
+        select: {decisionId: true},
+      });
       if (!existing) {
         await trx.serviceControlInbox.create({
           data: {
@@ -926,12 +926,14 @@ export class SessionStore {
             receipt: {
               accepted: true,
               action: input.action,
-              ...(temporal && stopping && terminal ? { applied: true } : {}),
+              ...(!newer && temporal && stopping && terminal
+                ? {applied: true}
+                : {}),
             } as Prisma.InputJsonValue,
           },
         });
 
-        if (temporal && !terminal) {
+        if (!newer && temporal && !terminal) {
           await enqueueTemporal(trx, {
             kind: 'control',
             subject_id: input.decisionId,
@@ -941,13 +943,12 @@ export class SessionStore {
       }
 
       const recorded = {
-        deduplicated: Boolean(existing),
         workflowRunId: run.workflow_run_id,
       };
-      if (temporal) return recorded;
-      if (!stopping) {
-        if (!['approve', 'reject'].includes(input.action)) return recorded;
-        if (existingReceipt.applied) return { ...recorded, resumedEvents: [] };
+      if (newer) return {...recorded, superseded: true};
+      if (temporal || control === 'pending') return recorded;
+      if (control === 'approval') {
+        if (existingReceipt.applied) return {...recorded, resumedEvents: []};
         if (!run.workflow_run_id)
           throw new AgentError(
             'revision_conflict',
@@ -970,7 +971,7 @@ export class SessionStore {
                 equals: run.workflow_run_id,
               },
             },
-            select: { seq: true },
+            select: {seq: true},
           });
           if (!resumed)
             throw new AgentError(
@@ -979,7 +980,7 @@ export class SessionStore {
               409,
             );
           await markDecisionApplied(trx, run.id, input.decisionId);
-          return { ...recorded, resumedEvents: [] };
+          return {...recorded, resumedEvents: []};
         }
         if (runStatus !== 'waiting_approval') {
           throw new AgentError(
@@ -994,8 +995,8 @@ export class SessionStore {
           ['waiting_approval'],
           input.action === 'reject' ? 'cancelled' : 'completed',
           'workflow.resumed',
-          { workflow_run_id: run.workflow_run_id, status: 'success' },
-          { appliedDecisionId: input.decisionId },
+          {workflow_run_id: run.workflow_run_id, status: 'success'},
+          {appliedDecisionId: input.decisionId},
         );
         if (!resumedEvents.length)
           throw new AgentError(
@@ -1003,13 +1004,13 @@ export class SessionStore {
             'Workflow no longer available',
             409,
           );
-        return { ...recorded, resumedEvents };
+        return {...recorded, resumedEvents};
       }
-      if (existingReceipt.applied) return { ...recorded, stopEvents: [] };
+      if (existingReceipt.applied) return {...recorded, stopEvents: []};
 
       if (terminal) {
         await markDecisionApplied(trx, run.id, input.decisionId);
-        return { ...recorded, stopEvents: [] };
+        return {...recorded, stopEvents: []};
       }
 
       const stopEvents = await this.transitionRunInTransaction(
@@ -1018,16 +1019,16 @@ export class SessionStore {
         [runStatus],
         'cancelled',
         'run.cancelled',
-        { decision_id: input.decisionId },
-        { appliedDecisionId: input.decisionId },
+        {decision_id: input.decisionId},
+        {appliedDecisionId: input.decisionId},
       );
-      return { ...recorded, stopEvents };
+      return {...recorded, stopEvents};
     });
   }
 
   async pendingTemporalDispatches(limit: number): Promise<TemporalDispatch[]> {
     const rows = await this.db.$queryRaw<
-      Array<{ kind: string; subject_id: string; root_run_id: string }>
+      Array<{kind: string; subject_id: string; root_run_id: string}>
     >`
       SELECT kind, subject_id, root_run_id
       FROM agent.recovery_backoff
@@ -1037,50 +1038,49 @@ export class SessionStore {
       ORDER BY next_attempt_at ASC, subject_id ASC
       LIMIT ${limit}
     `;
-    return rows.map((row) => ({
+    return rows.map(row => ({
       kind: row.kind as 'run' | 'control',
       subject_id: row.subject_id,
       root_run_id: row.root_run_id,
     }));
   }
 
-  async needsTemporalDispatch(task: TemporalDispatch): Promise<boolean> {
-    const item = await this.db.recoveryBackoff.findFirst({
-      where: {
-        kind: task.kind,
-        subjectId: task.subject_id,
-        code: 'temporal_dispatch',
-        parkedAt: null,
-      },
-      select: { subjectId: true },
-    });
-    return Boolean(item);
+  // Commit the lease before calling Temporal. Only its owner can settle it.
+  async claimTemporalDispatch(
+    task: TemporalDispatch,
+  ): Promise<number | undefined> {
+    const rows = await this.db.$queryRaw<Array<{attempts: number}>>`
+      UPDATE agent.recovery_backoff
+      SET attempts = attempts + 1,
+          next_attempt_at = clock_timestamp() + interval '30 seconds'
+      WHERE kind = ${task.kind}
+        AND subject_id = ${task.subject_id}::uuid
+        AND root_run_id = ${task.root_run_id}::uuid
+        AND code = 'temporal_dispatch'
+        AND parked_at IS NULL
+        AND next_attempt_at <= clock_timestamp()
+      RETURNING attempts
+    `;
+    return rows[0]?.attempts;
   }
 
   async recordTemporalDispatch(
     task: TemporalDispatch,
+    attempt: number,
     success: boolean,
   ): Promise<void> {
-    if (success) {
-      await this.db.$executeRaw`
-        UPDATE agent.recovery_backoff
-        SET parked_at = clock_timestamp()
-        WHERE kind = ${task.kind}
-          AND subject_id = ${task.subject_id}::uuid
-          AND code = 'temporal_dispatch'
-          AND parked_at IS NULL
-      `;
-    } else {
-      await this.db.$executeRaw`
-        UPDATE agent.recovery_backoff
-        SET attempts = attempts + 1,
-            next_attempt_at = clock_timestamp() + least(60, 1 + attempts * 2) * interval '1 second'
-        WHERE kind = ${task.kind}
-          AND subject_id = ${task.subject_id}::uuid
-          AND code = 'temporal_dispatch'
-          AND parked_at IS NULL
-      `;
-    }
+    await this.db.$executeRaw`
+      UPDATE agent.recovery_backoff
+      SET parked_at = CASE WHEN ${success} THEN clock_timestamp() ELSE NULL END,
+          next_attempt_at = CASE WHEN ${success} THEN next_attempt_at
+            ELSE clock_timestamp() + least(60, attempts * 2 - 1) * interval '1 second' END
+      WHERE kind = ${task.kind}
+        AND subject_id = ${task.subject_id}::uuid
+        AND root_run_id = ${task.root_run_id}::uuid
+        AND code = 'temporal_dispatch'
+        AND attempts = ${attempt}
+        AND parked_at IS NULL
+    `;
   }
 
   async handOffApproval(
@@ -1089,8 +1089,8 @@ export class SessionStore {
     target: ApprovalTarget,
     canvasRevision?: number,
   ): Promise<RunEvent> {
-    return this.db.$transaction(async (trx) => {
-      const locked = await trx.$queryRaw<Array<{ id: string }>>`
+    return this.db.$transaction(async trx => {
+      const locked = await trx.$queryRaw<Array<{id: string}>>`
         SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
       `;
       if (locked.length === 0) {
@@ -1098,7 +1098,7 @@ export class SessionStore {
       }
 
       const workflowId = temporalWorkflowId(runId);
-      const changed = await trx.$queryRaw<Array<{ id: string }>>`
+      const changed = await trx.$queryRaw<Array<{id: string}>>`
         UPDATE agent.service_runs
         SET status = 'queued',
             workflow_run_id = ${workflowId},
@@ -1132,7 +1132,7 @@ export class SessionStore {
         ...target,
         ...(canvasRevision === undefined
           ? {}
-          : { expected_canvas_revision: canvasRevision }),
+          : {expected_canvas_revision: canvasRevision}),
       });
     });
   }
@@ -1140,25 +1140,25 @@ export class SessionStore {
   async temporalApproval(runId: string) {
     const workflowId = temporalWorkflowId(runId);
     const run = await this.db.serviceRun.findFirstOrThrow({
-      where: { id: runId, workflowRunId: workflowId },
-      select: { status: true, manifest: true },
+      where: {id: runId, workflowRunId: workflowId},
+      select: {status: true, manifest: true},
     });
 
     const [requested, failure, accepted] = await Promise.all([
       this.db.serviceRunEvent.findFirst({
-        where: { runId, eventType: 'approval.requested' },
-        select: { payload: true },
-        orderBy: { seq: 'asc' },
+        where: {runId, eventType: 'approval.requested'},
+        select: {payload: true},
+        orderBy: {seq: 'asc'},
       }),
       this.db.serviceRunEvent.findFirst({
-        where: { runId, eventType: 'run.failed' },
-        select: { payload: true },
-        orderBy: { seq: 'desc' },
+        where: {runId, eventType: 'run.failed'},
+        select: {payload: true},
+        orderBy: {seq: 'desc'},
       }),
       this.db.serviceRunEvent.findFirst({
-        where: { runId, eventType: 'approval.accepted' },
-        select: { payload: true },
-        orderBy: { seq: 'desc' },
+        where: {runId, eventType: 'approval.accepted'},
+        select: {payload: true},
+        orderBy: {seq: 'desc'},
       }),
     ]);
 
@@ -1173,10 +1173,10 @@ export class SessionStore {
       status: asRunStatus(run.status),
       ...(failurePayload?.code === 'execution_outcome_unknown' &&
       failurePayload.decision_id
-        ? { uncertainDecisionId: z.uuid().parse(failurePayload.decision_id) }
+        ? {uncertainDecisionId: z.uuid().parse(failurePayload.decision_id)}
         : {}),
       ...(acceptedPayload
-        ? { acceptedDecisionId: z.uuid().parse(acceptedPayload.decision_id) }
+        ? {acceptedDecisionId: z.uuid().parse(acceptedPayload.decision_id)}
         : {}),
       target: approvalTargetSchema.parse(
         requestedPayload ?? {
@@ -1239,8 +1239,8 @@ export class SessionStore {
     options: RunTransitionOptions = {},
   ): Promise<RunEvent[] | undefined> {
     const workflowId = temporalWorkflowId(runId);
-    return this.db.$transaction(async (trx) => {
-      const locked = await trx.$queryRaw<Array<{ status: string }>>`
+    return this.db.$transaction(async trx => {
+      const locked = await trx.$queryRaw<Array<{status: string}>>`
         SELECT status FROM agent.service_runs
         WHERE id = ${runId}::uuid
           AND workflow_run_id = ${workflowId}
@@ -1264,7 +1264,7 @@ export class SessionStore {
         status,
         event,
         details,
-        { ...options, temporal: true },
+        {...options, temporal: true},
       );
     });
   }
@@ -1275,8 +1275,8 @@ export class SessionStore {
     action: DeclinedAction,
   ): Promise<RunEvent[] | undefined> {
     const workflowId = temporalWorkflowId(runId);
-    return this.db.$transaction(async (trx) => {
-      const locked = await trx.$queryRaw<Array<{ status: string }>>`
+    return this.db.$transaction(async trx => {
+      const locked = await trx.$queryRaw<Array<{status: string}>>`
         SELECT status FROM agent.service_runs
         WHERE id = ${runId}::uuid
           AND workflow_run_id = ${workflowId}
@@ -1304,8 +1304,8 @@ export class SessionStore {
         [runStatus],
         'cancelled',
         'run.cancelled',
-        { decision_id: decisionId, action },
-        { temporal: true, appliedDecisionId: decisionId },
+        {decision_id: decisionId, action},
+        {temporal: true, appliedDecisionId: decisionId},
       );
     });
   }
@@ -1384,7 +1384,7 @@ export class SessionStore {
     details: Record<string, unknown> = {},
     options: RunTransitionOptions = {},
   ): Promise<RunEvent[]> {
-    return this.db.$transaction((trx) =>
+    return this.db.$transaction(trx =>
       this.transitionRunInTransaction(
         trx,
         runId,
@@ -1441,7 +1441,7 @@ export class SessionStore {
       whereClauses.push(Prisma.sql`lease_until < clock_timestamp()`);
     }
 
-    const changed = await trx.$queryRaw<Array<{ id: string }>>(
+    const changed = await trx.$queryRaw<Array<{id: string}>>(
       Prisma.sql`
         UPDATE agent.service_runs
         SET ${Prisma.join(setClauses, ', ')}
@@ -1496,9 +1496,9 @@ export class SessionStore {
 
   async conversationHistory(
     runId: string,
-  ): Promise<Array<{ role: 'user' | 'assistant'; content: string }>> {
+  ): Promise<Array<{role: 'user' | 'assistant'; content: string}>> {
     const rows = await this.db.$queryRaw<
-      Array<{ goal: string; content: string }>
+      Array<{goal: string; content: string}>
     >`
       SELECT previous.goal, reply.content
       FROM agent.service_runs AS current
@@ -1513,9 +1513,9 @@ export class SessionStore {
       ORDER BY previous.accepted_revision DESC, reply.seq DESC
       LIMIT 8
     `;
-    return rows.reverse().flatMap((row) => [
-      { role: 'user' as const, content: row.goal.slice(0, 2048) },
-      { role: 'assistant' as const, content: row.content.slice(0, 4096) },
+    return rows.reverse().flatMap(row => [
+      {role: 'user' as const, content: row.goal.slice(0, 2048)},
+      {role: 'assistant' as const, content: row.content.slice(0, 4096)},
     ]);
   }
 
@@ -1541,7 +1541,7 @@ export class SessionStore {
     identity: Identity,
     sessionId: string,
     limit = 20,
-  ): Promise<{ items: Array<Record<string, unknown>>; next_cursor?: string }> {
+  ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
     const rows = await this.db.serviceRun.findMany({
       where: {
@@ -1553,12 +1553,12 @@ export class SessionStore {
           projectId: identity.projectId,
         },
       },
-      orderBy: { acceptedRevision: 'desc' },
+      orderBy: {acceptedRevision: 'desc'},
       take: safeLimit,
     });
 
     return {
-      items: rows.map((r) => ({
+      items: rows.map(r => ({
         root_run_id: r.id,
         session_id: r.sessionId,
         submission_id: r.submissionId,
@@ -1567,9 +1567,9 @@ export class SessionStore {
         goal: r.goal,
         created_at: r.createdAt.toISOString(),
         ...(r.errorCode
-          ? { error_code: r.errorCode, failure: { code: r.errorCode } }
+          ? {error_code: r.errorCode, failure: {code: r.errorCode}}
           : {}),
-        ...(r.retryOfRunId ? { retry_of_run_id: r.retryOfRunId } : {}),
+        ...(r.retryOfRunId ? {retry_of_run_id: r.retryOfRunId} : {}),
       })),
     };
   }
@@ -1602,7 +1602,7 @@ export class SessionStore {
       accepted_revision: Number(row.acceptedRevision),
       status: row.status,
       ...(row.errorCode
-        ? { error_code: row.errorCode, failure: { code: row.errorCode } }
+        ? {error_code: row.errorCode, failure: {code: row.errorCode}}
         : {}),
     };
   }
@@ -1621,7 +1621,7 @@ export class SessionStore {
           projectId: identity.projectId,
         },
       },
-      orderBy: { acceptedRevision: 'desc' },
+      orderBy: {acceptedRevision: 'desc'},
     });
 
     if (!latest) {
@@ -1636,12 +1636,12 @@ export class SessionStore {
       where: {
         sessionId: latest.sessionId,
         OR: [
-          { status: { in: ['queued', 'running', 'waiting_approval'] } },
-          { status: 'failed', errorCode: 'execution_outcome_unknown' },
+          {status: {in: ['queued', 'running', 'waiting_approval']}},
+          {status: 'failed', errorCode: 'execution_outcome_unknown'},
         ],
       },
-      select: { id: true },
-      orderBy: { acceptedRevision: 'desc' },
+      select: {id: true},
+      orderBy: {acceptedRevision: 'desc'},
     });
 
     const summary = {
@@ -1653,7 +1653,7 @@ export class SessionStore {
       ...(latest.errorCode
         ? {
             error_code: latest.errorCode,
-            failure: { code: latest.errorCode },
+            failure: {code: latest.errorCode},
           }
         : {}),
     };
@@ -1661,7 +1661,7 @@ export class SessionStore {
     return {
       active_run: isTerminalStatus(asRunStatus(latest.status)) ? null : summary,
       latest_accepted: summary,
-      unresolved_run_ids: unresolvedRows.map((row) => row.id),
+      unresolved_run_ids: unresolvedRows.map(row => row.id),
     };
   }
 
@@ -1686,13 +1686,13 @@ export class SessionStore {
     const rows = await this.db.servicePublicMessage.findMany({
       where: {
         runId,
-        ...(before || through ? { seq: seqFilter } : {}),
+        ...(before || through ? {seq: seqFilter} : {}),
       },
-      orderBy: [{ seq: 'desc' }, { partIndex: 'desc' }],
+      orderBy: [{seq: 'desc'}, {partIndex: 'desc'}],
       take: safeLimit,
     });
 
-    const items = rows.reverse().map((row) => ({
+    const items = rows.reverse().map(row => ({
       message_id: row.messageId,
       run_id: row.runId,
       conversation_id: 1,
@@ -1703,7 +1703,7 @@ export class SessionStore {
     }));
 
     const watermark = through ?? items.at(-1)?.sequence ?? '0:0';
-    return { items, through: watermark };
+    return {items, through: watermark};
   }
 
   async getMessage(
@@ -1713,7 +1713,7 @@ export class SessionStore {
   ): Promise<PublicMessageView> {
     await this.getRun(identity, runId);
     const row = await this.db.servicePublicMessage.findFirst({
-      where: { runId, messageId },
+      where: {runId, messageId},
     });
 
     if (!row) {
@@ -1734,17 +1734,17 @@ export class SessionStore {
     identity: Identity,
     runId: string,
     lastEventId?: string,
-  ): Promise<{ events: RunEvent[]; terminal: boolean }> {
+  ): Promise<{events: RunEvent[]; terminal: boolean}> {
     const run = await this.getRun(identity, runId);
     const rows = await this.db.serviceRunEvent.findMany({
       where: {
         runId,
-        ...(lastEventId ? { seq: { gt: cursorSequence(lastEventId) } } : {}),
+        ...(lastEventId ? {seq: {gt: cursorSequence(lastEventId)}} : {}),
       },
-      orderBy: { seq: 'asc' },
+      orderBy: {seq: 'asc'},
     });
     return {
-      events: rows.map((row) => ({
+      events: rows.map(row => ({
         id: `${row.seq}:0`,
         seq: Number(row.seq),
         runId: row.runId,
@@ -1762,14 +1762,14 @@ export class SessionStore {
       org_id: row.orgId,
       scope_id: row.scopeId,
       project_id: row.projectId,
-      ...(row.canvasId ? { canvas_id: row.canvasId } : {}),
+      ...(row.canvasId ? {canvas_id: row.canvasId} : {}),
       title: row.title,
       execution_revision: Number(row.executionRevision),
       pinned: row.pinned,
-      ...(row.archivedAt ? { archived_at: row.archivedAt.toISOString() } : {}),
+      ...(row.archivedAt ? {archived_at: row.archivedAt.toISOString()} : {}),
       created_at: row.createdAt.toISOString(),
       ...(row.lastInputAt
-        ? { last_input_at: row.lastInputAt.toISOString() }
+        ? {last_input_at: row.lastInputAt.toISOString()}
         : {}),
     };
   }
@@ -1785,10 +1785,10 @@ export class SessionStore {
   private async reserveBudget(
     runId: string,
     kind: 'model' | 'tool',
-  ): Promise<{ allowed: boolean; used: number; max: number }> {
+  ): Promise<{allowed: boolean; used: number; max: number}> {
     const updated =
       kind === 'model'
-        ? await this.db.$queryRaw<Array<{ used: number; max: number }>>`
+        ? await this.db.$queryRaw<Array<{used: number; max: number}>>`
             UPDATE agent.service_runs
             SET used_model_requests = used_model_requests + 1,
                 updated_at = clock_timestamp()
@@ -1796,7 +1796,7 @@ export class SessionStore {
               AND used_model_requests < max_model_requests
             RETURNING used_model_requests AS used, max_model_requests AS max
           `
-        : await this.db.$queryRaw<Array<{ used: number; max: number }>>`
+        : await this.db.$queryRaw<Array<{used: number; max: number}>>`
             UPDATE agent.service_runs
             SET used_tool_steps = used_tool_steps + 1,
                 updated_at = clock_timestamp()
@@ -1805,11 +1805,11 @@ export class SessionStore {
             RETURNING used_tool_steps AS used, max_tool_steps AS max
           `;
     if (updated[0]) {
-      return { allowed: true, used: updated[0].used, max: updated[0].max };
+      return {allowed: true, used: updated[0].used, max: updated[0].max};
     }
 
     const current = await this.db.serviceRun.findUnique({
-      where: { id: runId },
+      where: {id: runId},
       select: {
         usedModelRequests: true,
         maxModelRequests: true,
@@ -1817,7 +1817,7 @@ export class SessionStore {
         maxToolSteps: true,
       },
     });
-    if (!current) return { allowed: false, used: 0, max: 0 };
+    if (!current) return {allowed: false, used: 0, max: 0};
     return kind === 'model'
       ? {
           allowed: false,
@@ -1834,13 +1834,13 @@ export class SessionStore {
   private async buildRunView(row: ServiceRun): Promise<RunView> {
     const [events, messages] = await Promise.all([
       this.db.serviceRunEvent.findMany({
-        where: { runId: row.id },
-        orderBy: { seq: 'asc' },
+        where: {runId: row.id},
+        orderBy: {seq: 'asc'},
         take: 100,
       }),
       this.db.servicePublicMessage.findMany({
-        where: { runId: row.id },
-        orderBy: { seq: 'asc' },
+        where: {runId: row.id},
+        orderBy: {seq: 'asc'},
         take: 50,
       }),
     ]);
@@ -1849,9 +1849,9 @@ export class SessionStore {
       row.status === 'waiting_approval' &&
       row.workflowRunId === temporalWorkflowId(row.id)
         ? await this.db.serviceRunEvent.findFirst({
-            where: { runId: row.id, eventType: 'approval.required' },
-            select: { payload: true },
-            orderBy: { seq: 'desc' },
+            where: {runId: row.id, eventType: 'approval.required'},
+            select: {payload: true},
+            orderBy: {seq: 'desc'},
           })
         : null;
     const proposal = pending
@@ -1866,8 +1866,8 @@ export class SessionStore {
       session_id: row.sessionId,
       submission_id: row.submissionId,
       goal: row.goal,
-      ...(row.input ? { input: asRecord(row.input) } : {}),
-      ...(row.retryOfRunId ? { retry_of_run_id: row.retryOfRunId } : {}),
+      ...(row.input ? {input: asRecord(row.input)} : {}),
+      ...(row.retryOfRunId ? {retry_of_run_id: row.retryOfRunId} : {}),
       manifest: asRecord(row.manifest),
       execution_available: true,
       state: {
@@ -1879,14 +1879,14 @@ export class SessionStore {
             }
           : {}),
         execution_revision: Number(row.acceptedRevision),
-        ...(row.workflowRunId ? { workflow_run_id: row.workflowRunId } : {}),
+        ...(row.workflowRunId ? {workflow_run_id: row.workflowRunId} : {}),
         ...(row.errorCode
-          ? { error_code: row.errorCode, failure: { code: row.errorCode } }
+          ? {error_code: row.errorCode, failure: {code: row.errorCode}}
           : {}),
       },
       snapshot_cursor: `${lastSeq}:0`,
       messages_page: {
-        items: messages.map((m) => ({
+        items: messages.map(m => ({
           message_id: m.messageId,
           run_id: m.runId,
           conversation_id: 1,
@@ -1897,7 +1897,7 @@ export class SessionStore {
         })),
         through: `${messages.at(-1)?.seq ?? '0'}:0`,
       },
-      events: events.map((e) => ({
+      events: events.map(e => ({
         event_type: e.eventType,
         payload: asRecord(e.payload),
       })),

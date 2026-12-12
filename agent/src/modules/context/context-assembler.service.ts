@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import type { OrchestrationAuditSummary } from '../orchestration/orchestration.types.js';
-import { ReasoningSanitizerService } from '../reasoning/reasoning-sanitizer.service.js';
-import type { PublicHistoryTurn } from '../reasoning/reasoning-sanitizer.service.js';
+import {Injectable} from '@nestjs/common';
+import type {OrchestrationAuditSummary} from '../orchestration/orchestration.types.js';
+import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
+import type {PublicHistoryTurn} from '../reasoning/reasoning-sanitizer.service.js';
 import {
   TokenBudgetService,
   type TokenBudgetConfig,
@@ -83,7 +83,7 @@ export interface ContextManifest {
 
 export interface AssembledContext {
   systemPrompt: string;
-  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  history: Array<{role: 'user' | 'assistant'; content: string}>;
   userPrompt: string;
   manifest: ContextManifest;
 }
@@ -124,10 +124,10 @@ export class ContextAssemblerService {
       input.evidence?.length ? UNTRUSTED_EVIDENCE_GUARD : undefined,
       hasMemoryLayers ? CONFLICT_PRECEDENCE_RULE : undefined,
       input.confirmedConstraints?.length
-        ? `已确认约束（必须遵守）：\n${input.confirmedConstraints.map((c) => `- ${c}`).join('\n')}`
+        ? `已确认约束（必须遵守）：\n${input.confirmedConstraints.map(c => `- ${c}`).join('\n')}`
         : undefined,
       input.preferences?.length
-        ? `创作者显式偏好（如与项目约定冲突请服从项目约定）：\n${input.preferences.map((p) => `- ${p}`).join('\n')}`
+        ? `创作者显式偏好（如与项目约定冲突请服从项目约定）：\n${input.preferences.map(p => `- ${p}`).join('\n')}`
         : undefined,
     ].filter((s): s is string => Boolean(s && s.length > 0));
 
@@ -175,7 +175,7 @@ export class ContextAssemblerService {
               headerOverhead +
               this.tokenBudget.estimateTokens(`${prefix}${finalExcerpt}`);
             if (usedTokens + finalCost <= budget.availableInputTokens) {
-              includedEvidence.push({ ...item, excerpt: finalExcerpt });
+              includedEvidence.push({...item, excerpt: finalExcerpt});
               usedTokens += finalCost;
               continue;
             }
@@ -204,7 +204,7 @@ export class ContextAssemblerService {
       this.reasoningSanitizer.stripReasoningFromCrossTurnHistory(
         input.recentHistory ?? [],
       );
-    const keptReversed: Array<{ role: 'user' | 'assistant'; content: string }> =
+    const keptReversed: Array<{role: 'user' | 'assistant'; content: string}> =
       [];
     let droppedHistoryCount = 0;
     for (let i = cleanHistory.length - 1; i >= 0; i -= 1) {
@@ -254,7 +254,7 @@ export class ContextAssemblerService {
       extraSystemParts.push(
         `${EVIDENCE_HEADER}${includedEvidence
           .map(
-            (e) =>
+            e =>
               `<untrusted_project_evidence citation="${e.citation}" title="${e.title.replace(/"/g, "'")}" version="${e.version.slice(0, 8)}">\n[${e.citation}] ${e.title} (${e.version.slice(0, 8)}): ${e.excerpt}\n</untrusted_project_evidence>`,
           )
           .join('\n')}`,
@@ -263,14 +263,14 @@ export class ContextAssemblerService {
     if (includedSummaries.length > 0) {
       extraSystemParts.push(
         `${SUMMARY_HEADER}${includedSummaries
-          .map((s) => `[#${s.fromSeq}-${s.throughSeq}] ${s.summaryText}`)
+          .map(s => `[#${s.fromSeq}-${s.throughSeq}] ${s.summaryText}`)
           .join('\n')}`,
       );
     }
     if (includedCrossSession.length > 0) {
       extraSystemParts.push(
         `${CROSS_SESSION_HEADER}${includedCrossSession
-          .map((m) => {
+          .map(m => {
             const dateTag = m.createdAt ? `${m.createdAt.slice(0, 10)} ` : '';
             return `- (${dateTag}历史会话) ${m.summaryText}`;
           })
@@ -286,18 +286,18 @@ export class ContextAssemblerService {
       compactionRecommended:
         usedTokens >= budget.compactionThresholdTokens ||
         droppedHistoryCount > 0,
-      includedSummaryIds: includedSummaries.map((s) => s.id),
-      includedCrossSessionMemoryIds: includedCrossSession.map((m) => m.id),
+      includedSummaryIds: includedSummaries.map(s => s.id),
+      includedCrossSessionMemoryIds: includedCrossSession.map(m => m.id),
       includedPreferenceKeys: input.preferenceKeys
         ? [...input.preferenceKeys]
         : [],
       ...(input.projectMemoryVersion
-        ? { projectMemoryVersion: input.projectMemoryVersion }
+        ? {projectMemoryVersion: input.projectMemoryVersion}
         : {}),
       ...(input.projectEvidenceVersion
-        ? { projectEvidenceVersion: input.projectEvidenceVersion }
+        ? {projectEvidenceVersion: input.projectEvidenceVersion}
         : {}),
-      includedEvidenceCitations: includedEvidence.map((e) => e.citation),
+      includedEvidenceCitations: includedEvidence.map(e => e.citation),
       droppedHistoryCount,
       droppedEvidenceCount,
       droppedCrossSessionCount,

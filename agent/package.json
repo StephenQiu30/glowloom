@@ -7,9 +7,9 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "postinstall": "test -f prisma/schema.prisma && pnpm run prisma:generate || true",
+    "postinstall": "if test -f prisma/schema.prisma; then pnpm run prisma:generate; fi",
     "prisma:generate": "prisma generate",
-    "proto:generate": "protoc -I ../backend/api/proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=src/generated/proto --ts_proto_opt=nestJs=true,addGrpcMetadata=true,esModuleInterop=true,importSuffix=.js,useOptionals=messages,snakeToCamel=false ../backend/api/proto/glowloom/agent/runtime.proto",
+    "proto:generate": "protoc -I ../backend/api/proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=src/generated/proto --ts_proto_opt=annotateFilesWithVersion=false,nestJs=true,addGrpcMetadata=true,esModuleInterop=true,importSuffix=.js,useOptionals=messages,snakeToCamel=false ../backend/api/proto/glowloom/agent/runtime.proto",
     "dev": "pnpm run build && sh -c 'node_modules/.bin/tsc --watch -p tsconfig.build.json & compiler=$!; trap \"kill $compiler 2>/dev/null || true\" EXIT; node --watch --enable-source-maps dist/src/main.js'",
     "start": "node --enable-source-maps dist/src/main.js",
     "skills:sync": "node dist/src/modules/skill/skill-sync.cli.js",
@@ -17,7 +17,8 @@
     "build": "pnpm run prisma:generate && node --input-type=module -e 'import { rmSync } from \"node:fs\"; rmSync(\"dist/src\", { recursive: true, force: true })' && tsc -p tsconfig.build.json && node dist/src/modules/orchestration/temporal/temporal-workflow.bundler.js",
     "lint": "eslint .",
     "format:check": "prettier --check .",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
+    "format": "prettier --write ."
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.108",
@@ -61,7 +62,7 @@
     "jest": "30.5.2",
     "prettier": "3.9.9",
     "prisma": "7.10.1",
-    "ts-proto": "^2.11.2",
+    "ts-proto": "2.23.11",
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.1"
   }

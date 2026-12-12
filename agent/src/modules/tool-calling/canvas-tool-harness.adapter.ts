@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import type { BudgetReservation } from '../orchestration/run-budget.types.js';
+import {createHash} from 'node:crypto';
+import type {BudgetReservation} from '../orchestration/run-budget.types.js';
 
 export const MAX_CANVAS_VIEW_BYTES = 39_000;
 const MAX_INLINE_FIELD_BYTES = 1_500;
@@ -158,13 +158,13 @@ function sanitizeNodeField(
   nodeId: string,
   fieldPath: string,
   value: unknown,
-): { value: unknown; complete: boolean } {
+): {value: unknown; complete: boolean} {
   const serialized = JSON.stringify(value);
   if (
     serialized === undefined ||
     Buffer.byteLength(serialized, 'utf8') <= MAX_INLINE_FIELD_BYTES
   ) {
-    return { value, complete: true };
+    return {value, complete: true};
   }
 
   if (typeof value === 'string') {
@@ -173,7 +173,7 @@ function sanitizeNodeField(
         preview: value.slice(0, 400),
         totalChars: value.length,
         complete: false,
-        readRef: { nodeId, fieldPath },
+        readRef: {nodeId, fieldPath},
       },
       complete: false,
     };
@@ -184,7 +184,7 @@ function sanitizeNodeField(
       summaryType: Array.isArray(value) ? 'array' : typeof value,
       byteLength: Buffer.byteLength(serialized, 'utf8'),
       complete: false,
-      readRef: { nodeId, fieldPath },
+      readRef: {nodeId, fieldPath},
     },
     complete: false,
   };
@@ -200,7 +200,7 @@ export function projectCanvasReadView(
 ): UnknownRecord {
   const record = asRecord(rawCanvas);
   if (!record) {
-    return { complete: true, data: rawCanvas };
+    return {complete: true, data: rawCanvas};
   }
 
   const revision =
@@ -210,9 +210,9 @@ export function projectCanvasReadView(
         ? record.version
         : 0;
   const document = {
-    ...(typeof record.id === 'string' ? { id: record.id.slice(0, 128) } : {}),
+    ...(typeof record.id === 'string' ? {id: record.id.slice(0, 128)} : {}),
     ...(typeof record.name === 'string'
-      ? { name: record.name.slice(0, 256) }
+      ? {name: record.name.slice(0, 256)}
       : {}),
   };
   const rawNodes = Array.isArray(record.nodes) ? record.nodes : [];
@@ -307,7 +307,7 @@ export function projectCanvasReadView(
     recordsComplete,
     edgesComplete,
     complete: recordsComplete && edgesComplete && fieldsComplete,
-    ...(recordsComplete ? {} : { nextOffset: nodesPage.length }),
+    ...(recordsComplete ? {} : {nextOffset: nodesPage.length}),
   };
 }
 
@@ -353,12 +353,12 @@ function isTerminalTask(task: UnknownRecord): {
 } {
   const status = String(task.status ?? task.state ?? '').toLowerCase();
   if (status === 'completed' || status === 'succeeded' || status === 'ready') {
-    return { done: true, failed: false };
+    return {done: true, failed: false};
   }
   if (status === 'failed' || status === 'cancelled' || status === 'canceled') {
-    return { done: true, failed: true };
+    return {done: true, failed: true};
   }
-  return { done: false, failed: false };
+  return {done: false, failed: false};
 }
 
 /**
@@ -425,7 +425,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         }
       } else if (taskGetTool?.execute) {
         const fetched = await Promise.all(
-          taskIds.map((taskId) => taskGetTool.execute!({ taskId })),
+          taskIds.map(taskId => taskGetTool.execute!({taskId})),
         );
         batchTasks = fetched
           .map(asRecord)
@@ -472,19 +472,19 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         return {
           status: failed > 0 ? 'failed' : 'completed',
           taskIds,
-          tasks: taskIds.map((id) => observed.get(id)),
+          tasks: taskIds.map(id => observed.get(id)),
         };
       }
 
       if (!taskWaitTool?.execute) {
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        await new Promise(resolve => setTimeout(resolve, 1_000));
       }
     }
 
     await options.onTaskProgress?.({
       taskIds,
       completed: [...observed.values()].filter(
-        (task) => isTerminalTask(task).done && !isTerminalTask(task).failed,
+        task => isTerminalTask(task).done && !isTerminalTask(task).failed,
       ).length,
       total: taskIds.length,
       status: 'yielded_pending',
@@ -493,7 +493,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
     return {
       status: 'yielded_pending',
       taskIds,
-      tasks: taskIds.map((id) => observed.get(id) ?? { id, status: 'running' }),
+      tasks: taskIds.map(id => observed.get(id) ?? {id, status: 'running'}),
       message:
         '异步媒体任务仍在后台生成中，已安全让出本轮回合，请待任务完成后继续。',
     };
@@ -534,7 +534,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           throw new CanvasConflictCircuitOpenError();
         }
 
-        let effectiveInput = { ...input };
+        let effectiveInput = {...input};
 
         if (REBASABLE_CANVAS_WRITES.has(canon) && knownRevision !== undefined) {
           if (
@@ -564,8 +564,8 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           effectiveInput = {
             ...effectiveInput,
             ...(IDEMPOTENT_CANVAS_MCP_WRITES.has(canon)
-              ? { operation_id: opId }
-              : { operationId: opId }),
+              ? {operation_id: opId}
+              : {operationId: opId}),
           };
         }
 
@@ -631,7 +631,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         ) {
           const createdNodes = Array.isArray(parsedReceipt.created_nodes)
             ? parsedReceipt.created_nodes
-                .map((item) => asRecord(item)?.node_id)
+                .map(item => asRecord(item)?.node_id)
                 .filter((id): id is string => typeof id === 'string')
             : [];
           const focusNodeId =
@@ -647,11 +647,11 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           const bounds = asRecord(parsedReceipt.bounds);
           await options.onCanvasSceneApplied?.({
             canvasId: parsedReceipt.canvas_id,
-            ...(focusNodeId ? { focusNodeId } : {}),
+            ...(focusNodeId ? {focusNodeId} : {}),
             createdNodeIds: createdNodes,
             createdCount,
-            ...(nextRevision !== undefined ? { revision: nextRevision } : {}),
-            ...(bounds ? { bounds } : {}),
+            ...(nextRevision !== undefined ? {revision: nextRevision} : {}),
+            ...(bounds ? {bounds} : {}),
           });
         }
 

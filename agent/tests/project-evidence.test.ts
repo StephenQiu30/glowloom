@@ -1,5 +1,5 @@
-import { expect, it } from '@jest/globals';
-import { RunEvidence } from '../src/modules/rag/run-evidence.store.js';
+import {expect, it} from '@jest/globals';
+import {RunEvidence} from '../src/modules/rag/run-evidence.store.js';
 
 const pin = {
   kind: 'prop',
@@ -7,18 +7,18 @@ const pin = {
   part: 1,
   version: 'a'.repeat(64),
 };
-const item = { ...pin, title: '铜扣红箱', excerpt: '右侧有一道划痕' };
+const item = {...pin, title: '铜扣红箱', excerpt: '右侧有一道划痕'};
 const receipt = (status: string, items: unknown[]) => ({
   content: [
     {
       type: 'text',
-      text: JSON.stringify({ status: 'completed', result: { status, items } }),
+      text: JSON.stringify({status: 'completed', result: {status, items}}),
     },
   ],
 });
 const finding = (judgment: string, citations: string[]) =>
   JSON.stringify({
-    findings: [{ judgment, statement: '道具右侧有划痕。', citations }],
+    findings: [{judgment, statement: '道具右侧有划痕。', citations}],
   });
 
 it('only grounds a judgment in a current source opened in this run', () => {
@@ -29,7 +29,7 @@ it('only grounds a judgment in a current source opened in this run', () => {
   expect(() => run.review(finding('supported', []))).toThrow();
   run.observe('read_project_evidence', receipt('ok', [item]));
   run.observe('read_project_evidence', receipt('ok', [item]));
-  expect(run.sources).toEqual([{ key: 'E1', ...pin, title: item.title }]);
+  expect(run.sources).toEqual([{key: 'E1', ...pin, title: item.title}]);
   expect(run.review(finding('supported', ['E1']))).toContain('[E1]');
   expect(() => run.review(finding('contradicted', ['E2']))).toThrow();
 });
@@ -47,22 +47,22 @@ it('permits an explicit gap only after a real lookup and never records a failed 
 
 it('requires opened original passages from distinct adopted episodes for each conclusive finding', () => {
   const run = new RunEvidence();
-  const first = { ...item, kind: 'episode_passage' };
+  const first = {...item, kind: 'episode_passage'};
   run.observe('read_project_evidence', receipt('ok', [first]));
-  run.observe('read_project_evidence', receipt('ok', [{ ...first, part: 2 }]));
+  run.observe('read_project_evidence', receipt('ok', [{...first, part: 2}]));
   run.observe('read_project_evidence', receipt('ok', [item]));
   expect(() => run.review(finding('supported', ['E1', 'E2', 'E3']), 2)).toThrow(
     '不同分集',
   );
   run.observe(
     'mcp__reference__read_project_evidence',
-    receipt('ok', [{ ...first, id: '50849d36-40ee-4377-8228-716772505455' }]),
+    receipt('ok', [{...first, id: '50849d36-40ee-4377-8228-716772505455'}]),
   );
   expect(run.sources).toHaveLength(3);
   expect(run.review(finding('insufficient', ['E1']), 2)).toContain('证据不足');
   run.observe(
     'read_project_evidence',
-    receipt('ok', [{ ...first, id: '50849d36-40ee-4377-8228-716772505455' }]),
+    receipt('ok', [{...first, id: '50849d36-40ee-4377-8228-716772505455'}]),
   );
   expect(run.review(finding('contradicted', ['E1', 'E4']), 2)).toContain(
     '[E1] [E4]',

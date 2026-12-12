@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import {Pool} from 'pg';
 
 export function createRuntimePool(
   connectionString: string,
@@ -17,5 +17,5 @@ export function createRuntimePool(
 }
 
 export function createSkillSyncPool(connectionString: string): Pool {
-  return new Pool({ connectionString, max: 2 });
+  return new Pool({connectionString, max: 2});
 }

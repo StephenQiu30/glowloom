@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { AgentError } from '../../common/errors/agent.errors.js';
-import { GatewayOrchestratorService } from '../gateway/gateway-orchestrator.service.js';
-import type { ProjectEvidenceEmbeddingProvider } from './rag.types.js';
+import {Injectable} from '@nestjs/common';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
+import type {ProjectEvidenceEmbeddingProvider} from './rag.types.js';
 
 /**
  * Project RAG embedding adapter. It keeps the project policy context attached
@@ -19,8 +19,8 @@ export class GatewayProjectEvidenceEmbeddingProvider implements ProjectEvidenceE
       idempotencyKey: input.idempotencyKey,
       modelKey: input.modelKey,
       values: [input.text],
-      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.timeoutMs !== undefined ? {timeoutMs: input.timeoutMs} : {}),
+      ...(input.signal ? {signal: input.signal} : {}),
       projectEvidence: input.projectEvidence,
     });
 
@@ -35,7 +35,7 @@ export class GatewayProjectEvidenceEmbeddingProvider implements ProjectEvidenceE
     if (
       !vector ||
       vector.length === 0 ||
-      vector.some((value) => !Number.isFinite(value))
+      vector.some(value => !Number.isFinite(value))
     ) {
       throw new AgentError(
         'invalid_request',

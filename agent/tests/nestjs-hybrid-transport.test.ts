@@ -1,12 +1,9 @@
-import { createServer as createNetServer } from 'node:net';
+import {createServer as createNetServer} from 'node:net';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { describe, expect, it } from '@jest/globals';
-import {
-  resolveRuntimeProtoPath,
-  startAgentHybridServer,
-} from '../src/main.js';
-import type { AgentApplication } from '../src/modules/session/session.types.js';
+import {describe, expect, it} from '@jest/globals';
+import {resolveRuntimeProtoPath, startAgentHybridServer} from '../src/main.js';
+import type {AgentApplication} from '../src/modules/session/session.types.js';
 
 function allocateFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -79,7 +76,7 @@ describe('NestJS 11 + Fastify 5 + ts-proto gRPC Hybrid Server', () => {
           httpPort: address.port,
           grpcAddr: `${host}:${grpcPort}`,
         }),
-      ).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      ).rejects.toMatchObject({code: 'EADDRINUSE'});
       await new Promise<void>((resolve, reject) =>
         probe.once('error', reject).listen(grpcPort, host, resolve),
       );
@@ -135,24 +132,24 @@ describe('NestJS 11 + Fastify 5 + ts-proto gRPC Hybrid Server', () => {
 
       const readyBefore = await fetch(`http://${server.httpAddress}/readyz`);
       expect(readyBefore.status).toBe(200);
-      expect(await readyBefore.json()).toEqual({ ready: true });
+      expect(await readyBefore.json()).toEqual({ready: true});
 
       server.markDraining();
       const readyDraining = await fetch(`http://${server.httpAddress}/readyz`);
       expect(readyDraining.status).toBe(503);
-      expect(await readyDraining.json()).toEqual({ ready: false });
+      expect(await readyDraining.json()).toEqual({ready: false});
 
       // 2. Unauthenticated gRPC health check
-      const healthGrpc = await new Promise<{ status: string }>(
+      const healthGrpc = await new Promise<{status: string}>(
         (resolve, reject) => {
           runtimeClient.CheckHealth!(
             {},
-            (err: grpc.ServiceError | null, res: { status: string }) =>
+            (err: grpc.ServiceError | null, res: {status: string}) =>
               err ? reject(err) : resolve(res),
           );
         },
       );
-      expect(healthGrpc).toEqual({ status: 'SERVING' });
+      expect(healthGrpc).toEqual({status: 'SERVING'});
 
       // 3. Guard rejects missing auth metadata
       await expect(
@@ -163,7 +160,7 @@ describe('NestJS 11 + Fastify 5 + ts-proto gRPC Hybrid Server', () => {
               err ? reject(err) : resolve(res),
           );
         }),
-      ).rejects.toMatchObject({ code: grpc.status.UNAUTHENTICATED });
+      ).rejects.toMatchObject({code: grpc.status.UNAUTHENTICATED});
 
       // 4. Authenticated strongly-typed ListBuiltinSkills & EstimateVideoTokens
       const meta = new grpc.Metadata();
@@ -175,14 +172,14 @@ describe('NestJS 11 + Fastify 5 + ts-proto gRPC Hybrid Server', () => {
       );
 
       const skillsRes = await new Promise<{
-        skills: Array<{ name: string; source_kind: string }>;
+        skills: Array<{name: string; source_kind: string}>;
       }>((resolve, reject) => {
         runtimeClient.ListBuiltinSkills!(
           {},
           meta,
           (
             err: grpc.ServiceError | null,
-            res: { skills: Array<{ name: string; source_kind: string }> },
+            res: {skills: Array<{name: string; source_kind: string}>},
           ) => (err ? reject(err) : resolve(res)),
         );
       });
@@ -191,7 +188,7 @@ describe('NestJS 11 + Fastify 5 + ts-proto gRPC Hybrid Server', () => {
         source_kind: 'builtin',
       });
 
-      const videoRes = await new Promise<{ tokens: string }>(
+      const videoRes = await new Promise<{tokens: string}>(
         (resolve, reject) => {
           gatewayClient.EstimateVideoTokens!(
             {
@@ -204,7 +201,7 @@ describe('NestJS 11 + Fastify 5 + ts-proto gRPC Hybrid Server', () => {
               maximum_tokens: 1000000,
             },
             meta,
-            (err: grpc.ServiceError | null, res: { tokens: string }) =>
+            (err: grpc.ServiceError | null, res: {tokens: string}) =>
               err ? reject(err) : resolve(res),
           );
         },

@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
-import { z } from 'zod';
-import { pinnedSkillSchema } from '../../skill/skill-definition.loader.js';
+import {createHash} from 'node:crypto';
+import {z} from 'zod';
+import {pinnedSkillSchema} from '../../skill/skill-definition.loader.js';
 
 const key = z.string().min(1).max(100);
 const nodeSchema = z
@@ -43,7 +43,7 @@ export type CanvasWorkflow = z.infer<typeof canvasWorkflowSchema>;
 export type CanvasStage = z.infer<typeof nodeSchema>;
 
 export function orderCanvasNodes(graph: CanvasWorkflow): CanvasStage[] {
-  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   if (nodes.size !== graph.nodes.length)
     throw new Error('Duplicate workflow node');
   const visiting = new Set<string>();
@@ -62,7 +62,7 @@ export function orderCanvasNodes(graph: CanvasWorkflow): CanvasStage[] {
     visited.add(id);
     ordered.push(node);
   }
-  graph.nodes.forEach((node) => visit(node.id));
+  graph.nodes.forEach(node => visit(node.id));
   return ordered;
 }
 
@@ -70,10 +70,10 @@ const resultSchema = z.object({
   nodeId: key,
   title: z.string(),
   skillDigest: pinnedSkillSchema.shape.digest,
-  text: z.string().refine((text) => text.trim().length > 0),
+  text: z.string().refine(text => text.trim().length > 0),
 });
 export type CanvasStageResult = z.infer<typeof resultSchema>;
-const workflowInput = z.object({ runId: z.uuid() });
+const workflowInput = z.object({runId: z.uuid()});
 
 export type CanvasStageRunner = (
   stage: CanvasStage,
@@ -96,7 +96,7 @@ export interface CanvasStepSnapshot {
 export type CanvasWorkflowRunOutcome =
   | {
       status: 'success';
-      result: { results: CanvasStageResult[] };
+      result: {results: CanvasStageResult[]};
       steps: Record<string, CanvasStepSnapshot>;
     }
   | {
@@ -120,31 +120,31 @@ export function createCanvasWorkflow(
   const ordered = structuredClone(
     orderCanvasNodes(canvasWorkflowSchema.parse(graph)),
   );
-  const runs = new Map<string, { steps: Record<string, CanvasStepSnapshot> }>();
+  const runs = new Map<string, {steps: Record<string, CanvasStepSnapshot>}>();
   return {
     id: 'canvas-skill-workflow' as const,
     async getWorkflowRunById(runId: string) {
       return runs.get(runId);
     },
-    async createRun(options?: { runId?: string }) {
+    async createRun(options?: {runId?: string}) {
       const controller = new AbortController();
       return {
         async cancel(): Promise<void> {
           controller.abort();
         },
         async start(params: {
-          inputData: { runId: string };
+          inputData: {runId: string};
         }): Promise<CanvasWorkflowRunOutcome> {
-          const { runId } = workflowInput.parse(params.inputData);
+          const {runId} = workflowInput.parse(params.inputData);
           const steps: Record<string, CanvasStepSnapshot> = Object.create(null);
-          runs.set(options?.runId ?? runId, { steps });
+          runs.set(options?.runId ?? runId, {steps});
           const byNodeId = new Map<string, CanvasStageResult>();
           for (const node of ordered) {
             if (controller.signal.aborted) {
-              return { status: 'cancelled', steps };
+              return {status: 'cancelled', steps};
             }
             const stepId = canvasStageStepId(node.id);
-            const upstream = node.after.map((depId) => {
+            const upstream = node.after.map(depId => {
               const res = byNodeId.get(depId);
               if (!res) {
                 throw new Error(`Missing upstream output for node: ${depId}`);
@@ -154,7 +154,7 @@ export function createCanvasWorkflow(
             try {
               const raw = await executeStage(node, upstream, controller.signal);
               if (controller.signal.aborted) {
-                return { status: 'cancelled', steps };
+                return {status: 'cancelled', steps};
               }
               const parsed = resultSchema.parse(raw);
               if (parsed.nodeId !== node.id || parsed.title !== node.title) {
@@ -163,12 +163,12 @@ export function createCanvasWorkflow(
                 );
               }
               byNodeId.set(node.id, parsed);
-              steps[stepId] = { status: 'success', output: parsed };
+              steps[stepId] = {status: 'success', output: parsed};
             } catch (error: unknown) {
               if (controller.signal.aborted) {
-                return { status: 'cancelled', steps };
+                return {status: 'cancelled', steps};
               }
-              steps[stepId] = { status: 'failed' };
+              steps[stepId] = {status: 'failed'};
               return {
                 status: 'failed',
                 error:
@@ -180,7 +180,7 @@ export function createCanvasWorkflow(
           return {
             status: 'success',
             result: {
-              results: ordered.map((node) => byNodeId.get(node.id)!),
+              results: ordered.map(node => byNodeId.get(node.id)!),
             },
             steps,
           };

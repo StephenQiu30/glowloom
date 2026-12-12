@@ -1,30 +1,30 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-import { createServer as createNetServer } from 'node:net';
-import { fileURLToPath } from 'node:url';
+import {createHash, randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {createServer as createNetServer} from 'node:net';
+import {fileURLToPath} from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { startAgentHybridServer } from '../src/main.js';
-import { z } from 'zod';
-import { BusinessApproval } from '../src/infrastructure/go-business/approval.client.js';
-import { createPrismaDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
-import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
-import { createAgentTeam } from '../src/modules/pi/pi-team.service.js';
-import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
-import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
-import { SessionService } from '../src/modules/session/session.service.js';
-import { SessionStore } from '../src/modules/session/session.repository.js';
-import { SkillRegistry } from '../src/modules/skill/skill-definition.loader.js';
-import { runIdentifier } from '../src/infrastructure/identity/run-identifier.helper.js';
-import type { TemporalRunGateway } from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
-import { connectTemporalRuns } from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
+import {startAgentHybridServer} from '../src/main.js';
+import {z} from 'zod';
+import {BusinessApproval} from '../src/infrastructure/go-business/approval.client.js';
+import {createPrismaDatabaseBundle} from '../src/infrastructure/prisma/prisma.service.js';
+import {PipelineRegistry} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import {createAgentTeam} from '../src/modules/pi/pi-team.service.js';
+import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+import {InMemoryEventBus} from '../src/modules/session/session-event-bus.service.js';
+import {SessionService} from '../src/modules/session/session.service.js';
+import {SessionStore} from '../src/modules/session/session.repository.js';
+import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
+import {runIdentifier} from '../src/infrastructure/identity/run-identifier.helper.js';
+import type {TemporalRunGateway} from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
+import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 
-import { expect, it } from '@jest/globals';
+import {expect, it} from '@jest/globals';
 
-import { retryAssertion } from './test-mocks.js';
-import { workflowBundle } from './fixtures/workflow-bundle.js';
+import {retryAssertion} from './test-mocks.js';
+import {workflowBundle} from './fixtures/workflow-bundle.js';
 
 function allocateFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -65,7 +65,7 @@ async function runtimeRpc(
           import.meta.url,
         ),
       ),
-      { keepCase: true, longs: String },
+      {keepCase: true, longs: String},
     );
     const methods = definition[
       'glowloom.agent.AgentRuntime'
@@ -82,7 +82,7 @@ async function runtimeRpc(
         method.responseDeserialize,
         request,
         headers,
-        { deadline: Date.now() + 10_000 },
+        {deadline: Date.now() + 10_000},
         (err, value) => {
           if (err || !value) reject(err ?? new Error('Empty gRPC reply'));
           else resolve(value);
@@ -90,7 +90,7 @@ async function runtimeRpc(
       );
     });
     const wire = z
-      .object({ status_code: z.int(), payload_json: z.instanceof(Buffer) })
+      .object({status_code: z.int(), payload_json: z.instanceof(Buffer)})
       .parse(reply);
     expect(wire.status_code).toBeLessThan(300);
     return z
@@ -106,13 +106,13 @@ const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
 const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 
 (!dsn || !address ? it.skip : it).each([
-  { batch: false, loseConfirmationReply: false },
-  { batch: false, loseConfirmationReply: true },
-  { batch: true, loseConfirmationReply: true },
-  { batch: true, loseConfirmationReply: false, replacedMember: true },
+  {batch: false, loseConfirmationReply: false},
+  {batch: false, loseConfirmationReply: true},
+  {batch: true, loseConfirmationReply: true},
+  {batch: true, loseConfirmationReply: false, replacedMember: true},
 ])(
   'recovers the original quote across worker outages (batch=$batch, lost confirmation=$loseConfirmationReply, replaced member=$replacedMember)',
-  async ({ batch, loseConfirmationReply, replacedMember }) => {
+  async ({batch, loseConfirmationReply, replacedMember}) => {
     if (!address || !dsn)
       throw new Error(
         'An isolated Temporal server and PostgreSQL test database are required',
@@ -137,10 +137,10 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
     const operationId = randomUUID();
     const proposalId = randomUUID();
     const target = batch
-      ? { batch_id: operationId }
-      : { operation_id: operationId };
+      ? {batch_id: operationId}
+      : {operation_id: operationId};
     const prefix = batch ? 'operation_batch_' : 'operation_';
-    const items = [12, 30].map((price) => ({
+    const items = [12, 30].map(price => ({
       operation_id: randomUUID(),
       model_key: 'image-test',
       mode: 'image',
@@ -157,7 +157,7 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
           total_micros: 42,
           canvas_revision: 7,
         }
-      : { ...target, title: '第四集第七镜' };
+      : {...target, title: '第四集第七镜'};
     const confirmation = batch
       ? {
           ...target,
@@ -165,14 +165,14 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
           quote_total_micros: 42,
           budget_revision: 3,
           items: items
-            .map(({ operation_id }, index) => ({
+            .map(({operation_id}, index) => ({
               operation_id:
                 replacedMember && index === 0 ? randomUUID() : operation_id,
               reservation_id: operation_id,
             }))
             .reverse(),
         }
-      : { ...target, reservation_id: operationId };
+      : {...target, reservation_id: operationId};
     const candidateHash = createHash('sha256')
       .update(JSON.stringify(candidate))
       .digest('hex');
@@ -189,7 +189,7 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
     // Retain it while replacing both the SessionService and the Temporal worker.
     const business = createServer(async (req, res) => {
       function reply(status: number, body: unknown) {
-        res.writeHead(status, { 'content-type': 'application/json' });
+        res.writeHead(status, {'content-type': 'application/json'});
         res.end(JSON.stringify(body));
       }
       try {
@@ -273,15 +273,15 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
         if (paying) expect(approved).toBe(true);
         const command = z
           .object({
-            call: z.object({ call_id: z.uuid(), input_hash: z.string() }),
-            grant: z.object({ submission_id: z.uuid() }),
+            call: z.object({call_id: z.uuid(), input_hash: z.string()}),
+            grant: z.object({submission_id: z.uuid()}),
             input: z.record(z.string(), z.unknown()),
             max_micros: z.int(),
           })
           .parse(body);
         expect(command.input).toEqual({
           ...target,
-          ...(paying ? {} : { expected_canvas_revision: 7 }),
+          ...(paying ? {} : {expected_canvas_revision: 7}),
         });
         expect(command.call.input_hash).toBe(
           createHash('sha256')
@@ -403,7 +403,7 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
           await runtime.startWorker(service);
           service.startRecovery();
         }
-        return { service, runtime };
+        return {service, runtime};
       }
       const first = await openService('start-outage');
       const session = await first.service.createSession({
@@ -420,8 +420,8 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
         manifest: {
           requires_approval: true,
           ...(batch
-            ? { approval_batch_id: operationId }
-            : { approval_operation_id: operationId }),
+            ? {approval_batch_id: operationId}
+            : {approval_operation_id: operationId}),
           expected_canvas_revision: 7,
         },
       };
@@ -448,7 +448,7 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
           const view = await second.service.getRun(identity, runId);
           expect(view.state.status).toBe('waiting_approval');
           expect(
-            view.events.find((e) => e.event_type === 'approval.required')
+            view.events.find(e => e.event_type === 'approval.required')
               ?.payload,
           ).toMatchObject({
             proposal_id: proposalId,
@@ -457,7 +457,7 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
             quote_micros: 42,
           });
         },
-        { timeout: 20_000 },
+        {timeout: 20_000},
       );
       expect(confirmCount).toBe(0);
       const decision = {
@@ -466,12 +466,12 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
         decisionId,
         action: 'approve',
         authorizationRevision: 3,
-        payload: { decision_id: decisionId },
+        payload: {decision_id: decisionId},
       };
       approved = true;
       await expect(
         second.service.applyDecision(decision),
-      ).rejects.toMatchObject({ statusCode: 503 });
+      ).rejects.toMatchObject({statusCode: 503});
       await second.service.stopRecovery();
       await second.runtime.close();
       const last = await openService('normal');
@@ -484,20 +484,20 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
               error_code: 'execution_outcome_unknown',
             });
             expect(
-              view.events.some((event) => event.event_type === 'run.completed'),
+              view.events.some(event => event.event_type === 'run.completed'),
             ).toBe(false);
             return;
           }
           expect(view.state.status).toBe('completed');
           expect(
-            view.events.filter((e) => e.event_type === 'run.completed'),
+            view.events.filter(e => e.event_type === 'run.completed'),
           ).toHaveLength(1);
           expect(
-            view.events.find((event) => event.event_type === 'run.completed')
+            view.events.find(event => event.event_type === 'run.completed')
               ?.payload,
           ).toMatchObject(confirmation);
         },
-        { timeout: replacedMember ? 45_000 : 20_000 },
+        {timeout: replacedMember ? 45_000 : 20_000},
       );
       const ack = await runtimeRpc(last.service, 'ApplyDecision', {
         identity: wireIdentity,
@@ -519,12 +519,12 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
       expect(confirmCount).toBe(1);
       expect(hideReceiptReads).toBe(0);
     } finally {
-      await Promise.all(services.map((service) => service.stopRecovery()));
-      await Promise.all(workers.map((worker) => worker.close()));
+      await Promise.all(services.map(service => service.stopRecovery()));
+      await Promise.all(workers.map(worker => worker.close()));
       await Promise.all([
         storage.close(),
         promptRegistry.shutdown(),
-        new Promise<void>((resolve) => business.close(() => resolve())),
+        new Promise<void>(resolve => business.close(() => resolve())),
       ]);
     }
   },

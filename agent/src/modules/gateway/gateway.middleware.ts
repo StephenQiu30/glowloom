@@ -1,5 +1,5 @@
-import type { LanguageModelMiddleware } from 'ai';
-import type { BudgetReservation } from '../orchestration/run-budget.types.js';
+import type {LanguageModelMiddleware} from 'ai';
+import type {BudgetReservation} from '../orchestration/run-budget.types.js';
 
 export class ModelBudgetExhaustedError extends Error {
   readonly code = 'model_request_budget_exhausted';
@@ -36,13 +36,11 @@ function asRecord(value: unknown): UnknownRecord | undefined {
 
 function withAnthropicCacheControl(
   providerOptions: unknown,
-  marker: { type: 'ephemeral' } | undefined,
+  marker: {type: 'ephemeral'} | undefined,
 ): UnknownRecord | undefined {
-  const root = asRecord(providerOptions)
-    ? { ...asRecord(providerOptions) }
-    : {};
+  const root = asRecord(providerOptions) ? {...asRecord(providerOptions)} : {};
   const anthropic = asRecord(root.anthropic)
-    ? { ...asRecord(root.anthropic) }
+    ? {...asRecord(root.anthropic)}
     : {};
 
   if (marker) {
@@ -84,7 +82,7 @@ function attachCacheControlToMessage(
           type: 'ephemeral',
         }),
       };
-      return { ...message, content: nextContent };
+      return {...message, content: nextContent};
     }
     return undefined;
   }
@@ -141,7 +139,7 @@ export function pinPromptCacheAnchor<T extends UnknownRecord>(params: T): T {
         tailPart.providerOptions,
         undefined,
       );
-      const nextTail: UnknownRecord = { ...tailPart };
+      const nextTail: UnknownRecord = {...tailPart};
       if (cleanedProviderOptions) {
         nextTail.providerOptions = cleanedProviderOptions;
       } else {
@@ -164,14 +162,14 @@ export function pinPromptCacheAnchor<T extends UnknownRecord>(params: T): T {
           ...candidate,
           providerOptions: withAnthropicCacheControl(
             candidate.providerOptions,
-            { type: 'ephemeral' },
+            {type: 'ephemeral'},
           ),
         };
         placed = true;
         break;
       }
 
-      nextPrompt[lastIdx] = { ...lastMessage, content: parts };
+      nextPrompt[lastIdx] = {...lastMessage, content: parts};
 
       if (!placed) {
         for (let m = lastIdx - 1; m >= 0; m -= 1) {
@@ -194,7 +192,7 @@ export function pinPromptCacheAnchor<T extends UnknownRecord>(params: T): T {
       lastMessage.providerOptions,
       undefined,
     );
-    const nextLast: UnknownRecord = { ...lastMessage };
+    const nextLast: UnknownRecord = {...lastMessage};
     if (cleanedProviderOptions) {
       nextLast.providerOptions = cleanedProviderOptions;
     } else {
@@ -230,17 +228,17 @@ export function createHarnessModelMiddleware(
 
   return {
     specificationVersion: 'v3',
-    async transformParams({ params }) {
+    async transformParams({params}) {
       let nextParams = enableCachePinning
         ? pinPromptCacheAnchor(params as unknown as UnknownRecord)
         : (params as unknown as UnknownRecord);
 
       if (options.sessionId) {
         const providerOptions = asRecord(nextParams.providerOptions)
-          ? { ...asRecord(nextParams.providerOptions) }
+          ? {...asRecord(nextParams.providerOptions)}
           : {};
         const anthropic = asRecord(providerOptions.anthropic)
-          ? { ...asRecord(providerOptions.anthropic) }
+          ? {...asRecord(providerOptions.anthropic)}
           : {};
         if (!anthropic.userId) {
           anthropic.userId = options.sessionId;
@@ -254,7 +252,7 @@ export function createHarnessModelMiddleware(
 
       return nextParams as typeof params;
     },
-    async wrapGenerate({ doGenerate }) {
+    async wrapGenerate({doGenerate}) {
       if (options.reserveModelRequest) {
         const reservation = await options.reserveModelRequest();
         if (!reservation.allowed) {
@@ -266,7 +264,7 @@ export function createHarnessModelMiddleware(
       }
       return doGenerate();
     },
-    async wrapStream({ doStream }) {
+    async wrapStream({doStream}) {
       if (options.reserveModelRequest) {
         const reservation = await options.reserveModelRequest();
         if (!reservation.allowed) {

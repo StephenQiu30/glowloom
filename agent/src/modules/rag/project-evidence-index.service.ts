@@ -1,9 +1,9 @@
-import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
-import { createHash } from 'node:crypto';
-import { Inject, Injectable, Optional } from '@nestjs/common';
-import { z } from 'zod';
-import { AgentError } from '../../common/errors/agent.errors.js';
-import type { AgentMilvusConfig } from '../../infrastructure/milvus/milvus-client.service.js';
+import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {createHash} from 'node:crypto';
+import {Inject, Injectable, Optional} from '@nestjs/common';
+import {z} from 'zod';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import type {AgentMilvusConfig} from '../../infrastructure/milvus/milvus-client.service.js';
 import {
   ProjectEvidenceMilvusIndexService,
   type ProjectEvidenceVectorHit,
@@ -18,7 +18,7 @@ import {
   KnowledgeAuditRepository,
   type KnowledgeSourceKind,
 } from './knowledge-audit.repository.js';
-import { StructureAwareChunkerService } from './structure-aware-chunker.service.js';
+import {StructureAwareChunkerService} from './structure-aware-chunker.service.js';
 import {
   PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
   PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN,
@@ -75,17 +75,17 @@ function checkedContext(
       scopeId: parsed.identity.scopeId,
       projectId: parsed.identity.projectId,
       ...(parsed.identity.sessionId !== undefined
-        ? { sessionId: parsed.identity.sessionId }
+        ? {sessionId: parsed.identity.sessionId}
         : {}),
       ...(parsed.identity.runId !== undefined
-        ? { runId: parsed.identity.runId }
+        ? {runId: parsed.identity.runId}
         : {}),
     },
     generation: parsed.generation,
     modelReleaseId: parsed.modelReleaseId,
     profile: parsed.profile,
     modelKey: parsed.modelKey,
-    ...(parsed.indexLease ? { indexLease: parsed.indexLease } : {}),
+    ...(parsed.indexLease ? {indexLease: parsed.indexLease} : {}),
   };
 }
 
@@ -143,9 +143,9 @@ function projectEmbeddingContext(
     modelReleaseId: context.modelReleaseId,
     purpose,
     profile: context.profile,
-    ...(sourceReference ? { sourceReference } : {}),
+    ...(sourceReference ? {sourceReference} : {}),
     ...(context.indexLease && purpose === 'document'
-      ? { indexLease: context.indexLease }
+      ? {indexLease: context.indexLease}
       : {}),
   };
 }
@@ -207,16 +207,16 @@ export class ProjectEvidenceIndexService {
           sourceKind: input.sourceKind,
           sourceTitle: input.sourceTitle,
           sourceVersion: input.sourceVersion,
-          ...(input.generation ? { generation: input.generation } : {}),
-          ...(input.indexMode ? { indexMode: input.indexMode } : {}),
+          ...(input.generation ? {generation: input.generation} : {}),
+          ...(input.indexMode ? {indexMode: input.indexMode} : {}),
           report,
           ...(input.reusedVectorCount !== undefined
-            ? { reusedVectorCount: input.reusedVectorCount }
+            ? {reusedVectorCount: input.reusedVectorCount}
             : {}),
           durationMs: Date.now() - startedAt,
         })
       : undefined;
-    return { report, audit };
+    return {report, audit};
   }
 
   async indexPassages(input: {
@@ -241,7 +241,7 @@ export class ProjectEvidenceIndexService {
         400,
       );
     }
-    const passages = input.passages.map((passage) =>
+    const passages = input.passages.map(passage =>
       passageSchema.parse(passage),
     );
     const vectorIds = new Set<string>();
@@ -290,20 +290,20 @@ export class ProjectEvidenceIndexService {
             'document',
             passage.reference,
           ),
-          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.signal ? {signal: input.signal} : {}),
           ...(input.timeoutMs !== undefined
-            ? { timeoutMs: input.timeoutMs }
+            ? {timeoutMs: input.timeoutMs}
             : {}),
         });
-        results[index] = { passage, embedding };
+        results[index] = {passage, embedding};
       }
     };
 
-    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    await Promise.all(Array.from({length: concurrency}, () => worker()));
 
     const outcomes: ProjectEvidenceIndexOutcome[] = [];
     for (const entry of results) {
-      const { passage, embedding } = entry!;
+      const {passage, embedding} = entry!;
       if (embedding.settlementStatus !== 'settled') {
         outcomes.push({
           vectorId: passage.vectorId,
@@ -375,10 +375,10 @@ export class ProjectEvidenceIndexService {
       modelKey: context.modelKey,
       text: input.query,
       projectEvidence: projectEmbeddingContext(context, 'query'),
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.signal ? {signal: input.signal} : {}),
     });
     if (embedding.settlementStatus !== 'settled') {
-      return { hits: [], settlementStatus: embedding.settlementStatus };
+      return {hits: [], settlementStatus: embedding.settlementStatus};
     }
     return {
       hits: await this.milvus.search(

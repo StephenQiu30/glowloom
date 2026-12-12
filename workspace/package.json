@@ -5,11 +5,13 @@
   "packageManager": "pnpm@12.4.2",
   "scripts": {
     "build": "next build --webpack",
-    "dev": "next dev --webpack",
+    "dev": "next dev --webpack --port 1130",
     "start": "next start --hostname 127.0.0.1 --port 1130",
     "lint": "eslint .",
     "format:check": "prettier --check .",
-    "types:check": "next typegen && tsc --noEmit"
+    "types:check": "pnpm run typecheck",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --test tests/content-navigation.test.mjs"
   },
   "dependencies": {
     "cn": "^0.5.2",
@@ -35,5 +37,8 @@
     "prettier": "^3.10.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=24 <25"
   }
 }

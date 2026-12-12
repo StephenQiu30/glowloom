@@ -1,12 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { wrapLanguageModel, type EmbeddingModel, type LanguageModel } from 'ai';
-import { z } from 'zod';
-import { createHarnessModelMiddleware } from './gateway.middleware.js';
-import { HttpClientService } from '../../infrastructure/http/http-client.service.js';
+import {Injectable} from '@nestjs/common';
+import {createAnthropic} from '@ai-sdk/anthropic';
+import {createGoogleGenerativeAI} from '@ai-sdk/google';
+import {createOpenAI} from '@ai-sdk/openai';
+import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
+import {wrapLanguageModel, type EmbeddingModel, type LanguageModel} from 'ai';
+import {z} from 'zod';
+import {createHarnessModelMiddleware} from './gateway.middleware.js';
+import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
 import type {
   GatewayCandidateChannel,
   GatewayDispatchIdentity,
@@ -15,7 +15,7 @@ import type {
 const arkEmbeddingResponseSchema = z.object({
   id: z.string().min(1).max(256),
   model: z.string().min(1),
-  data: z.object({ embedding: z.array(z.number().finite()).min(1) }),
+  data: z.object({embedding: z.array(z.number().finite()).min(1)}),
   usage: z.object({
     prompt_tokens: z.number().int().positive(),
     total_tokens: z.number().int().positive(),
@@ -92,10 +92,10 @@ export class ProviderFactoryService {
   constructor(private readonly httpClient: HttpClientService) {}
 
   createLanguageModel(options: CreateProviderModelOptions): LanguageModel {
-    const { candidate, identity, timeoutMs, reserveModelRequest } = options;
+    const {candidate, identity, timeoutMs, reserveModelRequest} = options;
     const controlledFetch = this.httpClient.createControlledFetch({
       allowPrivateNetwork: candidate.allowPrivateNetwork ?? false,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(timeoutMs !== undefined ? {timeoutMs} : {}),
     });
 
     const headers: Record<string, string> = {
@@ -151,8 +151,8 @@ export class ProviderFactoryService {
     return wrapLanguageModel({
       model: baseModel,
       middleware: createHarnessModelMiddleware({
-        ...(identity.sessionId ? { sessionId: identity.sessionId } : {}),
-        ...(reserveModelRequest ? { reserveModelRequest } : {}),
+        ...(identity.sessionId ? {sessionId: identity.sessionId} : {}),
+        ...(reserveModelRequest ? {reserveModelRequest} : {}),
       }),
     });
   }
@@ -173,7 +173,7 @@ export class ProviderFactoryService {
     } = options;
     const controlledFetch = this.httpClient.createControlledFetch({
       allowPrivateNetwork: candidate.allowPrivateNetwork ?? false,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(timeoutMs !== undefined ? {timeoutMs} : {}),
     });
 
     const headers: Record<string, string> = {
@@ -252,7 +252,7 @@ export class ProviderFactoryService {
       modelId: candidate.upstreamModelId,
       maxEmbeddingsPerCall: 1,
       supportsParallelCalls: false,
-      async doEmbed({ values, abortSignal }) {
+      async doEmbed({values, abortSignal}) {
         if (values.length !== 1 || !values[0]?.trim()) {
           throw new PreSendProviderConfigurationError(
             'Ark project embedding accepts exactly one non-empty text value',
@@ -272,9 +272,9 @@ export class ProviderFactoryService {
               instructions: instruction,
               dimensions,
               encoding_format: 'float',
-              input: [{ type: 'text', text: values[0] }],
+              input: [{type: 'text', text: values[0]}],
             }),
-            ...(abortSignal ? { signal: abortSignal } : {}),
+            ...(abortSignal ? {signal: abortSignal} : {}),
           },
         );
         const body = await response.text();
@@ -315,7 +315,7 @@ export class ProviderFactoryService {
         });
         return {
           embeddings: [vector],
-          usage: { tokens: parsed.data.usage.prompt_tokens },
+          usage: {tokens: parsed.data.usage.prompt_tokens},
           warnings: [],
           response: {
             headers: responseHeaders,

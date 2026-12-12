@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import {Injectable} from '@nestjs/common';
 import type {
   DynamicSkillPackage,
   SkillCatalogProjection,
@@ -63,7 +63,7 @@ export class DynamicSkillRegistryService {
     let previewBudget = 512 * 1024;
 
     return packages
-      .filter((pkg) => {
+      .filter(pkg => {
         if (
           !pkg.catalogTitle ||
           (!filter?.projectId &&
@@ -89,7 +89,7 @@ export class DynamicSkillRegistryService {
           previewEntry.size <= previewBudget &&
           previewEntry.encoding === 'base64'
         ) {
-          const blob = pkg.blobs.find((b) => b.hash === previewEntry.blobHash);
+          const blob = pkg.blobs.find(b => b.hash === previewEntry.blobHash);
           if (blob) {
             previewBudget -= previewEntry.size;
             previewImage = `data:image/webp;base64,${blob.content}`;
@@ -106,10 +106,10 @@ export class DynamicSkillRegistryService {
           deliveryKind: pkg.runtime.deliveryKind,
           deliveryKinds: pkg.runtime.deliveryKinds,
           entries: pkg.runtime.entries,
-          ...(pkg.runtime.role ? { role: pkg.runtime.role } : {}),
+          ...(pkg.runtime.role ? {role: pkg.runtime.role} : {}),
           reasoningEffort: pkg.runtime.reasoningEffort,
-          ...(previewImage ? { previewImage } : {}),
-          ...(pkg.generationKind ? { generationKind: pkg.generationKind } : {}),
+          ...(previewImage ? {previewImage} : {}),
+          ...(pkg.generationKind ? {generationKind: pkg.generationKind} : {}),
         };
       });
   }
@@ -121,7 +121,7 @@ export class DynamicSkillRegistryService {
   async matchStudioPhrase(
     utterance: string,
     projectId: string,
-  ): Promise<{ matched?: StudioPhraseMatch; ambiguous?: StudioPhraseMatch[] }> {
+  ): Promise<{matched?: StudioPhraseMatch; ambiguous?: StudioPhraseMatch[]}> {
     const normalized = utterance.trim().toLowerCase();
     if (!normalized) return {};
     const packages = await this.discover(projectId);
@@ -136,17 +136,17 @@ export class DynamicSkillRegistryService {
         continue;
       }
       const best = pkg.runtime.studioPhrases
-        .filter((phrase) => normalized.includes(phrase.toLowerCase()))
+        .filter(phrase => normalized.includes(phrase.toLowerCase()))
         .sort((a, b) => b.length - a.length)[0];
       if (best) {
-        candidates.push({ skill: pkg, phrase: best });
+        candidates.push({skill: pkg, phrase: best});
       }
     }
     if (candidates.length === 0) return {};
     candidates.sort((a, b) => b.phrase.length - a.phrase.length);
     const topLen = candidates[0]!.phrase.length;
-    const tied = candidates.filter((c) => c.phrase.length === topLen);
-    if (tied.length > 1) return { ambiguous: tied };
-    return { matched: tied[0]! };
+    const tied = candidates.filter(c => c.phrase.length === topLen);
+    if (tied.length > 1) return {ambiguous: tied};
+    return {matched: tied[0]!};
   }
 }

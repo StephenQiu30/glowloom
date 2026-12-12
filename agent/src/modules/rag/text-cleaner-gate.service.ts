@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import {createHash} from 'node:crypto';
+import {Injectable} from '@nestjs/common';
 
 export interface CleanedTextResult {
   cleaned: string;

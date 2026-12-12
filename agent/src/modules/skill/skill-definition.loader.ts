@@ -1,14 +1,14 @@
-import { createHash } from 'node:crypto';
-import { isUtf8 } from 'node:buffer';
-import { readFile, readdir } from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {isUtf8} from 'node:buffer';
+import {readFile, readdir} from 'node:fs/promises';
 import path from 'node:path';
-import { jsonSchema } from 'ai';
-import { parse, parseDocument } from 'yaml';
+import {jsonSchema} from 'ai';
+import {parse, parseDocument} from 'yaml';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
 } from '../../config/agent.config.js';
-import { z } from 'zod';
+import {z} from 'zod';
 
 export const declarativeSkillSchema = z.object({
   name: z.string(),
@@ -30,7 +30,7 @@ const fileSchema = z.object({
 
 export const pinnedSkillSchema = declarativeSkillSchema.extend({
   digest: z.string().regex(/^[a-f0-9]{64}$/),
-  tree: z.object({ entries: z.record(z.string(), fileSchema) }),
+  tree: z.object({entries: z.record(z.string(), fileSchema)}),
   blobs: z.array(
     z.object({
       hash: z.string(),
@@ -66,12 +66,12 @@ export interface SkillWorkspace {
 function validateSkillContent(input: {
   content: string;
   directoryName: string;
-}): { valid: boolean; instructions?: string; errors: string[] } {
+}): {valid: boolean; instructions?: string; errors: string[]} {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/.exec(
     input.content,
   );
   if (!match) {
-    return { valid: false, errors: ['Missing YAML frontmatter'] };
+    return {valid: false, errors: ['Missing YAML frontmatter']};
   }
   const frontmatterRaw = match[1] ?? '';
   const body = (match[2] ?? '').trim();
@@ -107,9 +107,9 @@ function validateSkillContent(input: {
     };
   }
   if (!body) {
-    return { valid: false, errors: ['SKILL.md body must not be empty'] };
+    return {valid: false, errors: ['SKILL.md body must not be empty']};
   }
-  return { valid: true, instructions: body, errors: [] };
+  return {valid: true, instructions: body, errors: []};
 }
 
 function normalizeRelativeSkillPath(relativePath: string): string | undefined {
@@ -123,7 +123,7 @@ function normalizeRelativeSkillPath(relativePath: string): string | undefined {
     return undefined;
   }
   const parts = cleaned.split('/');
-  if (parts.some((part) => !part || part === '.' || part === '..')) {
+  if (parts.some(part => !part || part === '.' || part === '..')) {
     return undefined;
   }
   return parts.join('/');
@@ -171,7 +171,7 @@ export function pinSkill(
       name: z.string(),
       description: z.string(),
       metadata: z
-        .object({ 'glowloom-output': z.enum(['image', 'video']).optional() })
+        .object({'glowloom-output': z.enum(['image', 'video']).optional()})
         .optional(),
       'catalog-title': z.string().trim().min(1).max(128).optional(),
       'allowed-tools': z.union([z.string(), z.array(z.string())]).optional(),
@@ -204,7 +204,7 @@ export function pinSkill(
   const title =
     meta['catalog-title'] ??
     (publish ? ui?.display_name?.trim() || headline || name : undefined);
-  const tree: PinnedSkill['tree'] = { entries: Object.create(null) };
+  const tree: PinnedSkill['tree'] = {entries: Object.create(null)};
   const blobs = new Map<string, PinnedSkill['blobs'][number]>();
   const identities = [];
   for (const file of [...files.keys()].sort()) {
@@ -215,7 +215,7 @@ export function pinSkill(
     if (!data) throw new Error(`Missing Skill file: ${file}`);
     const hash = createHash('sha256').update(data).digest('hex');
     const encoding = isUtf8(data) && !data.includes(0) ? 'utf-8' : 'base64';
-    tree.entries[file] = { blobHash: hash, size: data.length, encoding };
+    tree.entries[file] = {blobHash: hash, size: data.length, encoding};
     blobs.set(hash, {
       hash,
       content: data.toString(encoding),
@@ -228,14 +228,12 @@ export function pinSkill(
     name,
     description: meta.description,
     instructions: validation.instructions,
-    ...(title
-      ? { catalogTitle: Array.from(title).slice(0, 128).join('') }
-      : {}),
+    ...(title ? {catalogTitle: Array.from(title).slice(0, 128).join('')} : {}),
     ...(ui?.short_description?.trim()
-      ? { catalogDescription: ui.short_description.trim() }
+      ? {catalogDescription: ui.short_description.trim()}
       : {}),
     ...(publish && meta.metadata?.['glowloom-output']
-      ? { generationKind: meta.metadata['glowloom-output'] }
+      ? {generationKind: meta.metadata['glowloom-output']}
       : {}),
     allowedTools:
       typeof tools === 'string'
@@ -257,13 +255,13 @@ export async function skillWorkspace(
   for (const pkg of packages) {
     if (byName.has(pkg.name)) throw new Error(`Duplicate Skill: ${pkg.name}`);
     byName.set(pkg.name, pkg);
-    blobMaps.set(pkg.name, new Map(pkg.blobs.map((blob) => [blob.hash, blob])));
+    blobMaps.set(pkg.name, new Map(pkg.blobs.map(blob => [blob.hash, blob])));
   }
 
   return {
     skills: {
       async list(): Promise<SkillSummary[]> {
-        return [...byName.values()].map((pkg) => ({
+        return [...byName.values()].map(pkg => ({
           name: pkg.name,
           description: pkg.description,
           instructions: pkg.instructions,
@@ -313,17 +311,17 @@ export function createSkillTools(
       inputSchema: jsonSchema({
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'Exact Skill name' },
+          name: {type: 'string', description: 'Exact Skill name'},
         },
         required: ['name'],
         additionalProperties: false,
       }),
       async execute(input: unknown) {
-        const { name } = activateInputSchema.parse(input);
+        const {name} = activateInputSchema.parse(input);
         const list = await skills.list();
-        const found = list.find((item) => item.name === name);
+        const found = list.find(item => item.name === name);
         if (!found) {
-          return { isError: true, error: `Unknown Skill: ${name}` };
+          return {isError: true, error: `Unknown Skill: ${name}`};
         }
         await onActivated?.(found.name);
         return {
@@ -340,7 +338,7 @@ export function createSkillTools(
       inputSchema: jsonSchema({
         type: 'object',
         properties: {
-          skillName: { type: 'string', description: 'Exact Skill name' },
+          skillName: {type: 'string', description: 'Exact Skill name'},
           path: {
             type: 'string',
             description: 'Relative path inside the Skill package',
@@ -350,7 +348,7 @@ export function createSkillTools(
         additionalProperties: false,
       }),
       async execute(input: unknown) {
-        const { skillName, path: relPath } =
+        const {skillName, path: relPath} =
           readSkillFileInputSchema.parse(input);
         const content = await skills.getAsset(skillName, relPath);
         if (!content) {
@@ -393,7 +391,7 @@ export class SkillRegistry {
   private async scan(): Promise<PinnedSkill[]> {
     const packages = new Map<string, PinnedSkill>();
     for (const dir of new Set(this.dirs)) {
-      const entries = await readdir(dir, { withFileTypes: true });
+      const entries = await readdir(dir, {withFileTypes: true});
       for (const entry of entries.sort((a, b) =>
         a.name.localeCompare(b.name),
       )) {
@@ -402,8 +400,8 @@ export class SkillRegistry {
           throw new Error(`Unsupported Skill symlink: ${entry.name}`);
         if (!entry.isDirectory()) continue;
         const directory = path.join(dir, entry.name);
-        const contents = await readdir(directory, { withFileTypes: true });
-        if (!contents.some((file) => file.name === 'SKILL.md')) continue;
+        const contents = await readdir(directory, {withFileTypes: true});
+        if (!contents.some(file => file.name === 'SKILL.md')) continue;
         if (packages.has(entry.name))
           throw new Error(`Duplicate Skill: ${entry.name}`);
         packages.set(
@@ -423,7 +421,7 @@ export class SkillRegistry {
 
   async reload(): Promise<DeclarativeSkill[]> {
     const packages = await this.discover();
-    this.skills = new Map(packages.map((pkg) => [pkg.name, pkg]));
+    this.skills = new Map(packages.map(pkg => [pkg.name, pkg]));
     return this.list();
   }
   register(skill: DeclarativeSkill): void {

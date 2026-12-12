@@ -1,13 +1,13 @@
-import { resourceDirectory } from '../src/config/agent.config.js';
+import {resourceDirectory} from '../src/config/agent.config.js';
 import {
   createDynamicPipelineWorkflow,
   PipelineRegistry,
 } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
-import { SkillRegistry } from '../src/modules/skill/skill-definition.loader.js';
-import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
+import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
+import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 
-import { beforeAll, describe, expect, it } from '@jest/globals';
+import {beforeAll, describe, expect, it} from '@jest/globals';
 
 describe('Zero-hardcoding Data-Driven Pipeline Engine & Dynamic SkillRegistry', () => {
   const skills = new SkillRegistry([
@@ -25,7 +25,7 @@ describe('Zero-hardcoding Data-Driven Pipeline Engine & Dynamic SkillRegistry', 
       pipelines,
       skills,
       prompts: new PromptRegistry(undefined, createAgentLogger('error')),
-      stageExecutor: async ({ stage }) => ({
+      stageExecutor: async ({stage}) => ({
         reviewRounds: stage.reviewer ? 1 : 0,
         summary: stage.name,
       }),
@@ -41,26 +41,26 @@ describe('Zero-hardcoding Data-Driven Pipeline Engine & Dynamic SkillRegistry', 
         projectId: 'proj-drama-1',
         pipelineId: 'fixture-review-sequence',
         requireBillableApprovals: true,
-        context: { sourceKind: 'novel_text', episodeNumber: 1 },
+        context: {sourceKind: 'novel_text', episodeNumber: 1},
       },
     });
     expect(gate1.status).toBe('suspended');
 
     const gate2 = await run.resume({
       step: 'execute-declarative-pipeline',
-      resumeData: { approved: true, decisionId: 'dec-assets-1' },
+      resumeData: {approved: true, decisionId: 'dec-assets-1'},
     });
     expect(gate2.status).toBe('suspended');
 
     const gate3 = await run.resume({
       step: 'execute-declarative-pipeline',
-      resumeData: { approved: true, decisionId: 'dec-grid-1' },
+      resumeData: {approved: true, decisionId: 'dec-grid-1'},
     });
     expect(gate3.status).toBe('suspended');
 
     const done = await run.resume({
       step: 'execute-declarative-pipeline',
-      resumeData: { approved: true, decisionId: 'dec-video-1' },
+      resumeData: {approved: true, decisionId: 'dec-video-1'},
     });
 
     expect(done.status).toBe('success');
@@ -69,7 +69,7 @@ describe('Zero-hardcoding Data-Driven Pipeline Engine & Dynamic SkillRegistry', 
       expect(done.result.completedStages).toHaveLength(6);
       expect(
         done.result.completedStages.every(
-          (s: { skillInstructionsInjected: boolean }) =>
+          (s: {skillInstructionsInjected: boolean}) =>
             s.skillInstructionsInjected,
         ),
       ).toBe(true);
@@ -127,7 +127,7 @@ describe('Zero-hardcoding Data-Driven Pipeline Engine & Dynamic SkillRegistry', 
       expect(state.status).toBe('suspended');
       state = await run.resume({
         step: 'execute-declarative-pipeline',
-        resumeData: { approved: true, decisionId: `dec-custom-${i}` },
+        resumeData: {approved: true, decisionId: `dec-custom-${i}`},
       });
     }
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import {Injectable} from '@nestjs/common';
 import type {
   ProviderReasoningOptions,
   ReasoningEffort,
@@ -46,7 +46,7 @@ export class ReasoningPolicyService {
           exposeSummary,
           providerOptions: {
             anthropic: {
-              thinking: { type: 'enabled', budgetTokens },
+              thinking: {type: 'enabled', budgetTokens},
             },
           },
         };
@@ -59,7 +59,7 @@ export class ReasoningPolicyService {
           providerOptions: {
             openai: {
               reasoningEffort: input.effort,
-              ...(exposeSummary ? { reasoningSummary: 'auto' } : {}),
+              ...(exposeSummary ? {reasoningSummary: 'auto'} : {}),
             },
           },
         };

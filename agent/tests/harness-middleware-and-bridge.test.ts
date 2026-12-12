@@ -6,31 +6,31 @@ import {
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
 } from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
-import { createGatewayModel } from '../src/modules/gateway/business-gateway.provider.js';
+import {createGatewayModel} from '../src/modules/gateway/business-gateway.provider.js';
 import {
   ModelBudgetExhaustedError,
   createHarnessModelMiddleware,
   pinPromptCacheAnchor,
 } from '../src/modules/gateway/gateway.middleware.js';
 
-import { describe, expect, it } from '@jest/globals';
+import {describe, expect, it} from '@jest/globals';
 
-import { mockFn } from './test-mocks.js';
+import {mockFn} from './test-mocks.js';
 
 describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
   it('moves Anthropic cacheControl off volatile trailing context blocks onto the preceding stable block', () => {
     const params = {
       prompt: [
-        { role: 'system', content: 'You are Glowloom Producer.' },
+        {role: 'system', content: 'You are Glowloom Producer.'},
         {
           role: 'user',
           content: [
-            { type: 'text', text: '帮我把第一集剧本拆成 6 镜分镜。' },
+            {type: 'text', text: '帮我把第一集剧本拆成 6 镜分镜。'},
             {
               type: 'text',
               text: '<canvas_changes>\nrevision 4 -> 5: node_2 updated\n</canvas_changes>',
               providerOptions: {
-                anthropic: { cacheControl: { type: 'ephemeral' } },
+                anthropic: {cacheControl: {type: 'ephemeral'}},
               },
             },
           ],
@@ -41,7 +41,7 @@ describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
     const transformed = pinPromptCacheAnchor(params);
     const userMsg = transformed.prompt[1] as {
       content: Array<{
-        providerOptions?: { anthropic?: { cacheControl?: unknown } };
+        providerOptions?: {anthropic?: {cacheControl?: unknown}};
       }>;
     };
 
@@ -61,26 +61,26 @@ describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
     const middleware = createHarnessModelMiddleware({
       sessionId: 'session-abc-123',
       reserveModelRequest: async () => {
-        if (used >= max) return { allowed: false, used, max };
+        if (used >= max) return {allowed: false, used, max};
         used += 1;
-        return { allowed: true, used, max };
+        return {allowed: true, used, max};
       },
     });
 
     const transformed = await middleware.transformParams!({
       type: 'generate',
-      params: { prompt: [{ role: 'user', content: 'hello' }] } as never,
+      params: {prompt: [{role: 'user', content: 'hello'}]} as never,
       model: {} as never,
     });
     expect(
       (
         transformed as unknown as {
-          providerOptions?: { anthropic?: { userId?: string } };
+          providerOptions?: {anthropic?: {userId?: string}};
         }
       ).providerOptions?.anthropic?.userId,
     ).toBe('session-abc-123');
 
-    const doGenerate = mockFn().mockResolvedValue({ text: 'ok' });
+    const doGenerate = mockFn().mockResolvedValue({text: 'ok'});
     await middleware.wrapGenerate!({
       doGenerate,
       doStream: mockFn(),
@@ -122,7 +122,7 @@ describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
       'anthropic',
       'google',
     ] as const) {
-      const model = createGatewayModel(baseConfig, identity, { protocol });
+      const model = createGatewayModel(baseConfig, identity, {protocol});
       expect(model).toBeDefined();
     }
   });
@@ -130,7 +130,7 @@ describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
 
 describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
   it('bounds a 300-node canvas read view strictly below 40KB UTF-8 with explicit complete:false markers', () => {
-    const nodes = Array.from({ length: 300 }, (_, i) => ({
+    const nodes = Array.from({length: 300}, (_, i) => ({
       id: `node_${i + 1}`,
       type: 'text',
       title: `备注 ${i + 1}`,
@@ -139,7 +139,7 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
     const projected = projectCanvasReadView({
       revision: 12,
       nodes,
-      edges: [{ from: 'node_1', to: 'node_2' }],
+      edges: [{from: 'node_1', to: 'node_2'}],
     });
 
     const bytes = Buffer.byteLength(JSON.stringify(projected), 'utf8');
@@ -175,11 +175,11 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
               throw new Error('stale_revision: canvas modified externally');
             }
             revision += 1;
-            return { ok: true, revision };
+            return {ok: true, revision};
           },
         },
       },
-      { runId: 'run-rebase-1' },
+      {runId: 'run-rebase-1'},
     );
 
     await tools.canvas_read_graph.execute!();
@@ -202,7 +202,7 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
     ).rejects.toThrow('stale_revision');
 
     await expect(
-      tools.canvas_node_update.execute!({ nodeId: 'n4', expectedRevision: 7 }),
+      tools.canvas_node_update.execute!({nodeId: 'n4', expectedRevision: 7}),
     ).rejects.toBeInstanceOf(CanvasConflictCircuitOpenError);
 
     // Fresh read resets the conflict circuit breaker
@@ -211,7 +211,7 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
       nodeId: 'n4',
       expectedRevision: 7,
     });
-    expect(recovered).toEqual({ ok: true, revision: 8 });
+    expect(recovered).toEqual({ok: true, revision: 8});
   });
 
   it('injects deterministic operationId, awaits async media tasks via MCP task_wait, and enforces tool step budget', async () => {
@@ -225,7 +225,7 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
         media_submit_image: {
           execute: async (input: Record<string, unknown>) => {
             seenOpIds.push(String(input.operationId));
-            return { status: 'running', taskId: 'task-img-1' };
+            return {status: 'running', taskId: 'task-img-1'};
           },
         },
         task_wait: {
@@ -246,12 +246,11 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
       {
         runId: 'run-media-1',
         reserveToolStep: async () => {
-          if (stepsUsed >= 2)
-            return { allowed: false, used: stepsUsed, max: 2 };
+          if (stepsUsed >= 2) return {allowed: false, used: stepsUsed, max: 2};
           stepsUsed += 1;
-          return { allowed: true, used: stepsUsed, max: 2 };
+          return {allowed: true, used: stepsUsed, max: 2};
         },
-        onTaskProgress: (update) => {
+        onTaskProgress: update => {
           progressEvents.push(update);
         },
         maxTaskWaitMs: 5_000,
@@ -262,7 +261,7 @@ describe('Harness Canvas Bridge & Hybrid task.wait Wrapper', () => {
     const res = (await tools.media_submit_image.execute!({
       nodeId: 'shot-1',
       prompt: 'rainy neon street',
-    })) as unknown as { status: string; taskIds: string[] };
+    })) as unknown as {status: string; taskIds: string[]};
 
     expect(res.status).toBe('completed');
     expect(res.taskIds).toEqual(['task-img-1']);

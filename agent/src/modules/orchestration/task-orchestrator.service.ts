@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import type { TaskPlanSnapshot, TaskPlanStep } from './orchestration.types.js';
-import { TaskPlannerService, validateDagPlan } from './task-planner.service.js';
+import {Injectable} from '@nestjs/common';
+import type {TaskPlanSnapshot, TaskPlanStep} from './orchestration.types.js';
+import {TaskPlannerService, validateDagPlan} from './task-planner.service.js';
 
 export interface StepExecutionOutput {
   text: string;
@@ -21,7 +21,7 @@ export type TaskStepRunner = (input: {
 export interface TaskOrchestrationResult {
   plan: TaskPlanSnapshot;
   status: 'completed' | 'partial' | 'waiting_approval' | 'failed';
-  stepOutputs: Array<{ stepId: string; title: string; text: string }>;
+  stepOutputs: Array<{stepId: string; title: string; text: string}>;
   gaps: string[];
 }
 
@@ -52,10 +52,10 @@ export class TaskOrchestratorService {
   }): Promise<TaskOrchestrationResult> {
     let currentPlan: TaskPlanSnapshot = {
       ...input.plan,
-      steps: input.plan.steps.map((s) => ({ ...s })),
+      steps: input.plan.steps.map(s => ({...s})),
     };
 
-    const outputByStep = new Map<string, { title: string; text: string }>();
+    const outputByStep = new Map<string, {title: string; text: string}>();
     const gaps: string[] = [];
 
     const readOnly = (step: TaskPlanStep) =>
@@ -68,10 +68,10 @@ export class TaskOrchestratorService {
     ): Promise<'completed' | 'waiting_approval' | 'failed' | 'skipped'> => {
       input.signal.throwIfAborted();
       step.status = 'running';
-      input.onStepUpdated?.(currentPlan, { ...step });
+      input.onStepUpdated?.(currentPlan, {...step});
       const startedAt = Date.now();
       const upstreamSummaries = step.dependsOn
-        .map((depId) => {
+        .map(depId => {
           const out = outputByStep.get(depId);
           return out
             ? {
@@ -82,7 +82,7 @@ export class TaskOrchestratorService {
             : undefined;
         })
         .filter(
-          (item): item is { stepId: string; title: string; summary: string } =>
+          (item): item is {stepId: string; title: string; summary: string} =>
             item !== undefined,
         );
 
@@ -97,15 +97,15 @@ export class TaskOrchestratorService {
         if (res.waitingApproval) {
           step.status = 'waiting_approval';
           step.outputSummary = res.text.slice(0, 240);
-          input.onStepUpdated?.(currentPlan, { ...step });
+          input.onStepUpdated?.(currentPlan, {...step});
           return 'waiting_approval';
         }
         if (res.truncated) throw new Error('plan_step_output_truncated');
         if (!res.text.trim()) throw new Error('plan_step_output_empty');
         step.status = 'completed';
         step.outputSummary = res.text.replace(/\s+/g, ' ').trim().slice(0, 240);
-        outputByStep.set(step.stepId, { title: step.title, text: res.text });
-        input.onStepUpdated?.(currentPlan, { ...step });
+        outputByStep.set(step.stepId, {title: step.title, text: res.text});
+        input.onStepUpdated?.(currentPlan, {...step});
         return 'completed';
       } catch (error: unknown) {
         input.signal.throwIfAborted();
@@ -120,11 +120,11 @@ export class TaskOrchestratorService {
           gaps.push(
             `可选步骤「${step.title}」未能完成（${step.errorCode}），已跳过。`,
           );
-          input.onStepUpdated?.(currentPlan, { ...step });
+          input.onStepUpdated?.(currentPlan, {...step});
           return 'skipped';
         }
         step.status = 'failed';
-        input.onStepUpdated?.(currentPlan, { ...step });
+        input.onStepUpdated?.(currentPlan, {...step});
         return 'failed';
       }
     };
@@ -146,7 +146,7 @@ export class TaskOrchestratorService {
 
       if (
         currentPlan.steps.some(
-          (s) =>
+          s =>
             s.status === 'waiting_approval' ||
             s.status === 'failed' ||
             s.status === 'running',
@@ -155,13 +155,13 @@ export class TaskOrchestratorService {
         break;
       const doneSet = new Set(
         currentPlan.steps
-          .filter((s) => s.status === 'completed' || s.status === 'skipped')
-          .map((s) => s.stepId),
+          .filter(s => s.status === 'completed' || s.status === 'skipped')
+          .map(s => s.stepId),
       );
       const ready = currentPlan.steps.filter(
-        (s) =>
+        s =>
           s.status === 'pending' &&
-          s.dependsOn.every((depId) => doneSet.has(depId)),
+          s.dependsOn.every(depId => doneSet.has(depId)),
       );
 
       if (ready.length === 0) {
@@ -170,20 +170,20 @@ export class TaskOrchestratorService {
 
       const degradedIds = new Set(
         currentPlan.steps
-          .filter((s) => s.status === 'skipped' || s.degraded)
-          .map((s) => s.stepId),
+          .filter(s => s.status === 'skipped' || s.degraded)
+          .map(s => s.stepId),
       );
       const parallelReadSteps: TaskPlanStep[] = [];
       const sequentialWriteSteps: TaskPlanStep[] = [];
       for (const step of ready) {
         const parallel = readOnly(step);
-        if (step.dependsOn.some((id) => degradedIds.has(id))) {
+        if (step.dependsOn.some(id => degradedIds.has(id))) {
           step.degraded = true;
           if (!parallel) {
             step.status = 'skipped';
             step.errorCode = 'upstream_evidence_incomplete';
             gaps.push(`上游依据不完整，未执行「${step.title}」。`);
-            input.onStepUpdated?.(currentPlan, { ...step });
+            input.onStepUpdated?.(currentPlan, {...step});
             continue;
           }
         }
@@ -196,7 +196,7 @@ export class TaskOrchestratorService {
 
       if (parallelReadSteps.length > 0) {
         const outcomes = await Promise.all(
-          parallelReadSteps.map(async (step) => ({
+          parallelReadSteps.map(async step => ({
             step,
             outcome: await executeOne(step),
           })),
@@ -276,22 +276,22 @@ export class TaskOrchestratorService {
     }
 
     const waiting = currentPlan.steps.some(
-      (s) => s.status === 'waiting_approval',
+      s => s.status === 'waiting_approval',
     );
     const stalled = currentPlan.steps.some(
-      (s) => !['completed', 'skipped'].includes(s.status),
+      s => !['completed', 'skipped'].includes(s.status),
     );
     if (stalled && !waiting)
       gaps.push('计划仍有未完成的步骤，需核对执行状态。');
     const partial =
       stalled ||
       currentPlan.replanCount > 0 ||
-      currentPlan.steps.some((s) => s.status === 'skipped' || s.degraded);
+      currentPlan.steps.some(s => s.status === 'skipped' || s.degraded);
     return {
       plan: currentPlan,
       status: waiting
         ? 'waiting_approval'
-        : stalled && !currentPlan.steps.some((s) => s.status === 'completed')
+        : stalled && !currentPlan.steps.some(s => s.status === 'completed')
           ? 'failed'
           : partial
             ? 'partial'

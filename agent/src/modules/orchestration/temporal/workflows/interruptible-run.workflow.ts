@@ -16,7 +16,7 @@ const humanResponseSignal = defineSignal<[HumanResponseSignalPayload]>(
 
 const activities = proxyActivities<InterruptibleRunActivities>({
   startToCloseTimeout: '30 minutes',
-  retry: { initialInterval: '2 seconds', maximumAttempts: 2 },
+  retry: {initialInterval: '2 seconds', maximumAttempts: 2},
 });
 
 const MAX_INTERRUPTS_PER_RUN = 12;
@@ -29,7 +29,7 @@ const MAX_INTERRUPTS_PER_RUN = 12;
  */
 export async function interruptibleRunWorkflow(runId: string): Promise<void> {
   const responses = new Map<string, HumanResponseSignalPayload>();
-  setHandler(humanResponseSignal, (payload) => {
+  setHandler(humanResponseSignal, payload => {
     if (!responses.has(payload.interruptId)) {
       responses.set(payload.interruptId, payload);
     }
@@ -41,8 +41,8 @@ export async function interruptibleRunWorkflow(runId: string): Promise<void> {
   for (let round = 0; round <= MAX_INTERRUPTS_PER_RUN; round += 1) {
     const outcome = await activities.executeRunSegment({
       runId,
-      ...(resumeFromInterruptId ? { resumeFromInterruptId } : {}),
-      ...(resumeDecisionId ? { resumeDecisionId } : {}),
+      ...(resumeFromInterruptId ? {resumeFromInterruptId} : {}),
+      ...(resumeDecisionId ? {resumeDecisionId} : {}),
     });
 
     if (
@@ -53,7 +53,7 @@ export async function interruptibleRunWorkflow(runId: string): Promise<void> {
       return;
     }
 
-    const { interruptId, timeoutMs } = outcome;
+    const {interruptId, timeoutMs} = outcome;
     const boundedTimeout = Math.max(60_000, Math.min(86_400_000, timeoutMs));
     const received = await condition(
       () => responses.has(interruptId),

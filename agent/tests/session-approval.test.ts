@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import {randomUUID} from 'node:crypto';
+import {z} from 'zod';
 
-import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import {afterAll, beforeAll, describe, expect, it, jest} from '@jest/globals';
 
-import { mockFn, retryAssertion } from './test-mocks.js';
+import {mockFn, retryAssertion} from './test-mocks.js';
 
 const originalPropose = (() => mockFn())();
 
@@ -17,19 +17,19 @@ jest.unstable_mockModule(
     createBusinessMcpClient: () => ({
       listTools: async () => ({
         glowloom_operation_propose: {
-          inputSchema: z.object({ operation_id: z.uuid() }),
+          inputSchema: z.object({operation_id: z.uuid()}),
           execute: originalPropose,
         },
         glowloom_operation_batch_propose: {
-          inputSchema: z.object({ batch_id: z.uuid() }),
+          inputSchema: z.object({batch_id: z.uuid()}),
           execute: originalPropose,
         },
         glowloom_operation_batch_confirm: {
-          inputSchema: z.object({ batch_id: z.uuid() }),
+          inputSchema: z.object({batch_id: z.uuid()}),
           execute: mockFn(),
         },
         glowloom_operation_confirm: {
-          inputSchema: z.object({ operation_id: z.uuid() }),
+          inputSchema: z.object({operation_id: z.uuid()}),
           execute: mockFn(),
         },
       }),
@@ -55,29 +55,28 @@ const {
   ApprovalConfirmationDeclined,
   ApprovalReceiptError,
 } = await import('../src/infrastructure/go-business/approval.client.js');
-const { createPrismaDatabaseBundle } =
+const {createPrismaDatabaseBundle} =
   await import('../src/infrastructure/prisma/prisma.service.js');
-const { PipelineRegistry } =
+const {PipelineRegistry} =
   await import('../src/modules/orchestration/pipelines/pipeline-engine.service.js');
-const { createAgentTeam } =
-  await import('../src/modules/pi/pi-team.service.js');
-const { createAgentLogger } =
+const {createAgentTeam} = await import('../src/modules/pi/pi-team.service.js');
+const {createAgentLogger} =
   await import('../src/infrastructure/observability/agent-logger.factory.js');
-const { PromptRegistry } =
+const {PromptRegistry} =
   await import('../src/infrastructure/observability/prompt-registry.service.js');
-const { InMemoryEventBus } =
+const {InMemoryEventBus} =
   await import('../src/modules/session/session-event-bus.service.js');
-const { HttpClientService } =
+const {HttpClientService} =
   await import('../src/infrastructure/http/http-client.service.js');
-const { SessionService } =
+const {SessionService} =
   await import('../src/modules/session/session.service.js');
-const { SessionStore, hashContent } =
+const {SessionStore, hashContent} =
   await import('../src/modules/session/session.repository.js');
-const { SkillRegistry } =
+const {SkillRegistry} =
   await import('../src/modules/skill/skill-definition.loader.js');
-const { runIdentifier } =
+const {runIdentifier} =
   await import('../src/infrastructure/identity/run-identifier.helper.js');
-const { temporalWorkflowId } =
+const {temporalWorkflowId} =
   await import('../src/modules/orchestration/temporal/session-workflow.contracts.js');
 
 function batchCandidate(batchId: string) {
@@ -86,7 +85,7 @@ function batchCandidate(batchId: string) {
     batch_id: batchId,
     total_micros: 400,
     canvas_revision: 17,
-    items: [100, 300].map((amount) => ({
+    items: [100, 300].map(amount => ({
       operation_id: randomUUID(),
       model_key: 'image-test',
       mode: 'image',
@@ -112,7 +111,7 @@ it('preserves quoted batch rows and rejects inconsistent membership or money', (
   };
   expect(approvalProposalSchema.parse(quote)).toEqual(quote);
   expect(
-    approvalProposalSchema.safeParse({ ...quote, budget_micros: undefined })
+    approvalProposalSchema.safeParse({...quote, budget_micros: undefined})
       .success,
   ).toBe(false);
   expect(
@@ -120,19 +119,19 @@ it('preserves quoted batch rows and rejects inconsistent membership or money', (
       ...quote,
       candidate: {
         ...candidate,
-        items: candidate.items.map((row) => ({ ...row, final_prompt: '  ' })),
+        items: candidate.items.map(row => ({...row, final_prompt: '  '})),
       },
     }).success,
   ).toBe(false);
   expect(
-    approvalProposalSchema.safeParse({ ...quote, quote_micros: 399 }).success,
+    approvalProposalSchema.safeParse({...quote, quote_micros: 399}).success,
   ).toBe(false);
   expect(
     approvalProposalSchema.safeParse({
       ...quote,
       candidate: {
         ...candidate,
-        items: candidate.items.map((row) => ({
+        items: candidate.items.map(row => ({
           ...row,
           operation_id: candidate.items[0]!.operation_id,
         })),
@@ -148,7 +147,7 @@ it('reads only the original approval receipts and rejects exchanged batch reserv
     proposal = randomUUID();
   const candidate = batchCandidate(batchId);
   const items = candidate.items
-    .map(({ operation_id }) => ({ operation_id, reservation_id: operation_id }))
+    .map(({operation_id}) => ({operation_id, reservation_id: operation_id}))
     .reverse();
   const result = {
     batch_id: batchId,
@@ -210,7 +209,7 @@ it('reads only the original approval receipts and rejects exchanged batch reserv
     new HttpClientService(globalThis.fetch as never),
   );
   const read = () =>
-    business.lookupConfirmation(run, { batch_id: batchId }, decision, 17);
+    business.lookupConfirmation(run, {batch_id: batchId}, decision, 17);
   try {
     await expect(read()).rejects.toThrow(ApprovalReceiptError);
     swap = false;
@@ -297,7 +296,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         identity,
         requestId: randomUUID(),
         title: 'Approval scope',
-        ...(canvasId && { canvasId }),
+        ...(canvasId && {canvasId}),
       });
       return {
         identity,
@@ -311,15 +310,15 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 
     async function legacyApproval() {
       const input = await draft();
-      const { runId } = await store.admitRun(
+      const {runId} = await store.admitRun(
         input,
         randomUUID(),
         30_000,
-        async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
       );
       await db.db.serviceRun.update({
-        where: { id: runId },
-        data: { workflowRunId: 'legacy:' + runId, status: 'waiting_approval' },
+        where: {id: runId},
+        data: {workflowRunId: 'legacy:' + runId, status: 'waiting_approval'},
       });
       return {
         identity: input.identity,
@@ -331,10 +330,91 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
     }
 
+    it('rejects unknown actions and never reports an inbox-only control as applied', async () => {
+      const decision = await legacyApproval();
+      await expect(
+        service.applyDecision({...decision, action: 'unknown'}),
+      ).rejects.toMatchObject({code: 'invalid_request'});
+      const where = {decisionId: decision.decisionId};
+      expect(await db.db.serviceControlInbox.count({where})).toBe(0);
+      for (const action of ['pause', 'pause']) {
+        await expect(
+          service.applyDecision({...decision, action}),
+        ).rejects.toMatchObject({
+          message: 'Control decision awaits application',
+        });
+      }
+      expect(await db.db.serviceControlInbox.count({where})).toBe(1);
+    });
+
+    it('fences concurrent dispatch and late writes after takeover', async () => {
+      const {runId} = await legacyApproval();
+      const task = {
+        kind: 'control' as const,
+        root_run_id: runId,
+        subject_id: randomUUID(),
+      };
+      const where = {subjectId: task.subject_id};
+      const expire = () =>
+        db.db.recoveryBackoff.updateMany({
+          where,
+          data: {nextAttemptAt: new Date(0)},
+        });
+      await db.db.recoveryBackoff.create({
+        data: {
+          ...where,
+          kind: task.kind,
+          rootRunId: runId,
+          code: 'temporal_dispatch',
+          nextAttemptAt: new Date(0),
+        },
+      });
+      expect(
+        await store.claimTemporalDispatch({...task, root_run_id: randomUUID()}),
+      ).toBeUndefined();
+      const claims = await Promise.all(
+        Array.from({length: 8}, () => store.claimTemporalDispatch(task)),
+      );
+      expect(claims.filter(Boolean)).toEqual([1]);
+      await expire();
+      expect(await store.claimTemporalDispatch(task)).toBe(2);
+      await store.recordTemporalDispatch(task, 1, true);
+      await store.recordTemporalDispatch(task, 1, false);
+      expect(
+        await db.db.recoveryBackoff.findFirstOrThrow({where}),
+      ).toMatchObject({attempts: 2, parkedAt: null});
+      await store.recordTemporalDispatch(task, 2, false);
+      expect(await store.claimTemporalDispatch(task)).toBeUndefined();
+      await expire();
+      expect(await store.claimTemporalDispatch(task)).toBe(3);
+      await store.recordTemporalDispatch(task, 3, true);
+      await expire();
+      expect(await store.claimTemporalDispatch(task)).toBeUndefined();
+    });
+
+    it('acknowledges a delayed approval superseded by stop without reopening the run', async () => {
+      const approval = await legacyApproval();
+      await service.applyDecision({
+        ...approval,
+        action: 'stop',
+        decisionId: randomUUID(),
+        authorizationRevision: 3,
+      });
+      await expect(service.applyDecision(approval)).resolves.toMatchObject({
+        status: 'superseded',
+        decision_id: approval.decisionId,
+      });
+      const view = await service.getRun(approval.identity, approval.runId);
+      expect(view.state.status).toBe('cancelled');
+      expect(
+        view.events.filter(e => e.event_type === 'workflow.resumed'),
+      ).toHaveLength(0);
+    });
+
     it.each(['approve', 'reject'])(
       'commits a legacy %s receipt and event exactly once',
-      async (action) => {
-        const decision = { ...(await legacyApproval()), action };
+      async action => {
+        const decision = {...(await legacyApproval()), action};
         const receipts = await Promise.all([
           service.applyDecision(decision),
           service.applyDecision(decision),
@@ -352,27 +432,27 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           action === 'approve' ? 'completed' : 'cancelled',
         );
         expect(
-          view.events.filter((e) => e.event_type === 'workflow.resumed'),
+          view.events.filter(e => e.event_type === 'workflow.resumed'),
         ).toHaveLength(1);
         const inbox = await db.db.serviceControlInbox.findFirstOrThrow({
-          where: { decisionId: decision.decisionId },
+          where: {decisionId: decision.decisionId},
         });
-        expect(inbox.receipt).toMatchObject({ applied: true });
+        expect(inbox.receipt).toMatchObject({applied: true});
       },
     );
 
     it('does not acknowledge an approval for an ordinary run', async () => {
       const decision = await legacyApproval();
       await db.db.serviceRun.update({
-        where: { id: decision.runId },
-        data: { workflowRunId: null, status: 'running' },
+        where: {id: decision.runId},
+        data: {workflowRunId: null, status: 'running'},
       });
       await expect(service.applyDecision(decision)).rejects.toMatchObject({
         code: 'revision_conflict',
       });
       expect(
         await db.db.serviceControlInbox.count({
-          where: { decisionId: decision.decisionId },
+          where: {decisionId: decision.decisionId},
         }),
       ).toBe(0);
     });
@@ -386,12 +466,12 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           authorizationRevision: BigInt(decision.authorizationRevision),
           contentHash: hashContent(decision.payload),
           input: decision.payload,
-          receipt: { accepted: true, action: 'approve' },
+          receipt: {accepted: true, action: 'approve'},
         },
       });
       await db.db.serviceRun.update({
-        where: { id: decision.runId },
-        data: { status: 'completed' },
+        where: {id: decision.runId},
+        data: {status: 'completed'},
       });
       await expect(service.applyDecision(decision)).rejects.toMatchObject({
         code: 'revision_conflict',
@@ -420,11 +500,11 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       const view = await service.getRun(decision.identity, decision.runId);
       expect(view.state.status).toBe('cancelled');
       expect(
-        view.events.filter((e) => e.event_type === 'workflow.resumed'),
+        view.events.filter(e => e.event_type === 'workflow.resumed'),
       ).toHaveLength(0);
       expect(
         await db.db.serviceControlInbox.count({
-          where: { decisionId: decision.decisionId },
+          where: {decisionId: decision.decisionId},
         }),
       ).toBe(0);
     });
@@ -436,11 +516,11 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         plain_text: '你好',
         media_pins: [],
       };
-      const { runId } = await store.admitRun(
-        { ...input, input: acceptedInput },
+      const {runId} = await store.admitRun(
+        {...input, input: acceptedInput},
         randomUUID(),
         30_000,
-        async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
       );
       expect((await service.getRun(input.identity, runId)).input).toEqual(
         acceptedInput,
@@ -456,11 +536,11 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         maxModelRequests: 1,
         maxToolSteps: 2,
       });
-      const { runId } = await configured.admitRun(
+      const {runId} = await configured.admitRun(
         input,
         randomUUID(),
         30_000,
-        async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
       );
       // Concurrent reservations by another worker still use the admitted limits.
       const model = await Promise.all([
@@ -470,8 +550,8 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       expect(model).toHaveLength(2);
       expect(model).toEqual(
         expect.arrayContaining([
-          { allowed: true, used: 1, max: 1 },
-          { allowed: false, used: 1, max: 1 },
+          {allowed: true, used: 1, max: 1},
+          {allowed: false, used: 1, max: 1},
         ]),
       );
       const tools = await Promise.all([
@@ -482,9 +562,9 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       expect(tools).toHaveLength(3);
       expect(tools).toEqual(
         expect.arrayContaining([
-          { allowed: true, used: 1, max: 2 },
-          { allowed: true, used: 2, max: 2 },
-          { allowed: false, used: 2, max: 2 },
+          {allowed: true, used: 1, max: 2},
+          {allowed: true, used: 2, max: 2},
+          {allowed: false, used: 2, max: 2},
         ]),
       );
     });
@@ -536,13 +616,13 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 
     it.each(['new', 'pending', 'completed'] as const)(
       'acknowledges an ordinary stop exactly once (%s)',
-      async (initial) => {
+      async initial => {
         const input = await draft();
-        const { runId, acceptedRevision, status } = await store.admitRun(
+        const {runId, acceptedRevision, status} = await store.admitRun(
           input,
           randomUUID(),
           30_000,
-          async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+          async () => ({skills: [], prompts: await team.snapshotPrompts()}),
         );
         const stop = {
           identity: input.identity,
@@ -561,7 +641,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
               authorizationRevision: BigInt(stop.authorizationRevision),
               contentHash: hashContent(stop.payload),
               input: stop.payload,
-              receipt: { accepted: true, action: 'stop' },
+              receipt: {accepted: true, action: 'stop'},
             },
           });
         }
@@ -592,7 +672,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           initial === 'completed' ? 'completed' : 'cancelled',
         );
         expect(
-          view.events.filter((event) => event.event_type === 'run.cancelled'),
+          view.events.filter(event => event.event_type === 'run.cancelled'),
         ).toHaveLength(initial === 'completed' ? 0 : 1);
       },
     );
@@ -618,7 +698,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         authorization_revision: 2,
         canvas_revision: 0,
         quote_micros: 1,
-        candidate: { operation_id: operationId },
+        candidate: {operation_id: operationId},
       });
       expect(await service.markWaiting(runId)).toBe('ready');
       const reject = {
@@ -661,7 +741,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       const view = await service.getRun(input.identity, runId);
       expect(view.state.status).toBe('cancelled');
       expect(
-        view.events.filter((event) => event.event_type === 'run.cancelled'),
+        view.events.filter(event => event.event_type === 'run.cancelled'),
       ).toHaveLength(1);
     });
 
@@ -686,7 +766,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         authorization_revision: 2,
         canvas_revision: 0,
         quote_micros: 1,
-        candidate: { operation_id: operationId },
+        candidate: {operation_id: operationId},
       });
       expect(await service.markWaiting(runId)).toBe('ready');
       const approve = {
@@ -738,11 +818,11 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       const operationId = randomUUID();
       const proposalId = randomUUID();
       const target = batch
-        ? { batch_id: operationId }
-        : { operation_id: operationId };
+        ? {batch_id: operationId}
+        : {operation_id: operationId};
       const candidate = batch
         ? batchCandidate(operationId)
-        : { operation_id: operationId };
+        : {operation_id: operationId};
       const turn = jest
         .spyOn(team, 'createScopedProducer')
         .mockResolvedValueOnce({
@@ -812,7 +892,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
             requestId: randomUUID(),
             expectedExecutionRevision: 1,
           }),
-        ).rejects.toMatchObject({ code: 'run_already_active' });
+        ).rejects.toMatchObject({code: 'run_already_active'});
 
         const stop = {
           identity: input.identity,
@@ -825,12 +905,12 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         await expect(
           service.applyDecision({
             ...stop,
-            identity: { ...input.identity, scopeId: randomUUID() },
+            identity: {...input.identity, scopeId: randomUUID()},
           }),
-        ).rejects.toMatchObject({ code: 'run_not_found' });
+        ).rejects.toMatchObject({code: 'run_not_found'});
         await expect(
-          service.applyDecision({ ...stop, action: 'pause' }),
-        ).rejects.toMatchObject({ code: 'invalid_request' });
+          service.applyDecision({...stop, action: 'pause'}),
+        ).rejects.toMatchObject({code: 'invalid_request'});
         await expect(service.applyDecision(stop)).rejects.toMatchObject({
           statusCode: 503,
         });
@@ -866,12 +946,12 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
             approval_batch_id: randomUUID(),
           },
         }),
-      ).rejects.toMatchObject({ code: 'invalid_request' });
+      ).rejects.toMatchObject({code: 'invalid_request'});
     });
 
     it.each(['completed', 'declined', 'newer'] as const)(
       'reconciles only the decision that started the frozen batch (%s)',
-      async (outcome) => {
+      async outcome => {
         approval.lookupConfirmation.mockReset();
         approval.confirm.mockClear();
         const input = await draft();
@@ -880,7 +960,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           (
             await service.startRun({
               ...input,
-              manifest: { requires_approval: true, approval_batch_id: batchId },
+              manifest: {requires_approval: true, approval_batch_id: batchId},
             })
           ).root_run_id,
         );
@@ -959,12 +1039,12 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           (await service.getRun(input.identity, runId)).state,
         ).toMatchObject({
           status: 'failed',
-          failure: { code: 'execution_outcome_unknown' },
+          failure: {code: 'execution_outcome_unknown'},
         });
         const lookups = approval.lookupConfirmation.mock.calls.length;
         await expect(
-          service.getRun({ ...input.identity, actorId: randomUUID() }, runId),
-        ).rejects.toMatchObject({ code: 'run_not_found' });
+          service.getRun({...input.identity, actorId: randomUUID()}, runId),
+        ).rejects.toMatchObject({code: 'run_not_found'});
         expect(approval.lookupConfirmation.mock.calls.length).toBe(lookups);
         if (outcome === 'declined') {
           approval.lookupConfirmation.mockRejectedValueOnce(
@@ -973,10 +1053,10 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           const failed = await service.getRun(input.identity, runId);
           expect(failed.state).toMatchObject({
             status: 'failed',
-            failure: { code: 'approval_confirmation_declined' },
+            failure: {code: 'approval_confirmation_declined'},
           });
           expect(
-            failed.events.filter((e) => e.event_type === 'run.completed'),
+            failed.events.filter(e => e.event_type === 'run.completed'),
           ).toHaveLength(0);
           const restarted = await service.startRun({
             ...retry,
@@ -1012,7 +1092,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           expect(
             (
               await service.getCurrentSubmission(
-                { ...input.identity, scopeId: randomUUID() },
+                {...input.identity, scopeId: randomUUID()},
                 input.sessionId,
               )
             ).unresolved_run_ids,
@@ -1023,7 +1103,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           confirmed_count: 2,
           quote_total_micros: 400,
           budget_revision: 3,
-          items: candidate.items.map(({ operation_id }) => ({
+          items: candidate.items.map(({operation_id}) => ({
             operation_id,
             reservation_id: operation_id,
           })),
@@ -1040,13 +1120,11 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         expect(views[1].state.status).toBe('completed');
         expect(views[1].state).not.toHaveProperty('error_code');
         expect(
-          views[1].events.filter(
-            (event) => event.event_type === 'run.completed',
-          ),
+          views[1].events.filter(event => event.event_type === 'run.completed'),
         ).toHaveLength(1);
         expect(
           views[1].messages_page.items.filter(
-            (message) => message.kind === 'assistant',
+            message => message.kind === 'assistant',
           ),
         ).toHaveLength(1);
         expect(approval.confirm).toHaveBeenCalledTimes(1);
@@ -1078,7 +1156,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       expect(await service.markWaiting(runId)).toBe('closed');
       expect(await service.markWaiting(runId)).toBe('closed');
       expect((await service.getRun(input.identity, runId)).state).toMatchObject(
-        { status: 'failed', error_code: 'approval_proposal_declined' },
+        {status: 'failed', error_code: 'approval_proposal_declined'},
       );
       expect(approval.confirm).not.toHaveBeenCalled();
     });

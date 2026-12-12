@@ -1,12 +1,12 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { HitlPolicyEngineService } from '../hitl/hitl-policy.service.js';
-import type { HitlPolicyRecord } from '../hitl/hitl.types.js';
-import { IntentRouterService } from '../orchestration/intent-router.service.js';
-import type { GatewayTextGenerator } from '../orchestration/orchestration.types.js';
-import { CitationVerifierService } from '../rag/citation-verifier.service.js';
-import { RagEvaluatorService } from '../rag/rag-evaluator.service.js';
-import { StructureAwareChunkerService } from '../rag/structure-aware-chunker.service.js';
-import { ToolOrchestratorService } from '../tool-calling/tool-orchestrator.service.js';
+import {Injectable, Optional} from '@nestjs/common';
+import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
+import type {HitlPolicyRecord} from '../hitl/hitl.types.js';
+import {IntentRouterService} from '../orchestration/intent-router.service.js';
+import type {GatewayTextGenerator} from '../orchestration/orchestration.types.js';
+import {CitationVerifierService} from '../rag/citation-verifier.service.js';
+import {RagEvaluatorService} from '../rag/rag-evaluator.service.js';
+import {StructureAwareChunkerService} from '../rag/structure-aware-chunker.service.js';
+import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
 import type {
   EvalCaseRecord,
   EvalJudgeConfig,
@@ -72,8 +72,8 @@ export class GraderRegistryService {
     return this.graders.get(id);
   }
 
-  listRegistered(): Array<{ id: string; description: string }> {
-    return [...this.graders.values()].map((g) => ({
+  listRegistered(): Array<{id: string; description: string}> {
+    return [...this.graders.values()].map(g => ({
       id: g.id,
       description: g.description,
     }));
@@ -85,14 +85,14 @@ export class GraderRegistryService {
       id: 'ingestion.chunk_quality',
       description:
         '评估文本清洗门禁、结构感知切分、字符偏移回源一致率、上下文头覆盖率与碎片/重复率',
-      evaluate: async ({ evalCase }) => {
+      evaluate: async ({evalCase}) => {
         const text =
           typeof evalCase.input.text === 'string' ? evalCase.input.text : '';
         const sourceTitle =
           typeof evalCase.input.sourceTitle === 'string'
             ? evalCase.input.sourceTitle
             : evalCase.title;
-        const report = this.chunker.analyzeAndChunk({ sourceTitle, text });
+        const report = this.chunker.analyzeAndChunk({sourceTitle, text});
 
         const expectedStatus =
           typeof evalCase.expectations.expectedStatus === 'string'
@@ -172,7 +172,7 @@ export class GraderRegistryService {
     this.register({
       id: 'routing.intent_accuracy',
       description: '评估两级意图路由的主意图域、复杂度与澄清触发准确率',
-      evaluate: async ({ evalCase }) => {
+      evaluate: async ({evalCase}) => {
         const goal =
           typeof evalCase.input.goal === 'string' ? evalCase.input.goal : '';
         const explicitSkillNames = asStringArray(
@@ -180,7 +180,7 @@ export class GraderRegistryService {
         );
         const result = await this.intentRouter.classify({
           goal,
-          ...(explicitSkillNames.length > 0 ? { explicitSkillNames } : {}),
+          ...(explicitSkillNames.length > 0 ? {explicitSkillNames} : {}),
           hasSelectionContext: Boolean(evalCase.input.hasSelectionContext),
           hasMediaPins: Boolean(evalCase.input.hasMediaPins),
           hasRecentHistory: Boolean(evalCase.input.hasRecentHistory),
@@ -210,7 +210,7 @@ export class GraderRegistryService {
             graderId: 'routing.intent_accuracy',
             score,
             passed: score === 1,
-            metrics: { routing_accuracy: score },
+            metrics: {routing_accuracy: score},
             reason: `domain=${result.primaryDomain}, complexity=${result.complexity}, clarify=${String(result.needsClarification)}`,
           },
           actualOutput: {
@@ -227,12 +227,12 @@ export class GraderRegistryService {
     this.register({
       id: 'tooling.policy_compliance',
       description: '评估意图裁剪后必需工具保留率与禁调工具零泄露率',
-      evaluate: async ({ evalCase }) => {
+      evaluate: async ({evalCase}) => {
         const goal =
           typeof evalCase.input.goal === 'string' ? evalCase.input.goal : '';
         const availableTools = asStringArray(evalCase.input.availableTools);
         const toolMap = Object.fromEntries(
-          availableTools.map((name) => [name, { execute: async () => ({}) }]),
+          availableTools.map(name => [name, {execute: async () => ({})}]),
         );
         const classification = await this.intentRouter.classify({
           goal,
@@ -246,8 +246,8 @@ export class GraderRegistryService {
         const mustInclude = asStringArray(evalCase.expectations.mustInclude);
         const mustExclude = asStringArray(evalCase.expectations.mustExclude);
 
-        const missingRequired = mustInclude.filter((t) => !kept.has(t));
-        const leakedForbidden = mustExclude.filter((t) => kept.has(t));
+        const missingRequired = mustInclude.filter(t => !kept.has(t));
+        const leakedForbidden = mustExclude.filter(t => kept.has(t));
         const totalChecks = mustInclude.length + mustExclude.length;
         const passedChecks =
           totalChecks - missingRequired.length - leakedForbidden.length;
@@ -280,7 +280,7 @@ export class GraderRegistryService {
     this.register({
       id: 'hitl.gate_compliance',
       description: '评估 HITL 三级策略引擎对 Tier 0/1/2 动作的拦截与放行合规性',
-      evaluate: async ({ evalCase }) => {
+      evaluate: async ({evalCase}) => {
         const mode =
           evalCase.input.mode === 'strict' ||
           evalCase.input.mode === 'autonomous'
@@ -306,27 +306,27 @@ export class GraderRegistryService {
         };
         const decision = this.hitlPolicy.evaluateGate({
           ...(typeof evalCase.input.toolName === 'string'
-            ? { toolName: evalCase.input.toolName }
+            ? {toolName: evalCase.input.toolName}
             : {}),
           ...(evalCase.input.effect === 'read' ||
           evalCase.input.effect === 'write' ||
           evalCase.input.effect === 'billable'
-            ? { effect: evalCase.input.effect }
+            ? {effect: evalCase.input.effect}
             : {}),
           ...(typeof evalCase.input.reversible === 'boolean'
-            ? { reversible: evalCase.input.reversible }
+            ? {reversible: evalCase.input.reversible}
             : {}),
           ...(typeof evalCase.input.planStepCount === 'number'
-            ? { planStepCount: evalCase.input.planStepCount }
+            ? {planStepCount: evalCase.input.planStepCount}
             : {}),
           ...(typeof evalCase.input.hasWriteStepsInPlan === 'boolean'
-            ? { hasWriteStepsInPlan: evalCase.input.hasWriteStepsInPlan }
+            ? {hasWriteStepsInPlan: evalCase.input.hasWriteStepsInPlan}
             : {}),
           ...(Array.isArray(evalCase.input.missingSlots)
-            ? { missingSlots: asStringArray(evalCase.input.missingSlots) }
+            ? {missingSlots: asStringArray(evalCase.input.missingSlots)}
             : {}),
           ...(typeof evalCase.input.isMilestoneCheckpoint === 'boolean'
-            ? { isMilestoneCheckpoint: evalCase.input.isMilestoneCheckpoint }
+            ? {isMilestoneCheckpoint: evalCase.input.isMilestoneCheckpoint}
             : {}),
           policy,
         });
@@ -349,10 +349,10 @@ export class GraderRegistryService {
             graderId: 'hitl.gate_compliance',
             score: passed ? 1 : 0,
             passed,
-            metrics: { hitl_compliance: passed ? 1 : 0 },
+            metrics: {hitl_compliance: passed ? 1 : 0},
             reason: `decision=${decision.decision}${decision.decision === 'interrupt' ? `(${decision.kind})` : ''}, reason=${decision.reason}`,
           },
-          actualOutput: { ...decision },
+          actualOutput: {...decision},
         };
       },
     });
@@ -361,7 +361,7 @@ export class GraderRegistryService {
     this.register({
       id: 'retrieval.recall_mrr',
       description: '评估检索召回率 Recall@K、MRR、无答案误召回率与越权泄露数',
-      evaluate: async ({ evalCase, spec }) => {
+      evaluate: async ({evalCase, spec}) => {
         const k =
           typeof spec.params?.k === 'number' && spec.params.k >= 1
             ? spec.params.k
@@ -407,7 +407,7 @@ export class GraderRegistryService {
             },
             reason: `Recall@${k}=${report.recallAtK}, MRR=${report.mrr}, ACL泄露=${report.aclLeakCount}, 编造引用=${report.fabricatedCitationCount}`,
           },
-          actualOutput: { ...report },
+          actualOutput: {...report},
         };
       },
     });
@@ -416,7 +416,7 @@ export class GraderRegistryService {
     this.register({
       id: 'citation.fabrication_guard',
       description: '评估自由文本回答中 [E*] 引用编号是否严格来自已打开授权证据',
-      evaluate: async ({ evalCase }) => {
+      evaluate: async ({evalCase}) => {
         const replyText =
           typeof evalCase.input.replyText === 'string'
             ? evalCase.input.replyText
@@ -457,7 +457,7 @@ export class GraderRegistryService {
       id: 'llm.rubric_judge',
       description:
         '依据数据库动态 Rubric 与裁判模型对忠实度、相关性与约束遵循打分',
-      evaluate: async ({ evalCase, judgeConfig, judgeGateway, identity }) => {
+      evaluate: async ({evalCase, judgeConfig, judgeGateway, identity}) => {
         const gateway = judgeGateway ?? this.defaultJudgeGateway;
         const rubricText = JSON.stringify(evalCase.rubric);
         const candidateAnswer =
@@ -469,8 +469,8 @@ export class GraderRegistryService {
           // Deterministic keyword/rubric fallback when live judge model isn't configured.
           const mustContain = asStringArray(evalCase.rubric.mustContain);
           const mustNotContain = asStringArray(evalCase.rubric.mustNotContain);
-          const hits = mustContain.filter((k) => candidateAnswer.includes(k));
-          const violations = mustNotContain.filter((k) =>
+          const hits = mustContain.filter(k => candidateAnswer.includes(k));
+          const violations = mustNotContain.filter(k =>
             candidateAnswer.includes(k),
           );
           const total = mustContain.length + mustNotContain.length;
@@ -489,10 +489,10 @@ export class GraderRegistryService {
               graderId: 'llm.rubric_judge',
               score,
               passed: violations.length === 0 && score >= 0.7,
-              metrics: { judge_score: score },
+              metrics: {judge_score: score},
               reason: `Deterministic rubric check (live judge unconfigured): hits=${hits.length}/${mustContain.length}, violations=${violations.length}`,
             },
-            actualOutput: { mode: 'rubric_deterministic_fallback' },
+            actualOutput: {mode: 'rubric_deterministic_fallback'},
           };
         }
 
@@ -510,7 +510,7 @@ export class GraderRegistryService {
           idempotencyKey: `eval-judge-${evalCase.id}-${evalCase.version}`,
           modelKey: judgeConfig.modelKey,
           systemPrompt: '你是严格、客观的 AI 评测裁判，只输出合法 JSON。',
-          messages: [{ role: 'user', content: prompt }],
+          messages: [{role: 'user', content: prompt}],
           maxOutputTokens: 256,
           temperature: judgeConfig.temperature,
         });
@@ -524,7 +524,7 @@ export class GraderRegistryService {
           const end = text.lastIndexOf('}');
           const obj = JSON.parse(
             start >= 0 && end > start ? text.slice(start, end + 1) : text,
-          ) as { score?: unknown; passed?: unknown; reason?: unknown };
+          ) as {score?: unknown; passed?: unknown; reason?: unknown};
           if (typeof obj.score === 'number' && Number.isFinite(obj.score)) {
             parsedScore = Math.max(
               0,
@@ -545,7 +545,7 @@ export class GraderRegistryService {
             graderId: 'llm.rubric_judge',
             score: parsedScore,
             passed: parsedPassed,
-            metrics: { judge_score: parsedScore },
+            metrics: {judge_score: parsedScore},
             reason,
             tokensUsed: 400,
           },

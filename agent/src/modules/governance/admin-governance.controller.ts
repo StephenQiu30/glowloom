@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import {timingSafeEqual} from 'node:crypto';
 import {
   Body,
   Controller,
@@ -13,16 +13,16 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { z } from 'zod';
-import { AgentError } from '../../common/errors/agent.errors.js';
-import { AGENT_SERVICE_TOKEN } from '../../common/tokens.js';
-import { ContextMemoryRepository } from '../context/context-memory.repository.js';
+import {z} from 'zod';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
+import {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {
   captureRunCaseSchema,
   EvalCaptureService,
 } from '../evals/eval-capture.service.js';
-import { EvalRepository } from '../evals/eval.repository.js';
-import { EvalRunnerService } from '../evals/eval-runner.service.js';
+import {EvalRepository} from '../evals/eval.repository.js';
+import {EvalRunnerService} from '../evals/eval-runner.service.js';
 import {
   createEvalCaseSchema,
   createEvalDatasetSchema,
@@ -32,9 +32,9 @@ import {
   updateEvalCaseSchema,
   updateEvalSuiteSchema,
 } from '../evals/eval.types.js';
-import { GraderRegistryService } from '../evals/grader-registry.service.js';
-import { HitlCheckpointService } from '../hitl/hitl-checkpoint.service.js';
-import { HitlPolicyEngineService } from '../hitl/hitl-policy.service.js';
+import {GraderRegistryService} from '../evals/grader-registry.service.js';
+import {HitlCheckpointService} from '../hitl/hitl-checkpoint.service.js';
+import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
 import {
   interruptKindSchema,
   interruptStatusSchema,
@@ -46,7 +46,7 @@ import {
   type KnowledgeAuditStatus,
   type KnowledgeSourceKind,
 } from '../rag/knowledge-audit.repository.js';
-import { StructureAwareChunkerService } from '../rag/structure-aware-chunker.service.js';
+import {StructureAwareChunkerService} from '../rag/structure-aware-chunker.service.js';
 
 const auditPreviewSchema = z.object({
   orgId: z.uuid().optional(),
@@ -124,7 +124,7 @@ export class AdminGovernanceController {
     const items = await this.knowledgeAudits.getProjectSummaries(
       limit ? Number(limit) : 50,
     );
-    return { items };
+    return {items};
   }
 
   @Get('/knowledge/audits')
@@ -150,12 +150,12 @@ export class AdminGovernanceController {
         ? (sourceKind as KnowledgeSourceKind)
         : undefined;
     const items = await this.knowledgeAudits.listAudits({
-      ...(projectId ? { projectId } : {}),
-      ...(validStatus ? { status: validStatus } : {}),
-      ...(validKind ? { sourceKind: validKind } : {}),
-      ...(limit ? { limit: Number(limit) } : {}),
+      ...(projectId ? {projectId} : {}),
+      ...(validStatus ? {status: validStatus} : {}),
+      ...(validKind ? {sourceKind: validKind} : {}),
+      ...(limit ? {limit: Number(limit)} : {}),
     });
-    return { items };
+    return {items};
   }
 
   @Get('/knowledge/audits/:id')
@@ -196,7 +196,7 @@ export class AdminGovernanceController {
         durationMs: Date.now() - started,
       });
     }
-    return { report, ...(audit ? { audit } : {}) };
+    return {report, ...(audit ? {audit} : {})};
   }
 
   // ---- 2. Memory & Context Health ----
@@ -227,7 +227,7 @@ export class AdminGovernanceController {
   @Get('/evals/graders')
   listGraders(@Headers('authorization') authorization: string | undefined) {
     this.auth(authorization);
-    return { items: this.evalGraders.listRegistered() };
+    return {items: this.evalGraders.listRegistered()};
   }
 
   @Get('/evals/datasets')
@@ -240,7 +240,7 @@ export class AdminGovernanceController {
     const items = await this.evalRepo.listDatasets(
       parsed?.success ? parsed.data : undefined,
     );
-    return { items };
+    return {items};
   }
 
   @Post('/evals/datasets')
@@ -252,7 +252,7 @@ export class AdminGovernanceController {
     this.auth(authorization);
     const parsed = createEvalDatasetSchema.parse({
       ...(rawBody && typeof rawBody === 'object' ? rawBody : {}),
-      ...(adminActor ? { createdBy: adminActor } : {}),
+      ...(adminActor ? {createdBy: adminActor} : {}),
     });
     return this.evalRepo.createDataset(parsed);
   }
@@ -268,7 +268,7 @@ export class AdminGovernanceController {
       datasetId,
       activeOnly === 'true',
     );
-    return { items };
+    return {items};
   }
 
   @Post('/evals/cases')
@@ -299,7 +299,7 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const deleted = await this.evalRepo.deleteCase(id);
-    return { deleted };
+    return {deleted};
   }
 
   @Post('/evals/capture-run/:runId')
@@ -319,7 +319,7 @@ export class AdminGovernanceController {
   ) {
     this.auth(authorization);
     const items = await this.evalRepo.listSuites();
-    return { items };
+    return {items};
   }
 
   @Post('/evals/suites')
@@ -356,10 +356,8 @@ export class AdminGovernanceController {
     return this.evalRunner.runSuite({
       suiteIdOrSlug: idOrSlug,
       triggerSource: parsed.triggerSource,
-      ...(triggeredBy ? { triggeredBy } : {}),
-      ...(parsed.targetSnapshot
-        ? { targetSnapshot: parsed.targetSnapshot }
-        : {}),
+      ...(triggeredBy ? {triggeredBy} : {}),
+      ...(parsed.targetSnapshot ? {targetSnapshot: parsed.targetSnapshot} : {}),
     });
   }
 
@@ -374,7 +372,7 @@ export class AdminGovernanceController {
       suiteId || undefined,
       limit ? Number(limit) : 30,
     );
-    return { items };
+    return {items};
   }
 
   @Get('/evals/runs/:id')
@@ -398,9 +396,7 @@ export class AdminGovernanceController {
     @Query('projectId') projectId?: string,
   ) {
     this.auth(authorization);
-    return this.hitlCheckpoints.getMetrics(
-      projectId ? { projectId } : undefined,
-    );
+    return this.hitlCheckpoints.getMetrics(projectId ? {projectId} : undefined);
   }
 
   @Get('/hitl/interrupts')
@@ -418,13 +414,13 @@ export class AdminGovernanceController {
       : undefined;
     const parsedKind = kind ? interruptKindSchema.safeParse(kind) : undefined;
     const items = await this.hitlCheckpoints.listInterrupts({
-      ...(projectId ? { projectId } : {}),
-      ...(runId ? { runId } : {}),
-      ...(parsedStatus?.success ? { status: parsedStatus.data } : {}),
-      ...(parsedKind?.success ? { kind: parsedKind.data } : {}),
-      ...(limit ? { limit: Number(limit) } : {}),
+      ...(projectId ? {projectId} : {}),
+      ...(runId ? {runId} : {}),
+      ...(parsedStatus?.success ? {status: parsedStatus.data} : {}),
+      ...(parsedKind?.success ? {kind: parsedKind.data} : {}),
+      ...(limit ? {limit: Number(limit)} : {}),
     });
-    return { items };
+    return {items};
   }
 
   @Post('/hitl/interrupts/:id/respond')
@@ -437,7 +433,7 @@ export class AdminGovernanceController {
     this.auth(authorization);
     const parsed = respondInterruptSchema.parse({
       ...(rawBody && typeof rawBody === 'object' ? rawBody : {}),
-      ...(adminActor ? { actorId: adminActor } : {}),
+      ...(adminActor ? {actorId: adminActor} : {}),
     });
     return this.hitlCheckpoints.respondInterrupt(id, parsed);
   }
@@ -451,7 +447,7 @@ export class AdminGovernanceController {
     const items = await this.hitlPolicies.listPolicies(
       limit ? Number(limit) : 50,
     );
-    return { items };
+    return {items};
   }
 
   @Put('/hitl/policies')
@@ -463,7 +459,7 @@ export class AdminGovernanceController {
     this.auth(authorization);
     const parsed = upsertHitlPolicySchema.parse({
       ...(rawBody && typeof rawBody === 'object' ? rawBody : {}),
-      ...(adminActor ? { updatedBy: adminActor } : {}),
+      ...(adminActor ? {updatedBy: adminActor} : {}),
     });
     return this.hitlPolicies.savePolicy(parsed);
   }

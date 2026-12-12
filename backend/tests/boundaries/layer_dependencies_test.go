@@ -49,7 +49,7 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			checkedInfra++
 		}
 		for _, dependency := range pkg.Imports {
-			if inner && (dependency == "github.com/gin-gonic/gin" || strings.HasPrefix(dependency, "github.com/gin-gonic/gin/") || dependency == "gorm.io/gorm" || strings.HasPrefix(dependency, "gorm.io/")) {
+			if inner && isAdapterDependency(dependency) {
 				t.Errorf("application and domain must receive framework-free contracts: %s -> %s", source, dependency)
 			}
 			if !strings.HasPrefix(dependency, module) {
@@ -110,4 +110,18 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 		t.Fatalf("expected inner and infrastructure packages, checked %d and %d", checkedInner, checkedInfra)
 	}
 	checkModuleCycles(t, imports)
+}
+
+// Keep persistence, transport and queue clients at adapter boundaries.
+func isAdapterDependency(path string) bool {
+	for _, prefix := range []string{
+		"github.com/gin-gonic/gin", "gorm.io", "database/sql", "github.com/jackc/pgx",
+		"github.com/lib/pq", "github.com/redis/go-redis", "google.golang.org/grpc",
+		"github.com/segmentio/kafka-go", "github.com/twmb/franz-go", "go.temporal.io/sdk",
+	} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }

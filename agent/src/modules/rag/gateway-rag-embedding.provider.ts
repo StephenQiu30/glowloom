@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
-import { GatewayOrchestratorService } from '../gateway/gateway-orchestrator.service.js';
-import type { RagEmbeddingProvider } from './rag.types.js';
+import {Injectable} from '@nestjs/common';
+import {createHash, randomUUID} from 'node:crypto';
+import {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
+import type {RagEmbeddingProvider} from './rag.types.js';
 
 const DEFAULT_AGENT_EMBEDDING_MODEL = 'default-embedding';
 
@@ -37,9 +37,9 @@ export class GatewayRagEmbeddingProvider implements RagEmbeddingProvider {
       idempotencyKey: `agent-rag/embed/${digest}`,
       modelKey,
       values: input.values,
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.signal ? {signal: input.signal} : {}),
     });
 
-    return result.embeddings.map((vector) => [...vector]);
+    return result.embeddings.map(vector => [...vector]);
   }
 }

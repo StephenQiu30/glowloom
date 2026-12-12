@@ -1,5 +1,5 @@
-import { expect, it } from '@jest/globals';
-import { gatewayTimeout } from '../src/modules/transport/grpc/ai-gateway.controller.js';
+import {expect, it} from '@jest/globals';
+import {gatewayTimeout} from '../src/modules/transport/grpc/ai-gateway.controller.js';
 
 it('converts proto int64 deadlines before SDK timer arithmetic', () => {
   expect(gatewayTimeout('180000')).toBe(180000);

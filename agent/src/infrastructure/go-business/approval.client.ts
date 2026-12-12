@@ -1,19 +1,19 @@
-import { createHash } from 'node:crypto';
-import { z } from 'zod';
-import { HttpClientService } from '../http/http-client.service.js';
-import { UpstreamHttpError } from '../http/http.errors.js';
-import { runIdentifier } from '../identity/run-identifier.helper.js';
-import type { BusinessClientConfig } from './business-client.config.js';
+import {createHash} from 'node:crypto';
+import {z} from 'zod';
+import {HttpClientService} from '../http/http-client.service.js';
+import {UpstreamHttpError} from '../http/http.errors.js';
+import {runIdentifier} from '../identity/run-identifier.helper.js';
+import type {BusinessClientConfig} from './business-client.config.js';
 
 const uuid = z.uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const money = z.int().nonnegative();
 const nonblank = z.string().regex(/\S/);
 const canvasRevision = z.int().nonnegative();
-const operationTarget = z.object({ operation_id: uuid });
-const batchTarget = z.object({ batch_id: uuid });
+const operationTarget = z.object({operation_id: uuid});
+const batchTarget = z.object({batch_id: uuid});
 export const approvalTargetSchema = z.xor([operationTarget, batchTarget]);
-const revisionInput = { expected_canvas_revision: canvasRevision.optional() };
+const revisionInput = {expected_canvas_revision: canvasRevision.optional()};
 export const proposalToolInputs = {
   operation_propose: operationTarget.extend(revisionInput),
   operation_batch_propose: z.strictObject({
@@ -53,10 +53,10 @@ export const approvalProposalSchema = z
     price_version: z.string().min(1).optional(),
     candidate: z.union([
       batchCandidate,
-      z.looseObject({ operation_id: uuid, batch_id: z.never().optional() }),
+      z.looseObject({operation_id: uuid, batch_id: z.never().optional()}),
     ]),
   })
-  .refine(({ candidate, quote_micros, budget_micros, canvas_revision }) => {
+  .refine(({candidate, quote_micros, budget_micros, canvas_revision}) => {
     if (candidate.batch_id === undefined)
       return candidate.kind !== 'operation_batch';
     return (
@@ -65,11 +65,11 @@ export const approvalProposalSchema = z
       candidate.canvas_revision === canvas_revision &&
       candidate.items.reduce((total, item) => total + item.quote_micros, 0) ===
         quote_micros &&
-      new Set(candidate.items.map((item) => item.operation_id)).size ===
+      new Set(candidate.items.map(item => item.operation_id)).size ===
         candidate.items.length
     );
   }, 'Invalid batch membership, revision or quote total');
-const confirmation = z.object({ operation_id: uuid, reservation_id: uuid });
+const confirmation = z.object({operation_id: uuid, reservation_id: uuid});
 const batchConfirmation = z.object({
   batch_id: uuid,
   items: z.array(confirmation).min(1),
@@ -110,7 +110,7 @@ const receipt = z.object({
   kind: z.literal('tool'),
   status: z.enum(['completed', 'failed', 'unknown', 'in_flight']),
   result: z.unknown(),
-  call: z.object({ call_id: uuid, input_hash: digest }),
+  call: z.object({call_id: uuid, input_hash: digest}),
 });
 type ApprovalAction = 'propose' | 'confirm';
 
@@ -211,7 +211,7 @@ export class BusinessApproval {
           Authorization: 'Bearer ' + this.config.businessToken,
           'X-Agent-Audience': 'agent-business',
         },
-        ...(body === undefined ? {} : { body }),
+        ...(body === undefined ? {} : {body}),
         timeoutMs: this.config.timeoutMs ?? 15_000,
         allowNotFound: allowMissing,
       });
@@ -232,7 +232,7 @@ export class BusinessApproval {
             parsedBody = null;
           }
           const problem = z
-            .object({ code: z.literal('agent_budget_exceeded') })
+            .object({code: z.literal('agent_budget_exceeded')})
             .safeParse(parsedBody);
           if (problem.success) throw new ApprovalConfirmationDeclined(message);
         }
@@ -365,12 +365,10 @@ export class BusinessApproval {
         throw new ApprovalReceiptError(
           'Go confirmation does not match the quoted batch',
         );
-      const remaining = new Set(
-        candidate.items.map((item) => item.operation_id),
-      );
+      const remaining = new Set(candidate.items.map(item => item.operation_id));
       if (
         !result.items.every(
-          (item) =>
+          item =>
             item.reservation_id === item.operation_id &&
             remaining.delete(item.operation_id),
         )

@@ -1,5 +1,5 @@
-import type { GatewayProtocol } from '../gateway/business-gateway.provider.js';
-import type { SkillReasoningEffort } from '../skill/skill.types.js';
+import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
+import type {SkillReasoningEffort} from '../skill/skill.types.js';
 
 export type ReasoningEffort = SkillReasoningEffort;
 

@@ -1,8 +1,8 @@
-import { expect, it } from '@jest/globals';
-import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-import { createCanvasMcpClient } from '../src/infrastructure/go-business/business-mcp.client.js';
+import {expect, it} from '@jest/globals';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {createCanvasMcpClient} from '../src/infrastructure/go-business/business-mcp.client.js';
 
 it('uses fresh Canvas grants and rejects redirects without forwarding them', async () => {
   const issued = new Set<string>();
@@ -18,8 +18,8 @@ it('uses fresh Canvas grants and rejects redirects without forwarding them', asy
       const grant = randomUUID();
       issued.add(grant);
       response
-        .writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ grant_id: grant }));
+        .writeHead(200, {'Content-Type': 'application/json'})
+        .end(JSON.stringify({grant_id: grant}));
       return;
     }
     if (request.url !== '/internal/canvas-mcp') {
@@ -35,7 +35,7 @@ it('uses fresh Canvas grants and rejects redirects without forwarding them', asy
     }
     used.add(grant);
     if (redirect) {
-      response.writeHead(307, { Location: '/alternate' }).end();
+      response.writeHead(307, {Location: '/alternate'}).end();
       return;
     }
     if (request.method !== 'POST') {
@@ -53,13 +53,13 @@ it('uses fresh Canvas grants and rejects redirects without forwarding them', asy
       message.method === 'initialize'
         ? {
             protocolVersion: message.params.protocolVersion,
-            capabilities: { tools: {} },
-            serverInfo: { name: 'canvas-fixture', version: '1' },
+            capabilities: {tools: {}},
+            serverInfo: {name: 'canvas-fixture', version: '1'},
           }
-        : { tools: [{ name: 'inspect', inputSchema: { type: 'object' } }] };
+        : {tools: [{name: 'inspect', inputSchema: {type: 'object'}}]};
     response
-      .writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
+      .writeHead(200, {'Content-Type': 'application/json'})
+      .end(JSON.stringify({jsonrpc: '2.0', id: message.id, result}));
   }).listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
@@ -95,6 +95,6 @@ it('uses fresh Canvas grants and rejects redirects without forwarding them', asy
     }
   } finally {
     server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });

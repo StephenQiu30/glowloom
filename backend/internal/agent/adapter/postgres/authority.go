@@ -451,13 +451,8 @@ func (s *Store) ResolveCanvasGrant(ctx context.Context, id uuid.UUID) (domain.Gr
 
 // Decide records an authorized control decision with its permanent request identity.
 func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid uuid.UUID, in domain.DecisionInput) (domain.Decision, error) {
-	if in.RequestID == uuid.Nil || in.ExpectedAuthorizationRevision < 1 {
-		return domain.Decision{}, domain.ErrInvalid
-	}
-	switch in.Action {
-	case "approve", "reject", "pause", "resume", "stop":
-	default:
-		return domain.Decision{}, domain.ErrInvalid
+	if err := in.Validate(); err != nil {
+		return domain.Decision{}, err
 	}
 	var d domain.Decision
 	hash := domain.ContentHash(in)
@@ -486,25 +481,14 @@ func (s *Store) Decide(ctx context.Context, actor identity.Principal, pid, rid u
 			}
 			return json.Unmarshal(old.Body, &d)
 		}
-		if a.Terminal {
-			return domain.ErrTerminal
-		}
-		if a.AuthorizationRevision != in.ExpectedAuthorizationRevision {
-			return domain.ErrConflict
+		d, err = a.Decide(in, uuid.New())
+		if err != nil {
+			return err
 		}
 		if in.Action == "approve" {
 			if err = s.approve(tx, a, in); err != nil {
 				return err
 			}
-		}
-		if in.Action == "resume" && (!a.Barrier || a.Current == nil || a.Current.Action != "pause") {
-			return domain.ErrBlocked
-		}
-		d = domain.Decision{DecisionID: uuid.New(), RootRunID: rid, SessionID: a.SessionID, AuthorizationRevision: a.AuthorizationRevision + 1, Action: in.Action, ContentHash: hash, Scope: a.Scope}
-		if in.Action == "approve" {
-			proposalID := in.ProposalID
-			d.ProposalID = &proposalID
-			d.CandidateHash = in.CandidateHash
 		}
 		body, err := json.Marshal(d)
 		if err != nil {
@@ -620,8 +604,8 @@ func (s *Store) Quiesce(ctx context.Context, rid uuid.UUID, in domain.QuiescedRe
 
 // Acknowledge records the runtime's application of a durable control decision.
 func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.AppliedReceipt) error {
-	if in.ReceiptID == uuid.Nil || in.DecisionID == uuid.Nil || in.ExecutionRevision < 0 || (in.Status != "applied" && in.Status != "superseded") {
-		return domain.ErrInvalid
+	if err := in.Validate(); err != nil {
+		return err
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		a, err := s.load(tx, rid)
@@ -650,21 +634,17 @@ func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.Applie
 			}
 			return nil
 		}
-		if in.Status == "applied" {
-			if a.AuthorizationRevision != in.AuthorizationRevision {
-				return domain.ErrConflict
+		if err = in.CheckRevision(a.AuthorizationRevision); err != nil {
+			return err
+		}
+		if in.Status == "applied" && (row.Action == "approve" || row.Action == "resume") {
+			var count int64
+			if err = tx.Raw(`SELECT count(*) FROM agent_business.quiesced_receipt WHERE decision_id=?`, in.DecisionID).Scan(&count).Error; err != nil {
+				return err
 			}
-			if row.Action == "approve" || row.Action == "resume" {
-				var count int64
-				if err = tx.Raw(`SELECT count(*) FROM agent_business.quiesced_receipt WHERE decision_id=?`, in.DecisionID).Scan(&count).Error; err != nil {
-					return err
-				}
-				if count != 1 {
-					return domain.ErrBlocked
-				}
+			if count != 1 {
+				return domain.ErrBlocked
 			}
-		} else if in.AuthorizationRevision >= a.AuthorizationRevision {
-			return domain.ErrConflict
 		}
 		raw, err := json.Marshal(in)
 		if err != nil {
@@ -675,27 +655,30 @@ func (s *Store) Acknowledge(ctx context.Context, rid uuid.UUID, in domain.Applie
 }
 
 // ClaimDecision claims one due control decision for delivery.
-func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (domain.Decision, bool, error) {
-	var d domain.Decision
+func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (app.DecisionClaim, bool, error) {
+	var d app.DecisionClaim
 	found := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row struct {
 			DecisionID uuid.UUID
+			RootRunID  uuid.UUID
+			Attempts   int
 			Body       []byte
 		}
-		q := tx.Raw(`SELECT decision_id,body FROM agent_business.control_decision WHERE (delivery_state='pending' AND next_attempt_at<=?) OR (delivery_state='leased' AND lease_until<=?) ORDER BY next_attempt_at,decision_id LIMIT 1 FOR UPDATE SKIP LOCKED`, now, now).Scan(&row)
+		q := tx.Raw(`SELECT decision_id,root_run_id,attempts,body FROM agent_business.control_decision WHERE (delivery_state='pending' AND next_attempt_at<=?) OR (delivery_state='leased' AND lease_until<=?) ORDER BY next_attempt_at,decision_id LIMIT 1 FOR UPDATE SKIP LOCKED`, now, now).Scan(&row)
 		if q.Error != nil {
 			return q.Error
 		}
 		if q.RowsAffected == 0 {
 			return nil
 		}
-		if json.Unmarshal(row.Body, &d) != nil {
+		if json.Unmarshal(row.Body, &d.Decision) != nil || d.DecisionID != row.DecisionID || d.RootRunID != row.RootRunID {
 			return domain.ErrInvalid
 		}
 		if err := tx.Exec(`UPDATE agent_business.control_decision SET delivery_state='leased',lease_until=?,attempts=attempts+1 WHERE decision_id=?`, now.Add(30*time.Second), row.DecisionID).Error; err != nil {
 			return err
 		}
+		d.Attempt = row.Attempts + 1
 		found = true
 		return nil
 	})
@@ -703,8 +686,8 @@ func (s *Store) ClaimDecision(ctx context.Context, now time.Time) (domain.Decisi
 }
 
 // RetryDecision schedules another delivery of the same durable decision.
-func (s *Store) RetryDecision(ctx context.Context, id uuid.UUID, next time.Time) error {
-	return s.db.WithContext(ctx).Exec(`UPDATE agent_business.control_decision SET delivery_state='pending',next_attempt_at=?,lease_until=NULL WHERE decision_id=? AND delivery_state='leased'`, next, id).Error
+func (s *Store) RetryDecision(ctx context.Context, claim app.DecisionClaim, next time.Time) error {
+	return s.db.WithContext(ctx).Exec(`UPDATE agent_business.control_decision SET delivery_state='pending',next_attempt_at=?,lease_until=NULL WHERE decision_id=? AND root_run_id=? AND attempts=? AND delivery_state='leased'`, next, claim.DecisionID, claim.RootRunID, claim.Attempt).Error
 }
 
 // Propose records a candidate under the current grant and business validator.

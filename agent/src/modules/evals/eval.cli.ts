@@ -1,4 +1,4 @@
-import { HttpClientService } from '../../infrastructure/http/http-client.service.js';
+import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
 
 /**
  * Dynamic CLI for running database-backed Eval Suites via Agent Governance API
@@ -27,16 +27,16 @@ async function main(): Promise<void> {
       id?: string;
       status?: string;
       summaryMetrics?: Record<string, number>;
-      gateResult?: { passed?: boolean; checks?: unknown[] };
+      gateResult?: {passed?: boolean; checks?: unknown[]};
       message?: string;
     }>({
       method: 'POST',
       url: `${baseUrl}/internal/admin/governance/evals/suites/${encodeURIComponent(suite)}/run`,
       headers: {
         'content-type': 'application/json',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(token ? {authorization: `Bearer ${token}`} : {}),
       },
-      body: { triggerSource: 'ci_api' },
+      body: {triggerSource: 'ci_api'},
       timeoutMs: 120_000,
     });
     process.stdout.write(`${JSON.stringify(body, null, 2)}\n`);

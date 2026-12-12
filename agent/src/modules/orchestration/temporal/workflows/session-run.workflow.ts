@@ -13,17 +13,17 @@ import {
   type TemporalRunActivities,
 } from '../session-workflow.contracts.js';
 
-export { stageDagWorkflow } from './stage-dag.workflow.js';
-export { knowledgeIngestWorkflow } from './knowledge-ingest.workflow.js';
-export { projectEvidenceIndexWorkflow } from './project-evidence-index.workflow.js';
-export { interruptibleRunWorkflow } from './interruptible-run.workflow.js';
+export {stageDagWorkflow} from './stage-dag.workflow.js';
+export {knowledgeIngestWorkflow} from './knowledge-ingest.workflow.js';
+export {projectEvidenceIndexWorkflow} from './project-evidence-index.workflow.js';
+export {interruptibleRunWorkflow} from './interruptible-run.workflow.js';
 
 const decisionRecorded = defineSignal<[string]>(decisionSignalName);
 const store = proxyActivities<
   Omit<TemporalRunActivities, 'executeApprovedRun'>
 >({
   startToCloseTimeout: '30 seconds',
-  retry: { initialInterval: '1 second', maximumInterval: '1 minute' },
+  retry: {initialInterval: '1 second', maximumInterval: '1 minute'},
 });
 const execution = proxyActivities<
   Pick<TemporalRunActivities, 'executeApprovedRun'>
@@ -32,7 +32,7 @@ const execution = proxyActivities<
   heartbeatTimeout: '30 seconds',
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
   // A lost reply can follow a successful model request or business operation.
-  retry: { maximumAttempts: 1 },
+  retry: {maximumAttempts: 1},
 });
 
 // A transiently missing receipt can still commit after a lost HTTP reply.
@@ -52,7 +52,7 @@ async function reconcileConfirmation(runId: string, decisionId: string) {
 export async function creativeApprovalWorkflow(runId: string): Promise<void> {
   const seen = new Set<string>();
   const pending: string[] = [];
-  setHandler(decisionRecorded, (decisionId) => {
+  setHandler(decisionRecorded, decisionId => {
     if (!seen.has(decisionId)) {
       seen.add(decisionId);
       pending.push(decisionId);
@@ -68,7 +68,7 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
   const preparing = prepScope
     .run(() => store.markWaiting(runId))
     .then(
-      (status) => {
+      status => {
         preparation.status = status;
       },
       (failure: unknown) => {
@@ -150,7 +150,7 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
             return reconcileConfirmation(runId, decisionId);
           }
         })
-        .then((outcome) => {
+        .then(outcome => {
           if (outcome === 'superseded' && !scope.consideredCancelled) {
             clearApproval();
           } else {

@@ -1,4 +1,4 @@
-import { fileURLToPath } from 'node:url';
+import {fileURLToPath} from 'node:url';
 
 // Exercise the same compiled workflows that the deployed worker loads.
 export const workflowBundle = {

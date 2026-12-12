@@ -1,10 +1,10 @@
-import { expect, it } from '@jest/globals';
+import {expect, it} from '@jest/globals';
 import {
   asRunStatus,
   assertRunTransition,
   isTerminalStatus,
 } from '../src/modules/session/run-transition.policy.js';
-import type { RunStatus } from '../src/modules/session/run-status.types.js';
+import type {RunStatus} from '../src/modules/session/run-status.types.js';
 
 it('rejects invalid persisted states and prevents reopening terminal runs', () => {
   expect(() => asRunStatus('__proto__')).toThrow();
@@ -38,9 +38,9 @@ it('permits late approval reconciliation only with a Temporal decision and the o
       assertRunTransition(['failed'], target, options),
     ).not.toThrow();
     for (const invalid of [
-      { ...options, temporal: false },
-      { ...options, appliedDecisionId: '' },
-      { ...options, expectedErrorCode: 'cancelled' },
+      {...options, temporal: false},
+      {...options, appliedDecisionId: ''},
+      {...options, expectedErrorCode: 'cancelled'},
     ]) {
       expect(() => assertRunTransition(['failed'], target, invalid)).toThrow();
     }

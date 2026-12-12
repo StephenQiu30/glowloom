@@ -1,8 +1,8 @@
-import { createServer } from 'node:http';
-import { once } from 'node:events';
-import { describe, expect, it } from '@jest/globals';
-import { HttpClientService } from '../src/infrastructure/http/http-client.service.js';
-import { ProjectEvidenceMilvusIndexService } from '../src/infrastructure/milvus/project-evidence-milvus-index.service.js';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {describe, expect, it} from '@jest/globals';
+import {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
+import {ProjectEvidenceMilvusIndexService} from '../src/infrastructure/milvus/project-evidence-milvus-index.service.js';
 
 const scope = {
   orgId: '00000000-0000-4000-8000-000000000101',
@@ -24,7 +24,7 @@ const record = {
 
 describe('ProjectEvidenceMilvusIndexService', () => {
   it('uses a fixed project collection, writes references only, filters every scope field, and deletes by exact IDs', async () => {
-    const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
+    const calls: Array<{path: string; body: Record<string, unknown>}> = [];
     const server = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -32,8 +32,8 @@ describe('ProjectEvidenceMilvusIndexService', () => {
         string,
         unknown
       >;
-      calls.push({ path: req.url ?? '', body });
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      calls.push({path: req.url ?? '', body});
+      res.writeHead(200, {'Content-Type': 'application/json'});
       res.end(
         JSON.stringify(
           req.url?.endsWith('/search')
@@ -55,7 +55,7 @@ describe('ProjectEvidenceMilvusIndexService', () => {
                   },
                 ],
               }
-            : { code: 0 },
+            : {code: 0},
         ),
       );
     });
@@ -71,11 +71,11 @@ describe('ProjectEvidenceMilvusIndexService', () => {
     );
 
     try {
-      await milvus.upsert({ origin }, scope, [record]);
-      const hits = await milvus.search({ origin }, scope, [0.1, 0.9], 6);
-      await milvus.delete({ origin }, scope, [record.vectorId]);
+      await milvus.upsert({origin}, scope, [record]);
+      const hits = await milvus.search({origin}, scope, [0.1, 0.9], 6);
+      await milvus.delete({origin}, scope, [record.vectorId]);
 
-      expect(calls.map((call) => call.path)).toEqual([
+      expect(calls.map(call => call.path)).toEqual([
         '/v2/vectordb/entities/upsert',
         '/v2/vectordb/entities/search',
         '/v2/vectordb/entities/delete',
@@ -124,8 +124,8 @@ describe('ProjectEvidenceMilvusIndexService', () => {
 
   it('rejects source text and mismatched scope before sending any vector write', async () => {
     const server = createServer((_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ code: 0 }));
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({code: 0}));
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -140,13 +140,13 @@ describe('ProjectEvidenceMilvusIndexService', () => {
 
     try {
       await expect(
-        milvus.upsert({ origin }, scope, [
-          { ...record, projectId: '00000000-0000-4000-8000-000000000999' },
+        milvus.upsert({origin}, scope, [
+          {...record, projectId: '00000000-0000-4000-8000-000000000999'},
         ]),
       ).rejects.toThrow(/scope/i);
       await expect(
-        milvus.upsert({ origin }, scope, [
-          { ...record, text: 'must not persist' } as typeof record,
+        milvus.upsert({origin}, scope, [
+          {...record, text: 'must not persist'} as typeof record,
         ]),
       ).rejects.toThrow(/unknown|text/i);
     } finally {

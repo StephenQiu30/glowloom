@@ -1,14 +1,14 @@
-import { createHash } from 'node:crypto';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createSkillSyncPool } from '../../infrastructure/postgres/postgres-pool.factory.js';
+import {pathToFileURL} from 'node:url';
+import {createSkillSyncPool} from '../../infrastructure/postgres/postgres-pool.factory.js';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
 } from '../../config/agent.config.js';
-import { FsSkillProvider } from './providers/fs-skill.provider.js';
-import { SkillParserService } from './skill-parser.service.js';
-import type { DynamicSkillPackage } from './skill.types.js';
+import {FsSkillProvider} from './providers/fs-skill.provider.js';
+import {SkillParserService} from './skill-parser.service.js';
+import type {DynamicSkillPackage} from './skill.types.js';
 
 const SYSTEM_NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
@@ -44,8 +44,8 @@ export async function buildBuiltinSkillSyncRecords(
   const provider = new FsSkillProvider([skillsDir], 'builtin', parser);
   const packages: DynamicSkillPackage[] = await provider.list();
 
-  return packages.map((pkg) => {
-    const blobByHash = new Map(pkg.blobs.map((b) => [b.hash, b]));
+  return packages.map(pkg => {
+    const blobByHash = new Map(pkg.blobs.map(b => [b.hash, b]));
     let body = '';
     const resources: Record<string, string> = {};
     for (const [relPath, entry] of Object.entries(pkg.tree.entries)) {
@@ -84,7 +84,7 @@ export async function buildBuiltinSkillSyncRecords(
 export async function syncBuiltinSkillsToDatabase(
   dsn: string,
   skillsDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY),
-): Promise<{ synced: number; names: string[] }> {
+): Promise<{synced: number; names: string[]}> {
   const records = await buildBuiltinSkillSyncRecords(skillsDir);
   const pool = createSkillSyncPool(dsn);
   try {
@@ -139,7 +139,7 @@ export async function syncBuiltinSkillsToDatabase(
   }
   return {
     synced: records.length,
-    names: records.map((r) => r.name),
+    names: records.map(r => r.name),
   };
 }
 
@@ -171,7 +171,7 @@ async function runCli(argv: readonly string[]): Promise<void> {
           mode: 'dry-run',
           skillsDir,
           count: records.length,
-          skills: records.map((r) => ({
+          skills: records.map(r => ({
             name: r.name,
             version: r.version,
             sourceKind: r.sourceKind,
@@ -194,7 +194,7 @@ async function runCli(argv: readonly string[]): Promise<void> {
 
   const result = await syncBuiltinSkillsToDatabase(dsn, skillsDir);
   process.stdout.write(
-    `${JSON.stringify({ mode: 'sync', ...result }, null, 2)}\n`,
+    `${JSON.stringify({mode: 'sync', ...result}, null, 2)}\n`,
   );
 }
 

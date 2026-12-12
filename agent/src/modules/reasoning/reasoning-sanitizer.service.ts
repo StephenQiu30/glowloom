@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import {Injectable} from '@nestjs/common';
 
 const SENSITIVE_PATTERNS: readonly RegExp[] = [
   /Bearer\s+[A-Za-z0-9._-]{16,}/gi,
@@ -39,10 +39,10 @@ export class ReasoningSanitizerService {
 
   stripReasoningFromCrossTurnHistory(
     turns: readonly PublicHistoryTurn[],
-  ): Array<{ role: 'user' | 'assistant'; content: string }> {
+  ): Array<{role: 'user' | 'assistant'; content: string}> {
     return turns
-      .filter((turn) => turn.kind !== 'reasoning' && turn.content.trim() !== '')
-      .map((turn) => ({ role: turn.role, content: turn.content }));
+      .filter(turn => turn.kind !== 'reasoning' && turn.content.trim() !== '')
+      .map(turn => ({role: turn.role, content: turn.content}));
   }
 
   extractInlineThinkBlocks(text: string): {
@@ -57,6 +57,6 @@ export class ReasoningSanitizerService {
         return '';
       })
       .trim();
-    return { reasoning, visibleText };
+    return {reasoning, visibleText};
   }
 }

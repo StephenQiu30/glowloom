@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import {Injectable} from '@nestjs/common';
 import type {
   ParsedScriptLine,
   ScriptChildChunk,
@@ -146,7 +146,7 @@ function buildContextualPrefix(
   if (heading) parts.push(heading);
   if (speakers.length > 0) parts.push(`角色:${speakers.slice(0, 6).join(',')}`);
   const nonSpeakerEntities = entities.filter(
-    (entity) => !speakers.includes(entity),
+    entity => !speakers.includes(entity),
   );
   if (nonSpeakerEntities.length > 0) {
     parts.push(`要素:${nonSpeakerEntities.slice(0, 6).join(',')}`);
@@ -219,11 +219,11 @@ export class ScriptChunkerService {
         (line.polarity === 'negative' || ACTION_FACT_RE.test(line.text))
       ) {
         facts.push({
-          ...(currentSceneHeading ? { sceneHeading: currentSceneHeading } : {}),
-          ...(line.speaker ? { speaker: line.speaker } : {}),
+          ...(currentSceneHeading ? {sceneHeading: currentSceneHeading} : {}),
+          ...(line.speaker ? {speaker: line.speaker} : {}),
           polarity: line.polarity,
           statement: line.text,
-          ...(lineEntities.length > 0 ? { entities: lineEntities } : {}),
+          ...(lineEntities.length > 0 ? {entities: lineEntities} : {}),
           startOffset: line.startOffset,
           endOffset: line.endOffset,
         });
@@ -317,8 +317,8 @@ export class ScriptChunkerService {
         const heading = line.kind === 'scene_heading' ? line.text : undefined;
         const sceneNumber = heading ? extractSceneNumber(heading) : undefined;
         scenes.push({
-          ...(heading ? { heading } : {}),
-          ...(sceneNumber ? { sceneNumber } : {}),
+          ...(heading ? {heading} : {}),
+          ...(sceneNumber ? {sceneNumber} : {}),
           lines: [line],
         });
       } else {
@@ -340,13 +340,13 @@ export class ScriptChunkerService {
         const speakers = [
           ...new Set(
             bucket
-              .map((item) => item.speaker)
+              .map(item => item.speaker)
               .filter((value): value is string => Boolean(value)),
           ),
         ];
         const entityMentions = [
           ...new Set(
-            bucket.flatMap((item) =>
+            bucket.flatMap(item =>
               extractLineEntities(item.text, item.speaker),
             ),
           ),
@@ -354,14 +354,14 @@ export class ScriptChunkerService {
         chunkIndex += 1;
         chunks.push({
           chunkIndex,
-          ...(scene.sceneNumber ? { sceneNumber: scene.sceneNumber } : {}),
-          ...(scene.heading ? { sceneHeading: scene.heading } : {}),
+          ...(scene.sceneNumber ? {sceneNumber: scene.sceneNumber} : {}),
+          ...(scene.heading ? {sceneHeading: scene.heading} : {}),
           startOffset,
           endOffset,
           text: sourceText.slice(startOffset, endOffset),
           speakers,
-          ...(entityMentions.length > 0 ? { entityMentions } : {}),
-          hasNegation: bucket.some((item) => item.polarity === 'negative'),
+          ...(entityMentions.length > 0 ? {entityMentions} : {}),
+          hasNegation: bucket.some(item => item.polarity === 'negative'),
           lines: [...bucket],
         });
       };
@@ -409,18 +409,18 @@ export class ScriptChunkerService {
       const slice = sourceText.slice(start, end);
       if (slice.trim().length > 0) {
         const overlappingLines = lines.filter(
-          (line) => line.endOffset > start && line.startOffset < end,
+          line => line.endOffset > start && line.startOffset < end,
         );
         const speakers = [
           ...new Set(
             overlappingLines
-              .map((item) => item.speaker)
+              .map(item => item.speaker)
               .filter((value): value is string => Boolean(value)),
           ),
         ];
         const entityMentions = [
           ...new Set(
-            overlappingLines.flatMap((item) =>
+            overlappingLines.flatMap(item =>
               extractLineEntities(item.text, item.speaker),
             ),
           ),
@@ -432,9 +432,9 @@ export class ScriptChunkerService {
           endOffset: end,
           text: slice,
           speakers,
-          ...(entityMentions.length > 0 ? { entityMentions } : {}),
+          ...(entityMentions.length > 0 ? {entityMentions} : {}),
           hasNegation: overlappingLines.some(
-            (item) => item.polarity === 'negative',
+            item => item.polarity === 'negative',
           ),
           lines: overlappingLines,
         });
@@ -471,8 +471,8 @@ export class ScriptChunkerService {
         children.push({
           childIndex,
           parentChunkIndex: parent.chunkIndex,
-          ...(parent.sceneNumber ? { sceneNumber: parent.sceneNumber } : {}),
-          ...(parent.sceneHeading ? { sceneHeading: parent.sceneHeading } : {}),
+          ...(parent.sceneNumber ? {sceneNumber: parent.sceneNumber} : {}),
+          ...(parent.sceneHeading ? {sceneHeading: parent.sceneHeading} : {}),
           contextualPrefix: prefix,
           startOffset: parent.startOffset,
           endOffset: parent.endOffset,
@@ -496,13 +496,13 @@ export class ScriptChunkerService {
         const speakers = [
           ...new Set(
             bucket
-              .map((item) => item.speaker)
+              .map(item => item.speaker)
               .filter((value): value is string => Boolean(value)),
           ),
         ];
         const entityMentions = [
           ...new Set(
-            bucket.flatMap((item) =>
+            bucket.flatMap(item =>
               extractLineEntities(item.text, item.speaker),
             ),
           ),
@@ -516,8 +516,8 @@ export class ScriptChunkerService {
         children.push({
           childIndex,
           parentChunkIndex: parent.chunkIndex,
-          ...(parent.sceneNumber ? { sceneNumber: parent.sceneNumber } : {}),
-          ...(parent.sceneHeading ? { sceneHeading: parent.sceneHeading } : {}),
+          ...(parent.sceneNumber ? {sceneNumber: parent.sceneNumber} : {}),
+          ...(parent.sceneHeading ? {sceneHeading: parent.sceneHeading} : {}),
           contextualPrefix: prefix,
           startOffset,
           endOffset,
@@ -525,7 +525,7 @@ export class ScriptChunkerService {
           contextualText: prefix ? `${prefix}\n${text}` : text,
           speakers,
           entityMentions,
-          hasNegation: bucket.some((item) => item.polarity === 'negative'),
+          hasNegation: bucket.some(item => item.polarity === 'negative'),
         });
       };
 

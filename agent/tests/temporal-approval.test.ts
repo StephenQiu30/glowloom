@@ -1,16 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import { Client, Connection } from '@temporalio/client';
-import { Worker } from '@temporalio/worker';
+import {randomUUID} from 'node:crypto';
+import {Client, Connection} from '@temporalio/client';
+import {Worker} from '@temporalio/worker';
 import {
   temporalWorkflowId,
   type TemporalRunActivities,
 } from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
-import { connectTemporalRuns } from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
+import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 
-import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import {afterAll, beforeAll, describe, expect, it, jest} from '@jest/globals';
 
-import { retryAssertion } from './test-mocks.js';
-import { workflowBundle } from './fixtures/workflow-bundle.js';
+import {retryAssertion} from './test-mocks.js';
+import {workflowBundle} from './fixtures/workflow-bundle.js';
 
 const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
@@ -23,8 +23,8 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
 
     beforeAll(async () => {
       if (!address) throw new Error('A test Temporal address is required');
-      connection = await Connection.connect({ address });
-      client = new Client({ connection, namespace });
+      connection = await Connection.connect({address});
+      client = new Client({connection, namespace});
     }, 45_000);
 
     afterAll(async () => {
@@ -34,7 +34,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
     function open(queue: string) {
       if (!address) throw new Error('A test Temporal address is required');
       return connectTemporalRuns(
-        { address, taskQueue: queue, namespace },
+        {address, taskQueue: queue, namespace},
         workflowBundle,
       );
     }
@@ -71,7 +71,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         await first.gateway.start(runId);
         await retryAssertion(
           () => expect(activities.markWaiting).toHaveBeenCalledTimes(1),
-          { timeout: 10_000 },
+          {timeout: 10_000},
         );
       } finally {
         await first.close();
@@ -96,7 +96,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1);
         expect(activities.markExecutionUncertain).not.toHaveBeenCalled();
         await Worker.runReplayHistory(
-          { workflowBundle },
+          {workflowBundle},
           await handle.fetchHistory(),
         );
       } finally {
@@ -118,7 +118,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         await runtime.gateway.signalDecision(runId, replacement);
         await retryAssertion(
           () => expect(activities.resolveDecision).toHaveBeenCalledTimes(2),
-          { timeout: 10_000 },
+          {timeout: 10_000},
         );
         release.resolve('ready');
         await client.workflow.getHandle(temporalWorkflowId(runId)).result();
@@ -173,7 +173,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
 
     it.each(['activity result', 'reconciliation'] as const)(
       'applies a newer rejection when an active approval is superseded (%s)',
-      async (outcome) => {
+      async outcome => {
         const runId = randomUUID();
         const approvedId = randomUUID();
         const rejectedId = randomUUID();
@@ -214,7 +214,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
             'reject',
           );
           await Worker.runReplayHistory(
-            { workflowBundle },
+            {workflowBundle},
             await handle.fetchHistory(),
           );
         } finally {
@@ -285,7 +285,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
 
     it.each([false, true])(
       'cancels an in-flight approved activity (stop superseded: %s)',
-      async (superseded) => {
+      async superseded => {
         const runId = randomUUID();
         const stopId = randomUUID();
         const cancelId = randomUUID();
@@ -305,7 +305,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
             signal.throwIfAborted();
             const cancelled = Promise.withResolvers<void>();
             const stop = () => cancelled.resolve();
-            signal.addEventListener('abort', stop, { once: true });
+            signal.addEventListener('abort', stop, {once: true});
             try {
               await Promise.race([cancelled.promise, release.promise]);
             } finally {
@@ -319,7 +319,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
           await retryAssertion(
             () =>
               expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1),
-            { timeout: 10_000 },
+            {timeout: 10_000},
           );
           await runtime.gateway.signalDecision(runId, stopId);
           const handle = client.workflow.getHandle(temporalWorkflowId(runId));
@@ -330,11 +330,11 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
                 const history = await handle.fetchHistory();
                 expect(
                   history.events?.some(
-                    (event) => event.activityTaskCancelRequestedEventAttributes,
+                    event => event.activityTaskCancelRequestedEventAttributes,
                   ),
                 ).toBe(true);
               },
-              { timeout: 10_000 },
+              {timeout: 10_000},
             );
             release.resolve();
             await retryAssertion(
@@ -344,7 +344,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
                   stopId,
                   'stop',
                 ),
-              { timeout: 10_000 },
+              {timeout: 10_000},
             );
             await runtime.gateway.signalDecision(runId, cancelId);
           }
@@ -359,7 +359,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
             superseded ? 'cancel' : 'stop',
           );
           await Worker.runReplayHistory(
-            { workflowBundle },
+            {workflowBundle},
             await handle.fetchHistory(),
           );
           expect(activities.markExecutionUncertain).toHaveBeenCalledTimes(1);

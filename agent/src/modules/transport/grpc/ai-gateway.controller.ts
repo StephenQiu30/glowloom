@@ -5,16 +5,16 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { RpcException } from '@nestjs/microservices';
+import {RpcException} from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
-import type { ModelMessage } from 'ai';
-import { HttpClientService } from '../../../infrastructure/http/http-client.service.js';
-import { runGatewayMedia } from '../../gateway/media-gateway.service.js';
-import { Observable } from 'rxjs';
-import { estimateVideoTokens } from '../../gateway/video-metering.service.js';
-import { AgentRpcExceptionFilter } from '../../../common/errors/rpc-exception.filter.js';
-import { ServiceAuthGuard } from '../../../common/guards/service-auth.guard.js';
-import { TraceContextInterceptor } from '../../../common/interceptors/trace-context.interceptor.js';
+import type {ModelMessage} from 'ai';
+import {HttpClientService} from '../../../infrastructure/http/http-client.service.js';
+import {runGatewayMedia} from '../../gateway/media-gateway.service.js';
+import {Observable} from 'rxjs';
+import {estimateVideoTokens} from '../../gateway/video-metering.service.js';
+import {AgentRpcExceptionFilter} from '../../../common/errors/rpc-exception.filter.js';
+import {ServiceAuthGuard} from '../../../common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '../../../common/interceptors/trace-context.interceptor.js';
 import {
   AiRuntimeGatewayControllerMethods,
   type AiRuntimeGatewayController,
@@ -30,7 +30,7 @@ import {
   type GatewayTextRequest,
   type GatewayTextResponse,
 } from '../../../generated/proto/glowloom/agent/runtime.js';
-import { GatewayOrchestratorService } from '../../gateway/gateway-orchestrator.service.js';
+import {GatewayOrchestratorService} from '../../gateway/gateway-orchestrator.service.js';
 import type {
   GatewayCandidateChannel,
   GatewayDispatchPlan,
@@ -38,7 +38,7 @@ import type {
   GatewayProviderProtocol,
   GatewayToolSpec,
 } from '../../gateway/gateway.types.js';
-import type { ReasoningEffort } from '../../reasoning/reasoning.types.js';
+import type {ReasoningEffort} from '../../reasoning/reasoning.types.js';
 
 function normalizeProtocol(raw: string): GatewayProviderProtocol {
   switch (raw) {
@@ -73,7 +73,7 @@ function normalizeEffort(raw: string): ReasoningEffort {
 function fromProtoCandidates(
   items: ProtoCandidateChannel[] | undefined,
 ): GatewayCandidateChannel[] {
-  return (items ?? []).map((item) => ({
+  return (items ?? []).map(item => ({
     channelId: item.channel_id,
     providerId: item.provider_id,
     protocol: normalizeProtocol(item.protocol),
@@ -86,7 +86,7 @@ function fromProtoCandidates(
     quotaGroupId: item.quota_group_id,
     maxConcurrency: item.max_concurrency,
     rpmLimit: item.rpm_limit,
-    ...(item.extra_headers ? { extraHeaders: item.extra_headers } : {}),
+    ...(item.extra_headers ? {extraHeaders: item.extra_headers} : {}),
     allowPrivateNetwork: item.allow_private_network,
     supportsStreaming: item.supports_streaming,
   }));
@@ -127,7 +127,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
   ) {}
 
   generateMedia(request: GatewayMediaRequest): Observable<GatewayMediaChunk> {
-    return new Observable((subscriber) => {
+    return new Observable(subscriber => {
       if (!this.http) {
         subscriber.error(
           new RpcException({
@@ -142,7 +142,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
         timeoutMs: Math.min(request.timeout_ms || 180000, 300000),
       });
       void runGatewayMedia(request, controlled, abort.signal)
-        .then(({ receipt, requestId, status, contentType }) => {
+        .then(({receipt, requestId, status, contentType}) => {
           const size = 512 * 1024;
           for (let i = 0; i < receipt.length && !subscriber.closed; i += size) {
             subscriber.next({
@@ -176,7 +176,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
         message: 'INVALID_VIDEO_METERING',
       });
     }
-    return { tokens: Number(tokens) };
+    return {tokens: Number(tokens)};
   }
 
   async generateText(
@@ -189,12 +189,12 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       });
     }
     const messages = parseJsonBytes<ModelMessage[]>(request.messages_json, []);
-    const tools: GatewayToolSpec[] = (request.tools ?? []).map((t) => ({
+    const tools: GatewayToolSpec[] = (request.tools ?? []).map(t => ({
       name: t.name,
-      ...(t.description ? { description: t.description } : {}),
+      ...(t.description ? {description: t.description} : {}),
       inputSchema: parseJsonBytes<Record<string, unknown>>(
         t.input_schema_json,
-        { type: 'object', properties: {} },
+        {type: 'object', properties: {}},
       ),
     }));
     const candidates = fromProtoCandidates(request.candidates);
@@ -205,7 +205,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
             freezeId: request.freeze_id,
             candidates,
             ...(request.timeout_ms > 0
-              ? { deadlineMs: gatewayTimeout(request.timeout_ms) }
+              ? {deadlineMs: gatewayTimeout(request.timeout_ms)}
               : {}),
           }
         : undefined;
@@ -216,31 +216,31 @@ export class AiGatewayController implements AiRuntimeGatewayController {
         orgId: request.identity?.org_id ?? '',
         scopeId: request.identity?.scope_id ?? '',
         ...(request.identity?.project_id
-          ? { projectId: request.identity.project_id }
+          ? {projectId: request.identity.project_id}
           : {}),
-        ...(request.session_id ? { sessionId: request.session_id } : {}),
-        ...(request.run_id ? { runId: request.run_id } : {}),
+        ...(request.session_id ? {sessionId: request.session_id} : {}),
+        ...(request.run_id ? {runId: request.run_id} : {}),
       },
       requestId: request.request_id,
       idempotencyKey: request.idempotency_key || request.request_id,
       modelKey: request.model_key,
-      ...(request.system_prompt ? { systemPrompt: request.system_prompt } : {}),
+      ...(request.system_prompt ? {systemPrompt: request.system_prompt} : {}),
       messages,
-      ...(tools.length > 0 ? { tools } : {}),
+      ...(tools.length > 0 ? {tools} : {}),
       ...(request.max_output_tokens > 0
-        ? { maxOutputTokens: request.max_output_tokens }
+        ? {maxOutputTokens: request.max_output_tokens}
         : {}),
       ...(request.temperature !== undefined
-        ? { temperature: request.temperature }
+        ? {temperature: request.temperature}
         : {}),
       reasoningEffort: normalizeEffort(request.reasoning_effort),
       ...(request.reasoning_budget_tokens > 0
-        ? { reasoningBudgetTokens: request.reasoning_budget_tokens }
+        ? {reasoningBudgetTokens: request.reasoning_budget_tokens}
         : {}),
       ...(request.timeout_ms > 0
-        ? { timeoutMs: gatewayTimeout(request.timeout_ms) }
+        ? {timeoutMs: gatewayTimeout(request.timeout_ms)}
         : {}),
-      ...(preResolvedPlan ? { preResolvedPlan } : {}),
+      ...(preResolvedPlan ? {preResolvedPlan} : {}),
     });
 
     return {
@@ -249,7 +249,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       provider_request_id: result.providerRequestId ?? '',
       text: result.text,
       reasoning: result.reasoning,
-      tool_calls: result.toolCalls.map((tc) => ({
+      tool_calls: result.toolCalls.map(tc => ({
         tool_call_id: tc.toolCallId,
         tool_name: tc.toolName,
         input_json: Buffer.from(JSON.stringify(tc.input), 'utf8'),
@@ -270,12 +270,12 @@ export class AiGatewayController implements AiRuntimeGatewayController {
     }
     const orchestrator = this.orchestrator;
     const messages = parseJsonBytes<ModelMessage[]>(request.messages_json, []);
-    const tools: GatewayToolSpec[] = (request.tools ?? []).map((t) => ({
+    const tools: GatewayToolSpec[] = (request.tools ?? []).map(t => ({
       name: t.name,
-      ...(t.description ? { description: t.description } : {}),
+      ...(t.description ? {description: t.description} : {}),
       inputSchema: parseJsonBytes<Record<string, unknown>>(
         t.input_schema_json,
-        { type: 'object', properties: {} },
+        {type: 'object', properties: {}},
       ),
     }));
     const candidates = fromProtoCandidates(request.candidates);
@@ -286,12 +286,12 @@ export class AiGatewayController implements AiRuntimeGatewayController {
             freezeId: request.freeze_id,
             candidates,
             ...(request.timeout_ms > 0
-              ? { deadlineMs: gatewayTimeout(request.timeout_ms) }
+              ? {deadlineMs: gatewayTimeout(request.timeout_ms)}
               : {}),
           }
         : undefined;
 
-    return new Observable<GatewayStreamFrame>((subscriber) => {
+    return new Observable<GatewayStreamFrame>(subscriber => {
       const controller = new AbortController();
       void (async () => {
         try {
@@ -301,34 +301,34 @@ export class AiGatewayController implements AiRuntimeGatewayController {
               orgId: request.identity?.org_id ?? '',
               scopeId: request.identity?.scope_id ?? '',
               ...(request.identity?.project_id
-                ? { projectId: request.identity.project_id }
+                ? {projectId: request.identity.project_id}
                 : {}),
-              ...(request.session_id ? { sessionId: request.session_id } : {}),
-              ...(request.run_id ? { runId: request.run_id } : {}),
+              ...(request.session_id ? {sessionId: request.session_id} : {}),
+              ...(request.run_id ? {runId: request.run_id} : {}),
             },
             requestId: request.request_id,
             idempotencyKey: request.idempotency_key || request.request_id,
             modelKey: request.model_key,
             ...(request.system_prompt
-              ? { systemPrompt: request.system_prompt }
+              ? {systemPrompt: request.system_prompt}
               : {}),
             messages,
-            ...(tools.length > 0 ? { tools } : {}),
+            ...(tools.length > 0 ? {tools} : {}),
             ...(request.max_output_tokens > 0
-              ? { maxOutputTokens: request.max_output_tokens }
+              ? {maxOutputTokens: request.max_output_tokens}
               : {}),
             ...(request.temperature !== undefined
-              ? { temperature: request.temperature }
+              ? {temperature: request.temperature}
               : {}),
             reasoningEffort: normalizeEffort(request.reasoning_effort),
             ...(request.reasoning_budget_tokens > 0
-              ? { reasoningBudgetTokens: request.reasoning_budget_tokens }
+              ? {reasoningBudgetTokens: request.reasoning_budget_tokens}
               : {}),
             ...(request.timeout_ms > 0
-              ? { timeoutMs: gatewayTimeout(request.timeout_ms) }
+              ? {timeoutMs: gatewayTimeout(request.timeout_ms)}
               : {}),
             signal: controller.signal,
-            ...(preResolvedPlan ? { preResolvedPlan } : {}),
+            ...(preResolvedPlan ? {preResolvedPlan} : {}),
           })) {
             subscriber.next({
               dispatch_id: frame.dispatchId,
@@ -350,7 +350,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
                 : {}),
               finish_reason: frame.finishReason ?? '',
               provider_request_id: frame.providerRequestId ?? '',
-              ...(frame.usage ? { usage: toProtoUsage(frame.usage) } : {}),
+              ...(frame.usage ? {usage: toProtoUsage(frame.usage)} : {}),
               raw_usage_json: frame.rawUsage
                 ? Buffer.from(JSON.stringify(frame.rawUsage), 'utf8')
                 : Buffer.alloc(0),
@@ -387,7 +387,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
             freezeId: request.freeze_id,
             candidates,
             ...(request.timeout_ms > 0
-              ? { deadlineMs: gatewayTimeout(request.timeout_ms) }
+              ? {deadlineMs: gatewayTimeout(request.timeout_ms)}
               : {}),
           }
         : undefined;
@@ -398,7 +398,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
         orgId: request.identity?.org_id ?? '',
         scopeId: request.identity?.scope_id ?? '',
         ...(request.identity?.project_id
-          ? { projectId: request.identity.project_id }
+          ? {projectId: request.identity.project_id}
           : {}),
       },
       requestId: request.request_id,
@@ -406,16 +406,16 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       modelKey: request.model_key,
       values: request.values ?? [],
       ...(request.timeout_ms > 0
-        ? { timeoutMs: gatewayTimeout(request.timeout_ms) }
+        ? {timeoutMs: gatewayTimeout(request.timeout_ms)}
         : {}),
-      ...(preResolvedPlan ? { preResolvedPlan } : {}),
+      ...(preResolvedPlan ? {preResolvedPlan} : {}),
     });
 
     return {
       dispatch_id: result.dispatchId,
       attempt_id: result.attemptId,
       provider_request_id: result.providerRequestId ?? '',
-      embeddings: result.embeddings.map((values) => ({ values })),
+      embeddings: result.embeddings.map(values => ({values})),
       usage: toProtoUsage(result.usage),
       settlement_status: result.settlementStatus,
     };

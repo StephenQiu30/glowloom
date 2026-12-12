@@ -1,4 +1,4 @@
-import type { ContextEvidenceSnippet } from '../context/context-assembler.service.js';
+import type {ContextEvidenceSnippet} from '../context/context-assembler.service.js';
 import type {
   GatewayDispatchIdentity,
   GatewayEmbeddingResult,
@@ -265,7 +265,7 @@ export interface RagEmbeddingProvider {
 }
 
 export interface ProjectEvidenceIndexContext {
-  identity: Omit<GatewayDispatchIdentity, 'projectId'> & { projectId: string };
+  identity: Omit<GatewayDispatchIdentity, 'projectId'> & {projectId: string};
   generation: string;
   modelReleaseId: string;
   profile: string;

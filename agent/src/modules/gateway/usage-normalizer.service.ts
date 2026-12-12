@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { GatewayNormalizedUsage } from './gateway.types.js';
+import {Injectable} from '@nestjs/common';
+import type {GatewayNormalizedUsage} from './gateway.types.js';
 
 function nonNegativeInt(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {

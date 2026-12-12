@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { RagEvalCase, RagEvalReport } from './rag.types.js';
+import {Injectable} from '@nestjs/common';
+import type {RagEvalCase, RagEvalReport} from './rag.types.js';
 
 /**
  * Deterministic RAG quality & safety evaluator (Design 50 §6.2).
@@ -43,14 +43,10 @@ export class RagEvaluatorService {
         answerableCases += 1;
         const expected = new Set(item.expectedRefs);
         if (expected.size > 0) {
-          const hitCount = topRetrieved.filter((ref) =>
-            expected.has(ref),
-          ).length;
+          const hitCount = topRetrieved.filter(ref => expected.has(ref)).length;
           recallSum += hitCount / expected.size;
         }
-        const firstHitIndex = topRetrieved.findIndex((ref) =>
-          expected.has(ref),
-        );
+        const firstHitIndex = topRetrieved.findIndex(ref => expected.has(ref));
         if (firstHitIndex !== -1) {
           rrSum += 1 / (firstHitIndex + 1);
         }

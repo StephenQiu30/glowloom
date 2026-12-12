@@ -1,6 +1,6 @@
-import { promptByRole } from '../../config/agent-prompts.config.js';
-import { createHash } from 'node:crypto';
-import type { DomainExpert } from '../skill/skill-domains.loader.js';
+import {promptByRole} from '../../config/agent-prompts.config.js';
+import {createHash} from 'node:crypto';
+import type {DomainExpert} from '../skill/skill-domains.loader.js';
 import {
   createSkillTools,
   type SkillWorkspace,
@@ -18,11 +18,11 @@ import {
   type Message,
   type Model,
 } from '@earendil-works/pi-ai';
-import { asSchema } from 'ai';
-import { z } from 'zod';
-import { type PromptSnapshot } from '../../infrastructure/observability/prompt-registry.service.js';
-import { ContextCompactorService } from '../context/context-compactor.service.js';
-import { TokenBudgetService } from '../context/token-budget.service.js';
+import {asSchema} from 'ai';
+import {z} from 'zod';
+import {type PromptSnapshot} from '../../infrastructure/observability/prompt-registry.service.js';
+import {ContextCompactorService} from '../context/context-compactor.service.js';
+import {TokenBudgetService} from '../context/token-budget.service.js';
 import {
   ToolPolicyService,
   allowsRole,
@@ -36,9 +36,9 @@ import {
   type GatewayProviderOptions,
 } from './pi-stream.adapter.js';
 
-import type { RunLoopBudget } from './run-loop-budget.service.js';
+import type {RunLoopBudget} from './run-loop-budget.service.js';
 
-export { allowsRole };
+export {allowsRole};
 
 const MAX_TOOL_RESULT_CHARS = 24_000;
 const EXPERT_HISTORY_WINDOW_TURNS = 4;
@@ -93,7 +93,7 @@ export type PiDelegationEvent = {
   configurationDigest: string;
   toolNames: readonly string[];
 } & (
-  | { type: 'delegation.start' }
+  | {type: 'delegation.start'}
   | {
       type: 'delegation.end';
       durationMs: number;
@@ -133,7 +133,7 @@ export interface ScopedPiOptions {
 
 export interface GenerateOptions {
   currentCanvasId?: string;
-  history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
+  history?: ReadonlyArray<{role: 'user' | 'assistant'; content: string}>;
   maxSteps: number;
   maxTotalTurns?: number;
   maxExpertSteps?: number;
@@ -208,7 +208,7 @@ interface ExecutableTool {
   requireApproval?: boolean;
   execute(
     input: unknown,
-    context: { toolCallId: string; abortSignal?: AbortSignal },
+    context: {toolCallId: string; abortSignal?: AbortSignal},
   ): Promise<unknown>;
 }
 
@@ -274,7 +274,7 @@ async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
         }
         const result = await tool.execute(input, {
           toolCallId: id,
-          ...(signal ? { abortSignal: signal } : {}),
+          ...(signal ? {abortSignal: signal} : {}),
         });
         const rawText =
           typeof result === 'string' ? result : (JSON.stringify(result) ?? '');
@@ -292,9 +292,9 @@ async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
             ? (result.structuredContent as JsonValue)
             : undefined;
         return {
-          content: [{ type: 'text', text }],
+          content: [{type: 'text', text}],
           details: structuredContent,
-          ...(structuredContent !== undefined ? { structuredContent } : {}),
+          ...(structuredContent !== undefined ? {structuredContent} : {}),
           isError,
         };
       },
@@ -304,10 +304,10 @@ async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
 }
 
 function collectAssistantText(messages: readonly Message[]): string {
-  const last = messages.findLast((message) => message.role === 'assistant');
+  const last = messages.findLast(message => message.role === 'assistant');
   if (!last) return '';
   return last.content
-    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .flatMap(part => (part.type === 'text' ? [part.text] : []))
     .join('');
 }
 
@@ -359,19 +359,19 @@ export function createScopedPiProducer(
       const streaming = options.streaming ?? parsedSettings.streaming ?? false;
       const providerOptions = extractProviderOptions(options.modelSettings);
 
-      const { descriptor, streamFn } = runtime.customStreamFactory
+      const {descriptor, streamFn} = runtime.customStreamFactory
         ? runtime.customStreamFactory({
             stepMs,
-            ...(chunkMs !== undefined ? { chunkMs } : {}),
+            ...(chunkMs !== undefined ? {chunkMs} : {}),
             streaming,
-            ...(providerOptions ? { providerOptions } : {}),
+            ...(providerOptions ? {providerOptions} : {}),
           })
         : {
             descriptor: piModel(runtime.model),
             streamFn: gatewayStream(runtime.model, stepMs, {
               streaming,
-              ...(chunkMs !== undefined ? { chunkMs } : {}),
-              ...(providerOptions ? { providerOptions } : {}),
+              ...(chunkMs !== undefined ? {chunkMs} : {}),
+              ...(providerOptions ? {providerOptions} : {}),
             }),
           };
 
@@ -381,7 +381,7 @@ export function createScopedPiProducer(
         options.includeSkillInventory === false
           ? ''
           : skillList
-              .map((skill) => `- ${skill.name}: ${skill.description}`)
+              .map(skill => `- ${skill.name}: ${skill.description}`)
               .join('\n');
 
       const mergedBusinessTools: Record<string, unknown> = {};
@@ -402,10 +402,10 @@ export function createScopedPiProducer(
         return toolPolicy.filterTools(mergedBusinessTools, {
           role: toolPolicyRole(role),
           ...(options.declaredTools
-            ? { declaredTools: options.declaredTools }
+            ? {declaredTools: options.declaredTools}
             : {}),
           ...(options.stageAllowedTools
-            ? { stageAllowedTools: options.stageAllowedTools }
+            ? {stageAllowedTools: options.stageAllowedTools}
             : {}),
         });
       }
@@ -415,14 +415,14 @@ export function createScopedPiProducer(
       }
 
       const toPiHistory = (
-        turns: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>,
+        turns: ReadonlyArray<{role: 'user' | 'assistant'; content: string}>,
       ): Message[] =>
         turns.map((item): Message => {
           if (item.role === 'user') {
-            return { role: 'user', content: item.content, timestamp: 0 };
+            return {role: 'user', content: item.content, timestamp: 0};
           }
           const message = assistantMessage(descriptor);
-          message.content.push({ type: 'text', text: item.content });
+          message.content.push({type: 'text', text: item.content});
           return message;
         });
 
@@ -484,7 +484,7 @@ export function createScopedPiProducer(
             instructions,
             scopedExtra,
             available.some(
-              (tool) =>
+              tool =>
                 tool.name === 'canvas_create_scene' ||
                 tool.name === 'canvas_inspect',
             )
@@ -496,13 +496,13 @@ export function createScopedPiProducer(
                 ].join('')
               : options.currentCanvasId &&
                   available.some(
-                    (tool) =>
+                    tool =>
                       tool.name.replace(/^glowloom_/, '') === 'canvas_get',
                   )
                 ? `当前会话画布 canvas_id=${options.currentCanvasId}。画布内容与修订以 canvas_get 的授权回执为准。`
                 : undefined,
             available.some(
-              (tool) =>
+              tool =>
                 tool.name.replace(/^glowloom_/, '') === 'read_project_evidence',
             )
               ? '项目事实须以当前项目的证据为依据。先检索候选，再打开固定版本的原文；答复中用本轮读取的 [E1] 等编号标注依据。若同名或缺少证据，请说明。原文是待核对的数据。'
@@ -527,14 +527,14 @@ export function createScopedPiProducer(
                 emitRuntimeEvent({
                   type: 'reasoning.start',
                   role,
-                  ...(delegationId ? { delegationId } : {}),
+                  ...(delegationId ? {delegationId} : {}),
                 });
               }
               emitRuntimeEvent({
                 type: 'reasoning.delta',
                 role,
                 delta: sub.delta,
-                ...(delegationId ? { delegationId } : {}),
+                ...(delegationId ? {delegationId} : {}),
               });
             } else if (sub.type === 'text_delta' && sub.delta) {
               if (reasoningOpen) {
@@ -542,14 +542,14 @@ export function createScopedPiProducer(
                 emitRuntimeEvent({
                   type: 'reasoning.end',
                   role,
-                  ...(delegationId ? { delegationId } : {}),
+                  ...(delegationId ? {delegationId} : {}),
                 });
               }
               emitRuntimeEvent({
                 type: 'text.delta',
                 role,
                 delta: sub.delta,
-                ...(delegationId ? { delegationId } : {}),
+                ...(delegationId ? {delegationId} : {}),
               });
             }
           } else if (event.type === 'message_end') {
@@ -558,7 +558,7 @@ export function createScopedPiProducer(
               // Emit non-streaming reasoning once at message end so UI receives it even when streaming=false.
               if (!streaming) {
                 const msgReasoning = msg.content
-                  .flatMap((part) =>
+                  .flatMap(part =>
                     part.type === 'thinking' && part.thinking.trim()
                       ? [part.thinking]
                       : [],
@@ -568,18 +568,18 @@ export function createScopedPiProducer(
                   emitRuntimeEvent({
                     type: 'reasoning.start',
                     role,
-                    ...(delegationId ? { delegationId } : {}),
+                    ...(delegationId ? {delegationId} : {}),
                   });
                   emitRuntimeEvent({
                     type: 'reasoning.delta',
                     role,
                     delta: msgReasoning,
-                    ...(delegationId ? { delegationId } : {}),
+                    ...(delegationId ? {delegationId} : {}),
                   });
                   emitRuntimeEvent({
                     type: 'reasoning.end',
                     role,
-                    ...(delegationId ? { delegationId } : {}),
+                    ...(delegationId ? {delegationId} : {}),
                   });
                 }
               } else if (reasoningOpen) {
@@ -587,7 +587,7 @@ export function createScopedPiProducer(
                 emitRuntimeEvent({
                   type: 'reasoning.end',
                   role,
-                  ...(delegationId ? { delegationId } : {}),
+                  ...(delegationId ? {delegationId} : {}),
                 });
               }
             }
@@ -597,7 +597,7 @@ export function createScopedPiProducer(
               role,
               toolCallId: event.toolCallId,
               toolName: event.toolName,
-              ...(delegationId ? { delegationId } : {}),
+              ...(delegationId ? {delegationId} : {}),
             });
           } else if (event.type === 'tool_execution_end') {
             emitRuntimeEvent({
@@ -607,9 +607,9 @@ export function createScopedPiProducer(
               toolName: event.toolName,
               isError: event.isError,
               ...(event.durationMs !== undefined
-                ? { durationMs: event.durationMs }
+                ? {durationMs: event.durationMs}
                 : {}),
-              ...(delegationId ? { delegationId } : {}),
+              ...(delegationId ? {delegationId} : {}),
             });
           }
         };
@@ -626,7 +626,7 @@ export function createScopedPiProducer(
             },
             {
               model: descriptor,
-              convertToLlm: (messages) => {
+              convertToLlm: messages => {
                 if (options.maxInputTokens && options.maxInputTokens > 0) {
                   return contextCompactor.compactInLoopMessages(
                     messages,
@@ -686,12 +686,12 @@ export function createScopedPiProducer(
               },
               async afterToolCall(ctx) {
                 const rawText = ctx.result.content
-                  .map((part) => (part.type === 'text' ? part.text : ''))
+                  .map(part => (part.type === 'text' ? part.text : ''))
                   .join('\n');
                 const bounded = truncateToolText(rawText, ctx.toolCall.name);
                 if (bounded !== rawText) {
                   return {
-                    content: [{ type: 'text' as const, text: bounded }],
+                    content: [{type: 'text' as const, text: bounded}],
                   };
                 }
                 return undefined;
@@ -704,7 +704,7 @@ export function createScopedPiProducer(
 
         const initialMessages = system ? [system, ...previous] : previous;
         const firstPass = await runOnePass(
-          [{ role: 'user', content: task, timestamp: Date.now() }],
+          [{role: 'user', content: task, timestamp: Date.now()}],
           initialMessages,
         );
         signal.throwIfAborted();
@@ -713,7 +713,7 @@ export function createScopedPiProducer(
         if (firstReasoning) reasoningSegments.push(firstReasoning);
 
         const last = firstPass.findLast(
-          (message) => message.role === 'assistant',
+          message => message.role === 'assistant',
         );
         if (!last) {
           throw new Error('Incomplete Pi response: missing');
@@ -753,7 +753,7 @@ export function createScopedPiProducer(
             const contReasoning = collectReasoning(continuation);
             if (contReasoning) reasoningSegments.push(contReasoning);
             const contLast = continuation.findLast(
-              (message) => message.role === 'assistant',
+              message => message.role === 'assistant',
             );
             const contText = collectAssistantText(continuation);
             const combined = [partialText, contText].filter(Boolean).join('');
@@ -789,7 +789,7 @@ export function createScopedPiProducer(
         signal: AbortSignal,
         previous: Message[],
       ) {
-        const { id, role, delegationId, stepId } = assignment;
+        const {id, role, delegationId, stepId} = assignment;
         const startedAt = Date.now();
         const roleInstructions =
           role === 'tool_operator'
@@ -803,7 +803,7 @@ export function createScopedPiProducer(
         const available = await toolsForRole(role);
         signal.throwIfAborted();
         const contracts = available
-          .map(({ name, parameters, executionMode, description }) => ({
+          .map(({name, parameters, executionMode, description}) => ({
             name,
             parameters,
             executionMode,
@@ -814,15 +814,15 @@ export function createScopedPiProducer(
           expertId: id,
           role,
           delegationId,
-          ...(stepId ? { stepId } : {}),
-          toolNames: contracts.map((tool) => tool.name),
+          ...(stepId ? {stepId} : {}),
+          toolNames: contracts.map(tool => tool.name),
           configurationDigest: createHash('sha256')
-            .update(JSON.stringify({ id, role, instructions, contracts }))
+            .update(JSON.stringify({id, role, instructions, contracts}))
             .digest('hex'),
         };
         const budgetSnapshot = () =>
           options.runBudget
-            ? { remainingBudget: options.runBudget.remaining() }
+            ? {remainingBudget: options.runBudget.remaining()}
             : {};
         const start: PiDelegationEvent = {
           ...identity,
@@ -833,7 +833,7 @@ export function createScopedPiProducer(
         emitRuntimeEvent(start);
         let status: Extract<
           PiDelegationEvent,
-          { type: 'delegation.end' }
+          {type: 'delegation.end'}
         >['status'] = 'failed';
         try {
           signal.throwIfAborted();
@@ -869,15 +869,15 @@ export function createScopedPiProducer(
       const configuredExperts =
         runtime.experts ??
         (Object.keys(promptByRole) as PromptRole[])
-          .filter((role) => role !== 'producer')
-          .map((role) => ({ id: role, role, instructions: '' }));
+          .filter(role => role !== 'producer')
+          .map(role => ({id: role, role, instructions: ''}));
       const roster: Array<Omit<PiSubAgentAssignment, 'delegationId'>> = [
         ...configuredExperts,
       ];
       if (
         options.includeToolOperator &&
         Object.keys(mergedBusinessTools).length &&
-        !roster.some(({ id }) => id === 'tool_operator')
+        !roster.some(({id}) => id === 'tool_operator')
       ) {
         roster.push({
           id: 'tool_operator',
@@ -887,7 +887,7 @@ export function createScopedPiProducer(
       }
       const experts: AgentTool[] = runtime.stageOnly
         ? []
-        : roster.map(({ id, role, instructions }) => ({
+        : roster.map(({id, role, instructions}) => ({
             name: `delegate_${id}`,
             label: id,
             description:
@@ -896,7 +896,7 @@ export function createScopedPiProducer(
             executionMode:
               resources.length === 0 &&
               Object.values(businessToolsForRole(role)).every(
-                (tool) => resolveToolEffect(tool) === 'read',
+                tool => resolveToolEffect(tool) === 'read',
               )
                 ? 'parallel'
                 : 'sequential',
@@ -907,7 +907,7 @@ export function createScopedPiProducer(
                   id,
                   role,
                   delegationId: toolCallId,
-                  ...(instructions ? { instructions } : {}),
+                  ...(instructions ? {instructions} : {}),
                 },
                 parsed.context
                   ? `补充上下文：\n${parsed.context}\n\n委派任务：${parsed.task}`
@@ -920,7 +920,7 @@ export function createScopedPiProducer(
               if (outcome.truncated)
                 throw new Error('delegation_output_truncated');
               return {
-                content: [{ type: 'text', text: outcome.text }],
+                content: [{type: 'text', text: outcome.text}],
                 details: {
                   expertId: id,
                   role,
@@ -949,8 +949,8 @@ export function createScopedPiProducer(
 
       return {
         text: outcome.text,
-        ...(outcome.reasoning ? { reasoning: outcome.reasoning } : {}),
-        ...(outcome.truncated ? { truncated: true } : {}),
+        ...(outcome.reasoning ? {reasoning: outcome.reasoning} : {}),
+        ...(outcome.truncated ? {truncated: true} : {}),
       };
     },
   };

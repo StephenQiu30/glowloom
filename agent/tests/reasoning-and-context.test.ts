@@ -1,9 +1,9 @@
-import { describe, expect, it } from '@jest/globals';
-import { ContextAssemblerService } from '../src/modules/context/context-assembler.service.js';
-import { TokenBudgetService } from '../src/modules/context/token-budget.service.js';
-import { ReasoningPolicyService } from '../src/modules/reasoning/reasoning-policy.service.js';
-import { ReasoningSanitizerService } from '../src/modules/reasoning/reasoning-sanitizer.service.js';
-import { ToolPolicyService } from '../src/modules/tool-calling/tool-policy.service.js';
+import {describe, expect, it} from '@jest/globals';
+import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
+import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
+import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
+import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 
 describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
   it('maps unified reasoning effort across Anthropic, OpenAI, Google, and OpenAI-compatible providers', () => {
@@ -14,7 +14,7 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
       effort: 'high',
     });
     expect(anthropic.providerOptions.anthropic).toEqual({
-      thinking: { type: 'enabled', budgetTokens: 10240 },
+      thinking: {type: 'enabled', budgetTokens: 10240},
     });
 
     const openai = policy.resolve({
@@ -32,10 +32,10 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
       budgetTokens: 2048,
     });
     expect(google.providerOptions.google).toEqual({
-      thinkingConfig: { thinkingBudget: 2048, includeThoughts: true },
+      thinkingConfig: {thinkingBudget: 2048, includeThoughts: true},
     });
 
-    const none = policy.resolve({ protocol: 'anthropic', effort: 'none' });
+    const none = policy.resolve({protocol: 'anthropic', effort: 'none'});
     expect(none.budgetTokens).toBe(0);
     expect(none.providerOptions).toEqual({});
   });
@@ -50,13 +50,13 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(redacted).toContain('[REDACTED]');
 
     const stripped = sanitizer.stripReasoningFromCrossTurnHistory([
-      { role: 'user', content: '第一集戒指在哪？' },
-      { role: 'assistant', kind: 'reasoning', content: '长思考过程...' },
-      { role: 'assistant', kind: 'text', content: '戒指在书房抽屉里 [E1]' },
+      {role: 'user', content: '第一集戒指在哪？'},
+      {role: 'assistant', kind: 'reasoning', content: '长思考过程...'},
+      {role: 'assistant', kind: 'text', content: '戒指在书房抽屉里 [E1]'},
     ]);
     expect(stripped).toEqual([
-      { role: 'user', content: '第一集戒指在哪？' },
-      { role: 'assistant', content: '戒指在书房抽屉里 [E1]' },
+      {role: 'user', content: '第一集戒指在哪？'},
+      {role: 'assistant', content: '戒指在书房抽屉里 [E1]'},
     ]);
 
     const extracted = sanitizer.extractInlineThinkBlocks(
@@ -100,9 +100,9 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
         },
       ],
       recentHistory: [
-        { role: 'user', content: '检查铜铃连续性' },
-        { role: 'assistant', kind: 'reasoning', content: '不应进入下轮历史' },
-        { role: 'assistant', kind: 'text', content: '已检查第1集。' },
+        {role: 'user', content: '检查铜铃连续性'},
+        {role: 'assistant', kind: 'reasoning', content: '不应进入下轮历史'},
+        {role: 'assistant', kind: 'text', content: '已检查第1集。'},
       ],
       currentGoal: '核对第2集第3镜是否矛盾',
     });
@@ -112,7 +112,7 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     expect(result.systemPrompt).toContain('[#1-6]');
     expect(result.history).toHaveLength(2);
     expect(
-      result.history.some((m) => m.content.includes('不应进入下轮历史')),
+      result.history.some(m => m.content.includes('不应进入下轮历史')),
     ).toBe(false);
     expect(result.manifest.includedEvidenceCitations).toEqual(['E1']);
     expect(result.manifest.includedSummaryIds).toEqual(['sum-1']);
@@ -163,13 +163,13 @@ describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
     const policy = new ToolPolicyService();
     const tools = {
       glowloom_search_project_evidence: {
-        mcp: { _meta: { roles: ['continuity_reviewer'], effect: 'read' } },
+        mcp: {_meta: {roles: ['continuity_reviewer'], effect: 'read'}},
       },
       glowloom_canvas_node_update: {
-        mcp: { _meta: { roles: ['production'], effect: 'write' } },
+        mcp: {_meta: {roles: ['production'], effect: 'write'}},
       },
       glowloom_operation_confirm: {
-        mcp: { _meta: { roles: ['producer'], effect: 'billable' } },
+        mcp: {_meta: {roles: ['producer'], effect: 'billable'}},
       },
     };
 

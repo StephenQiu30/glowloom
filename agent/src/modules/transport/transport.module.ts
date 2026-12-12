@@ -1,10 +1,10 @@
-import { Module, type DynamicModule } from '@nestjs/common';
+import {Module, type DynamicModule} from '@nestjs/common';
 import {
   AGENT_APPLICATION_TOKEN,
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
 } from '../../common/tokens.js';
-import type { AgentApplication } from '../session/session.types.js';
+import type {AgentApplication} from '../session/session.types.js';
 import {
   GatewayModule,
   type GatewayModuleOptions,
@@ -17,8 +17,8 @@ import {
   type CleanupProjectEvidence,
   type DirectCreationAdmission,
 } from './grpc/agent-runtime.controller.js';
-import type { RunProjectEvidenceIndexPage } from '../orchestration/temporal/project-evidence-index.contracts.js';
-import { AiGatewayController } from './grpc/ai-gateway.controller.js';
+import type {RunProjectEvidenceIndexPage} from '../orchestration/temporal/project-evidence-index.contracts.js';
+import {AiGatewayController} from './grpc/ai-gateway.controller.js';
 import {
   HealthController,
   type HealthDrainState,
@@ -73,9 +73,9 @@ export class TransportModule {
               },
             ]
           : []),
-        { provide: AGENT_APPLICATION_TOKEN, useValue: options.service },
-        { provide: AGENT_SERVICE_TOKEN, useValue: options.serviceToken },
-        { provide: AGENT_HEALTH_STATE_TOKEN, useValue: options.healthState },
+        {provide: AGENT_APPLICATION_TOKEN, useValue: options.service},
+        {provide: AGENT_SERVICE_TOKEN, useValue: options.serviceToken},
+        {provide: AGENT_HEALTH_STATE_TOKEN, useValue: options.healthState},
       ],
     };
   }

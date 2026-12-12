@@ -26,6 +26,12 @@ type DecisionValidator interface {
 	ValidateProposal(context.Context, domain.Scope, domain.ProposalInput) error
 }
 
+// DecisionClaim identifies one delivery lease. Its attempt never crosses the wire.
+type DecisionClaim struct {
+	domain.Decision
+	Attempt int
+}
+
 // BusinessStore persists business facts only. Runtime state is never available here.
 type BusinessStore interface {
 	AdmitRun(context.Context, domain.Admission) error
@@ -40,8 +46,8 @@ type BusinessStore interface {
 	ExecuteCall(context.Context, string, string, domain.CallInput, Executor) (domain.CallReceipt, error)
 	ExecuteGatewayModel(context.Context, domain.CallInput, ModelCapability) (domain.CallReceipt, error)
 	ReadCall(context.Context, uuid.UUID, uuid.UUID, domain.CallIdentity) (domain.CallReceipt, error)
-	ClaimDecision(context.Context, time.Time) (domain.Decision, bool, error)
-	RetryDecision(context.Context, uuid.UUID, time.Time) error
+	ClaimDecision(context.Context, time.Time) (DecisionClaim, bool, error)
+	RetryDecision(context.Context, DecisionClaim, time.Time) error
 }
 
 // RecoverCapability recovers the result belonging to an existing call receipt.

@@ -1,5 +1,5 @@
-import { describe, expect, it } from '@jest/globals';
-import { ContextAssemblerService } from '../src/modules/context/context-assembler.service.js';
+import {describe, expect, it} from '@jest/globals';
+import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
 import {
   ContextCompactorService,
   ensureSha256Hex,
@@ -10,10 +10,10 @@ import {
   type ContextMemoryRepository,
   type UserPreferenceRecord,
 } from '../src/modules/context/context-memory.repository.js';
-import { TokenBudgetService } from '../src/modules/context/token-budget.service.js';
-import { PrivateVectorIndexService } from '../src/modules/rag/private-vector-index.service.js';
-import { ReasoningSanitizerService } from '../src/modules/reasoning/reasoning-sanitizer.service.js';
-import type { AgentMilvusClientService } from '../src/infrastructure/milvus/milvus-client.service.js';
+import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
+import {PrivateVectorIndexService} from '../src/modules/rag/private-vector-index.service.js';
+import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+import type {AgentMilvusClientService} from '../src/infrastructure/milvus/milvus-client.service.js';
 
 describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
   it('enforces 64-char SHA-256 hex digests and runs incremental L1 compaction + Roll-up > 4 summaries', async () => {
@@ -39,7 +39,7 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
         throughSeq: (i + 1) * 4,
         inputDigest: ensureSha256Hex(`old-${i}`),
         promptDigest: ensureSha256Hex(`prompt-${i}`),
-        summaryJson: { schemaVersion: 1, text: `旧阶段摘要 ${i + 1}` },
+        summaryJson: {schemaVersion: 1, text: `旧阶段摘要 ${i + 1}`},
         invalidated: false,
       });
     }
@@ -47,8 +47,8 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
     const fakeRepo = {
       async listActiveSummaries(): Promise<ActiveSummaryRecord[]> {
         return savedRows
-          .filter((r) => !r.invalidated)
-          .map((r) => ({
+          .filter(r => !r.invalidated)
+          .map(r => ({
             id: r.id,
             sessionId: 'sess-1',
             fromSeq: r.fromSeq,
@@ -88,7 +88,7 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
     } as unknown as ContextMemoryRepository;
 
     // 22 turns total (previous compacted through 16; last 4 protected => compresses 17..18)
-    const history = Array.from({ length: 22 }, (_, idx) => ({
+    const history = Array.from({length: 22}, (_, idx) => ({
       role: (idx % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
       content:
         idx % 2 === 0
@@ -121,11 +121,11 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
       expect(row.inputDigest).toMatch(/^[a-f0-9]{64}$/);
       expect(row.promptDigest).toMatch(/^[a-f0-9]{64}$/);
     }
-    const newlyWritten = savedRows.find((r) => r.id === result.summaryId)!;
+    const newlyWritten = savedRows.find(r => r.id === result.summaryId)!;
     expect(newlyWritten.fromSeq).toBe(17);
     expect(newlyWritten.throughSeq).toBe(18);
     expect(newlyWritten.summaryJson.schemaVersion).toBe(1);
-    const rolledUp = savedRows.find((r) => r.id === result.rolledUpSummaryId)!;
+    const rolledUp = savedRows.find(r => r.id === result.rolledUpSummaryId)!;
     expect(rolledUp.fromSeq).toBe(1);
     expect(rolledUp.throughSeq).toBe(12);
     expect(rolledUp.summaryJson.rolledUp).toBe(true);
@@ -165,7 +165,7 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
     ];
     const effective = resolveEffectivePreferences(prefs);
     expect(effective).toHaveLength(2);
-    expect(effective.find((p) => p.key === '分镜比例')?.value).toBe(
+    expect(effective.find(p => p.key === '分镜比例')?.value).toBe(
       '本项目用 2.39:1 宽银幕',
     );
 
@@ -185,8 +185,8 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
       systemInstructions: '你是创作助手。',
       confirmedConstraints: ['项目约定 [画面比例]：全剧统一 16:9 横屏'],
       projectMemoryVersion: 'ver-abc-123',
-      preferences: effective.map((p) => `${p.key}: ${p.value}`),
-      preferenceKeys: effective.map((p) => `${p.scope}:${p.key}`),
+      preferences: effective.map(p => `${p.key}: ${p.value}`),
+      preferenceKeys: effective.map(p => `${p.scope}:${p.key}`),
       crossSessionMemories: [
         {
           id: 'cross-1',
@@ -272,7 +272,7 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
     });
 
     // Strict actor isolation: actor-2 never returned.
-    expect(hits.map((h) => h.id)).toEqual([
+    expect(hits.map(h => h.id)).toEqual([
       'sum:recent-decision',
       'sum:stale-old',
     ]);

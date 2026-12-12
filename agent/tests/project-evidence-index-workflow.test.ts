@@ -1,17 +1,17 @@
-import { randomUUID } from 'node:crypto';
-import { setTimeout } from 'node:timers/promises';
-import { describe, expect, it } from '@jest/globals';
-import { status } from '@grpc/grpc-js';
-import { Client, Connection } from '@temporalio/client';
-import { Worker } from '@temporalio/worker';
-import type { ProjectEvidenceIndexPage } from '../src/generated/proto/glowloom/agent/runtime.js';
-import { connectTemporalRuns } from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
-import type { TemporalRunActivities } from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
-import { projectEvidenceIndexActivities } from '../src/modules/rag/project-evidence-index-activity.service.js';
-import { workflowBundle } from './fixtures/workflow-bundle.js';
+import {randomUUID} from 'node:crypto';
+import {setTimeout} from 'node:timers/promises';
+import {describe, expect, it} from '@jest/globals';
+import {status} from '@grpc/grpc-js';
+import {Client, Connection} from '@temporalio/client';
+import {Worker} from '@temporalio/worker';
+import type {ProjectEvidenceIndexPage} from '../src/generated/proto/glowloom/agent/runtime.js';
+import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
+import type {TemporalRunActivities} from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
+import {projectEvidenceIndexActivities} from '../src/modules/rag/project-evidence-index-activity.service.js';
+import {workflowBundle} from './fixtures/workflow-bundle.js';
 
 const generation = randomUUID();
-const lease = { generation, epoch: 1, owner: randomUUID() };
+const lease = {generation, epoch: 1, owner: randomUUID()};
 const vectorId = randomUUID();
 const page: ProjectEvidenceIndexPage = {
   org_id: randomUUID(),
@@ -32,7 +32,7 @@ const page: ProjectEvidenceIndexPage = {
     },
   ],
 };
-const milvusConfig = { origin: 'http://127.0.0.1:1' };
+const milvusConfig = {origin: 'http://127.0.0.1:1'};
 
 describe('Agent project evidence activity', () => {
   it('passes a new source and its exact lease to the live writer, acknowledging only settled writes', async () => {
@@ -54,14 +54,14 @@ describe('Agent project evidence activity', () => {
             model_key: 'live-fixture',
             keep_polling: true,
             vectors: [
-              { ...source, values: [], text_to_embed: 'new live source' },
+              {...source, values: [], text_to_embed: 'new live source'},
             ],
           };
         },
         async commitProjectEvidenceIndexPage(req) {
           acknowledgements++;
-          expect(req).toEqual({ lease, vector_ids: [vectorId] });
-          return { accepted: 1, stopped: false };
+          expect(req).toEqual({lease, vector_ids: [vectorId]});
+          return {accepted: 1, stopped: false};
         },
       },
       {
@@ -77,7 +77,7 @@ describe('Agent project evidence activity', () => {
         async indexPassages(input) {
           expect(input.context.indexLease).toEqual(lease);
           expect(input.passages).toEqual([
-            { vectorId, reference: source.reference, text: 'new live source' },
+            {vectorId, reference: source.reference, text: 'new live source'},
           ]);
           return [
             {
@@ -95,7 +95,7 @@ describe('Agent project evidence activity', () => {
     expect(acknowledgements).toBe(0);
     indexed = true;
     await expect(activity.copyProjectEvidenceIndexPage(lease)).resolves.toEqual(
-      { accepted: 1, stopped: false, keepPolling: true },
+      {accepted: 1, stopped: false, keepPolling: true},
     );
     expect(acknowledgements).toBe(1);
   });
@@ -149,8 +149,8 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         namespace,
         taskQueue: `project-shadow-${generation}`,
       };
-      const connection = await Connection.connect({ address });
-      const handle = new Client({ connection, namespace }).workflow.getHandle(
+      const connection = await Connection.connect({address});
+      const handle = new Client({connection, namespace}).workflow.getHandle(
         `project-evidence-index/${lease.generation}/${lease.epoch}/${lease.owner}`,
       );
       const writes: string[][] = [];
@@ -174,12 +174,12 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
               }
               confirms++;
               expect(req.vector_ids).toEqual([vectorId]);
-              return { accepted: req.vector_ids.length, stopped: false };
+              return {accepted: req.vector_ids.length, stopped: false};
             },
           },
           {
             async upsert(_config, _scope, records) {
-              writes.push(records.map((record) => record.vectorId));
+              writes.push(records.map(record => record.vectorId));
             },
           },
           milvusConfig,
@@ -192,11 +192,9 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         try {
           await Promise.race([
             enteredCommit.promise,
-            setTimeout(10_000, undefined, { signal: timeout.signal }).then(
-              () => {
-                throw new Error('The first worker did not reach the receipt');
-              },
-            ),
+            setTimeout(10_000, undefined, {signal: timeout.signal}).then(() => {
+              throw new Error('The first worker did not reach the receipt');
+            }),
           ]);
         } finally {
           timeout.abort();
@@ -209,33 +207,33 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         await replacement.startWorker(fixture, activity(false));
         await expect(
           replacement.runProjectEvidenceIndexPage(lease),
-        ).resolves.toEqual({ accepted: 1, stopped: false });
+        ).resolves.toEqual({accepted: 1, stopped: false});
         await expect(
           replacement.runProjectEvidenceIndexPage(lease),
-        ).resolves.toEqual({ accepted: 1, stopped: false });
+        ).resolves.toEqual({accepted: 1, stopped: false});
         expect((await handle.describe()).runId).toBe(originalRun);
         expect(writes).toEqual([[vectorId], [vectorId]]);
         expect(confirms).toBe(1);
         const history = await handle.fetchHistory();
-        const payloadTexts = (history.events ?? []).flatMap((event) =>
+        const payloadTexts = (history.events ?? []).flatMap(event =>
           [
             event.workflowExecutionStartedEventAttributes?.input,
             event.activityTaskScheduledEventAttributes?.input,
             event.activityTaskCompletedEventAttributes?.result,
             event.workflowExecutionCompletedEventAttributes?.result,
-          ].flatMap((group) =>
-            (group?.payloads ?? []).map((payload) =>
+          ].flatMap(group =>
+            (group?.payloads ?? []).map(payload =>
               Buffer.from(payload.data ?? []).toString('utf8'),
             ),
           ),
         );
-        expect(payloadTexts.map((text) => JSON.parse(text))).toEqual([
+        expect(payloadTexts.map(text => JSON.parse(text))).toEqual([
           lease,
           lease,
-          { accepted: 1, stopped: false },
-          { accepted: 1, stopped: false },
+          {accepted: 1, stopped: false},
+          {accepted: 1, stopped: false},
         ]);
-        await Worker.runReplayHistory({ workflowBundle }, history);
+        await Worker.runReplayHistory({workflowBundle}, history);
       } finally {
         releaseCommit.resolve();
         await first.close();

@@ -1,9 +1,9 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import {Inject, Injectable, Optional} from '@nestjs/common';
 import {
   AgentMilvusClientService,
   type AgentMilvusConfig,
 } from '../../infrastructure/milvus/milvus-client.service.js';
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 import {
   AGENT_MEMORY_COLLECTION,
   AGENT_SKILL_COLLECTION,
@@ -25,7 +25,7 @@ function tokenizeLexical(text: string): Set<string> {
       tokens.add(word);
     }
     // Add CJK bigrams so Chinese lexical fallback works without an external tokenizer.
-    const cjk = [...word].filter((ch) => /[\u4e00-\u9fa5]/.test(ch));
+    const cjk = [...word].filter(ch => /[\u4e00-\u9fa5]/.test(ch));
     for (let i = 0; i < cjk.length - 1; i += 1) {
       tokens.add(`${cjk[i]}${cjk[i + 1]}`);
     }
@@ -119,15 +119,15 @@ export class PrivateVectorIndexService {
     skills: readonly SkillIndexDocument[];
     modelKey?: string;
     signal?: AbortSignal;
-  }): Promise<{ indexed: number; mode: 'vector' | 'skipped' }> {
+  }): Promise<{indexed: number; mode: 'vector' | 'skipped'}> {
     if (!this.milvusConfig || !this.embeddings || input.skills.length === 0) {
-      return { indexed: 0, mode: 'skipped' };
+      return {indexed: 0, mode: 'skipped'};
     }
     const vectors = await this.embeddings.embed({
       identity: input.identity,
       values: input.skills.map(skillDocumentText),
-      ...(input.modelKey ? { modelKey: input.modelKey } : {}),
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.modelKey ? {modelKey: input.modelKey} : {}),
+      ...(input.signal ? {signal: input.signal} : {}),
     });
     const records = input.skills.map((skill, idx) => ({
       id: `${input.identity.orgId}:${skill.skillId}:${skill.version}`,
@@ -145,7 +145,7 @@ export class PrivateVectorIndexService {
       AGENT_SKILL_COLLECTION,
       records,
     );
-    return { indexed: records.length, mode: 'vector' };
+    return {indexed: records.length, mode: 'vector'};
   }
 
   async searchSkills(input: {
@@ -158,17 +158,15 @@ export class PrivateVectorIndexService {
     signal?: AbortSignal;
   }): Promise<PrivateVectorSearchHit<SkillIndexDocument>[]> {
     const limit = Math.max(1, Math.min(20, input.limit ?? 5));
-    const bySkillId = new Map(
-      input.candidates.map((doc) => [doc.skillId, doc]),
-    );
+    const bySkillId = new Map(input.candidates.map(doc => [doc.skillId, doc]));
 
     if (this.milvusConfig && this.embeddings) {
       try {
         const [queryVector] = await this.embeddings.embed({
           identity: input.identity,
           values: [input.query],
-          ...(input.modelKey ? { modelKey: input.modelKey } : {}),
-          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.modelKey ? {modelKey: input.modelKey} : {}),
+          ...(input.signal ? {signal: input.signal} : {}),
         });
         if (queryVector && queryVector.length > 0) {
           const hits = await this.milvus.search(this.milvusConfig, {
@@ -201,13 +199,13 @@ export class PrivateVectorIndexService {
     }
 
     return input.candidates
-      .map((doc) => ({
+      .map(doc => ({
         id: doc.skillId,
         score: lexicalSimilarity(input.query, skillDocumentText(doc)),
         mode: 'lexical_fallback' as const,
         metadata: doc,
       }))
-      .filter((hit) => hit.score > 0)
+      .filter(hit => hit.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
   }
@@ -218,19 +216,19 @@ export class PrivateVectorIndexService {
     documents: readonly MemoryIndexDocument[];
     modelKey?: string;
     signal?: AbortSignal;
-  }): Promise<{ indexed: number; mode: 'vector' | 'skipped' }> {
+  }): Promise<{indexed: number; mode: 'vector' | 'skipped'}> {
     if (
       !this.milvusConfig ||
       !this.embeddings ||
       input.documents.length === 0
     ) {
-      return { indexed: 0, mode: 'skipped' };
+      return {indexed: 0, mode: 'skipped'};
     }
     const vectors = await this.embeddings.embed({
       identity: input.identity,
-      values: input.documents.map((doc) => doc.text),
-      ...(input.modelKey ? { modelKey: input.modelKey } : {}),
-      ...(input.signal ? { signal: input.signal } : {}),
+      values: input.documents.map(doc => doc.text),
+      ...(input.modelKey ? {modelKey: input.modelKey} : {}),
+      ...(input.signal ? {signal: input.signal} : {}),
     });
     const records = input.documents.map((doc, idx) => ({
       id: doc.id,
@@ -246,7 +244,7 @@ export class PrivateVectorIndexService {
       AGENT_MEMORY_COLLECTION,
       records,
     );
-    return { indexed: records.length, mode: 'vector' };
+    return {indexed: records.length, mode: 'vector'};
   }
 
   async searchMemory(input: {
@@ -265,22 +263,22 @@ export class PrivateVectorIndexService {
     const nowMs = (input.now ?? new Date()).getTime();
     // Enforce actor & org tenant isolation on fallback corpus before any scoring.
     const authorizedDocs = input.fallbackDocs.filter(
-      (doc) =>
+      doc =>
         doc.orgId === input.identity.orgId &&
         doc.actorId === input.identity.actorId &&
         (!input.identity.projectId ||
           !doc.projectId ||
           doc.projectId === input.identity.projectId),
     );
-    const byId = new Map(authorizedDocs.map((doc) => [doc.id, doc]));
+    const byId = new Map(authorizedDocs.map(doc => [doc.id, doc]));
 
     if (this.milvusConfig && this.embeddings) {
       try {
         const [queryVector] = await this.embeddings.embed({
           identity: input.identity,
           values: [input.query],
-          ...(input.modelKey ? { modelKey: input.modelKey } : {}),
-          ...(input.signal ? { signal: input.signal } : {}),
+          ...(input.modelKey ? {modelKey: input.modelKey} : {}),
+          ...(input.signal ? {signal: input.signal} : {}),
         });
         if (queryVector && queryVector.length > 0) {
           const hits = await this.milvus.search(this.milvusConfig, {
@@ -323,7 +321,7 @@ export class PrivateVectorIndexService {
     }
 
     return authorizedDocs
-      .map((doc) => {
+      .map(doc => {
         const lex = lexicalSimilarity(input.query, doc.text);
         if (lex <= 0) {
           return {
@@ -343,7 +341,7 @@ export class PrivateVectorIndexService {
           metadata: doc,
         };
       })
-      .filter((hit) => hit.score > 0)
+      .filter(hit => hit.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
   }

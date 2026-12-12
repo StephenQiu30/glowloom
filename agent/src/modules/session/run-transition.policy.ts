@@ -1,5 +1,5 @@
-import { AgentError } from '../../common/errors/agent.errors.js';
-import type { RunStatus } from './run-status.types.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import type {RunStatus} from './run-status.types.js';
 
 const next: Record<RunStatus, readonly RunStatus[]> = {
   queued: ['waiting_approval', 'failed', 'cancelled'],
@@ -45,5 +45,29 @@ export function assertRunTransition(
         `Invalid run transition: ${status} -> ${to}`,
         409,
       );
+  }
+}
+
+// A control can be accepted before the runtime confirms its effect.
+export function classifyControl(
+  action: string,
+  temporal: boolean,
+): 'stop' | 'approval' | 'pending' {
+  switch (action) {
+    case 'stop':
+    case 'cancel':
+      return 'stop';
+    case 'approve':
+    case 'reject':
+      return 'approval';
+    case 'pause':
+    case 'resume':
+      if (!temporal) return 'pending';
+      throw new AgentError(
+        'invalid_request',
+        'Unsupported control for this approval workflow',
+      );
+    default:
+      throw new AgentError('invalid_request', 'Unknown control action');
   }
 }

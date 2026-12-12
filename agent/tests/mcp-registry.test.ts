@@ -1,13 +1,13 @@
-import { expect, it } from '@jest/globals';
-import type { MCPClient } from '../src/infrastructure/go-business/business-mcp.client.js';
-import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer, type IncomingHttpHeaders } from 'node:http';
-import { tmpdir } from 'node:os';
+import {expect, it} from '@jest/globals';
+import type {MCPClient} from '../src/infrastructure/go-business/business-mcp.client.js';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {createServer, type IncomingHttpHeaders} from 'node:http';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { McpServiceRegistry } from '../src/modules/mcp/mcp-registry.loader.js';
-import { allowsRole } from '../src/modules/pi/pi-producer.service.js';
+import {McpServiceRegistry} from '../src/modules/mcp/mcp-registry.loader.js';
+import {allowsRole} from '../src/modules/pi/pi-producer.service.js';
 import {
   domainTools,
   type DomainSnapshot,
@@ -18,11 +18,11 @@ it('loads two project-approved MCP services with the same tool name, intersects 
   const folder = await mkdtemp(path.join(tmpdir(), 'film-mcp-'));
   const file = path.join(folder, 'servers.json');
   const registry = new McpServiceRegistry(file);
-  const received: { url: string | undefined; headers: IncomingHttpHeaders }[] =
+  const received: {url: string | undefined; headers: IncomingHttpHeaders}[] =
     [];
   const schema = {
     type: 'object' as const,
-    properties: { term: { type: 'string' } },
+    properties: {term: {type: 'string'}},
     required: ['term'],
     additionalProperties: false,
   };
@@ -42,23 +42,23 @@ it('loads two project-approved MCP services with the same tool name, intersects 
     if (body.method === 'initialize')
       result = {
         protocolVersion: body.params.protocolVersion,
-        capabilities: { tools: {} },
-        serverInfo: { name: 'reference', version: '1' },
+        capabilities: {tools: {}},
+        serverInfo: {name: 'reference', version: '1'},
       };
     else if (body.method === 'tools/list')
       result = {
-        tools: ['lookup', 'unregistered', 'mutate'].map((name) => ({
+        tools: ['lookup', 'unregistered', 'mutate'].map(name => ({
           name,
           description: '查询术语',
           inputSchema: schema,
-          annotations: { readOnlyHint: name !== 'mutate' },
+          annotations: {readOnlyHint: name !== 'mutate'},
         })),
       };
     else if (body.method === 'tools/call') {
-      received.push({ url: req.url, headers: req.headers });
+      received.push({url: req.url, headers: req.headers});
       result = {
         content: [
-          { type: 'text', text: req.url + ' ' + body.params.arguments.term },
+          {type: 'text', text: req.url + ' ' + body.params.arguments.term},
         ],
       };
     } else {
@@ -66,8 +66,8 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       return;
     }
     res
-      .writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }));
+      .writeHead(200, {'Content-Type': 'application/json'})
+      .end(JSON.stringify({jsonrpc: '2.0', id: body.id, result}));
   }).listen(0, '127.0.0.1');
   const clients: MCPClient[] = [];
   const tokenName =
@@ -78,17 +78,17 @@ it('loads two project-approved MCP services with the same tool name, intersects 
     const endpoint = mock.address();
     if (!endpoint || typeof endpoint === 'string')
       throw new Error('Missing listener');
-    const servers = ['film', 'story'].map((id) => ({
+    const servers = ['film', 'story'].map(id => ({
       id,
       url: 'http://127.0.0.1:' + endpoint.port + '/' + id,
       projects: [project],
-      tools: ['lookup', 'mutate'].map((name) => ({
+      tools: ['lookup', 'mutate'].map(name => ({
         name,
         roles: ['continuity_reviewer'],
       })),
-      ...(id === 'film' ? { bearerEnv: tokenName } : {}),
+      ...(id === 'film' ? {bearerEnv: tokenName} : {}),
     }));
-    const dependencies = servers.map((service) => ({
+    const dependencies = servers.map(service => ({
       name: 'lookup',
       server: service.id,
       effect: 'read' as const,
@@ -102,8 +102,8 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       source: 'Glowloom',
       appliesTo: '核查术语',
       excludes: '修改作品',
-      input: { type: 'text', description: '术语问题' },
-      output: { type: 'text', description: '核查结论' },
+      input: {type: 'text', description: '术语问题'},
+      output: {type: 'text', description: '核查结论'},
       scope: 'current-project',
       skills: [],
       experts: [
@@ -120,13 +120,13 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       digest: 'a'.repeat(64),
       allowPartial: false,
     };
-    await writeFile(file, JSON.stringify({ servers: [] }));
+    await writeFile(file, JSON.stringify({servers: []}));
     await expect(registry.pin(contract, project, false)).rejects.toThrow();
-    await writeFile(file, JSON.stringify({ servers }));
+    await writeFile(file, JSON.stringify({servers}));
     await expect(registry.pin(contract, randomUUID(), false)).rejects.toThrow();
     const pins = await registry.pin(contract, project, false);
     if (!pins) throw new Error('Missing pins');
-    const domain = { ...base, contract, mcpBindings: pins };
+    const domain = {...base, contract, mcpBindings: pins};
     const live = await registry.discover(domain, project, clients, 2000);
     const shadowed: Record<string, unknown> = {
       ...live,
@@ -136,7 +136,7 @@ it('loads two project-approved MCP services with the same tool name, intersects 
     await expect(domainTools(domain, contract, shadowed)).rejects.toThrow(
       'mcp__film__lookup',
     );
-    const { tools } = await domainTools(domain, contract, live);
+    const {tools} = await domainTools(domain, contract, live);
     expect(Object.keys(tools).sort()).toEqual([
       'mcp__film__lookup',
       'mcp__story__lookup',
@@ -154,18 +154,18 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       await registry.authorize(pins, project);
       expect(
         JSON.stringify(
-          await tool.execute({ term: '悬念' }, { toolCallId: randomUUID() }),
+          await tool.execute({term: '悬念'}, {toolCallId: randomUUID()}),
         ),
       ).toContain('悬念');
     }
-    expect(received.map((r) => r.url).sort()).toEqual(['/film', '/story']);
-    for (const { url, headers } of received) {
+    expect(received.map(r => r.url).sort()).toEqual(['/film', '/story']);
+    for (const {url, headers} of received) {
       expect(headers.authorization).toBe(
         url === '/film' ? 'Bearer fixture-film-token' : undefined,
       );
       expect(
         Object.keys(headers).some(
-          (key) => key.startsWith('x-glowloom-') || key === 'x-agent-audience',
+          key => key.startsWith('x-glowloom-') || key === 'x-agent-audience',
         ),
       ).toBe(false);
     }
@@ -174,26 +174,26 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       tools: [
         {
           ...dependencies[0]!,
-          inputSchema: { type: 'object' as const, properties: {} },
+          inputSchema: {type: 'object' as const, properties: {}},
         },
       ],
     };
     await expect(
-      domainTools({ ...domain, contract: changed }, changed, live),
+      domainTools({...domain, contract: changed}, changed, live),
     ).rejects.toThrow('Unavailable');
     const mutate = {
       ...contract,
-      tools: [{ ...dependencies[0]!, name: 'mutate' }],
+      tools: [{...dependencies[0]!, name: 'mutate'}],
     };
     expect(
       await registry.discover(
-        { ...domain, contract: mutate },
+        {...domain, contract: mutate},
         project,
         clients,
         2000,
       ),
     ).toEqual({});
-    await writeFile(file, JSON.stringify({ servers: servers.slice(1) }));
+    await writeFile(file, JSON.stringify({servers: servers.slice(1)}));
     await expect(registry.authorize(pins, project)).rejects.toThrow('撤权');
     await expect(registry.pin(contract, project, false)).rejects.toThrow(
       'mcp__film__lookup',
@@ -202,16 +202,16 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       await registry.pin(
         {
           ...contract,
-          tools: dependencies.map((d) => ({ ...d, optional: true })),
+          tools: dependencies.map(d => ({...d, optional: true})),
         },
         project,
         true,
       ),
-    ).toEqual({ story: pins.story });
+    ).toEqual({story: pins.story});
   } finally {
     delete process.env[tokenName];
-    await Promise.allSettled(clients.map((client) => client.disconnect()));
-    await new Promise<void>((resolve) => mock.close(() => resolve()));
-    await rm(folder, { force: true, recursive: true });
+    await Promise.allSettled(clients.map(client => client.disconnect()));
+    await new Promise<void>(resolve => mock.close(() => resolve()));
+    await rm(folder, {force: true, recursive: true});
   }
 }, 20_000);

@@ -1,4 +1,4 @@
-import { proxyActivities } from '@temporalio/workflow';
+import {proxyActivities} from '@temporalio/workflow';
 import type {
   EpisodeParsedSummary,
   KnowledgeIngestActivities,
@@ -7,7 +7,7 @@ import type {
 
 const ingestActivities = proxyActivities<KnowledgeIngestActivities>({
   startToCloseTimeout: '10 minutes',
-  retry: { initialInterval: '2 seconds', maximumAttempts: 3 },
+  retry: {initialInterval: '2 seconds', maximumAttempts: 3},
 });
 
 /**
@@ -17,9 +17,9 @@ const ingestActivities = proxyActivities<KnowledgeIngestActivities>({
  */
 export async function knowledgeIngestWorkflow(
   input: KnowledgeIngestInput,
-): Promise<{ committed: boolean; episodes: EpisodeParsedSummary[] }> {
+): Promise<{committed: boolean; episodes: EpisodeParsedSummary[]}> {
   const summaries = await Promise.all(
-    input.episodeIds.map((episodeId) =>
+    input.episodeIds.map(episodeId =>
       ingestActivities.parseAndEmbedEpisode({
         projectId: input.projectId,
         sourceId: input.sourceId,
@@ -38,5 +38,5 @@ export async function knowledgeIngestWorkflow(
     summaries,
   });
 
-  return { committed: commit.committed, episodes: summaries };
+  return {committed: commit.committed, episodes: summaries};
 }

@@ -1,5 +1,5 @@
-import type { Logger } from 'pino';
-import { SkillParserService } from '../skill-parser.service.js';
+import type {Logger} from 'pino';
+import {type SkillParserService} from '../skill-parser.service.js';
 import type {
   DynamicSkillPackage,
   SkillProvider,

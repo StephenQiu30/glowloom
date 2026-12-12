@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import {Injectable} from '@nestjs/common';
 
 const CITATION_BRACKET_RE = /\[(E[1-9]\d*(?:\s*[,，、]\s*E[1-9]\d*)*)\]/g;
 
@@ -36,7 +36,7 @@ export class CitationVerifierService {
       (_full, inner: string) => {
         const tokens = inner
           .split(/[,，、]/)
-          .map((t) => t.trim())
+          .map(t => t.trim())
           .filter(Boolean);
         const kept: string[] = [];
         for (const token of tokens) {

@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
-import { z } from 'zod';
-import { RagEvaluatorService } from './rag-evaluator.service.js';
-import type { RagEvalCase, RagEvalReport } from './rag.types.js';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {z} from 'zod';
+import {RagEvaluatorService} from './rag-evaluator.service.js';
+import type {RagEvalCase, RagEvalReport} from './rag.types.js';
 
 const ragEvalCaseSchema = z.object({
   caseId: z.string().min(1),
@@ -24,17 +24,15 @@ export async function runRagEvalFile(filePath: string): Promise<RagEvalReport> {
   const raw = await readFile(filePath, 'utf8');
   const parsed = ragEvalSuiteSchema.parse(JSON.parse(raw));
   const evaluator = new RagEvaluatorService();
-  const cases: RagEvalCase[] = parsed.cases.map((item) => ({
+  const cases: RagEvalCase[] = parsed.cases.map(item => ({
     caseId: item.caseId,
     question: item.question,
     answerable: item.answerable,
     expectedRefs: item.expectedRefs,
     retrievedRefs: item.retrievedRefs,
-    ...(item.citedRefs ? { citedRefs: item.citedRefs } : {}),
-    ...(item.openedRefs ? { openedRefs: item.openedRefs } : {}),
-    ...(item.unauthorizedRefs
-      ? { unauthorizedRefs: item.unauthorizedRefs }
-      : {}),
+    ...(item.citedRefs ? {citedRefs: item.citedRefs} : {}),
+    ...(item.openedRefs ? {openedRefs: item.openedRefs} : {}),
+    ...(item.unauthorizedRefs ? {unauthorizedRefs: item.unauthorizedRefs} : {}),
   }));
   return evaluator.evaluate(cases, parsed.k ?? 6);
 }
@@ -52,7 +50,7 @@ if (isMain) {
     process.exitCode = 1;
   } else {
     void runRagEvalFile(inputPath)
-      .then((report) => {
+      .then(report => {
         process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
       })
       .catch((error: unknown) => {

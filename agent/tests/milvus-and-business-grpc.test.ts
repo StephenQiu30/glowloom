@@ -1,10 +1,10 @@
-import { createServer } from 'node:http';
-import { once } from 'node:events';
-import { describe, expect, it } from '@jest/globals';
-import { buildBusinessGrpcMetadata } from '../src/infrastructure/go-business/business-grpc.client.js';
-import { HttpClientService } from '../src/infrastructure/http/http-client.service.js';
-import { AgentMilvusClientService } from '../src/infrastructure/milvus/milvus-client.service.js';
-import { runWithTraceContext } from '../src/infrastructure/observability/trace-context.store.js';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {describe, expect, it} from '@jest/globals';
+import {buildBusinessGrpcMetadata} from '../src/infrastructure/go-business/business-grpc.client.js';
+import {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
+import {AgentMilvusClientService} from '../src/infrastructure/milvus/milvus-client.service.js';
+import {runWithTraceContext} from '../src/infrastructure/observability/trace-context.store.js';
 
 describe('Agent private MilvusModule & GoBusiness gRPC metadata', () => {
   it('blocks both project evidence collections and enforces tenant/version filters on private collections', async () => {
@@ -15,11 +15,11 @@ describe('Agent private MilvusModule & GoBusiness gRPC metadata', () => {
       capturedBody = JSON.parse(
         Buffer.concat(chunks).toString('utf8'),
       ) as Record<string, unknown>;
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(200, {'Content-Type': 'application/json'});
       res.end(
         JSON.stringify({
           code: 0,
-          data: [{ id: 'skill-1', distance: 0.91, name: 'short-drama-review' }],
+          data: [{id: 'skill-1', distance: 0.91, name: 'short-drama-review'}],
         }),
       );
     });
@@ -35,7 +35,7 @@ describe('Agent private MilvusModule & GoBusiness gRPC metadata', () => {
       for (const collection of ['project_evidence', 'agent_project_evidence']) {
         await expect(
           milvus.search(
-            { origin },
+            {origin},
             {
               collection,
               orgId: 'org-1',
@@ -49,7 +49,7 @@ describe('Agent private MilvusModule & GoBusiness gRPC metadata', () => {
       expect(capturedBody).toBeUndefined();
 
       const hits = await milvus.search(
-        { origin, token: 'milvus-token' },
+        {origin, token: 'milvus-token'},
         {
           collection: 'agent_skill_index',
           orgId: 'org-1',
@@ -73,7 +73,7 @@ describe('Agent private MilvusModule & GoBusiness gRPC metadata', () => {
   it('builds AgentBusiness gRPC metadata with auth, audience, and AsyncLocalStorage traceparent', () => {
     const traceparent =
       '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
-    const meta = runWithTraceContext({ traceparent }, () =>
+    const meta = runWithTraceContext({traceparent}, () =>
       buildBusinessGrpcMetadata('business-token-secret-32-chars-minimum'),
     );
     expect(meta.get('authorization')).toEqual([

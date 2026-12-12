@@ -1,15 +1,15 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import {describe, expect, it, jest} from '@jest/globals';
 import {
   createServer,
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { RunEvidence } from '../src/modules/rag/run-evidence.store.js';
-import { HttpClientService } from '../src/infrastructure/http/http-client.service.js';
-import { AgentMilvusClientService } from '../src/infrastructure/milvus/milvus-client.service.js';
-import { ContextAssemblerService } from '../src/modules/context/context-assembler.service.js';
-import { TokenBudgetService } from '../src/modules/context/token-budget.service.js';
+import type {AddressInfo} from 'node:net';
+import {RunEvidence} from '../src/modules/rag/run-evidence.store.js';
+import {HttpClientService} from '../src/infrastructure/http/http-client.service.js';
+import {AgentMilvusClientService} from '../src/infrastructure/milvus/milvus-client.service.js';
+import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
+import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
 import {
   AgenticRagOrchestratorService,
   createMcpProjectEvidenceGateway,
@@ -20,10 +20,10 @@ import {
   type KnowledgeCommitBridge,
   type KnowledgeCommitPayload,
 } from '../src/modules/rag/knowledge-ingest-activity.service.js';
-import { PrivateVectorIndexService } from '../src/modules/rag/private-vector-index.service.js';
-import { ProjectEvidenceIndexService } from '../src/modules/rag/project-evidence-index.service.js';
-import { QueryOptimizerService } from '../src/modules/rag/query-optimizer.service.js';
-import { RagEvaluatorService } from '../src/modules/rag/rag-evaluator.service.js';
+import {PrivateVectorIndexService} from '../src/modules/rag/private-vector-index.service.js';
+import {ProjectEvidenceIndexService} from '../src/modules/rag/project-evidence-index.service.js';
+import {QueryOptimizerService} from '../src/modules/rag/query-optimizer.service.js';
+import {RagEvaluatorService} from '../src/modules/rag/rag-evaluator.service.js';
 import type {
   EvidenceCandidate,
   ProjectEvidenceGateway,
@@ -31,10 +31,10 @@ import type {
   RagQueryRewriteProvider,
   RagSemanticRerankProvider,
 } from '../src/modules/rag/rag.types.js';
-import { RrfRerankerService } from '../src/modules/rag/rrf-reranker.service.js';
-import { ScriptChunkerService } from '../src/modules/rag/script-chunker.service.js';
-import { SemanticRerankerService } from '../src/modules/rag/semantic-reranker.service.js';
-import { ReasoningSanitizerService } from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+import {RrfRerankerService} from '../src/modules/rag/rrf-reranker.service.js';
+import {ScriptChunkerService} from '../src/modules/rag/script-chunker.service.js';
+import {SemanticRerankerService} from '../src/modules/rag/semantic-reranker.service.js';
+import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
 
 const VER_A = 'a'.repeat(64);
 const VER_B = 'b'.repeat(64);
@@ -49,7 +49,7 @@ async function startMockMilvus(
     body: Record<string, unknown>,
     res: ServerResponse,
   ) => void,
-): Promise<{ origin: string; close(): Promise<void> }> {
+): Promise<{origin: string; close(): Promise<void>}> {
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -61,11 +61,11 @@ async function startMockMilvus(
       handler(req.url ?? '', body, res);
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
   return {
     origin: `http://127.0.0.1:${address.port}`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () => new Promise<void>(resolve => server.close(() => resolve())),
   };
 }
 
@@ -83,7 +83,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       ].join('\n');
 
       const chunker = new ScriptChunkerService();
-      const result = chunker.chunk(script, { strategy: 'scene_boundary' });
+      const result = chunker.chunk(script, {strategy: 'scene_boundary'});
 
       expect(result.chunks).toHaveLength(2);
       expect(result.chunks[0]!.sceneNumber).toBe('3');
@@ -97,19 +97,17 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       ).toBe(result.chunks[0]!.text);
 
       const innerLine = result.chunks[0]!.lines.find(
-        (l) => l.kind === 'inner_monologue',
+        l => l.kind === 'inner_monologue',
       );
       expect(innerLine?.speaker).toBe('林晚');
       expect(innerLine?.polarity).toBe('negative');
 
-      const voLine = result.chunks[0]!.lines.find(
-        (l) => l.kind === 'voiceover',
-      );
+      const voLine = result.chunks[0]!.lines.find(l => l.kind === 'voiceover');
       expect(voLine?.speaker).toBe('沈砚');
       expect(voLine?.polarity).toBe('uncertain');
 
       expect(result.chunks[1]!.sceneNumber).toBe('6');
-      expect(result.facts.some((f) => f.polarity === 'negative')).toBe(true);
+      expect(result.facts.some(f => f.polarity === 'negative')).toBe(true);
       expect(result.childChunks.length).toBeGreaterThanOrEqual(2);
       expect(result.childChunks[0]!.parentChunkIndex).toBe(1);
       expect(result.childChunks[0]!.contextualPrefix).toContain('第3场');
@@ -129,7 +127,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       ].join('\n');
 
       const chunker = new ScriptChunkerService();
-      const result = chunker.chunk(markdown, { strategy: 'markdown_section' });
+      const result = chunker.chunk(markdown, {strategy: 'markdown_section'});
 
       expect(result.chunks).toHaveLength(2);
       expect(result.chunks[0]!.sceneHeading).toBe('# 道具设定');
@@ -145,8 +143,8 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       const plan = await optimizer.optimize({
         question: '请帮我核查一下他有没有提前把它交出去？',
         recentHistory: [
-          { role: 'user', content: '我们刚才在看第4集的「银戒」设定。' },
-          { role: 'assistant', content: '第4集林晚一直把银戒藏在袖口里。' },
+          {role: 'user', content: '我们刚才在看第4集的「银戒」设定。'},
+          {role: 'assistant', content: '第4集林晚一直把银戒藏在袖口里。'},
         ],
         maxSubQueries: 3,
         includeCounterQuery: true,
@@ -155,7 +153,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       expect(plan.resolvedFromHistory).toBe(true);
       expect(plan.primaryQuery).toContain('银戒');
       expect(plan.hasCounterQuery).toBe(true);
-      expect(plan.queries.some((q) => q.includes('隐藏 揭示'))).toBe(true);
+      expect(plan.queries.some(q => q.includes('隐藏 揭示'))).toBe(true);
     });
 
     it('uses an injected rewrite provider and falls back cleanly on error', async () => {
@@ -209,8 +207,8 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       };
 
       const fused = reranker.fuse([
-        { query: '戒指刻字', items: [itemA, itemB] },
-        { query: '林晚 隐藏 戒指', items: [itemB, itemA] },
+        {query: '戒指刻字', items: [itemA, itemB]},
+        {query: '林晚 隐藏 戒指', items: [itemB, itemA]},
       ]);
 
       expect(fused).toHaveLength(2);
@@ -241,8 +239,8 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       };
 
       const fused = reranker.fuse([
-        { query: '林晚 银戒', items: [vectorHit] },
-        { query: '林晚 银戒', items: [lexicalHit] },
+        {query: '林晚 银戒', items: [vectorHit]},
+        {query: '林晚 银戒', items: [lexicalHit]},
       ]);
 
       expect(fused).toHaveLength(1);
@@ -284,15 +282,15 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
     it('supports an external semantic rerank provider with automatic fallback', async () => {
       const provider: RagSemanticRerankProvider = {
         rerank: jest.fn<RagSemanticRerankProvider['rerank']>(async () => [
-          { key: 'doc-b', score: 0.98 },
-          { key: 'doc-a', score: 0.12 },
+          {key: 'doc-b', score: 0.98},
+          {key: 'doc-a', score: 0.12},
         ]),
       };
       const reranker = new SemanticRerankerService(provider);
       const ranked = await reranker.rerank({
         query: '谁拿走了钥匙',
         documents: [
-          { key: 'doc-a', title: 'A', excerpt: '无关文本', rrfScore: 0.05 },
+          {key: 'doc-a', title: 'A', excerpt: '无关文本', rrfScore: 0.05},
           {
             key: 'doc-b',
             title: 'B',
@@ -323,22 +321,22 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
           if (input.shot_id) throw new Error('unavailable');
           return {
             status: 'ok',
-            items: [good, { ...good, id: ID_2, title: '未核验' }],
+            items: [good, {...good, id: ID_2, title: '未核验'}],
           };
         },
         async read(input) {
           if (input.id === ID_2) throw new Error('unavailable');
-          return { status: 'ok', items: [good] };
+          return {status: 'ok', items: [good]};
         },
       };
       const tracker = new RunEvidence();
       const result = await rag.retrieve(
         gateway,
-        { question: '纸船', shotId: ID_2 },
+        {question: '纸船', shotId: ID_2},
         tracker,
       );
-      expect(result.evidence.map((e) => e.citation)).toEqual(['E1']);
-      expect(tracker.sources.map((s) => s.id)).toEqual([ID_1]);
+      expect(result.evidence.map(e => e.citation)).toEqual(['E1']);
+      expect(tracker.sources.map(s => s.id)).toEqual([ID_1]);
       expect(result.staleOrUnavailableCount).toBe(1);
       expect(result.failedSearchCount).toBeGreaterThan(0);
       expect(result.gaps.join('')).toContain('检索请求未完成');
@@ -349,12 +347,12 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       const tracker = new RunEvidence();
       const result = await rag.retrieve(
         {
-          search: async () => ({ status: 'unavailable', items: [] }),
+          search: async () => ({status: 'unavailable', items: []}),
           read: async () => {
             throw new Error('unexpected');
           },
         },
-        { question: '纸船' },
+        {question: '纸船'},
         tracker,
       );
       expect(result.gaps.join('')).not.toContain('未找到');
@@ -369,13 +367,13 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
           {
             search: async () => {
               controller.abort(new Error('cancelled'));
-              return { status: 'no_match', items: [] };
+              return {status: 'no_match', items: []};
             },
             read: async () => {
               throw new Error('unexpected');
             },
           },
-          { question: '纸船', signal: controller.signal },
+          {question: '纸船', signal: controller.signal},
         ),
       ).rejects.toThrow('cancelled');
     });
@@ -407,11 +405,11 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
           retrieval_mode: 'hybrid',
           items: [validItem, revokedItem],
         })),
-        read: jest.fn<ProjectEvidenceGateway['read']>(async (ref) => {
+        read: jest.fn<ProjectEvidenceGateway['read']>(async ref => {
           if (ref.id === ID_1 && ref.version === VER_A) {
-            return { status: 'ok' as const, items: [validItem] };
+            return {status: 'ok' as const, items: [validItem]};
           }
-          return { status: 'unavailable' as const, items: [] };
+          return {status: 'unavailable' as const, items: []};
         }),
       };
 
@@ -431,7 +429,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       expect(ragResult.evidence).toHaveLength(1);
       expect(ragResult.evidence[0]!.citation).toBe('E1');
       expect(ragResult.staleOrUnavailableCount).toBe(1);
-      expect(ragResult.gaps.some((g) => g.includes('已换版、撤回或失权'))).toBe(
+      expect(ragResult.gaps.some(g => g.includes('已换版、撤回或失权'))).toBe(
         true,
       );
 
@@ -491,7 +489,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       const vectorChecks: string[][] = [];
       let semanticEligible = true;
       const gateway: ProjectEvidenceGateway = {
-        search: jest.fn<ProjectEvidenceGateway['search']>(async (input) => {
+        search: jest.fn<ProjectEvidenceGateway['search']>(async input => {
           expect(input).not.toHaveProperty('lexical_only');
           return {
             status: 'ok',
@@ -500,44 +498,42 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
             items: [lexicalItem],
           };
         }),
-        read: jest.fn<ProjectEvidenceGateway['read']>(async (ref) => {
+        read: jest.fn<ProjectEvidenceGateway['read']>(async ref => {
           const item = ref.id === ID_2 ? vectorItem : lexicalItem;
-          return { status: 'ok', items: [item] };
+          return {status: 'ok', items: [item]};
         }),
       };
       const vectorQueries: string[] = [];
       const projectIndex = {
-        search: jest.fn<ProjectEvidenceIndexService['search']>(
-          async (input) => {
-            expect(input.requestId).toMatch(/^[a-f0-9-]{36}$/);
-            vectorQueries.push(input.query);
-            return {
-              hits: [
-                {
-                  vectorId,
-                  score: 0.93,
-                  reference: {
-                    kind: vectorItem.kind,
-                    id: ID_1, // Milvus locator payload is not authoritative.
-                    part: vectorItem.part,
-                    version: vectorItem.version,
-                  },
+        search: jest.fn<ProjectEvidenceIndexService['search']>(async input => {
+          expect(input.requestId).toMatch(/^[a-f0-9-]{36}$/);
+          vectorQueries.push(input.query);
+          return {
+            hits: [
+              {
+                vectorId,
+                score: 0.93,
+                reference: {
+                  kind: vectorItem.kind,
+                  id: ID_1, // Milvus locator payload is not authoritative.
+                  part: vectorItem.part,
+                  version: vectorItem.version,
                 },
-                {
-                  vectorId: staleVectorId,
-                  score: 0.91,
-                  reference: {
-                    kind: 'character',
-                    id: ID_1,
-                    part: 9,
-                    version: VER_C,
-                  },
+              },
+              {
+                vectorId: staleVectorId,
+                score: 0.91,
+                reference: {
+                  kind: 'character',
+                  id: ID_1,
+                  part: 9,
+                  version: VER_C,
                 },
-              ],
-              settlementStatus: 'settled',
-            };
-          },
-        ),
+              },
+            ],
+            settlementStatus: 'settled',
+          };
+        }),
       } as unknown as ProjectEvidenceIndexService;
       const orchestrator = new AgenticRagOrchestratorService(
         new RrfRerankerService(),
@@ -549,7 +545,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
           question: '戒指刻字被谁看见？',
           maxSubQueries: 1,
           projectEvidenceIndex: {
-            async validateCandidates({ vectorIds }) {
+            async validateCandidates({vectorIds}) {
               vectorChecks.push([...vectorIds]);
               return [
                 {
@@ -582,10 +578,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
 
       expect(vectorQueries).toEqual(['戒指刻字被谁看见？']);
       expect(result.retrievalModes).toEqual(['lexical', 'vector']);
-      expect(result.evidence.map((item) => item.id).sort()).toEqual([
-        ID_1,
-        ID_2,
-      ]);
+      expect(result.evidence.map(item => item.id).sort()).toEqual([ID_1, ID_2]);
       expect(vectorChecks).toEqual([[vectorId, staleVectorId]]);
       expect(gateway.read).toHaveBeenCalledWith(
         {
@@ -599,7 +592,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       );
       expect(gateway.read).toHaveBeenCalledTimes(2);
       semanticEligible = false;
-      await orchestrator.retrieve(gateway, { ...request, question: '林晚' });
+      await orchestrator.retrieve(gateway, {...request, question: '林晚'});
       expect(projectIndex.search).toHaveBeenCalledTimes(1);
     });
 
@@ -676,12 +669,12 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       const milvusServer = await startMockMilvus((reqPath, body, res) => {
         seenCollections.push(String(body.collectionName ?? ''));
         if (reqPath.endsWith('/entities/upsert')) {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ code: 0 }));
+          res.writeHead(200, {'Content-Type': 'application/json'});
+          res.end(JSON.stringify({code: 0}));
           return;
         }
         if (reqPath.endsWith('/entities/search')) {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.writeHead(200, {'Content-Type': 'application/json'});
           res.end(
             JSON.stringify({
               code: 0,
@@ -699,8 +692,8 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
         }
         if (reqPath.endsWith('/entities/delete')) {
           seenDeletes.push(String(body.filter ?? ''));
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ code: 0 }));
+          res.writeHead(200, {'Content-Type': 'application/json'});
+          res.end(JSON.stringify({code: 0}));
           return;
         }
         res.writeHead(404);
@@ -708,7 +701,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       });
 
       const embedProvider: RagEmbeddingProvider = {
-        embed: jest.fn<RagEmbeddingProvider['embed']>(async ({ values }) =>
+        embed: jest.fn<RagEmbeddingProvider['embed']>(async ({values}) =>
           values.map(() => [0.25, 0.75]),
         ),
       };
@@ -718,7 +711,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       const privateIndex = new PrivateVectorIndexService(
         milvusClient,
         embedProvider,
-        { origin: milvusServer.origin },
+        {origin: milvusServer.origin},
       );
 
       const identity = {
@@ -749,7 +742,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
           embeddingVersion: 'v1',
           skills,
         });
-        expect(upserted).toEqual({ indexed: 2, mode: 'vector' });
+        expect(upserted).toEqual({indexed: 2, mode: 'vector'});
 
         const hits = await privateIndex.searchSkills({
           identity,
@@ -761,7 +754,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
         expect(hits[0]!.mode).toBe('vector');
         expect(hits[0]!.metadata.name).toBe('drama-scene-shots');
 
-        await privateIndex.deleteMemory({ orgId: 'org-1', ids: ['mem-1'] });
+        await privateIndex.deleteMemory({orgId: 'org-1', ids: ['mem-1']});
         expect(seenCollections).toEqual([
           'agent_skill_index',
           'agent_skill_index',
@@ -807,7 +800,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       let committedPayload: KnowledgeCommitPayload | undefined;
       const bridge: KnowledgeCommitBridge = {
         loadEpisodeSource: jest.fn<KnowledgeCommitBridge['loadEpisodeSource']>(
-          async (req) => ({
+          async req => ({
             ...req,
             text: '第1场 内景 咖啡馆 日\n阿宁：我还没把钥匙交给老板。\n△阿宁把钥匙放回包里。',
             identity: {
@@ -819,14 +812,14 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
           }),
         ),
         commitCandidate: jest.fn<KnowledgeCommitBridge['commitCandidate']>(
-          async (payload) => {
+          async payload => {
             committedPayload = payload;
-            return { committed: true };
+            return {committed: true};
           },
         ),
       };
       const embedder: RagEmbeddingProvider = {
-        embed: jest.fn<RagEmbeddingProvider['embed']>(async ({ values }) =>
+        embed: jest.fn<RagEmbeddingProvider['embed']>(async ({values}) =>
           values.map(() => [0.5, 0.5]),
         ),
       };
@@ -863,7 +856,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       let committedPayload: KnowledgeCommitPayload | undefined;
       const bridge: KnowledgeCommitBridge = {
         loadEpisodeSource: jest.fn<KnowledgeCommitBridge['loadEpisodeSource']>(
-          async (req) => ({
+          async req => ({
             ...req,
             text: '第2场 外景 码头 夜\n陈默：我还没把密信交给船长。',
             identity: {
@@ -875,14 +868,14 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
           }),
         ),
         commitCandidate: jest.fn<KnowledgeCommitBridge['commitCandidate']>(
-          async (payload) => {
+          async payload => {
             committedPayload = payload;
-            return { committed: true };
+            return {committed: true};
           },
         ),
       };
       const embedder: RagEmbeddingProvider = {
-        embed: jest.fn<RagEmbeddingProvider['embed']>(async ({ values }) =>
+        embed: jest.fn<RagEmbeddingProvider['embed']>(async ({values}) =>
           values.map(() => [0.2, 0.8]),
         ),
       };

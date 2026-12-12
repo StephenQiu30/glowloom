@@ -1,17 +1,17 @@
-import { z } from 'zod';
-import { resolveToolEffect } from './tool-policy.service.js';
+import {z} from 'zod';
+import {resolveToolEffect} from './tool-policy.service.js';
 
 const object = z.record(z.string(), z.unknown());
 const envelope = z.object({
   isError: z.boolean().optional(),
   structuredContent: object.optional(),
-  content: z.array(z.object({ text: z.string().optional() })).optional(),
+  content: z.array(z.object({text: z.string().optional()})).optional(),
 });
 
 function hasReceipt(toolName: string, result: unknown): boolean {
   const parsed = envelope.safeParse(result);
   if (!parsed.success || parsed.data.isError) return false;
-  const { content, structuredContent } = parsed.data;
+  const {content, structuredContent} = parsed.data;
   const record = object.safeParse(result);
   if (!record.success) return false;
   const name = toolName.replace(/^glowloom_/, '');
@@ -28,7 +28,7 @@ function hasReceipt(toolName: string, result: unknown): boolean {
   }
   if (name.startsWith('canvas_')) {
     if (!structuredContent) return false;
-    const { canvas_id, revision, operation_id } = structuredContent;
+    const {canvas_id, revision, operation_id} = structuredContent;
     return (
       typeof canvas_id === 'string' &&
       canvas_id.trim().length > 0 &&

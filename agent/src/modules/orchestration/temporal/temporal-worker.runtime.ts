@@ -1,11 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { Context } from '@temporalio/activity';
-import {
-  Client,
-  WorkflowExecutionAlreadyStartedError,
-} from '@temporalio/client';
-import { NativeConnection, Worker, type TLSConfig } from '@temporalio/worker';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {Context} from '@temporalio/activity';
+import {Client, WorkflowExecutionAlreadyStartedError} from '@temporalio/client';
+import {NativeConnection, Worker, type TLSConfig} from '@temporalio/worker';
 import {
   approvalWorkflowType,
   decisionSignalName,
@@ -13,14 +10,14 @@ import {
   type TemporalRunActivities,
   type TemporalRunGateway,
 } from './session-workflow.contracts.js';
-import type { KnowledgeIngestActivities } from './temporal.contracts.js';
+import type {KnowledgeIngestActivities} from './temporal.contracts.js';
 import {
   projectEvidenceIndexWorkflowType,
   type ProjectEvidenceIndexActivities,
   type RunProjectEvidenceIndexPage,
 } from './project-evidence-index.contracts.js';
-import type { projectEvidenceIndexWorkflow } from './workflows/project-evidence-index.workflow.js';
-import type { creativeApprovalWorkflow } from './workflows/session-run.workflow.js';
+import type {projectEvidenceIndexWorkflow} from './workflows/project-evidence-index.workflow.js';
+import type {creativeApprovalWorkflow} from './workflows/session-run.workflow.js';
 
 export interface TemporalRunConfig {
   address: string;
@@ -50,12 +47,12 @@ async function loadTemporalTls(
       tls.clientKeyFile ? readFile(tls.clientKeyFile) : undefined,
     ]);
   return {
-    ...(serverRootCACertificate ? { serverRootCACertificate } : {}),
+    ...(serverRootCACertificate ? {serverRootCACertificate} : {}),
     ...(clientCertificate && clientKey
-      ? { clientCertPair: { crt: clientCertificate, key: clientKey } }
+      ? {clientCertPair: {crt: clientCertificate, key: clientKey}}
       : {}),
     ...(tls.serverNameOverride
-      ? { serverNameOverride: tls.serverNameOverride }
+      ? {serverNameOverride: tls.serverNameOverride}
       : {}),
   };
 }
@@ -73,16 +70,16 @@ async function projection<T>(operation: () => Promise<T>): Promise<T> {
 
 export async function connectTemporalRuns(
   config: TemporalRunConfig,
-  workflowBundle: { codePath: string } | { code: string } = {
+  workflowBundle: {codePath: string} | {code: string} = {
     codePath: fileURLToPath(new URL('./workflows.cjs', import.meta.url)),
   },
 ) {
   const tls = await loadTemporalTls(config.tls);
   const connection = await NativeConnection.connect({
     address: config.address,
-    ...(tls ? { tls } : {}),
+    ...(tls ? {tls} : {}),
   });
-  const client = new Client({ connection, namespace: config.namespace });
+  const client = new Client({connection, namespace: config.namespace});
   function options(runId: string) {
     return {
       workflowId: temporalWorkflowId(runId),
@@ -125,29 +122,29 @@ export async function connectTemporalRuns(
     },
   };
 
-  const runProjectEvidenceIndexPage: RunProjectEvidenceIndexPage = async (
-    lease,
-  ) => {
-    const workflowId = `project-evidence-index/${lease.generation}/${lease.epoch}/${lease.owner}`;
-    try {
-      const handle = await client.workflow.start<
-        typeof projectEvidenceIndexWorkflow
-      >(projectEvidenceIndexWorkflowType, {
-        workflowId,
-        taskQueue: config.taskQueue,
-        workflowIdConflictPolicy: 'USE_EXISTING',
-        workflowIdReusePolicy: 'REJECT_DUPLICATE',
-        workflowExecutionTimeout: '75 seconds',
-        args: [lease],
-      });
-      return await handle.result();
-    } catch (error) {
-      if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
-      return client.workflow
-        .getHandle<typeof projectEvidenceIndexWorkflow>(workflowId)
-        .result();
-    }
-  };
+  const runProjectEvidenceIndexPage: RunProjectEvidenceIndexPage =
+    async lease => {
+      const workflowId = `project-evidence-index/${lease.generation}/${lease.epoch}/${lease.owner}`;
+      try {
+        const handle = await client.workflow.start<
+          typeof projectEvidenceIndexWorkflow
+        >(projectEvidenceIndexWorkflowType, {
+          workflowId,
+          taskQueue: config.taskQueue,
+          workflowIdConflictPolicy: 'USE_EXISTING',
+          workflowIdReusePolicy: 'REJECT_DUPLICATE',
+          workflowExecutionTimeout: '75 seconds',
+          args: [lease],
+        });
+        return await handle.result();
+      } catch (error) {
+        if (!(error instanceof WorkflowExecutionAlreadyStartedError))
+          throw error;
+        return client.workflow
+          .getHandle<typeof projectEvidenceIndexWorkflow>(workflowId)
+          .result();
+      }
+    };
 
   let worker: Worker | undefined;
   let done: Promise<void> | undefined;
@@ -164,7 +161,7 @@ export async function connectTemporalRuns(
       if (worker || closing)
         throw new Error('Temporal worker already started or closing');
       const runActivities: TemporalRunActivities = {
-        markWaiting: (runId) => projection(() => service.markWaiting(runId)),
+        markWaiting: runId => projection(() => service.markWaiting(runId)),
         resolveDecision: (runId, decisionId) =>
           projection(() => service.resolveDecision(runId, decisionId)),
         finishDeclinedRun: (runId, decisionId, action) =>
@@ -211,7 +208,7 @@ export async function connectTemporalRuns(
         shutdownGraceTime: '10 seconds',
       });
       done = worker.run();
-      return { done };
+      return {done};
     },
     close(): Promise<void> {
       closing ??= (async () => {

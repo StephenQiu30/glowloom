@@ -1,10 +1,10 @@
-import { z } from 'zod';
+import {z} from 'zod';
 import {
   createBusinessMcpClient,
   type BusinessMcpConfig,
 } from '../../../infrastructure/go-business/business-mcp.client.js';
-import type { RunIdentityHeaders } from '../../../infrastructure/go-business/run-identity.types.js';
-import { pinSkill, type PinnedSkill } from '../skill-definition.loader.js';
+import type {RunIdentityHeaders} from '../../../infrastructure/go-business/run-identity.types.js';
+import {pinSkill, type PinnedSkill} from '../skill-definition.loader.js';
 
 const skillPinSchema = z
   .object({
@@ -25,7 +25,7 @@ export type PrivateSkillPin = z.infer<typeof skillPinSchema>;
 
 export type PrivateSkillBundleFetcher = (
   pin: PrivateSkillPin,
-  context: { runId: string; submissionId: string; ttlMs: number },
+  context: {runId: string; submissionId: string; ttlMs: number},
 ) => Promise<unknown>;
 
 function extractMcpToolPayload(result: unknown): unknown {
@@ -34,7 +34,7 @@ function extractMcpToolPayload(result: unknown): unknown {
   if (record.structuredContent !== undefined) return record.structuredContent;
   if (Array.isArray(record.content)) {
     const textPart = record.content.find(
-      (part): part is { type: string; text: string } =>
+      (part): part is {type: string; text: string} =>
         typeof part === 'object' &&
         part !== null &&
         (part as Record<string, unknown>).type === 'text' &&
@@ -67,7 +67,7 @@ export async function loadPrivateSkills(
   if (pins.length === 0) return [];
 
   if (fetcher) {
-    return loadWithFetcher(pins, { runId, submissionId, ttlMs }, fetcher);
+    return loadWithFetcher(pins, {runId, submissionId, ttlMs}, fetcher);
   }
 
   const mcpClient = createBusinessMcpClient(config, {
@@ -89,7 +89,7 @@ export async function loadPrivateSkills(
 
     return await loadWithFetcher(
       pins,
-      { runId, submissionId, ttlMs },
+      {runId, submissionId, ttlMs},
       async (pin, ctx) => {
         const raw = await execute({
           root_run_id: ctx.runId,
@@ -109,11 +109,11 @@ export async function loadPrivateSkills(
 
 async function loadWithFetcher(
   pins: PrivateSkillPin[],
-  context: { runId: string; submissionId: string; ttlMs: number },
+  context: {runId: string; submissionId: string; ttlMs: number},
   fetcher: PrivateSkillBundleFetcher,
 ): Promise<PinnedSkill[]> {
   return Promise.all(
-    pins.map(async (pin) => {
+    pins.map(async pin => {
       const bundle = bundleSchema.parse(await fetcher(pin, context));
       if (
         bundle.skill_id !== pin.skill_id ||
@@ -122,7 +122,7 @@ async function loadWithFetcher(
       ) {
         throw new Error('Skill resource version mismatch');
       }
-      const files = { ...bundle.resources, 'SKILL.md': bundle.content };
+      const files = {...bundle.resources, 'SKILL.md': bundle.content};
       return pinSkill(
         bundle.name,
         new Map(

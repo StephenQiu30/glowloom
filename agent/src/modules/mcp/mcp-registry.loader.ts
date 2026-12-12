@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { z } from 'zod';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {z} from 'zod';
 import {
   OfficialMcpClient,
   type MCPClient,
@@ -11,7 +11,7 @@ import {
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
 
-const endpoint = z.url().refine((value) => {
+const endpoint = z.url().refine(value => {
   const url = new URL(value);
   return (
     !url.username &&
@@ -27,7 +27,7 @@ const server = z.strictObject({
   id: z
     .string()
     .regex(/^[a-z][a-z0-9-]{0,23}$/)
-    .refine((id) => id !== 'glowloom'),
+    .refine(id => id !== 'glowloom'),
   url: endpoint,
   projects: z.array(z.uuid()).min(1),
   bearerEnv: z
@@ -52,14 +52,12 @@ const server = z.strictObject({
       }),
     )
     .min(1)
-    .refine((tools) => new Set(tools.map((t) => t.name)).size === tools.length),
+    .refine(tools => new Set(tools.map(t => t.name)).size === tools.length),
 });
 const registry = z.strictObject({
   servers: z
     .array(server)
-    .refine(
-      (servers) => new Set(servers.map((s) => s.id)).size === servers.length,
-    ),
+    .refine(servers => new Set(servers.map(s => s.id)).size === servers.length),
 });
 type Server = z.infer<typeof server>;
 type Contract = DomainSnapshot['contract'];
@@ -77,7 +75,7 @@ export class McpServiceRegistry {
       const data: unknown = JSON.parse(await readFile(this.file, 'utf8'));
       return registry
         .parse(data)
-        .servers.filter((service) => service.projects.includes(project));
+        .servers.filter(service => service.projects.includes(project));
     } catch {
       throw new DomainError(
         'domain_dependency_unavailable',
@@ -88,14 +86,14 @@ export class McpServiceRegistry {
 
   async pin(contract: Contract, project: string, allowPartial: boolean) {
     const dependencies = contract.tools.filter(
-      (t) => t.server && t.server !== 'glowloom',
+      t => t.server && t.server !== 'glowloom',
     );
     if (!dependencies.length) return undefined;
     const services = await this.available(project);
     const pins: Record<string, string> = Object.create(null);
     for (const dep of dependencies) {
       const service = services.find(
-        (s) => s.id === dep.server && s.tools.some((t) => t.name === dep.name),
+        s => s.id === dep.server && s.tools.some(t => t.name === dep.name),
       );
       if (service) pins[service.id] = revision(service);
       else if (!(allowPartial && dep.optional))
@@ -113,7 +111,7 @@ export class McpServiceRegistry {
   ) {
     const services = await this.available(project);
     return Object.entries(pins).map(([id, hash]) => {
-      const service = services.find((s) => s.id === id);
+      const service = services.find(s => s.id === id);
       if (!service || revision(service) !== hash)
         throw new DomainError(
           'domain_access_revoked',
@@ -133,7 +131,7 @@ export class McpServiceRegistry {
     if (!domain.mcpBindings) return available;
     const services = await this.authorize(domain.mcpBindings, project);
     await Promise.all(
-      services.map(async (service) => {
+      services.map(async service => {
         const token = service.bearerEnv && process.env[service.bearerEnv];
         if (service.bearerEnv && !token) return;
         const client = new OfficialMcpClient({
@@ -145,7 +143,7 @@ export class McpServiceRegistry {
               url: new URL(service.url),
               requestInit: {
                 redirect: 'error',
-                headers: token ? { Authorization: 'Bearer ' + token } : {},
+                headers: token ? {Authorization: 'Bearer ' + token} : {},
               },
             },
           },
@@ -154,12 +152,12 @@ export class McpServiceRegistry {
         const tools = await client.listTools().catch(() => ({}));
         for (const [key, tool] of Object.entries(tools)) {
           const grant = service.tools.find(
-            (t) => key === service.id + '_' + t.name,
+            t => key === service.id + '_' + t.name,
           );
           const dependency =
             grant &&
             domain.contract.tools.find(
-              (t) => t.server === service.id && t.name === grant.name,
+              t => t.server === service.id && t.name === grant.name,
             );
           if (!dependency || !grant || !tool) continue;
           const metadata = z
@@ -170,7 +168,7 @@ export class McpServiceRegistry {
                   destructiveHint: z.boolean().optional(),
                 })
                 .optional(),
-              _meta: z.object({ effect: z.string().optional() }).optional(),
+              _meta: z.object({effect: z.string().optional()}).optional(),
             })
             .safeParse(tool.mcp ?? {});
           if (
@@ -183,7 +181,7 @@ export class McpServiceRegistry {
             continue;
           available[domainToolName(dependency)] = {
             ...tool,
-            mcp: { _meta: { effect: 'read', roles: grant.roles } },
+            mcp: {_meta: {effect: 'read', roles: grant.roles}},
           };
         }
       }),

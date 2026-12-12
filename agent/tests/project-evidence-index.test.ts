@@ -1,5 +1,5 @@
-import { describe, expect, it } from '@jest/globals';
-import type { AgentMilvusConfig } from '../src/infrastructure/milvus/milvus-client.service.js';
+import {describe, expect, it} from '@jest/globals';
+import type {AgentMilvusConfig} from '../src/infrastructure/milvus/milvus-client.service.js';
 import {
   ProjectEvidenceMilvusIndexService,
   type ProjectEvidenceVectorHit,
@@ -49,7 +49,7 @@ const scope: ProjectEvidenceVectorScope = {
 
 describe('ProjectEvidenceIndexService', () => {
   it('embeds single passages with stable billable keys and persists only settled vectors', async () => {
-    const config: AgentMilvusConfig = { origin: 'https://milvus.example.test' };
+    const config: AgentMilvusConfig = {origin: 'https://milvus.example.test'};
     const embedCalls: Parameters<
       ProjectEvidenceEmbeddingProvider['embed']
     >[0][] = [];
@@ -57,7 +57,7 @@ describe('ProjectEvidenceIndexService', () => {
     const embeddingProvider: ProjectEvidenceEmbeddingProvider = {
       async embed(input) {
         embedCalls.push(input);
-        return { vector: [0.25, 0.75], settlementStatus };
+        return {vector: [0.25, 0.75], settlementStatus};
       },
     };
     const upserts: Array<{
@@ -70,7 +70,7 @@ describe('ProjectEvidenceIndexService', () => {
         vectorScope: ProjectEvidenceVectorScope,
         records: readonly ProjectEvidenceVectorRecord[],
       ) {
-        upserts.push({ scope: vectorScope, records });
+        upserts.push({scope: vectorScope, records});
       },
       async search(): Promise<ProjectEvidenceVectorHit[]> {
         return [];
@@ -137,14 +137,14 @@ describe('ProjectEvidenceIndexService', () => {
   });
 
   it('embeds a query with query-purpose billing before reading project vectors', async () => {
-    const config: AgentMilvusConfig = { origin: 'https://milvus.example.test' };
+    const config: AgentMilvusConfig = {origin: 'https://milvus.example.test'};
     const embedCalls: Parameters<
       ProjectEvidenceEmbeddingProvider['embed']
     >[0][] = [];
     const embeddingProvider: ProjectEvidenceEmbeddingProvider = {
       async embed(input) {
         embedCalls.push(input);
-        return { vector: [0.5, 0.5], settlementStatus: 'settled' };
+        return {vector: [0.5, 0.5], settlementStatus: 'settled'};
       },
     };
     const expectedHits: ProjectEvidenceVectorHit[] = [
@@ -167,7 +167,7 @@ describe('ProjectEvidenceIndexService', () => {
         vector: readonly number[],
         limit: number,
       ) {
-        searches.push({ scope: vectorScope, vector, limit });
+        searches.push({scope: vectorScope, vector, limit});
         return expectedHits;
       },
       async delete() {},
@@ -192,22 +192,22 @@ describe('ProjectEvidenceIndexService', () => {
       modelReleaseId: context.modelReleaseId,
     });
     expect(embedCalls[0]?.projectEvidence.sourceReference).toBeUndefined();
-    expect(result).toEqual({ hits: expectedHits, settlementStatus: 'settled' });
-    expect(searches).toEqual([{ scope, vector: [0.5, 0.5], limit: 6 }]);
+    expect(result).toEqual({hits: expectedHits, settlementStatus: 'settled'});
+    expect(searches).toEqual([{scope, vector: [0.5, 0.5], limit: 6}]);
   });
 
   it('batches settled vectors into a single Milvus upsert while skipping unsettled passages', async () => {
-    const config: AgentMilvusConfig = { origin: 'https://milvus.example.test' };
+    const config: AgentMilvusConfig = {origin: 'https://milvus.example.test'};
     const passage2: ProjectEvidenceIndexPassage = {
       ...passage,
       vectorId: '00000000-0000-4000-8000-000000000203',
-      reference: { ...passage.reference, part: 2 },
+      reference: {...passage.reference, part: 2},
       text: 'second authorised passage',
     };
     const passage3: ProjectEvidenceIndexPassage = {
       ...passage,
       vectorId: '00000000-0000-4000-8000-000000000204',
-      reference: { ...passage.reference, part: 3 },
+      reference: {...passage.reference, part: 3},
       text: 'unsettled passage',
     };
     const embeddingProvider: ProjectEvidenceEmbeddingProvider = {
@@ -218,7 +218,7 @@ describe('ProjectEvidenceIndexService', () => {
             settlementStatus: 'reconciliation_required',
           };
         }
-        return { vector: [0.6, 0.4], settlementStatus: 'settled' };
+        return {vector: [0.6, 0.4], settlementStatus: 'settled'};
       },
     };
     const upserts: Array<readonly ProjectEvidenceVectorRecord[]> = [];
@@ -265,7 +265,7 @@ describe('ProjectEvidenceIndexService', () => {
       },
     ]);
     expect(upserts).toHaveLength(1);
-    expect(upserts[0]?.map((r) => r.vectorId)).toEqual([
+    expect(upserts[0]?.map(r => r.vectorId)).toEqual([
       passage.vectorId,
       passage2.vectorId,
     ]);

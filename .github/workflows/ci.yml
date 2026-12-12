@@ -93,7 +93,7 @@ jobs:
           cache_dependency_path: |
             agent/pnpm-lock.yaml
             canvas/pnpm-lock.yaml
-      - name: Check protobuf compatibility and generated Go
+      - name: Check test placement, protobuf compatibility and generated Go
         shell: bash
         env:
           PROTO_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -113,6 +113,15 @@ jobs:
           fi
           if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             git fetch --no-tags --depth=1 origin "$base"
+          fi
+          # Existing package-private tests migrate with their public behavior.
+          # Do not permit new test files in production directories.
+          misplaced=$(git -C .. diff --name-only --no-renames --diff-filter=A "$base" HEAD -- \
+            'backend/internal/*_test.go' 'backend/cmd/*_test.go' \
+            ':(glob)**/src/**/*.test.[jt]s*' ':(glob)**/src/**/*.spec.[jt]s*')
+          if [[ -n "$misplaced" ]]; then
+            printf 'Move new tests to the owning service tests/ directory:\n%s\n' "$misplaced"
+            exit 1
           fi
           baseline="$RUNNER_TEMP/proto-baseline"
           mkdir -p "$baseline"
@@ -163,7 +172,7 @@ jobs:
           createdb glowloom_ci_seed
           psql -d glowloom_ci_seed -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
           createdb schema_probe
-          for database in glowloom_owner_ci_test glowloom_governance glowloom_billing_ci_test glowloom_agent_test glowloom_studio_inputs_test; do
+          for database in glowloom_owner_ci_test glowloom_governance glowloom_billing_ci_test glowloom_agent_test glowloom_studio_inputs_test glowloom_business_test; do
             createdb --template=glowloom_ci_seed "$database"
           done
           if [[ "$FULL_REGRESSION" != true ]]; then
@@ -185,13 +194,30 @@ jobs:
           done
           for database in glowloom_logs_ci glowloom_reference glowloom_catalog \
             glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test \
-            glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test \
+            glowloom_agent_canvas_test glowloom_agent_shot_ci_test \
             glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test \
             glowloom_receipt glowloom_stage_handoff_test glowloom_media_ingest_test glowloom_media_store_test \
             glowloom_gateway_test glowloom_ai_rebuild_test \
             glowloom_script_recovery_ci_test glowloom_library notifications_ci_test glowloom_document_ci_test \
             glowloom_approval_ci_test; do
             createdb --template=glowloom_ci_seed "$database"
+          done
+      - name: Verify Agent and Canvas TypeScript bindings against the source protocols
+        shell: bash
+        run: |
+          if ! command -v protoc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y protobuf-compiler
+          fi
+          protoc --version
+          pnpm --dir ../agent install --frozen-lockfile
+          pnpm --dir ../canvas install --frozen-lockfile --ignore-scripts
+          for service in agent canvas; do
+            output="../$service/src/generated/proto"
+            mv "$output" "$RUNNER_TEMP/$service-proto"
+            mkdir -p "$output"
+            pnpm --dir "../$service" proto:generate
+            diff -ru "$RUNNER_TEMP/$service-proto" "$output"
           done
       - name: Check all Go module ownership boundaries
         if: env.FULL_REGRESSION != 'true'
@@ -200,7 +226,6 @@ jobs:
         if: env.FULL_REGRESSION != 'true'
         working-directory: agent
         run: |
-          pnpm install --frozen-lockfile
           report="$RUNNER_TEMP/agent-postgres.json"
           pnpm test --runInBand --runTestsByPath tests/{session-approval,gateway-runtime,canvas-skill-runtime}.test.ts --json --outputFile="$report"
           jq -e '.numPassedTestSuites == 3 and .numPendingTests == 0 and .numTodoTests == 0' "$report"
@@ -210,17 +235,15 @@ jobs:
         env:
           GLOWLOOM_TEST_AGENT_MILVUS_ORIGIN: ${{ env.GLOWLOOM_TEST_MILVUS_ORIGIN }}
         run: |
-          pnpm install --frozen-lockfile
           pnpm lint
+          pnpm format:check
           pnpm build
-          pnpm exec tsc --noEmit
+          pnpm typecheck
           pnpm test
       - name: Build Canvas fixtures used by Go tests
         if: env.FULL_REGRESSION == 'true'
         working-directory: canvas
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm build
+        run: pnpm build
       - name: Verify independent Canvas in Chrome
         if: env.FULL_REGRESSION == 'true'
         shell: bash
@@ -275,6 +298,12 @@ jobs:
             TestAgentCreationUsesOwnerStores
             TestBackendSQLHasCanonicalSchemaModulesAndPresetData
             TestBackendCIEnforcesFullGoQuality
+            TestProjectToolchainContract
+            TestDecisionLeaseRejectsStaleRetry
+            TestDecisionConcurrentRevisionAndDurableDelivery
+            TestControlDeliveryLostConfirmationRetriesSameDecision
+            TestResumeRequiresQuiescenceUniqueContinuationAndStopDominates
+            TestCallReceiptUnknownDoesNotReexecuteOrReserveTwice
             TestSchemaInitializesEmptyDatabaseAndRejectsReplay
             TestOwnerRuntimeIsolation
             TestSessionRevocationRuntimePrivileges
@@ -288,7 +317,7 @@ jobs:
           test_pattern=$(IFS='|'; echo "${cases[*]}")
           report="$RUNNER_TEMP/backend-boundaries.jsonl"
           go test -race -count=1 -json -run "^($test_pattern)$" \
-            ./tests/{app,boundaries,db,deployment,identity,billing,objectstorage} | tee "$report" | jq -rj '
+            ./tests/{app,boundaries,db,deployment,identity,billing,objectstorage,agentbusiness} | tee "$report" | jq -rj '
               select(.Action == "output" or .Action == "build-output") | .Output // empty
             '
           for name in "${cases[@]}"; do
@@ -381,9 +410,10 @@ jobs:
         working-directory: canvas
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
+          pnpm lint
+          pnpm format:check
+          pnpm typecheck
           if [[ "$FULL_REGRESSION" == true ]]; then
-            pnpm lint
-            pnpm format:check
             pnpm test
           else
             pnpm build
@@ -391,10 +421,9 @@ jobs:
           fi
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Lint frontend source and architecture boundaries
-        run: pnpm exec eslint .
-      - name: Check frontend formatting
-        if: env.FULL_REGRESSION == 'true'
-        run: pnpm format:check
+        run: |
+          pnpm lint
+          pnpm format:check
       - name: Test request, session, storage and theme policies
         if: env.FULL_REGRESSION != 'true'
         run: |
@@ -411,7 +440,7 @@ jobs:
       - name: Build frontend and check TypeScript
         env:
           GLOWLOOM_BACKEND_ORIGIN: http://127.0.0.1:1123
-        run: pnpm exec next build --webpack
+        run: pnpm build
       - name: Check built standalone collaboration transport
         run: node --test tests/production/standalone-live-proxy.mjs
 
@@ -439,7 +468,7 @@ jobs:
           pnpm lint
           pnpm format:check
           pnpm build
-          pnpm exec tsc --noEmit
+          pnpm typecheck
           pnpm test
 
   workspace:
@@ -461,12 +490,11 @@ jobs:
           cache_dependency_path: workspace/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - name: Lint and check Workspace formatting
-        if: env.FULL_REGRESSION == 'true'
         run: |
           pnpm lint
           pnpm format:check
       - name: Check Workspace content navigation
-        run: node --test tests/content-navigation.test.mjs
+        run: pnpm test
       - name: Build Workspace and check TypeScript
         run: pnpm build
       - name: Verify standalone Markdown negotiation and raw documents

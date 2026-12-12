@@ -1,10 +1,10 @@
-import { Injectable } from '@nestjs/common';
-import { ZodError } from 'zod';
+import {Injectable} from '@nestjs/common';
+import {ZodError} from 'zod';
 import type {
   IntentClassification,
   IntentDomain,
 } from '../orchestration/orchestration.types.js';
-import { resolveToolEffect, type ToolEffect } from './tool-policy.service.js';
+import {resolveToolEffect, type ToolEffect} from './tool-policy.service.js';
 
 export type ToolErrorCategory =
   | 'validation_error'
@@ -96,7 +96,7 @@ function canonicalName(name: string): string {
 
 function matchesAny(name: string, patterns: readonly RegExp[]): boolean {
   const canonical = canonicalName(name);
-  return patterns.some((re) => re.test(name) || re.test(canonical));
+  return patterns.some(re => re.test(name) || re.test(canonical));
 }
 
 function isToolAllowedForDomain(name: string, domain: IntentDomain): boolean {
@@ -171,7 +171,7 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 /**
@@ -193,7 +193,7 @@ export class ToolOrchestratorService {
     const entries = Object.entries(authorizedTools);
     const totalBefore = entries.length;
     if (totalBefore === 0) {
-      return { tools: {}, totalBefore: 0, totalAfter: 0, prunedCount: 0 };
+      return {tools: {}, totalBefore: 0, totalAfter: 0, prunedCount: 0};
     }
 
     // Explicit step allowlist takes highest precedence (within authorizedTools).
@@ -222,7 +222,7 @@ export class ToolOrchestratorService {
         classification.complexity !== 'direct')
     ) {
       return {
-        tools: { ...authorizedTools },
+        tools: {...authorizedTools},
         totalBefore,
         totalAfter: totalBefore,
         prunedCount: 0,
@@ -238,9 +238,7 @@ export class ToolOrchestratorService {
       classification.complexity !== 'direct';
 
     const keptEntries = entries.filter(([name, resource]) => {
-      if (
-        activeDomains.some((domain) => isToolAllowedForDomain(name, domain))
-      ) {
+      if (activeDomains.some(domain => isToolAllowedForDomain(name, domain))) {
         return true;
       }
       if (keepSafeCrossRead) {
@@ -289,7 +287,7 @@ export class ToolOrchestratorService {
         !resource ||
         typeof resource !== 'object' ||
         !('execute' in resource) ||
-        typeof (resource as { execute?: unknown }).execute !== 'function'
+        typeof (resource as {execute?: unknown}).execute !== 'function'
       ) {
         wrapped[name] = resource;
         continue;
@@ -343,9 +341,7 @@ export class ToolOrchestratorService {
                 const detail =
                   error instanceof ZodError
                     ? error.issues
-                        .map(
-                          (i) => `${i.path.join('.') || 'root'}: ${i.message}`,
-                        )
+                        .map(i => `${i.path.join('.') || 'root'}: ${i.message}`)
                         .join('; ')
                     : error instanceof Error
                       ? error.message

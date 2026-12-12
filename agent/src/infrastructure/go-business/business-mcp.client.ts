@@ -1,11 +1,11 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { jsonSchema } from 'ai';
-import { z } from 'zod';
-import { HttpClientService } from '../http/http-client.service.js';
-import type { RunIdentityHeaders } from './run-identity.types.js';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {jsonSchema} from 'ai';
+import {z} from 'zod';
+import {HttpClientService} from '../http/http-client.service.js';
+import type {RunIdentityHeaders} from './run-identity.types.js';
 
-import type { BusinessClientConfig } from './business-client.config.js';
+import type {BusinessClientConfig} from './business-client.config.js';
 
 export interface BusinessMcpConfig extends BusinessClientConfig {
   canvasMcpOrigin?: string;
@@ -21,7 +21,7 @@ export interface McpExecutableTool {
   };
   execute(
     input: unknown,
-    context?: { toolCallId?: string; abortSignal?: AbortSignal },
+    context?: {toolCallId?: string; abortSignal?: AbortSignal},
   ): Promise<unknown>;
 }
 
@@ -45,7 +45,7 @@ export interface McpClientOptions {
 export class OfficialMcpClient {
   private readonly connections = new Map<
     string,
-    { client: Client; transport: StreamableHTTPClientTransport }
+    {client: Client; transport: StreamableHTTPClientTransport}
   >();
   private readonly timeoutMs: number;
 
@@ -58,15 +58,15 @@ export class OfficialMcpClient {
     if (existing) return existing.client;
 
     const client = new Client(
-      { name: this.options.id, version: '2.0.0' },
-      { capabilities: {} },
+      {name: this.options.id, version: '2.0.0'},
+      {capabilities: {}},
     );
     const transport = new StreamableHTTPClientTransport(target.url, {
-      ...(target.requestInit ? { requestInit: target.requestInit } : {}),
-      ...(target.fetch ? { fetch: target.fetch } : {}),
+      ...(target.requestInit ? {requestInit: target.requestInit} : {}),
+      ...(target.fetch ? {fetch: target.fetch} : {}),
     });
     await client.connect(transport);
-    this.connections.set(serverId, { client, transport });
+    this.connections.set(serverId, {client, transport});
     return client;
   }
 
@@ -78,7 +78,7 @@ export class OfficialMcpClient {
         const client = await this.connectServer(serverId, target);
         let cursor: string | undefined;
         do {
-          const page = await client.listTools(cursor ? { cursor } : undefined, {
+          const page = await client.listTools(cursor ? {cursor} : undefined, {
             timeout: this.timeoutMs,
           });
           for (const tool of page.tools) {
@@ -86,9 +86,9 @@ export class OfficialMcpClient {
             const rawSchema =
               tool.inputSchema && typeof tool.inputSchema === 'object'
                 ? tool.inputSchema
-                : { type: 'object', properties: {} };
+                : {type: 'object', properties: {}};
             allTools[key] = {
-              ...(tool.description ? { description: tool.description } : {}),
+              ...(tool.description ? {description: tool.description} : {}),
               inputSchema: jsonSchema(
                 rawSchema as Parameters<typeof jsonSchema>[0],
               ),
@@ -102,7 +102,7 @@ export class OfficialMcpClient {
                     }
                   : {}),
                 ...(tool._meta
-                  ? { _meta: tool._meta as Record<string, unknown> }
+                  ? {_meta: tool._meta as Record<string, unknown>}
                   : {}),
               },
               execute: async (input, context) => {
@@ -111,12 +111,12 @@ export class OfficialMcpClient {
                     ? (input as Record<string, unknown>)
                     : {};
                 return client.callTool(
-                  { name: tool.name, arguments: args },
+                  {name: tool.name, arguments: args},
                   undefined,
                   {
                     timeout: this.timeoutMs,
                     ...(context?.abortSignal
-                      ? { signal: context.abortSignal }
+                      ? {signal: context.abortSignal}
                       : {}),
                   },
                 );
@@ -135,7 +135,7 @@ export class OfficialMcpClient {
     const entries = [...this.connections.values()];
     this.connections.clear();
     await Promise.allSettled(
-      entries.map(async ({ client, transport }) => {
+      entries.map(async ({client, transport}) => {
         await client.close().catch(() => undefined);
         await transport.close().catch(() => undefined);
       }),
@@ -157,7 +157,7 @@ export function createBusinessMcpClient(
     servers: {
       glowloom: {
         url: new URL(`${config.businessOrigin}/internal/agent-mcp`),
-        requestInit: { headers },
+        requestInit: {headers},
       },
     },
   });
@@ -172,7 +172,7 @@ export function createCanvasMcpClient(
   }
   const url = new URL(`${config.canvasMcpOrigin}/internal/canvas-mcp`);
   const http = new HttpClientService();
-  const fetchCanvas = http.createControlledFetch({ allowPrivateNetwork: true });
+  const fetchCanvas = http.createControlledFetch({allowPrivateNetwork: true});
   const fetchWithGrant: typeof globalThis.fetch = async (input, init) => {
     if (!identity.runId) throw new Error('Canvas MCP requires an admitted run');
     const request = input instanceof Request ? input : undefined;
@@ -191,21 +191,21 @@ export function createCanvasMcpClient(
         Authorization: `Bearer ${config.businessToken}`,
         'X-Agent-Audience': 'agent-business',
       },
-      body: { run_id: identity.runId },
-      schema: z.object({ grant_id: z.string().uuid() }),
-      ...(config.timeoutMs ? { timeoutMs: config.timeoutMs } : {}),
-      ...(signal ? { signal } : {}),
+      body: {run_id: identity.runId},
+      schema: z.object({grant_id: z.string().uuid()}),
+      ...(config.timeoutMs ? {timeoutMs: config.timeoutMs} : {}),
+      ...(signal ? {signal} : {}),
     });
     if (!grant) throw new Error('Canvas grant was not issued');
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set('Authorization', `Bearer ${grant.grant_id}`);
     if (identity.traceparent) headers.set('traceparent', identity.traceparent);
-    return fetchCanvas(input, { ...init, headers });
+    return fetchCanvas(input, {...init, headers});
   };
   return new OfficialMcpClient({
     id: `glowloom-canvas-mcp-${identity.runId ?? identity.projectId}`,
     timeout: config.timeoutMs ?? 15_000,
-    servers: { canvas: { url, fetch: fetchWithGrant } },
+    servers: {canvas: {url, fetch: fetchWithGrant}},
   });
 }
 

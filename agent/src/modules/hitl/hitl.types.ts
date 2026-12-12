@@ -1,5 +1,5 @@
-import { z } from 'zod';
-import type { TaskPlanSnapshot } from '../orchestration/orchestration.types.js';
+import {z} from 'zod';
+import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
 
 export const interruptKindSchema = z.enum([
   'clarification',
@@ -96,7 +96,7 @@ export interface InterruptSchemaSpec {
 export interface InterruptCheckpoint {
   plan?: TaskPlanSnapshot;
   completedStepIds?: string[];
-  stepOutputs?: Array<{ stepId: string; title: string; text: string }>;
+  stepOutputs?: Array<{stepId: string; title: string; text: string}>;
   evidenceRefs?: string[];
   resumeStepId?: string;
   pendingToolName?: string;
@@ -166,7 +166,7 @@ export interface RespondInterruptResult {
   resumeDirective: {
     action: InterruptAction;
     editedArgs?: Record<string, unknown>;
-    editedSteps?: Array<{ stepId: string; enabled: boolean; goal?: string }>;
+    editedSteps?: Array<{stepId: string; enabled: boolean; goal?: string}>;
     providedSlots?: Record<string, unknown>;
     feedback?: string;
   };
@@ -211,7 +211,7 @@ export interface HitlGateEvaluationInput {
 }
 
 export type HitlGateDecision =
-  | { decision: 'allow'; tier: 0 | 1; reason: string }
+  | {decision: 'allow'; tier: 0 | 1; reason: string}
   | {
       decision: 'interrupt';
       tier: 1 | 2;

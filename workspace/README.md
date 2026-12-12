@@ -13,7 +13,7 @@
 在仓库根目录运行 `docker compose up -d --build --wait workspace`，访问 [知识库](http://localhost:1130/docs)。在 workspace 目录开发使用 `pnpm dev`。修改导航后运行以下检查。
 
 ```sh
-node --test tests/content-navigation.test.mjs
+pnpm test
 pnpm build
 node --test tests/markdown-standalone.test.mjs
 ```

@@ -327,7 +327,7 @@ importers:
         specifier: 7.10.1
         version: 7.10.1(@types/node@24.19.2)(@types/react@19.3.3)(magicast@0.5.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
       ts-proto:
-        specifier: ^2.11.2
+        specifier: 2.23.11
         version: 2.23.11
       typescript:
         specifier: 6.0.3

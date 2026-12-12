@@ -1,6 +1,6 @@
-import { Module, type DynamicModule, type OnModuleInit } from '@nestjs/common';
-import { FsSkillProvider } from './providers/fs-skill.provider.js';
-import { SkillParserService } from './skill-parser.service.js';
+import {Module, type DynamicModule, type OnModuleInit} from '@nestjs/common';
+import {FsSkillProvider} from './providers/fs-skill.provider.js';
+import {SkillParserService} from './skill-parser.service.js';
 import {
   DynamicSkillRegistryService,
   type SkillRegistryOptions,
@@ -45,7 +45,7 @@ export class SkillModule implements OnModuleInit {
                     ),
                   }
                 : {}),
-              ...(options.dbProvider ? { dbProvider: options.dbProvider } : {}),
+              ...(options.dbProvider ? {dbProvider: options.dbProvider} : {}),
               localOverride: options.localOverride,
             }),
         },

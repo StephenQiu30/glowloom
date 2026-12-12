@@ -1,7 +1,7 @@
-import { createDelegationRecorder } from './delegation-recorder.helper.js';
-import { mediaPlanningContext } from './media-planning.helper.js';
-import { ContextAssemblerService } from '../context/context-assembler.service.js';
-import { ContextMemorySnapshotService } from '../context/context-memory-snapshot.service.js';
+import {createDelegationRecorder} from './delegation-recorder.helper.js';
+import {mediaPlanningContext} from './media-planning.helper.js';
+import {ContextAssemblerService} from '../context/context-assembler.service.js';
+import {ContextMemorySnapshotService} from '../context/context-memory-snapshot.service.js';
 import {
   ContextCompactorService,
   ensureSha256Hex,
@@ -10,15 +10,15 @@ import type {
   ContextMemoryRepository,
   UserPreferenceRecord,
 } from '../context/context-memory.repository.js';
-import { TokenBudgetService } from '../context/token-budget.service.js';
-import { DeliveryRegistryService } from '../delivery/delivery-registry.service.js';
+import {TokenBudgetService} from '../context/token-budget.service.js';
+import {DeliveryRegistryService} from '../delivery/delivery-registry.service.js';
 import {
   McpSessionManagerService,
   type ActiveMcpSession,
 } from '../mcp/mcp-session.service.js';
-import { canvasWorkflowSchema } from '../orchestration/pipelines/canvas-delivery.workflow.js';
-import { CriticGateService } from '../orchestration/critic-gate.service.js';
-import { IntentRouterService } from '../orchestration/intent-router.service.js';
+import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
+import {CriticGateService} from '../orchestration/critic-gate.service.js';
+import {IntentRouterService} from '../orchestration/intent-router.service.js';
 import {
   resolveOrchestratorMode,
   type GatewayTextGenerator,
@@ -26,56 +26,56 @@ import {
   type OrchestrationAuditSummary,
   type TaskPlanSnapshot,
 } from '../orchestration/orchestration.types.js';
-import { TaskOrchestratorService } from '../orchestration/task-orchestrator.service.js';
-import { TaskPlannerService } from '../orchestration/task-planner.service.js';
-import type { TaskPlanStep } from '../orchestration/orchestration.types.js';
+import {TaskOrchestratorService} from '../orchestration/task-orchestrator.service.js';
+import {TaskPlannerService} from '../orchestration/task-planner.service.js';
+import type {TaskPlanStep} from '../orchestration/orchestration.types.js';
 import type {
   PiRuntimeEvent,
   PiSubAgentAssignment,
 } from '../pi/pi-producer.service.js';
-import { RunLoopBudget } from '../pi/run-loop-budget.service.js';
-import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
-import { ReasoningSanitizerService } from '../reasoning/reasoning-sanitizer.service.js';
-import { FsSkillProvider } from '../skill/providers/fs-skill.provider.js';
+import {RunLoopBudget} from '../pi/run-loop-budget.service.js';
+import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
+import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
+import {FsSkillProvider} from '../skill/providers/fs-skill.provider.js';
 import {
   dynamicSkillToDomainSnapshot,
   hasRuntimeContract,
 } from '../skill/skill-contract.adapter.js';
-import { SkillParserService } from '../skill/skill-parser.service.js';
-import { DynamicSkillRegistryService } from '../skill/skill-registry.service.js';
-import { ToolOrchestratorService } from '../tool-calling/tool-orchestrator.service.js';
-import { observeStepToolExecution } from '../tool-calling/step-execution.service.js';
+import {SkillParserService} from '../skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
+import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
+import {observeStepToolExecution} from '../tool-calling/step-execution.service.js';
 import {
   resolveToolEffect,
   ToolPolicyService,
 } from '../tool-calling/tool-policy.service.js';
-import type { PipelineRegistry } from '../orchestration/pipelines/pipeline-engine.service.js';
-import type { MCPClient } from '../../infrastructure/go-business/business-mcp.client.js';
-import { McpServiceRegistry } from '../mcp/mcp-registry.loader.js';
-import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
+import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
+import type {MCPClient} from '../../infrastructure/go-business/business-mcp.client.js';
+import {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
+import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import {
   RunEvidence,
   evidenceReviewInstructions,
   openPinnedEvidence,
 } from '../rag/run-evidence.store.js';
 import {
-  AgenticRagOrchestratorService,
+  type AgenticRagOrchestratorService,
   createMcpProjectEvidenceGateway,
 } from '../rag/agentic-rag-orchestrator.service.js';
-import { CitationVerifierService } from '../rag/citation-verifier.service.js';
-import { RunPerceptionService } from '../rag/run-perception.service.js';
-import type { GatewayRagIntelligenceProvider } from '../rag/gateway-rag-intelligence.provider.js';
-import type { PromptRegistry } from '../../infrastructure/observability/prompt-registry.service.js';
-import type { PrivateVectorIndexService } from '../rag/private-vector-index.service.js';
+import {CitationVerifierService} from '../rag/citation-verifier.service.js';
+import {RunPerceptionService} from '../rag/run-perception.service.js';
+import type {GatewayRagIntelligenceProvider} from '../rag/gateway-rag-intelligence.provider.js';
+import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
+import type {PrivateVectorIndexService} from '../rag/private-vector-index.service.js';
 import type {
   MemoryIndexDocument,
   ProjectEvidenceIndexContext,
   ValidateProjectEvidenceCandidates,
 } from '../rag/rag.types.js';
-import { randomUUID } from 'node:crypto';
-import type { Logger } from 'pino';
-import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import {randomUUID} from 'node:crypto';
+import type {Logger} from 'pino';
+import {createHash} from 'node:crypto';
+import {z} from 'zod';
 import {
   checkDomainSelection,
   domainApprovalTools,
@@ -89,15 +89,15 @@ import {
   validateDomainValue,
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
-import { loadPrivateSkills } from '../skill/providers/run-skills.resolver.js';
-import { resolveBuiltinSkills } from '../skill/skill-catalog.service.js';
+import {loadPrivateSkills} from '../skill/providers/run-skills.resolver.js';
+import {resolveBuiltinSkills} from '../skill/skill-catalog.service.js';
 import {
   type CanvasBridgeOptions,
   isBillableTool,
   wrapMcpToolsetWithHarness,
 } from '../tool-calling/canvas-tool-harness.adapter.js';
-import type { BusinessMcpConfig } from '../../infrastructure/go-business/business-mcp.client.js';
-import type { GatewayProtocol } from '../gateway/business-gateway.provider.js';
+import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
+import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
 import {
   ApprovalConfirmationDeclined,
   ApprovalProposalError,
@@ -111,7 +111,7 @@ import {
   type TemporalDecision,
   type TemporalRunGateway,
 } from '../orchestration/temporal/session-workflow.contracts.js';
-import { AgentError } from '../../common/errors/agent.errors.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
 import {
   draftInstructions,
   parseDraftResult,
@@ -131,10 +131,11 @@ import {
 import {
   filterToolsByAllowlist,
   skillWorkspace,
+  type PinnedSkill,
   type SkillRegistry,
 } from '../skill/skill-definition.loader.js';
-import type { RunEventBus } from './session-event-bus.service.js';
-import type { SessionStore, TemporalDispatch } from './session.repository.js';
+import type {RunEventBus} from './session-event-bus.service.js';
+import type {SessionStore, TemporalDispatch} from './session.repository.js';
 import type {
   AgentApplication,
   ApplyDecisionInput,
@@ -271,7 +272,7 @@ export class SessionService implements AgentApplication {
   ): Promise<
     | {
         domain: DomainSnapshot;
-        skills: [import('../skill/skill-definition.loader.js').PinnedSkill];
+        skills: [PinnedSkill];
       }
     | undefined
   > {
@@ -285,7 +286,7 @@ export class SessionService implements AgentApplication {
       }
       const packages = await this.dynamicSkills.discover(projectId);
       const found = packages.find(
-        (pkg) =>
+        pkg =>
           pkg.name === ref.data.id && pkg.runtime.version === ref.data.version,
       );
       if (!found) {
@@ -299,7 +300,7 @@ export class SessionService implements AgentApplication {
         allowPartial: ref.data.allow_partial,
       };
       validateDomainValue(goal, domain.contract.input);
-      return { domain, skills: [found] };
+      return {domain, skills: [found]};
     }
 
     if (
@@ -314,7 +315,7 @@ export class SessionService implements AgentApplication {
         .safeParse(manifest.builtin_skills[0]);
       if (pin.success) {
         const packages = await this.dynamicSkills.discover(projectId);
-        const found = packages.find((pkg) => pkg.name === pin.data.name);
+        const found = packages.find(pkg => pkg.name === pin.data.name);
         if (found && hasRuntimeContract(found)) {
           if (found.digest !== pin.data.digest) {
             throw new DomainError(
@@ -327,7 +328,7 @@ export class SessionService implements AgentApplication {
             catalogDigest: found.digest,
           };
           validateDomainValue(goal, domain.contract.input);
-          return { domain, skills: [found] };
+          return {domain, skills: [found]};
         }
       }
     }
@@ -337,13 +338,13 @@ export class SessionService implements AgentApplication {
       if (match.ambiguous && match.ambiguous.length > 1) {
         throw new DomainError(
           'domain_contract_mismatch',
-          `匹配到多个审稿技能（${match.ambiguous.map((m) => m.skill.runtime.title ?? m.skill.name).join('、')}），请显式选择。`,
+          `匹配到多个审稿技能（${match.ambiguous.map(m => m.skill.runtime.title ?? m.skill.name).join('、')}），请显式选择。`,
         );
       }
       if (match.matched) {
         const domain = dynamicSkillToDomainSnapshot(match.matched.skill);
         validateDomainValue(goal, domain.contract.input);
-        return { domain, skills: [match.matched.skill] };
+        return {domain, skills: [match.matched.skill]};
       }
     }
 
@@ -368,7 +369,7 @@ export class SessionService implements AgentApplication {
       .catch((error: unknown) => {
         if (
           domain.allowPartial &&
-          domain.contract.tools.every((tool) => tool.optional)
+          domain.contract.tools.every(tool => tool.optional)
         )
           return undefined;
         throw error;
@@ -403,7 +404,7 @@ export class SessionService implements AgentApplication {
     projectId: string,
   ): Promise<DomainSnapshot['contract']> {
     const packages = await this.dynamicSkills.discover(projectId);
-    const current = packages.find((pkg) => pkg.name === previous.contract.id);
+    const current = packages.find(pkg => pkg.name === previous.contract.id);
     if (
       !current ||
       current.digest !== previous.digest ||
@@ -424,9 +425,9 @@ export class SessionService implements AgentApplication {
 
   async listBuiltinSkills(projectId?: string) {
     const entries = await this.dynamicSkills.catalog(
-      projectId ? { projectId } : undefined,
+      projectId ? {projectId} : undefined,
     );
-    return entries.map((e) => ({
+    return entries.map(e => ({
       name: e.name,
       title: e.title,
       description: e.description,
@@ -438,9 +439,9 @@ export class SessionService implements AgentApplication {
       entries: e.entries,
       reasoning_effort: e.reasoningEffort,
       source_kind: e.sourceKind,
-      ...(e.role ? { role: e.role } : {}),
-      ...(e.previewImage ? { preview_image: e.previewImage } : {}),
-      ...(e.generationKind ? { generation_kind: e.generationKind } : {}),
+      ...(e.role ? {role: e.role} : {}),
+      ...(e.previewImage ? {preview_image: e.previewImage} : {}),
+      ...(e.generationKind ? {generation_kind: e.generationKind} : {}),
     }));
   }
 
@@ -451,7 +452,7 @@ export class SessionService implements AgentApplication {
   listSessions(
     identity: Identity,
     limit?: number,
-  ): Promise<{ items: SessionView[]; next_cursor?: string }> {
+  ): Promise<{items: SessionView[]; next_cursor?: string}> {
     return this.options.store.listSessions(identity, limit);
   }
 
@@ -471,11 +472,11 @@ export class SessionService implements AgentApplication {
       const orgId = input.identity.orgId ?? input.identity.actorId;
       void this.contextMemory
         .invalidateSessionSummaries(input.sessionId)
-        .then((invalidatedIds) => {
+        .then(invalidatedIds => {
           if (invalidatedIds.length > 0 && this.privateVectorIndex) {
             return this.privateVectorIndex.deleteMemory({
               orgId,
-              ids: invalidatedIds.map((id) => `sum:${id}`),
+              ids: invalidatedIds.map(id => `sum:${id}`),
             });
           }
           return undefined;
@@ -498,7 +499,7 @@ export class SessionService implements AgentApplication {
     if (!parsedWorkflow.success)
       throw new AgentError(
         'invalid_request',
-        parsedWorkflow.error.issues.map((issue) => issue.message).join(', '),
+        parsedWorkflow.error.issues.map(issue => issue.message).join(', '),
       );
     const studio = studioContext
       .optional()
@@ -534,7 +535,7 @@ export class SessionService implements AgentApplication {
               'project_evidence',
               'approval_operation_id',
               'approval_batch_id',
-            ].every((key) => input.manifest[key] === undefined) &&
+            ].every(key => input.manifest[key] === undefined) &&
             (input.manifest.skills === undefined ||
               (Array.isArray(input.manifest.skills) &&
                 input.manifest.skills.length === 0)),
@@ -561,14 +562,14 @@ export class SessionService implements AgentApplication {
               ...selectedDomain,
               domain: {
                 ...selectedDomain.domain,
-                ...(studio.data ? { studioContext: studio.data } : {}),
-                ...(mcpBindings ? { mcpBindings } : {}),
+                ...(studio.data ? {studioContext: studio.data} : {}),
+                ...(mcpBindings ? {mcpBindings} : {}),
               },
               prompts: await this.options.agentTeam.snapshotPrompts(),
             };
           }
           const names = graph
-            ? [...new Set(graph.nodes.map((node) => node.skill))]
+            ? [...new Set(graph.nodes.map(node => node.skill))]
             : z
                 .array(z.string())
                 .max(32)
@@ -585,9 +586,7 @@ export class SessionService implements AgentApplication {
                 projectId: input.identity.projectId,
                 sessionId: input.sessionId,
                 runId,
-                ...(input.traceparent
-                  ? { traceparent: input.traceparent }
-                  : {}),
+                ...(input.traceparent ? {traceparent: input.traceparent} : {}),
               },
               runId,
               submissionId,
@@ -608,10 +607,10 @@ export class SessionService implements AgentApplication {
                 input.manifest.builtin_skills === undefined
                 ? all
                 : explicitBuiltin.skills
-              : [...new Set(names)].map((name) => {
+              : [...new Set(names)].map(name => {
                   const skill =
-                    privateSkills.find((pkg) => pkg.name === name) ??
-                    all.find((pkg) => pkg.name === name);
+                    privateSkills.find(pkg => pkg.name === name) ??
+                    all.find(pkg => pkg.name === name);
                   if (!skill)
                     throw new AgentError(
                       'invalid_request',
@@ -621,9 +620,9 @@ export class SessionService implements AgentApplication {
                 });
           const packages = [
             ...selected,
-            ...privateSkills.filter((pkg) => !selected.includes(pkg)),
+            ...privateSkills.filter(pkg => !selected.includes(pkg)),
           ];
-          if (new Set(packages.map((pkg) => pkg.name)).size !== packages.length)
+          if (new Set(packages.map(pkg => pkg.name)).size !== packages.length)
             throw new AgentError('invalid_request', 'Duplicate Skill in run');
           return {
             skills: packages,
@@ -631,7 +630,7 @@ export class SessionService implements AgentApplication {
           };
         },
         Boolean(this.options.temporal && this.options.approval),
-        async (previous) => {
+        async previous => {
           if (!previous && input.manifest.domain_package !== undefined)
             throw new DomainError(
               'domain_contract_mismatch',
@@ -683,7 +682,7 @@ export class SessionService implements AgentApplication {
     identity: Identity,
     sessionId: string,
     limit?: number,
-  ): Promise<{ items: Array<Record<string, unknown>>; next_cursor?: string }> {
+  ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}> {
     return this.options.store.listRuns(identity, sessionId, limit);
   }
 
@@ -691,10 +690,10 @@ export class SessionService implements AgentApplication {
     return {
       id: record.id,
       scope: record.scope,
-      ...(record.projectId ? { project_id: record.projectId } : {}),
+      ...(record.projectId ? {project_id: record.projectId} : {}),
       pref_key: record.key,
       pref_value: record.value,
-      ...(record.sourceRunId ? { source_run_id: record.sourceRunId } : {}),
+      ...(record.sourceRunId ? {source_run_id: record.sourceRunId} : {}),
       updated_at: record.updatedAt.toISOString(),
     };
   }
@@ -704,7 +703,7 @@ export class SessionService implements AgentApplication {
     project_preferences: UserPreferenceView[];
   }> {
     if (!this.contextMemory) {
-      return { actor_preferences: [], project_preferences: [] };
+      return {actor_preferences: [], project_preferences: []};
     }
     const orgId = identity.orgId ?? identity.actorId;
     const records = await this.contextMemory.listActivePreferences({
@@ -714,18 +713,18 @@ export class SessionService implements AgentApplication {
     });
     return {
       actor_preferences: records
-        .filter((r) => r.scope === 'actor')
-        .map((r) => this.toPreferenceView(r)),
+        .filter(r => r.scope === 'actor')
+        .map(r => this.toPreferenceView(r)),
       project_preferences: records
-        .filter((r) => r.scope === 'project')
-        .map((r) => this.toPreferenceView(r)),
+        .filter(r => r.scope === 'project')
+        .map(r => this.toPreferenceView(r)),
     };
   }
 
   async upsertUserPreference(
     identity: Identity,
     input: UpsertUserPreferenceInput,
-  ): Promise<{ preference: UserPreferenceView }> {
+  ): Promise<{preference: UserPreferenceView}> {
     if (!this.contextMemory) {
       throw new AgentError(
         'internal_error',
@@ -740,11 +739,11 @@ export class SessionService implements AgentApplication {
     const saved = await this.contextMemory.upsertPreference({
       actorId: identity.actorId,
       orgId,
-      ...(input.scope === 'project' ? { projectId: identity.projectId } : {}),
+      ...(input.scope === 'project' ? {projectId: identity.projectId} : {}),
       scope: input.scope,
       key: input.pref_key,
       value: sanitizedValue,
-      ...(input.source_run_id ? { sourceRunId: input.source_run_id } : {}),
+      ...(input.source_run_id ? {sourceRunId: input.source_run_id} : {}),
     });
     if (this.privateVectorIndex) {
       void this.privateVectorIndex
@@ -761,7 +760,7 @@ export class SessionService implements AgentApplication {
               id: `pref:${saved.id}`,
               orgId,
               actorId: identity.actorId,
-              ...(saved.projectId ? { projectId: saved.projectId } : {}),
+              ...(saved.projectId ? {projectId: saved.projectId} : {}),
               kind: 'preference',
               text: `${saved.key}: ${saved.value}`,
               createdAt: saved.updatedAt,
@@ -770,13 +769,13 @@ export class SessionService implements AgentApplication {
         })
         .catch(() => undefined);
     }
-    return { preference: this.toPreferenceView(saved) };
+    return {preference: this.toPreferenceView(saved)};
   }
 
   async deleteUserPreference(
     identity: Identity,
     preferenceId: string,
-  ): Promise<{ deleted: boolean; id: string }> {
+  ): Promise<{deleted: boolean; id: string}> {
     if (!this.contextMemory) {
       throw new AgentError(
         'internal_error',
@@ -805,18 +804,18 @@ export class SessionService implements AgentApplication {
     actorId: string;
     orgId: string;
     projectId?: string;
-  }): Promise<{ deletedPreferences: number; invalidatedSummaries: number }> {
+  }): Promise<{deletedPreferences: number; invalidatedSummaries: number}> {
     if (!this.contextMemory) {
-      return { deletedPreferences: 0, invalidatedSummaries: 0 };
+      return {deletedPreferences: 0, invalidatedSummaries: 0};
     }
     const purged = await this.contextMemory.purgeActorMemory(input);
     const vectorIds = [
-      ...purged.deletedPreferenceIds.map((id) => `pref:${id}`),
-      ...purged.invalidatedSummaryIds.map((id) => `sum:${id}`),
+      ...purged.deletedPreferenceIds.map(id => `pref:${id}`),
+      ...purged.invalidatedSummaryIds.map(id => `sum:${id}`),
     ];
     if (vectorIds.length > 0 && this.privateVectorIndex) {
       await this.privateVectorIndex
-        .deleteMemory({ orgId: input.orgId, ids: vectorIds })
+        .deleteMemory({orgId: input.orgId, ids: vectorIds})
         .catch(() => undefined);
     }
     return {
@@ -827,9 +826,9 @@ export class SessionService implements AgentApplication {
 
   async purgeExpiredMemoryRecords(
     olderThanDays = 180,
-  ): Promise<{ deletedSummaries: number; deletedManifests: number }> {
+  ): Promise<{deletedSummaries: number; deletedManifests: number}> {
     if (!this.contextMemory) {
-      return { deletedSummaries: 0, deletedManifests: 0 };
+      return {deletedSummaries: 0, deletedManifests: 0};
     }
     return this.contextMemory.purgeExpiredMemoryRecords(olderThanDays);
   }
@@ -882,7 +881,7 @@ export class SessionService implements AgentApplication {
         return this.options.store.getRun(identity, runId);
       }
       this.options.logger.warn(
-        { runId, decisionId },
+        {runId, decisionId},
         'Original confirmation receipt is unavailable or invalid',
       );
       return view;
@@ -939,6 +938,7 @@ export class SessionService implements AgentApplication {
     input: ApplyDecisionInput,
   ): Promise<Record<string, unknown>> {
     const recorded = await this.options.store.recordDecision(input);
+    if (recorded.superseded) return this.options.store.decisionReceipt(input);
     if (recorded.stopEvents) {
       this.activeControllers.get(input.runId)?.abort();
       await this.publishEvents(recorded.stopEvents);
@@ -957,26 +957,16 @@ export class SessionService implements AgentApplication {
         );
       return this.options.store.decisionReceipt(input);
     }
-    if (recorded.resumedEvents) {
+    if (recorded.resumedEvents)
       await this.publishEvents(recorded.resumedEvents);
-      return this.options.store.decisionReceipt(input);
-    }
-    if (recorded.deduplicated) {
-      return {
-        decision_id: input.decisionId,
-        applied: true,
-        deduplicated: true,
-      };
-    }
-
-    return { decision_id: input.decisionId, applied: true };
+    return this.options.store.decisionReceipt(input);
   }
 
   listRunEventsAfter(
     identity: Identity,
     runId: string,
     lastEventId?: string,
-  ): Promise<{ events: RunEvent[]; terminal: boolean }> {
+  ): Promise<{events: RunEvent[]; terminal: boolean}> {
     return this.options.store.listRunEventsAfter(identity, runId, lastEventId);
   }
 
@@ -1014,7 +1004,17 @@ export class SessionService implements AgentApplication {
     try {
       if (this.options.temporal) {
         const tasks = await this.options.store.pendingTemporalDispatches(32);
-        await Promise.all(tasks.map((task) => this.dispatchTemporal(task)));
+        const results = await Promise.allSettled(
+          tasks.map(task => this.dispatchTemporal(task)),
+        );
+        const failed = results.filter(
+          result => result.status === 'rejected',
+        ).length;
+        if (failed)
+          this.options.logger.warn(
+            {failed},
+            'Temporal dispatch storage failures',
+          );
       }
       const expired = await this.options.store.claimExpiredRuns(10);
       for (const run of expired) {
@@ -1025,8 +1025,8 @@ export class SessionService implements AgentApplication {
               ['queued', 'running'],
               'waiting_approval',
               'run.recovered_waiting',
-              { workflow_run_id: run.workflow_run_id },
-              { expired: true },
+              {workflow_run_id: run.workflow_run_id},
+              {expired: true},
             ),
           );
         } else {
@@ -1036,15 +1036,15 @@ export class SessionService implements AgentApplication {
               ['queued', 'running'],
               'failed',
               'run.failed',
-              { code: 'lease_expired_recovered' },
-              { expired: true, errorCode: 'lease_expired_recovered' },
+              {code: 'lease_expired_recovered'},
+              {expired: true, errorCode: 'lease_expired_recovered'},
             ),
           );
         }
       }
     } catch (error: unknown) {
       this.options.logger.warn(
-        { err: error instanceof Error ? error.message : String(error) },
+        {err: error instanceof Error ? error.message : String(error)},
         'Recovery sweep failed',
       );
     } finally {
@@ -1054,20 +1054,21 @@ export class SessionService implements AgentApplication {
 
   private async dispatchTemporal(task: TemporalDispatch): Promise<void> {
     const gateway = this.options.temporal;
-    if (!gateway || !(await this.options.store.needsTemporalDispatch(task)))
-      return;
+    if (!gateway) return;
+    const attempt = await this.options.store.claimTemporalDispatch(task);
+    if (attempt === undefined) return;
     try {
       if (task.kind === 'run') await gateway.start(task.root_run_id);
       else await gateway.signalDecision(task.root_run_id, task.subject_id);
     } catch (error: unknown) {
       this.options.logger.warn(
-        { err: error, runId: task.root_run_id, kind: task.kind },
+        {err: error, runId: task.root_run_id, kind: task.kind},
         'Temporal dispatch pending retry',
       );
-      await this.options.store.recordTemporalDispatch(task, false);
+      await this.options.store.recordTemporalDispatch(task, attempt, false);
       return;
     }
-    await this.options.store.recordTemporalDispatch(task, true);
+    await this.options.store.recordTemporalDispatch(task, attempt, true);
   }
 
   private async publishEvents(events: RunEvent[]): Promise<void> {
@@ -1076,7 +1077,7 @@ export class SessionService implements AgentApplication {
         await this.options.eventBus.publish(event);
       } catch (err) {
         this.options.logger.warn(
-          { err, runId: event.runId },
+          {err, runId: event.runId},
           'Live event delivery failed; event is available for replay',
         );
       }
@@ -1101,8 +1102,8 @@ export class SessionService implements AgentApplication {
           ['queued'],
           'waiting_approval',
           'approval.required',
-          { workflow_run_id: temporalWorkflowId(runId), ...proposal },
-          { temporal: true },
+          {workflow_run_id: temporalWorkflowId(runId), ...proposal},
+          {temporal: true},
         ),
       );
       return 'ready';
@@ -1114,8 +1115,8 @@ export class SessionService implements AgentApplication {
           ['queued'],
           'failed',
           'run.failed',
-          { code: 'approval_proposal_declined', ...run.target },
-          { temporal: true, errorCode: 'approval_proposal_declined' },
+          {code: 'approval_proposal_declined', ...run.target},
+          {temporal: true, errorCode: 'approval_proposal_declined'},
         ),
       );
       return 'closed';
@@ -1162,14 +1163,14 @@ export class SessionService implements AgentApplication {
     if (!this.options.approval)
       throw new Error('Missing business approval service');
     signal?.throwIfAborted();
-    const { target, canvasRevision } =
+    const {target, canvasRevision} =
       await this.options.store.temporalApproval(runId);
     const started = await this.options.store.transitionCurrentApproval(
       runId,
       decisionId,
       'running',
       'approval.accepted',
-      { decision_id: decisionId, ...target },
+      {decision_id: decisionId, ...target},
     );
     if (!started) return 'superseded';
     if (!started.length) return;
@@ -1202,12 +1203,12 @@ export class SessionService implements AgentApplication {
         late ? ['failed'] : ['waiting_approval', 'running'],
         'failed',
         'run.failed',
-        { decision_id: decisionId, code: 'approval_confirmation_declined' },
+        {decision_id: decisionId, code: 'approval_confirmation_declined'},
         {
           temporal: true,
           appliedDecisionId: decisionId,
           errorCode: 'approval_confirmation_declined',
-          ...(late ? { expectedErrorCode: 'execution_outcome_unknown' } : {}),
+          ...(late ? {expectedErrorCode: 'execution_outcome_unknown'} : {}),
         },
       ),
     );
@@ -1225,7 +1226,7 @@ export class SessionService implements AgentApplication {
         late ? ['failed'] : ['waiting_approval', 'running'],
         'completed',
         'run.completed',
-        { decision_id: decisionId, ...confirmation },
+        {decision_id: decisionId, ...confirmation},
         {
           temporal: true,
           ...(late
@@ -1292,7 +1293,7 @@ export class SessionService implements AgentApplication {
         return;
       }
       this.options.logger.warn(
-        { runId, decisionId },
+        {runId, decisionId},
         'Original confirmation receipt is unavailable or invalid',
       );
     }
@@ -1351,7 +1352,7 @@ export class SessionService implements AgentApplication {
       scopeId: input.identity.scopeId ?? input.identity.projectId,
       projectId: input.identity.projectId,
       runId,
-      ...(input.traceparent ? { traceparent: input.traceparent } : {}),
+      ...(input.traceparent ? {traceparent: input.traceparent} : {}),
     };
 
     try {
@@ -1367,7 +1368,7 @@ export class SessionService implements AgentApplication {
         (Array.isArray(input.manifest.skills) &&
           input.manifest.skills.length > 0);
       const skillInstructions = explicitlySelected
-        ? packages.map((pkg) => pkg.instructions).join('\n\n')
+        ? packages.map(pkg => pkg.instructions).join('\n\n')
         : undefined;
 
       const graph = canvasWorkflowSchema
@@ -1404,7 +1405,7 @@ export class SessionService implements AgentApplication {
         projectId: input.identity.projectId,
         sessionId: input.sessionId,
         runId,
-        ...(input.traceparent ? { traceparent: input.traceparent } : {}),
+        ...(input.traceparent ? {traceparent: input.traceparent} : {}),
       };
       const authorize = async () => {
         if (failedDomainTool) throw failedDomainTool;
@@ -1420,8 +1421,8 @@ export class SessionService implements AgentApplication {
       };
       const current = await authorize();
       const modelOptions = {
-        ...(modelKey ? { modelKey } : {}),
-        ...(modelProtocol ? { protocol: modelProtocol } : {}),
+        ...(modelKey ? {modelKey} : {}),
+        ...(modelProtocol ? {protocol: modelProtocol} : {}),
         reserveModelRequest: async () => {
           await authorize();
           return this.options.store.reserveModelRequest(runId);
@@ -1443,7 +1444,7 @@ export class SessionService implements AgentApplication {
         !selectionRequired &&
         !hasCanvasReferences &&
         !domain.contract.tools.some(
-          (tool) =>
+          tool =>
             !tool.server ||
             tool.server === 'glowloom' ||
             tool.server === 'canvas',
@@ -1451,11 +1452,11 @@ export class SessionService implements AgentApplication {
           ? {}
           : await this.mcpSessionManager
               .openGoSession(this.options.mcpConfig, mcpIdentity)
-              .then((session) => {
+              .then(session => {
                 goMcpSession = session;
                 return session.tools;
               })
-              .catch((error) => {
+              .catch(error => {
                 this.options.logger.warn(
                   {
                     runId,
@@ -1479,7 +1480,7 @@ export class SessionService implements AgentApplication {
       if (
         cardOutput &&
         !Object.keys(discoveredTools).some(
-          (name) => name.replace(/^glowloom_/, '') === 'canvas_append_drafts',
+          name => name.replace(/^glowloom_/, '') === 'canvas_append_drafts',
         )
       )
         throw new DomainError(
@@ -1491,12 +1492,12 @@ export class SessionService implements AgentApplication {
       if (domain && current) {
         const declaredSkillTools =
           packages.length && !domain.contract.experts.length
-            ? packages.flatMap((pkg) => pkg.allowedTools)
+            ? packages.flatMap(pkg => pkg.allowedTools)
             : [];
         const producerAllowed = this.toolPolicy.filterTools(discoveredTools, {
           role: 'producer',
           ...(declaredSkillTools.length > 0
-            ? { declaredTools: declaredSkillTools }
+            ? {declaredTools: declaredSkillTools}
             : {}),
         });
         const expertAllowed = domain.contract.experts.reduce<
@@ -1507,13 +1508,13 @@ export class SessionService implements AgentApplication {
             ...this.toolPolicy.filterTools(discoveredTools, {
               role: expert.role,
               ...(declaredSkillTools.length > 0
-                ? { declaredTools: declaredSkillTools }
+                ? {declaredTools: declaredSkillTools}
                 : {}),
             }),
           }),
           {},
         );
-        const available = { ...producerAllowed, ...expertAllowed };
+        const available = {...producerAllowed, ...expertAllowed};
         const scoped = await domainTools(domain, current, available);
         scopedTools = scoped.tools;
         missing = scoped.missing;
@@ -1526,7 +1527,7 @@ export class SessionService implements AgentApplication {
         explicitlySelected &&
         !domain &&
         packages.length > 0 &&
-        packages.every((pkg) => pkg.allowedTools.length === 0),
+        packages.every(pkg => pkg.allowedTools.length === 0),
       );
       const evidence = new RunEvidence();
       const projectRagRuntime = this.projectEvidenceRag;
@@ -1553,7 +1554,7 @@ export class SessionService implements AgentApplication {
             await projectRagRuntime.readIndexContext(input.identity);
         } catch {
           this.options.logger.warn(
-            { runId, code: 'project_evidence_index_context_unavailable' },
+            {runId, code: 'project_evidence_index_context_unavailable'},
             'Project RAG index context unavailable; retaining Go search fallback',
           );
         }
@@ -1580,7 +1581,7 @@ export class SessionService implements AgentApplication {
             seq: 0,
             runId,
             event,
-            data: { root_run_id: runId, ...data },
+            data: {root_run_id: runId, ...data},
           })
           .catch(() => undefined);
       };
@@ -1590,7 +1591,7 @@ export class SessionService implements AgentApplication {
           ? {
               onToolFailure: async (name: string) => {
                 const dependency = domain.contract.tools.find(
-                  (tool) => domainToolName(tool) === name,
+                  tool => domainToolName(tool) === name,
                 );
                 if (
                   !dependency?.optional ||
@@ -1613,7 +1614,7 @@ export class SessionService implements AgentApplication {
               },
             }
           : {}),
-        reserveToolStep: async (toolName) => {
+        reserveToolStep: async toolName => {
           const latest = await authorize();
           if (domain && latest && toolName) {
             if (missing.includes(toolName))
@@ -1622,7 +1623,7 @@ export class SessionService implements AgentApplication {
                 'Domain tool unavailable for this run',
               );
             const required = domain.contract.tools.find(
-              (item) => domainToolName(item) === toolName,
+              item => domainToolName(item) === toolName,
             );
             if (!required || !grantsDomainTool(latest, required))
               throw new DomainError(
@@ -1633,24 +1634,24 @@ export class SessionService implements AgentApplication {
           return this.options.store.reserveToolStep(runId);
         },
         signal: controller.signal,
-        onTaskProgress: async (progress) => {
+        onTaskProgress: async progress => {
           await this.emitDurableEvent(runId, 'task.progress', {
             root_run_id: runId,
             ...progress,
           });
         },
-        onCanvasSceneApplied: (sceneEvent) => {
+        onCanvasSceneApplied: sceneEvent => {
           const payload: Record<string, unknown> = {
             canvas_id: sceneEvent.canvasId,
             ...(sceneEvent.focusNodeId
-              ? { focus_node_id: sceneEvent.focusNodeId }
+              ? {focus_node_id: sceneEvent.focusNodeId}
               : {}),
             created_node_ids: sceneEvent.createdNodeIds,
             created_count: sceneEvent.createdCount,
             ...(sceneEvent.revision !== undefined
-              ? { revision: sceneEvent.revision }
+              ? {revision: sceneEvent.revision}
               : {}),
-            ...(sceneEvent.bounds ? { bounds: sceneEvent.bounds } : {}),
+            ...(sceneEvent.bounds ? {bounds: sceneEvent.bounds} : {}),
           };
           persistedCanvasScene = payload;
           publishEphemeralEvent('canvas.scene.applied', payload);
@@ -1708,7 +1709,7 @@ export class SessionService implements AgentApplication {
                         503,
                       );
                     controller.signal.throwIfAborted();
-                    const { expected_canvas_revision, ...target } =
+                    const {expected_canvas_revision, ...target} =
                       proposalToolInputs[canonical].parse(args);
                     const budget =
                       await this.options.store.reserveToolStep(runId);
@@ -1826,10 +1827,10 @@ export class SessionService implements AgentApplication {
         userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
       const modelTools = toolsFor(
         explicitlySelected && !domain
-          ? packages.flatMap((pkg) => pkg.allowedTools)
+          ? packages.flatMap(pkg => pkg.allowedTools)
           : undefined,
       );
-      const hasCanvasMcpTools = Object.keys(modelTools).some((name) => {
+      const hasCanvasMcpTools = Object.keys(modelTools).some(name => {
         const canon = name.replace(/^glowloom_/, '');
         return (
           canon === 'canvas_get' ||
@@ -1882,7 +1883,7 @@ export class SessionService implements AgentApplication {
                 pref_value: z.string().trim().min(1).max(500),
               })
               .parse(rawArgs);
-            const { preference } = await this.upsertUserPreference(
+            const {preference} = await this.upsertUserPreference(
               input.identity,
               {
                 scope: parsed.scope,
@@ -1891,10 +1892,10 @@ export class SessionService implements AgentApplication {
                 source_run_id: runId,
               },
             );
-            const update = { action: 'saved' as const, preference };
+            const update = {action: 'saved' as const, preference};
             memoryUpdates.push(update);
             publishEphemeralEvent('memory.preference.updated', update);
-            return { status: 'saved', preference };
+            return {status: 'saved', preference};
           },
         };
         modelTools.forget_user_preference = {
@@ -1930,7 +1931,7 @@ export class SessionService implements AgentApplication {
               ...(parsed.scope !== 'actor' ? listed.project_preferences : []),
               ...(parsed.scope !== 'project' ? listed.actor_preferences : []),
             ].filter(
-              (item) =>
+              item =>
                 item.pref_key.toLowerCase() === parsed.pref_key.toLowerCase(),
             );
             const deletedItems: UserPreferenceView[] = [];
@@ -1987,16 +1988,16 @@ export class SessionService implements AgentApplication {
         digest: string,
       ) => {
         try {
-          await this.emitDurableEvent(runId, event, { skill_digest: digest });
+          await this.emitDurableEvent(runId, event, {skill_digest: digest});
         } catch {
           this.options.logger.warn(
-            { runId, event },
+            {runId, event},
             'Skill usage receipt could not be published',
           );
         }
       };
       const onSkillActivated = async (name: string) => {
-        const skill = packages.find((item) => item.name === name);
+        const skill = packages.find(item => item.name === name);
         if (skill) await recordSkill('skill.activated', skill.digest);
       };
       let recordedAppliedSkills = false;
@@ -2005,9 +2006,7 @@ export class SessionService implements AgentApplication {
         if (event.type === 'reasoning.start') {
           publishEphemeralEvent('assistant.reasoning.start', {
             role: event.role,
-            ...(event.delegationId
-              ? { delegation_id: event.delegationId }
-              : {}),
+            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
           });
         } else if (event.type === 'reasoning.delta') {
           const redacted = this.reasoningSanitizer.redactForUi(event.delta);
@@ -2016,16 +2015,14 @@ export class SessionService implements AgentApplication {
               role: event.role,
               delta: redacted,
               ...(event.delegationId
-                ? { delegation_id: event.delegationId }
+                ? {delegation_id: event.delegationId}
                 : {}),
             });
           }
         } else if (event.type === 'reasoning.end') {
           publishEphemeralEvent('assistant.reasoning.end', {
             role: event.role,
-            ...(event.delegationId
-              ? { delegation_id: event.delegationId }
-              : {}),
+            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
           });
         } else if (event.type === 'text.delta') {
           if (event.role === 'producer') {
@@ -2038,9 +2035,7 @@ export class SessionService implements AgentApplication {
             role: event.role,
             tool_call_id: event.toolCallId,
             tool_name: event.toolName,
-            ...(event.delegationId
-              ? { delegation_id: event.delegationId }
-              : {}),
+            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
           });
         } else if (event.type === 'tool.end') {
           publishEphemeralEvent('tool.completed', {
@@ -2049,11 +2044,9 @@ export class SessionService implements AgentApplication {
             tool_name: event.toolName,
             is_error: event.isError,
             ...(event.durationMs !== undefined
-              ? { duration_ms: event.durationMs }
+              ? {duration_ms: event.durationMs}
               : {}),
-            ...(event.delegationId
-              ? { delegation_id: event.delegationId }
-              : {}),
+            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
           });
         }
       };
@@ -2109,15 +2102,15 @@ export class SessionService implements AgentApplication {
               projectEvidenceGateway,
               {
                 question: parsed.query,
-                ...(parsed.episode_id ? { episodeId: parsed.episode_id } : {}),
+                ...(parsed.episode_id ? {episodeId: parsed.episode_id} : {}),
                 maxSubQueries: 3,
                 perQueryLimit: 6,
                 maxOpenedSources: parsed.max_sources ?? 4,
                 ...(parsed.include_counter_query !== undefined
-                  ? { includeCounterQuery: parsed.include_counter_query }
+                  ? {includeCounterQuery: parsed.include_counter_query}
                   : {}),
                 identity: mcpIdentity,
-                ...(modelKey ? { modelKey } : {}),
+                ...(modelKey ? {modelKey} : {}),
                 ...(projectEvidenceIndexContext
                   ? {
                       projectEvidenceIndex: {
@@ -2137,7 +2130,7 @@ export class SessionService implements AgentApplication {
               evidence,
             );
             return {
-              evidence: ragOut.evidence.map((e) => ({
+              evidence: ragOut.evidence.map(e => ({
                 citation: e.citation,
                 title: e.title,
                 version: e.version.slice(0, 8),
@@ -2153,10 +2146,10 @@ export class SessionService implements AgentApplication {
         runId,
         sessionId: input.sessionId,
         actorId: input.identity.actorId,
-        ...(input.identity.orgId ? { orgId: input.identity.orgId } : {}),
+        ...(input.identity.orgId ? {orgId: input.identity.orgId} : {}),
         projectId: input.identity.projectId,
         goal: input.goal,
-        ...(modelKey ? { modelKey } : {}),
+        ...(modelKey ? {modelKey} : {}),
       });
       let lastCompactionRecommended = false;
       let lastIncludedEvidenceCitations: string[] = [];
@@ -2185,7 +2178,7 @@ export class SessionService implements AgentApplication {
         const rawHistory = domain
           ? []
           : await this.options.store.conversationHistory(runId);
-        const recentHistory = rawHistory.map((turn) => ({
+        const recentHistory = rawHistory.map(turn => ({
           role: turn.role,
           kind: turn.role,
           content: turn.content,
@@ -2202,7 +2195,7 @@ export class SessionService implements AgentApplication {
           : [];
         const routerSkillCandidates =
           discoveredSkills.length > 0
-            ? discoveredSkills.map((pkg) => ({
+            ? discoveredSkills.map(pkg => ({
                 skillId: pkg.name,
                 name: pkg.name,
                 title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
@@ -2210,10 +2203,10 @@ export class SessionService implements AgentApplication {
                 version: pkg.runtime.version,
                 deliveryKind: pkg.runtime.deliveryKind,
                 ...(pkg.runtime.studioPhrases.length > 0
-                  ? { triggers: pkg.runtime.studioPhrases }
+                  ? {triggers: pkg.runtime.studioPhrases}
                   : {}),
               }))
-            : packages.map((pkg) => ({
+            : packages.map(pkg => ({
                 skillId: pkg.name,
                 name: pkg.name,
                 title: pkg.catalogTitle ?? pkg.name,
@@ -2233,7 +2226,7 @@ export class SessionService implements AgentApplication {
                 goal: ragQuestion,
                 mode: orchestratorMode,
                 ...(explicitlySelected
-                  ? { explicitSkillNames: packages.map((p) => p.name) }
+                  ? {explicitSkillNames: packages.map(p => p.name)}
                   : {}),
                 hasDomainContract: Boolean(domain),
                 hasSelectionContext: Boolean(
@@ -2243,13 +2236,13 @@ export class SessionService implements AgentApplication {
                   Array.isArray(input.input?.media_pins) &&
                   input.input.media_pins.length > 0,
                 hasRecentHistory: rawHistory.length > 0,
-                recentHistory: rawHistory.slice(-4).map((t) => ({
+                recentHistory: rawHistory.slice(-4).map(t => ({
                   role: t.role,
                   content: t.content,
                 })),
                 availableSkills: routerSkillCandidates,
                 identity: mcpIdentity,
-                ...(modelKey ? { modelKey } : {}),
+                ...(modelKey ? {modelKey} : {}),
                 signal: controller.signal,
               });
         if (intentClassification) {
@@ -2290,9 +2283,9 @@ export class SessionService implements AgentApplication {
                 gateway: projectEvidenceGateway,
                 evidence,
                 identity: mcpIdentity,
-                ...(modelKey ? { modelKey } : {}),
+                ...(modelKey ? {modelKey} : {}),
                 ...(projectEvidenceIndexContext
-                  ? { indexContext: projectEvidenceIndexContext }
+                  ? {indexContext: projectEvidenceIndexContext}
                   : {}),
                 signal: controller.signal,
               })
@@ -2339,7 +2332,7 @@ export class SessionService implements AgentApplication {
         const retrievalGaps = [
           recommendedSkillHint,
           ragResult?.gaps.length
-            ? `项目检索缺口：\n${ragResult.gaps.map((gap) => `- ${gap}`).join('\n')}`
+            ? `项目检索缺口：\n${ragResult.gaps.map(gap => `- ${gap}`).join('\n')}`
             : '',
         ]
           .filter(Boolean)
@@ -2364,17 +2357,17 @@ export class SessionService implements AgentApplication {
                   intentClassification?.recommendedSkills ?? [],
                 );
                 const ordered = [
-                  ...routerSkillCandidates.filter((s) =>
+                  ...routerSkillCandidates.filter(s =>
                     recommendedSet.has(s.name),
                   ),
                   ...routerSkillCandidates.filter(
-                    (s) => !recommendedSet.has(s.name),
+                    s => !recommendedSet.has(s.name),
                   ),
                 ].slice(0, 16);
                 return [
                   '可用的固定版本 Skill（需要详细方法时按需调用 skill_activate / skill_read）：',
                   ...ordered.map(
-                    (s) =>
+                    s =>
                       `- ${s.name}: ${s.description.replace(/\s+/g, ' ').slice(0, 120)}`,
                   ),
                 ].join('\n');
@@ -2390,22 +2383,22 @@ export class SessionService implements AgentApplication {
           },
           systemInstructions: retrievalGaps,
           ...(skillInstructions
-            ? { activeSkillInstructions: skillInstructions }
+            ? {activeSkillInstructions: skillInstructions}
             : {}),
           ...(budgetedSkillInventoryText
-            ? { skillInventoryText: budgetedSkillInventoryText }
+            ? {skillInventoryText: budgetedSkillInventoryText}
             : {}),
           currentGoal: goal,
           ...(projectMemorySnapshot.constraints.length > 0
-            ? { confirmedConstraints: projectMemorySnapshot.constraints }
+            ? {confirmedConstraints: projectMemorySnapshot.constraints}
             : {}),
           ...(projectMemorySnapshot.version
-            ? { projectMemoryVersion: projectMemorySnapshot.version }
+            ? {projectMemoryVersion: projectMemorySnapshot.version}
             : {}),
           ...(projectMemorySnapshot.evidenceVersion
-            ? { projectEvidenceVersion: projectMemorySnapshot.evidenceVersion }
+            ? {projectEvidenceVersion: projectMemorySnapshot.evidenceVersion}
             : {}),
-          ...(ragResult ? { evidence: ragResult.evidence } : {}),
+          ...(ragResult ? {evidence: ragResult.evidence} : {}),
           ...(memoryContext.preferences.length > 0
             ? {
                 preferences: memoryContext.preferences,
@@ -2413,10 +2406,10 @@ export class SessionService implements AgentApplication {
               }
             : {}),
           ...(memoryContext.summaries.length > 0
-            ? { summaries: memoryContext.summaries }
+            ? {summaries: memoryContext.summaries}
             : {}),
           ...(memoryContext.crossSessionMemories.length > 0
-            ? { crossSessionMemories: memoryContext.crossSessionMemories }
+            ? {crossSessionMemories: memoryContext.crossSessionMemories}
             : {}),
           recentHistory,
         });
@@ -2432,22 +2425,22 @@ export class SessionService implements AgentApplication {
             .filter(Boolean)
             .join('\n\n'),
           ...(skillInstructions
-            ? { activeSkillInstructions: skillInstructions }
+            ? {activeSkillInstructions: skillInstructions}
             : {}),
           ...(budgetedSkillInventoryText
-            ? { skillInventoryText: budgetedSkillInventoryText }
+            ? {skillInventoryText: budgetedSkillInventoryText}
             : {}),
           currentGoal: goal,
           ...(projectMemorySnapshot.constraints.length > 0
-            ? { confirmedConstraints: projectMemorySnapshot.constraints }
+            ? {confirmedConstraints: projectMemorySnapshot.constraints}
             : {}),
           ...(projectMemorySnapshot.version
-            ? { projectMemoryVersion: projectMemorySnapshot.version }
+            ? {projectMemoryVersion: projectMemorySnapshot.version}
             : {}),
           ...(projectMemorySnapshot.evidenceVersion
-            ? { projectEvidenceVersion: projectMemorySnapshot.evidenceVersion }
+            ? {projectEvidenceVersion: projectMemorySnapshot.evidenceVersion}
             : {}),
-          ...(ragResult ? { evidence: ragResult.evidence } : {}),
+          ...(ragResult ? {evidence: ragResult.evidence} : {}),
           ...(memoryContext.preferences.length > 0
             ? {
                 preferences: memoryContext.preferences,
@@ -2455,10 +2448,10 @@ export class SessionService implements AgentApplication {
               }
             : {}),
           ...(memoryContext.summaries.length > 0
-            ? { summaries: memoryContext.summaries }
+            ? {summaries: memoryContext.summaries}
             : {}),
           ...(memoryContext.crossSessionMemories.length > 0
-            ? { crossSessionMemories: memoryContext.crossSessionMemories }
+            ? {crossSessionMemories: memoryContext.crossSessionMemories}
             : {}),
           recentHistory,
         });
@@ -2480,7 +2473,7 @@ export class SessionService implements AgentApplication {
         const supervisedTools = this.toolOrchestrator.superviseToolset(
           prunedToolset.tools,
           {
-            onTelemetry: (telemetry) => {
+            onTelemetry: telemetry => {
               runTracer?.recordSpan(`tool.${telemetry.toolName}`, {
                 metadata: {
                   effect: telemetry.effect,
@@ -2488,7 +2481,7 @@ export class SessionService implements AgentApplication {
                   retryCount: telemetry.retryCount,
                   ok: telemetry.ok,
                   ...(telemetry.errorCategory
-                    ? { errorCategory: telemetry.errorCategory }
+                    ? {errorCategory: telemetry.errorCategory}
                     : {}),
                 },
               });
@@ -2544,9 +2537,9 @@ export class SessionService implements AgentApplication {
                 evidenceRefs: context.manifest.includedEvidenceCitations,
                 compactionRecommended: true,
                 repository: this.contextMemory,
-                ...(summarize ? { summarize } : {}),
+                ...(summarize ? {summarize} : {}),
               })
-              .then((compacted) =>
+              .then(compacted =>
                 this.syncCompactionVectors(mcpIdentity, compacted),
               )
               .catch(() => undefined);
@@ -2610,9 +2603,9 @@ export class SessionService implements AgentApplication {
             availableToolNames: Object.keys(modelTools),
             confirmedConstraints: projectMemorySnapshot.constraints,
             mode: orchestratorMode,
-            ...(staticPipeline ? { staticPipeline } : {}),
+            ...(staticPipeline ? {staticPipeline} : {}),
             identity: mcpIdentity,
-            ...(modelKey ? { modelKey } : {}),
+            ...(modelKey ? {modelKey} : {}),
             signal: controller.signal,
           });
           if (plan) {
@@ -2621,7 +2614,7 @@ export class SessionService implements AgentApplication {
               plan_id: plan.planId,
               version: plan.version,
               replan_count: plan.replanCount,
-              steps: plan.steps.map((s) => ({
+              steps: plan.steps.map(s => ({
                 step_id: s.stepId,
                 title: s.title,
                 kind: s.kind,
@@ -2642,7 +2635,7 @@ export class SessionService implements AgentApplication {
             const isReadOnlyStep = (step: TaskPlanStep) =>
               step.kind !== 'approval' &&
               Object.values(stepTools(step)).every(
-                (tool) => resolveToolEffect(tool) === 'read',
+                tool => resolveToolEffect(tool) === 'read',
               );
             const dagResult = await taskOrchestrator.executePlan({
               isReadOnlyStep,
@@ -2651,13 +2644,13 @@ export class SessionService implements AgentApplication {
               goal: ragQuestion,
               availableToolNames: Object.keys(modelTools),
               signal: controller.signal,
-              onPlanUpdated: (updatedPlan) => {
+              onPlanUpdated: updatedPlan => {
                 lastTaskPlan = updatedPlan;
                 publishEphemeralEvent('plan.created', {
                   plan_id: updatedPlan.planId,
                   version: updatedPlan.version,
                   replan_count: updatedPlan.replanCount,
-                  steps: updatedPlan.steps.map((s) => ({
+                  steps: updatedPlan.steps.map(s => ({
                     step_id: s.stepId,
                     title: s.title,
                     kind: s.kind,
@@ -2665,11 +2658,11 @@ export class SessionService implements AgentApplication {
                     depends_on: s.dependsOn,
                     status: s.status,
                     ...(s.outputSummary
-                      ? { output_summary: s.outputSummary }
+                      ? {output_summary: s.outputSummary}
                       : {}),
-                    ...(s.errorCode ? { error_code: s.errorCode } : {}),
+                    ...(s.errorCode ? {error_code: s.errorCode} : {}),
                     ...(s.durationMs !== undefined
-                      ? { duration_ms: s.durationMs }
+                      ? {duration_ms: s.durationMs}
                       : {}),
                   })),
                 });
@@ -2683,19 +2676,19 @@ export class SessionService implements AgentApplication {
                   title: step.title,
                   status: step.status,
                   ...(step.outputSummary
-                    ? { output_summary: step.outputSummary }
+                    ? {output_summary: step.outputSummary}
                     : {}),
-                  ...(step.errorCode ? { error_code: step.errorCode } : {}),
+                  ...(step.errorCode ? {error_code: step.errorCode} : {}),
                   ...(step.durationMs !== undefined
-                    ? { duration_ms: step.durationMs }
+                    ? {duration_ms: step.durationMs}
                     : {}),
                 });
               },
-              runStep: async ({ step, upstreamSummaries, signal }) => {
+              runStep: async ({step, upstreamSummaries, signal}) => {
                 const available = stepTools(step);
                 const stepExecution = observeStepToolExecution(available);
                 const upstreamText = upstreamSummaries.length
-                  ? `\n\n上游已完成步骤结论（供衔接参考）：\n${upstreamSummaries.map((u) => `- [${u.stepId} ${u.title}] ${u.summary}`).join('\n')}`
+                  ? `\n\n上游已完成步骤结论（供衔接参考）：\n${upstreamSummaries.map(u => `- [${u.stepId} ${u.title}] ${u.summary}`).join('\n')}`
                   : '';
                 const stepPrompt = `当前执行计划步骤 [${step.stepId}] ${step.title}。\n步骤目标：${step.goal}${upstreamText}`;
                 const role =
@@ -2723,7 +2716,7 @@ export class SessionService implements AgentApplication {
                     onSkillActivated,
                     recordDelegation,
                     onEvent: handlePiRuntimeEvent,
-                    ...(currentCanvasId ? { currentCanvasId } : {}),
+                    ...(currentCanvasId ? {currentCanvasId} : {}),
                     includeSkillInventory: false,
                     maxSteps: 4,
                     maxTotalTurns: 8,
@@ -2789,7 +2782,7 @@ export class SessionService implements AgentApplication {
               return '';
             }
             const combinedDraft = dagResult.stepOutputs
-              .map((o) => `### ${o.title}\n\n${o.text.trim()}`)
+              .map(o => `### ${o.title}\n\n${o.text.trim()}`)
               .join('\n\n');
             const critic = new CriticGateService(this.gatewayOrchestrator);
             const checked = await critic.verify({
@@ -2798,9 +2791,9 @@ export class SessionService implements AgentApplication {
               plan: dagResult.plan,
               gaps: dagResult.gaps,
               confirmedConstraints: projectMemorySnapshot.constraints,
-              allowedCitations: evidence.sources.map((src) => src.key),
+              allowedCitations: evidence.sources.map(src => src.key),
               identity: mcpIdentity,
-              ...(modelKey ? { modelKey } : {}),
+              ...(modelKey ? {modelKey} : {}),
               signal: controller.signal,
             });
             lastCriticAdjusted = checked.adjusted;
@@ -2843,7 +2836,7 @@ export class SessionService implements AgentApplication {
           onSkillActivated,
           recordDelegation,
           onEvent: handlePiRuntimeEvent,
-          ...(currentCanvasId ? { currentCanvasId } : {}),
+          ...(currentCanvasId ? {currentCanvasId} : {}),
           includeSkillInventory: false,
           maxSteps: 8,
           maxTotalTurns: 20,
@@ -2857,7 +2850,7 @@ export class SessionService implements AgentApplication {
           history: context.history,
           abortSignal: controller.signal,
           modelSettings: {
-            timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
+            timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
             ...resolvedReasoning.providerOptions,
           } as Record<string, unknown>,
           toolsets: {
@@ -2909,7 +2902,7 @@ export class SessionService implements AgentApplication {
                 `storyboard:scene:${sequence}`,
               ),
               ...(domainExpert?.instructions
-                ? { instructions: domainExpert.instructions }
+                ? {instructions: domainExpert.instructions}
                 : {}),
             }),
           (episode, scene, total, title, shots) =>
@@ -2920,12 +2913,12 @@ export class SessionService implements AgentApplication {
               title,
               shots,
             }).then(() => undefined),
-          (text) => {
+          text => {
             unconfirmedDraft = text;
           },
-          (reason) =>
+          reason =>
             this.options.logger.warn(
-              { runId, reason },
+              {runId, reason},
               'Storyboard canvas write not acknowledged',
             ),
         );
@@ -2935,7 +2928,7 @@ export class SessionService implements AgentApplication {
             ['running'],
             'completed',
             'run.completed',
-            { episode_storyboard: progress },
+            {episode_storyboard: progress},
             {
               assistantText: `本集 ${progress.scenes} 场分镜已齐备。本轮完成 ${progress.written} 场，其余沿用已有分镜。`,
             },
@@ -2949,7 +2942,7 @@ export class SessionService implements AgentApplication {
             graph,
             async (node, upstream, signal) => {
               const skill = packages.find(
-                (candidate) => candidate.name === node.skill,
+                candidate => candidate.name === node.skill,
               );
               if (!skill)
                 throw new Error(`Pinned Skill unavailable: ${node.skill}`);
@@ -2961,7 +2954,7 @@ export class SessionService implements AgentApplication {
                 await skillWorkspace([skill]),
               );
               const toolsets = toolsFor(skill.allowedTools);
-              const context = upstream.map((result) => ({
+              const context = upstream.map(result => ({
                 node: result.title,
                 content: result.text,
               }));
@@ -2989,10 +2982,10 @@ export class SessionService implements AgentApplication {
                   onEvent: handlePiRuntimeEvent,
                   abortSignal: AbortSignal.any([controller.signal, signal]),
                   modelSettings: {
-                    timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
+                    timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
                   } as Record<string, unknown>,
                   ...(Object.keys(toolsets).length > 0
-                    ? { toolsets: { glowloom: toolsets } }
+                    ? {toolsets: {glowloom: toolsets}}
                     : {}),
                 },
               );
@@ -3048,7 +3041,7 @@ export class SessionService implements AgentApplication {
                 : [],
             ...(domain.contract.output.type === 'canvas-cards' &&
             domain.contract.output.count !== undefined
-              ? { deliveryCount: domain.contract.output.count }
+              ? {deliveryCount: domain.contract.output.count}
               : {}),
             tools: [],
             optionalTools: [],
@@ -3117,13 +3110,13 @@ export class SessionService implements AgentApplication {
                 'domain_dependency_unavailable',
                 '尚未取得画布节点回执，可从原任务重试。',
               );
-            delivery = { ...write, canvas_id: draftTarget.canvas_id };
+            delivery = {...write, canvas_id: draftTarget.canvas_id};
             if (write.status === 'written')
               assistantText += '\n\n草稿已写入画布。';
             if (write.status === 'pending') {
               assistantText += '\n\n画布写入结果待确认，可在此轮重试。';
               assistantText += result.cards
-                .map((card) => `\n\n### ${card.title}\n\n${card.text}`)
+                .map(card => `\n\n### ${card.title}\n\n${card.text}`)
                 .join('');
             }
             if (write.status === 'reused')
@@ -3141,7 +3134,7 @@ export class SessionService implements AgentApplication {
       if (!domain && !field && assistantText.trim().length > 0) {
         const citationCheck = this.citationVerifier.verifyAndClean(
           assistantText,
-          evidence.sources.map((src) => src.key),
+          evidence.sources.map(src => src.key),
         );
         fabricatedCitationCount = citationCheck.fabricatedCitations.length;
         if (citationCheck.hasFabrications) {
@@ -3190,13 +3183,13 @@ export class SessionService implements AgentApplication {
           'run.completed',
           {
             ...(evidence.sources.length
-              ? { project_evidence: evidence.sources }
+              ? {project_evidence: evidence.sources}
               : {}),
             ...(persistedCanvasScene
-              ? { canvas_scene: persistedCanvasScene }
+              ? {canvas_scene: persistedCanvasScene}
               : {}),
             ...(memoryUpdates.length > 0
-              ? { memory_updates: memoryUpdates }
+              ? {memory_updates: memoryUpdates}
               : {}),
             ...(lastIntentClassification
               ? {
@@ -3218,7 +3211,7 @@ export class SessionService implements AgentApplication {
                     plan_id: lastTaskPlan.planId,
                     version: lastTaskPlan.version,
                     replan_count: lastTaskPlan.replanCount,
-                    steps: lastTaskPlan.steps.map((s) => ({
+                    steps: lastTaskPlan.steps.map(s => ({
                       step_id: s.stepId,
                       title: s.title,
                       kind: s.kind,
@@ -3226,28 +3219,28 @@ export class SessionService implements AgentApplication {
                       depends_on: s.dependsOn,
                       status: s.status,
                       ...(s.outputSummary
-                        ? { output_summary: s.outputSummary }
+                        ? {output_summary: s.outputSummary}
                         : {}),
-                      ...(s.errorCode ? { error_code: s.errorCode } : {}),
+                      ...(s.errorCode ? {error_code: s.errorCode} : {}),
                       ...(s.durationMs !== undefined
-                        ? { duration_ms: s.durationMs }
+                        ? {duration_ms: s.durationMs}
                         : {}),
                     })),
                   },
                 }
               : {}),
             ...(proposal
-              ? { shot_field_proposal: proposal }
+              ? {shot_field_proposal: proposal}
               : delivery
-                ? { canvas_draft: delivery }
+                ? {canvas_draft: delivery}
                 : missing.length
-                  ? { missing_tools: missing }
+                  ? {missing_tools: missing}
                   : {}),
           },
           {
             assistantText,
             ...(collectedReasoningParts.length > 0
-              ? { reasoningText: collectedReasoningParts.join('\n\n') }
+              ? {reasoningText: collectedReasoningParts.join('\n\n')}
               : {}),
           },
         ),
@@ -3291,14 +3284,14 @@ export class SessionService implements AgentApplication {
           {
             code:
               error instanceof DomainError ? error.code : 'execution_failed',
-            ...(error instanceof DomainError ? { reason: error.message } : {}),
+            ...(error instanceof DomainError ? {reason: error.message} : {}),
             ...(error instanceof CanvasNodeExecutionError
-              ? { node_id: error.nodeId }
+              ? {node_id: error.nodeId}
               : {}),
           },
           {
             ...(unconfirmedDraft && !failedDomainTool
-              ? { assistantText: unconfirmedDraft }
+              ? {assistantText: unconfirmedDraft}
               : {}),
             errorCode:
               error instanceof DomainError ? error.code : 'execution_failed',
@@ -3310,7 +3303,7 @@ export class SessionService implements AgentApplication {
       this.activeControllers.delete(runId);
       await Promise.allSettled([
         ...(goMcpSession ? [goMcpSession.close()] : []),
-        ...externalClients.map((client) => client.disconnect()),
+        ...externalClients.map(client => client.disconnect()),
       ]);
     }
   }
@@ -3326,7 +3319,7 @@ export class SessionService implements AgentApplication {
   ): ((transcript: string) => Promise<string>) | undefined {
     const provider = this.ragIntelligence;
     if (!provider || !modelKey || modelKey === 'default') return undefined;
-    return (transcript) =>
+    return transcript =>
       provider.summarizeSessionTranscript({
         identity,
         modelKey,
@@ -3390,8 +3383,8 @@ export class SessionService implements AgentApplication {
     }
     return {
       constraints,
-      ...(version ? { version } : {}),
-      ...(evidenceVersion ? { evidenceVersion } : {}),
+      ...(version ? {version} : {}),
+      ...(evidenceVersion ? {evidenceVersion} : {}),
       invalidationRequested,
     };
   }
@@ -3424,7 +3417,7 @@ export class SessionService implements AgentApplication {
         kind: 'summary',
         text: result.summaryText,
         createdAt: now,
-        ...(result.hasDecisions ? { hasDecisions: true } : {}),
+        ...(result.hasDecisions ? {hasDecisions: true} : {}),
       });
     }
     if (result.rolledUpSummaryId && result.rolledUpSummaryText) {
@@ -3452,7 +3445,7 @@ export class SessionService implements AgentApplication {
       await this.privateVectorIndex
         .deleteMemory({
           orgId: identity.orgId,
-          ids: result.invalidatedSummaryIds.map((id) => `sum:${id}`),
+          ids: result.invalidatedSummaryIds.map(id => `sum:${id}`),
         })
         .catch(() => undefined);
     }
@@ -3508,13 +3501,13 @@ export class SessionService implements AgentApplication {
             promptDigest: ensureSha256Hex(params.promptDigest),
             history,
             ...(params.evidenceCitations?.length
-              ? { evidenceRefs: params.evidenceCitations }
+              ? {evidenceRefs: params.evidenceCitations}
               : {}),
             ...(params.compactionRecommended
-              ? { compactionRecommended: true }
+              ? {compactionRecommended: true}
               : {}),
             repository: this.contextMemory,
-            ...(summarize ? { summarize } : {}),
+            ...(summarize ? {summarize} : {}),
           });
           if (compacted.compacted) {
             await this.syncCompactionVectors(params.identity, compacted);
@@ -3526,7 +3519,7 @@ export class SessionService implements AgentApplication {
           const existing = await this.contextMemory
             .listActiveSummaries(params.sessionId, 8)
             .catch(() => []);
-          const priorSnapshots = existing.filter((s) => s.shortSessionSnapshot);
+          const priorSnapshots = existing.filter(s => s.shortSessionSnapshot);
           const structured =
             this.contextCompactor.deterministicExtractStructuredSummary(
               history,
@@ -3557,7 +3550,7 @@ export class SessionService implements AgentApplication {
             priorSnapshots.length > 0 &&
             typeof this.contextMemory.invalidateSummaryIds === 'function'
               ? await this.contextMemory.invalidateSummaryIds(
-                  priorSnapshots.map((s) => s.id),
+                  priorSnapshots.map(s => s.id),
                 )
               : [];
           await this.syncCompactionVectors(params.identity, {
@@ -3575,7 +3568,7 @@ export class SessionService implements AgentApplication {
           .catch(() => []);
         const skillsToIndex =
           fullCatalog.length > 0
-            ? fullCatalog.map((skill) => ({
+            ? fullCatalog.map(skill => ({
                 skillId: skill.name,
                 name: skill.name,
                 title: skill.runtime.title ?? skill.catalogTitle ?? skill.name,
@@ -3584,10 +3577,10 @@ export class SessionService implements AgentApplication {
                 deliveryKind: skill.runtime.deliveryKind,
                 digest: skill.digest,
                 ...(skill.runtime.studioPhrases.length > 0
-                  ? { triggers: skill.runtime.studioPhrases }
+                  ? {triggers: skill.runtime.studioPhrases}
                   : {}),
               }))
-            : params.skills.map((skill) => ({
+            : params.skills.map(skill => ({
                 skillId: skill.name,
                 name: skill.name,
                 title: skill.catalogTitle ?? skill.name,
@@ -3595,14 +3588,14 @@ export class SessionService implements AgentApplication {
                 version: skill.version ?? '1.0.0',
                 digest: skill.digest,
                 ...(skill.deliveryKind
-                  ? { deliveryKind: skill.deliveryKind }
+                  ? {deliveryKind: skill.deliveryKind}
                   : {}),
               }));
         if (skillsToIndex.length > 0) {
           const catalogDigest = createHash('sha256')
             .update(
               `${params.identity.orgId}:${skillsToIndex
-                .map((s) => `${s.name}@${s.version}:${s.digest}`)
+                .map(s => `${s.name}@${s.version}:${s.digest}`)
                 .sort()
                 .join('|')}`,
             )
@@ -3619,17 +3612,17 @@ export class SessionService implements AgentApplication {
               .indexSkills({
                 identity: params.identity,
                 embeddingVersion: 'v1',
-                skills: skillsToIndex.map((item) => ({
+                skills: skillsToIndex.map(item => ({
                   skillId: item.skillId,
                   name: item.name,
                   title: item.title,
                   description: item.description,
                   version: item.version,
                   ...(item.deliveryKind
-                    ? { deliveryKind: item.deliveryKind }
+                    ? {deliveryKind: item.deliveryKind}
                     : {}),
                   ...('triggers' in item && Array.isArray(item.triggers)
-                    ? { triggers: item.triggers as readonly string[] }
+                    ? {triggers: item.triggers as readonly string[]}
                     : {}),
                 })),
               })

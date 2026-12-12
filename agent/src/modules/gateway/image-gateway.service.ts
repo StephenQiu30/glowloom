@@ -1,8 +1,8 @@
-import { createOpenAI } from '@ai-sdk/openai';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { generateImage } from 'ai';
-import { z } from 'zod';
-import type { GatewayMediaRequest } from '../../generated/proto/glowloom/agent/runtime.js';
+import {createOpenAI} from '@ai-sdk/openai';
+import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
+import {generateImage} from 'ai';
+import {z} from 'zod';
+import type {GatewayMediaRequest} from '../../generated/proto/glowloom/agent/runtime.js';
 
 const endpoints = {
   openai: 'https://api.openai.com/v1',
@@ -38,7 +38,7 @@ export async function runGatewayImage(
     /[\r\n\0]/.test(request.api_key)
   )
     throw new Error('Invalid image channel');
-  const { model, prompt, n, ...params } = payloadSchema.parse(
+  const {model, prompt, n, ...params} = payloadSchema.parse(
     JSON.parse(Buffer.from(request.payload).toString('utf8')),
   );
   let receipt: Buffer | undefined;
@@ -74,17 +74,17 @@ export async function runGatewayImage(
       response.headers.get('x-tt-logid') ??
       '';
     return new Response(new Uint8Array(receipt), {
-      headers: { 'content-type': 'application/json' },
+      headers: {'content-type': 'application/json'},
     });
   };
-  const options = { baseURL, apiKey: request.api_key, fetch: transport };
+  const options = {baseURL, apiKey: request.api_key, fetch: transport};
   const imageModel =
     adapter === 'openai'
       ? createOpenAI(options).image(model)
-      : createOpenAICompatible({ ...options, name: 'compatible' }).imageModel(
+      : createOpenAICompatible({...options, name: 'compatible'}).imageModel(
           model,
         );
-  const { size, ...rest } = params;
+  const {size, ...rest} = params;
   const result = await generateImage({
     model: imageModel,
     prompt,
@@ -92,14 +92,14 @@ export async function runGatewayImage(
     maxRetries: 0,
     abortSignal: signal,
     ...(adapter === 'openai' && typeof size === 'string'
-      ? { size: size as `${number}x${number}` }
+      ? {size: size as `${number}x${number}`}
       : {}),
     providerOptions:
-      adapter === 'openai' ? { openai: rest } : { compatible: params },
+      adapter === 'openai' ? {openai: rest} : {compatible: params},
   });
   if (!receipt || result.images.length !== 1)
     throw new Error('Missing image receipt');
-  return { receipt, requestId };
+  return {receipt, requestId};
 }
 
 export async function readReceipt(

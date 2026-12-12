@@ -1,7 +1,7 @@
-import { describe, expect, it } from '@jest/globals';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { generateImage, generateText } from 'ai';
+import {describe, expect, it} from '@jest/globals';
+import {createOpenAI} from '@ai-sdk/openai';
+import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
+import {generateImage, generateText} from 'ai';
 
 describe('provider SDK contracts with stubbed transport', () => {
   it.each([
@@ -19,7 +19,7 @@ describe('provider SDK contracts with stubbed transport', () => {
           expect(new Headers(init?.headers).get('authorization')).toBe(
             'Bearer fixture',
           );
-          expect(JSON.parse(String(init?.body))).toMatchObject({ model: id });
+          expect(JSON.parse(String(init?.body))).toMatchObject({model: id});
           return Response.json({
             id: 'chatcmpl-example',
             created: 1,
@@ -27,18 +27,18 @@ describe('provider SDK contracts with stubbed transport', () => {
             choices: [
               {
                 index: 0,
-                message: { role: 'assistant', content: 'ok' },
+                message: {role: 'assistant', content: 'ok'},
                 finish_reason: 'stop',
               },
             ],
-            usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+            usage: {prompt_tokens: 2, completion_tokens: 1, total_tokens: 3},
           });
         },
       };
       const model =
         name === 'openai'
           ? createOpenAI(options).chat(id)
-          : createOpenAICompatible({ ...options, name }).chatModel(id);
+          : createOpenAICompatible({...options, name}).chatModel(id);
       const result = await generateText({
         model,
         prompt: 'ping',
@@ -66,7 +66,7 @@ describe('provider SDK contracts with stubbed transport', () => {
         });
         return Response.json({
           created: 1,
-          data: [{ b64_json: 'iVBORw0KGgo=' }],
+          data: [{b64_json: 'iVBORw0KGgo='}],
         });
       },
     });
@@ -79,7 +79,7 @@ describe('provider SDK contracts with stubbed transport', () => {
   });
 });
 
-import { runGatewayImage } from '../src/modules/gateway/image-gateway.service.js';
+import {runGatewayImage} from '../src/modules/gateway/image-gateway.service.js';
 
 describe('Agent image gateway', () => {
   it.each([
@@ -88,21 +88,21 @@ describe('Agent image gateway', () => {
       'https://api.openai.com/v1',
       '/images/generations',
       'gpt-image-2.5-flare',
-      { quality: 'high', size: '1024x1024' },
+      {quality: 'high', size: '1024x1024'},
     ],
     [
       'volcengine_ark',
       'https://ark.cn-beijing.volces.com/api/v3',
       '/images/generations',
       'doubao-seedream-4-0-250828',
-      { size: '2K', response_format: 'b64_json', watermark: false },
+      {size: '2K', response_format: 'b64_json', watermark: false},
     ],
     [
       'openrouter',
       'https://openrouter.ai/api/v1',
       '/images',
       'openai/gpt-image-2',
-      { provider: { allow_fallbacks: false, require_parameters: true } },
+      {provider: {allow_fallbacks: false, require_parameters: true}},
     ],
   ] as const)(
     'routes %s once and preserves billing',
@@ -110,8 +110,8 @@ describe('Agent image gateway', () => {
       let calls = 0;
       const raw = JSON.stringify({
         created: 1,
-        data: [{ b64_json: 'iVBORw0KGgo=' }],
-        usage: { input_tokens: 5, output_tokens: 7, total_tokens: 12 },
+        data: [{b64_json: 'iVBORw0KGgo='}],
+        usage: {input_tokens: 5, output_tokens: 7, total_tokens: 12},
       });
       const requestId = '359522ff-a843-4dd6-914e-d9d6348af33b';
       const result = await runGatewayImage(
@@ -122,7 +122,7 @@ describe('Agent image gateway', () => {
           api_key: 'fixture',
           timeout_ms: 1000,
           payload: Buffer.from(
-            JSON.stringify({ model, prompt: 'sun', ...params }),
+            JSON.stringify({model, prompt: 'sun', ...params}),
           ),
         },
         async (url, init) => {
@@ -135,9 +135,9 @@ describe('Agent image gateway', () => {
             adapter === 'volcengine_ark' ? requestId : null,
           );
           const sent = JSON.parse(String(init?.body));
-          expect(sent).toMatchObject({ model, prompt: 'sun', ...params });
+          expect(sent).toMatchObject({model, prompt: 'sun', ...params});
           if (adapter === 'volcengine_ark') expect(sent.n).toBeUndefined();
-          return new Response(raw, { headers: { 'x-request-id': 'req_123' } });
+          return new Response(raw, {headers: {'x-request-id': 'req_123'}});
         },
         new AbortController().signal,
       );
@@ -153,20 +153,20 @@ describe('Agent image gateway', () => {
       api_key: 'fixture',
       timeout_ms: 1000,
       payload: Buffer.from(
-        JSON.stringify({ model: 'gpt-image-1', prompt: 'sun' }),
+        JSON.stringify({model: 'gpt-image-1', prompt: 'sun'}),
       ),
     };
     let calls = 0;
     const send = async () => {
       calls++;
-      return new Response('failure', { status: 503 });
+      return new Response('failure', {status: 503});
     };
     const signal = new AbortController().signal;
     await expect(runGatewayImage(request, send, signal)).rejects.toThrow();
     expect(calls).toBe(0);
     await expect(
       runGatewayImage(
-        { ...request, base_url: 'https://api.openai.com/v1' },
+        {...request, base_url: 'https://api.openai.com/v1'},
         send,
         signal,
       ),
@@ -181,7 +181,7 @@ it('uses Responses for the published OpenAI text preset', async () => {
     apiKey: 'fixture',
     fetch: async (url, init) => {
       expect(String(url)).toBe('https://api.openai.com/v1/responses');
-      expect(JSON.parse(String(init?.body))).toMatchObject({ model });
+      expect(JSON.parse(String(init?.body))).toMatchObject({model});
       return Response.json({
         id: 'resp_fixture',
         object: 'response',
@@ -194,10 +194,10 @@ it('uses Responses for the published OpenAI text preset', async () => {
             id: 'msg_fixture',
             role: 'assistant',
             status: 'completed',
-            content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+            content: [{type: 'output_text', text: 'ok', annotations: []}],
           },
         ],
-        usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 },
+        usage: {input_tokens: 2, output_tokens: 1, total_tokens: 3},
       });
     },
   });

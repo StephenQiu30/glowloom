@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { Injectable, Optional } from '@nestjs/common';
-import type { Prisma } from '../../generated/prisma/client.js';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
-import type { KnowledgeQualityReport } from './structure-aware-chunker.service.js';
+import {randomUUID} from 'node:crypto';
+import {Injectable, Optional} from '@nestjs/common';
+import type {Prisma} from '../../generated/prisma/client.js';
+import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
+import type {KnowledgeQualityReport} from './structure-aware-chunker.service.js';
 
 export type KnowledgeSourceKind = 'script' | 'text_document' | 'canvas_note';
 export type KnowledgeAuditStatus = 'passed' | 'warned' | 'rejected' | 'failed';
@@ -113,10 +113,10 @@ function mapAuditRow(row: {
     sourceKind: row.sourceKind as KnowledgeSourceKind,
     sourceTitle: row.sourceTitle,
     sourceVersion: row.sourceVersion,
-    ...(row.generation ? { generation: row.generation } : {}),
+    ...(row.generation ? {generation: row.generation} : {}),
     indexMode: row.indexMode === 'lexical' ? 'lexical' : 'semantic',
     status: row.status as KnowledgeAuditStatus,
-    ...(row.failureCode ? { failureCode: row.failureCode } : {}),
+    ...(row.failureCode ? {failureCode: row.failureCode} : {}),
     parserVersion: row.parserVersion,
     chunkCount: row.chunkCount,
     totalChars: row.totalChars,
@@ -174,11 +174,11 @@ export class KnowledgeAuditRepository {
         sourceKind: input.sourceKind,
         sourceTitle: input.sourceTitle,
         sourceVersion: input.sourceVersion,
-        ...(input.generation ? { generation: input.generation } : {}),
+        ...(input.generation ? {generation: input.generation} : {}),
         indexMode,
         status: input.report.status,
         ...(input.report.failureCode
-          ? { failureCode: input.report.failureCode }
+          ? {failureCode: input.report.failureCode}
           : {}),
         parserVersion: input.report.parserVersion,
         chunkCount: input.report.chunkCount,
@@ -242,7 +242,7 @@ export class KnowledgeAuditRepository {
   ): Promise<KnowledgeIngestionAuditRecord | undefined> {
     if (!this.prisma) return this.memAudits.get(id);
     const row = await this.prisma.client.knowledgeIngestionAudit.findUnique({
-      where: { id },
+      where: {id},
     });
     return row ? mapAuditRow(row) : undefined;
   }
@@ -258,7 +258,7 @@ export class KnowledgeAuditRepository {
     const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
     if (!this.prisma) {
       return [...this.memAudits.values()]
-        .filter((item) => {
+        .filter(item => {
           if (filter.projectId && item.projectId !== filter.projectId)
             return false;
           if (filter.status && item.status !== filter.status) return false;
@@ -271,18 +271,18 @@ export class KnowledgeAuditRepository {
     }
     const rows = await this.prisma.client.knowledgeIngestionAudit.findMany({
       where: {
-        ...(filter.projectId ? { projectId: filter.projectId } : {}),
-        ...(filter.status ? { status: filter.status } : {}),
-        ...(filter.sourceKind ? { sourceKind: filter.sourceKind } : {}),
+        ...(filter.projectId ? {projectId: filter.projectId} : {}),
+        ...(filter.status ? {status: filter.status} : {}),
+        ...(filter.sourceKind ? {sourceKind: filter.sourceKind} : {}),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: {createdAt: 'desc'},
       take: limit,
     });
     return rows.map(mapAuditRow);
   }
 
   async getProjectSummaries(limit = 50): Promise<ProjectKnowledgeSummary[]> {
-    const audits = await this.listAudits({ limit: 500 });
+    const audits = await this.listAudits({limit: 500});
     const byProject = new Map<string, KnowledgeIngestionAuditRecord[]>();
     for (const audit of audits) {
       const list = byProject.get(audit.projectId) ?? [];
@@ -292,7 +292,7 @@ export class KnowledgeAuditRepository {
     const summaries: ProjectKnowledgeSummary[] = [];
     for (const [projectId, list] of byProject.entries()) {
       const latest = list[0]!;
-      const sourceIds = new Set(list.map((a) => a.sourceId));
+      const sourceIds = new Set(list.map(a => a.sourceId));
       const count = list.length;
       const sum = (fn: (a: KnowledgeIngestionAuditRecord) => number) =>
         list.reduce((acc, item) => acc + fn(item), 0);
@@ -301,24 +301,24 @@ export class KnowledgeAuditRepository {
         orgId: latest.orgId,
         totalAudits: count,
         distinctSources: sourceIds.size,
-        passedCount: list.filter((a) => a.status === 'passed').length,
-        warnedCount: list.filter((a) => a.status === 'warned').length,
-        rejectedCount: list.filter((a) => a.status === 'rejected').length,
-        failedCount: list.filter((a) => a.status === 'failed').length,
-        totalChunks: sum((a) => a.chunkCount),
+        passedCount: list.filter(a => a.status === 'passed').length,
+        warnedCount: list.filter(a => a.status === 'warned').length,
+        rejectedCount: list.filter(a => a.status === 'rejected').length,
+        failedCount: list.filter(a => a.status === 'failed').length,
+        totalChunks: sum(a => a.chunkCount),
         avgOrphanRatio: Number(
-          (sum((a) => a.orphanChunkRatio) / count).toFixed(4),
+          (sum(a => a.orphanChunkRatio) / count).toFixed(4),
         ),
         avgDuplicateRatio: Number(
-          (sum((a) => a.duplicateRatio) / count).toFixed(4),
+          (sum(a => a.duplicateRatio) / count).toFixed(4),
         ),
         avgHeadingCoverage: Number(
-          (sum((a) => a.headingCoverage) / count).toFixed(4),
+          (sum(a => a.headingCoverage) / count).toFixed(4),
         ),
         avgReusedVectorRatio: Number(
-          (sum((a) => a.reusedVectorRatio) / count).toFixed(4),
+          (sum(a => a.reusedVectorRatio) / count).toFixed(4),
         ),
-        ...(latest.generation ? { latestGeneration: latest.generation } : {}),
+        ...(latest.generation ? {latestGeneration: latest.generation} : {}),
         latestIndexMode: latest.indexMode,
         lastAuditedAt: latest.createdAt,
       });

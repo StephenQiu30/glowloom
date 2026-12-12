@@ -6,17 +6,17 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { RpcException } from '@nestjs/microservices';
+import {RpcException} from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
-import { Observable } from 'rxjs';
-import { z } from 'zod';
+import {Observable} from 'rxjs';
+import {z} from 'zod';
 import {
   AgentRpcExceptionFilter,
   mapAgentErrorToGrpcStatus,
 } from '../../../common/errors/rpc-exception.filter.js';
-import { ServiceAuthGuard } from '../../../common/guards/service-auth.guard.js';
-import { TraceContextInterceptor } from '../../../common/interceptors/trace-context.interceptor.js';
-import { AGENT_APPLICATION_TOKEN } from '../../../common/tokens.js';
+import {ServiceAuthGuard} from '../../../common/guards/service-auth.guard.js';
+import {TraceContextInterceptor} from '../../../common/interceptors/trace-context.interceptor.js';
+import {AGENT_APPLICATION_TOKEN} from '../../../common/tokens.js';
 import {
   AgentRuntimeControllerMethods,
   DirectCreationAction,
@@ -54,16 +54,16 @@ import {
   type UpdateSessionRequest,
   type UpsertUserPreferenceRequest,
 } from '../../../generated/proto/glowloom/agent/runtime.js';
-import { getTraceContext } from '../../../infrastructure/observability/trace-context.store.js';
-import { AgentError } from '../../../common/errors/agent.errors.js';
+import {getTraceContext} from '../../../infrastructure/observability/trace-context.store.js';
+import {AgentError} from '../../../common/errors/agent.errors.js';
 import type {
   AgentApplication,
   Identity,
   RunEvent,
 } from '../../session/session.types.js';
 
-import type { RunProjectEvidenceIndexPage } from '../../orchestration/temporal/project-evidence-index.contracts.js';
-import type { ProjectEvidenceVectorScope } from '../../../infrastructure/milvus/project-evidence-milvus-index.service.js';
+import type {RunProjectEvidenceIndexPage} from '../../orchestration/temporal/project-evidence-index.contracts.js';
+import type {ProjectEvidenceVectorScope} from '../../../infrastructure/milvus/project-evidence-milvus-index.service.js';
 
 export const PROJECT_EVIDENCE_INDEX_RUNNER = Symbol(
   'PROJECT_EVIDENCE_INDEX_RUNNER',
@@ -121,8 +121,8 @@ function parseIdentity(raw: ProtoIdentity | undefined): Identity {
   return {
     actorId,
     projectId,
-    ...(raw?.org_id?.trim() ? { orgId: raw.org_id.trim() } : {}),
-    ...(raw?.scope_id?.trim() ? { scopeId: raw.scope_id.trim() } : {}),
+    ...(raw?.org_id?.trim() ? {orgId: raw.org_id.trim()} : {}),
+    ...(raw?.scope_id?.trim() ? {scopeId: raw.scope_id.trim()} : {}),
   };
 }
 
@@ -145,8 +145,8 @@ function toPayloadResponse(statusCode: number, body: unknown) {
 }
 
 async function runPayloadUnary(
-  fn: () => Promise<{ status_code: number; payload_json: Uint8Array }>,
-): Promise<{ status_code: number; payload_json: Uint8Array }> {
+  fn: () => Promise<{status_code: number; payload_json: Uint8Array}>,
+): Promise<{status_code: number; payload_json: Uint8Array}> {
   try {
     return await fn();
   } catch (error: unknown) {
@@ -234,7 +234,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
     try {
       const skills = await this.service.listBuiltinSkills(projectId);
       return {
-        skills: skills.map((skill) => ({
+        skills: skills.map(skill => ({
           name: skill.name,
           title: skill.title,
           description: skill.description,
@@ -269,7 +269,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
         identity,
         requestId: request.request_id ?? '',
         title: request.title || 'Untitled',
-        ...(request.canvas_id ? { canvasId: request.canvas_id } : {}),
+        ...(request.canvas_id ? {canvasId: request.canvas_id} : {}),
       });
       return toPayloadResponse(201, session);
     });
@@ -309,11 +309,9 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
       const session = await this.service.updateSession({
         identity,
         sessionId: request.session_id ?? '',
-        ...(request.title !== undefined ? { title: request.title } : {}),
-        ...(request.pinned !== undefined ? { pinned: request.pinned } : {}),
-        ...(request.archived !== undefined
-          ? { archived: request.archived }
-          : {}),
+        ...(request.title !== undefined ? {title: request.title} : {}),
+        ...(request.pinned !== undefined ? {pinned: request.pinned} : {}),
+        ...(request.archived !== undefined ? {archived: request.archived} : {}),
       });
       return toPayloadResponse(200, session);
     });
@@ -337,18 +335,18 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
         requestId: request.request_id ?? '',
         goal: request.goal ?? '',
         manifest: parseJsonBytes(request.manifest_json) ?? {},
-        ...(inputPayload ? { input: inputPayload } : {}),
-        ...(request.content_hash ? { contentHash: request.content_hash } : {}),
+        ...(inputPayload ? {input: inputPayload} : {}),
+        ...(request.content_hash ? {contentHash: request.content_hash} : {}),
         ...(request.retry_of_run_id
-          ? { retryOfRunId: request.retry_of_run_id }
+          ? {retryOfRunId: request.retry_of_run_id}
           : {}),
         expectedExecutionRevision: Number(
           request.expected_execution_revision ?? 0,
         ),
         ...(request.budget_micros !== undefined
-          ? { budgetMicros: Number(request.budget_micros) }
+          ? {budgetMicros: Number(request.budget_micros)}
           : {}),
-        ...(traceparent ? { traceparent } : {}),
+        ...(traceparent ? {traceparent} : {}),
       });
       return toPayloadResponse(202, accepted);
     });
@@ -452,7 +450,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
 
   @UseGuards(ServiceAuthGuard)
   streamRunEvents(request: StreamRunEventsRequest): Observable<RunEventFrame> {
-    return new Observable<RunEventFrame>((subscriber) => {
+    return new Observable<RunEventFrame>(subscriber => {
       const buffered: RunEvent[] = [];
       let replaying = true;
       let stopped = false;
@@ -490,7 +488,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
             throw new AgentError('invalid_request', 'run_id is required');
           }
 
-          unsubscribe = this.service.subscribeRunEvents(runId, (event) => {
+          unsubscribe = this.service.subscribeRunEvents(runId, event => {
             if (stopped) return;
             if (replaying) {
               buffered.push(event);
@@ -553,7 +551,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
       return {
         accepted: result.accepted,
         stopped: result.stopped,
-        ...(result.keepPolling ? { keep_polling: true } : {}),
+        ...(result.keepPolling ? {keep_polling: true} : {}),
       };
     } catch {
       throw new RpcException({
@@ -580,7 +578,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
         message: 'PROJECT_EVIDENCE_CLEANUP_UNAVAILABLE',
       });
     }
-    const { scope, vector_ids: ids } = result.data;
+    const {scope, vector_ids: ids} = result.data;
     try {
       await this.cleanupVectors(
         {
@@ -636,7 +634,7 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
           pref_key: request.pref_key,
           pref_value: request.pref_value,
           ...(request.source_run_id
-            ? { source_run_id: request.source_run_id }
+            ? {source_run_id: request.source_run_id}
             : {}),
         },
       );
@@ -663,6 +661,6 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
 
   async checkHealth(): Promise<HealthResponse> {
     const ok = await this.service.ready();
-    return { status: ok ? 'SERVING' : 'NOT_SERVING' };
+    return {status: ok ? 'SERVING' : 'NOT_SERVING'};
   }
 }

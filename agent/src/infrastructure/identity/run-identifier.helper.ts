@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import {createHash} from 'node:crypto';
+import {z} from 'zod';
 
 /** Derives a stable child identity for persisted runs, submissions and approval receipts. */
 export function runIdentifier(namespace: string, label: string): string {

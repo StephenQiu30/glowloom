@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { ScriptChunk, ScriptFactCandidate } from './rag.types.js';
+import {Injectable} from '@nestjs/common';
+import type {ScriptChunk, ScriptFactCandidate} from './rag.types.js';
 
 export interface EntityAppearance {
   episodeId: string;
@@ -23,7 +23,7 @@ export interface EntityFactEntry {
 export interface EntityGraphNode {
   entity: string;
   appearances: EntityAppearance[];
-  relatedEntities: Array<{ entity: string; coOccurrenceCount: number }>;
+  relatedEntities: Array<{entity: string; coOccurrenceCount: number}>;
   facts: EntityFactEntry[];
 }
 
@@ -80,19 +80,19 @@ export class EntityGraphIndexService {
         const mentioned = [
           ...new Set([...chunk.speakers, ...(chunk.entityMentions ?? [])]),
         ]
-          .map((e) => e.trim())
-          .filter((e) => e.length >= 2);
+          .map(e => e.trim())
+          .filter(e => e.length >= 2);
         if (mentioned.length === 0) continue;
 
         const snippet = chunk.text.replace(/\s+/g, ' ').trim().slice(0, 160);
         for (const entity of mentioned) {
           const node = ensureNode(entity);
-          const coEntities = mentioned.filter((other) => other !== entity);
+          const coEntities = mentioned.filter(other => other !== entity);
           node.appearances.push({
             episodeId: ep.episodeId,
-            ...(ep.episodeTitle ? { episodeTitle: ep.episodeTitle } : {}),
-            ...(chunk.sceneHeading ? { sceneHeading: chunk.sceneHeading } : {}),
-            ...(chunk.sceneNumber ? { sceneNumber: chunk.sceneNumber } : {}),
+            ...(ep.episodeTitle ? {episodeTitle: ep.episodeTitle} : {}),
+            ...(chunk.sceneHeading ? {sceneHeading: chunk.sceneHeading} : {}),
+            ...(chunk.sceneNumber ? {sceneNumber: chunk.sceneNumber} : {}),
             startOffset: chunk.startOffset,
             endOffset: chunk.endOffset,
             coEntities,
@@ -111,14 +111,14 @@ export class EntityGraphIndexService {
             ...(fact.entities ?? []),
           ]),
         ]
-          .map((e) => e.trim())
-          .filter((e) => e.length >= 2);
+          .map(e => e.trim())
+          .filter(e => e.length >= 2);
         for (const entity of factEntities) {
           const node = ensureNode(entity);
           node.facts.push({
             episodeId: ep.episodeId,
-            ...(fact.sceneHeading ? { sceneHeading: fact.sceneHeading } : {}),
-            ...(fact.speaker ? { speaker: fact.speaker } : {}),
+            ...(fact.sceneHeading ? {sceneHeading: fact.sceneHeading} : {}),
+            ...(fact.speaker ? {speaker: fact.speaker} : {}),
             polarity: fact.polarity,
             statement: fact.statement,
           });

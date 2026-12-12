@@ -1,7 +1,7 @@
-import { z } from 'zod';
-import { draftCardKind } from './skill-draft-result.parser.js';
-import type { DomainSnapshot } from './skill-domains.loader.js';
-import type { DynamicSkillPackage } from './skill.types.js';
+import {type z} from 'zod';
+import {draftCardKind} from './skill-draft-result.parser.js';
+import type {DomainSnapshot} from './skill-domains.loader.js';
+import type {DynamicSkillPackage} from './skill.types.js';
 
 const validCardKinds = new Set(draftCardKind.options);
 
@@ -26,7 +26,7 @@ export function hasRuntimeContract(pkg: DynamicSkillPackage): boolean {
 export function dynamicSkillToDomainSnapshot(
   pkg: DynamicSkillPackage,
 ): DomainSnapshot {
-  const { runtime } = pkg;
+  const {runtime} = pkg;
   const parsedCardKinds = runtime.deliveryKinds.filter(
     (k): k is z.infer<typeof draftCardKind> =>
       validCardKinds.has(k as z.infer<typeof draftCardKind>),
@@ -38,18 +38,18 @@ export function dynamicSkillToDomainSnapshot(
           type: 'evidence-review',
           description: pkg.description,
           ...(runtime.deliveryMinEpisodes !== undefined
-            ? { minEpisodes: runtime.deliveryMinEpisodes }
+            ? {minEpisodes: runtime.deliveryMinEpisodes}
             : {}),
         }
       : runtime.deliveryKind === 'shot-field'
-        ? { type: 'shot-field', description: pkg.description }
+        ? {type: 'shot-field', description: pkg.description}
         : runtime.deliveryKind === 'canvas-cards'
           ? {
               type: 'canvas-cards',
               description: pkg.description,
               kinds: parsedCardKinds.length > 0 ? parsedCardKinds : ['shot'],
               ...(runtime.deliveryCount !== undefined
-                ? { count: runtime.deliveryCount }
+                ? {count: runtime.deliveryCount}
                 : {}),
             }
           : {
@@ -62,12 +62,12 @@ export function dynamicSkillToDomainSnapshot(
 
   const optionalTools = new Set(runtime.optionalTools);
   const tools: DomainSnapshot['contract']['tools'] = runtime.tools.map(
-    (toolName) => ({
+    toolName => ({
       name: toolName,
       effect: 'read' as const,
       optional: optionalTools.has(toolName),
       // Until Go advertises a schema, the declaration accepts no input.
-      inputSchema: { type: 'object' as const, not: {} },
+      inputSchema: {type: 'object' as const, not: {}},
     }),
   );
 
@@ -90,10 +90,10 @@ export function dynamicSkillToDomainSnapshot(
       source: runtime.source ?? `glowloom:${pkg.sourceKind}`,
       appliesTo: pkg.description,
       ...(runtime.studioPhrases.length > 0
-        ? { studioPhrases: runtime.studioPhrases }
+        ? {studioPhrases: runtime.studioPhrases}
         : {}),
       excludes: 'Out of scope tasks',
-      input: { type: 'text', description: 'User creative goal' },
+      input: {type: 'text', description: 'User creative goal'},
       output,
       scope: runtime.scope,
       skills: [pkg.name],
@@ -103,7 +103,7 @@ export function dynamicSkillToDomainSnapshot(
     digest: pkg.digest,
     allowPartial: optionalTools.size > 0,
     ...(runtime.reasoningEffort
-      ? { reasoningEffort: runtime.reasoningEffort }
+      ? {reasoningEffort: runtime.reasoningEffort}
       : {}),
   };
 }

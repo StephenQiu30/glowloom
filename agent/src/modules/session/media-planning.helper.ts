@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import {z} from 'zod';
 
 const preference = z.strictObject({
   model_key: z.string().min(1).max(200).optional(),
@@ -21,11 +21,9 @@ export function mediaPlanningContext(
   const selected = Object.keys(choices).length
     ? '本轮创作者的媒体设置（未指定的字段由你选择）：' + JSON.stringify(choices)
     : '';
-  const tools = new Set(
-    toolNames.map((name) => name.replace(/^glowloom_/, '')),
-  );
-  const quoteTools = ['operation_quote', 'operation_batch_quote'].filter(
-    (name) => tools.has(name),
+  const tools = new Set(toolNames.map(name => name.replace(/^glowloom_/, '')));
+  const quoteTools = ['operation_quote', 'operation_batch_quote'].filter(name =>
+    tools.has(name),
   );
   if (!tools.has('catalog_models') || !quoteTools.length) return selected;
   return [

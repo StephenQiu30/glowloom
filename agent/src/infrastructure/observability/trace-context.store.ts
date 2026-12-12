@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import {AsyncLocalStorage} from 'node:async_hooks';
 
 export interface RequestTraceContext {
   traceparent?: string;
@@ -14,7 +14,7 @@ export function runWithTraceContext<T>(
   callback: () => T,
 ): T {
   const current = storage.getStore();
-  return storage.run({ ...current, ...context }, callback);
+  return storage.run({...current, ...context}, callback);
 }
 
 export function getTraceContext(): RequestTraceContext | undefined {

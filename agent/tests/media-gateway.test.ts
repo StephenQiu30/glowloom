@@ -1,6 +1,6 @@
-import { describe, expect, it } from '@jest/globals';
-import { runGatewayMedia } from '../src/modules/gateway/media-gateway.service.js';
-import type { GatewayMediaRequest } from '../src/generated/proto/glowloom/agent/runtime.js';
+import {describe, expect, it} from '@jest/globals';
+import {runGatewayMedia} from '../src/modules/gateway/media-gateway.service.js';
+import type {GatewayMediaRequest} from '../src/generated/proto/glowloom/agent/runtime.js';
 
 const signal = new AbortController().signal;
 const id = '359522ff-a843-4dd6-914e-d9d6348af33b';
@@ -16,7 +16,7 @@ const video: GatewayMediaRequest = {
   payload: Buffer.from(
     JSON.stringify({
       model: 'seedance',
-      content: [{ type: 'text', text: 'sun' }],
+      content: [{type: 'text', text: 'sun'}],
       duration: 5,
     }),
   ),
@@ -32,7 +32,7 @@ const speech = {
       req_params: {
         text: 'hello',
         speaker: 'fixture',
-        audio_params: { format: 'mp3' },
+        audio_params: {format: 'mp3'},
       },
     }),
   ),
@@ -43,7 +43,7 @@ describe('SDK media dispatch', () => {
     'openrouter',
     'volcengine_avatar',
     'volcengine_motion',
-  ])('starts and queries %s separately', async (adapter) => {
+  ])('starts and queries %s separately', async adapter => {
     const visual =
       adapter === 'volcengine_avatar' || adapter === 'volcengine_motion';
     const router = adapter === 'openrouter';
@@ -59,9 +59,9 @@ describe('SDK media dispatch', () => {
         ? '/videos'
         : '/contents/generations/tasks';
     const payload = visual
-      ? { req_key: 'seedance' }
+      ? {req_key: 'seedance'}
       : router
-        ? { model: 'seedance', prompt: 'sun' }
+        ? {model: 'seedance', prompt: 'sun'}
         : JSON.parse(Buffer.from(video.payload).toString());
     const input = {
       ...video,
@@ -82,8 +82,8 @@ describe('SDK media dispatch', () => {
         expect(JSON.parse(String(init?.body))).toEqual(payload);
       return Response.json(
         visual
-          ? { code: 10000, data: { task_id: 'task_1', status: 'processing' } }
-          : { id: 'task_1', status: 'running' },
+          ? {code: 10000, data: {task_id: 'task_1', status: 'processing'}}
+          : {id: 'task_1', status: 'running'},
       );
     };
     const start = await runGatewayMedia(input, send, signal);
@@ -94,7 +94,7 @@ describe('SDK media dispatch', () => {
         task_id: 'task_1',
         payload: visual
           ? Buffer.from(
-              JSON.stringify({ req_key: 'seedance', task_id: 'task_1' }),
+              JSON.stringify({req_key: 'seedance', task_id: 'task_1'}),
             )
           : Buffer.alloc(0),
       },
@@ -121,7 +121,7 @@ describe('SDK media dispatch', () => {
         expect(h.get('x-api-request-id')).toBe(id);
         expect(h.get('x-api-resource-id')).toBe(speech.model_id);
         return new Response(raw, {
-          headers: { 'Content-Type': 'text/event-stream' },
+          headers: {'Content-Type': 'text/event-stream'},
         });
       },
       signal,
@@ -131,11 +131,11 @@ describe('SDK media dispatch', () => {
   });
   it('preserves original duration for Omni Audio', async () => {
     const payload = Buffer.from(
-      JSON.stringify({ model: 'seed-audio-1.0', text_prompt: 'test' }),
+      JSON.stringify({model: 'seed-audio-1.0', text_prompt: 'test'}),
     );
     const result = await runGatewayMedia(
-      { ...speech, model_id: 'seed-audio-1.0', payload },
-      async (url) => {
+      {...speech, model_id: 'seed-audio-1.0', payload},
+      async url => {
         expect(String(url)).toBe(speech.base_url + '/tts/create');
         return Response.json({
           audio: 'SUQzAAAA',
@@ -154,8 +154,8 @@ describe('SDK media dispatch', () => {
       throw new Error('timeout');
     };
     for (const input of [
-      { ...video, task_id: '../bad' },
-      { ...speech, base_url: 'https://invalid.example' },
+      {...video, task_id: '../bad'},
+      {...speech, base_url: 'https://invalid.example'},
     ])
       await expect(runGatewayMedia(input, send, signal)).rejects.toThrow();
     expect(calls).toBe(0);

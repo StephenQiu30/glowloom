@@ -599,3 +599,29 @@ func TestLostQuiescedGrantReplyRebindsOriginalContinuationToRegisteredNewOwner(t
 		t.Fatal("old proof reopened a newer decision")
 	}
 }
+
+func TestDecisionLeaseRejectsStaleRetry(t *testing.T) {
+	s, a, _ := fixture(t)
+	d := decide(t, s, a, "pause", 1)
+	now := time.Now().Add(time.Second)
+	first, ok, err := s.ClaimDecision(t.Context(), now)
+	if err != nil || !ok || first.DecisionID != d.DecisionID {
+		t.Fatal("initial claim", err)
+	}
+	second, ok, err := s.ClaimDecision(t.Context(), now.Add(31*time.Second))
+	if err != nil || !ok || second.DecisionID != d.DecisionID {
+		t.Fatal("takeover", err)
+	}
+	if err := s.RetryDecision(t.Context(), first, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.ClaimDecision(t.Context(), now.Add(32*time.Second)); err != nil || ok {
+		t.Fatal("stale retry released active lease", err)
+	}
+	if err := s.RetryDecision(t.Context(), second, now); err != nil {
+		t.Fatal(err)
+	}
+	if third, ok, err := s.ClaimDecision(t.Context(), now.Add(33*time.Second)); err != nil || !ok || third.DecisionID != d.DecisionID {
+		t.Fatal("owner retry", err)
+	}
+}

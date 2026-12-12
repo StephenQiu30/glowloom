@@ -1,7 +1,7 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { expect, it } from '@jest/globals';
+import {expect, it} from '@jest/globals';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
@@ -10,17 +10,17 @@ import {
   builtinSkillCatalog,
   resolveBuiltinSkills,
 } from '../src/modules/skill/skill-catalog.service.js';
-import { SkillRegistry } from '../src/modules/skill/skill-definition.loader.js';
+import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
 
 it('publishes a standard mounted method and pins changes to its companion files', async () => {
   const temp = await mkdtemp(path.join(tmpdir(), 'glowloom-methods-'));
   try {
     const root = path.join(temp, '.agents', 'skills');
     const registry = new SkillRegistry([root]);
-    await mkdir(root, { recursive: true });
+    await mkdir(root, {recursive: true});
     expect(await registry.discover()).toHaveLength(0);
     const dir = path.join(root, 'new-camera');
-    await mkdir(path.join(dir, 'agents'), { recursive: true });
+    await mkdir(path.join(dir, 'agents'), {recursive: true});
     await writeFile(
       path.join(dir, 'SKILL.md'),
       '---\nname: new-camera\ndescription: Choose a lens.\nallowed-tools: Bash\nmetadata:\n  glowloom-output: image\n---\n# 镜头方法\n使用参考表。',
@@ -34,7 +34,7 @@ it('publishes a standard mounted method and pins changes to its companion files'
       title: '镜头方法',
       generation_kind: 'image',
     });
-    const selection = [{ name: method.name, digest: method.digest }];
+    const selection = [{name: method.name, digest: method.digest}];
     expect(resolveBuiltinSkills([method], selection)).toEqual({
       skills: [method],
     });
@@ -44,7 +44,7 @@ it('publishes a standard mounted method and pins changes to its companion files'
     ).toHaveProperty('error');
     expect(method.tree.entries['lens.md']).toBeDefined();
   } finally {
-    await rm(temp, { recursive: true, force: true });
+    await rm(temp, {recursive: true, force: true});
   }
 });
 
@@ -76,7 +76,7 @@ it('includes both complete published suites with their notices, resources and no
   });
   for (const kind of ['image', 'video']) {
     const pkg = entries.find(
-      (entry) => entry.name === 'short-drama-' + kind + '-prompts',
+      entry => entry.name === 'short-drama-' + kind + '-prompts',
     )!;
     expect(pkg.tree.entries['references/format-spec.md']).toBeDefined();
     expect(builtinSkillCatalog([pkg])[0]).toMatchObject({

@@ -1,8 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type {
-  EvidenceCandidate,
-  RankedEvidenceCandidate,
-} from './rag.types.js';
+import {Injectable} from '@nestjs/common';
+import type {EvidenceCandidate, RankedEvidenceCandidate} from './rag.types.js';
 
 export interface RankedCandidateList {
   query: string;
@@ -77,9 +74,9 @@ export class RrfRerankerService {
             ...existing.item,
             title: mergedTitle,
             excerpt: mergedExcerpt,
-            ...(mergedVectorId ? { vectorId: mergedVectorId } : {}),
-            ...(mergedMode ? { retrievalMode: mergedMode } : {}),
-            ...(mergedExact ? { exact: true } : {}),
+            ...(mergedVectorId ? {vectorId: mergedVectorId} : {}),
+            ...(mergedMode ? {retrievalMode: mergedMode} : {}),
+            ...(mergedExact ? {exact: true} : {}),
           };
         } else {
           fused.set(key, {
@@ -93,7 +90,7 @@ export class RrfRerankerService {
     }
 
     const sorted: RankedEvidenceCandidate[] = [...fused.values()]
-      .map((entry) => ({
+      .map(entry => ({
         ...entry.item,
         rrfScore: Number(entry.score.toFixed(6)),
         matchedQueries: [...entry.queries],

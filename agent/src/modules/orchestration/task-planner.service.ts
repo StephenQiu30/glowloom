@@ -1,8 +1,8 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
-import { z } from 'zod';
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
-import type { PipelineDefinition } from './pipelines/pipeline-engine.service.js';
+import {Injectable, Optional} from '@nestjs/common';
+import {createHash, randomUUID} from 'node:crypto';
+import {z} from 'zod';
+import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
+import type {PipelineDefinition} from './pipelines/pipeline-engine.service.js';
 import type {
   GatewayTextGenerator,
   IntentClassification,
@@ -122,11 +122,11 @@ export function validateDagPlan(
   const layers: TaskPlanStep[][] = [];
   let remaining = steps.length;
   let frontier = steps
-    .filter((s) => (inDegree.get(s.stepId) ?? 0) === 0)
-    .map((s) => s.stepId);
+    .filter(s => (inDegree.get(s.stepId) ?? 0) === 0)
+    .map(s => s.stepId);
 
   while (frontier.length > 0) {
-    const currentLayer = frontier.map((id) => byId.get(id)!);
+    const currentLayer = frontier.map(id => byId.get(id)!);
     layers.push(currentLayer);
     remaining -= currentLayer.length;
     const nextFrontier: string[] = [];
@@ -149,7 +149,7 @@ export function validateDagPlan(
       layers: [],
     };
   }
-  return { valid: true, layers };
+  return {valid: true, layers};
 }
 
 export interface BuildPlanInput {
@@ -255,13 +255,13 @@ export class TaskPlannerService {
     availableToolNames: readonly string[];
   }): Promise<TaskPlanSnapshot | undefined> {
     if (input.originalPlan.replanCount >= 1) return undefined;
-    const { steps } = input.originalPlan;
+    const {steps} = input.originalPlan;
     const recoveryStepId = `R${input.originalPlan.version + 1}`;
-    const failedStep = steps.find((s) => s.stepId === input.failedStepId);
+    const failedStep = steps.find(s => s.stepId === input.failedStepId);
     if (
       failedStep?.status !== 'failed' ||
       steps.some(
-        (s) =>
+        s =>
           s.stepId === recoveryStepId ||
           s.status === 'running' ||
           s.status === 'waiting_approval' ||
@@ -285,12 +285,12 @@ export class TaskPlannerService {
       status: 'pending',
     };
 
-    const nextSteps = steps.map((step) =>
+    const nextSteps = steps.map(step =>
       step === failedStep
         ? recoveryStep
         : {
             ...step,
-            dependsOn: step.dependsOn.map((dep) =>
+            dependsOn: step.dependsOn.map(dep =>
               dep === failedStep.stepId ? recoveryStepId : dep,
             ),
           },
@@ -316,9 +316,7 @@ export class TaskPlannerService {
     ]);
     const available = new Set(input.availableToolNames);
     const pickTools = (patterns: RegExp[]) =>
-      input.availableToolNames.filter((name) =>
-        patterns.some((p) => p.test(name)),
-      );
+      input.availableToolNames.filter(name => patterns.some(p => p.test(name)));
 
     const steps: TaskPlanStep[] = [];
     let seq = 0;
@@ -482,26 +480,26 @@ export class TaskPlannerService {
       modelKey: input.modelKey,
       systemPrompt:
         '你是 Glowloom 任务编排规划器。只输出严格 JSON 对象 {"steps":[...]}，步数严格在 2..6 之间，严禁环依赖，严禁虚构不在可用列表中的工具名。',
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{role: 'user', content: prompt}],
       maxOutputTokens: 768,
       temperature: 0,
       reasoningEffort: 'none',
       timeoutMs: LLM_PLANNER_TIMEOUT_MS,
-      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.signal ? {signal: input.signal} : {}),
     });
 
     const parsed = llmPlanSchema.safeParse(extractJsonObject(res.text));
     if (!parsed.success) return undefined;
 
     const allowedSet = new Set(input.availableToolNames);
-    const steps: TaskPlanStep[] = parsed.data.steps.map((s) => ({
+    const steps: TaskPlanStep[] = parsed.data.steps.map(s => ({
       stepId: s.stepId,
       title: s.title,
       kind: s.kind,
       role: s.role,
       domain: s.domain,
       dependsOn: s.dependsOn,
-      allowedTools: s.allowedTools.filter((t) => allowedSet.has(t)),
+      allowedTools: s.allowedTools.filter(t => allowedSet.has(t)),
       optional: s.optional,
       goal: s.goal,
       status: 'pending',

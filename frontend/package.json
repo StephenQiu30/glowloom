@@ -87,6 +87,14 @@
     "api:check": "pnpm test --runTestsByPath tests/unit/api-generation.test.ts",
     "format:check": "prettier --check .",
     "canvas:browser": "vite --config tests/browser/canvas.vite.config.ts",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js"
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "build": "next build --webpack",
+    "dev": "next dev --port 1122",
+    "start": "next start --port 1122"
+  },
+  "engines": {
+    "node": ">=24 <25"
   }
 }

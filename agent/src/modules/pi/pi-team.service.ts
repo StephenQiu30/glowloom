@@ -1,7 +1,7 @@
-import type { RunIdentityHeaders } from '../../infrastructure/go-business/run-identity.types.js';
-import type { DomainExpert } from '../skill/skill-domains.loader.js';
-import type { GatewayOrchestratorService } from '../gateway/gateway-orchestrator.service.js';
-import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
+import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
+import type {DomainExpert} from '../skill/skill-domains.loader.js';
+import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
+import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
 import {
   createOrchestratorStreamFn,
   piModelFromKey,
@@ -33,8 +33,8 @@ import type {
   PipelineRegistry,
   DynamicStageExecutor,
 } from '../orchestration/pipelines/pipeline-engine.service.js';
-import type { ContextCompactorService } from '../context/context-compactor.service.js';
-import type { ToolPolicyService } from '../tool-calling/tool-policy.service.js';
+import type {ContextCompactorService} from '../context/context-compactor.service.js';
+import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
 export interface AgentTeamOptions {
   gatewayConfig: GatewayProviderConfig;
@@ -62,7 +62,7 @@ export class CanvasNodeExecutionError extends Error {
     readonly nodeId: string,
     cause: Error,
   ) {
-    super('Canvas workflow node failed', { cause });
+    super('Canvas workflow node failed', {cause});
   }
 }
 
@@ -104,19 +104,18 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
     },
     async runCanvasWorkflow(runId, graph, execute, signal) {
       const workflow = createCanvasWorkflow(graph, execute);
-      const run = await workflow.createRun({ runId });
+      const run = await workflow.createRun({runId});
       const cancel = () => {
         void run.cancel().catch(() => undefined);
       };
       signal.throwIfAborted();
-      signal.addEventListener('abort', cancel, { once: true });
+      signal.addEventListener('abort', cancel, {once: true});
       try {
-        const outcome = await run.start({ inputData: { runId } });
+        const outcome = await run.start({inputData: {runId}});
         signal.throwIfAborted();
         if (outcome.status === 'failed') {
           const node = graph.nodes.find(
-            ({ id }) =>
-              outcome.steps[canvasStageStepId(id)]?.status === 'failed',
+            ({id}) => outcome.steps[canvasStageStepId(id)]?.status === 'failed',
           );
           if (node) throw new CanvasNodeExecutionError(node.id, outcome.error);
         }
@@ -124,7 +123,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
           throw new Error(`Canvas workflow ended with ${outcome.status}`);
         }
         return outcome.result.results
-          .map((result) => `## ${result.title}\n\n${result.text}`)
+          .map(result => `## ${result.title}\n\n${result.text}`)
           .join('\n\n');
       } finally {
         signal.removeEventListener('abort', cancel);
@@ -142,7 +141,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
     ): Promise<ScopedPiProducer> {
       const normalizedModelOptions: CreateGatewayModelOptions =
         typeof modelOptions === 'string'
-          ? { modelKey: modelOptions }
+          ? {modelKey: modelOptions}
           : (modelOptions ?? {});
       const modelKey =
         normalizedModelOptions.modelKey ?? options.gatewayConfig.defaultModel;
@@ -158,21 +157,21 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
         prompts,
         extraInstructions,
         ...(scopedExtra?.producerInstructions !== undefined
-          ? { producerInstructions: scopedExtra.producerInstructions }
+          ? {producerInstructions: scopedExtra.producerInstructions}
           : {}),
         ...(scopedExtra?.sharedInstructions !== undefined
-          ? { sharedInstructions: scopedExtra.sharedInstructions }
+          ? {sharedInstructions: scopedExtra.sharedInstructions}
           : {}),
         workspace,
         stageOnly,
         experts,
-        ...(options.toolPolicy ? { toolPolicy: options.toolPolicy } : {}),
+        ...(options.toolPolicy ? {toolPolicy: options.toolPolicy} : {}),
         ...(options.contextCompactor
-          ? { contextCompactor: options.contextCompactor }
+          ? {contextCompactor: options.contextCompactor}
           : {}),
         ...(useOrchestrator && orchestrator
           ? {
-              customStreamFactory: ({ stepMs, chunkMs, streaming }) => ({
+              customStreamFactory: ({stepMs, chunkMs, streaming}) => ({
                 descriptor: piModelFromKey(modelKey),
                 streamFn: createOrchestratorStreamFn(orchestrator, {
                   identity: {
@@ -181,17 +180,17 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
                     scopeId: identity.scopeId,
                     projectId: identity.projectId,
                     ...(identity.sessionId
-                      ? { sessionId: identity.sessionId }
+                      ? {sessionId: identity.sessionId}
                       : {}),
-                    ...(identity.runId ? { runId: identity.runId } : {}),
+                    ...(identity.runId ? {runId: identity.runId} : {}),
                   },
                   modelKey,
                   runId: identity.runId ?? 'ephemeral',
                   stepMs,
-                  ...(chunkMs !== undefined ? { chunkMs } : {}),
-                  ...(streaming !== undefined ? { streaming } : {}),
+                  ...(chunkMs !== undefined ? {chunkMs} : {}),
+                  ...(streaming !== undefined ? {streaming} : {}),
                   ...(scopedExtra?.reasoningEffort
-                    ? { reasoningEffort: scopedExtra.reasoningEffort }
+                    ? {reasoningEffort: scopedExtra.reasoningEffort}
                     : {}),
                   ...(scopedExtra?.reasoningBudgetTokens !== undefined
                     ? {

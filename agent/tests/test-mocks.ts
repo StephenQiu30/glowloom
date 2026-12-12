@@ -1,5 +1,5 @@
-import { jest } from '@jest/globals';
-import { setTimeout as delay } from 'node:timers/promises';
+import {jest} from '@jest/globals';
+import {setTimeout as delay} from 'node:timers/promises';
 
 // Test doubles whose return type is intentionally configured later.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -32,10 +32,10 @@ export function restoreGlobals() {
 
 export async function retryAssertion<T>(
   check: () => T | Promise<T>,
-  options: { timeout?: number; interval?: number } | number = {},
+  options: {timeout?: number; interval?: number} | number = {},
 ): Promise<T> {
-  const { timeout = 1000, interval = 50 } =
-    typeof options === 'number' ? { timeout: options } : options;
+  const {timeout = 1000, interval = 50} =
+    typeof options === 'number' ? {timeout: options} : options;
   const started = performance.now();
   for (;;) {
     try {

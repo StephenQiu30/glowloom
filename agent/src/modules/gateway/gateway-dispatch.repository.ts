@@ -1,6 +1,6 @@
-import { z } from 'zod';
-import { Injectable } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import {z} from 'zod';
+import {Injectable} from '@nestjs/common';
+import {randomUUID} from 'node:crypto';
 import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
@@ -12,7 +12,7 @@ import {
   type GatewayDispatch,
   type PrismaClient,
 } from '../../generated/prisma/client.js';
-import { AgentError } from '../../common/errors/agent.errors.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
 import type {
   GatewayAttemptRecord,
   GatewayCandidateChannel,
@@ -38,7 +38,7 @@ export class GatewayDispatchRepository {
     inputHash: string;
     modelKey: string;
     protocol: string;
-  }): Promise<{ record: GatewayDispatchRecord; deduplicated: boolean }> {
+  }): Promise<{record: GatewayDispatchRecord; deduplicated: boolean}> {
     const id = randomUUID();
     const inserted = await this.db.gatewayDispatch.createMany({
       data: [
@@ -63,9 +63,9 @@ export class GatewayDispatchRepository {
 
     if (inserted.count > 0) {
       const created = await this.db.gatewayDispatch.findUniqueOrThrow({
-        where: { id },
+        where: {id},
       });
-      return { record: this.toDispatchRecord(created), deduplicated: false };
+      return {record: this.toDispatchRecord(created), deduplicated: false};
     }
 
     const existing = await this.db.gatewayDispatch.findUnique({
@@ -89,7 +89,7 @@ export class GatewayDispatchRepository {
         'Gateway idempotency_key reused with different input payload',
       );
     }
-    return { record: this.toDispatchRecord(existing), deduplicated: true };
+    return {record: this.toDispatchRecord(existing), deduplicated: true};
   }
 
   async rejectBeforeDispatch(dispatchId: string): Promise<void> {
@@ -99,7 +99,7 @@ export class GatewayDispatchRepository {
         id: dispatchId,
         status: 'admitted',
         freezeId: null,
-        attempts: { none: {} },
+        attempts: {none: {}},
       },
       data: {
         status: 'failed',
@@ -114,10 +114,10 @@ export class GatewayDispatchRepository {
 
   async attachDispatchPlan(
     dispatchId: string,
-    plan: { modelReleaseId: string; freezeId: string },
+    plan: {modelReleaseId: string; freezeId: string},
   ): Promise<void> {
     await this.db.gatewayDispatch.update({
-      where: { id: dispatchId },
+      where: {id: dispatchId},
       data: {
         modelReleaseId: plan.modelReleaseId || null,
         freezeId: plan.freezeId || null,
@@ -151,8 +151,8 @@ export class GatewayDispatchRepository {
 
   async markAttemptDispatched(attemptId: string): Promise<boolean> {
     const updated = await this.db.gatewayAttempt.updateMany({
-      where: { id: attemptId, status: 'prepared' },
-      data: { status: 'dispatched' },
+      where: {id: attemptId, status: 'prepared'},
+      data: {status: 'dispatched'},
     });
     return updated.count > 0;
   }
@@ -174,7 +174,7 @@ export class GatewayDispatchRepository {
     const now = new Date();
     await this.db.$transaction([
       this.db.gatewayAttempt.update({
-        where: { id: input.attemptId },
+        where: {id: input.attemptId},
         data: {
           status: input.attemptStatus,
           providerRequestId: input.providerRequestId ?? null,
@@ -184,7 +184,7 @@ export class GatewayDispatchRepository {
               ? (input.rawUsage as Prisma.InputJsonValue)
               : Prisma.DbNull,
           ...(input.embeddingVector
-            ? { embeddingVector: input.embeddingVector }
+            ? {embeddingVector: input.embeddingVector}
             : {}),
           normalizedUsage:
             input.normalizedUsage !== undefined
@@ -195,12 +195,12 @@ export class GatewayDispatchRepository {
         },
       }),
       this.db.gatewayDispatch.update({
-        where: { id: input.dispatchId },
+        where: {id: input.dispatchId},
         data: {
           status: input.dispatchStatus,
           settlementStatus: input.settlementStatus,
           ...(input.terminalDispatch
-            ? { finalAttemptId: input.attemptId, completedAt: now }
+            ? {finalAttemptId: input.attemptId, completedAt: now}
             : {}),
           errorCode: input.errorCode ?? null,
           updatedAt: now,
@@ -211,8 +211,8 @@ export class GatewayDispatchRepository {
 
   async readProjectEmbeddingOutcome(dispatchId: string, freezeId: string) {
     const saved = await this.db.gatewayAttempt.findFirst({
-      where: { dispatchId, status: 'succeeded', dispatch: { freezeId } },
-      orderBy: { attemptNo: 'desc' },
+      where: {dispatchId, status: 'succeeded', dispatch: {freezeId}},
+      orderBy: {attemptNo: 'desc'},
     });
     if (!saved?.providerRequestId) return undefined;
     const vector = z
@@ -248,7 +248,7 @@ export class GatewayDispatchRepository {
   ) {
     const now = new Date();
     await this.db.gatewayDispatch.update({
-      where: { id: dispatchId, status: 'dispatching' },
+      where: {id: dispatchId, status: 'dispatching'},
       data: {
         status: 'failed',
         settlementStatus,
@@ -264,7 +264,7 @@ export class GatewayDispatchRepository {
     settlementStatus: GatewaySettlementStatus,
   ): Promise<void> {
     await this.db.gatewayDispatch.update({
-      where: { id: dispatchId },
+      where: {id: dispatchId},
       data: {
         settlementStatus,
         updatedAt: new Date(),

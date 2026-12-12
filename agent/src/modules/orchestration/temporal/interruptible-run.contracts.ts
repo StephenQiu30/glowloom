@@ -9,9 +9,9 @@ export interface HumanResponseSignalPayload {
 }
 
 export type RunSegmentOutcome =
-  | { status: 'completed' }
-  | { status: 'cancelled' }
-  | { status: 'failed'; errorCode: string }
+  | {status: 'completed'}
+  | {status: 'cancelled'}
+  | {status: 'failed'; errorCode: string}
   | {
       status: 'interrupted';
       interruptId: string;

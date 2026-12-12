@@ -26,7 +26,7 @@ export function evaluateMemoryWriteHygiene(
 ): MemoryHygieneResult {
   const normalizedValue = normalizeMemoryText(candidate);
   if (normalizedValue.length < 2) {
-    return { allowed: false, reason: 'empty', normalizedValue };
+    return {allowed: false, reason: 'empty', normalizedValue};
   }
 
   if (
@@ -56,7 +56,7 @@ export function evaluateMemoryWriteHygiene(
     }
   }
 
-  return { allowed: true, reason: 'confirmed', normalizedValue };
+  return {allowed: true, reason: 'confirmed', normalizedValue};
 }
 
 export function sanitizeSummaryDecisions(

@@ -1,22 +1,22 @@
-import { describe, expect, it, jest } from '@jest/globals';
-import { readFileSync } from 'node:fs';
+import {describe, expect, it, jest} from '@jest/globals';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { ContextAssemblerService } from '../src/modules/context/context-assembler.service.js';
-import { TokenBudgetService } from '../src/modules/context/token-budget.service.js';
-import { AgenticRagOrchestratorService } from '../src/modules/rag/agentic-rag-orchestrator.service.js';
-import { CitationVerifierService } from '../src/modules/rag/citation-verifier.service.js';
-import { EntityGraphIndexService } from '../src/modules/rag/entity-graph-index.service.js';
-import { GatewayRagIntelligenceProvider } from '../src/modules/rag/gateway-rag-intelligence.provider.js';
-import { RagEvaluatorService } from '../src/modules/rag/rag-evaluator.service.js';
-import { RrfRerankerService } from '../src/modules/rag/rrf-reranker.service.js';
-import { ScriptChunkerService } from '../src/modules/rag/script-chunker.service.js';
+import {fileURLToPath} from 'node:url';
+import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
+import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
+import {AgenticRagOrchestratorService} from '../src/modules/rag/agentic-rag-orchestrator.service.js';
+import {CitationVerifierService} from '../src/modules/rag/citation-verifier.service.js';
+import {EntityGraphIndexService} from '../src/modules/rag/entity-graph-index.service.js';
+import {GatewayRagIntelligenceProvider} from '../src/modules/rag/gateway-rag-intelligence.provider.js';
+import {RagEvaluatorService} from '../src/modules/rag/rag-evaluator.service.js';
+import {RrfRerankerService} from '../src/modules/rag/rrf-reranker.service.js';
+import {ScriptChunkerService} from '../src/modules/rag/script-chunker.service.js';
 import type {
   ProjectEvidenceGateway,
   RagEvalCase,
 } from '../src/modules/rag/rag.types.js';
-import { ReasoningSanitizerService } from '../src/modules/reasoning/reasoning-sanitizer.service.js';
-import type { GatewayOrchestratorService } from '../src/modules/gateway/gateway-orchestrator.service.js';
+import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+import type {GatewayOrchestratorService} from '../src/modules/gateway/gateway-orchestrator.service.js';
 
 describe('Agentic RAG Quality Gate, Self-RAG, Citation Guard & Light Entity Graph', () => {
   it('passes CI quality thresholds against the short-drama RAG golden dataset', () => {
@@ -53,7 +53,7 @@ describe('Agentic RAG Quality Gate, Self-RAG, Citation Guard & Light Entity Grap
     const version = 'a'.repeat(64);
     const docId = '11111111-1111-4111-8111-111111111111';
     const searchMock = jest.fn<ProjectEvidenceGateway['search']>(
-      async (input) => {
+      async input => {
         if (input.query === '银戒') {
           return {
             status: 'ok',
@@ -70,7 +70,7 @@ describe('Agentic RAG Quality Gate, Self-RAG, Citation Guard & Light Entity Grap
             ],
           };
         }
-        return { status: 'no_match', retrieval_mode: 'lexical', items: [] };
+        return {status: 'no_match', retrieval_mode: 'lexical', items: []};
       },
     );
     const readMock = jest.fn<ProjectEvidenceGateway['read']>(async () => ({
@@ -91,7 +91,7 @@ describe('Agentic RAG Quality Gate, Self-RAG, Citation Guard & Light Entity Grap
       new RrfRerankerService(),
     );
     const result = await orchestrator.retrieve(
-      { search: searchMock, read: readMock },
+      {search: searchMock, read: readMock},
       {
         question: '核查雨夜关于银戒的隐蔽细节',
         maxSubQueries: 1,
@@ -186,14 +186,14 @@ describe('Agentic RAG Quality Gate, Self-RAG, Citation Guard & Light Entity Grap
     const scores = await provider.rerank({
       query: '银戒刻字',
       documents: [
-        { key: 'k1', title: '无关', excerpt: '喝茶', rrfScore: 0.5 },
-        { key: 'k2', title: '第4集', excerpt: '银戒刻字曝光', rrfScore: 0.4 },
+        {key: 'k1', title: '无关', excerpt: '喝茶', rrfScore: 0.5},
+        {key: 'k2', title: '第4集', excerpt: '银戒刻字曝光', rrfScore: 0.4},
       ],
       topK: 2,
       identity,
       modelKey: 'gpt-mini',
     });
-    expect(scores[0]).toEqual({ key: 'k2', score: 0.95 });
+    expect(scores[0]).toEqual({key: 'k2', score: 0.95});
 
     const summary = await provider.summarizeSessionTranscript({
       identity,
@@ -229,9 +229,9 @@ describe('Agentic RAG Quality Gate, Self-RAG, Citation Guard & Light Entity Grap
 
     const trajectory = graphService.queryEntityTrajectory(graph, '银戒');
     expect(trajectory.length).toBeGreaterThanOrEqual(1);
-    expect(
-      new Set(trajectory[0]!.appearances.map((a) => a.episodeId)).size,
-    ).toBe(2);
+    expect(new Set(trajectory[0]!.appearances.map(a => a.episodeId)).size).toBe(
+      2,
+    );
 
     const assembler = new ContextAssemblerService(
       new TokenBudgetService(),

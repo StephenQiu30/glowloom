@@ -1,11 +1,11 @@
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { wrapLanguageModel } from 'ai';
-import type { RunIdentityHeaders } from '../../infrastructure/go-business/run-identity.types.js';
-import type { BudgetReservation } from '../orchestration/run-budget.types.js';
-import { createHarnessModelMiddleware } from './gateway.middleware.js';
+import {createAnthropic} from '@ai-sdk/anthropic';
+import {createGoogleGenerativeAI} from '@ai-sdk/google';
+import {createOpenAI} from '@ai-sdk/openai';
+import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
+import {wrapLanguageModel} from 'ai';
+import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
+import type {BudgetReservation} from '../orchestration/run-budget.types.js';
+import {createHarnessModelMiddleware} from './gateway.middleware.js';
 
 export type GatewayProtocol =
   'openai-compatible' | 'openai' | 'openai-responses' | 'anthropic' | 'google';
@@ -59,7 +59,7 @@ export function createGatewayModel(
   options: CreateGatewayModelOptions | string = {},
 ): ReturnType<typeof wrapLanguageModel> {
   const normalized: CreateGatewayModelOptions =
-    typeof options === 'string' ? { modelKey: options } : options;
+    typeof options === 'string' ? {modelKey: options} : options;
   const modelId = normalized.modelKey ?? config.defaultModel;
   const protocol: GatewayProtocol =
     normalized.protocol ?? config.protocol ?? 'openai-compatible';
@@ -110,9 +110,9 @@ export function createGatewayModel(
   return wrapLanguageModel({
     model: baseModel,
     middleware: createHarnessModelMiddleware({
-      ...(identity.sessionId ? { sessionId: identity.sessionId } : {}),
+      ...(identity.sessionId ? {sessionId: identity.sessionId} : {}),
       ...(normalized.reserveModelRequest
-        ? { reserveModelRequest: normalized.reserveModelRequest }
+        ? {reserveModelRequest: normalized.reserveModelRequest}
         : {}),
     }),
   });

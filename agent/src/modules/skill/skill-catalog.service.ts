@@ -1,5 +1,5 @@
-import { z } from 'zod';
-import type { PinnedSkill } from './skill-definition.loader.js';
+import {z} from 'zod';
+import type {PinnedSkill} from './skill-definition.loader.js';
 
 const builtinSkillPins = z
   .array(
@@ -37,7 +37,7 @@ export function builtinSkillCatalog(
   function preview(skill: PinnedSkill) {
     const file = skill.tree.entries['assets/preview.webp'];
     if (!file || file.size > 24 * 1024 || file.size > previewBudget) return {};
-    const blob = skill.blobs.find((b) => b.hash === file.blobHash);
+    const blob = skill.blobs.find(b => b.hash === file.blobHash);
     if (!blob || file.encoding !== 'base64') return {};
     const header = Buffer.from(blob.content.slice(0, 16), 'base64');
     if (
@@ -46,9 +46,9 @@ export function builtinSkillCatalog(
     )
       return {};
     previewBudget -= file.size;
-    return { preview_image: 'data:image/webp;base64,' + blob.content };
+    return {preview_image: 'data:image/webp;base64,' + blob.content};
   }
-  return skills.flatMap((skill) =>
+  return skills.flatMap(skill =>
     skill.catalogTitle
       ? [
           {
@@ -57,7 +57,7 @@ export function builtinSkillCatalog(
             description: skill.catalogDescription ?? skill.description,
             ...preview(skill),
             ...(skill.generationKind
-              ? { generation_kind: skill.generationKind }
+              ? {generation_kind: skill.generationKind}
               : {}),
             digest: skill.digest,
           },
@@ -69,24 +69,24 @@ export function builtinSkillCatalog(
 export function resolveBuiltinSkills(
   skills: readonly PinnedSkill[],
   request: unknown,
-): { skills: PinnedSkill[] } | { error: string } {
+): {skills: PinnedSkill[]} | {error: string} {
   const parsed = builtinSkillPins.safeParse(request);
   if (!parsed.success) {
-    return { error: 'Invalid Skill selection' };
+    return {error: 'Invalid Skill selection'};
   }
   const pins = parsed.data ?? [];
   const catalog = new Map(
     skills
-      .filter((skill) => skill.catalogTitle)
-      .map((skill) => [skill.name, skill.digest]),
+      .filter(skill => skill.catalogTitle)
+      .map(skill => [skill.name, skill.digest]),
   );
   const selected = new Map<string, PinnedSkill>();
-  for (const { name, digest } of pins) {
-    const pkg = skills.find((skill) => skill.name === name);
+  for (const {name, digest} of pins) {
+    const pkg = skills.find(skill => skill.name === name);
     if (!pkg || catalog.get(name) !== digest || selected.has(name)) {
-      return { error: 'Selected Skill changed or is unavailable' };
+      return {error: 'Selected Skill changed or is unavailable'};
     }
     selected.set(name, pkg);
   }
-  return { skills: [...selected.values()] };
+  return {skills: [...selected.values()]};
 }

@@ -1,9 +1,9 @@
-import { Injectable } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
-import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
-import { AgentError } from '../../common/errors/agent.errors.js';
-import type { ContextManifest } from './context-assembler.service.js';
-import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
+import {Injectable} from '@nestjs/common';
+import {randomUUID} from 'node:crypto';
+import type {Prisma, PrismaClient} from '../../generated/prisma/client.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import type {ContextManifest} from './context-assembler.service.js';
+import type {ReasoningEffort} from '../reasoning/reasoning.types.js';
 
 export const MAX_ACTOR_PREFERENCES = 50;
 export const MAX_PROJECT_PREFERENCES = 30;
@@ -161,7 +161,7 @@ export class ContextMemoryRepository {
         sessionId,
         invalidatedAt: null,
       },
-      orderBy: { throughSeq: 'desc' },
+      orderBy: {throughSeq: 'desc'},
       take: Math.max(1, Math.min(32, limit)),
       select: {
         id: true,
@@ -176,7 +176,7 @@ export class ContextMemoryRepository {
 
     return rows
       .reverse()
-      .map((row) => {
+      .map(row => {
         const parsed = parseSummaryJson(row.summaryJson);
         return {
           id: row.id,
@@ -190,7 +190,7 @@ export class ContextMemoryRepository {
           evidenceRefs: Array.isArray(row.evidenceRefs) ? row.evidenceRefs : [],
         };
       })
-      .filter((row) => row.summaryText.length > 0);
+      .filter(row => row.summaryText.length > 0);
   }
 
   /**
@@ -207,10 +207,10 @@ export class ContextMemoryRepository {
       where: {
         actorId: input.actorId,
         projectId: input.projectId,
-        sessionId: { not: input.excludeSessionId },
+        sessionId: {not: input.excludeSessionId},
         invalidatedAt: null,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: {createdAt: 'desc'},
       take: Math.max(1, Math.min(48, input.limit ?? 24)),
       select: {
         id: true,
@@ -224,7 +224,7 @@ export class ContextMemoryRepository {
     });
 
     return rows
-      .map((row) => {
+      .map(row => {
         const parsed = parseSummaryJson(row.summaryJson);
         return {
           id: row.id,
@@ -238,7 +238,7 @@ export class ContextMemoryRepository {
           evidenceRefs: Array.isArray(row.evidenceRefs) ? row.evidenceRefs : [],
         };
       })
-      .filter((row) => row.summaryText.length > 0);
+      .filter(row => row.summaryText.length > 0);
   }
 
   async invalidateSessionSummaries(sessionId: string): Promise<string[]> {
@@ -247,13 +247,13 @@ export class ContextMemoryRepository {
         sessionId,
         invalidatedAt: null,
       },
-      select: { id: true },
+      select: {id: true},
     });
     if (active.length === 0) return [];
-    const ids = active.map((row) => row.id);
+    const ids = active.map(row => row.id);
     await this.db.contextSummary.updateMany({
       where: {
-        id: { in: ids },
+        id: {in: ids},
         invalidatedAt: null,
       },
       data: {
@@ -268,7 +268,7 @@ export class ContextMemoryRepository {
     const uniqueIds = [...new Set(ids)];
     await this.db.contextSummary.updateMany({
       where: {
-        id: { in: uniqueIds },
+        id: {in: uniqueIds},
         invalidatedAt: null,
       },
       data: {
@@ -289,7 +289,7 @@ export class ContextMemoryRepository {
         orgId: input.orgId,
         deletedAt: null,
       },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: {updatedAt: 'desc'},
       select: {
         id: true,
         actorId: true,
@@ -305,21 +305,21 @@ export class ContextMemoryRepository {
 
     return rows
       .filter(
-        (row) =>
+        row =>
           row.scope === 'actor' ||
           (row.scope === 'project' &&
             input.projectId !== undefined &&
             row.projectId === input.projectId),
       )
-      .map((row) => ({
+      .map(row => ({
         id: row.id,
         actorId: row.actorId,
         orgId: row.orgId,
-        ...(row.projectId ? { projectId: row.projectId } : {}),
+        ...(row.projectId ? {projectId: row.projectId} : {}),
         scope: row.scope as 'actor' | 'project',
         key: row.prefKey,
         value: row.prefValue,
-        ...(row.sourceRunId ? { sourceRunId: row.sourceRunId } : {}),
+        ...(row.sourceRunId ? {sourceRunId: row.sourceRunId} : {}),
         updatedAt: row.updatedAt,
       }));
   }
@@ -373,7 +373,7 @@ export class ContextMemoryRepository {
     const now = new Date();
     if (existing) {
       const updated = await this.db.userPreference.update({
-        where: { id: existing.id },
+        where: {id: existing.id},
         data: {
           prefValue: value,
           sourceRunId: input.sourceRunId ?? existing.sourceRunId,
@@ -384,11 +384,11 @@ export class ContextMemoryRepository {
         id: updated.id,
         actorId: updated.actorId,
         orgId: updated.orgId,
-        ...(updated.projectId ? { projectId: updated.projectId } : {}),
+        ...(updated.projectId ? {projectId: updated.projectId} : {}),
         scope: updated.scope as 'actor' | 'project',
         key: updated.prefKey,
         value: updated.prefValue,
-        ...(updated.sourceRunId ? { sourceRunId: updated.sourceRunId } : {}),
+        ...(updated.sourceRunId ? {sourceRunId: updated.sourceRunId} : {}),
         updatedAt: updated.updatedAt,
       };
     }
@@ -433,11 +433,11 @@ export class ContextMemoryRepository {
       id: created.id,
       actorId: created.actorId,
       orgId: created.orgId,
-      ...(created.projectId ? { projectId: created.projectId } : {}),
+      ...(created.projectId ? {projectId: created.projectId} : {}),
       scope: created.scope as 'actor' | 'project',
       key: created.prefKey,
       value: created.prefValue,
-      ...(created.sourceRunId ? { sourceRunId: created.sourceRunId } : {}),
+      ...(created.sourceRunId ? {sourceRunId: created.sourceRunId} : {}),
       updatedAt: created.updatedAt,
     };
   }
@@ -446,7 +446,7 @@ export class ContextMemoryRepository {
     id: string;
     actorId: string;
     orgId: string;
-  }): Promise<{ deleted: boolean; id: string }> {
+  }): Promise<{deleted: boolean; id: string}> {
     const result = await this.db.userPreference.updateMany({
       where: {
         id: input.id,
@@ -459,7 +459,7 @@ export class ContextMemoryRepository {
         updatedAt: new Date(),
       },
     });
-    return { deleted: result.count > 0, id: input.id };
+    return {deleted: result.count > 0, id: input.id};
   }
 
   async getLatestContextManifest(sessionId: string): Promise<
@@ -470,9 +470,9 @@ export class ContextMemoryRepository {
     | undefined
   > {
     const row = await this.db.contextManifest.findFirst({
-      where: { sessionId },
-      orderBy: { createdAt: 'desc' },
-      select: { manifest: true },
+      where: {sessionId},
+      orderBy: {createdAt: 'desc'},
+      select: {manifest: true},
     });
     if (!row || !row.manifest || typeof row.manifest !== 'object') {
       return undefined;
@@ -489,8 +489,8 @@ export class ContextMemoryRepository {
         ? manifestObj.projectEvidenceVersion.trim()
         : undefined;
     return {
-      ...(version ? { projectMemoryVersion: version } : {}),
-      ...(evidenceVersion ? { projectEvidenceVersion: evidenceVersion } : {}),
+      ...(version ? {projectMemoryVersion: version} : {}),
+      ...(evidenceVersion ? {projectEvidenceVersion: evidenceVersion} : {}),
     };
   }
 
@@ -500,19 +500,19 @@ export class ContextMemoryRepository {
    */
   async purgeExpiredMemoryRecords(
     olderThanDays = 180,
-  ): Promise<{ deletedSummaries: number; deletedManifests: number }> {
+  ): Promise<{deletedSummaries: number; deletedManifests: number}> {
     const cutoff = new Date(
       Date.now() - Math.max(1, olderThanDays) * 86_400_000,
     );
     const [summaries, manifests] = await Promise.all([
       this.db.contextSummary.deleteMany({
         where: {
-          invalidatedAt: { not: null, lt: cutoff },
+          invalidatedAt: {not: null, lt: cutoff},
         },
       }),
       this.db.contextManifest.deleteMany({
         where: {
-          createdAt: { lt: cutoff },
+          createdAt: {lt: cutoff},
         },
       }),
     ]);
@@ -541,41 +541,41 @@ export class ContextMemoryRepository {
       orgId: input.orgId,
       deletedAt: null,
       ...(input.projectId
-        ? { scope: 'project', projectId: input.projectId }
+        ? {scope: 'project', projectId: input.projectId}
         : {}),
     };
     const sumWhere = {
       actorId: input.actorId,
       invalidatedAt: null,
-      ...(input.projectId ? { projectId: input.projectId } : {}),
+      ...(input.projectId ? {projectId: input.projectId} : {}),
     };
     const [prefs, sums] = await Promise.all([
       this.db.userPreference.findMany({
         where: prefWhere,
-        select: { id: true },
+        select: {id: true},
       }),
       this.db.contextSummary.findMany({
         where: sumWhere,
-        select: { id: true },
+        select: {id: true},
       }),
     ]);
-    const deletedPreferenceIds = prefs.map((p) => p.id);
-    const invalidatedSummaryIds = sums.map((s) => s.id);
+    const deletedPreferenceIds = prefs.map(p => p.id);
+    const invalidatedSummaryIds = sums.map(s => s.id);
     await Promise.all([
       deletedPreferenceIds.length > 0
         ? this.db.userPreference.updateMany({
-            where: { id: { in: deletedPreferenceIds }, deletedAt: null },
-            data: { deletedAt: now, updatedAt: now },
+            where: {id: {in: deletedPreferenceIds}, deletedAt: null},
+            data: {deletedAt: now, updatedAt: now},
           })
         : Promise.resolve(),
       invalidatedSummaryIds.length > 0
         ? this.db.contextSummary.updateMany({
-            where: { id: { in: invalidatedSummaryIds }, invalidatedAt: null },
-            data: { invalidatedAt: now },
+            where: {id: {in: invalidatedSummaryIds}, invalidatedAt: null},
+            data: {invalidatedAt: now},
           })
         : Promise.resolve(),
     ]);
-    return { deletedPreferenceIds, invalidatedSummaryIds };
+    return {deletedPreferenceIds, invalidatedSummaryIds};
   }
 
   async recordContextManifest(
@@ -621,10 +621,10 @@ export class ContextMemoryRepository {
       createdAt: string;
     }>;
   }> {
-    const sumFilter = projectId ? { projectId } : {};
+    const sumFilter = projectId ? {projectId} : {};
     const prefFilter = projectId
-      ? { deletedAt: null, projectId }
-      : { deletedAt: null };
+      ? {deletedAt: null, projectId}
+      : {deletedAt: null};
     const [
       activeSummaries,
       invalidatedSummaries,
@@ -634,27 +634,27 @@ export class ContextMemoryRepository {
       manifests,
     ] = await Promise.all([
       this.db.contextSummary.count({
-        where: { ...sumFilter, invalidatedAt: null },
+        where: {...sumFilter, invalidatedAt: null},
       }),
       this.db.contextSummary.count({
-        where: { ...sumFilter, invalidatedAt: { not: null } },
+        where: {...sumFilter, invalidatedAt: {not: null}},
       }),
-      this.db.userPreference.count({ where: prefFilter }),
+      this.db.userPreference.count({where: prefFilter}),
       this.db.userPreference.count({
-        where: { ...prefFilter, scope: 'project' },
+        where: {...prefFilter, scope: 'project'},
       }),
       this.db.userPreference.count({
-        where: { deletedAt: null, scope: 'actor' },
+        where: {deletedAt: null, scope: 'actor'},
       }),
       this.db.contextManifest.findMany({
-        ...(projectId ? { where: { session: { projectId } } } : {}),
-        orderBy: { createdAt: 'desc' },
+        ...(projectId ? {where: {session: {projectId}}} : {}),
+        orderBy: {createdAt: 'desc'},
         take: 30,
       }),
     ]);
 
     let compactionRecommendedCount = 0;
-    const recentManifestSamples = manifests.map((row) => {
+    const recentManifestSamples = manifests.map(row => {
       const m =
         row.manifest && typeof row.manifest === 'object'
           ? (row.manifest as Record<string, unknown>)

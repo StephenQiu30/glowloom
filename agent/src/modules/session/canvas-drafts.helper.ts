@@ -1,14 +1,14 @@
-import { z } from 'zod';
-import { runIdentifier } from '../../infrastructure/identity/run-identifier.helper.js';
-import { DomainError } from '../skill/skill-domains.loader.js';
-import type { PinnedSkill } from '../skill/skill-definition.loader.js';
+import {z} from 'zod';
+import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
+import {DomainError} from '../skill/skill-domains.loader.js';
+import type {PinnedSkill} from '../skill/skill-definition.loader.js';
 
 import {
   draftCardKind as kinds,
-  draftResult,
+  type draftResult,
   parseDraftResult,
 } from '../skill/skill-draft-result.parser.js';
-export { parseDraftResult };
+export {parseDraftResult};
 
 // Builtin canvas-draft skills bound to private canvas sessions declare their
 // allowed draft card kinds here; sessions without a bound canvas skip draft
@@ -23,12 +23,12 @@ export function selectedDraftKinds(
   packages: readonly PinnedSkill[],
 ) {
   const pins = z
-    .array(z.object({ name: z.string(), digest: z.string() }))
+    .array(z.object({name: z.string(), digest: z.string()}))
     .safeParse(manifest.builtin_skills);
   return new Set(
     pins.success
-      ? pins.data.flatMap(({ name, digest }) =>
-          packages.some((pkg) => pkg.name === name && pkg.digest === digest)
+      ? pins.data.flatMap(({name, digest}) =>
+          packages.some(pkg => pkg.name === name && pkg.digest === digest)
             ? (skills.get(name) ?? [])
             : [],
         )
@@ -60,7 +60,7 @@ export const scriptExcerptPin = z
       .optional(),
   })
   .refine(
-    (pin) =>
+    pin =>
       pin.end > pin.start &&
       pin.end - pin.start <= 8000 &&
       (!pin.version_span || Boolean(pin.episode_id)) &&
@@ -95,16 +95,16 @@ const receipt = z.object({
 const envelope = z.object({
   isError: z.boolean().optional(),
   content: z
-    .array(z.object({ type: z.literal('text'), text: z.string() }))
+    .array(z.object({type: z.literal('text'), text: z.string()}))
     .length(1),
 });
 const draftTool = z.custom<{
   execute(
     args: Record<string, unknown>,
-    options: { toolCallId: string; abortSignal: AbortSignal },
+    options: {toolCallId: string; abortSignal: AbortSignal},
   ): Promise<unknown>;
 }>(
-  (tool) =>
+  tool =>
     typeof tool === 'object' &&
     tool !== null &&
     'execute' in tool &&
@@ -119,7 +119,7 @@ const canvasSelection = z.strictObject({
     .array(z.uuid())
     .min(1)
     .max(32)
-    .refine((ids) => new Set(ids).size === ids.length),
+    .refine(ids => new Set(ids).size === ids.length),
 });
 export async function readCanvasSelection(
   tools: Record<string, unknown>,
@@ -176,7 +176,7 @@ export async function readCanvasSelection(
   const result = z
     .object({
       status: z.literal('completed'),
-      result: z.object({ selection: canvasSelection, nodes }),
+      result: z.object({selection: canvasSelection, nodes}),
     })
     .parse(JSON.parse(response.content[0]!.text)).result;
   if (
@@ -251,10 +251,10 @@ export async function readScriptExcerpt(
     sceneKey ? 'script:read-excerpt:' + sceneKey : 'script:read-excerpt',
   );
   const reply = envelope.parse(
-    await tool.execute(source, { toolCallId: key, abortSignal: signal }),
+    await tool.execute(source, {toolCallId: key, abortSignal: signal}),
   );
   if (reply.isError) throw new Error('剧本来源已无法读取。');
-  const { result } = z
+  const {result} = z
     .object({
       status: z.literal('completed'),
       result: z.object({
@@ -291,7 +291,7 @@ export async function writeCanvasDrafts(
   );
   if (!tool.success) {
     onWriteIssue?.('tool_unavailable');
-    return { status: 'pending' as const };
+    return {status: 'pending' as const};
   }
   const operationId = runIdentifier(
     runId,
@@ -305,11 +305,11 @@ export async function writeCanvasDrafts(
           {
             operation_id: operationId,
             source_run_id: sourceRunId,
-            ...(sceneKey ? { episode_batch: true } : {}),
+            ...(sceneKey ? {episode_batch: true} : {}),
             cards,
-            ...(source ? { source } : {}),
+            ...(source ? {source} : {}),
           },
-          { toolCallId: operationId, abortSignal: signal },
+          {toolCallId: operationId, abortSignal: signal},
         ),
       );
       if (!result.success) {
@@ -341,7 +341,7 @@ export async function writeCanvasDrafts(
       );
     }
   }
-  return { status: 'pending' as const };
+  return {status: 'pending' as const};
 }
 
 export const episodePin = z.strictObject({
@@ -474,7 +474,7 @@ export async function runEpisodeStoryboards(
         [
           `**第 ${index + 1} 场 · 分镜草稿**（画布写入待确认）`,
           ...cards.cards.map(
-            (card) =>
+            card =>
               `### ${card.title}\n\n${card.text.replaceAll('\n', '  \n')}`,
           ),
         ].join('\n\n'),
@@ -484,7 +484,7 @@ export async function runEpisodeStoryboards(
         `第 ${index + 1} 场的画布写入待核对。继续制作时会先读取原回执。`,
       );
     }
-    preceding = [scene.title, ...delivery.nodes.map((n) => n.title)].join('、');
+    preceding = [scene.title, ...delivery.nodes.map(n => n.title)].join('、');
     if (delivery.status === 'written') written++;
     await sceneDone(
       pin.episode_id,
@@ -494,5 +494,5 @@ export async function runEpisodeStoryboards(
       delivery.nodes.length,
     );
   }
-  return { episode_id: pin.episode_id, scenes: plan.scenes.length, written };
+  return {episode_id: pin.episode_id, scenes: plan.scenes.length, written};
 }

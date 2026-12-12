@@ -1,4 +1,4 @@
-import { proxyActivities } from '@temporalio/workflow';
+import {proxyActivities} from '@temporalio/workflow';
 import type {
   ProjectEvidenceIndexActivities,
   ProjectEvidenceIndexLease,
@@ -8,7 +8,7 @@ import type {
 const activities = proxyActivities<ProjectEvidenceIndexActivities>({
   scheduleToCloseTimeout: '75 seconds',
   startToCloseTimeout: '45 seconds',
-  retry: { maximumAttempts: 3 },
+  retry: {maximumAttempts: 3},
 });
 
 // Workflow history contains a lease and a count, never source text or vectors.

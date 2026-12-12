@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { Injectable, Optional } from '@nestjs/common';
-import { AgentError } from '../../common/errors/agent.errors.js';
-import type { Prisma } from '../../generated/prisma/client.js';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
+import {randomUUID} from 'node:crypto';
+import {Injectable, Optional} from '@nestjs/common';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import type {Prisma} from '../../generated/prisma/client.js';
+import {PrismaService} from '../../infrastructure/prisma/prisma.service.js';
 import {
   canonicalHitlToolName,
   interruptActionSchema,
@@ -79,9 +79,9 @@ function mapInterruptRow(row: {
   updatedAt: Date;
 }): AgentInterruptRecord {
   const allowedActions = asStringArray(row.allowedActions)
-    .map((item) => interruptActionSchema.safeParse(item))
-    .filter((parsed) => parsed.success)
-    .map((parsed) => parsed.data);
+    .map(item => interruptActionSchema.safeParse(item))
+    .filter(parsed => parsed.success)
+    .map(parsed => parsed.data);
   const parsedResolution = row.resolutionAction
     ? interruptActionSchema.safeParse(row.resolutionAction)
     : undefined;
@@ -92,8 +92,8 @@ function mapInterruptRow(row: {
     orgId: row.orgId,
     projectId: row.projectId,
     actorId: row.actorId,
-    ...(row.stepId ? { stepId: row.stepId } : {}),
-    ...(row.toolCallId ? { toolCallId: row.toolCallId } : {}),
+    ...(row.stepId ? {stepId: row.stepId} : {}),
+    ...(row.toolCallId ? {toolCallId: row.toolCallId} : {}),
     kind: interruptKindSchema.parse(row.kind),
     status: interruptStatusSchema.parse(row.status),
     title: row.title,
@@ -103,15 +103,15 @@ function mapInterruptRow(row: {
     allowedActions:
       allowedActions.length > 0 ? allowedActions : ['approve', 'cancel'],
     checkpoint: asObject(row.checkpointJson) as InterruptCheckpoint,
-    ...(row.decisionId ? { decisionId: row.decisionId } : {}),
+    ...(row.decisionId ? {decisionId: row.decisionId} : {}),
     ...(parsedResolution?.success
-      ? { resolutionAction: parsedResolution.data }
+      ? {resolutionAction: parsedResolution.data}
       : {}),
     ...(row.resolutionPayloadJson
-      ? { resolutionPayload: asObject(row.resolutionPayloadJson) }
+      ? {resolutionPayload: asObject(row.resolutionPayloadJson)}
       : {}),
-    ...(row.resolvedBy ? { resolvedBy: row.resolvedBy } : {}),
-    ...(row.resolvedAt ? { resolvedAt: row.resolvedAt.toISOString() } : {}),
+    ...(row.resolvedBy ? {resolvedBy: row.resolvedBy} : {}),
+    ...(row.resolvedAt ? {resolvedAt: row.resolvedAt.toISOString()} : {}),
     expiresAt: row.expiresAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -139,7 +139,7 @@ function mapPolicyRow(row: {
     autoApproveToolNames: asStringArray(row.autoApproveToolNames),
     forceInterruptToolNames: asStringArray(row.forceInterruptToolNames),
     interruptTimeoutSec: row.interruptTimeoutSec,
-    ...(row.updatedBy ? { updatedBy: row.updatedBy } : {}),
+    ...(row.updatedBy ? {updatedBy: row.updatedBy} : {}),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -168,7 +168,7 @@ export class HitlRepository {
     }
     const row = await this.prisma.client.hitlPolicy.findUnique({
       where: {
-        scopeType_scopeId: { scopeType, scopeId },
+        scopeType_scopeId: {scopeType, scopeId},
       },
     });
     return row ? mapPolicyRow(row) : undefined;
@@ -182,7 +182,7 @@ export class HitlRepository {
       return items.slice(0, safeLimit);
     }
     const rows = await this.prisma.client.hitlPolicy.findMany({
-      orderBy: [{ scopeType: 'asc' }, { updatedAt: 'desc' }],
+      orderBy: [{scopeType: 'asc'}, {updatedAt: 'desc'}],
       take: safeLimit,
     });
     if (rows.length === 0) {
@@ -209,7 +209,7 @@ export class HitlRepository {
 
   async upsertPolicy(raw: UpsertHitlPolicyInput): Promise<HitlPolicyRecord> {
     const input = upsertHitlPolicySchema.parse(raw);
-    const forbidden = input.autoApproveToolNames.filter((name) =>
+    const forbidden = input.autoApproveToolNames.filter(name =>
       isTier2ProtectedTool(name),
     );
     if (forbidden.length > 0) {
@@ -239,7 +239,7 @@ export class HitlRepository {
         autoApproveToolNames: normalizedAuto,
         forceInterruptToolNames: normalizedForce,
         interruptTimeoutSec: input.interruptTimeoutSec,
-        ...(input.updatedBy ? { updatedBy: input.updatedBy } : {}),
+        ...(input.updatedBy ? {updatedBy: input.updatedBy} : {}),
         updatedAt: now.toISOString(),
       };
       this.memPolicies.set(
@@ -300,8 +300,8 @@ export class HitlRepository {
         orgId: input.orgId,
         projectId: input.projectId,
         actorId: input.actorId,
-        ...(input.stepId ? { stepId: input.stepId } : {}),
-        ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
+        ...(input.stepId ? {stepId: input.stepId} : {}),
+        ...(input.toolCallId ? {toolCallId: input.toolCallId} : {}),
         kind: input.kind,
         status: 'pending',
         title: input.title,
@@ -350,7 +350,7 @@ export class HitlRepository {
       return this.memInterrupts.get(id);
     }
     const row = await this.prisma.client.agentInterrupt.findUnique({
-      where: { id },
+      where: {id},
     });
     return row ? mapInterruptRow(row) : undefined;
   }
@@ -367,7 +367,7 @@ export class HitlRepository {
     const limit = Math.max(1, Math.min(200, filter.limit ?? 50));
     if (!this.prisma) {
       return [...this.memInterrupts.values()]
-        .filter((item) => {
+        .filter(item => {
           if (filter.projectId && item.projectId !== filter.projectId)
             return false;
           if (filter.runId && item.runId !== filter.runId) return false;
@@ -380,12 +380,12 @@ export class HitlRepository {
     }
     const rows = await this.prisma.client.agentInterrupt.findMany({
       where: {
-        ...(filter.projectId ? { projectId: filter.projectId } : {}),
-        ...(filter.runId ? { runId: filter.runId } : {}),
-        ...(filter.status ? { status: filter.status } : {}),
-        ...(filter.kind ? { kind: filter.kind } : {}),
+        ...(filter.projectId ? {projectId: filter.projectId} : {}),
+        ...(filter.runId ? {runId: filter.runId} : {}),
+        ...(filter.status ? {status: filter.status} : {}),
+        ...(filter.kind ? {kind: filter.kind} : {}),
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: {createdAt: 'desc'},
       take: limit,
     });
     return rows.map(mapInterruptRow);
@@ -399,13 +399,13 @@ export class HitlRepository {
       payload?: Record<string, unknown>;
       resolvedBy?: string;
     },
-  ): Promise<{ record: AgentInterruptRecord; deduplicated: boolean }> {
+  ): Promise<{record: AgentInterruptRecord; deduplicated: boolean}> {
     const existing = await this.findInterruptById(id);
     if (!existing) {
       throw new AgentError('not_found', `Interrupt ${id} not found`, 404);
     }
     if (existing.decisionId && existing.decisionId === input.decisionId) {
-      return { record: existing, deduplicated: true };
+      return {record: existing, deduplicated: true};
     }
     const now = new Date();
     if (existing.status === 'pending' && new Date(existing.expiresAt) <= now) {
@@ -438,22 +438,22 @@ export class HitlRepository {
         status: nextStatus,
         decisionId: input.decisionId,
         resolutionAction: input.action,
-        ...(input.payload ? { resolutionPayload: input.payload } : {}),
-        ...(input.resolvedBy ? { resolvedBy: input.resolvedBy } : {}),
+        ...(input.payload ? {resolutionPayload: input.payload} : {}),
+        ...(input.resolvedBy ? {resolvedBy: input.resolvedBy} : {}),
         resolvedAt: now.toISOString(),
         updatedAt: now.toISOString(),
       };
       this.memInterrupts.set(id, updated);
-      return { record: updated, deduplicated: false };
+      return {record: updated, deduplicated: false};
     }
     const updatedCount = await this.prisma.client.agentInterrupt.updateMany({
-      where: { id, status: 'pending' },
+      where: {id, status: 'pending'},
       data: {
         status: nextStatus,
         decisionId: input.decisionId,
         resolutionAction: input.action,
         ...(input.payload
-          ? { resolutionPayloadJson: toJsonValue(input.payload) }
+          ? {resolutionPayloadJson: toJsonValue(input.payload)}
           : {}),
         resolvedBy: input.resolvedBy ?? null,
         resolvedAt: now,
@@ -466,7 +466,7 @@ export class HitlRepository {
     }
     if (updatedCount.count === 0) {
       if (refreshed.decisionId === input.decisionId) {
-        return { record: refreshed, deduplicated: true };
+        return {record: refreshed, deduplicated: true};
       }
       throw new AgentError(
         'conflict',
@@ -474,7 +474,7 @@ export class HitlRepository {
         409,
       );
     }
-    return { record: refreshed, deduplicated: false };
+    return {record: refreshed, deduplicated: false};
   }
 
   async markExpired(id: string): Promise<boolean> {
@@ -490,8 +490,8 @@ export class HitlRepository {
       return true;
     }
     const res = await this.prisma.client.agentInterrupt.updateMany({
-      where: { id, status: 'pending' },
-      data: { status: 'expired', updatedAt: now },
+      where: {id, status: 'pending'},
+      data: {status: 'expired', updatedAt: now},
     });
     return res.count > 0;
   }
@@ -512,17 +512,17 @@ export class HitlRepository {
       return count;
     }
     const res = await this.prisma.client.agentInterrupt.updateMany({
-      where: { status: 'pending', expiresAt: { lte: now } },
-      data: { status: 'expired', updatedAt: now },
+      where: {status: 'pending', expiresAt: {lte: now}},
+      data: {status: 'expired', updatedAt: now},
     });
     return res.count;
   }
 
   async getMetricsSummary(
-    filter: { projectId?: string; limit?: number } = {},
+    filter: {projectId?: string; limit?: number} = {},
   ): Promise<HitlMetricsSummary> {
     const records = await this.listInterrupts({
-      ...(filter.projectId ? { projectId: filter.projectId } : {}),
+      ...(filter.projectId ? {projectId: filter.projectId} : {}),
       limit: filter.limit ?? 200,
     });
     const byKind: Record<InterruptKind, number> = {

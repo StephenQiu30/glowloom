@@ -1,8 +1,8 @@
-import { promptByRole } from '../../../config/agent-prompts.config.js';
-import { readdir, readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import {promptByRole} from '../../../config/agent-prompts.config.js';
+import {readdir, readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
-import { z } from 'zod';
+import {z} from 'zod';
 import {
   declarativeSkillSchema,
   pinnedSkillSchema,
@@ -14,7 +14,7 @@ import {
 } from '../../../infrastructure/observability/prompt-registry.service.js';
 
 const roles = z.custom<keyof typeof promptByRole>(
-  (value) => typeof value === 'string' && Object.hasOwn(promptByRole, value),
+  value => typeof value === 'string' && Object.hasOwn(promptByRole, value),
   'Unknown Agent role',
 );
 
@@ -44,12 +44,11 @@ export const pipelineDefinitionSchema = z
     stages: z.array(pipelineStageSchema).min(1),
   })
   .refine(
-    ({ stages }) =>
-      new Set(stages.map((stage) => stage.id)).size === stages.length,
+    ({stages}) => new Set(stages.map(stage => stage.id)).size === stages.length,
     'Duplicate stage ID',
   )
-  .refine(({ stages }) => {
-    const gates = stages.flatMap((stage) =>
+  .refine(({stages}) => {
+    const gates = stages.flatMap(stage =>
       stage.approvalGate ? [stage.approvalGate.stageKey] : [],
     );
     return new Set(gates).size === gates.length;
@@ -105,7 +104,7 @@ export class PipelineRegistry {
   async reload(skills?: SkillRegistry): Promise<PipelineDefinition[]> {
     const discovered = new Map<string, PipelineDefinition>();
     for (const dir of this.dirs) {
-      const entries = await readdir(dir, { withFileTypes: true });
+      const entries = await readdir(dir, {withFileTypes: true});
       for (const entry of entries) {
         if (!entry.name.endsWith('.json')) continue;
         const file = path.join(dir, entry.name);
@@ -257,8 +256,8 @@ export function createDynamicPipelineWorkflow(options: {
               `Declarative pipeline not found: ${inputData.pipelineId ?? '(none)'}`,
             );
           const skills = Object.fromEntries(
-            [...new Set(pipeline.stages.map((stage) => stage.skill))].map(
-              (name) => {
+            [...new Set(pipeline.stages.map(stage => stage.skill))].map(
+              name => {
                 const skill = options.skills.get(name);
                 if (!skill) throw new Error(`Unknown Skill: ${name}`);
                 return [name, skill];
@@ -274,12 +273,12 @@ export function createDynamicPipelineWorkflow(options: {
             prompts: await options.prompts.snapshot(),
           });
         }
-        const { pipeline, prompts, skills } = resources;
+        const {pipeline, prompts, skills} = resources;
         let stageIndex = state.nextStageIndex;
         const completedStages: StageExecutionResult[] = [
           ...state.completedStages,
         ];
-        const approvals: Record<string, string> = { ...state.approvals };
+        const approvals: Record<string, string> = {...state.approvals};
         const approvedStageIds: Record<string, string> = {
           ...state.approvedStageIds,
         };
@@ -344,7 +343,7 @@ export function createDynamicPipelineWorkflow(options: {
 
           const skill = skills[stage.skill];
           if (!skill) throw new Error(`Skill snapshot missing: ${stage.skill}`);
-          const { instructions: skillInstructions, allowedTools } = skill;
+          const {instructions: skillInstructions, allowedTools} = skill;
           const result = await options.stageExecutor({
             runId: inputData.runId,
             projectId: inputData.projectId,
@@ -352,11 +351,11 @@ export function createDynamicPipelineWorkflow(options: {
             skill,
             rolePrompt: prompts[promptByRole[stage.role]].text,
             ...(stage.reviewer
-              ? { reviewerPrompt: prompts[promptByRole[stage.reviewer]].text }
+              ? {reviewerPrompt: prompts[promptByRole[stage.reviewer]].text}
               : {}),
             skillInstructions,
             allowedTools,
-            ...(decisionId ? { decisionId } : {}),
+            ...(decisionId ? {decisionId} : {}),
             previousOutputs: completedStages,
             context: inputData.context,
           });
@@ -372,7 +371,7 @@ export function createDynamicPipelineWorkflow(options: {
             skillInstructionsInjected: skillInstructions.length > 0,
             allowedTools,
             reviewRounds: boundedRounds,
-            ...(decisionId ? { decisionId } : {}),
+            ...(decisionId ? {decisionId} : {}),
             summary: result.summary,
           });
 
@@ -394,9 +393,7 @@ export function createDynamicPipelineWorkflow(options: {
       }
 
       return {
-        start(params: {
-          inputData: z.input<typeof dynamicPipelineInputSchema>;
-        }) {
+        start(params: {inputData: z.input<typeof dynamicPipelineInputSchema>}) {
           currentInput = dynamicPipelineInputSchema.parse(params.inputData);
           return advance(currentInput);
         },

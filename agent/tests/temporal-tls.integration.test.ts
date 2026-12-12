@@ -1,11 +1,11 @@
-import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createSecureServer, type Http2SecureServer } from 'node:http2';
-import { tmpdir } from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {createSecureServer, type Http2SecureServer} from 'node:http2';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
-import { connectTemporalRuns } from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
+import {afterAll, beforeAll, describe, expect, it} from '@jest/globals';
+import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 
 interface TlsPeer {
   authorized: boolean;
@@ -16,12 +16,12 @@ let certificateDirectory: string;
 let server: Http2SecureServer;
 let address: string;
 let resolvePeer: (peer: TlsPeer) => void;
-const peerReady = new Promise<TlsPeer>((resolve) => {
+const peerReady = new Promise<TlsPeer>(resolve => {
   resolvePeer = resolve;
 });
 
 function runOpenSsl(args: string[]): void {
-  execFileSync('openssl', args, { stdio: 'pipe' });
+  execFileSync('openssl', args, {stdio: 'pipe'});
 }
 
 async function createCertificates(directory: string): Promise<void> {
@@ -58,7 +58,7 @@ async function createCertificates(directory: string): Promise<void> {
   ]);
 
   for (const identity of [
-    { name: 'server', commonName: 'temporal.test', purpose: 'serverAuth' },
+    {name: 'server', commonName: 'temporal.test', purpose: 'serverAuth'},
     {
       name: 'client',
       commonName: 'Glowloom Temporal Test Client',
@@ -139,7 +139,7 @@ describe('Temporal mutual TLS connection', () => {
       rejectUnauthorized: true,
     });
     server.on('tlsClientError', () => {});
-    server.on('secureConnection', (socket) => {
+    server.on('secureConnection', socket => {
       resolvePeer({
         authorized: socket.authorized,
         commonName: socket.getPeerCertificate().subject.CN,
@@ -148,13 +148,13 @@ describe('Temporal mutual TLS connection', () => {
     server.on('stream', (stream, headers) => {
       const isSystemInfo = headers[':path']?.endsWith('/GetSystemInfo');
       stream.respond(
-        { ':status': 200, 'content-type': 'application/grpc' },
-        { waitForTrailers: true },
+        {':status': 200, 'content-type': 'application/grpc'},
+        {waitForTrailers: true},
       );
       stream.on('wantTrailers', () => {
         stream.sendTrailers(
           isSystemInfo
-            ? { 'grpc-status': '0' }
+            ? {'grpc-status': '0'}
             : {
                 'grpc-status': '12',
                 'grpc-message':
@@ -176,9 +176,9 @@ describe('Temporal mutual TLS connection', () => {
 
   afterAll(async () => {
     if (server?.listening)
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>(resolve => server.close(() => resolve()));
     if (certificateDirectory)
-      await rm(certificateDirectory, { recursive: true, force: true });
+      await rm(certificateDirectory, {recursive: true, force: true});
   });
 
   it('verifies the server CA and hostname and presents the client certificate', async () => {
@@ -199,7 +199,7 @@ describe('Temporal mutual TLS connection', () => {
       let peerTimeout: ReturnType<typeof setTimeout> | undefined;
       const peer = await Promise.race([
         peerReady,
-        new Promise<null>((resolve) => {
+        new Promise<null>(resolve => {
           peerTimeout = setTimeout(() => resolve(null), 2_000);
         }),
       ]);

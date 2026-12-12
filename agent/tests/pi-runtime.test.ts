@@ -1,24 +1,24 @@
-import { resourceDirectory } from '../src/config/agent.config.js';
-import { z } from 'zod';
-import { createGatewayModel } from '../src/modules/gateway/business-gateway.provider.js';
-import { PromptRegistry } from '../src/infrastructure/observability/prompt-registry.service.js';
-import { createAgentLogger } from '../src/infrastructure/observability/agent-logger.factory.js';
+import {resourceDirectory} from '../src/config/agent.config.js';
+import {z} from 'zod';
+import {createGatewayModel} from '../src/modules/gateway/business-gateway.provider.js';
+import {PromptRegistry} from '../src/infrastructure/observability/prompt-registry.service.js';
+import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
   createScopedPiProducer,
   type PiRuntimeEvent,
 } from '../src/modules/pi/pi-producer.service.js';
-import { RunLoopBudget } from '../src/modules/pi/run-loop-budget.service.js';
-import { createCanvasMcpClient } from '../src/infrastructure/go-business/business-mcp.client.js';
-import { wrapMcpToolsetWithHarness } from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
+import {RunLoopBudget} from '../src/modules/pi/run-loop-budget.service.js';
+import {createCanvasMcpClient} from '../src/infrastructure/go-business/business-mcp.client.js';
+import {wrapMcpToolsetWithHarness} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
 import {
   filterToolsByAllowlist,
   SkillRegistry,
   skillWorkspace,
 } from '../src/modules/skill/skill-definition.loader.js';
 
-import { afterEach, describe, expect, it } from '@jest/globals';
+import {afterEach, describe, expect, it} from '@jest/globals';
 
-import { mockFn, restoreGlobals, stubGlobal } from './test-mocks.js';
+import {mockFn, restoreGlobals, stubGlobal} from './test-mocks.js';
 
 const identity = {
   actorId: 'actor',
@@ -32,7 +32,7 @@ const prompts = await new PromptRegistry(
   undefined,
   createAgentLogger('error'),
 ).snapshot();
-const reserve = () => Promise.resolve({ allowed: true, used: 1, max: 8 });
+const reserve = () => Promise.resolve({allowed: true, used: 1, max: 8});
 function model(reserveModelRequest = reserve) {
   return createGatewayModel(
     {
@@ -41,12 +41,12 @@ function model(reserveModelRequest = reserve) {
       defaultModel: 'test-model',
     },
     identity,
-    { reserveModelRequest },
+    {reserveModelRequest},
   );
 }
 
 interface RequestBody {
-  tools?: Array<{ function: { name: string; parameters: unknown } }>;
+  tools?: Array<{function: {name: string; parameters: unknown}}>;
   messages: Array<{
     role: string;
     content: string | null;
@@ -60,7 +60,7 @@ function gateway(
     turn: number,
   ) =>
     | string
-    | { name: string; args: Record<string, unknown>; finishReason?: string },
+    | {name: string; args: Record<string, unknown>; finishReason?: string},
   passThrough = false,
 ) {
   const requests: RequestBody[] = [];
@@ -84,7 +84,7 @@ function gateway(
     const answer = reply(body, requests.length);
     const message =
       typeof answer === 'string'
-        ? { role: 'assistant', content: answer }
+        ? {role: 'assistant', content: answer}
         : {
             role: 'assistant',
             content: null,
@@ -112,7 +112,7 @@ function gateway(
               : (answer.finishReason ?? 'tool_calls'),
         },
       ],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      usage: {prompt_tokens: 10, completion_tokens: 5, total_tokens: 15},
     });
   });
   return requests;
@@ -146,7 +146,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
             .parse(process.env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_TOKEN),
           canvasMcpOrigin: z.string().url().parse(canvasEnv),
         },
-        { ...identity, runId },
+        {...identity, runId},
       );
       try {
         const tools = await client.listTools();
@@ -183,14 +183,14 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           toolsets: {
             glowloom: wrapMcpToolsetWithHarness(tools, {
               runId,
-              onCanvasSceneApplied: (event) => {
+              onCanvasSceneApplied: event => {
                 events.push(...event.createdNodeIds);
               },
             }),
           },
         });
         expect(
-          requests[0]?.tools?.map(({ function: tool }) => tool.name),
+          requests[0]?.tools?.map(({function: tool}) => tool.name),
         ).toContain('canvas_create_scene');
         expect(requests[1]?.messages).toContainEqual(
           expect.objectContaining({
@@ -215,40 +215,40 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       extraInstructions: '本集限定',
       workspace: undefined,
     });
-    const read = mockFn(async () => ({ evidence: 'EP01:SHOT03' }));
+    const read = mockFn(async () => ({evidence: 'EP01:SHOT03'}));
     const write = mockFn();
-    const unsafeTool = { inputSchema: z.object({}), execute: write };
+    const unsafeTool = {inputSchema: z.object({}), execute: write};
     const requests = gateway((_body, turn) => {
       if (turn === 1)
         return {
           name: 'delegate_continuity_reviewer',
-          args: { task: '核对道具' },
+          args: {task: '核对道具'},
         };
-      if (turn === 2) return { name: 'canvas_change', args: {} };
-      if (turn === 3) return { name: 'project_read', args: { episode: 1 } };
+      if (turn === 2) return {name: 'canvas_change', args: {}};
+      if (turn === 3) return {name: 'project_read', args: {episode: 1}};
       return turn === 4 ? '道具证据 EP01:SHOT03' : '应沿用首集道具';
     });
     const result = await producer.generate('复核第二集', {
       ...defaultOptions,
       history: [
-        { role: 'user', content: '首集设定' },
-        { role: 'assistant', content: '道具为旧镜' },
+        {role: 'user', content: '首集设定'},
+        {role: 'assistant', content: '道具为旧镜'},
       ],
       toolsets: {
         glowloom: {
           canvas_change: {
             ...unsafeTool,
-            mcp: { _meta: { effect: 'write', roles: ['producer', 'qa'] } },
+            mcp: {_meta: {effect: 'write', roles: ['producer', 'qa']}},
           },
           project_publish: {
             ...unsafeTool,
-            mcp: { _meta: { effect: 'billable', roles: ['production'] } },
+            mcp: {_meta: {effect: 'billable', roles: ['production']}},
           },
           unclassified_tool: unsafeTool,
           project_read: {
-            mcp: { _meta: { effect: 'read', roles: ['producer', 'qa'] } },
+            mcp: {_meta: {effect: 'read', roles: ['producer', 'qa']}},
             description: '项目证据',
-            inputSchema: z.object({ episode: z.number() }),
+            inputSchema: z.object({episode: z.number()}),
             execute: read,
           },
         },
@@ -257,21 +257,21 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     expect(result.text).toBe('应沿用首集道具');
     expect(reserveModel).toHaveBeenCalledTimes(5);
     expect(write).not.toHaveBeenCalled();
-    expect(requests[0]?.tools?.map((t) => t.function.name)).toContain(
+    expect(requests[0]?.tools?.map(t => t.function.name)).toContain(
       'canvas_change',
     );
-    expect(requests[0]?.tools?.map((t) => t.function.name)).not.toContain(
+    expect(requests[0]?.tools?.map(t => t.function.name)).not.toContain(
       'project_publish',
     );
-    expect(requests[0]?.tools?.map((t) => t.function.name)).not.toContain(
+    expect(requests[0]?.tools?.map(t => t.function.name)).not.toContain(
       'unclassified_tool',
     );
     expect(read).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledWith(
-      { episode: 1 },
-      expect.objectContaining({ toolCallId: 'call-3' }),
+      {episode: 1},
+      expect.objectContaining({toolCallId: 'call-3'}),
     );
-    expect(requests[0]?.messages.slice(-3).map((m) => m.content)).toEqual([
+    expect(requests[0]?.messages.slice(-3).map(m => m.content)).toEqual([
       '首集设定',
       '道具为旧镜',
       '复核第二集',
@@ -279,7 +279,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     expect(requests[1]?.messages[0]?.content).toContain(
       prompts['continuity-reviewer'].text,
     );
-    expect(requests[1]?.tools?.map((t) => t.function.name)).toEqual([
+    expect(requests[1]?.tools?.map(t => t.function.name)).toEqual([
       'project_read',
     ]);
     expect(requests[3]?.messages).toContainEqual(
@@ -300,7 +300,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
 
   it.each([false, true])(
     'keeps direct media dispatch out of Pi tools (canvas stage = %s)',
-    async (stageOnly) => {
+    async stageOnly => {
       const requests = gateway(() => '角色主形象和场景参考待采用');
       const runtime = createScopedPiProducer({
         model: model(),
@@ -310,7 +310,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         extraInstructions: undefined,
       });
       const tool = (effect: 'read' | 'write' | 'billable') => ({
-        mcp: { _meta: { roles: ['producer'], effect } },
+        mcp: {_meta: {roles: ['producer'], effect}},
         inputSchema: z.object({}),
         execute: mockFn(),
       });
@@ -329,7 +329,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           },
         },
       });
-      const visible = requests[0]?.tools?.map((t) => t.function.name) ?? [];
+      const visible = requests[0]?.tools?.map(t => t.function.name) ?? [];
       expect(visible).toContain('glowloom_subject_list');
       expect(visible).not.toContain('glowloom_media_submit_image');
       expect(visible).not.toContain('glowloom_operation_confirm');
@@ -347,7 +347,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
 
   it.each(['length', 'stop'])(
     'discards unconfirmed tool arguments on a %s response',
-    async (finishReason) => {
+    async finishReason => {
       const execute = mockFn();
       const requests = gateway(() => ({
         name: 'canvas_update',
@@ -367,7 +367,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           toolsets: {
             glowloom: {
               canvas_update: {
-                mcp: { _meta: { roles: ['producer'], effect: 'write' } },
+                mcp: {_meta: {roles: ['producer'], effect: 'write'}},
                 inputSchema: z.object({}),
                 execute,
               },
@@ -385,7 +385,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       await new SkillRegistry([
         resourceDirectory('tests/fixtures/skills'),
       ]).discover()
-    ).find((s) => s.name === 'fixture-review')!;
+    ).find(s => s.name === 'fixture-review')!;
     const workspace = await skillWorkspace([skill]);
     const stage = createScopedPiProducer({
       model: model(),
@@ -409,7 +409,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       text: '完成',
     });
     expect(
-      requests[0]?.tools?.some((t) => t.function.name.startsWith('delegate_')),
+      requests[0]?.tools?.some(t => t.function.name.startsWith('delegate_')),
     ).toBe(false);
     expect(requests[1]?.messages.at(-1)?.content).toContain('FIXTURE-CHECK');
   });
@@ -419,7 +419,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       await new SkillRegistry([
         resourceDirectory('tests/fixtures/skills'),
       ]).discover()
-    ).find(({ name }) => name === 'fixture-review')!;
+    ).find(({name}) => name === 'fixture-review')!;
     const stage = createScopedPiProducer({
       model: model(),
       prompts,
@@ -430,14 +430,13 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     const onSkillActivated = mockFn(async () => {});
     gateway((_body, turn) => {
       if (turn === 1)
-        return { name: 'skill_activate', args: { name: 'not-pinned' } };
-      if (turn === 2)
-        return { name: 'skill_activate', args: { name: skill.name } };
+        return {name: 'skill_activate', args: {name: 'not-pinned'}};
+      if (turn === 2) return {name: 'skill_activate', args: {name: skill.name}};
       return '完成';
     });
     await expect(
-      stage.generate('核查', { ...defaultOptions, onSkillActivated }),
-    ).resolves.toEqual({ text: '完成' });
+      stage.generate('核查', {...defaultOptions, onSkillActivated}),
+    ).resolves.toEqual({text: '完成'});
     expect(onSkillActivated.mock.calls).toEqual([[skill.name]]);
   });
 
@@ -451,7 +450,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         await new SkillRegistry([
           resourceDirectory('tests/fixtures/skills'),
         ]).discover()
-      ).find(({ name }) => name === 'fixture-review')!;
+      ).find(({name}) => name === 'fixture-review')!;
       const stage = createScopedPiProducer({
         model: model(),
         prompts,
@@ -464,27 +463,27 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       const task = {
         id: operationId,
         status,
-        billing_outcome: { delivery_state: delivery },
-        outputs: delivery === 'ready' ? [{ media_asset_id: assetId }] : [],
+        billing_outcome: {delivery_state: delivery},
+        outputs: delivery === 'ready' ? [{media_asset_id: assetId}] : [],
       };
       const read = mockFn(async () => ({
         content: [
           {
             type: 'text',
-            text: JSON.stringify({ status: 'completed', result: task }),
+            text: JSON.stringify({status: 'completed', result: task}),
           },
         ],
       }));
       const quote = mockFn();
       gateway((body, turn) => {
-        const names = body.tools?.map(({ function: tool }) => tool.name);
+        const names = body.tools?.map(({function: tool}) => tool.name);
         expect(names).toContain('glowloom_operation_task');
         expect(names).not.toContain('glowloom_operation_quote');
         if (turn === 1) {
           expect(body.messages[0]?.content).toContain('任务待核对');
           return {
             name: 'glowloom_operation_task',
-            args: { operation_id: operationId },
+            args: {operation_id: operationId},
           };
         }
         const message = body.messages.at(-1);
@@ -503,13 +502,13 @@ describe('Pi creative runtime with the Vercel gateway', () => {
             glowloom: filterToolsByAllowlist(
               {
                 glowloom_operation_task: {
-                  inputSchema: z.object({ operation_id: z.uuid() }),
-                  mcp: { _meta: { effect: 'read', roles: ['producer', 'qa'] } },
+                  inputSchema: z.object({operation_id: z.uuid()}),
+                  mcp: {_meta: {effect: 'read', roles: ['producer', 'qa']}},
                   execute: read,
                 },
                 glowloom_operation_quote: {
                   inputSchema: z.object({}),
-                  mcp: { _meta: { effect: 'write', roles: ['producer'] } },
+                  mcp: {_meta: {effect: 'write', roles: ['producer']}},
                   execute: quote,
                 },
               },
@@ -517,10 +516,10 @@ describe('Pi creative runtime with the Vercel gateway', () => {
             ),
           },
         }),
-      ).toEqual({ text: result });
+      ).toEqual({text: result});
       expect(read).toHaveBeenCalledTimes(1);
       expect(read).toHaveBeenCalledWith(
-        { operation_id: operationId },
+        {operation_id: operationId},
         expect.anything(),
       );
       expect(quote).not.toHaveBeenCalled();
@@ -528,8 +527,8 @@ describe('Pi creative runtime with the Vercel gateway', () => {
   );
 
   it('stops tool loops at the requested turn limit and blocks denied model requests before transport', async () => {
-    const denied = mockFn(async () => ({ allowed: false, used: 8, max: 8 }));
-    const requests = gateway(() => ({ name: 'unavailable_tool', args: {} }));
+    const denied = mockFn(async () => ({allowed: false, used: 8, max: 8}));
+    const requests = gateway(() => ({name: 'unavailable_tool', args: {}}));
     const runtime = {
       prompts,
       stageOnly: true,
@@ -537,14 +536,14 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       workspace: undefined,
     };
     await expect(
-      createScopedPiProducer({ ...runtime, model: model() }).generate('核查', {
+      createScopedPiProducer({...runtime, model: model()}).generate('核查', {
         ...defaultOptions,
         maxSteps: 1,
       }),
     ).rejects.toThrow('turn limit');
     expect(requests).toHaveLength(1);
     await expect(
-      createScopedPiProducer({ ...runtime, model: model(denied) }).generate(
+      createScopedPiProducer({...runtime, model: model(denied)}).generate(
         '核查',
         defaultOptions,
       ),
@@ -589,13 +588,13 @@ describe('assigned Pi sub-agents', () => {
       '主 Agent 独有的交付要求',
     );
     expect(
-      requests[0]?.tools?.some(({ function: tool }) =>
+      requests[0]?.tools?.some(({function: tool}) =>
         tool.name.startsWith('delegate_'),
       ) ?? false,
     ).toBe(false);
     expect(events).toContainEqual({
       type: 'delegation.start',
-      remainingBudget: { turns: 2, toolCalls: 3 },
+      remainingBudget: {turns: 2, toolCalls: 3},
       configurationDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
       toolNames: [],
       expertId: 'reviewer',
@@ -607,13 +606,13 @@ describe('assigned Pi sub-agents', () => {
     expect(events).toContainEqual(
       expect.objectContaining({
         type: 'delegation.end',
-        remainingBudget: { turns: 1, toolCalls: 3 },
+        remainingBudget: {turns: 1, toolCalls: 3},
         status: 'completed',
       }),
     );
-    await runtime.generate('汇总', { ...defaultOptions, runBudget });
+    await runtime.generate('汇总', {...defaultOptions, runBudget});
     await expect(
-      runtime.generate('重复汇总', { ...defaultOptions, runBudget }),
+      runtime.generate('重复汇总', {...defaultOptions, runBudget}),
     ).rejects.toThrow('shared turn limit');
     expect(requests).toHaveLength(2);
   });

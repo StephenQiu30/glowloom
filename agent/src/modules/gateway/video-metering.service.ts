@@ -1,14 +1,14 @@
-import { z } from 'zod';
+import {z} from 'zod';
 
 // Protobuf int64 values are decoded as decimal strings to retain their precision.
 const positiveInt64 = z
   .string()
   .regex(/^[0-9]{1,19}$/)
-  .transform((value) => BigInt(value))
-  .refine((value) => value > 0n && value <= (1n << 63n) - 1n);
+  .transform(value => BigInt(value))
+  .refine(value => value > 0n && value <= (1n << 63n) - 1n);
 
 const videoTerms = z.object({
-  duration_seconds: positiveInt64.refine((value) => value <= 1n << 40n),
+  duration_seconds: positiveInt64.refine(value => value <= 1n << 40n),
   width: positiveInt64,
   height: positiveInt64,
   frames_per_second: positiveInt64,

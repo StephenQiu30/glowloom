@@ -1,17 +1,17 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from '@jest/globals';
+import {describe, expect, it} from '@jest/globals';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
 } from '../src/config/agent.config.js';
-import { DeliveryRegistryService } from '../src/modules/delivery/delivery-registry.service.js';
-import { DbSkillProvider } from '../src/modules/skill/providers/db-skill.provider.js';
-import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
-import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
-import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
-import { buildBuiltinSkillSyncRecords } from '../src/modules/skill/skill-sync.cli.js';
+import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry.service.js';
+import {DbSkillProvider} from '../src/modules/skill/providers/db-skill.provider.js';
+import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
+import {buildBuiltinSkillSyncRecords} from '../src/modules/skill/skill-sync.cli.js';
 import type {
   DynamicSkillPackage,
   SkillProvider,
@@ -24,7 +24,7 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
   it('loads all builtin resources/skills packages including migrated capability skills without capabilities/', async () => {
     const provider = new FsSkillProvider([builtinDir], 'builtin', parser);
     const skills = await provider.list();
-    const names = new Set(skills.map((s) => s.name));
+    const names = new Set(skills.map(s => s.name));
 
     for (const migrated of [
       'canvas-selection-review',
@@ -40,13 +40,13 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
       expect(names.has(migrated)).toBe(true);
     }
 
-    const shots = skills.find((s) => s.name === 'drama-scene-shots')!;
+    const shots = skills.find(s => s.name === 'drama-scene-shots')!;
     expect(shots.runtime.deliveryKind).toBe('canvas-cards');
     expect(shots.runtime.deliveryCount).toBe(3);
     expect(shots.runtime.deliveryKinds).toEqual(['shot']);
 
     const continuity = skills.find(
-      (s) => s.name === 'episode-continuity-review',
+      s => s.name === 'episode-continuity-review',
     )!;
     expect(continuity.runtime.deliveryKind).toBe('evidence-review');
     expect(continuity.runtime.deliveryMinEpisodes).toBe(2);
@@ -57,12 +57,12 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
   it('isolates malformed Skill packages without breaking valid Skills in the same directory', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'glowloom-skill-fault-'));
     try {
-      await mkdir(path.join(root, 'good-skill'), { recursive: true });
+      await mkdir(path.join(root, 'good-skill'), {recursive: true});
       await writeFile(
         path.join(root, 'good-skill/SKILL.md'),
         '---\nname: good-skill\ndescription: Valid skill\n---\nDo good work.\n',
       );
-      await mkdir(path.join(root, 'broken-skill'), { recursive: true });
+      await mkdir(path.join(root, 'broken-skill'), {recursive: true});
       await writeFile(
         path.join(root, 'broken-skill/SKILL.md'),
         'not valid frontmatter at all',
@@ -75,10 +75,10 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
         },
       } as never);
       const loaded = await provider.list();
-      expect(loaded.map((s) => s.name)).toEqual(['good-skill']);
+      expect(loaded.map(s => s.name)).toEqual(['good-skill']);
       expect(warnings.length).toBe(1);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, {recursive: true, force: true});
     }
   });
 
@@ -86,7 +86,7 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
     const localProvider = new FsSkillProvider([builtinDir], 'builtin', parser);
     const localPackages = await localProvider.list();
     const baseContinuity = localPackages.find(
-      (s) => s.name === 'episode-continuity-review',
+      s => s.name === 'episode-continuity-review',
     )!;
 
     const dbOverridePkg: DynamicSkillPackage = {
@@ -137,17 +137,15 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
       async () => first,
       parser,
     ).list();
-    expect(
-      new Map(reloaded.map((skill) => [skill.name, skill.digest])),
-    ).toEqual(
-      new Map(first.map((record) => [record.name, record.resourceHash])),
+    expect(new Map(reloaded.map(skill => [skill.name, skill.digest]))).toEqual(
+      new Map(first.map(record => [record.name, record.resourceHash])),
     );
   });
 
   it('loads valid remote Skill records via DbSkillProvider and isolates malformed ones', async () => {
     const warnings: string[] = [];
     const provider = new DbSkillProvider(
-      async (projectId) => [
+      async projectId => [
         {
           name: 'project-custom-review',
           sourceKind: projectId ? 'project' : 'marketplace',
@@ -232,7 +230,7 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
             },
           ],
         }),
-        { ...baseMeta, deliveryKind: 'evidence-review' },
+        {...baseMeta, deliveryKind: 'evidence-review'},
       ).valid,
     ).toBe(true);
   });

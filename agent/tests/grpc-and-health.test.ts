@@ -1,18 +1,18 @@
-import { existsSync } from 'node:fs';
-import { createServer as createNetServer } from 'node:net';
+import {existsSync} from 'node:fs';
+import {createServer as createNetServer} from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {fileURLToPath} from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
+import {InMemoryEventBus} from '../src/modules/session/session-event-bus.service.js';
 import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
 } from '../src/config/agent.config.js';
-import { startAgentHybridServer, type AgentHybridServer } from '../src/main.js';
-import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
-import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
-import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
+import {startAgentHybridServer, type AgentHybridServer} from '../src/main.js';
+import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
+import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
 import type {
   AgentApplication,
   RunEvent,
@@ -20,7 +20,7 @@ import type {
   SessionView,
 } from '../src/modules/session/session.types.js';
 
-import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import {afterAll, beforeAll, describe, expect, it, jest} from '@jest/globals';
 
 function allocateFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -84,12 +84,12 @@ function openRunEventStream(address: string, runId: string) {
   metadata.set('x-agent-audience', 'agent');
   const stream = client.StreamRunEvents(
     {
-      identity: { actor_id: 'actor-1', project_id: 'proj-1' },
+      identity: {actor_id: 'actor-1', project_id: 'proj-1'},
       run_id: runId,
       last_event_id: '1:0',
     },
     metadata,
-    { deadline: Date.now() + 2_000 },
+    {deadline: Date.now() + 2_000},
   );
   const frames: RunEventFrame[] = [];
   const done = new Promise<RunEventFrame[]>((resolve, reject) => {
@@ -97,13 +97,13 @@ function openRunEventStream(address: string, runId: string) {
     stream.on('error', reject);
     stream.on('end', () => resolve(frames));
   }).finally(() => client.close());
-  return { stream, done, frames };
+  return {stream, done, frames};
 }
 
 describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () => {
   const eventBus = new InMemoryEventBus();
   let hybridServer: AgentHybridServer;
-  const cleanupCalls: Array<{ projectId: string; ids: readonly string[] }> = [];
+  const cleanupCalls: Array<{projectId: string; ids: readonly string[]}> = [];
   const directCalls: string[] = [];
 
   const stubService: AgentApplication = {
@@ -120,9 +120,9 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         localOverride: false,
       });
       const entries = await registry.catalog(
-        projectId ? { projectId } : undefined,
+        projectId ? {projectId} : undefined,
       );
-      return entries.map((e) => ({
+      return entries.map(e => ({
         name: e.name,
         title: e.title,
         description: e.description,
@@ -134,9 +134,9 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         entries: e.entries,
         reasoning_effort: e.reasoningEffort,
         source_kind: e.sourceKind,
-        ...(e.role ? { role: e.role } : {}),
-        ...(e.previewImage ? { preview_image: e.previewImage } : {}),
-        ...(e.generationKind ? { generation_kind: e.generationKind } : {}),
+        ...(e.role ? {role: e.role} : {}),
+        ...(e.previewImage ? {preview_image: e.previewImage} : {}),
+        ...(e.generationKind ? {generation_kind: e.generationKind} : {}),
       }));
     },
     async createSession(input): Promise<SessionView> {
@@ -153,7 +153,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       };
     },
     async listSessions() {
-      return { items: [] };
+      return {items: []};
     },
     async getSession(_id, sessionId): Promise<SessionView> {
       return {
@@ -191,7 +191,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       };
     },
     async listRuns() {
-      return { items: [] };
+      return {items: []};
     },
     async getRun(_id, runId): Promise<RunView> {
       return {
@@ -201,9 +201,9 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         goal: 'plan',
         manifest: {},
         execution_available: true,
-        state: { status: 'completed', execution_revision: 1 },
+        state: {status: 'completed', execution_revision: 1},
         snapshot_cursor: '1:0',
-        messages_page: { items: [], through: '1' },
+        messages_page: {items: [], through: '1'},
         events: [],
       };
     },
@@ -215,10 +215,10 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       };
     },
     async getSubmission() {
-      return { root_run_id: 'run-1' };
+      return {root_run_id: 'run-1'};
     },
     async listMessages() {
-      return { items: [], through: '0' };
+      return {items: [], through: '0'};
     },
     async getMessage(_id, runId, messageId) {
       return {
@@ -232,7 +232,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       };
     },
     async listUserPreferences() {
-      return { actor_preferences: [], project_preferences: [] };
+      return {actor_preferences: [], project_preferences: []};
     },
     async upsertUserPreference(_id, input) {
       return {
@@ -246,10 +246,10 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       };
     },
     async deleteUserPreference(_id, preferenceId) {
-      return { deleted: true, id: preferenceId };
+      return {deleted: true, id: preferenceId};
     },
     async applyDecision(input) {
-      return { decision_id: input.decisionId, applied: true };
+      return {decision_id: input.decisionId, applied: true};
     },
     async listRunEventsAfter(
       _id,
@@ -265,14 +265,14 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
             seq: 1,
             runId,
             event: 'run.accepted',
-            data: { root_run_id: runId },
+            data: {root_run_id: runId},
           },
           {
             id: '2',
             seq: 2,
             runId,
             event: 'run.completed',
-            data: { root_run_id: runId },
+            data: {root_run_id: runId},
           },
         ],
         terminal: true,
@@ -294,13 +294,13 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       httpPort: 0,
       grpcAddr: `127.0.0.1:${grpcPort}`,
       cleanupProjectEvidence: async (scope, ids) => {
-        cleanupCalls.push({ projectId: scope.projectId, ids });
+        cleanupCalls.push({projectId: scope.projectId, ids});
       },
-      runIndexPage: async (lease) => ({
+      runIndexPage: async lease => ({
         accepted: lease.epoch,
         stopped: false,
       }),
-      directCreation: async (request) => {
+      directCreation: async request => {
         directCalls.push(request.idempotency_key);
         return {
           status_code: 201,
@@ -328,7 +328,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     };
     const request = {
       action: 'DIRECT_CREATION_ACTION_QUOTE',
-      actor: { identity: { actor_id: 'fixture' }, session_id: 'fixture' },
+      actor: {identity: {actor_id: 'fixture'}, session_id: 'fixture'},
       idempotency_key: 'direct-grpc-test',
       quote_items_json: Buffer.from('[]'),
     };
@@ -348,10 +348,10 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       credentials.set('x-agent-audience', 'agent');
       await expect(
         call(
-          { ...request, action: 'DIRECT_CREATION_ACTION_UNSPECIFIED' },
+          {...request, action: 'DIRECT_CREATION_ACTION_UNSPECIFIED'},
           credentials,
         ),
-      ).resolves.toMatchObject({ status_code: 422 });
+      ).resolves.toMatchObject({status_code: 422});
       expect(directCalls).toEqual([]);
       await expect(call(request, credentials)).resolves.toMatchObject({
         status_code: 201,
@@ -366,8 +366,8 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
   it('serves /healthz and /readyz on minimal HTTP health server', async () => {
     const res = await fetch(`http://${hybridServer.httpAddress}/healthz`);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { status: string; service: string };
-    expect(body).toEqual({ status: 'ok', service: 'agent' });
+    const body = (await res.json()) as {status: string; service: string};
+    expect(body).toEqual({status: 'ok', service: 'agent'});
   });
 
   it('authenticates cleanup and rejects an unbounded delete', async () => {
@@ -392,7 +392,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     const invoke = (metadata: grpc.Metadata, ids: string[]) =>
       new Promise((resolve, reject) => {
         client.CleanupProjectEvidenceVectors(
-          { scope, vector_ids: ids },
+          {scope, vector_ids: ids},
           metadata,
           (error, response) => (error ? reject(error) : resolve(response)),
         );
@@ -400,7 +400,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     try {
       await expect(
         invoke(new grpc.Metadata(), [vectorId]),
-      ).rejects.toMatchObject({ code: grpc.status.UNAUTHENTICATED });
+      ).rejects.toMatchObject({code: grpc.status.UNAUTHENTICATED});
       const metadata = new grpc.Metadata();
       metadata.set('authorization', `Bearer ${serviceToken}`);
       metadata.set('x-agent-audience', 'agent');
@@ -408,7 +408,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         code: grpc.status.INVALID_ARGUMENT,
       });
       await expect(invoke(metadata, [vectorId])).resolves.toEqual({});
-      expect(cleanupCalls).toEqual([{ projectId, ids: [vectorId] }]);
+      expect(cleanupCalls).toEqual([{projectId, ids: [vectorId]}]);
     } finally {
       client.close();
     }
@@ -419,9 +419,9 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       hybridServer.grpcAddress,
     ) as unknown as grpc.Client & {
       RunProjectEvidenceIndexPage(
-        input: { generation: string; owner: string; epoch: string },
+        input: {generation: string; owner: string; epoch: string},
         metadata: grpc.Metadata,
-        callback: grpc.requestCallback<{ accepted: number; stopped?: boolean }>,
+        callback: grpc.requestCallback<{accepted: number; stopped?: boolean}>,
       ): void;
     };
     const invoke = (metadata: grpc.Metadata, epoch = '42') =>
@@ -446,7 +446,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       await expect(invoke(metadata, '0')).rejects.toMatchObject({
         code: grpc.status.INVALID_ARGUMENT,
       });
-      await expect(invoke(metadata)).resolves.toMatchObject({ accepted: 42 });
+      await expect(invoke(metadata)).resolves.toMatchObject({accepted: 42});
     } finally {
       client.close();
     }
@@ -457,16 +457,16 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       hybridServer.grpcAddress,
     ) as unknown as grpc.Client & {
       ListBuiltinSkills(
-        input: { project_id?: string },
+        input: {project_id?: string},
         metadata: grpc.Metadata,
         callback: grpc.requestCallback<{
-          skills: Array<{ name: string; title: string; digest: string }>;
+          skills: Array<{name: string; title: string; digest: string}>;
         }>,
       ): void;
     };
     const request = (
       metadata: grpc.Metadata,
-      input: { project_id?: string } = {},
+      input: {project_id?: string} = {},
     ) =>
       new Promise((resolve, reject) => {
         client.ListBuiltinSkills(input, metadata, (error, response) =>
@@ -481,8 +481,8 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       metadata.set('authorization', `Bearer ${serviceToken}`);
       metadata.set('x-agent-audience', 'agent');
       await expect(
-        request(metadata, { project_id: 'invalid' }),
-      ).rejects.toMatchObject({ code: grpc.status.INVALID_ARGUMENT });
+        request(metadata, {project_id: 'invalid'}),
+      ).rejects.toMatchObject({code: grpc.status.INVALID_ARGUMENT});
       await expect(request(metadata)).resolves.toContainEqual(
         expect.objectContaining({
           name: 'material-check',
@@ -509,7 +509,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         localOverride: false,
       });
       const skill = (await skillRegistry.catalog()).find(
-        ({ name }) => name === 'proposal-questions',
+        ({name}) => name === 'proposal-questions',
       );
       expect(skill).toBeDefined();
       await expect(request(metadata)).resolves.toContainEqual(
@@ -534,7 +534,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         metadata: grpc.Metadata,
         callback: (
           error: grpc.ServiceError | null,
-          reply?: { tokens: string },
+          reply?: {tokens: string},
         ) => void,
       ): void;
     };
@@ -547,7 +547,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       maximum_tokens: '324000',
     };
     const estimate = (terms: Record<string, string>, metadata: grpc.Metadata) =>
-      new Promise<{ tokens: string } | undefined>((resolve, reject) => {
+      new Promise<{tokens: string} | undefined>((resolve, reject) => {
         client.EstimateVideoTokens(terms, metadata, (error, reply) => {
           if (error) reject(error);
           else resolve(reply);
@@ -565,32 +565,32 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       });
       await expect(
         estimate(
-          { ...input, pixels_per_token: '1025', minimum_tokens: '0' },
+          {...input, pixels_per_token: '1025', minimum_tokens: '0'},
           metadata,
         ),
-      ).resolves.toEqual({ tokens: '107895' });
+      ).resolves.toEqual({tokens: '107895'});
       await expect(
-        estimate({ ...input, maximum_tokens: '107999' }, metadata),
-      ).rejects.toMatchObject({ code: grpc.status.INVALID_ARGUMENT });
+        estimate({...input, maximum_tokens: '107999'}, metadata),
+      ).rejects.toMatchObject({code: grpc.status.INVALID_ARGUMENT});
     } finally {
       client.close();
     }
   });
 
   it.each([
-    { source: 'replay', terminalEvent: 'run.completed' },
-    { source: 'buffer', terminalEvent: 'run.failed' },
-    { source: 'live', terminalEvent: 'run.cancelled' },
+    {source: 'replay', terminalEvent: 'run.completed'},
+    {source: 'buffer', terminalEvent: 'run.failed'},
+    {source: 'live', terminalEvent: 'run.cancelled'},
   ])(
     'closes on a $source terminal event with a stale status',
-    async ({ source, terminalEvent }) => {
+    async ({source, terminalEvent}) => {
       const runId = `stream-${source}`;
       const event = (seq: number, event: string): RunEvent => ({
         id: `${seq}:0`,
         seq,
         runId,
         event,
-        data: { root_run_id: runId, seq },
+        data: {root_run_id: runId, seq},
       });
       const accepted = event(1, 'run.accepted');
       const started = event(2, 'run.started');
@@ -614,7 +614,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         });
 
       try {
-        const { stream, done } = openRunEventStream(
+        const {stream, done} = openRunEventStream(
           hybridServer.grpcAddress,
           runId,
         );
@@ -628,13 +628,13 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         }
         const frames = await done;
         expect(
-          frames.map((frame) => ({
+          frames.map(frame => ({
             id: frame.id,
             event: frame.event,
             data: JSON.parse(frame.data_json.toString('utf8')),
           })),
         ).toEqual(
-          [started, progress, terminal].map(({ id, event, data }) => ({
+          [started, progress, terminal].map(({id, event, data}) => ({
             id,
             event,
             data,
@@ -664,7 +664,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         return release.promise;
       });
     const runId = 'stream-cancelled';
-    const { stream, done, frames } = openRunEventStream(
+    const {stream, done, frames} = openRunEventStream(
       hybridServer.grpcAddress,
       runId,
     );
@@ -672,12 +672,12 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     try {
       await Promise.race([started.promise, done]);
       stream.cancel();
-      await expect(done).rejects.toMatchObject({ code: grpc.status.CANCELLED });
+      await expect(done).rejects.toMatchObject({code: grpc.status.CANCELLED});
       await cancelled.promise;
       expect(unsubscribe).toHaveBeenCalledTimes(1);
       expect(frames).toEqual([]);
     } finally {
-      release.resolve({ events: [], terminal: true });
+      release.resolve({events: [], terminal: true});
       subscription.mockRestore();
       snapshot.mockRestore();
     }
@@ -690,7 +690,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         md: grpc.Metadata,
         cb: (
           err: grpc.ServiceError | null,
-          res?: { status_code: number; payload_json: Buffer },
+          res?: {status_code: number; payload_json: Buffer},
         ) => void,
       ): void;
       StreamRunEvents(
@@ -705,19 +705,17 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     };
 
     try {
-      const unauthErr = await new Promise<grpc.ServiceError | null>(
-        (resolve) => {
-          client.CreateSession(
-            {
-              identity: { actor_id: 'a', project_id: 'p' },
-              request_id: 'r1',
-              title: 'T',
-            },
-            new grpc.Metadata(),
-            (err) => resolve(err),
-          );
-        },
-      );
+      const unauthErr = await new Promise<grpc.ServiceError | null>(resolve => {
+        client.CreateSession(
+          {
+            identity: {actor_id: 'a', project_id: 'p'},
+            request_id: 'r1',
+            title: 'T',
+          },
+          new grpc.Metadata(),
+          err => resolve(err),
+        );
+      });
       expect(unauthErr?.code).toBe(grpc.status.UNAUTHENTICATED);
 
       const md = new grpc.Metadata();
@@ -730,7 +728,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       }>((resolve, reject) => {
         client.CreateSession(
           {
-            identity: { actor_id: 'actor-1', project_id: 'proj-1' },
+            identity: {actor_id: 'actor-1', project_id: 'proj-1'},
             request_id: 'req-1',
             title: 'Episode 1',
           },
@@ -743,25 +741,25 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         'Episode 1',
       );
 
-      const frames: Array<{ id: string; event: string }> = [];
+      const frames: Array<{id: string; event: string}> = [];
       await new Promise<void>((resolve, reject) => {
         const stream = client.StreamRunEvents(
           {
-            identity: { actor_id: 'actor-1', project_id: 'proj-1' },
+            identity: {actor_id: 'actor-1', project_id: 'proj-1'},
             run_id: 'run-1',
           },
           md,
         );
-        stream.on('data', (frame) =>
-          frames.push({ id: frame.id, event: frame.event }),
+        stream.on('data', frame =>
+          frames.push({id: frame.id, event: frame.event}),
         );
         stream.on('error', reject);
         stream.on('end', () => resolve());
       });
 
       expect(frames).toEqual([
-        { id: '1', event: 'run.accepted' },
-        { id: '2', event: 'run.completed' },
+        {id: '1', event: 'run.accepted'},
+        {id: '2', event: 'run.completed'},
       ]);
     } finally {
       client.close();
