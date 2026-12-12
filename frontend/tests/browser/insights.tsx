@@ -385,21 +385,6 @@ installDevelopmentTransport({
         cohorts: [
           { week: "2026-11-23", mature: 18, returned: 11, immature: 6 },
         ],
-        catalog: [
-          {
-            kind: "tasks",
-            domain: "执行网关",
-            name: "受理任务",
-            source: "ai.request",
-            rule: "按任务标识去重统计",
-            key_field: "id",
-            time_field: "created_at",
-            owner: "gateway",
-            available: true,
-            finance: false,
-            count: 150,
-          },
-        ],
         rows: [],
       };
     }
@@ -614,7 +599,7 @@ const screen =
     ? "platform/logs"
     : page === "audit"
       ? "audit"
-      : page === "data-center" || page === "data-center-catalog"
+      : page === "data-center"
         ? "platform/analytics"
         : page === "creation" || page === "business"
           ? role === "admin"
@@ -632,9 +617,7 @@ createRoot(document.getElementById("root")!).render(
             ) : page === "audit" ? (
               <AuditEvents />
             ) : page === "data-center" ? (
-              <DataCenter view="overview" />
-            ) : page === "data-center-catalog" ? (
-              <DataCenter view="catalog" />
+              <DataCenter />
             ) : screen === "analytics" || screen === "platform/analytics" ? (
               <Analytics management={screen === "platform/analytics"} />
             ) : (

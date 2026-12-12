@@ -1,6 +1,7 @@
 package analytics_test
 
 import (
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strconv"
@@ -337,9 +338,19 @@ func TestDataCenterSevenDomainsResolveTheirOwnReceipts(t *testing.T) {
 		if err != nil {
 			t.Fatal(kind, err)
 		}
+		payload, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(payload), `"catalog":`) {
+			t.Fatal("report returned the retired analytics catalog")
+		}
 		found := false
 		for _, row := range report.Rows {
 			if row.Kind == kind && row.Key == id.String() {
+				if report.MetricLabel == "" || row.KindLabel != report.MetricLabel {
+					t.Fatalf("receipt %s has label %q, want report metric label %q", kind, row.KindLabel, report.MetricLabel)
+				}
 				found = true
 				break
 			}

@@ -58,7 +58,6 @@ import {
   Groups,
   Trend,
   Growth,
-  Catalog,
   Receipts,
   labels,
   type Report,
@@ -74,14 +73,12 @@ const paths: Record<string, string> = {
   credits: "/admin/analytics?view=credits",
   api: "/admin/analytics?view=api",
   tasks: "/admin/analytics?view=tasks",
-  catalog: "/admin/analytics/catalog",
 };
 const views: Record<string, string> = {
   overview: "全景概览",
   credits: "积分分析",
   api: "接口调用",
   tasks: "任务执行",
-  catalog: "数据目录",
 };
 const keys =
   "from to zone compare organization space_type scope project origin model modality dimension unit interval metric group day period lookup window generation page".split(
@@ -396,15 +393,13 @@ function Filters({
   );
 }
 
-export function DataCenter({ view }: { view: "overview" | "catalog" }) {
+export function DataCenter() {
   const params = useSearchParams();
   const raw = params.toString();
   const requestedView = params.get("view") ?? "";
-  const activeView =
-    view === "overview" &&
-    ["overview", "credits", "api", "tasks"].includes(requestedView)
-      ? requestedView
-      : view;
+  const activeView = Object.hasOwn(views, requestedView)
+    ? requestedView
+    : "overview";
   const session = useOptionalSession();
   const actorID = session?.actor.id ?? "";
   const identity = useInsightIdentity();
@@ -499,7 +494,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         setNotice("已导出 " + (file.count ?? 0) + " 条凭据。");
       } else {
-        const url = new URL(paths[view], window.location.origin);
+        const url = new URL(paths.overview, window.location.origin);
         url.searchParams.set("ref", ref.id);
         for (const k of ["record", "sort", "page"]) {
           const val = params.get(k);
@@ -642,9 +637,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
         ) : activeView === "api" ? (
           <ApiCallsAnalyticsPanel actorID={actorID} />
         ) : read.pending ? (
-          <Loading
-            variant={activeView === "catalog" || drill ? "table" : "dashboard"}
-          />
+          <Loading variant={drill ? "table" : "dashboard"} />
         ) : !r ? (
           <Alert variant="destructive">
             <AlertTitle>{read.data?.error || "未能读取数据。"}</AlertTitle>
@@ -680,8 +673,6 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
             )}
             {drill && r.authority?.details ? (
               <Receipts key={raw} r={r} href={href} />
-            ) : activeView === "catalog" ? (
-              <Catalog r={r} href={href} />
             ) : activeView === "tasks" ? (
               <TasksAnalyticsPanel
                 report={r}
@@ -692,7 +683,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
                 onTabChange={setTaskTab}
                 usageFilters={usageFilters}
               />
-            ) : activeView === "overview" ? (
+            ) : (
               <div className="grid min-w-0 gap-4">
                 {r.execution && (
                   <Panel
@@ -720,8 +711,6 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
                 )}
                 {!r.suppressed && <Growth r={r} href={href} />}
               </div>
-            ) : (
-              <Overview r={r} href={href} />
             )}
           </>
         )}

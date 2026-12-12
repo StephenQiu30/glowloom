@@ -97,22 +97,11 @@ func summarize(report *Report, p period, facts []Fact, first map[string]time.Tim
 	report.Trend = []Bucket{}
 	report.Rows = []Fact{}
 	report.Costs = []Money{}
-	catalog := map[string]*Definition{}
-	for _, d := range definitions {
-		if d.Finance && !report.Authority.Finance {
-			continue
-		}
-		report.Catalog = append(report.Catalog, d)
-	}
-	for i := range report.Catalog {
-		d := &report.Catalog[i]
-		catalog[d.Kind] = d
-	}
 	groups := map[string]Pair{}
 	groupLabels := map[string]string{}
 	trend := map[string]Pair{}
 	keys := []string{"creators", "productive", "delivered", "failure", "tasks", "outputs", "adopted"}
-	if defn := catalog[metric]; defn != nil || one(metric, "all", "terminal") {
+	if (receiptKindLabels[metric] != "" && (!financial(metric) || report.Authority.Finance)) || one(metric, "all", "terminal") {
 		keys = append(keys, metric)
 	}
 	seen := map[[3]string]bool{}
@@ -163,17 +152,8 @@ func summarize(report *Report, p period, facts []Fact, first map[string]time.Tim
 			periodKey = "previous"
 		}
 		if current {
-			if d := catalog[r.Kind]; d != nil {
-				d.Count++
-				stamp := r.At.UTC().Format(time.RFC3339Nano)
-				if d.First == "" {
-					d.First = stamp
-				}
-				d.Last = stamp
-			}
 			if r.Kind == "cash" {
 				add(ledger, "cash/"+r.Currency+"/"+r.Status, r.Amount)
-				catalog["cash"].Available = true
 			}
 			if r.Kind == "credits" || r.Kind == "wallet" {
 				add(ledger, r.Currency+"/"+r.Status, r.Amount)
@@ -369,7 +349,7 @@ func summarize(report *Report, p period, facts []Fact, first map[string]time.Tim
 	if !report.Authority.Details {
 		report.PriorLedger = nil
 		// Aggregate-only grants expose one coarse, canonical period. Withhold all overlapping
-		// breakdowns and exact counts, including catalog coverage, to prevent subtraction.
+		// breakdowns and exact counts to prevent subtraction.
 		report.Suppressed = true
 		report.Outcomes = nil
 		report.Adoption = Adoption{}
@@ -380,12 +360,6 @@ func summarize(report *Report, p period, facts []Fact, first map[string]time.Tim
 		report.Cohorts = nil
 		report.Ledger = nil
 		report.Costs = nil
-		for i := range report.Catalog {
-			d := &report.Catalog[i]
-			d.First = ""
-			d.Last = ""
-			d.Count = 0
-		}
 		for k, x := range report.Metrics {
 			report.Metrics[k] = Pair{x.Current / 5 * 5, x.Previous / 5 * 5, x.CurrentBase / 5 * 5, x.PreviousBase / 5 * 5}
 		}

@@ -5,7 +5,7 @@ export const metadata = { title: "全景概览 · 数据分析中心 · 织光" 
 export default function Page() {
   return (
     <Suspense fallback={<ScreenLoading screen="platform/analytics" />}>
-      <DataCenter view="overview" />
+      <DataCenter />
     </Suspense>
   );
 }

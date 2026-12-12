@@ -193,12 +193,7 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 	f.Scope = a.Scope
 	f.Project = a.Project
 	valid := f.Metric == "" || one(f.Metric, "failure", "terminal", "creators", "productive", "delivered", "tasks", "outputs", "adopted", "all")
-	for _, d := range definitions {
-		if f.Metric == d.Kind {
-			valid = true
-		}
-	}
-	if !valid && !journeyMetric(f.Metric) && !one(f.Metric, "adoption-eligible", "adoption-used", "adoption-open") {
+	if !valid && receiptKindLabels[f.Metric] == "" && !journeyMetric(f.Metric) && !one(f.Metric, "adoption-eligible", "adoption-used", "adoption-open") {
 		return out, errFilter
 	}
 	page, e := strconv.Atoi(def(q.Get("page"), "0"))
@@ -270,6 +265,10 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 		}
 	}
 	summarize(&out, p, facts, first, full)
+	out.MetricLabel = receiptKindLabels[f.Metric]
+	for i := range out.Rows {
+		out.Rows[i].KindLabel = receiptKindLabels[out.Rows[i].Kind]
+	}
 	if a.Details {
 		var marker struct{ Key string }
 		result := tx.Table("data_center.fact").Select("key").
@@ -280,24 +279,6 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 		}
 		if result.RowsAffected == 0 {
 			out.Execution = nil
-		}
-		var history []struct {
-			Kind     string
-			Earliest time.Time
-		}
-		if err := base().Select("kind,min(at) AS earliest").Group("kind").Scan(&history).Error; err != nil {
-			return out, err
-		}
-		bounds := map[string]time.Time{}
-		for _, h := range history {
-			bounds[h.Kind] = h.Earliest
-		}
-		for i := range out.Catalog {
-			d := &out.Catalog[i]
-			if t, ok := bounds[d.Kind]; ok {
-				d.HistoryFrom = t.UTC().Format(time.RFC3339)
-				d.Available = true
-			}
 		}
 	}
 	return out, nil

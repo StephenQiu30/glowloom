@@ -5,7 +5,6 @@ const pages: Record<string, string> = {
   creation: "/analytics",
   business: "/admin/analytics",
   "data-center": "/admin/analytics",
-  "data-center-catalog": "/admin/analytics/catalog",
 };
 export function usePathname() {
   const params = new URLSearchParams(location.search);
@@ -43,13 +42,11 @@ export function useRouter() {
           ? "audit"
           : path === "/admin/logs"
             ? "logs"
-            : path === "/admin/analytics/catalog"
-              ? "data-center-catalog"
-              : path === "/admin/analytics"
-                ? "data-center"
-                : path === "/analytics"
-                  ? "creation"
-                  : "diagnostics",
+            : path === "/admin/analytics"
+              ? "data-center"
+              : path === "/analytics"
+                ? "creation"
+                : "diagnostics",
       );
       location.href = next.href;
     },

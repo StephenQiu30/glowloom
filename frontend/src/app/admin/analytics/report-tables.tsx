@@ -8,11 +8,6 @@ import { PAGE_SIZE_OPTIONS } from "@/lib/pagination";
 import { DataTable } from "@/components/layout/data-table";
 import { useListPage } from "@/components/layout/use-list-page";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
   Sheet,
   SheetContent,
   SheetHeader,
@@ -47,7 +42,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Panel } from "@/components/insights/shared";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const ReportBars = dynamic(() =>
   import("@/components/insights/report-charts").then(
@@ -297,8 +291,7 @@ export function Trend({
       ? percentValue(x.previous, x.previous_base)
       : (x.previous ?? 0),
   }));
-  const title =
-    labels[metric] ?? r.catalog?.find((d) => d.kind === metric)?.name ?? metric;
+  const title = labels[metric] ?? r.metric_label ?? metric;
   const drill = (day: string | undefined, period: string) =>
     href({
       day,
@@ -766,327 +759,13 @@ export function Finance({ r }: { r: Report; href?: Href }) {
     </>
   );
 }
-export function Catalog({ r, href }: { r: Report; href: Href }) {
-  const [catalogTab, setCatalogTab] = useState("sources");
-  const router = useRouter();
-  const [search, setSearch] = useState("");
-  const [domain, setDomain] = useState("all");
-  const [owner, setOwner] = useState("all");
-  const [status, setStatus] = useState("all");
-
-  const catalogItems = r.catalog ?? [];
-  const domains = Array.from(
-    new Set(catalogItems.map((d) => d.domain).filter((v): v is string => !!v)),
-  );
-  const owners = Array.from(
-    new Set(catalogItems.map((d) => d.owner).filter((v): v is string => !!v)),
-  );
-
-  const defs = catalogItems.filter((d) => {
-    if (domain !== "all" && d.domain !== domain) return false;
-    if (owner !== "all" && d.owner !== owner) return false;
-    if (status === "active" && (!d.available || (d.count ?? 0) <= 0)) {
-      return false;
-    }
-    if (status === "zero" && (!d.available || (d.count ?? 0) > 0)) {
-      return false;
-    }
-    if (status === "unavailable" && d.available) return false;
-    if (
-      search &&
-      ![d.name, d.kind, d.domain, d.source, d.owner, d.rule, d.key_field]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    ) {
-      return false;
-    }
-    return true;
-  });
-  const { rows: visibleDefs, pagination, resetPage } = useListPage(defs);
-
-  const hasFilters =
-    search !== "" || domain !== "all" || owner !== "all" || status !== "all";
-  const resetFilters = () => {
-    setSearch("");
-    setDomain("all");
-    setOwner("all");
-    setStatus("all");
-    resetPage();
-  };
-
-  return (
-    <Panel title="数据目录">
-      <Tabs value={catalogTab} onValueChange={setCatalogTab}>
-        <PageActionToolbar
-          local
-          filters={
-            <>
-              <TabsList variant="line" aria-label="目录内容">
-                <TabsTrigger value="sources">业务对象</TabsTrigger>
-                <TabsTrigger value="metrics">指标口径</TabsTrigger>
-              </TabsList>
-              {catalogTab === "sources" && (
-                <>
-                  <Input
-                    id="catalog-search"
-                    aria-label="搜索对象、指标或来源"
-                    type="search"
-                    autoComplete="off"
-                    className="w-52"
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.currentTarget.value);
-                      resetPage();
-                    }}
-                    placeholder="搜索对象、域或来源，如 ai.request"
-                  />
-                  <Select
-                    value={domain}
-                    onValueChange={(value) => {
-                      setDomain(value);
-                      resetPage();
-                    }}
-                  >
-                    <SelectTrigger
-                      aria-label="按业务域筛选"
-                      className="max-w-full min-w-32"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="all">全部业务域</SelectItem>
-                        {domains.map((item) => (
-                          <SelectItem key={item} value={item}>
-                            {item}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={owner}
-                    onValueChange={(value) => {
-                      setOwner(value);
-                      resetPage();
-                    }}
-                  >
-                    <SelectTrigger
-                      aria-label="按责任方筛选"
-                      className="max-w-full min-w-28"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="all">全部责任方</SelectItem>
-                        {owners.map((item) => (
-                          <SelectItem key={item} value={item}>
-                            {item}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={status}
-                    onValueChange={(value) => {
-                      setStatus(value);
-                      resetPage();
-                    }}
-                  >
-                    <SelectTrigger
-                      aria-label="按接入与记录筛选"
-                      className="max-w-full min-w-28"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="all">全部状态</SelectItem>
-                        <SelectItem value="active">有本期记录</SelectItem>
-                        <SelectItem value="zero">本期 0 条</SelectItem>
-                        <SelectItem value="unavailable">未接入</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  <IconAction
-                    variant="outline"
-                    icon={FunnelX}
-                    label="重置筛选"
-                    disabled={!hasFilters}
-                    onClick={resetFilters}
-                  />
-                  {r.authority?.details && (
-                    <form
-                      className="flex items-center gap-2"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const value = new FormData(e.currentTarget).get("id");
-                        if (value)
-                          router.push(
-                            href({
-                              metric: "all",
-                              lookup: String(value).trim(),
-                              period: "current",
-                              record: undefined,
-                              drill: 1,
-                              page: 0,
-                              day: undefined,
-                              group: undefined,
-                            }),
-                          );
-                      }}
-                    >
-                      <Input
-                        name="id"
-                        aria-label="按完整业务编号定位"
-                        className="w-44 max-w-full"
-                        placeholder="按业务编号定位"
-                        required
-                      />
-                      <Button type="submit" variant="outline">
-                        定位
-                      </Button>
-                    </form>
-                  )}
-                </>
-              )}
-            </>
-          }
-        />
-        <TabsContent value="sources">
-          <ReportTable
-            paginated
-            heads={[
-              "业务域",
-              "对象",
-              "数据来源",
-              "责任方",
-              "本期记录",
-              "口径",
-              "详细",
-            ]}
-            rows={visibleDefs.map((d) => [
-              d.domain || "—",
-              d.name,
-              <code key="source">{d.source}</code>,
-              d.owner,
-              d.available ? (
-                r.suppressed ? (
-                  <Badge key="restricted" variant="secondary">
-                    受限
-                  </Badge>
-                ) : (
-                  fmt(d.count ?? 0)
-                )
-              ) : (
-                <Badge key="unavailable" variant="outline">
-                  未接入
-                </Badge>
-              ),
-              <Popover key="definition">
-                <PopoverTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    aria-label={"查看" + (d.name ?? "对象") + "口径"}
-                  >
-                    查看
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="flex w-72 flex-col gap-2">
-                  <p className="font-medium">{d.name}</p>
-                  <p className="text-sm text-muted-foreground">{d.rule}</p>
-                  <dl className="flex flex-col gap-1 text-sm">
-                    <div>
-                      <dt className="inline text-muted-foreground">主键 </dt>
-                      <dd className="inline">{d.key_field}</dd>
-                    </div>
-                    <div>
-                      <dt className="inline text-muted-foreground">
-                        时间依据{" "}
-                      </dt>
-                      <dd className="inline">{d.time_field}</dd>
-                    </div>
-                    <div>
-                      <dt className="inline text-muted-foreground">
-                        可用起点{" "}
-                      </dt>
-                      <dd className="inline">
-                        {d.history_from?.slice(0, 10) ?? "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="inline text-muted-foreground">授权 </dt>
-                      <dd className="inline">{d.finance ? "财务" : "业务"}</dd>
-                    </div>
-                  </dl>
-                </PopoverContent>
-              </Popover>,
-              d.available && r.authority?.details ? (
-                <Link
-                  href={href({
-                    metric: d.kind,
-                    day: undefined,
-                    group: undefined,
-                    lookup: undefined,
-                    drill: 1,
-                    page: 0,
-                  })}
-                >
-                  详细
-                </Link>
-              ) : (
-                "—"
-              ),
-            ])}
-          />
-          <div className="mt-4">
-            <ListPagination label="业务对象目录" {...pagination} />
-          </div>
-        </TabsContent>
-        <TabsContent value="metrics">
-          <ReportTable
-            heads={["指标", "统计口径", "分组与频率"]}
-            rows={Object.entries({
-              creators: "对受理创作、已确认编辑或实际采用的用户去重",
-              productive: "对具备可用产物的项目去重",
-              delivered: "对有成功导出或作品发布凭据的项目去重",
-              failure: "受理批次内失败任务数 / 成功及失败终态任务数",
-              outputs: "审核可用的生成产物、就绪媒体及已保存画布版本",
-              adopted: "剧本采用、作品发布、生成素材引用",
-              tasks: "按受理任务标识计数",
-            }).map(([k, rule]) => [
-              r.authority?.details ? (
-                <Link
-                  href={href({
-                    metric: k,
-                    drill: 1,
-                    group: undefined,
-                    day: undefined,
-                    page: 0,
-                  })}
-                >
-                  {labels[k]}
-                </Link>
-              ) : (
-                labels[k]
-              ),
-              rule,
-              "按当前授权范围，每分钟发布",
-            ])}
-          />
-        </TabsContent>
-      </Tabs>
-    </Panel>
-  );
-}
 export function Receipts({ r, href }: { r: Report; href: Href }) {
   const router = useRouter(),
     record = useSearchParams().get("record");
   const selected = r.rows?.find((x) => x.kind + "/" + x.key === record);
+  const selectedFields = selected
+    ? Object.entries(selected).filter(([key]) => key !== "kind_label")
+    : [];
   const pick = (row: API.DataCenterFact | null) =>
     router.replace(
       href({ record: row ? row.kind + "/" + row.key : undefined }),
@@ -1095,11 +774,11 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
   const [lookup, setLookup] = useState(r.criteria?.lookup ?? "");
   const [kindFilter, setKindFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const name = (kind?: string) =>
-    r.catalog?.find((d) => d.kind === kind)?.name ?? kind;
   const allRows = r.rows ?? [];
-  const receiptKinds = Array.from(
-    new Set(allRows.map((x) => x.kind).filter((v): v is string => !!v)),
+  const kindLabels = new Map(
+    allRows.flatMap((row) =>
+      row.kind ? [[row.kind, row.kind_label ?? row.kind] as const] : [],
+    ),
   );
   const receiptStatuses = Array.from(
     new Set(allRows.map((x) => x.status).filter((v): v is string => !!v)),
@@ -1130,7 +809,8 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
         " 条匹配记录 · " +
         (r.criteria?.group ??
           labels[r.criteria?.metric ?? "failure"] ??
-          name(r.criteria?.metric))
+          r.metric_label ??
+          r.criteria?.metric)
       }
       actions={
         <ButtonGroup aria-label="明细操作" className="max-w-full">
@@ -1205,7 +885,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
                 查找
               </Button>
             </form>
-            {receiptKinds.length > 0 && (
+            {kindLabels.size > 0 && (
               <Select value={kindFilter} onValueChange={setKindFilter}>
                 <SelectTrigger
                   aria-label="按凭据对象筛选"
@@ -1216,9 +896,9 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
                 <SelectContent>
                   <SelectGroup>
                     <SelectItem value="all">全部对象</SelectItem>
-                    {receiptKinds.map((item) => (
-                      <SelectItem key={item} value={item}>
-                        {name(item)}
+                    {Array.from(kindLabels, ([kind, label]) => (
+                      <SelectItem key={kind} value={kind}>
+                        {label}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -1267,7 +947,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
           new Date(x.at ?? "").toLocaleString("zh-CN", {
             timeZone: r.criteria?.zone,
           }),
-          name(x.kind),
+          x.kind_label ?? x.kind,
           x.key,
           x.status || "—",
           <Button
@@ -1292,10 +972,12 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
             aria-describedby={undefined}
           >
             <SheetHeader>
-              <SheetTitle>{name(selected.kind)}凭据</SheetTitle>
+              <SheetTitle>
+                {selected.kind_label ?? selected.kind}凭据
+              </SheetTitle>
             </SheetHeader>
             <dl className="grid gap-3 px-4 text-sm">
-              {Object.entries(selected).map(([k, v]) => (
+              {selectedFields.map(([k, v]) => (
                 <div
                   key={k}
                   className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2"

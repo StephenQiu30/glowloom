@@ -127,6 +127,7 @@ type Fact struct {
 	SpaceType      string    `json:"space_type,omitempty"`
 	ModelName      string    `json:"model_name,omitempty"`
 	Kind           string    `json:"kind"`
+	KindLabel      string    `json:"kind_label,omitempty" gorm:"-"`
 	Key            string    `json:"key"`
 	At             time.Time `json:"at"`
 	ScopeID        string    `json:"scope,omitempty"`
@@ -192,23 +193,6 @@ type Money struct {
 	Verified int    `json:"verified"`
 	Pending  int    `json:"pending"`
 } // @name DataCenterMoney
-// Definition identifies the authoritative source, ownership, grain and visible coverage.
-type Definition struct {
-	HistoryFrom string `json:"history_from,omitempty"`
-	Kind        string `json:"kind"`
-	Domain      string `json:"domain"`
-	Name        string `json:"name"`
-	Source      string `json:"source"`
-	Rule        string `json:"rule"`
-	KeyField    string `json:"key_field"`
-	TimeField   string `json:"time_field"`
-	Owner       string `json:"owner"`
-	Available   bool   `json:"available"`
-	Finance     bool   `json:"finance"`
-	First       string `json:"first,omitempty"`
-	Last        string `json:"last,omitempty"`
-	Count       int    `json:"count"`
-} // @name DataCenterDefinition
 // ModelPerformance compares terminal durations and counts retries within the accepted cohort.
 type ModelPerformance struct {
 	Key         string `json:"key"`
@@ -271,7 +255,7 @@ type Report struct {
 	Cohorts     []Cohort          `json:"cohorts"`
 	Costs       []Money           `json:"costs"`
 	Ledger      map[string]string `json:"ledger,omitempty"`
-	Catalog     []Definition      `json:"catalog"`
+	MetricLabel string            `json:"metric_label,omitempty"`
 	Rows        []Fact            `json:"rows"`
 	Total       int               `json:"total"`
 	Page        int               `json:"page"`

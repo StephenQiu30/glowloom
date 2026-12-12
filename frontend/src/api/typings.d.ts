@@ -1567,23 +1567,6 @@ declare namespace API {
     zone?: string;
   };
 
-  type DataCenterDefinition = {
-    available?: boolean;
-    count?: number;
-    domain?: string;
-    finance?: boolean;
-    first?: string;
-    history_from?: string;
-    key_field?: string;
-    kind?: string;
-    last?: string;
-    name?: string;
-    owner?: string;
-    rule?: string;
-    source?: string;
-    time_field?: string;
-  };
-
   type DataCenterExecutionStats = {
     output_trend?: DataCenterOutputDay[];
     outputs?: DataCenterBreakdown[];
@@ -1606,6 +1589,7 @@ declare namespace API {
     currency?: string;
     key?: string;
     kind?: string;
+    kind_label?: string;
     modality?: string;
     model?: string;
     model_name?: string;
@@ -1670,7 +1654,6 @@ declare namespace API {
     adoption?: DataCenterAdoption;
     as_of?: string;
     authority?: DataCenterAuthority;
-    catalog?: DataCenterDefinition[];
     cohorts?: DataCenterCohort[];
     costs?: DataCenterMoney[];
     criteria?: DataCenterCriteria;
@@ -1680,6 +1663,7 @@ declare namespace API {
     generation?: number;
     groups?: DataCenterBreakdown[];
     ledger?: Record<string, any>;
+    metric_label?: string;
     metrics?: Record<string, any>;
     models?: DataCenterModelPerformance[];
     outcomes?: Record<string, any>;
