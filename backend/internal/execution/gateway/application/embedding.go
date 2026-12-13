@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/google/uuid"
-
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
@@ -17,7 +15,7 @@ type EmbeddingInput struct {
 }
 
 func prepareEmbedding(c domain.Call, raw json.RawMessage) (domain.Call, error) {
-	if c.Origin != OnboardingOrigin && (c.Origin != domain.EmbeddingOrigin || c.Project == uuid.Nil || c.Run == uuid.Nil) {
+	if c.Origin != OnboardingOrigin {
 		return c, domain.ErrInvalid
 	}
 	var in EmbeddingInput

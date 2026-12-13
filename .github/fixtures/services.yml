@@ -48,18 +48,3 @@ services:
       interval: 5s
       timeout: 4s
       retries: 20
-
-  milvus:
-    image: milvusdb/milvus:v2.6.7
-    command: ["milvus", "run", "standalone"]
-    environment:
-      ETCD_USE_EMBED: "true"
-      ETCD_DATA_DIR: /var/lib/milvus/etcd
-      COMMON_STORAGETYPE: local
-      DEPLOY_MODE: STANDALONE
-    ports: ["127.0.0.1:19530:19530"]
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9091/healthz"]
-      interval: 5s
-      timeout: 4s
-      retries: 30

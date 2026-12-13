@@ -41,26 +41,6 @@ import {
   respondInterruptSchema,
   upsertHitlPolicySchema,
 } from '../hitl/hitl.types.js';
-import {
-  KnowledgeAuditRepository,
-  type KnowledgeAuditStatus,
-  type KnowledgeSourceKind,
-} from '../rag/knowledge-audit.repository.js';
-import {StructureAwareChunkerService} from '../rag/structure-aware-chunker.service.js';
-
-const auditPreviewSchema = z.object({
-  orgId: z.uuid().optional(),
-  projectId: z.uuid().optional(),
-  sourceId: z.uuid().optional(),
-  sourceKind: z
-    .enum(['script', 'text_document', 'canvas_note'])
-    .default('text_document'),
-  sourceTitle: z.string().trim().min(1).max(200),
-  sourceVersion: z.string().trim().min(1).max(128).default('preview'),
-  text: z.string().max(1_000_000),
-  persist: z.boolean().default(false),
-});
-
 const triggerEvalRunSchema = z.object({
   triggerSource: evalTriggerSourceSchema.default('admin_manual'),
   triggeredBy: z.uuid().optional(),
@@ -98,8 +78,6 @@ export class AdminGovernanceController {
   constructor(
     @Inject(AGENT_SERVICE_TOKEN)
     private readonly serviceToken: string,
-    private readonly knowledgeAudits: KnowledgeAuditRepository,
-    private readonly chunker: StructureAwareChunkerService,
     private readonly hitlCheckpoints: HitlCheckpointService,
     private readonly hitlPolicies: HitlPolicyEngineService,
     private readonly evalRepo: EvalRepository,
@@ -113,93 +91,7 @@ export class AdminGovernanceController {
     verifyBearerToken(authorization, this.serviceToken);
   }
 
-  // ---- 1. Knowledge Base Ingestion Quality & Audits ----
-
-  @Get('/knowledge/projects')
-  async listKnowledgeProjects(
-    @Headers('authorization') authorization: string | undefined,
-    @Query('limit') limit?: string,
-  ) {
-    this.auth(authorization);
-    const items = await this.knowledgeAudits.getProjectSummaries(
-      limit ? Number(limit) : 50,
-    );
-    return {items};
-  }
-
-  @Get('/knowledge/audits')
-  async listKnowledgeAudits(
-    @Headers('authorization') authorization: string | undefined,
-    @Query('projectId') projectId?: string,
-    @Query('status') status?: string,
-    @Query('sourceKind') sourceKind?: string,
-    @Query('limit') limit?: string,
-  ) {
-    this.auth(authorization);
-    const validStatus =
-      status === 'passed' ||
-      status === 'warned' ||
-      status === 'rejected' ||
-      status === 'failed'
-        ? (status as KnowledgeAuditStatus)
-        : undefined;
-    const validKind =
-      sourceKind === 'script' ||
-      sourceKind === 'text_document' ||
-      sourceKind === 'canvas_note'
-        ? (sourceKind as KnowledgeSourceKind)
-        : undefined;
-    const items = await this.knowledgeAudits.listAudits({
-      ...(projectId ? {projectId} : {}),
-      ...(validStatus ? {status: validStatus} : {}),
-      ...(validKind ? {sourceKind: validKind} : {}),
-      ...(limit ? {limit: Number(limit)} : {}),
-    });
-    return {items};
-  }
-
-  @Get('/knowledge/audits/:id')
-  async getKnowledgeAudit(
-    @Headers('authorization') authorization: string | undefined,
-    @Param('id') id: string,
-  ) {
-    this.auth(authorization);
-    const item = await this.knowledgeAudits.findAuditById(id);
-    if (!item) {
-      throw new AgentError('not_found', `Knowledge audit ${id} not found`, 404);
-    }
-    return item;
-  }
-
-  @Post('/knowledge/audit-preview')
-  async previewKnowledgeAudit(
-    @Headers('authorization') authorization: string | undefined,
-    @Body() rawBody: unknown,
-  ) {
-    this.auth(authorization);
-    const input = auditPreviewSchema.parse(rawBody);
-    const started = Date.now();
-    const report = this.chunker.analyzeAndChunk({
-      sourceTitle: input.sourceTitle,
-      text: input.text,
-    });
-    let audit;
-    if (input.persist && input.orgId && input.projectId && input.sourceId) {
-      audit = await this.knowledgeAudits.recordAudit({
-        orgId: input.orgId,
-        projectId: input.projectId,
-        sourceId: input.sourceId,
-        sourceKind: input.sourceKind,
-        sourceTitle: input.sourceTitle,
-        sourceVersion: input.sourceVersion,
-        report,
-        durationMs: Date.now() - started,
-      });
-    }
-    return {report, ...(audit ? {audit} : {})};
-  }
-
-  // ---- 2. Memory & Context Health ----
+  // ---- Memory & Context Health ----
 
   @Get('/memory/overview')
   async getMemoryOverview(

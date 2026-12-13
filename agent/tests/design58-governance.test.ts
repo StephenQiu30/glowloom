@@ -13,11 +13,7 @@ import {HitlPolicyEngineService} from '../src/modules/hitl/hitl-policy.service.j
 import {HitlRepository} from '../src/modules/hitl/hitl.repository.js';
 import {IntentRouterService} from '../src/modules/orchestration/intent-router.service.js';
 import type {GatewayTextGenerator} from '../src/modules/orchestration/orchestration.types.js';
-import {CitationVerifierService} from '../src/modules/rag/citation-verifier.service.js';
-import {KnowledgeAuditRepository} from '../src/modules/rag/knowledge-audit.repository.js';
-import {RagEvaluatorService} from '../src/modules/rag/rag-evaluator.service.js';
-import {StructureAwareChunkerService} from '../src/modules/rag/structure-aware-chunker.service.js';
-import {TextCleanerGateService} from '../src/modules/rag/text-cleaner-gate.service.js';
+import {CitationVerifierService} from '../src/modules/context/citation-verifier.service.js';
 import {ToolOrchestratorService} from '../src/modules/tool-calling/tool-orchestrator.service.js';
 
 describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Resume)', () => {
@@ -185,71 +181,7 @@ describe('Design 58 M1: Unified HITL Kernel (Policy, Interrupts, Checkpoint & Re
   });
 });
 
-describe('Design 58 M2: Knowledge Quality Gate, Structure Chunker & Memory Write Hygiene', () => {
-  it('rejects mojibake/empty text before vector spend and preserves exact verbatim offsets with Contextual Headers', async () => {
-    const cleaner = new TextCleanerGateService();
-    const chunker = new StructureAwareChunkerService(cleaner);
-    const auditRepo = new KnowledgeAuditRepository();
-
-    const empty = chunker.analyzeAndChunk({
-      sourceTitle: '空文档',
-      text: '   \n\t  ',
-    });
-    expect(empty.status).toBe('rejected');
-    expect(empty.failureCode).toBe('empty_text');
-
-    const mojibake = chunker.analyzeAndChunk({
-      sourceTitle: '乱码文档',
-      text: '正常内容很少\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD',
-    });
-    expect(mojibake.status).toBe('rejected');
-    expect(mojibake.failureCode).toBe('mojibake_ratio_exceeded');
-
-    const markdown = [
-      '# 世界观总纲',
-      '',
-      '## 核心道具',
-      '「铜铃」是阿渡家族世代相传的信物，外表斑驳刻有古篆星纹，每当在雨夜摇响时会触发书房暗格机关并显露旧账册的真实位置，也是贯穿前十二集的核心悬疑线索与身份凭证。',
-      '',
-      '## 关键人物',
-      '林晚：表面是安静谨慎的古董修复师，擅长青铜器与古籍装帧修复，实为秘密调查十年前家族失踪案的隐秘追查者，与老陈保持单线联络并在第三集发现暗格密钥。',
-    ].join('\n');
-
-    const report = chunker.analyzeAndChunk({
-      sourceTitle: '短剧设定集',
-      text: markdown,
-      maxChunkChars: 260,
-    });
-    expect(report.status).toBe('passed');
-    expect(report.detectedStructure).toBe('markdown');
-    expect(report.chunkCount).toBeGreaterThanOrEqual(2);
-    expect(report.headingCoverage).toBe(1);
-    for (const chunk of report.chunks) {
-      // Exact verbatim offset round-trip!
-      expect(markdown.slice(chunk.startOffset, chunk.endOffset)).toBe(
-        chunk.rawBody,
-      );
-      expect(chunk.embeddingText).toContain('[短剧设定集');
-      expect(chunk.rawBody).not.toContain('[短剧设定集');
-    }
-
-    const saved = await auditRepo.recordAudit({
-      orgId: randomUUID(),
-      projectId: randomUUID(),
-      sourceId: randomUUID(),
-      sourceKind: 'text_document',
-      sourceTitle: '短剧设定集',
-      sourceVersion: 'v1',
-      report,
-      reusedVectorCount: 1,
-      durationMs: 12,
-    });
-    expect(saved.status).toBe('passed');
-    const summaries = await auditRepo.getProjectSummaries();
-    expect(summaries).toHaveLength(1);
-    expect(summaries[0]!.totalChunks).toBe(report.chunkCount);
-  });
-
+describe('Design 58 M2: Memory Write Hygiene', () => {
   it('filters tentative speculation and duplicates in memory write hygiene', () => {
     expect(
       evaluateMemoryWriteHygiene('也许可以先把主角名字改成阿青，先随便聊聊')
@@ -272,16 +204,12 @@ describe('Design 58 M2: Knowledge Quality Gate, Structure Chunker & Memory Write
 describe('Design 58 M3: Dynamic Zero-Hardcoded Evals Engine', () => {
   it('runs DB-backed dynamic datasets, suites, thresholds, baseline diffs, and LLM judge without static JSON files', async () => {
     const evalRepo = new EvalRepository();
-    const cleaner = new TextCleanerGateService();
-    const chunker = new StructureAwareChunkerService(cleaner);
     const hitlRepo = new HitlRepository();
     const hitlPolicy = new HitlPolicyEngineService(hitlRepo);
     const graders = new GraderRegistryService(
-      chunker,
       new IntentRouterService(),
       new ToolOrchestratorService(),
       hitlPolicy,
-      new RagEvaluatorService(),
       new CitationVerifierService(),
     );
     const runner = new EvalRunnerService(evalRepo, graders);

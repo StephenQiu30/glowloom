@@ -8,16 +8,6 @@ import type {
   DirectCreationRequest,
   DirectCreationResponse,
   ExecuteBusinessToolRequest,
-  ProjectEvidenceIndexContextRequest,
-  ProjectEvidenceIndexContextResponse,
-  ProjectEvidenceEmbeddingPlanRequest,
-  ProjectEvidenceEmbeddingSettleRequest,
-  ProjectEvidenceIndexLease,
-  ProjectEvidenceIndexPage,
-  CommitProjectEvidenceIndexPageRequest,
-  ProjectEvidenceIndexPageResult,
-  ValidateProjectEvidenceCandidatesRequest,
-  ValidateProjectEvidenceCandidatesResponse,
   ResolveDispatchPlanRequest,
   ResolveDispatchPlanResponse,
   SettleDispatchRequest,
@@ -114,42 +104,6 @@ interface RawBusinessClient extends grpc.Client {
       response?: {skills?: RawProjectSkillEntry[]},
     ) => void,
   ): void;
-  GetProjectEvidenceIndexContext(
-    request: ProjectEvidenceIndexContextRequest,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (
-      err: grpc.ServiceError | null,
-      response?: ProjectEvidenceIndexContextResponse,
-    ) => void,
-  ): void;
-  PrepareProjectEvidenceIndexPage(
-    request: ProjectEvidenceIndexLease,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (
-      err: grpc.ServiceError | null,
-      response?: ProjectEvidenceIndexPage,
-    ) => void,
-  ): void;
-  CommitProjectEvidenceIndexPage(
-    request: CommitProjectEvidenceIndexPageRequest,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (
-      err: grpc.ServiceError | null,
-      response?: ProjectEvidenceIndexPageResult,
-    ) => void,
-  ): void;
-  ValidateProjectEvidenceCandidates(
-    request: ValidateProjectEvidenceCandidatesRequest,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (
-      error: grpc.ServiceError | null,
-      response?: ValidateProjectEvidenceCandidatesResponse,
-    ) => void,
-  ): void;
   ResolveDispatchPlan(
     request: ResolveDispatchPlanRequest,
     metadata: grpc.Metadata,
@@ -175,24 +129,6 @@ interface RawBusinessClient extends grpc.Client {
     callback: (
       err: grpc.ServiceError | null,
       response?: CallReceiptResponse,
-    ) => void,
-  ): void;
-  ResolveProjectEvidenceEmbeddingPlan(
-    request: ProjectEvidenceEmbeddingPlanRequest,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (
-      err: grpc.ServiceError | null,
-      response?: ResolveDispatchPlanResponse,
-    ) => void,
-  ): void;
-  SettleProjectEvidenceEmbedding(
-    request: ProjectEvidenceEmbeddingSettleRequest,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (
-      err: grpc.ServiceError | null,
-      response?: SettleDispatchResponse,
     ) => void,
   ): void;
 }
@@ -284,24 +220,6 @@ export class BusinessGrpcClient {
     });
   }
 
-  validateProjectEvidenceCandidates(
-    request: ValidateProjectEvidenceCandidatesRequest,
-  ): Promise<ValidateProjectEvidenceCandidatesResponse> {
-    return new Promise((resolve, reject) => {
-      this.client.ValidateProjectEvidenceCandidates(
-        request,
-        buildBusinessGrpcMetadata(this.businessToken),
-        {deadline: Date.now() + this.timeoutMs},
-        (error, response) => {
-          if (error) reject(error);
-          else if (!response)
-            reject(new Error('Missing project evidence candidates response'));
-          else resolve(response);
-        },
-      );
-    });
-  }
-
   resolveDispatchPlan(
     request: ResolveDispatchPlanRequest,
   ): Promise<ResolveDispatchPlanResponse> {
@@ -327,9 +245,6 @@ export class BusinessGrpcClient {
               max_input_tokens: 0,
               max_output_tokens: 0,
               embedding_instruction: '',
-              project_attempt_id: '',
-              project_state: '',
-              settled_vector: [],
             },
           );
         },
@@ -344,133 +259,6 @@ export class BusinessGrpcClient {
       const metadata = buildBusinessGrpcMetadata(this.businessToken);
       const deadline = new Date(Date.now() + this.timeoutMs);
       this.client.SettleDispatch(
-        request,
-        metadata,
-        {deadline},
-        (err, response) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          resolve(
-            response ?? {
-              settlement_status: 'reconciliation_required',
-              receipt_id: '',
-            },
-          );
-        },
-      );
-    });
-  }
-
-  getProjectEvidenceIndexContext(
-    request: ProjectEvidenceIndexContextRequest,
-  ): Promise<ProjectEvidenceIndexContextResponse> {
-    return new Promise((resolve, reject) => {
-      const metadata = buildBusinessGrpcMetadata(this.businessToken);
-      const deadline = new Date(Date.now() + this.timeoutMs);
-      this.client.GetProjectEvidenceIndexContext(
-        request,
-        metadata,
-        {deadline},
-        (err, response) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          resolve(
-            response ?? {
-              agent_index_ready: false,
-              generation: '',
-              model_release_id: '',
-              model_key: '',
-              profile: '',
-              embedding_dimensions: 0,
-            },
-          );
-        },
-      );
-    });
-  }
-
-  prepareProjectEvidenceIndexPage(
-    request: ProjectEvidenceIndexLease,
-  ): Promise<ProjectEvidenceIndexPage> {
-    return new Promise((resolve, reject) => {
-      this.client.PrepareProjectEvidenceIndexPage(
-        request,
-        buildBusinessGrpcMetadata(this.businessToken),
-        {deadline: Date.now() + this.timeoutMs},
-        (error, response) => {
-          if (error) reject(error);
-          else if (!response)
-            reject(new Error('Missing project evidence shadow response'));
-          else resolve(response);
-        },
-      );
-    });
-  }
-
-  commitProjectEvidenceIndexPage(
-    request: CommitProjectEvidenceIndexPageRequest,
-  ): Promise<ProjectEvidenceIndexPageResult> {
-    return new Promise((resolve, reject) => {
-      this.client.CommitProjectEvidenceIndexPage(
-        request,
-        buildBusinessGrpcMetadata(this.businessToken),
-        {deadline: Date.now() + this.timeoutMs},
-        (error, response) => {
-          if (error) reject(error);
-          else if (!response)
-            reject(new Error('Missing project evidence shadow response'));
-          else resolve(response);
-        },
-      );
-    });
-  }
-
-  resolveProjectEvidenceEmbeddingPlan(
-    request: ProjectEvidenceEmbeddingPlanRequest,
-  ): Promise<ResolveDispatchPlanResponse> {
-    return new Promise((resolve, reject) => {
-      const metadata = buildBusinessGrpcMetadata(this.businessToken);
-      const deadline = new Date(Date.now() + this.timeoutMs);
-      this.client.ResolveProjectEvidenceEmbeddingPlan(
-        request,
-        metadata,
-        {deadline},
-        (err, response) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          resolve(
-            response ?? {
-              model_release_id: '',
-              freeze_id: '',
-              candidates: [],
-              deadline_ms: 0,
-              embedding_dimensions: 0,
-              max_input_tokens: 0,
-              max_output_tokens: 0,
-              embedding_instruction: '',
-              project_attempt_id: '',
-              project_state: '',
-              settled_vector: [],
-            },
-          );
-        },
-      );
-    });
-  }
-
-  settleProjectEvidenceEmbedding(
-    request: ProjectEvidenceEmbeddingSettleRequest,
-  ): Promise<SettleDispatchResponse> {
-    return new Promise((resolve, reject) => {
-      const metadata = buildBusinessGrpcMetadata(this.businessToken);
-      const deadline = new Date(Date.now() + this.timeoutMs);
-      this.client.SettleProjectEvidenceEmbedding(
         request,
         metadata,
         {deadline},

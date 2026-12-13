@@ -1,6 +1,6 @@
 # Agent 服务 Pi 架构与技术选型设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [创作项目知识库](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与RAG协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [AI运行时网关与Prisma数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md) · 关联调研：[调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：已确认（2026-12-03 全量定型，并吸收原设计 32 通用创作运行合同）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [项目上下文与剧本出场关系](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [AI运行时网关与Prisma数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md) · 关联调研：[调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：已确认（2026-12-03 全量定型，并吸收原设计 32 通用创作运行合同）
 
 各运行时、协议及 Tool 的选型和变更遵循[项目 Agent 协作与协议规范](../../PROJECT.md#agent-protocol-standards)。
 
@@ -12,15 +12,15 @@
 
 1. **单一主 Agent 与零硬编码能力装配**：使用 `@earendil-works/pi-agent-core` 执行主 Agent（Producer）与按需委派的领域专家循环；经服务内 Vercel AI SDK Core 与官方 Provider 统一调用文本、思考链（Reasoning/CoT）与多模态模型；彻底移除 Mastra 运行时与冗余的 `capabilities/` 目录，采用「Git 开发真源 `resources/skills/` → Go PostgreSQL 运行时唯一目录 → Dev 本地热覆盖」的零硬编码标准 `SKILL.md` 动态加载与 `DeliveryStrategyRegistry` 策略写回。
 2. **强类型跨服务协议与官方 MCP 消费**：Go 与 Agent 通过 `ts-proto` 强类型双向 gRPC（`AgentRuntime`、`AiRuntimeGateway`、`AgentBusiness`）通信；Agent 通过官方 **`@modelcontextprotocol/sdk`** 直连 Go 内部 MCP（`/internal/agent-mcp`）操控画布与取证，以及受控外部 MCP。
-3. **长任务耐久恢复与清晰所有权**：跨进程恢复、人工审批（HITL）、多阶段画布 DAG、异步媒体回调及大剧本知识解析统一交由 **Temporal**（Workflow 沙箱与 NestJS DI 物理隔离）；Go 权威守住身份认证、项目权限、作品写入、知识库控制面与钱包记账。
+3. **长任务耐久恢复与清晰所有权**：跨进程恢复、人工审批（HITL）、多阶段画布 DAG、异步媒体回调及大剧本知识解析统一交由 **Temporal**（Workflow 沙箱与 NestJS DI 物理隔离）；Go 权威守住身份认证、项目权限、作品写入、项目资料与钱包记账。
 
 ### 1.2 对应规格与跨设计分工
 
 - **本设计承接**：[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`14`、`NFR-AGV2-01`～`02`（统一宿主、传输协议、AI 运行时网关、静态 Schema 持久化、Temporal 长任务、上下文/压缩、动态 Skill、生产交付合同与内容评测），以及原设计 32 的通用创作编排边界、五种能力组合方式与项目约定规则。
 - **专项设计承接**：
   - 独立 Agent 服务的 Prisma 7（`@prisma/adapter-pg`）数据层、Google TS + NestJS 11 标准目录组织与 Vercel AI SDK AI 运行时网关详细设计见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。
-  - CoT/ReAct 思考链循环、Tool Calling 四重门禁、官方 MCP 注册表与分层 RAG 协同详见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
-  - 创作项目知识库的入库、版本发布、实时 ACL、词法/Milvus 检索与解析内容评测详见[设计50](50-创作项目知识库设计.md)。
+  - CoT/ReAct 思考链循环、Tool Calling 四重门禁、官方 MCP 注册表与项目取证详见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
+  - 创作项目知识库的入库、版本发布、实时 ACL、出场与原文查询与解析内容评测详见[设计50](50-创作项目知识库设计.md)。
   - 感知、决策、记忆、执行的独立模块设计，以及主 Agent、工具调用 Agent 与领域专家的协作方案，见[设计56 §4.9–§4.10](56-Agent意图识别与工具调用及任务编排架构设计.md#agent-module-design)。方案与迁移验收以该专题为准。
   - 短剧六阶段工作流、领域资产与交付顺序详见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
 
@@ -86,9 +86,9 @@
 | 运行时与 MCP | `@earendil-works/pi-agent-core` + Vercel AI SDK Core + 官方 `@modelcontextprotocol/sdk` | **2026-12-03 彻底移除 Mastra**（`@mastra/core`/`mcp`/`pg`/`langfuse` 及 `agent.mastra_*` 遗留表）：上述组合已完整覆盖且强于 Mastra 的全部能力，避免第三方黑盒状态耦合 | 仅当同模型/同预算/同题盲评证明新框架（如 AI SDK `ToolLoopAgent` / LangGraph.js）具备显著收益时复评 |
 | 长任务编排 | Temporal（Workflow 沙箱与 NestJS DI 物理隔离） | 放弃实验性 `pi-durable` 与数据库自研租约循环：Temporal 原生提供确定性历史重放、Signal/Update 审批唤醒、持久计时器与跨进程恢复 | 运维成本与部署拓扑按实际负载复核 |
 | Skill 体系 | `resources/skills/` Git 真源 → Go PG 运行时唯一目录 → Dev 热覆盖 + `DeliveryStrategyRegistry` | **彻底删除 `agent/capabilities/` 与 `domain.json` 双轨目录**：消除代码与配置重复、多副本漂移以及业务 Skill 名称硬编码 | 新增跨组织市场分发计费时扩展 PG 元数据字段 |
-| 知识库与 Milvus | Go 保有项目来源/版本/ACL/预算/索引代次与原文回源权威；Agent 拥有项目 Embedding、Milvus 向量索引/检索及 Agentic RAG 运行时 | 放弃 Go 直接执行项目 Embedding/向量检索与 Agent 直连 Go DB：Go 仍在结果返回前按当前 ACL/版本回源复核；Milvus 只存向量与稳定来源标识 | 仓库仅保留 Agent 向量运行时；索引不可用时仅 Go 授权词法回退。存量环境切换仍独立验收 |
+| 项目资料 | Go 按主体、集场和原词查询 | 禁止另建项目知识副本或用相似度判断出场 | 对照双向清单与原句 |
 
-> **迁移历史说明（2026-12-05）**：本决策定向修订 2026-12-03 确认的 Go-only Milvus 运行时职责，但不改变 Go 项目证据、实时 ACL 与钱包权威。影子执行仅作为历史阶段；代码直接退役旧 Go 路径，实际部署和旧存储退役须单独核对，见[Plan43 的项目 RAG 迁移项](../plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)。
+> 2026-12-13 · [SRC-AGH-36](../requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-36) 取代原项目向量执行面迁移。
 
 ## 4. 详细设计
 
@@ -98,10 +98,10 @@
 
 ```mermaid
 flowchart LR
-  UI["生成区 Agent / 无限画布 Agent / 短剧工作室"] <-->|"HTTP / SSE"| Go["Go 单体 · 认证 / 权限 / 目录 / 钱包 / 知识库控制面"]
+  UI["生成区 Agent / 无限画布 Agent / 短剧工作室"] <-->|"HTTP / SSE"| Go["Go 单体 · 认证 / 权限 / 目录 / 钱包 / 项目资料"]
   Go -->|"AgentRuntime / AiRuntimeGateway gRPC"| Nest["NestJS 11 Agent 服务 (:4402 gRPC / :4401 探针)"]
   Nest -->|"AgentBusiness gRPC"| Go
-  Nest --> C["ContextModule · 8层上下文装配 / 压缩 / Agentic RAG"]
+  Nest --> C["ContextModule · 8层上下文装配 / 压缩 / 引用"]
   S["SkillModule · Go PG 唯一目录 (Dev 本地热覆盖)"] -->|"三阶段渐进加载"| C
   C --> P["Pi Producer 主 Agent"]
   P <-->|"delegate_* 工具交集与子预算"| E["按需委派领域专家 · Pi"]
@@ -116,9 +116,7 @@ flowchart LR
   GW -->|"理解/思考/嵌入供应商"| Up["LLM / Embedding 供应商"]
   WK -->|"异步媒体任务"| Media["媒体任务适配"] --> MP["媒体供应商"]
   C <-->|"会话 / Run / 公开消息 / 摘要 / 偏好 / 网关派发"| PG[("PostgreSQL · agent schema (Prisma 7)")]
-  C --> RAG["Agentic RAG · project index/query"]
-  RAG <-->|"vector index / search"| AM[("Milvus · agent_project_evidence")]
-  RAG <-->|"authorized source/version + final ACL check"| Go
+  C -->|"授权查询与引用复核"| Go
   Nest -.-> O["nestjs-pino / OTel / Langfuse"]
 ```
 
@@ -135,7 +133,7 @@ flowchart LR
 | 模型网关与思考链 | Vercel AI SDK Core（`ai`）、`@ai-sdk/*`、`wrapLanguageModel`、`GatewayModule`、`ReasoningModule` | 统一 LLM / Embedding / 多模态调用、受控出站（`maxRetries: 0`）、号池选路与跨供应商思考链（Anthropic Extended Thinking、OpenAI Reasoning、Gemini Thinking、DeepSeek `reasoning_content`），详见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。 |
 | 多 Agent 与长流程 | `@earendil-works/pi-agent-core`、Temporal TypeScript SDK | 短任务与单轮委派由 Pi 直接执行；跨进程恢复、HITL 审批、画布 DAG、异步媒体回调、大剧本知识解析均走 Temporal（`workflows/` 严禁导入 NestJS、Prisma 或任何 I/O）。 |
 | 持久化与缓存 | PostgreSQL 18（受限 `agent` schema）、**Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）**、`pg`、Redis（`ioredis`） | 唯一 DDL 真源仍为 `backend/db/schema.sql`（严禁 `prisma migrate` 与运行时 DDL），`agent/prisma/schema.prisma` 严格镜像 `agent.*` 表：会话、Run、事件投影、公开消息（含 `kind='reasoning'`）、控制收件箱、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches`、`gateway_attempts`。 |
-| 知识库与 Milvus | Go 持有项目证据/ACL/预算权威与索引 manifest；Agent 承担项目 Embedding、Milvus index/search/delete 与 Agentic RAG；解析候选仍经 Go 授权发布 | Agent 不读 Go DB、不把项目原文写入 Milvus；项目向量与 Skill/Memory 私有集合用独立 adapter，Go 对候选做实时版本/ACL 回源。 |
+| 项目上下文 | Go 读取 PostgreSQL 的业务关系与原文 | Agent 只经受权工具按任务范围阅读，不直连业务库 |
 | 动态 Skill 与交付 | `agentskills.io` 标准 `SKILL.md` + `metadata['glowloom.*']` + `DeliveryStrategyRegistry` | 零硬编码 Skill 名称；交付写回按声明的 `glowloom.delivery` 策略分发。 |
 | 质量与观测 | Jest、AST 架构边界门禁、`nestjs-pino`、OpenTelemetry、`AsyncLocalStorage`、自托管 Langfuse | W3C `traceparent` 贯穿 gRPC / Temporal / Pi / AI SDK / MCP；轨迹与 `reasoningTokens` 上报 Langfuse 与 Go 计费账本。 |
 
@@ -242,7 +240,7 @@ flowchart LR
 | 区间摘要 | Agent PG `context_summaries`（可重建派生记录） | 仅覆盖已结束的旧问答区间并保留来源消息指针，与原文去重，按当前访问权重建或失效 |
 | 持久偏好 | Agent PG `user_preferences`（用户显式保存，分用户/项目作用域） | 支持查看、编辑与删除；当轮明确指令优先于一般偏好；跨项目仅带通用偏好 |
 | 项目约定（吸收自原设计 32） | Go 项目业务对象（角色/场景连续性、风格、时长等已确认约束） | Agent 仅可提候选，须具备编辑权限的创作者确认生效范围；更正基于预期修订建新版本，撤回即停用但可审计；镜头显式例外优先于项目默认 |
-| 作品知识与证据 | Go PostgreSQL 项目证据权威（来源/版本/ACL/回执）+ Agent 项目向量索引（Milvus `agent_project_evidence`） | Agent 仅接收获授权的版本化来源并返回候选引用；Go 对每个候选按实时 ACL 和当前版本回源核验，原文不写入 Milvus（详见[设计50](50-创作项目知识库设计.md#project-vector-retrieval)） |
+| 作品知识与证据 | Go 维护来源、版本、权限和引用回执 | 按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 读取当前事实与缺口，入模与展示前重验 |
 | 工作流状态 | Temporal 历史 + PG 用户投影 + Go 业务回执 | 恢复活动先查原回执与实时权限再重装上下文 |
 
 装配顺序与引用核验见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)，分层、压缩、偏好更正与撤权见[设计55](55-Agent短期记忆与长期记忆架构设计.md)。压缩保留当前请求、完整工具对和已确认约束。窗口超限只允许在没有外部副作用时重装一次。若已写入画布、调用工具或提交付费操作，先用原操作 ID 查询回执。
@@ -261,7 +259,7 @@ flowchart LR
 | `src/modules/transport/`、`session/` | HTTP 和 gRPC 入站、会话与 Run 生命周期、事件和恢复。会话状态由 session 定义。 |
 | `orchestration/`、`pi/` | 编排、预算合同与 Temporal 工作流。Pi 驱动主 Agent 循环和专业子 Agent 委派。工作流只做确定性决策，外部访问由 Activity 执行。 |
 | `skill/`、`mcp/`、`tool-calling/`、`hitl/` | Skill 发现与装配、MCP 会话管理、工具授权和执行、人工确认。画布冲突处理归工具执行。 |
-| `context/`、`rag/` | 上下文和记忆、检索与回源、Run 引用登记。检索结果经授权与版本校验后进入上下文。 |
+| 上下文装配 | 组装记忆与受权工具结果，登记本轮引用，不维护独立项目索引 |
 | `gateway/`、`reasoning/` | 模型选路、派发状态、用量、Go 结算衔接和推理策略。配额脚本归 gateway。 |
 | `delivery/`、`evals/`、`governance/` | 交付策略、运行评测和管理入口。 |
 | `agent/tests/` | `module-boundaries.test.ts` 检查分层、驱动归属、循环依赖和文件名，运行测试覆盖恢复与交付。 |
@@ -293,7 +291,7 @@ Go 控制投递与 Agent 的 Temporal 投递各自原子领取 30 秒租约。�
 | 评测维度 | 验证口径 |
 | --- | --- |
 | 首次解析忠实度 | 双盲预标注逐集事实与原文证据；固定作品/模型/Skill 报告结构字段、事实与有据事实 F1 及错认/否定/闪回失败数（详见[设计50 §6](50-创作项目知识库设计.md#parse-content-evals)） |
-| 证据召回充分性 | 对比人工参考事实与实际解析结果的 Recall@6、MRR 与无答案误报率，复核权限与现行版本 |
+| 项目查询 | 核对出场查全率、误报、正反查询一致性、无依据回答与引用版本 |
 | 审稿与改稿可用性 | 对比标准证据与实际召回的误判率；由编剧/分镜师盲评可操作性并核对原文跳转与改稿复评 |
 | 轨迹与资金正确性 | Jest + 可控模型回放与业务模拟器验证授权、取消、步数上限、原回执绑定与防重扣；短剧与第二领域（商品广告）同题对照验证通用性 |
 

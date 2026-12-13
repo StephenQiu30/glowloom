@@ -38,7 +38,7 @@
 | 批次 | 交付项 | 关联规格与主设计 | 价值说明 |
 | --- | --- | --- | --- |
 | **首批（P0 + P1）** | Go MCP `media_inputs` 透传、分镜确认 `ConfirmKey` 修复、画布 `RunSnapshot` 兼容 | `FR-MEDIA-01`、`FR-MEDIA-02` · [设计57 §4.1](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#go-mcp-media) | 彻底打通 Agent 图生视频、首尾帧、分镜生成与画布会话稳定性 |
-| **首批（P0 + P1）** | Skill 运行时全量治理（防清空工具、`canvas-scene-builder` 修复、生产兜底、防向量投毒、技能清单纳管预算、清理 `canvas-drafts.helper.ts`、`short-drama-produce` 协议升级） | `FR-MEDIA-04`、`FR-MEDIA-05` · [设计57 §4.2](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#skill-runtime-governance) | 根治 33 个 Skill 运行时隐患并节省 `direct` 轮次约 5K Token |
+| **首批（P0 + P1）** | Skill 运行时全量治理（防清空工具、`canvas-scene-builder` 修复、生产兜底、防止单项偏置、技能清单纳管预算、清理 `canvas-drafts.helper.ts`、`short-drama-produce` 协议升级） | `FR-MEDIA-04`、`FR-MEDIA-05` · [设计57 §4.2](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#skill-runtime-governance) | 根治 33 个 Skill 运行时隐患并节省 `direct` 轮次约 5K Token |
 | **首批（P0 + P1）** | 意图正则扩展、全量 Go MCP 工具白名单对齐、DAG `waiting_approval` 同步、`context_manifests` 完整落库、`shot_delivery` 门禁 | `FR-MEDIA-03`、`FR-MEDIA-06`、`FR-MEDIA-07` · [设计57 §4.3](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#orchestration-hardening) | 消除自然语言漏匹配、工具误裁与审批/审计断层 |
 | **首批（P0 + P1）** | 前端对话内单条/批量视频任务实时播放、报价卡片去误导、`onAdopt` 采用回画布、`params.ratio` 画幅修复与 `generationKind` 可选 Skill | `FR-MEDIA-08` · [设计57 §4.4](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#frontend-video-loop) | 闭环创作者端到端可见、可播、可用的视频创作体验 |
 | **二期（P2，待确认）** | 静态 `PipelineRegistry` 显式调用增强、Temporal `waiting_delivery` 自动写回画布节点开关 | `OPEN-MEDIA-01` · [设计57 §1.3](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#13-不可违背的架构约束与未知项) | 进一步拓展长时异步自动化落画布能力 |
@@ -58,7 +58,7 @@
 | `BR-MEDIA-01` | 方法型 Skill（发布态 `allowedTools = []`）表示“贡献创作方法与参考资料，不额外收紧宿主工具”，不得清空当前角色的合法 MCP 工具集。 | 仍严格受 `ToolPolicyService` 四重权限交集与 `ToolOrchestratorService` 意图裁剪约束。 |
 | `BR-MEDIA-02` | `operation_quote` / `operation_batch_quote` 传入的 `media_inputs` 必须指向当前项目内已归档且有权限读取的 `media_asset_id`。 | 越权或无效素材由 Go 网关直接拒绝，不冻结报价。 |
 | `BR-MEDIA-03` | 审批前（`waiting_approval`）仅展示清晰报价信息与费用；审批通过（`run.completed`）后展示单条/批量生成任务进度、视频播放器与采用操作。 | 若确认结果异常（`execution_outcome_unknown`），保持原核对提示不重复提交。 |
-| `BR-MEDIA-04` | Skill 向量索引必须基于当前项目全量已发现目录建立，严禁只写入单轮勾选的 1 个 Skill 污染组织向量库。 | Milvus 不可用时平滑降级全量目录词法匹配。 |
+| BR-MEDIA-04 | 只依据当前项目授权目录匹配 Skill | 单选一项后再新开会话，仍能推荐其他相关项，无匹配不强推 |
 | `BR-MEDIA-05` | 复合任务（`planned_dag`）推进到计费提案步时，步骤状态必须切为 `waiting_approval`，不得停留在 `running` 或静默失败。 | 用户驳回计费提案后保留前序已完成步骤成果并如实告知。 |
 
 <a id="media-ac"></a>

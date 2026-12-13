@@ -21,7 +21,6 @@ import type {
   TaskPlanSnapshot,
   TaskPlanStep,
 } from '../src/modules/orchestration/orchestration.types.js';
-import type {PrivateVectorIndexService} from '../src/modules/rag/private-vector-index.service.js';
 import type {PipelineDefinition} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 
 const testIdentity = {
@@ -171,38 +170,8 @@ describe('IntentRouterService (Design 56 §4.1)', () => {
     expect(fallback.primaryDomain).toBe('qa_chat');
   });
 
-  it('attaches semantic Skill recommendations via PrivateVectorIndexService when non-direct', async () => {
-    const privateVectorIndex = {
-      searchSkills: jest
-        .fn<PrivateVectorIndexService['searchSkills']>()
-        .mockResolvedValue([
-          {
-            id: 's1',
-            score: 0.91,
-            mode: 'vector',
-            metadata: {
-              skillId: 'continuity-audit',
-              name: 'continuity-audit',
-              title: '连戏核查',
-              description: '核查剧本伏笔与前后连戏冲突',
-              version: '1.0.0',
-            },
-          },
-          {
-            id: 's2',
-            score: 0.78,
-            mode: 'vector',
-            metadata: {
-              skillId: 'script-polish',
-              name: 'script-polish',
-              title: '剧本润色',
-              description: '润色剧本台词与节奏',
-              version: '1.0.0',
-            },
-          },
-        ]),
-    } as unknown as PrivateVectorIndexService;
-    const router = new IntentRouterService(undefined, privateVectorIndex);
+  it('recommends only matching authorized Skills without a model', async () => {
+    const router = new IntentRouterService();
 
     const res = await router.classify({
       goal: '核查第3集的连戏伏笔',
@@ -218,10 +187,7 @@ describe('IntentRouterService (Design 56 §4.1)', () => {
       ],
     });
 
-    expect(res.recommendedSkills).toEqual([
-      'continuity-audit',
-      'script-polish',
-    ]);
+    expect(res.recommendedSkills).toEqual(['continuity-audit']);
   });
 
   it('routes natural Chinese video & image-to-video phrasing to media_generation (Design 57)', async () => {
@@ -652,7 +618,7 @@ describe('TaskPlannerService & TaskOrchestratorService (Design 56 §4.3)', () =>
       plan,
       goal: '核查画布',
       isReadOnlyStep: () => true,
-      availableToolNames: ['search_and_verify_project_knowledge'],
+      availableToolNames: ['read_project_evidence'],
       signal: new AbortController().signal,
       onPlanUpdated: p => {
         planUpdates.push(p.version);
@@ -1122,23 +1088,22 @@ describe('planned step authorization and evidence', () => {
       await (step.tools[name] as {execute(): Promise<unknown>}).execute();
       return step;
     }
-    const evidence = [{citation: 'E1', version: 'v1', excerpt: '原文'}];
-    const verified = await observe('search_and_verify_project_knowledge', {
-      evidence,
-    });
+    const evidence = {
+      status: 'ok',
+      citation: 'E1',
+      items: [{version: 'v1', excerpt: '原文'}],
+    };
+    const verified = await observe('read_project_evidence', evidence);
     expect(() => verified.requireEvidence(['E1'])).not.toThrow();
     expect(() => verified.requireEvidence(['E2'])).toThrow(
       'plan_step_evidence_unconfirmed',
     );
     for (const data of [
-      {evidence: []},
-      {isError: true, evidence},
-      {evidence: [{citation: 'E1'}]},
+      {...evidence, items: []},
+      {...evidence, isError: true},
+      {...evidence, status: 'changed'},
     ]) {
-      const invalid = await observe(
-        'search_and_verify_project_knowledge',
-        data,
-      );
+      const invalid = await observe('read_project_evidence', data);
       expect(() => invalid.requireEvidence(['E1'])).toThrow(
         'plan_step_evidence_unconfirmed',
       );

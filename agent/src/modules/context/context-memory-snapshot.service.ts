@@ -4,16 +4,15 @@ import {
   resolveEffectivePreferences,
   type ContextMemoryRepository,
 } from './context-memory.repository.js';
-import type {PrivateVectorIndexService} from '../rag/private-vector-index.service.js';
-import type {MemoryIndexDocument} from '../rag/rag.types.js';
+import {
+  rankMemories,
+  type MemoryIndexDocument,
+} from './lexical-ranking.helper.js';
 
 /** Reads a version-aware, scoped snapshot for one Agent Run. */
 export class ContextMemorySnapshotService {
   constructor(
     private readonly contextMemory: ContextMemoryRepository | undefined,
-    private readonly privateVectorIndex:
-      | Pick<PrivateVectorIndexService, 'deleteMemory' | 'searchMemory'>
-      | undefined,
     private readonly logger: Logger,
   ) {}
 
@@ -80,17 +79,9 @@ export class ContextMemorySnapshotService {
         }
       }
       if (shouldInvalidate) {
-        const invalidatedIds = await this.contextMemory
+        await this.contextMemory
           .invalidateSessionSummaries(sessionId)
           .catch(() => []);
-        if (invalidatedIds.length > 0 && this.privateVectorIndex) {
-          void this.privateVectorIndex
-            .deleteMemory({
-              orgId: identity.orgId,
-              ids: invalidatedIds.map(id => `sum:${id}`),
-            })
-            .catch(() => undefined);
-        }
       }
 
       const [rawPreferences, rawSummaries, crossSessionRaw] = await Promise.all(
@@ -121,10 +112,7 @@ export class ContextMemorySnapshotService {
       // Exclude short-session snapshots from current session L1 to avoid duplicating recentHistory.
       let summaries = rawSummaries.filter(sum => !sum.shortSessionSnapshot);
 
-      // When private vector index is configured and there are many memory entries,
-      // prioritize query-relevant entries via Agent's private memory collection.
       if (
-        this.privateVectorIndex &&
         query.trim().length > 0 &&
         effectivePrefs.length + summaries.length > 8
       ) {
@@ -149,16 +137,12 @@ export class ContextMemorySnapshotService {
             hasDecisions: sum.hasDecisions,
           })),
         ];
-        const hits = await this.privateVectorIndex
-          .searchMemory({
-            identity,
-            query,
-            embeddingVersion: 'v1',
-            fallbackDocs: memoryDocs,
-            limit: 8,
-            signal,
-          })
-          .catch(() => []);
+        const hits = rankMemories({
+          identity,
+          query,
+          documents: memoryDocs,
+          limit: 8,
+        });
         if (hits.length > 0) {
           const hitIds = new Set(hits.map(h => h.id));
           const filteredPrefs = effectivePrefs.filter(p =>
@@ -172,7 +156,6 @@ export class ContextMemorySnapshotService {
         }
       }
 
-      // L2-B Cross-Session Episodic Memory: hybrid vector/lexical + recency decay + decision weight.
       let crossSessionMemories: CrossSessionMemorySlice[] = [];
       if (crossSessionRaw.length > 0 && query.trim().length > 0) {
         const crossById = new Map(
@@ -188,61 +171,29 @@ export class ContextMemorySnapshotService {
           createdAt: item.createdAt,
           hasDecisions: item.hasDecisions,
         }));
-        if (this.privateVectorIndex) {
-          const crossHits = await this.privateVectorIndex
-            .searchMemory({
-              identity,
-              query,
-              embeddingVersion: 'v1',
-              fallbackDocs: crossDocs,
-              limit: 3,
-              rankWithDecay: true,
-              signal,
-            })
-            .catch(() => []);
-          crossSessionMemories = crossHits
-            .filter(hit => hit.score >= 0.25)
-            .map((hit): CrossSessionMemorySlice | undefined => {
-              const rec = crossById.get(hit.id);
-              if (!rec) return undefined;
-              return {
-                id: rec.id,
-                sessionId: rec.sessionId,
-                summaryText: rec.summaryText,
-                score: hit.score,
-                createdAt: rec.createdAt.toISOString(),
-              };
-            })
-            .filter(
-              (item): item is CrossSessionMemorySlice => item !== undefined,
-            );
-        } else {
-          // Deterministic recency fallback when PrivateVectorIndexService is not injected.
-          const nowMs = Date.now();
-          crossSessionMemories = crossSessionRaw
-            .map(rec => {
-              const deltaDays = Math.max(
-                0,
-                (nowMs - rec.createdAt.getTime()) / 86_400_000,
-              );
-              const score = Number(
-                (
-                  0.25 * Math.exp(-deltaDays / 30) +
-                  0.1 * (rec.hasDecisions ? 1 : 0)
-                ).toFixed(4),
-              );
-              return {
-                id: rec.id,
-                sessionId: rec.sessionId,
-                summaryText: rec.summaryText,
-                score,
-                createdAt: rec.createdAt.toISOString(),
-              };
-            })
-            .filter(item => item.score >= 0.25)
-            .sort((a, b) => b.score - a.score)
-            .slice(0, 3);
-        }
+        const crossHits = rankMemories({
+          identity,
+          query,
+          documents: crossDocs,
+          limit: 3,
+          rankWithDecay: true,
+        });
+        crossSessionMemories = crossHits
+          .filter(hit => hit.score >= 0.25)
+          .map((hit): CrossSessionMemorySlice | undefined => {
+            const rec = crossById.get(hit.id);
+            if (!rec) return undefined;
+            return {
+              id: rec.id,
+              sessionId: rec.sessionId,
+              summaryText: rec.summaryText,
+              score: hit.score,
+              createdAt: rec.createdAt.toISOString(),
+            };
+          })
+          .filter(
+            (item): item is CrossSessionMemorySlice => item !== undefined,
+          );
       }
 
       return {

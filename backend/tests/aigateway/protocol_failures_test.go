@@ -23,7 +23,7 @@ func nativeModel(protocol string) domain.Model {
 func TestNativeEmbeddingChargesOnlyTextInput(t *testing.T) {
 	price := domain.Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", Input: 700000}
 	model := domain.Model{ID: uuid.New(), Name: "retrieval", Capability: domain.EmbeddingCapability, Protocol: domain.EmbeddingProtocol, Price: price, MaxInput: 8192, MaxOutput: 1, PurchaseCap: 100000}
-	call, err := application.Prepare(model, uuid.New(), uuid.New(), uuid.New(), uuid.New(), "embedding", domain.EmbeddingOrigin, json.RawMessage(`{"model":"retrieval","text":"query","purpose":"query"}`))
+	call, err := application.Prepare(model, uuid.New(), uuid.New(), uuid.New(), uuid.New(), "embedding", application.OnboardingOrigin, json.RawMessage(`{"model":"retrieval","text":"query","purpose":"query"}`))
 	require.NoError(t, err)
 	route := domain.Route{Protocol: model.Protocol, BaseURL: domain.EmbeddingBaseURL, UpstreamModel: domain.EmbeddingModel, Purchase: price}
 	vector := make([]float32, domain.EmbeddingDimensions)

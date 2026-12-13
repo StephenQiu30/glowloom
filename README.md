@@ -41,7 +41,7 @@ cd glowloom
 
 启动前，按 [.env.example](.env.example) 与 [PROJECT](workspace/PROJECT.md) 准备本地配置：
 
-1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。启用项目语义检索时，由环境负责人在外部 Milvus 离线准备并加载 `agent_project_evidence`，只给 Agent 配置可访问的 REST 地址及受限运行凭据。Go 不连接 Milvus。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
+1. 可用的 PostgreSQL 18、Redis、Kafka、Temporal 与对象存储。项目资料由 Go 读取，Skill 与个人记忆在授权范围内做本地词法匹配。
 2. 按 [.env.example](.env.example) 填写依赖连接、身份与 Access 会话密钥、Agent 服务凭据、Canvas 的三个服务令牌及受限 DSN。模型接入还需要凭据加密与请求 MAC 密钥。
 3. 业务空库由管理员加载 [schema.sql](backend/db/schema.sql)，独立 Canvas 空库加载 [canvas.sql](backend/db/canvas.sql)。已有画布按[独立 Canvas 数据搬迁方案](workspace/content/design/59-独立Canvas服务架构设计.md)离线搬迁并核对后再连接新库。
 
@@ -99,7 +99,7 @@ docker compose up -d --build --no-deps --wait frontend
 
 Backend、Canvas 和前端复用同一个 `GLOWLOOM_PUBLIC_ORIGIN`，本地默认为 `http://localhost:1122`。Canvas、Agent、Yjs 计算及 worker/relay 的健康检查使用容器内端口。
 
-基础设施入口启动 PostgreSQL、Redis、Kafka 和 Temporal。运行 `--role=all` 时，Backend 的 Worker 需要通过 `GLOWLOOM_OBJECT_STORAGE_CONFIG` 配置可访问的 COS 写入配置及其凭据。Milvus 按语义检索需要由环境提供。部署前核对 `.env`、身份密钥和数据库结构。
+基础设施入口启动 PostgreSQL、Redis、Kafka 和 Temporal。运行 `--role=all` 时，Backend 的 Worker 需要通过 `GLOWLOOM_OBJECT_STORAGE_CONFIG` 配置可访问的 COS 写入配置及其凭据。部署前核对 `.env`、身份密钥和数据库结构。
 
 部署管理员创建空业务库 `glowloom`、`glowloom_app NOLOGIN NOSUPERUSER`、加入该组的业务运行账号及独立的受限 `glowloom_agent LOGIN NOSUPERUSER`，再配置登录凭据。由结构所有者执行一次空库初始化：
 
@@ -153,7 +153,7 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | `agent/`、`canvas/`、`frontend/`、`workspace/` 下的 `pnpm-workspace.yaml` | 各独立 Node 项目的 pnpm 安装策略（如允许哪些依赖运行构建脚本、例外的新版本等待期）；它们没有声明一个跨目录共享 workspace。 | CI 在对应项目目录安装依赖时读取；各项目配置不同，不合并。 |
 | 上述四个项目各自的 `pnpm-lock.yaml` | 精确锁定该项目依赖树，保障本地与 CI 可复现安装；不是手写配置。 | 由 pnpm 在依赖变更时更新，提交时与对应 `package.json` 一起审阅，不手工合并或删除。 |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | GitHub Actions 的 CI 流程、质量门禁和触发条件。 | 推送、PR 或手动触发时由 GitHub Actions 执行。 |
-| [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Kafka、Temporal、Milvus 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
+| [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Kafka、Temporal 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
 | `agent/resources/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
 
 

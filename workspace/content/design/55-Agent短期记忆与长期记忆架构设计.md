@@ -1,7 +1,7 @@
 # Agent 短期记忆与长期记忆架构设计
 
 > **状态**：2026-12-07 · 架构设计评审稿（待评审通过后立项实施）。
-> **关联文档**：[需求37 · Agent 短期记忆与长期记忆需求](../requirement/37-Agent短期记忆与长期记忆需求.md) · [PRD38 · Agent 短期记忆与长期记忆](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计50 · 创作项目知识库设计](50-创作项目知识库设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md)
+> **关联文档**：[需求37 · Agent 短期记忆与长期记忆需求](../requirement/37-Agent短期记忆与长期记忆需求.md) · [PRD38 · Agent 短期记忆与长期记忆](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计50 · 创作项目知识库设计](50-创作项目知识库设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计54 · Agent 服务 AI 运行时网关与 Prisma 数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md)
 
 本设计承接[需求37](../requirement/37-Agent短期记忆与长期记忆需求.md)的全部软件需求规格（`FR-MEM-01`～`08`、`NFR-MEM-01`～`04`、`DR-MEM-01`～`02`、`IR-MEM-01`），作为[设计53 §4.2](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#42-context-工程与-8-层装配管线)的专项深化，系统定义织光（Glowloom）创作 Agent 的 **L0–L3 四层记忆架构**、**6 级冲突仲裁规则**、**零 DDL 数据库复用方案**、**失效与遗忘闭环**及**每轮可审计装配清单**。
 
@@ -12,9 +12,9 @@
 ### 1.1 设计目标
 
 1. **长对话不失忆且不爆窗**：在单次 ReAct 循环内（L0）保真思考签名并动态折叠超长工具结果；在跨轮会话内（L1）以滚动结构化摘要与 Roll-up 合并替代无序硬截断，并修复当前 `prompt_digest` 16 位截断触发 PostgreSQL `CHECK` 违约的缺陷。
-2. **同项目跨会话无缝衔接**：基于同一 `(org_id, actor_id, project_id)` 召回历史会话关键创作结论（L2-B），通过语义/词法混合相似度、时间衰减与决策权重重排，在严格预算帽内平稳注入，解决新开会话失忆问题。
+2. **同项目跨会话无缝衔接**：基于同一 `(org_id, actor_id, project_id)` 召回历史会话关键创作结论（L2-B），通过词法相似度、时间衰减与决策权重重排，在严格预算帽内平稳注入，解决新开会话失忆问题。
 3. **创作者长期偏好透明可控**：围绕 `agent.user_preferences` 建立 `actor` 全局与 `project` 项目两级偏好（L2-A），打通显式管理 API/UI 与对话明示指令受控写入，支持随时查看、修改与一键遗忘。
-4. **权威优先与 0 延迟撤权遗忘**：严守 Go 持有的 L3 项目共享约定（`workspace.project_memory_revision`）权威不可覆盖、不可被 Agent 静默改写；偏好删除或项目证据/约定变更即时失效并同步清理 Milvus，且由 PG 实时白名单兜底确保 0 毫秒不可见。
+4. **权威优先与 0 延迟撤权遗忘**：严守 Go 持有的 L3 项目共享约定（`workspace.project_memory_revision`）权威不可覆盖、不可被 Agent 静默改写；偏好删除或项目证据/约定变更即时失效，且由 PG 实时白名单兜底确保 0 毫秒不可见。
 5. **全链路可审计**：每轮运行将记忆装配明细落盘至 `agent.context_manifests`，支持线上排障与质量回归评估。
 
 ### 1.2 对应需求规格与专项职责分工
@@ -22,18 +22,18 @@
 | 规格来源 | 覆盖条目 | 本设计承接职责 | 协同专题设计 |
 | --- | --- | --- | --- |
 | [需求37](../requirement/37-Agent短期记忆与长期记忆需求.md) | `FR-MEM-01`～`08`、`NFR-MEM-01`～`04`、`DR-MEM-01`～`02`、`IR-MEM-01` | L0–L3 四层记忆体系、滚动压缩与 Roll-up、偏好 CRUD 与明示提炼、跨会话混合衰减召回、6 级冲突裁决、失效遗忘联动与 `context_manifests` 审计 | 本设计为主设计 |
-| [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | `FR-AGV2-04` | 与 `ContextAssemblerService` 8 层装配管线及 `TokenBudgetService` 预算模型无缝衔接 | [设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)（CoT/ReAct、Tool Calling、RAG） · [设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)（Prisma 7 与 AI 网关） |
+| [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | `FR-AGV2-04` | 与 `ContextAssemblerService` 8 层装配管线及 `TokenBudgetService` 预算模型无缝衔接 | [设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)（CoT/ReAct、Tool Calling、项目取证） · [设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)（Prisma 7 与 AI 网关） |
 | [需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md) | 项目约定与来源撤权规则 | L3 项目约定消费、项目证据/约定变更事件触发的 L1/L2 失效联动与零原文复制红线 | [设计50](50-创作项目知识库设计.md)（Go 控制面项目取证与 ACL） |
 
 ### 1.3 不可违背的架构约束与未知项
 
 1. **零运行时 DDL 约束（`NFR-MEM-04`）**：全部持久化必须复用 `backend/db/schema/18-agent-runtime.sql` 与 `29-project-evidence.sql` 既有表与索引，严禁运行期建表或改表。
-2. **禁止囤积项目原文（`NFR-MEM-01`）**：L1/L2 摘要与偏好仅记录用户诉求、创作决策、风格偏好、画布引用与 `[E1]` 证据编号，严禁将受 Go ACL 保护的大段剧本/资料原文抄录进 `context_summaries`、`user_preferences` 或 Milvus `agent_memory_index`。
-3. **数据权限隔离**：`glowloom_agent` 对 `workspace.*` 零写权限；前端禁止直连 Agent，所有记忆管理请求必须经 Go 鉴权后走内部 gRPC；Milvus `agent_memory_index` 严格与项目知识库集合 `agent_project_evidence` 分离。
+2. **禁止囤积项目原文（`NFR-MEM-01`）**：L1/L2 摘要与偏好仅记录用户诉求、创作决策、风格偏好、画布引用与 `[E1]` 证据编号，严禁将受 Go ACL 保护的大段剧本/资料原文抄录进 `context_summaries`、`user_preferences`。
+3. 记忆管理经 Go 鉴权和内部 gRPC，Agent 无权写入 workspace。只对当前授权且有效的个人记录在内存中排序。
 4. **待确认与待验证事项**：
    - `OPEN-MEM-01`（待确认）：是否二期引入“后台隐式自动总结个人偏好（默认关闭、支持开关）”，本设计首期只提供显式管理 + 明示信号受控写入。
    - `OPEN-MEM-02`（待确认）：已失效 `context_summaries` 与历史 `context_manifests` 的物理清理保留天数（建议 180 天）。
-   - `NFR-MEM-02`（待验证）：热路径记忆读取与排序 P95 `<= 120 ms` 的阈值需在隔离 PostgreSQL + Milvus 环境压测校准。
+   - `NFR-MEM-02`（待验证）：热路径记忆读取与排序 P95 `<= 120 ms` 的阈值需在隔离 PostgreSQL 环境压测校准。
 
 ---
 
@@ -54,7 +54,7 @@ flowchart TB
 
   subgraph L2["L2 创作者长期记忆 (个人与跨会话)"]
     Pref["L2-A 显式偏好\nagent.user_preferences\n(actor 全局 + project 级)"]
-    Episodic["L2-B 跨会话情节记忆\n同项目历史会话摘要 + Milvus agent_memory_index\n(混合召回 + 时间衰减 + PG 白名单复核)"]
+    Episodic["L2-B 跨会话情节记忆\n同项目历史会话摘要\n(词法匹配 + 时间衰减 + PG 白名单复核)"]
   end
 
   subgraph L3["L3 项目共享权威记忆 (Go 控制面)"]
@@ -66,7 +66,7 @@ flowchart TB
   L1 -->|"Layer 7 摘要 + Layer 8 最近轮次"| Assembler
   Assembler -->|"SystemPrompt + Messages + Manifest"| L0
   L0 -->|"每轮幂等落盘"| Manifest["agent.context_manifests"]
-  L0 -->|"Run 结束异步收尾"| Consolidator["MemoryConsolidator\n(滚动压缩 / Roll-up / 明示偏好 / 向量同步)"]
+  L0 -->|"Run 结束异步收尾"| Consolidator["MemoryConsolidator\n(滚动压缩 / Roll-up / 明示偏好)"]
   Consolidator --> RollSum
   Consolidator --> Pref
   Consolidator --> Episodic
@@ -75,10 +75,10 @@ flowchart TB
 ### 2.2 场景一：单轮组装、推理执行与异步沉淀流程
 
 1. **受理与快照**：Go 控制面校验项目权限，读取当前 `project_memory` 与 `project_memory_version`（L3）及 `project_evidence_changed` / `project_memory_changed` 变更标记，随 `StartRun` gRPC 传入 Agent。
-2. **变更前置失效**：若本次运行检测到项目证据或项目约定发生变更，Agent 立即将当前会话受影响的旧 `context_summaries` 置 `invalidated_at = now()` 并触发 Milvus 清理，避免陈旧结论进入本轮上下文。
-3. **四层装配**：`ContextAssemblerService` 并行读取 L1（当前会话最近消息与有效摘要）、L2-A（当前用户 `project` + `actor` 偏好）、L2-B（同项目跨会话候选摘要，经语义/词法混合与时间衰减重排取 Top-3），结合 L3 与已授权证据 `[E1]` 按确定性 Token 预算完成装配，产出 `ContextManifest`。
+2. **变更前置失效**：若本次运行检测到项目证据或项目约定发生变更，Agent 立即将当前会话受影响的旧 `context_summaries` 置 `invalidated_at = now()`，避免陈旧结论进入本轮上下文。
+3. **四层装配**：`ContextAssemblerService` 并行读取 L1（当前会话最近消息与有效摘要）、L2-A（当前用户 `project` + `actor` 偏好）、L2-B（同项目跨会话候选摘要，经词法与时间衰减重排取 Top-3），结合 L3 与已授权证据 `[E1]` 按确定性 Token 预算完成装配，产出 `ContextManifest`。
 4. **审计落盘与推理执行**：异步幂等写入 `agent.context_manifests`；进入 L0 Pi ReAct 循环，期间自动保持同轮思考签名并在逼近窗口时执行 `compactInLoopMessages`。
-5. **运行后异步压缩与记忆同步**：Run 落库后，若 `compactionRecommended === true` 或距上次 `through_seq` 新增未压缩轮次 ≥ 6，触发 `ContextCompactorService.compactSessionIfNeeded()` 压缩旧区间（保留最近 4 轮原文）、写入 64 位摘要指纹并同步 Milvus；若活跃摘要超 4 条执行 Roll-up 合并。
+5. **运行后异步压缩与记忆同步**：Run 落库后，若 `compactionRecommended === true` 或距上次 `through_seq` 新增未压缩轮次 ≥ 6，触发 `ContextCompactorService.compactSessionIfNeeded()` 压缩旧区间（保留最近 4 轮原文）、写入 64 位摘要指纹；若活跃摘要超 4 条执行 Roll-up 合并。
 
 ### 2.3 场景二：偏好删除、项目变更与 0 延迟遗忘流程
 
@@ -90,22 +90,19 @@ sequenceDiagram
   participant Go as Go 控制面
   participant Ag as Agent 服务
   participant PG as PostgreSQL (agent.*)
-  participant MV as Milvus (agent_memory_index)
 
-  Note over U,MV: 分支 A：创作者删除一条个人偏好
+  Note over U,PG: 分支 A：创作者删除一条个人偏好
   U->>UI: 点击删除偏好 pref_id
   UI->>Go: DELETE /api/projects/:pid/agent/memory/preferences/:id
   Go->>Go: 校验登录态、组织与项目权限
   Go->>Ag: gRPC DeleteUserPreference(actor, org, project, id)
   Ag->>PG: UPDATE agent.user_preferences SET deleted_at=now() WHERE id=? AND actor_id=? AND org_id=?
-  Ag->>MV: deleteMemory(orgId, ["pref:" + id])
-  Ag-->>Go: ok (Milvus 失败仅记 warn 可异步重试)
+  Ag-->>Go: ok
   Go-->>UI: 200 OK (下一轮检索 PG 白名单实时兜底 0ms 不可见)
 
-  Note over U,MV: 分支 B：项目证据撤权或项目约定更新
+  Note over U,PG: 分支 B：项目证据撤权或项目约定更新
   Go-->>Ag: StartRun 携带 project_evidence_changed / project_memory_changed
   Ag->>PG: UPDATE agent.context_summaries SET invalidated_at=now() WHERE session_id=? RETURNING id
-  Ag->>MV: deleteMemory(orgId, invalidatedSummaryIds)
 ```
 
 ---
@@ -122,7 +119,7 @@ sequenceDiagram
 | `DEC-MEM-02` | **持久化方案与约束修复** | **零新增 DDL，完全复用现有 4 张表（`context_summaries`、`user_preferences`、`context_manifests`、`project_memory_revision`），将 `prompt_digest` 统一修正为 64 位小写 SHA-256** | 新增独立 `agent.long_term_memories` 表或放松 SQL `CHECK` 约束：既有 Schema 的索引、摘要 JSON 与作用域设计已完整覆盖四层模型，无必要增加迁移负担与约束弱化风险 | 未来需要独立的跨项目知识图谱或结构化实体关系表时再评估新 Schema |
 | `DEC-MEM-03` | **6 级记忆冲突裁决与预算护栏** | **强制顺序：`当前用户指令 > L3 项目约定 > 已授权项目证据 [E1] > L2 显式偏好 (project > actor) > L1 当前会话 (最近轮次 > 摘要) > L2 跨会话情节`；L3 归入 Layer 4 不可裁剪，L2-B 硬顶 `min(8% 可用窗口, 1200 tokens)`** | 按向量相似度统一混排全部上下文：高相似度的旧会话记忆或个人偏好可能挤占或压倒最新项目约定与已核验原文证据 | 若模型上下文窗口与原生优先级指令协议发生结构性变化时复评预算比例 |
 | `DEC-MEM-04` | **L1 滚动压缩与防膨胀机制** | **保留最近 4 轮原文，超出 6 轮或触达 78% 阈值时异步生成结构化 `summary_json`（轻量模型优先 + 确定性抽取降级）；同会话有效摘要 > 4 条自动 Roll-up 合并前 3 条并失效旧碎片** | ① 每次跑完重新总结全历史：Token 成本随会话平方增长；② 无限累加碎片摘要不合并：百轮对话后摘要本身撑爆窗口 | 线上观测到长剧编剧平均单会话轮次显著超过 200 轮时可调优分段步长 |
-| `DEC-MEM-05` | **L2-B 跨会话召回与 0 延迟遗忘** | **PG 按 `(org_id, actor_id, project_id)` 取有效白名单 → Milvus 语义召回（无 Milvus 自动降级中文二元组词法）→ 相似度/时间衰减/决策权重混合重排 → 严格以 PG 白名单交集过滤** | 直接信任 Milvus 检索返回文本或仅靠异步删除保障遗忘：存在向量删除失败导致已撤回偏好/过期结论“死灰复燃”的高隐私风险 | 引入独立专用混合检索服务时仍须保持“真源实时白名单复核”不变量 |
+| DEC-MEM-05 | 跨会话记忆 | 在所属组织、成员和项目内读取近期有效摘要，按词法相关性、时间和决策权重排序 | 不复制用户记忆到独立索引 | 撤权与删除以后续读取的有效性为准 |
 | `DEC-MEM-06` | **偏好写入主权与审计闭环** | **首期采取“显式管理面板 CRUD + 对话明确持久信号受控写入（附可见一键撤销提示）”，并每轮幂等落盘 `agent.context_manifests`** | 黑盒后台静默总结一切对话生成偏好且不告知用户：容易把创作者一次性的反讽、试错或临时要求固化为错误长期偏好，引发难以排查的回答漂移 | 若 `OPEN-MEM-01` 确认开启可选“自动偏好建议”，也须默认关闭并走用户确认/可撤销路径 |
 
 ---
@@ -176,7 +173,7 @@ sequenceDiagram
 3. **两级生成与降级**：
    - 首选：经 `GatewayOrchestratorService` 调用轻量总结模型，按固定脱敏系统提示词输出 ≤ 500 字结构化 JSON，显式约束“严禁抄录大段剧本或参考原文”；
    - 降级：若轻量模型失败、超时或无配额，自动回退至 `ContextCompactorService.deterministicExtractSummary()` 确定性抽取，保证压缩任务 100% 收敛。
-4. **Roll-up 防膨胀**：当同一 `session_id` 下 `invalidated_at IS NULL` 的活跃摘要数量 `> 4` 时，将最早的 3 条连续摘要合并为 1 条新区间摘要 `[first.from_seq .. third.through_seq]`，随后在事务内将旧 3 条置 `invalidated_at = now()`，并调用 `PrivateVectorIndexService.deleteMemory()` 清理旧向量。
+4. **Roll-up 防膨胀**：当同一 `session_id` 下 `invalidated_at IS NULL` 的活跃摘要数量 `> 4` 时，将最早的 3 条连续摘要合并为 1 条新区间摘要 `[first.from_seq .. third.through_seq]`，随后在事务内将旧 3 条置 `invalidated_at = now()`。
 
 ### 4.3 L2 长期记忆与 L3 项目共享权威记忆协同
 
@@ -193,7 +190,7 @@ sequenceDiagram
 - **仓储扩展（`ContextMemoryRepository`）**：
   - `listActivePreferences({ actorId, orgId, projectId })`
   - `upsertPreference({ actorId, orgId, projectId, scope, prefKey, prefValue, sourceRunId })`（基于现有部分唯一索引幂等更新并清空 `deleted_at` 或插入新活跃记录）
-  - `softDeletePreference({ id, actorId, orgId })`（强制按 `(id, actor_id, org_id)` 三重条件防越权，返回受影响状态供联动清理 Milvus）
+  - `softDeletePreference({ id, actorId, orgId })`（强制按 `(id, actor_id, org_id)` 三重条件防越权，返回受影响状态）
 - **对话内受控写入与透明撤销**：
   - 为主 Agent 提供受控工具 `remember_user_preference` 与 `forget_user_preference`（仅在创作者发出明确持久指令，如“以后都按……”“记住我喜欢……”“忘掉之前那个偏好”时调用，**绝不写入 L3 项目约定**）；
   - 工具执行成功后向当前 SSE 流发射轻量事件 `memory.preference.updated`（含操作类型、`pref_id`、`scope`、`pref_key`、`pref_value` 预览），前端在对应消息下方呈现轻量提示条并支持一键撤销或直达偏好管理面板。
@@ -203,13 +200,13 @@ sequenceDiagram
 <a id="cross-session-memory"></a>
 
 1. **严格隔离查询**：新增 `ContextMemoryRepository.listProjectCrossSessionSummaries({ actorId, orgId, projectId, excludeSessionId, limit: 24 })`，仅查询**同一组织、同一创作者、同一项目**且 `session_id <> excludeSessionId` 且 `invalidated_at IS NULL` 的最新 24 条摘要作为合法白名单。
-2. **混合召回与时间衰减打分**：
-   - 将上述白名单传入 `PrivateVectorIndexService.searchMemory()`：配置 Milvus 时执行向量召回（过滤 `org_id`、`actor_id`、`project_id`、`kind = 'summary'`），未配置或 Milvus 异常时无缝降级本地中文二元组（bigram）词法相似度；
+2. **词法匹配与时间衰减打分**：
+   - 复用 lexical-ranking.helper.ts 的中文二元组与原词匹配，不向外部模型发送查询或候选。无共同词项时不按近期时间强行注入。
    - 对白名单内的候选执行二次重排：
 
 $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-\frac{\Delta t_{\text{days}}}{30}\right) + 0.10 \cdot \text{HasDecisions}(m)$$
 
-   - 其中 $\text{Sim}(q, m) \in [0, 1]$ 为归一化语义/词法相似度，$\Delta t_{\text{days}}$ 为摘要距今天数（30 天特征衰减，超 90 天衰减项降至 `< 0.05`），$\text{HasDecisions}(m) \in \{0, 1\}$ 标识该摘要是否包含非空 `decisions` 列表。
+   - 其中 $\text{Sim}(q, m) \in [0, 1]$ 为归一化词法相似度，$\Delta t_{\text{days}}$ 为摘要距今天数（30 天特征衰减，超 90 天衰减项降至 `< 0.05`），$\text{HasDecisions}(m) \in \{0, 1\}$ 标识该摘要是否包含非空 `decisions` 列表。
 3. **硬预算上限与无侵占注入**：仅取 Top-3 得分超过最低相关阈值（如 `0.25`）的跨会话摘要；其占用预算硬顶为 `min(floor(availableInputTokens * 0.08), 1200)` tokens。在 `ContextAssemblerService` 中作为独立可选区块「同项目近期会话参考记忆（仅供连续性参考）」注入，排序低于 Layer 5 已授权证据 `[E1]` 与 Layer 8 当前会话最近轮次，空间不足时优先丢弃该区块。
 
 #### 4.3.3 L3 项目共享权威记忆协同（覆盖 `FR-MEM-06`）
@@ -222,12 +219,11 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 
 <a id="memory-invalidation"></a>
 
-| 触发事件 | PostgreSQL 真源动作 | Milvus `agent_memory_index` 动作 | 兜底不变量 |
-| --- | --- | --- | --- |
-| 用户删除或覆盖偏好 | `UPDATE agent.user_preferences SET deleted_at = now()`（或覆盖值并刷新 `updated_at`） | `deleteMemory(orgId, ["pref:" + id])` 或幂等 `upsertMemory` | 检索端仅加载 `deleted_at IS NULL` 的 PG 实时行，0 毫秒生效 |
-| 会话 Roll-up 合并旧摘要 | 事务内将旧 3 条摘要置 `invalidated_at = now()` | `deleteMemory(orgId, oldSummaryIds)` | 检索端仅加载 `invalidated_at IS NULL` 的 PG 实时行 |
-| `project_evidence_changed` / `project_memory_changed` | 标记当前会话受影响的 `context_summaries` 为 `invalidated_at = now()`（返回被失效 ID 列表） | `deleteMemory(orgId, invalidatedIds)` | 即使 Milvus 暂不可达，旧摘要已从 PG 白名单剔除，不会再次入模 |
-| 会话删除 / 成员离项 / 账号注销 | 按 `session_id` 或 `(org_id, actor_id)` 批量软删偏好与置摘要失效 | 异步批量 `deleteMemory` 清理对应向量 ID | Go 鉴权与 PG 白名单双层拦截，撤权后即刻拒绝读取 |
+| 触发事件 | PostgreSQL 处理 | 读取条件 |
+| --- | --- | --- |
+| 删除或覆盖偏好 | 软删除或更新原值 | 仅当前未删除记录 |
+| Roll-up、证据换版或约定更新 | 将受影响摘要标为失效 | 排除已失效记录 |
+| 会话删除、离项、注销 | 按身份和作用域撤回访问并清理个人记录 | Go 重验权限，Agent 仅选当前有效摘要 |
 
 ### 4.5 内部 gRPC 与外部 HTTP 接口契约（覆盖 `IR-MEM-01`、`FR-MEM-03`）
 
@@ -236,7 +232,7 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 - **前端 ↔ Go HTTP API（鉴权由 Go 统一完成）**：
   - `GET /api/projects/:pid/agent/memory/preferences`：返回当前登录用户的 `{ actorPreferences, projectPreferences }`，附每条记录的 `id`、`scope`、`pref_key`、`pref_value`、`updated_at`、`source_run_id`。
   - `PUT /api/projects/:pid/agent/memory/preferences`：幂等创建或更新单条偏好（入参 `{ scope: 'actor' | 'project', pref_key, pref_value }`；当 `scope = 'project'` 时自动绑定路径 `:pid`）。
-  - `DELETE /api/projects/:pid/agent/memory/preferences/:id`：软删除指定偏好并同步触发向量清理。
+  - `DELETE /api/projects/:pid/agent/memory/preferences/:id`：软删除指定偏好。
 - **Go ↔ Agent gRPC（扩展 `runtime.proto` 的 `AgentRuntime` 服务）**：
   - `ListUserPreferences(ListUserPreferencesRequest) returns (ListUserPreferencesResponse)`
   - `UpsertUserPreference(UpsertUserPreferenceRequest) returns (UserPreferenceRecord)`
@@ -257,7 +253,7 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
   - `projectMemoryVersion`：本次生效的 L3 项目约定版本号
   - `includedEvidenceCitations`：已授权项目证据编号列表（`[E1]`...）
   - `estimatedInputTokens`、`droppedHistoryCount`、`droppedEvidenceCount`、`droppedCrossSessionCount`、`compactionRecommended`
-- **关键观测指标**：记忆装配耗时直方图（`agent_memory_assemble_duration_ms`）、L1 压缩触发与降级计数、Milvus 召回降级计数、失效清理错误计数与 `context_manifests` 写入成功率。
+- **关键观测指标**：记忆装配耗时直方图（`agent_memory_assemble_duration_ms`）、L1 压缩触发与降级计数、失效清理错误计数与 `context_manifests` 写入成功率。
 
 ---
 
@@ -273,7 +269,6 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 
 | 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
 | --- | --- | --- | --- |
-| **Milvus 离线、超时或未启用** | 日志记 `warn`，无用户报错 | `PrivateVectorIndexService.searchMemory` 自动降级本地中文二元组词法召回；`upsertMemory` / `deleteMemory` 捕获异常记录告警，不阻断主对话 | 降级期间同义词语义泛化能力下降；通过 PG 白名单兜底准确性并在 Milvus 恢复后支持按用户幂等回填 |
 | **轻量摘要模型失败或无预算** | 摘要触发成功，标记 `fallback=deterministic` | `ContextCompactorService` 自动切换确定性结构化抽取写入 64 位摘要指纹，保障长会话仍可安全压缩 | 确定性抽取精炼度略低于模型总结；待模型恢复后后续 Roll-up 可重新提炼 |
 | **旧摘要写入触发 `CHECK` 约束失败** | 仅在旧代码 16 位 `prompt_digest` 路径出现 | 修复统一使用 64 位小写 SHA-256，且补充真实 PostgreSQL 集成单测锁死格式契约 | 历史脏数据如存在于旧测试库需先清空或标记失效 |
 | **对话中误识别临时要求为长期偏好** | 消息下方出现轻量「已记住偏好 · 撤销」提示 | 严格限定仅显式持久信号触发，且提供一键撤销按钮与偏好面板随时编辑删除 | 极少数边界句式可能误判；用户可 1 次点击撤销并在管理面板完全掌控 |
@@ -294,7 +289,7 @@ $$\text{FinalScore}(q, m) = 0.65 \cdot \text{Sim}(q, m) + 0.25 \cdot \exp\left(-
 | `FR-MEM-04` | §4.3.1 · `DEC-MEM-06` | 明示持久偏好指令触发受控写入并发送可撤销提示事件；普通单次要求不误写入；任何指令不静默写入 L3 项目约定 | [PRD38 AC-MEM-04](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 | `FR-MEM-05`、`NFR-MEM-01` | §4.3.2 · `DEC-MEM-05` | 同 `(org_id, actor_id, project_id)` 新会话正确召回历史会话高分决策摘要，时间衰减与决策权重排序符合公式，占用严格 `<= min(8% 窗口, 1200 tokens)`；不同成员/项目 0 召回 | [PRD38 AC-MEM-02、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 | `FR-MEM-06` | §3 · §4.3.3 · `DEC-MEM-03` | L3 项目约定固定落入 Layer 4 不被裁剪；构造 L2 偏好与 L3 约定冲突用例时，Context 优先级顺序与模型遵循约束测试通过 | [PRD38 AC-MEM-05](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
-| `FR-MEM-07`、`NFR-MEM-03` | §4.4 · §5 · `DEC-MEM-05` | 删除偏好或注入 `project_evidence_changed` / `project_memory_changed` 后，PG 立即失效并触发 Milvus 删除；模拟 Milvus 删除失败与离线故障时，PG 白名单复核仍保证 0 毫秒不可见且词法降级正常 | [PRD38 AC-MEM-05、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| FR-MEM-07、NFR-MEM-03 | §4.4、§5、DEC-MEM-05 | 删除、撤权、证据或约定换版后，验证失效记录不再入模 | PRD38 AC-MEM-05、06 · Plan51 |
 | `FR-MEM-08`、`NFR-MEM-02` | §4.6 · `DEC-MEM-06` | 真实 PostgreSQL 验证每轮 Run 幂等落盘 `agent.context_manifests` 且字段完整；压测热路径装配附加耗时并校准 P95 `<= 120 ms`（待验证） | [PRD38 AC-MEM-07](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) · [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 
-[返回设计导航](00-设计导航.md) · [需求37](../requirement/37-Agent短期记忆与长期记忆需求.md) · [PRD38](../prd/38-Agent短期记忆与长期记忆.md) · [设计53 · 推理链路与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)
+[返回设计导航](00-设计导航.md) · [需求37](../requirement/37-Agent短期记忆与长期记忆需求.md) · [PRD38](../prd/38-Agent短期记忆与长期记忆.md) · [设计53 · 推理链路与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)

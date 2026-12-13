@@ -82,7 +82,7 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 - 按接受的设计维护 Handler/DTO 和注解，由固定版本 swag 生成规范，再由固定版本 @umijs/openapi 生成前端调用；`frontend/src/api/` 全部为生成文件，不手改，不在组件目录手写业务请求函数或维护另一套客户端。`frontend/openapi2ts.config.ts` 只声明生成配置，遵循 [@umijs/openapi 官方用法](https://github.com/chenshuai2144/openapi2typescript#usage)，不执行外部命令、切换进程目录或改写工具模板。在 `frontend/` 执行 `pnpm api:generate`：先运行 `api:schema` 将后端注解导出到忽略目录 `node_modules/.cache/openapi/swagger.json`，再运行官方 openapi2ts 和项目 Prettier。无需启动后端；生成需要 Go、Node 和已安装的前端依赖。`pnpm api:check` 独立重生成并逐文件核对、核对全部 operationId，发现手改、漏生成或额外文件即失败。
 - 通用请求层为 `frontend/src/lib/request.ts`：使用 Axios 实例、原生 Axios 配置和拦截器，统一超时、幂等键、multipart 与 HTTP 错误转换，直接返回后端 payload。取消保留 Axios 的取消语义；传输层不导入 UI/认证组件，不弹窗或跳转。认证文案和会话校验位于 `components/auth/contracts.ts`。页面导入 `@/api/<标签>`，类型使用生成的 `API` 命名空间。下载传入自定义 options 时显式指定 `responseType: "blob"`；@umijs/openapi 1.14.1 原始模板只有在 options 未提供时使用 hook 默认值，不通过改写模板改变该行为。
 - 后端不提供在线 Swagger 路由，不新增跟踪的 backend/docs 产物。生成合同检查与实际路由双向核对。
-- `backend/db/schema.sql` 是仓库唯一的 PostgreSQL 空库初始化入口，按依赖顺序加载 `backend/db/schema/` 下的结构模块。CI 使用标准 PostgreSQL 18。项目语义向量存储使用 Milvus Standalone 2.6.7；当前 Go RAG runtime 通过 REST v2 连接，T-AGV2-21 验收切换前仍属运行基线，目标迁至 Agent，Go 保留 PostgreSQL 证据与实时 ACL 权威。开发、CI 和部署先用 `schema.sql` 初始化空库，再导入 `backend/db/data.sql` 的公共供应商、能力、版本化模型候选及官方计价参考。模型目录运行时读取 PostgreSQL 的固定版本快照；种子不写入连接、凭据、真实验证或已审核价目，同版本内容冲突拒绝导入。存量环境以 PostgreSQL 实际结构为准，部署前核对其与当前定义是否一致。仓库仅维护完整结构，禁止向已有业务库重放空库 SQL，禁止新增 migrations 目录或增量 SQL 文件，服务启动及运行时严禁执行任何动态 DDL，防止新实例冷启动时产生数据与结构不一致。邮箱与身份引用保护见[用户系统设计](./content/design/01-用户系统总体设计.md#81-d6-迁移与切换)。
+- `backend/db/schema.sql` 是仓库唯一的 PostgreSQL 空库初始化入口，按依赖顺序加载 `backend/db/schema/` 下的结构模块。CI 使用标准 PostgreSQL 18。项目出场与原文读取由 Go 和 PostgreSQL 负责。开发、CI 和部署先用 `schema.sql` 初始化空库，再导入 `backend/db/data.sql` 的公共供应商、能力、版本化模型候选及官方计价参考。模型目录运行时读取 PostgreSQL 的固定版本快照；种子不写入连接、凭据、真实验证或已审核价目，同版本内容冲突拒绝导入。存量环境以 PostgreSQL 实际结构为准，部署前核对其与当前定义是否一致。仓库仅维护完整结构，禁止向已有业务库重放空库 SQL，禁止新增 migrations 目录或增量 SQL 文件，服务启动及运行时严禁执行任何动态 DDL，防止新实例冷启动时产生数据与结构不一致。邮箱与身份引用保护见[用户系统设计](./content/design/01-用户系统总体设计.md#81-d6-迁移与切换)。
 - Go 的业务查询与写入由表所属模块的 PostgreSQL 适配器维护。HTTP、Worker 和组合层调用所属模块的查询或命令。同一快照或原子操作需要跨域事实时，由所属模块提供投影或谓词并复用调用方的事务。
 - 常规查询、分页、行锁、写入和冲突处理使用 GORM。业务合同确实依赖 PostgreSQL 专有能力时，在所属适配器保留最小必要表达式或参数化 SQL。就近记录它保障的业务约束及事务边界，并用回归覆盖，例如行出现前的事务级 advisory lock、数据库时钟校验租约和冻结 JSONB 合同的投影。 [GORM 查询](https://gorm.io/docs/query.html) · [行锁与子查询](https://gorm.io/docs/advanced_query.html) · [参数化 SQL](https://gorm.io/docs/sql_builder.html)
 - 浏览器请求经同站代理；服务端 `GLOWLOOM_BACKEND_ORIGIN` 不进入浏览器。凭据不进入文档、日志、前端包或提交。
@@ -90,7 +90,7 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 - 跨服务 RPC 的唯一协议真源位于 `backend/api/proto/glowloom/{canvas,agent}/runtime.proto`，经 Buf 生成 Go 合同至 `backend/internal/gen/`，并通过 Compose `additional_contexts` 注入 `canvas/` 与 `agent/` 构建上下文。
 - `docker-compose-env.yml` 启动 PostgreSQL、Redis、Kafka 和 Temporal 并创建共享私有网络。数据库初始化和存量核对完成后，用 `docker compose up -d --build --wait` 启动正式应用拓扑。前端经 `backend:8080` 访问业务 API，经 `canvas:4410` 转发画布实时连接。
 
-诊断事件通过现有 Kafka 传输，由 Go 写入 `log_center` 并为管理端提供授权查询。当前 Go RAG runtime 使用环境负责人维护的 Milvus，Compose 将运行地址与令牌注入 Go；按 T-AGV2-21 完成 Agent 影子回填和切换前，保留此配置及旧索引供回退。目标由 Agent 负责项目向量执行，Go 继续维护来源、ACL、预算和回源。参见[日志设计](content/design/52-管理后台日志服务中心设计.md#log-pipeline)与[项目 RAG 迁移计划](content/plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)。
+诊断事件通过现有 Kafka 传输，由 Go 写入 log_center 并为管理端提供授权查询。参见[日志设计](content/design/52-管理后台日志服务中心设计.md#log-pipeline)。项目上下文采用[关系与原文查询](content/design/50-创作项目知识库设计.md#subject-occurrence)，[历史执行面退役](content/plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)另行实施，现有运行环境与 CI 尚未据此变更。
 
 - API 生成使用上述 package.json 命令组织标准工具；其他检查使用现有工具直接命令，不新增 shell 脚本或 Makefile。
 
@@ -163,7 +163,7 @@ Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`，
 
 [CI 工作流](https://github.com/StephenQiu30/glowloom/blob/main/.github/workflows/ci.yml) 在 PR 和主分支提交上验证生产构建、公开 API 和生成客户端、会话与项目权限、PostgreSQL 角色隔离与账务幂等、Agent/Canvas 协议以及 standalone 入口。关键数据库用例必须实际通过，缺少夹具导致跳过视为门禁失败。
 
-完整回归每日运行，也可以在同一工作流手动触发。它包含完整测试套件、全量 Go lint、格式检查及 Kafka、Temporal、Milvus 和私有对象存储集成。部署与真实供应商验收独立验证。
+完整回归每日运行，也可以在同一工作流手动触发。它包含完整测试套件、全量 Go lint、格式检查及 Kafka、Temporal 和私有对象存储集成。部署与真实供应商验收独立验证。
 
 验证范围与修改风险匹配。文档变更不需要重跑无关业务测试；UI/工程检查、隔离存储、真实邮件、实际数据库迁移和产品接受分别记录。缺少外部条件或未执行的检查不得报告通过。
 

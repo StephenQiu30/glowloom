@@ -39,12 +39,17 @@ func TestConversationDispatchUsesAdmittedRunWithoutHTTPSession(t *testing.T) {
 	lifecycleFixtureSQL(t, db, `INSERT INTO agent_business.run_authorization
  (root_run_id,session_id,submission_id,request_id,content_hash,scope,model_selection,budget_micros)
  VALUES(?,?,?,?,?,?::jsonb,?::jsonb,?)`, run, uuid.New(), uuid.New(), uuid.New(), strings.Repeat("b", 64), string(binding), string(selection), 1_000_000)
-	control := (&aigateway.Runtime{DB: db, Keys: arkKeys{}}).DispatchControlPlane()
+	control := (&aigateway.Runtime{DB: db, Keys: dispatchFixtureKeys{}}).DispatchControlPlane()
 	request := &agentpb.ResolveDispatchPlanRequest{
 		Identity: &agentpb.Identity{ActorId: actor.ID.String(), OrgId: actor.OrgID.String(), ScopeId: actor.ScopeID.String(), ProjectId: project.String()},
 		RunId:    run.String(), DispatchId: uuid.NewString(), IdempotencyKey: uuid.NewString(), InputHash: strings.Repeat("a", 64),
 		ModelKey: model.Name, Capability: "text", MaxOutputTokens: 128,
 	}
+	// A text run never authorizes a secondary embedding request.
+	request.Capability = "embedding"
+	_, err = control.ResolveDispatchPlan(ctx, request)
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	request.Capability = "text"
 	request.RunId = uuid.NewString()
 	_, err = control.ResolveDispatchPlan(ctx, request)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
@@ -64,4 +69,10 @@ func TestConversationDispatchUsesAdmittedRunWithoutHTTPSession(t *testing.T) {
 	lifecycleFixtureSQL(t, db, "UPDATE agent_business.run_authorization SET barrier=true WHERE root_run_id=?", run)
 	_, err = control.ResolveDispatchPlan(ctx, request)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
+}
+
+type dispatchFixtureKeys struct{}
+
+func (dispatchFixtureKeys) Open(string, uuid.UUID, uuid.UUID, []byte) ([]byte, error) {
+	return []byte(`{"api_key":"fixture"}`), nil
 }

@@ -1,4 +1,3 @@
-import {z} from 'zod';
 import {Injectable} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
 import type {
@@ -130,12 +129,11 @@ export class GatewayDispatchRepository {
   async createPreparedAttempt(input: {
     dispatchId: string;
     attemptNo: number;
-    attemptId?: string;
     candidate: GatewayCandidateChannel;
   }): Promise<GatewayAttemptRecord> {
     const attempt = await this.db.gatewayAttempt.create({
       data: {
-        id: input.attemptId ?? randomUUID(),
+        id: randomUUID(),
         dispatchId: input.dispatchId,
         attemptNo: input.attemptNo,
         channelId: input.candidate.channelId,
@@ -167,7 +165,6 @@ export class GatewayDispatchRepository {
     finishReason?: string;
     rawUsage?: Record<string, unknown>;
     normalizedUsage?: GatewayNormalizedUsage;
-    embeddingVector?: number[];
     errorCode?: string;
     terminalDispatch: boolean;
   }): Promise<void> {
@@ -183,9 +180,6 @@ export class GatewayDispatchRepository {
             input.rawUsage !== undefined
               ? (input.rawUsage as Prisma.InputJsonValue)
               : Prisma.DbNull,
-          ...(input.embeddingVector
-            ? {embeddingVector: input.embeddingVector}
-            : {}),
           normalizedUsage:
             input.normalizedUsage !== undefined
               ? (input.normalizedUsage as unknown as Prisma.InputJsonValue)
@@ -207,39 +201,6 @@ export class GatewayDispatchRepository {
         },
       }),
     ]);
-  }
-
-  async readProjectEmbeddingOutcome(dispatchId: string, freezeId: string) {
-    const saved = await this.db.gatewayAttempt.findFirst({
-      where: {dispatchId, status: 'succeeded', dispatch: {freezeId}},
-      orderBy: {attemptNo: 'desc'},
-    });
-    if (!saved?.providerRequestId) return undefined;
-    const vector = z
-      .array(z.number().finite())
-      .length(1024)
-      .safeParse(saved.embeddingVector);
-    const usage = z
-      .object({
-        inputTokens: z.number().int().positive(),
-        totalTokens: z.number().int().positive(),
-        cachedInputTokens: z.literal(0),
-        cacheWriteTokens: z.literal(0),
-        outputTokens: z.literal(0),
-        reasoningTokens: z.literal(0),
-        source: z.literal('provider_usage'),
-      })
-      .safeParse(saved.normalizedUsage);
-    if (!vector.success || !usage.success) return undefined;
-    return {
-      vector: vector.data,
-      usage: usage.data,
-      providerRequestId: saved.providerRequestId,
-      attemptId: saved.id,
-      channelId: saved.channelId,
-      credentialVersion: saved.credentialVersion,
-      purchaseRevision: saved.purchaseRevision.toString(),
-    };
   }
 
   async failUnrouted(

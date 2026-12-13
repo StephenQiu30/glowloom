@@ -14,10 +14,7 @@ import {
   listEvalSuites,
   listHitlInterrupts,
   listHitlPolicies,
-  listKnowledgeAudits,
-  listKnowledgeProjects,
   listRegisteredGraders,
-  previewKnowledgeAudit,
   runEvalSuite,
   upsertHitlPolicy,
 } from "@/api/agentGovernance";
@@ -79,35 +76,14 @@ function pct(value: number): string {
 
 export function AgentGovernanceConsole() {
   const session = useOptionalSession();
-  const [activeTab, setActiveTab] = useState<string>("knowledge");
+  const [activeTab, setActiveTab] = useState<string>("memory");
   const [loading, setLoading] = useState(false);
 
-  // Tab 1: Knowledge & Ingestion Quality
-  const [projects, setProjects] = useState<API.KnowledgeProjectSummary[]>([]);
-  const [audits, setAudits] = useState<API.KnowledgeIngestionAudit[]>([]);
-  const [previewTitle, setPreviewTitle] = useState("示例设定集.md");
-  const [previewText, setPreviewText] = useState(
-    "# 世界观\n\n## 主角设定\n阿渡是古董修复师，保留祖传铜铃作为信物。",
-  );
-  const [previewResult, setPreviewResult] = useState<{
-    status: string;
-    detectedStructure: string;
-    chunkCount: number;
-    charLenP50: number;
-    charLenP95: number;
-    orphanChunkRatio: number;
-    duplicateRatio: number;
-    headingCoverage: number;
-    entityCount: number;
-    failureCode?: string;
-    sampleChunks: API.KnowledgeSampleChunk[];
-  } | null>(null);
-
-  // Tab 2: Memory & Context Health
+  // Tab 1: Memory & Context Health
   const [memoryOverview, setMemoryOverview] =
     useState<API.MemoryHealthOverview | null>(null);
 
-  // Tab 3: Dynamic Evals
+  // Tab 2: Dynamic Evals
   const [graders, setGraders] = useState<API.RegisteredGraderInfo[]>([]);
   const [datasets, setDatasets] = useState<API.EvalDatasetView[]>([]);
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>("");
@@ -117,18 +93,18 @@ export function AgentGovernanceConsole() {
   const [newDatasetSlug, setNewDatasetSlug] = useState("");
   const [newDatasetName, setNewDatasetName] = useState("");
   const [newDatasetDomain, setNewDatasetDomain] =
-    useState<API.EvalDatasetView["domain"]>("ingestion");
+    useState<API.CreateEvalDatasetInput["domain"]>("routing");
   const [newCaseTitle, setNewCaseTitle] = useState("");
   const [newCaseInput, setNewCaseInput] = useState('{"text":""}');
   const [newCaseExpectations, setNewCaseExpectations] = useState("{}");
   const [newSuiteSlug, setNewSuiteSlug] = useState("");
   const [newSuiteName, setNewSuiteName] = useState("");
   const [newSuiteGraderId, setNewSuiteGraderId] = useState(
-    "ingestion.chunk_quality",
+    "routing.intent_accuracy",
   );
   const [newSuiteThreshold, setNewSuiteThreshold] = useState("0.85");
 
-  // Tab 4: HITL Interrupts & Policies
+  // Tab 3: HITL Interrupts & Policies
   const [hitlMetrics, setHitlMetrics] = useState<API.HitlMetricsView | null>(
     null,
   );
@@ -141,8 +117,6 @@ export function AgentGovernanceConsole() {
 
   const fetchGovernanceSnapshot = useCallback(async () => {
     const [
-      projRes,
-      auditRes,
       memRes,
       graderRes,
       dsRes,
@@ -152,8 +126,6 @@ export function AgentGovernanceConsole() {
       hitlIntRes,
       hitlPolRes,
     ] = await Promise.all([
-      listKnowledgeProjects(),
-      listKnowledgeAudits({ limit: 50 }),
       getMemoryHealthOverview({}),
       listRegisteredGraders(),
       listEvalDatasets(),
@@ -164,8 +136,6 @@ export function AgentGovernanceConsole() {
       listHitlPolicies(),
     ]);
     return {
-      projects: projRes.items ?? [],
-      audits: auditRes.items ?? [],
       memoryOverview: memRes,
       graders: graderRes.items ?? [],
       datasets: dsRes.items ?? [],
@@ -179,8 +149,6 @@ export function AgentGovernanceConsole() {
 
   const applyGovernanceSnapshot = useCallback(
     (snapshot: Awaited<ReturnType<typeof fetchGovernanceSnapshot>>) => {
-      setProjects(snapshot.projects);
-      setAudits(snapshot.audits);
       setMemoryOverview(snapshot.memoryOverview);
       setGraders(snapshot.graders);
       setDatasets(snapshot.datasets);
@@ -274,25 +242,6 @@ export function AgentGovernanceConsole() {
       />
     );
   }
-
-  const handleRunPreview = async () => {
-    if (!previewText.trim()) {
-      toast.warning("请先输入待检测文本内容");
-      return;
-    }
-    try {
-      const res = await previewKnowledgeAudit({
-        sourceTitle: previewTitle.trim() || "未命名文档",
-        sourceKind: "text_document",
-        text: previewText,
-        persist: false,
-      });
-      setPreviewResult(res.report);
-      toast.success("入库质量检测完成");
-    } catch {
-      toast.error("入库质量检测失败");
-    }
-  };
 
   const handleCreateDataset = async () => {
     if (!newDatasetSlug.trim() || !newDatasetName.trim()) {
@@ -417,12 +366,6 @@ export function AgentGovernanceConsole() {
     }
   };
 
-  const totalPassedAudits = audits.filter((a) => a.status === "passed").length;
-  const totalWarnedAudits = audits.filter((a) => a.status === "warned").length;
-  const totalRejectedAudits = audits.filter(
-    (a) => a.status === "rejected",
-  ).length;
-
   return (
     <div className="admin-page">
       <h1 className="sr-only">Agent 治理</h1>
@@ -439,204 +382,11 @@ export function AgentGovernanceConsole() {
       <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0">
         <HeaderNavigation label="Agent 治理视图" active={activeTab}>
           <TabsList variant="line" aria-label="Agent 治理视图">
-            <TabsTrigger value="knowledge">知识库与入库质量</TabsTrigger>
             <TabsTrigger value="memory">记忆与上下文健康</TabsTrigger>
             <TabsTrigger value="evals">动态 Evals 评测</TabsTrigger>
             <TabsTrigger value="hitl">HITL 中断与策略</TabsTrigger>
           </TabsList>
         </HeaderNavigation>
-
-        <TabsContent value="knowledge" className="mt-0 space-y-5">
-          <AdminHeading
-            title="知识库与入库质量"
-            description="监控 TXT、Markdown、非宏 DOCX、剧本与画布笔记的写前清洗、结构化切分与向量复用效率。"
-          />
-
-          <div className="insights-metrics">
-            <Metric label="覆盖项目数" value={String(projects.length)} />
-            <Metric label="质检通过" value={String(totalPassedAudits)} />
-            <Metric label="带警告入库" value={String(totalWarnedAudits)} />
-            <Metric label="拦截拒收" value={String(totalRejectedAudits)} />
-          </div>
-
-          <div className="insights-panels">
-            <Panel
-              title="在线入库清洗与结构切分试测"
-              description="实时预览纯文本与 Markdown 的结构识别、Contextual Header 增强与字符偏移回源校验。"
-              actions={
-                <Button size="sm" onClick={() => void handleRunPreview()}>
-                  运行写入质量检测
-                </Button>
-              }
-            >
-              <div className="space-y-4">
-                <Field>
-                  <FieldLabel>文档标题</FieldLabel>
-                  <Input
-                    value={previewTitle}
-                    onChange={(e) => setPreviewTitle(e.target.value)}
-                    placeholder="文档标题（用于 Contextual Header）"
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel>待检测正文（TXT / Markdown / 剧本）</FieldLabel>
-                  <Textarea
-                    rows={5}
-                    value={previewText}
-                    onChange={(e) => setPreviewText(e.target.value)}
-                    placeholder="输入剧本、设定集或 Markdown 文本"
-                  />
-                </Field>
-                {previewResult ? (
-                  <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={statusVariant(previewResult.status)}>
-                        {previewResult.status}
-                      </Badge>
-                      <span className="text-muted-foreground tabular-nums">
-                        结构：{previewResult.detectedStructure} · 分块：
-                        {previewResult.chunkCount} · P50：
-                        {previewResult.charLenP50} · 标题覆盖：
-                        {pct(previewResult.headingCoverage)}
-                      </span>
-                    </div>
-                    {previewResult.failureCode ? (
-                      <div className="text-destructive">
-                        拦截原因：{previewResult.failureCode}
-                      </div>
-                    ) : null}
-                    {previewResult.sampleChunks.slice(0, 2).map((c) => (
-                      <div
-                        key={`${c.part}-${c.startOffset}`}
-                        className="rounded border border-border bg-background p-2"
-                      >
-                        <div className="insights-code text-muted-foreground">
-                          #{c.part} [{c.startOffset}:{c.endOffset}]
-                        </div>
-                        <div className="mt-1 font-medium text-foreground">
-                          {c.contextualHeader}
-                        </div>
-                        <div className="mt-0.5 text-muted-foreground">
-                          {c.preview}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </Panel>
-
-            <Panel
-              title="项目知识库质量全景"
-              description="按项目聚合最近入库切分指标与内容指纹复用情况。"
-            >
-              <div className="insights-table">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>项目 ID</TableHead>
-                      <TableHead>审计次数</TableHead>
-                      <TableHead>通过 / 警告</TableHead>
-                      <TableHead>总分块</TableHead>
-                      <TableHead>向量复用率</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {projects.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={5}
-                          className="text-center text-muted-foreground"
-                        >
-                          暂无项目知识入库审计记录
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      projects.map((p) => (
-                        <TableRow key={p.projectId}>
-                          <TableCell className="insights-code">
-                            {p.projectId.slice(0, 8)}
-                          </TableCell>
-                          <TableCell className="tabular-nums">
-                            {p.totalAudits}
-                          </TableCell>
-                          <TableCell className="tabular-nums">
-                            {p.passedCount} / {p.warnedCount}
-                          </TableCell>
-                          <TableCell className="tabular-nums">
-                            {p.totalChunks}
-                          </TableCell>
-                          <TableCell className="tabular-nums">
-                            {pct(p.avgReusedVectorRatio)}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </Panel>
-          </div>
-
-          <Panel
-            title="入库质检明细台账"
-            description="展示最近 50 条写前文本清洗、分块长度 P50/P95、碎片率与复用向量统计。"
-          >
-            <div className="insights-table">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>文档</TableHead>
-                    <TableHead>类型</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead>分块</TableHead>
-                    <TableHead>P50 / P95</TableHead>
-                    <TableHead>碎片率</TableHead>
-                    <TableHead>复用向量</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {audits.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={7}
-                        className="text-center text-muted-foreground"
-                      >
-                        暂无入库审计记录
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    audits.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell className="font-medium">
-                          {item.sourceTitle}
-                        </TableCell>
-                        <TableCell>{item.sourceKind}</TableCell>
-                        <TableCell>
-                          <Badge variant={statusVariant(item.status)}>
-                            {item.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="tabular-nums">
-                          {item.chunkCount}
-                        </TableCell>
-                        <TableCell className="tabular-nums">
-                          {item.charLenP50} / {item.charLenP95}
-                        </TableCell>
-                        <TableCell className="tabular-nums">
-                          {pct(item.orphanChunkRatio)}
-                        </TableCell>
-                        <TableCell className="tabular-nums">
-                          {item.reusedVectorCount}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </Panel>
-        </TabsContent>
 
         <TabsContent value="memory" className="mt-0 space-y-5">
           <AdminHeading
@@ -747,7 +497,7 @@ export function AgentGovernanceConsole() {
                   <Field>
                     <FieldLabel>标识 (slug)</FieldLabel>
                     <Input
-                      placeholder="如 kb-quality"
+                      placeholder="如 routing-quality"
                       value={newDatasetSlug}
                       onChange={(e) => setNewDatasetSlug(e.target.value)}
                     />
@@ -765,16 +515,16 @@ export function AgentGovernanceConsole() {
                     <Select
                       value={newDatasetDomain}
                       onValueChange={(v) =>
-                        setNewDatasetDomain(v as API.EvalDatasetView["domain"])
+                        setNewDatasetDomain(
+                          v as API.CreateEvalDatasetInput["domain"],
+                        )
                       }
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="ingestion">ingestion</SelectItem>
                         <SelectItem value="routing">routing</SelectItem>
-                        <SelectItem value="retrieval">retrieval</SelectItem>
                         <SelectItem value="hitl">hitl</SelectItem>
                         <SelectItem value="e2e">e2e</SelectItem>
                       </SelectContent>
@@ -897,7 +647,7 @@ export function AgentGovernanceConsole() {
                     <Field>
                       <FieldLabel>套件 slug</FieldLabel>
                       <Input
-                        placeholder="如 kb-suite"
+                        placeholder="如 routing-suite"
                         value={newSuiteSlug}
                         onChange={(e) => setNewSuiteSlug(e.target.value)}
                       />

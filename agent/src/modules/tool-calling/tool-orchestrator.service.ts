@@ -35,7 +35,6 @@ const MEMORY_TOOL_NAMES = new Set([
 ]);
 
 const RESEARCH_TOOL_PATTERNS = [
-  /search_and_verify_project_knowledge/,
   /project_evidence/,
   /script_workspace/,
   /script_sources/,
@@ -54,7 +53,6 @@ const CANVAS_TOOL_PATTERNS = [
   /media_list/,
   /media_.*inspect/,
   /subject_/,
-  /search_and_verify_project_knowledge/,
   /project_evidence/,
 ];
 
@@ -65,7 +63,6 @@ const SCRIPT_TOOL_PATTERNS = [
   /bible_/,
   /storyboard_/,
   /project_evidence/,
-  /search_and_verify_project_knowledge/,
   /canvas_draft/,
   /canvas_append_drafts/,
   /canvas_inspect/,
@@ -246,8 +243,7 @@ export class ToolOrchestratorService {
         const canonical = canonicalName(name);
         if (
           effect === 'read' &&
-          (canonical === 'search_and_verify_project_knowledge' ||
-            canonical === 'search_project_evidence' ||
+          (canonical === 'search_project_evidence' ||
             canonical === 'read_project_evidence' ||
             canonical === 'canvas_inspect')
         ) {

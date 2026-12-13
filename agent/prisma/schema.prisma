@@ -264,7 +264,6 @@ model GatewayAttempt {
   upstreamModelId   String          @map("upstream_model_id")
   credentialVersion String          @map("credential_version")
   purchaseRevision  BigInt          @map("purchase_revision")
-  embeddingVector   Json?           @map("embedding_vector")
   status            String          @default("prepared")
   providerRequestId String?         @map("provider_request_id")
   finishReason      String?         @map("finish_reason")
@@ -278,43 +277,6 @@ model GatewayAttempt {
   @@unique([dispatchId, attemptNo])
   @@index([dispatchId, attemptNo(sort: Desc)], map: "gateway_attempts_dispatch_idx")
   @@map("gateway_attempts")
-  @@schema("agent")
-}
-
-model KnowledgeIngestionAudit {
-  id                  String   @id @db.Uuid
-  orgId               String   @map("org_id") @db.Uuid
-  projectId           String   @map("project_id") @db.Uuid
-  sourceId            String   @map("source_id") @db.Uuid
-  sourceKind          String   @map("source_kind")
-  sourceTitle         String   @map("source_title")
-  sourceVersion       String   @map("source_version")
-  generation          String?  @db.Uuid
-  indexMode           String   @default("semantic") @map("index_mode")
-  status              String
-  failureCode         String?  @map("failure_code")
-  parserVersion       String   @map("parser_version")
-  chunkCount          Int      @default(0) @map("chunk_count")
-  totalChars          Int      @default(0) @map("total_chars")
-  charLenP50          Int      @default(0) @map("char_len_p50")
-  charLenP95          Int      @default(0) @map("char_len_p95")
-  orphanChunkCount    Int      @default(0) @map("orphan_chunk_count")
-  orphanChunkRatio    Float    @default(0) @map("orphan_chunk_ratio")
-  duplicateChunkCount Int      @default(0) @map("duplicate_chunk_count")
-  duplicateRatio      Float    @default(0) @map("duplicate_ratio")
-  headingCoverage     Float    @default(0) @map("heading_coverage")
-  entityCount         Int      @default(0) @map("entity_count")
-  reusedVectorCount   Int      @default(0) @map("reused_vector_count")
-  reusedVectorRatio   Float    @default(0) @map("reused_vector_ratio")
-  durationMs          Int      @default(0) @map("duration_ms")
-  warningsJson        Json     @default("[]") @map("warnings_json")
-  sampleChunksJson    Json     @default("[]") @map("sample_chunks_json")
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  @@index([projectId, createdAt(sort: Desc)], map: "knowledge_ingestion_audits_project_idx")
-  @@index([sourceId, sourceVersion], map: "knowledge_ingestion_audits_source_idx")
-  @@index([status, createdAt(sort: Desc)], map: "knowledge_ingestion_audits_status_idx")
-  @@map("knowledge_ingestion_audits")
   @@schema("agent")
 }
 

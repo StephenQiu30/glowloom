@@ -14,7 +14,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/canvascutover"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app/evidenceoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/operationoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopyoperator"
@@ -43,9 +42,6 @@ func run() error {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "identity" {
 		return identityoperator.Run(os.Args[2:])
-	}
-	if len(os.Args) > 1 && os.Args[1] == "project-evidence-policy" {
-		return evidenceoperator.Run(os.Args[2:])
 	}
 	if len(os.Args) > 1 && os.Args[1] == "operation-reconcile" {
 		return operationoperator.Run(os.Args[2:])

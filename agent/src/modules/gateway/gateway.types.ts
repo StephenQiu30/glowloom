@@ -50,9 +50,6 @@ export interface GatewayDispatchPlan {
   embeddingDimensions?: number;
   maxInputTokens?: number;
   embeddingInstruction?: string;
-  projectAttemptId?: string;
-  projectState?: string;
-  settledEmbedding?: {vector: number[]; usage: GatewayNormalizedUsage};
 }
 
 export interface GatewayNormalizedUsage {
@@ -130,22 +127,6 @@ export interface GatewayStreamFrameEvent {
   settlementStatus?: GatewaySettlementStatus;
 }
 
-export interface ProjectEvidenceSourceReference {
-  kind: string;
-  id: string;
-  part: number;
-  version: string;
-}
-
-export interface ProjectEvidenceEmbeddingContext {
-  generation: string;
-  modelReleaseId: string;
-  purpose: 'document' | 'query';
-  profile: string;
-  sourceReference?: ProjectEvidenceSourceReference;
-  indexLease?: {generation: string; owner: string; epoch: number};
-}
-
 export interface GatewayEmbeddingInput {
   identity: GatewayDispatchIdentity;
   requestId: string;
@@ -155,7 +136,6 @@ export interface GatewayEmbeddingInput {
   timeoutMs?: number;
   signal?: AbortSignal;
   preResolvedPlan?: GatewayDispatchPlan;
-  projectEvidence?: ProjectEvidenceEmbeddingContext;
 }
 
 export interface GatewayEmbeddingResult {
@@ -217,18 +197,6 @@ export interface GatewayDispatchSettlementInput {
   errorCode?: string;
   usage: GatewayNormalizedUsage;
   rawUsage: Record<string, unknown>;
-  vector?: number[];
-}
-
-export interface GatewayProjectEmbeddingPlanInput {
-  identity: GatewayDispatchIdentity;
-  dispatchId: string;
-  requestId: string;
-  idempotencyKey: string;
-  inputHash: string;
-  modelKey: string;
-  text: string;
-  projectEvidence: ProjectEvidenceEmbeddingContext;
 }
 
 export interface GatewayBusinessBridge {
@@ -243,15 +211,6 @@ export interface GatewayBusinessBridge {
     maxOutputTokens?: number;
   }): Promise<GatewayDispatchPlan>;
   settleDispatch(input: GatewayDispatchSettlementInput): Promise<{
-    settlementStatus: GatewaySettlementStatus;
-    receiptId?: string;
-  }>;
-  resolveProjectEvidenceEmbeddingPlan?(
-    input: GatewayProjectEmbeddingPlanInput,
-  ): Promise<GatewayDispatchPlan>;
-  settleProjectEvidenceEmbedding?(
-    input: GatewayDispatchSettlementInput,
-  ): Promise<{
     settlementStatus: GatewaySettlementStatus;
     receiptId?: string;
   }>;

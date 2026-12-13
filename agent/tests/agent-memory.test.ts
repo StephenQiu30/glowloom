@@ -11,9 +11,8 @@ import {
   type UserPreferenceRecord,
 } from '../src/modules/context/context-memory.repository.js';
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
-import {PrivateVectorIndexService} from '../src/modules/rag/private-vector-index.service.js';
+import {rankMemories} from '../src/modules/context/lexical-ranking.helper.js';
 import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
-import type {AgentMilvusClientService} from '../src/infrastructure/milvus/milvus-client.service.js';
 
 describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
   it('enforces 64-char SHA-256 hex digests and runs incremental L1 compaction + Roll-up > 4 summaries', async () => {
@@ -221,11 +220,9 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
   });
 
   it('ranks cross-session episodic memories by similarity + recency decay + decision weight and isolates tenants', async () => {
-    const fakeMilvus = {} as AgentMilvusClientService;
-    const vectorIndex = new PrivateVectorIndexService(fakeMilvus);
     const now = new Date('2026-12-07T12:00:00.000Z');
 
-    const hits = await vectorIndex.searchMemory({
+    const hits = rankMemories({
       identity: {
         actorId: 'actor-1',
         orgId: 'org-1',
@@ -233,11 +230,10 @@ describe('Agent Short-Term & Long-Term Memory (Design 55)', () => {
         projectId: 'proj-1',
       },
       query: '雨夜怀表开场冲突',
-      embeddingVersion: 'v1',
       rankWithDecay: true,
       now,
       limit: 3,
-      fallbackDocs: [
+      documents: [
         {
           id: 'sum:recent-decision',
           orgId: 'org-1',

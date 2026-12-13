@@ -1,6 +1,5 @@
 export const stageDagWorkflowType = 'stageDagWorkflow';
 export const stageApprovalSignalName = 'stageApprovalDecision';
-export const knowledgeIngestWorkflowType = 'knowledgeIngestWorkflow';
 
 export interface FrozenDagNode {
   id: string;
@@ -45,37 +44,6 @@ export interface StageDagActivities {
     upstream: StageNodeOutput[];
     decisionId?: string;
   }): Promise<StageNodeOutput>;
-}
-
-export interface KnowledgeIngestInput {
-  projectId: string;
-  sourceId: string;
-  sourceVersion: string;
-  episodeIds: string[];
-  embeddingProfile: string;
-}
-
-export interface EpisodeParsedSummary {
-  episodeId: string;
-  chunkCount: number;
-  factCount: number;
-}
-
-export interface KnowledgeIngestActivities {
-  parseAndEmbedEpisode(input: {
-    projectId: string;
-    sourceId: string;
-    sourceVersion: string;
-    episodeId: string;
-    embeddingProfile: string;
-  }): Promise<EpisodeParsedSummary>;
-  commitKnowledgeCandidate(input: {
-    projectId: string;
-    sourceId: string;
-    sourceVersion: string;
-    embeddingProfile?: string;
-    summaries: EpisodeParsedSummary[];
-  }): Promise<{committed: boolean}>;
 }
 
 export interface SessionPlanDispatch {

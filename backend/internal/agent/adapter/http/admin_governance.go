@@ -46,7 +46,7 @@ func normalizeAgentHTTPOrigin(raw string) string {
 
 // AdminGovernanceProxy provides a minimal platform_admin-authenticated forwarder
 // from Go's `/api/platform/agent-governance/*` to Agent's autonomous governance API
-// (`/internal/admin/governance/*`), keeping all knowledge-audit, HITL, and Evals
+// (`/internal/admin/governance/*`), keeping all memory, HITL, and Evals
 // business logic completely decoupled inside Agent (Design 58 §4.4).
 type AdminGovernanceProxy struct {
 	agentOrigin  string

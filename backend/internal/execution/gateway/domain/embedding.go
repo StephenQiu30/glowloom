@@ -9,14 +9,13 @@ import (
 // The native Ark text retrieval contract pins a single embedding space.
 const (
 	EmbeddingCapability = "text.embed"
-	EmbeddingOrigin     = "project_rag"
 	EmbeddingProtocol   = "ark_embedding"
 	EmbeddingModel      = "doubao-embedding-vision-251215"
 	EmbeddingBaseURL    = "https://ark.cn-beijing.volces.com/api/v3"
 	EmbeddingDimensions = 1024
 )
 
-// EmbeddingVector decodes the bounded normalized receipt used by search and onboarding.
+// EmbeddingVector decodes the bounded normalized receipt used by model onboarding.
 func EmbeddingVector(raw json.RawMessage) ([]float32, error) {
 	var v []float32
 	if bytes.Contains(raw, []byte("null")) {

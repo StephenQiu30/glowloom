@@ -82,7 +82,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
       let execution = '';
       const calls: string[] = [];
       try {
-        await first.startWorker(fakeActivities(), undefined, async step => {
+        await first.startWorker(fakeActivities(), async step => {
           calls.push(step.node.id);
           if (step.node.id === 'review')
             throw new Error('private activity detail');
@@ -102,20 +102,16 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
       }
       const replacement = await open(queue);
       try {
-        await replacement.startWorker(
-          fakeActivities(),
-          undefined,
-          async step => {
-            calls.push(step.node.id);
-            if (
-              step.plan?.id !== input.planId ||
-              step.plan.version !== 1 ||
-              step.upstream[0]?.text !== 'source:1'
-            )
-              throw new Error('lost plan');
-            return 'review:1';
-          },
-        );
+        await replacement.startWorker(fakeActivities(), async step => {
+          calls.push(step.node.id);
+          if (
+            step.plan?.id !== input.planId ||
+            step.plan.version !== 1 ||
+            step.upstream[0]?.text !== 'source:1'
+          )
+            throw new Error('lost plan');
+          return 'review:1';
+        });
         const resumed = await replacement.startReadPlan(input);
         expect(await resumed.result()).toMatchObject({
           status: 'completed',
@@ -160,24 +156,20 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         ],
       };
       try {
-        await runtime.startWorker(
-          fakeActivities(),
-          undefined,
-          async (input, signal) => {
-            calls.push(input.plan.version);
-            if (input.plan.version === 1) return 'private result not allowed';
-            return new Promise<string>((_, reject) =>
-              signal.addEventListener(
-                'abort',
-                () => {
-                  aborted = true;
-                  reject(signal.reason);
-                },
-                {once: true},
-              ),
-            );
-          },
-        );
+        await runtime.startWorker(fakeActivities(), async (input, signal) => {
+          calls.push(input.plan.version);
+          if (input.plan.version === 1) return 'private result not allowed';
+          return new Promise<string>((_, reject) =>
+            signal.addEventListener(
+              'abort',
+              () => {
+                aborted = true;
+                reject(signal.reason);
+              },
+              {once: true},
+            ),
+          );
+        });
         const invalid = await runtime.startReadPlan(plan);
         await expect(invalid.result()).rejects.toThrow();
         expect(calls).toEqual([1]);

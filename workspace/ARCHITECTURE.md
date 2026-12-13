@@ -149,9 +149,9 @@ flowchart TB
 
 工程知识由 Git 维护。本页和 [PROJECT](./PROJECT.md) 放在 Workspace 服务根目录，按需求、设计、PRD 与 Plan 管理的专题仍在 `content/`，由 Fumadocs 提供阅读、搜索与 Markdown 原文。
 
-创作项目知识库首版拟覆盖已采用剧本、项目设定、共享约定及显式纳入的 TXT／Markdown。维护者发布就绪版本后可查；撤回先阻断读取，再清理派生索引。创作者与 Agent 共享项目证据范围，检索、入模与打开引用根据当前授权和版本复核。接口、数据、降级和验收见[创作项目知识库设计](./content/design/50-创作项目知识库设计.md)。
+项目采用剧本后，Go 按当前授权从 PostgreSQL 读取集场、已确认出场、项目约定和原文。创作者与 Agent 共用[项目上下文与出场查询](content/design/50-创作项目知识库设计.md#subject-occurrence)。镜头引用证明制作选择，实际成片须核对绑定媒体与时间码。撤权、换版后重新核验依赖的摘要与引用。
 
-用户问“这一镜采用哪件外套”时按镜头引用读取正式形象版本；问“为什么这时换装”时从获准剧本检索事件及反证；问“样片中实际穿了什么”时检查绑定媒体的版本和时间码。词法检索、Milvus 语义补充及重排的增益用同一份中文材料分别测量。角色记忆和自动摘要保留来源关系，撤权后重新装配子任务上下文时也要复核。[项目证据与向量检索](./content/design/50-创作项目知识库设计.md#project-vector-retrieval)
+以下为旧版流程图，仅供历史追溯。
 
 - [Archify · 文本资料入库、版本发布与撤回](/design/project-knowledge/knowledge-intake.html)
 - [Archify · 文本证据检索、Agent 引用与回源](/design/project-knowledge/knowledge-retrieval.html)
@@ -160,7 +160,7 @@ flowchart TB
 ## 7. 关键取舍
 
 - Go 通过进程内接口组织业务域，跨域不变量使用 PostgreSQL 事务；跨服务接线使用版本化 Protobuf。详细约束见 [Go 模块化单体设计](./content/design/47-Go模块化单体架构与RPC集成设计.md)。
-- 项目源资料由所属业务域维护，证据索引可以重建，Agent 对话与偏好独立维护。现有词法检索可独立使用，语义召回由项目策略及模型预算控制。
+- 项目查询不依赖模型、独立 RAG 服务或向量库。Agent 仅维护本轮任务与引用，资料归原业务域。
 - 收费请求使用统一模型网关和原始回执。重放、恢复和正式采用各自保留业务身份和版本。 已确认的目标架构由 Agent 服务统一执行模型调用并编排计费，Go 管理模型接入、预设、验证发布及钱包写入。现有部署拓扑沿上文。 [设计48 §7.4.1](./content/design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)。
 
 ## 8. 实施与验证入口

@@ -5,7 +5,6 @@ import {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {ContextModule} from '../context/context.module.js';
 import {EvalModule} from '../evals/eval.module.js';
 import {HitlModule} from '../hitl/hitl.module.js';
-import {RagModule} from '../rag/rag.module.js';
 import {AdminGovernanceController} from './admin-governance.controller.js';
 
 export interface GovernanceModuleOptions {
@@ -17,7 +16,7 @@ export class GovernanceModule {
   static register(options: GovernanceModuleOptions): DynamicModule {
     return {
       module: GovernanceModule,
-      imports: [ContextModule, HitlModule, EvalModule, RagModule.register()],
+      imports: [ContextModule, HitlModule, EvalModule],
       controllers: [AdminGovernanceController],
       providers: [
         {provide: AGENT_SERVICE_TOKEN, useValue: options.serviceToken},

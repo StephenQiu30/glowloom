@@ -504,7 +504,7 @@ func TestOnboardingArkEmbeddingRequiresSettledVector(t *testing.T) {
 	selected := readPricePreset(t, store, "volcengine_ark", domain.EmbeddingModel)
 	require.Equal(t, []string{domain.EmbeddingProtocol}, selected.Protocols)
 	require.Len(t, selected.Snapshot, 64)
-	m := domain.Model{ID: uuid.New(), PresetKey: selected.Key, Name: "rag-" + uuid.NewString(), Protocol: domain.EmbeddingProtocol, Capability: domain.EmbeddingCapability, MaxInput: 8192, MaxOutput: 1, PurchaseCap: 10000}
+	m := domain.Model{ID: uuid.New(), PresetKey: selected.Key, Name: "embedding-" + uuid.NewString(), Protocol: domain.EmbeddingProtocol, Capability: domain.EmbeddingCapability, MaxInput: 8192, MaxOutput: 1, PurchaseCap: 10000}
 	engine := gin.New()
 	api := engine.Group("/api")
 	session := api.Group("", func(c *gin.Context) { c.Set("principal", actor) })

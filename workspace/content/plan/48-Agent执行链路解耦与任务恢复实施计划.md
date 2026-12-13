@@ -1,6 +1,6 @@
 # Agent 执行链路解耦与任务恢复实施计划
 
-> 2026-12-11 · 实施计划草案，待评审与容量排序。主 PRD 为 [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac)，主设计为 [设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md)，需求来源为 [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)。既有 Agent Runtime 与 RAG 迁移见 [Plan43](43-Agent服务Pi架构重构执行计划.md)；Go 模块边界基线见 [Plan42](42-Go模块化单体架构改造执行计划.md)。本计划承接四个运行模块、主子 Agent 协作、业务能力与持久恢复的集成。
+> 2026-12-11 · 实施计划草案，待评审与容量排序。主 PRD 为 [PRD39](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac)，主设计为 [设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md)，需求来源为 [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)。既有 Agent Runtime 与项目检索退役见 [Plan43](43-Agent服务Pi架构重构执行计划.md)；Go 模块边界基线见 [Plan42](42-Go模块化单体架构改造执行计划.md)。本计划承接四个运行模块、主子 Agent 协作、业务能力与持久恢复的集成。
 
 ## 1. 交付目标与来源 PRD
 
@@ -186,12 +186,12 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 复用 Go 准入提供的资源范围、项目版本与回源 ACL。隔离样本包括两个项目、两个成员、有效与撤回的资料、已删除画布节点和不完整附件。用相同目标通过两个现有产品入口采样。
 
-现有迁移入口见 [SessionService](../../../agent/src/modules/session/session.service.ts)、[Agentic RAG](../../../agent/src/modules/rag/agentic-rag-orchestrator.service.ts)、[引用核验](../../../agent/src/modules/rag/citation-verifier.service.ts)。
+旧实现盘点（项目检索编排待退役）见 [SessionService](../../../agent/src/modules/session/session.service.ts)、[Agentic RAG](../../../agent/src/modules/rag/agentic-rag-orchestrator.service.ts)、[引用核验](../../../agent/src/modules/rag/citation-verifier.service.ts)。
 
 | 任务 ID | 前置与实施动作 | 交付与退出条件 | 对应验收 |
 | --- | --- | --- | --- |
 | T-PER-01 · 统一输入与目标引用 | 在 SessionService 的 Run 装配处提取输入投影，校验身份、选区、附件引用和版本，输出观察结果或缺项，由两个入口对照同一夹具。 | 可独立调用的感知接口及入口适配。目标引用、输入降级和缺项均有结构化结果。 | AC-PER-01 |
-| T-PER-02 · 当前项目的授权证据 | 组合 RAG 的候选召回、Go 权限回源与 CitationVerifier。观察仅携带已核验的来源标识、版本、引用以及不可用原因，保持数据与指令分离。 | 可复用的授权证据适配与输入标记。证据重新进入模型前复核当前授权。 | AC-PER-02 |
+| T-PER-02 · 当前项目的授权证据 | 组合 Go 授权原文与出场查询、当前版本复核和引用校验。观察仅携带已核验的来源标识、版本、引用以及不可用原因，保持数据与指令分离。 | 可复用的授权证据适配与输入标记。证据重新进入模型前复核当前授权。 | AC-PER-02 |
 | T-PER-03 · 缺项与故障反馈 | 将解析、证据为空、超时、冲突与权限阻断收口为感知结果类别，映射到澄清和部分结果，复用现有获准降级路径。 | 不会把超时当作事实为空的结构化状态，日志按 Run 关联。 | AC-PER-03 |
 
 #### 切换与回退

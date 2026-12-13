@@ -1,6 +1,6 @@
 # Agent 服务 Pi 架构重构执行计划
 
-主 PRD 为 [PRD34](../prd/34-Agent服务架构重构与技术选型.md)。在已有 Node Agent、Go MCP 和 Canvas 服务上落实[正式创作合同](../design/48-Agent服务Pi架构与技术选型设计.md#agent-production-contract)。自 2026-12-02 起，首批实施按[正式入口与交付顺序](#agent-integration-rollout)推进。[上下文专项](#context-memory-poc)与[项目 RAG](#project-rag-delivery)按其实际依赖并行。2026-12-05 新增 [T-AGV2-21 项目 RAG/Milvus 执行面迁移](#agent-project-rag-migration)；既有 Go 路径在 Agent 影子验收与切换门槛通过前继续保留。调度与状态见 [BACKLOG](../../../BACKLOG.md)。
+主 PRD 为 [PRD34](../prd/34-Agent服务架构重构与技术选型.md)。在已有 Node Agent、Go MCP 和 Canvas 服务上落实[正式创作合同](../design/48-Agent服务Pi架构与技术选型设计.md#agent-production-contract)。自 2026-12-02 起，首批实施按[正式入口与交付顺序](#agent-integration-rollout)推进。[上下文专项](#context-memory-poc)与[项目出场查询](#project-rag-delivery)按实际依赖推进。原 T-AGV2-21 已取消，见[退役边界](#agent-project-rag-migration)。调度与状态见 [BACKLOG](../../../BACKLOG.md)。
 
 ## 1. 交付目标与来源 PRD
 
@@ -30,7 +30,7 @@
 | **Phase 1 · 契约、Schema 与 NestJS 骨架** | 清理 `backend/db/schema.sql` 中 `agent.mastra_*` 表，扩展 `agent_business.skill_version` 支持内置/市场/私有统一入库，新增 `agent.context_summaries`、`agent.user_preferences`、`agent.context_manifests`；升级 `runtime.proto` 为强类型双向 gRPC（`AgentRuntime` + `AiRuntimeGateway` + `AgentBusiness`），配置 `ts-proto (nestJs=true)` 生成 TS 契约；搭建 NestJS 11 + Fastify 5 + `nestjs-pino` + Zod + `OutboundHttpModule (undici)` 骨架与 AST 依赖门禁。 | `go test ./tests/db/...` 通过；`protoc` 双向生成 Go & TS 零报错；NestJS Hybrid 启动并通过健康探针与强类型 gRPC 握手测试。 |
 | **Phase 2 · 删除 `capabilities/` 与零硬编码动态 Skill** | 彻底移除 `agent/capabilities/` 与 `DomainRegistry`；将全部业务能力包收敛进标准 `.agents/skills/`（补充 `glowloom.*` frontmatter）；实现 Git 真源 → DB 运行时统一注册表 → Dev 本地热覆盖及离线幂等同步命令；实现 `SkillModule`（三阶段渐进加载）与 `DeliveryModule`（按 `glowloom.delivery` 策略路由，消除全部名称硬编码）。 | 前后端与 Agent 零 `capabilities` 引用；新增标准 Skill 无需改代码即可在目录发现并执行交付。 |
 | **Phase 3 · 拆解上帝类、官方 MCP、思考链与 Context 内核** | 彻底移除 Mastra 依赖，基于官方 `@modelcontextprotocol/sdk` 实现 `McpModule` 操控画布与项目取证；拆解 1,599 行 `service.ts` 与 1,793 行 `store.ts` 至 `session/`、`context/`、`tool-calling/`、`pi/`、`gateway/`、`reasoning/`；打通跨供应商思考链（同轮保真 `signature` + 流式 `assistant.reasoning.delta` + `kind='reasoning'` 脱敏持久化 + 跨轮剥离）与 `AsyncLocalStorage` 全链路 `traceparent`。 | `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build` 与 Go `tests/agentboundary` 全部绿灯。 |
-| **Phase 4 · Temporal 统一编排与知识库计算面** | 画布 DAG、短剧多阶段编排与异步大剧本知识解析流水线全部迁入物理沙箱隔离的 `orchestration/temporal/workflows/`；按需接入 Agent 侧私有 `MilvusModule`（Skill 语义路由 / 长期记忆，与 Go `project_evidence` 物理隔离）。 | 隔离 Temporal + PostgreSQL 重放、故障注入、审批恢复与画布 MCP 联验全绿。 |
+| Phase 4 · Temporal 编排 | 画布 DAG、短剧多阶段编排与大剧本候选解析按业务操作恢复 | 重放与权限复核通过 |
 | **Phase 5 · Go 双向 gRPC、遗留彻底清零与前端零硬编码** | 落地 Go `AgentBusinessServer`（`ListProjectSkills` / `LoadSkillBundle` / `CheckHealth`）并透传全量 Skill 目录元数据；物理删除 `agent/src/mastra/`、`agent/src/transport/`、`agent/src/server.ts` 与 `DomainRegistry`，新模块切入 `SessionService` 主运行链；前端移除全部 Skill 名称硬编码与遗留 `domain_kind`，改由声明式 `RequiredSkillMatcher` 与目录元数据驱动。 | Go/Agent/Frontend 三端编译、契约测试与单元测试通过；`agent/src/` 与 `frontend/src/` 零遗留引用。 |
 
 **2026-12-03 Phase 1–5 代码落地与隔离验证记录（基线 `ef5e799` → `2850375`）**：
@@ -78,7 +78,7 @@ T-AGV2-18 对应 AC-AGV2-18，总体状态为待实现、待联验。下面按�
 | P2 · 付费清单与长任务（T-AGV2-05/07/11/13/18） | 复用已提交目标版本及授权。在 `backend/internal/app/agent/batch_creation.go`、`agent/src/temporal/workflows.ts`、`frontend/src/components/conversations/conversation-production.tsx` 衔接冻结清单、批准、原单查询、媒体归档和回填。模型、媒体、钱包各归原有业务所有者 | 拒绝、改规格、撤权后无新媒体提交。批准后关页，分别在供应商已接单未回执及归档成功未绑定时替换 worker。原任务 ID、有效核销、素材 ID 和目标候选各唯一。无法查证上游受理时保留待核，新增一条重拍需新报价。 |
 | P3 · 按产物签收与切换（T-AGV2-06/12/18） | 接目标写入和原单恢复。Go 在 `shot_delivery.go`、`exports.go`、`goal_completion.go` 按运行所请求的交付范围核验回执，Node 提供可恢复的运行视图。前端分别展示待准备、部分成功、完整可用和需要处理的原任务。整集由 Plan44 在同一时间线上验收 | 文件可读取，工程能重开；仅完成一项时能找回该成果，并按原身份只补缺项。保留在途会话读取、审批与对账路径，再按第 5 节逐项目放开正常入口。 |
 
-P0、P1 的保存、定位及重试可以在不派发媒体的环境完成。模型依赖不可达与产物写入不可用须分别展示。项目 RAG、模型质量评测及外部聊天宿主按各自任务进度推进，首批创作只要求能读取已获准的确定来源。
+P0、P1 的保存、定位及重试可以在不派发媒体的环境完成。模型依赖不可达与产物写入不可用须分别展示。项目出场关系、模型质量评测及外部聊天宿主按各自任务进度推进，首批创作只要求能读取已获准的确定来源。
 
 ### 首批领域接入验证（2026-12-01）
 
@@ -170,7 +170,7 @@ T-AGV2-12 承接 [PRD34 AC-AGV2-12](../prd/34-Agent服务架构重构与技术�
 1. **公开路由。** 依据实际注册表盘点 Go 公开路由、前端调用、SDK 与合同测试，列明仍含版本段的入口及调用方。实施时同步切换到无版本号的统一路径。用各入口读取同一作品和已受理操作，核对稳定 ID、权限、业务修订及回执。对外路径的变更独立于数据库和历史任务恢复。
 2. **一致性与回退。** 以两镜作品测试一份明确的付费清单。分别在批准前、供应商受理后和素材入库但尚未绑镜时恢复。旧任务按原操作身份交给原执行者核对，新请求按切换后的归属受理。检查同一操作的派发、钱包回执和画布绑定记录。模拟并发手改时核验提交前修订，保留现有镜头及可供审阅的候选。Go 继续作为钱包及作品的唯一权威写入方。
 3. **跨集分镜 PoC。** 准备已获准的分集剧本、私有画布中的第四集第七镜与独立标注，固定模型、Skill、预算和权限。Pi 提取事实并输出原文位置；Go 按来源修订写入项目知识。由 Pi 审稿角色通过只读取证工具判断这镜是否提前揭露戒指刻字。卡片在原镜头旁展开展示判断、引文与修改建议。创作者可采用一种修改，复评时使用更新后的镜头修订。
-4. **质量退出条件。** 保留首次解析的原始产物。分别计算事实 F1、有据事实 F1、检索 Recall@6/MRR、无答案误报，编剧或分镜师盲评建议是否可采用。向同一 Pi 审稿角色分别提供标准证据和实际召回证据，区分检索与推理失败。历史输出仅作同口径回归基线。未达预定门槛时在开发集复现问题、修正 Pi 实现。已揭盲错例转成回归题，下一次质量结论使用另外保留的盲测样本。
+4. **质量退出条件。** 保留首次解析的原始产物。分别计算事实 F1、有据事实 F1、集场查全率与精确率、无答案误报，编剧或分镜师盲评建议是否可采用。向同一 Pi 审稿角色分别提供标准证据和实际召回证据，区分检索与推理失败。历史输出仅作同口径回归基线。未达预定门槛时在开发集复现问题、修正 Pi 实现。已揭盲错例转成回归题，下一次质量结论使用另外保留的盲测样本。
 5. **运行与付费。** 从同一工作流衔接可选媒体生成，先核对可编辑的提示词和逐项报价，再批准明确清单。模拟供应商已受理后的中断，并恢复原业务操作。核对一个供应商任务、相应的一笔有效核销及唯一目标绑定。真实受权线路另记是否支持非流式请求、取消及可信用量。
 
 <a id="temporal-task-poc"></a>
@@ -228,19 +228,19 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 #### 3.8 从头实现上下文、记忆与项目知识 PoC
 
-以[设计48 的上下文合同](../design/48-Agent服务Pi架构与技术选型设计.md#agent-context-and-memory)、[设计50 的项目证据合同](../design/50-创作项目知识库设计.md#project-vector-retrieval)和[研究11](../research/11-创作项目知识库向量检索技术选型调研.md)作为输入。测试使用隔离数据库、受控模型及获准素材。现有运行和数据的承接作为独立迁移任务验证。开发与封存集按作品分开。
+以设计48 的上下文合同和 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 为输入。使用隔离数据库、受控模型及获准素材。开发与封存集按作品分开。
 
 | 顺序 | 实施动作与负责边界 | 验证与退出条件 |
 | --- | --- | --- |
 | 1. 服务骨架与权威身份 | Go 校验项目、画布、用户与工具范围。Agent 创建会话、Run 和模型请求身份，Pi 运行主角色。Vercel AI SDK 接获准模型，Mastra MCP 联系受权工具。为应用 PostgreSQL 与 Temporal 创建各自受控环境 | 同一任务能追踪到模型请求、工具授权与 Go 回执。跨项目身份不可读。用 Temporal 测试 Activity 中断、重复批准和取消，同一业务效果只生效一次 |
 | 2. 上下文预算与原始对话 | Agent 先写可追溯原始事件，再按本轮身份、用户约束、近期完整轮次和 Go 证据创建装配清单。网关在最后一跳校验实际模型预算 | 用长对话、长工具返回、中文和附件跨过窗口。每次待发请求均符合预算，优先内容保留，超限可恢复，刷新还能查原始对话 |
 | 3. 压缩与显式偏好 | Agent 保存独立的区间摘要和来源消息引用，设置同区间并发保护。支持用户查看、修改、删除偏好。添加重启、超限、摘要错误和撤权回归 | 并发仅保留一份有效摘要。损坏或失权的摘要不可入模，旧约束能回到原消息。用同一长对话对照近期截断、区间摘要和必要时的 Mastra 观察式方法 |
-| 4. 分集入库与检索 | Go 从两集剧本构造带原文引用的场次、实体、持有状态与镜头，登记来源版本及权限。用 PostgreSQL 精确查找和词法作为 A 组，加 Milvus 过滤后的余弦召回并融合为 B 组。并发执行重复入库、版本更新与撤回 | A/B 记录分集结构与事实 F1、Recall@6、MRR、无答案误报和引用版本。撤回、跨项目或错误版本为零。只有容量测试需要才加 HNSW 对照 |
+| 4. 分集出场与资料查找 | 在相同授权剧本上比较原文查询与增加已确认出场关系后的结果 | 按设计50测量错绑、漏标、引用正确性和核对时间 |
 | 5. 跨集镜头审校与创作验收 | 用同一模型及固定 Skill 运行 Pi 制作人与审稿角色。屏幕展示结论、原文和改法。创作者修改一镜后复评；Temporal 验证跨节点恢复 | 分别喂人工标准证据和实际召回证据，报告判断混淆矩阵、引用准确和盲评可用性；浏览器核对来源跳转、刷新后修改、重试幂等与并发改稿保留 |
 
 **样例。** 第一集把铜铃留在书房。第二集第三镜写人物携带铜铃。沿用同一剧本制作三组，分别给出明确交接、前文明确锁存且未发生取回、以及关键场次缺失。长对话早期另确认「保留结尾的停顿」，其后增加与此无关的信息直到发生压缩，再让 Agent 建议修改第三镜。检查能否区分三种证据情况并保留停顿约束。撤回一段来源后重跑，旧摘要、证据回执和答案均按当前授权处理。
 
-**质量记录。** 固定样本、模型发布、Prompt、Skill、索引配置、访问角色和来源修订。运行回归分别记录授权、预算、摘要幂等、原始历史及收费／画布回执。内容评分分别记录关键约束保留率、无根据约束新增率、解析事实 F1、引用准确率和用户可采用性。召回指标与端到端判断误差分别报告。安全、预算和业务幂等的违规次数必须为零；内容质量线在看封存结果前按开发集校准并锁定。耗时和成本随质量报告记录。若摘要或语义路径出现不可接受退化，回到已验收的受限完整历史或词法读取并暴露相应状态。
+**质量记录。** 固定样本、模型发布、Prompt、Skill、解析配置、访问角色和来源修订。运行回归分别记录授权、预算、摘要幂等、原始历史及收费／画布回执。内容评分分别记录关键约束保留率、无根据约束新增率、解析事实 F1、引用准确率和用户可采用性。召回指标与端到端判断误差分别报告。安全、预算和业务幂等的违规次数必须为零；内容质量线在看封存结果前按开发集校准并锁定。耗时和成本随质量报告记录。若摘要或关系查询出现不可接受退化，回到已验收的受限完整历史或词法读取并暴露相应状态。
 
 **本节状态。** 设计与待实施 PoC。旧实现的回归记录用于存量核对，不能证明新方案已达标。
 
@@ -250,24 +250,17 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 <a id="project-rag-delivery"></a>
 
-### 项目 RAG 服务交付顺序
+### 项目资料与出场关系交付（待实施）
 
-通用 Agent、获授取证工具的领域专家和项目成员共用一个可引用的项目证据集合。Go 模块承担授权、来源发布、检索和引用解析，后台 worker 处理切片与索引。PostgreSQL 保存作品版本、采用状态、原文定位、索引任务和水位；原始文件由来源业务域持有。Milvus 仅保存可重建的向量、过滤字段和片段身份。Pi 编排提问与判断，工具回执记录实际用到的证据。首批交付沿用 Go API 与 worker 的部署边界。
+按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 与 [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#occurrence-acceptance) 验证。
 
-> **执行路径迁移补充（2026-12-05）**：本节 R1–R5 的实现证据记载迁移前 Go Milvus runtime。Go 授权/来源/词法/回源仍是目标架构的控制面；项目向量写入、向量检索与 Agentic RAG 执行改由 R6 迁入 Agent。R6 达到影子、回填、切换和回退门槛前，旧 Go 路径保持可运行，不删除相关集合或入口。
+1. Go 复用项目来源、已采用结构和主体身份，补充关系、依据与核对状态，验证双向查询、撤权、改稿和并发。
+2. 剧本核对、主体详情、画布与受权工具读取同一结果。断开模型和向量服务，验证查询、分页、补录、明确空场和局部重试。
+3. 同一封存集分别验证首次解析、人工纠错和审稿，报告遗漏与成本。执行面清理见本计划第 6 节。
 
-| 顺序 | 交付与依赖 | 完成条件 |
-| --- | --- | --- |
-| R1 · 统一取证入口（AG-05） | 接通项目搜索和打开引用。浏览器取会话身份，Agent 取可复核的运行授权。共用当前证据、稳定 ID、词法排序和版本核验。 | 同名候选可区分；精确命中可回到同版原文；旧版本只返回变更状态；撤回、私有项目及失去成员资格时均无正文。公开读接口不发起收费模型调用，Agent 的语义查询沿用项目预算。 |
-| R2 · 来源与版本（AG-05，接 R1） | 先接已采用剧本与显式授权的文本。登记来源修订、处理状态、段落区间、任务去重键和预期发布修订。发布或撤回在权威库内原子生效，后台重试按原版本恢复。 | 失败候选保留旧发布版；并发发布只有一个有效指针；撤回后搜索、引用、回执与历史正文分别复核。个人草稿与团队采用版分两账号验收。 |
-| R3 · 项目语义试点（AG-07，接 R1、R2） | 复用项目豆包嵌入发布和预算。按组织、项目、来源修订、片段及模型发布幂等写入 Milvus。只返回候选身份与分数，Go 回源筛除失效项后与词法合并。按下节执行影子查询、切读及回退。 | 同一问题重复执行核对费用；删后迟到写、索引缺片、换模型和 Milvus 停机演练通过。编号、别名、镜头直读保留；语义不可用时显示实际使用的路径。 |
-| R4 · 工作台与领域使用（AG-06、AG-07，接 R1、R2） | 项目知识面板和画布从同一引用打开原文；短剧专家按集／场／镜检索支持证据、反证和缺口，商品专家复用相同入口按 SKU／包装查询。跨集事实关联须依赖已采用的解析结果。 | 用户从一条意见定位两处原文，看到版本并能采用或驳回。禁用语义时仍可完成精确任务；缺少声音、画面时标出所缺素材。 |
-| R5 · 效果与发布（AG-02、AG-07、AG-15） | 对外部保管的授权作品固定问题、预算、模型和上下文，配对比较直接给原文、词法与混合召回。有增益再评重排；分别运行内容解析与人工校正输入。 | 记录 Recall@6、MRR、证据找齐率、有据判断、无答案误报、P95、费用及主库负载。越权、错误版本入模均为零。与 BeefTV 持平要有双侧同题盲评和作品配对结果。 |
+#### 历史实施记录（R1～R5）
 
-R1、R2 可在无付费模型的隔离环境验收。R3 的离线回填与 R4 的词法工作台可并行。公开检索先开放精确与词法；前端接入计费语义查询之前，须复用项目模型策略、幂等键和预算，在网关入模前和交付结果前各核验一次。来源管理的接口与状态机见[设计50 的项目接口](../design/50-创作项目知识库设计.md#project-knowledge-api)。
-
-Milvus 标量过滤用于缩小候选范围。其默认有界陈旧一致性允许短时读到旧索引，强一致性也只约束向量库自身的可见性。撤权、采用和换版以 PostgreSQL 当前业务状态为准。回源验证对每个候选执行，索引完成清理不能作为放行条件。[过滤语义](https://milvus.io/docs/filtered-search.md) · [一致性级别](https://milvus.io/docs/consistency.md)
-
+以下至第 5 节前仅保留旧环境证据，原语义启用、回填和切换步骤已取消。
 **首批实现证据。** 项目搜索与引用解析已接入 Go、Next.js 同源代理及生成客户端。PostgreSQL 18 受限服务角色验证了读当前引用；团队成员退出后的检索与引用、跨项目 ID、正文变更和删除均有 HTTP 回归。已采用剧本的正式分集已能按集名、集序号与稳定 ID 定位，返回所属剧本版本和字符范围。剧本采用集成测试覆盖候选隐藏、后续候选采用失败保留旧版、撤回及迟到索引任务。已有项目嵌入预算下，限分集范围的描述查询不触发外部编码。上线时先更新具备嵌入类型白名单的 worker 或暂停旧 worker，再依唯一 schema 离线更新证据视图，验证后恢复索引。回退到旧 worker 前先恢复旧视图，避免它将新增分集发送给嵌入提供商。验收样本在隔离数据库生成，正式作品盲评另计。
 
 **项目文本来源与撤回。** 项目素材库的纯文本已接入登记、处理状态、重试、发布和撤回。Go 写接口在当前编辑权限及素材修订下提交；worker 重查来源和登记人的授权。原文采用从零开始、终点不含的字符区间。失败候选保留有效的旧发布版。撤回或将素材移入回收站时，资料立即退出检索并清理派生段落；再次纳入后使用新的版本身份。手动登记的文本仅用于词法检索。[来源接口与请求字段](../design/50-创作项目知识库设计.md#project-knowledge-api)
@@ -288,17 +281,7 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 
 <a id="milvus-cutover"></a>
 
-### Milvus 服务、索引重建与切换验收
-
-项目语义服务使用 Milvus Standalone 2.6.7 的 REST v2 接口。已采用模型的 1024 维向量按 COSINE 和 FLAT 精确搜索。集合只保存向量、组织、项目、代次、模型发布、表示版本、来源类别和片段索引 ID。PostgreSQL 的写入清单记载片段对应的业务版本和 Milvus 确认状态。查询先过滤这些范围，再将候选 ID 批量关联当前可见的同版片段，并与词法排名融合。模型发送前的工具回执仍须经 Go 复核。
-
-| 操作 | 执行与核验 |
-| --- | --- |
-| 外部实例与 CI | 只准备 `agent_project_evidence`；地址和凭据配置在 Agent。运行账号不执行集合 DDL，CI 使用独立临时实例。 |
-| 项目启用 | 先配置已发布的 `text.embed` 项目默认模型，再通过唯一的 Go 后端二进制执行 `glowloom project-evidence-policy enable --project UUID --actor UUID --credits N` 登记策略。由授权管理员传入独立的 `GLOWLOOM_EVIDENCE_OPERATOR_DB_DSN`，不注入服务容器。子命令 `status --project UUID` 查看 Agent 代次、就绪、已确认片段与预算。该命令不连接 Milvus、不调用模型、不暴露 HTTP 或 UI。 |
-| 写入、撤回与恢复 | Agent 每页幂等写入 Go 分配的 incarnation，Go 逐页核验租约和当前来源。撤回立即限制读取；Agent 按退役记录异步删除并复扫迟写。故障时只保留授权词法与原文。 |
-| 集合丢失或恢复备份 | 管理员恢复集合后，执行 `glowloom project-evidence-policy rebuild --project UUID --actor UUID`。重建撤销旧代次、保留预算和原结算回执，确认新代次覆盖后恢复语义读。`rollback` 切为仅词法；`resume` 从词法开启新的 Agent 代次。 |
-| 存量升级 | 先备份并对账，停止旧 Go 向量任务派发并处理在途写入与待结算尝试；原影子 Temporal 工作流需完成或受控终止，保留历史，不交给改名后的工作流重放。Go/Agent 内部 gRPC 合同需配套升级。管理员离线按实际结构调整策略、manifest 与 Agent 账务列，清除旧读指针并使旧代次失效；退役旧影子 incarnation 但保留精确删除范围。按获准项目启动 Agent 重建，不重放空库 schema、不删除源版本或账本。旧表和集合处置另行授权。 |
+### 历史 Milvus 隔离验证（旧启用步骤已撤销）
 
 隔离环境使用标准 PostgreSQL 18、真实 Milvus、受控嵌入回执验证了向量写读、项目隔离、撤回后回源过滤、异步删除重试、服务不可用时保留词法结果、换模型与重建复用回执。旧 pgvector 的历史基线保留在 Git 中。扩大语义检索范围前，用获准作品、固定并发及相同问题对照 Recall@6、MRR、无答案误报、P95、PostgreSQL CPU／I/O／WAL 和总费用。主库减压幅度和 BeefTV 产品效果仍待实测。
 
@@ -318,28 +301,19 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 
 <a id="agent-project-rag-migration"></a>
 
-## 6. T-AGV2-21 项目 RAG/Milvus 执行面迁移
+## 6. 项目 RAG 退役边界（2026-12-13，仓库已清理，部署待验）
 
-### 6.1 目标与保持项
+[SRC-AGH-36](../requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-36) 取消 T-AGV2-21 与 R6.1～R6.6 原迁移目标，不再安排向量回填、影子对照、启用与切流。旧测试记录不代表新方案已交付。
 
-将项目 Embedding、Milvus 向量索引/检索/删除、RAG 查询改写/融合及异步索引执行迁入 Agent，继续复用现有多供应商 Gateway。Go 保留 PostgreSQL 项目证据原文、来源版本/发布状态、实时 ACL/撤权、预算/账务和候选回源；Agent 不直连 Go 数据库，向量命中只返回稳定 ID/version，不能成为内容授权。仓库只保留 Agent 向量执行与 Go 授权词法回退；生产部署、验收和历史派生数据处置是独立事项。
+- 盘点项目入口、配置、任务、RPC、索引、管理操作与测试。先验证原文、出场、引用与权限在关闭项目向量依赖后可用。保留通用模型接入和独立记忆、Skill 能力，不把旧检索逻辑搬到这些模块。
+- 停止新任务，核对在途解析、调用、结算与重放，保留历史回执。移除项目向量读写、专用编排和后台控制，核对无新调用与费用。现有资料、引用与已确认关系不得丢失。
+- 部署变更、索引或数据删除须另获授权并核对范围和备份。失败时保留授权的业务查询，未完成范围明确可见，禁止回退到过期版本或恢复失权内容。
 
-### 6.2 迁移任务与退出条件
+**本地清理记录（2026-12-13）**：项目向量 RPC、Worker、索引与管理入口已移除。Go 生产执行按已授权 Run 只允许文本推理，私有 Skill 与记忆原先的嵌入调用无法获得该网关授权。两者现直接使用授权目录与有效摘要的本地词法排序，不需要 Milvus。模型接入验证保留，历史私有回执继续隐藏向量内容。
 
-| 阶段 | 交付任务 | 退出条件 |
-| --- | --- | --- |
-| R6.1 架构合同 | 更新设计48/50/53/54、Agent 规范与本 Plan；追加 `DEC-AGRT-07`，保留 `DEC-AGRT-05` 历史；明确 Go authority、Agent vector owner、模型/账务、outbox、代次、撤权和回退。 | 需求、接口、时序、异常恢复和测试门槛一致；Agent 无 Go DB 权限。 |
-| R6.2 Go-Agent typed interface | 在 `runtime.proto` 增加有界、带授权/任务租约/来源版本/generation/幂等键的项目证据批次读取、索引回执与候选复核合同；新增 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding`，由 Go 按实时 `evidence_semantic_policy` 校验 generation、BudgetID、LimitCredits、purpose 与 release 并执行项目预算冻结/唯一结算；Go 通过事务 outbox/持久任务触发 Agent，禁止通用 SQL/JSON 代理。 | gRPC 契约双向生成；Go 可拒绝过期授权、过期来源、旧 generation、超项目额度与重复结算；Agent 只能读取被授予的来源批次。通用 `ResolveDispatchPlan` scope 钱包冻结不视为项目预算 parity。 |
-| R6.3 Agent 项目向量模块 | 新建与 Skill/Memory `agent_*` adapter 分离的 ProjectEvidenceIndex，使用独立 `agent_project_evidence` 集合和 org/project/generation/release/profile 过滤；接入现有 Gateway Embedding 与 Go 结算，补齐当前已发布 Embedding provider 适配；Temporal 活动采用可恢复输出，替换进程内 Map 暂存。 | Agent 生产 Session/Context 实际调用项目 RAG；Milvus 不存项目原文；Worker 重启、重复请求、部分失败和 provider unknown 均可恢复且不重复收费。 |
-| R6.4 受权回源与检索接线 | Agent 执行 query embedding、向量 top-K、RRF/重排及引用编排；Go 保留 UI 精确/词法读取，并新增/复用窄的授权来源读取和候选最终校验接口。每个 Agent 候选在进入上下文前都由 Go 重验当前 ACL、版本、发布状态和策略。 | 撤权前、向量查询期间、候选返回后和来源换版都不会泄露正文；失效候选不产生 `[E1]` 回执。 |
-| R6.5 回填与质量 | Agent 从当前来源独立回填，使用已有嵌入收据和幂等身份。原影子对照结果保留为历史证据；真实作品仍需固定问题集评测。 | 向量计数、版本和删除清单对账；真实作品 Recall@6、MRR、无答案误报、P95 与费用待验收。 |
-| R6.6 单路径退役 | 按确认直接删除仓库内旧 Go 向量运行时、旧 CLI 与影子模式；不以生产灰度作为代码删除前置。策略运维仍使用 `glowloom` 的离线子命令，不增加独立可执行入口。 | Agent 单写；Go 授权词法回退；生产发布、实际灰度和旧派生数据退役仍单独验收与授权。 |
+**交付边界**：本地隔离 PostgreSQL 与 Temporal 验证原文查询、撤权和受控模型跨集审稿。出场关系及核对界面仍待实施。相对 3688d5ba2 移除 8 个内部 RPC、16 个消息和 4 个字段，字段名及编号保留禁用。CI 对该旧版协议同时核验原始 Buf 差异与退役后的完整 FILE 兼容性。仅当旧文件与固定版本完全一致时才应用退役变更，其他基线直接执行 FILE 检查。旧客户端仍无法调用已删除的接口，发布前须完成破坏性协议变更评审、核对在途任务及两端部署顺序。未修改已部署数据库或销毁旧集合。
 
-### 6.3 验证、数据与回退
-
-- R6.3 集合验证：`project-evidence-milvus.integration.test.ts` 在配置隔离 Milvus 测试环境后可经真实 REST 验证项目隔离、定位信息往返与精确 ID 删除；该验证不覆盖生产接线、回填、授权回源或切换验收。业务环境由负责人离线管理集合，仓库不维护部署用 Milvus shell 脚本或 JSON。
-- 复用 `TestProjectRAGIndexesSearchesAndFencesOriginalReceipts` 作为 Go 侧基线；迁移后将同一组授权、版本、费用、重试、失效候选和降级断言贯穿 Agent→Go→PostgreSQL/Milvus 的真实调用链。复用 `TestProjectEvidenceReview`、`TestProjectKnowledgeSearchAndResolve` 验证引用和撤权。
-- Agent 接口测试覆盖 Gateway 多供应商 Embedding/结算、独立集合过滤、Temporal 重启/重放、重复 upsert/delete、过期 generation fencing；端到端测试覆盖跨组织隔离、Go 最终回源、Milvus/Agent 不可用时词法降级和零重复扣费。
+### 历史实施记录（截至原切换方案，以下不再执行）
 - **2026-12-05 实施记录（阶段性，未切流）**：新增项目专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding`，Go 按实时 generation、来源版本、release/profile、`BudgetID` / `LimitCredits` 冻结和结算；Agent Gateway 仅使用该合同执行项目 Embedding。已为当前 Ark `ark_embedding` 路由增加 Agent 适配，新增固定 `agent_project_evidence` 的独立 Milvus adapter/index service，并让 Agent RAG 支持 Go 词法候选 + Agent 向量候选融合及 Go 版本回源。验证通过：`go test ./internal/creation/evidence ./internal/app/agent ./internal/app/aigateway ./internal/agent/adapter/grpc`、隔离 PG/Milvus 的 `go test ./tests/workspace -run '^TestProjectRAGIndexesSearchesAndFencesOriginalReceipts$' -count=1`、Agent `pnpm typecheck` 与 Gateway/RAG/Milvus 五个目标 Jest suite（24 tests）。**尚未完成**：有界授权批次/manifest 提交与候选复核 RPC、Temporal 持久索引工作流、shadow/backfill/canary、回退观察及 Go 旧路径退役。Session RAG 调用已接线，但 Go 的 `GetProjectEvidenceIndexContext.agent_index_ready` 仍明确返回 false，直到 Agent collection 回填与逐项目 canary 的持久状态完成；当前继续由 Go 旧路径提供生产检索，不得切流或删除 Go Milvus 运行时。
 - **R6.2 后续验证（未切流）**：`ReadProjectEvidenceIndexBatch` 已提供带 Agent 专用任务租约的授权分页，Go 从耐久任务读取项目、操作者和固定发布版本，再校验实时写权限及当前代次。隔离 PostgreSQL/Milvus 回归验证逐页读取、来源版本，以及无 Agent 租约、错误 epoch、停止和完成后的拒绝行为。读切换门禁仍关闭。
 - **R6.3 影子任务接线（未切流）**：`glowloom rag shadow --project UUID --actor UUID` 仅登记授权的单项目回填任务；Go Worker 续期租约，Agent Temporal Workflow 每次执行一个有界页。只读取当前 Go 已索引且已结算的向量，不补算，也不重复计费。每页 Milvus 成功后才提交独立 `workspace.agent_evidence_vector_manifest`；未覆盖完的来源可待旧路径补齐后重跑。启用前需离线准备新 manifest 表和独立 Agent Milvus 集合，并配置 Agent gRPC 与 Temporal。Agent 候选复核、退役向量清理、Agent 单写路径和灰度均不在此切片内。隔离 PostgreSQL/Milvus 回归通过（重复确认、来源撤回整页回滚、停租后拒绝确认）；Temporal 测试在已写入但未收到回执时替换 Worker，验证同一向量 ID 重试、单次确认与历史重放，并核对历史只含租约和计数。以上为分段验证，尚未执行真实业务项目端到端回填。

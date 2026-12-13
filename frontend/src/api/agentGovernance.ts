@@ -205,53 +205,6 @@ export async function upsertHitlPolicy(
   );
 }
 
-/** 预览知识入库质检 POST /api/platform/agent-governance/knowledge/audit-preview */
-export async function previewKnowledgeAudit(
-  body: API.PreviewKnowledgeAuditInput,
-  options?: RequestOptions,
-) {
-  return request<API.PreviewKnowledgeAuditResult>(
-    "/api/platform/agent-governance/knowledge/audit-preview",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      data: body,
-      ...(options || {}),
-    },
-  );
-}
-
-/** 查询知识入库审计 GET /api/platform/agent-governance/knowledge/audits */
-export async function listKnowledgeAudits(
-  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.listKnowledgeAuditsParams,
-  options?: RequestOptions,
-) {
-  return request<API.ListKnowledgeAuditsResult>(
-    "/api/platform/agent-governance/knowledge/audits",
-    {
-      method: "GET",
-      params: {
-        ...params,
-      },
-      ...(options || {}),
-    },
-  );
-}
-
-/** 查询知识库项目 GET /api/platform/agent-governance/knowledge/projects */
-export async function listKnowledgeProjects(options?: RequestOptions) {
-  return request<API.ListKnowledgeProjectsResult>(
-    "/api/platform/agent-governance/knowledge/projects",
-    {
-      method: "GET",
-      ...(options || {}),
-    },
-  );
-}
-
 /** 读取记忆概况 GET /api/platform/agent-governance/memory/overview */
 export async function getMemoryHealthOverview(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

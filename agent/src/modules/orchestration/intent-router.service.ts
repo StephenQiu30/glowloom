@@ -2,8 +2,10 @@ import {Injectable, Optional} from '@nestjs/common';
 import {createHash, randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
-import type {PrivateVectorIndexService} from '../rag/private-vector-index.service.js';
-import type {SkillIndexDocument} from '../rag/rag.types.js';
+import {
+  rankSkills,
+  type SkillIndexDocument,
+} from '../context/lexical-ranking.helper.js';
 import type {
   ExecutionComplexity,
   GatewayTextGenerator,
@@ -133,14 +135,11 @@ export interface IntentRouteInput {
  *    `tool_loop`, and `planned_dag`, and flags ambiguous targetless writes;
  * 3. Optional lightweight LLM classifier (`reasoningEffort: 'none'`, 3s timeout)
  *    handles ambiguous/low-confidence natural language with zero-crash fallback;
- * 4. Optional semantic Skill recommendation via `PrivateVectorIndexService.searchSkills`.
+ * 4. Rank only the authorized Skill catalog against the current goal.
  */
 @Injectable()
 export class IntentRouterService {
-  constructor(
-    @Optional() private readonly gateway?: GatewayTextGenerator,
-    @Optional() private readonly privateVectorIndex?: PrivateVectorIndexService,
-  ) {}
+  constructor(@Optional() private readonly gateway?: GatewayTextGenerator) {}
 
   async classify(input: IntentRouteInput): Promise<IntentClassification> {
     const mode = input.mode ?? 'auto';
@@ -192,26 +191,20 @@ export class IntentRouterService {
       }
     }
 
-    // 4. Semantic Skill recommendation when user did not explicitly pin a Skill.
+    // Only suggest from the authorized catalog when no Skill was pinned.
     if (
       !classification.needsClarification &&
       classification.complexity !== 'direct' &&
-      this.privateVectorIndex &&
       input.identity &&
       input.availableSkills &&
       input.availableSkills.length > 0 &&
       goal.length > 0
     ) {
-      const hits = await this.privateVectorIndex
-        .searchSkills({
-          identity: input.identity,
-          query: goal,
-          embeddingVersion: 'v1',
-          candidates: input.availableSkills,
-          limit: 3,
-          ...(input.signal ? {signal: input.signal} : {}),
-        })
-        .catch(() => []);
+      const hits = rankSkills({
+        query: goal,
+        candidates: input.availableSkills,
+        limit: 3,
+      });
       if (hits.length > 0) {
         classification = {
           ...classification,

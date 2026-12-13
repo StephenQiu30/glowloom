@@ -19,8 +19,6 @@ func TestPublicAndWorkerUseOwnerStores(t *testing.T) {
 		"aigateway/creation_query.go",
 		"aigateway/delivery.go",
 		"aigateway/delivery_recovery.go",
-		"aigateway/evidence_policy.go",
-		"aigateway/evidence_policy_mode.go",
 		"aigateway/media_inputs.go",
 		"aigateway/publication.go",
 		"aigateway/voice_delivery.go",

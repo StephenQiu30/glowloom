@@ -23,8 +23,6 @@ import {
   type AgentRuntimeController as GeneratedAgentRuntimeController,
   type ApplyDecisionRequest,
   type CreateSessionRequest,
-  type CleanupProjectEvidenceVectorsRequest,
-  type CleanupProjectEvidenceVectorsResponse,
   type DecisionPayloadResponse,
   type DirectCreationRequest,
   type DirectCreationResponse,
@@ -35,8 +33,6 @@ import {
   type GetSessionRequest,
   type GetSubmissionRequest,
   type HealthResponse,
-  type ProjectEvidenceIndexLease,
-  type ProjectEvidenceIndexPageResult,
   type Identity as ProtoIdentity,
   type ListBuiltinSkillsRequest,
   type ListBuiltinSkillsResponse,
@@ -62,14 +58,6 @@ import type {
   RunEvent,
 } from '../../session/session.types.js';
 
-import type {RunProjectEvidenceIndexPage} from '../../orchestration/temporal/project-evidence-index.contracts.js';
-import type {ProjectEvidenceVectorScope} from '../../../infrastructure/milvus/project-evidence-milvus-index.service.js';
-
-export const PROJECT_EVIDENCE_INDEX_RUNNER = Symbol(
-  'PROJECT_EVIDENCE_INDEX_RUNNER',
-);
-
-export const PROJECT_EVIDENCE_CLEANER = Symbol('PROJECT_EVIDENCE_CLEANER');
 export const DIRECT_CREATION_ADMISSION = Symbol('DIRECT_CREATION_ADMISSION');
 export type DirectCreationAdmission = (
   request: DirectCreationRequest,
@@ -86,28 +74,6 @@ const directCreationActions = new Set<unknown>([
   'DIRECT_CREATION_ACTION_BATCH_QUOTE',
   'DIRECT_CREATION_ACTION_BATCH_CONFIRM',
 ]);
-
-export type CleanupProjectEvidence = (
-  scope: ProjectEvidenceVectorScope,
-  ids: readonly string[],
-) => Promise<void>;
-
-const cleanupSchema = z.object({
-  scope: z.object({
-    org_id: z.uuid(),
-    project_id: z.uuid(),
-    generation: z.uuid(),
-    model_release_id: z.uuid(),
-    profile: z.string().min(1).max(128),
-  }),
-  vector_ids: z.array(z.uuid()).min(1).max(32),
-});
-
-const indexLeaseSchema = z.object({
-  generation: z.uuid(),
-  owner: z.string().trim().min(1).max(128),
-  epoch: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-});
 
 function parseIdentity(raw: ProtoIdentity | undefined): Identity {
   const actorId = raw?.actor_id?.trim() ?? '';
@@ -168,12 +134,6 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
   constructor(
     @Inject(AGENT_APPLICATION_TOKEN)
     private readonly service: AgentApplication,
-    @Optional()
-    @Inject(PROJECT_EVIDENCE_INDEX_RUNNER)
-    private readonly runIndexPage?: RunProjectEvidenceIndexPage,
-    @Optional()
-    @Inject(PROJECT_EVIDENCE_CLEANER)
-    private readonly cleanupVectors?: CleanupProjectEvidence,
     @Optional()
     @Inject(DIRECT_CREATION_ADMISSION)
     private readonly directCreation?: DirectCreationAdmission,
@@ -527,76 +487,6 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
 
       return stop;
     });
-  }
-
-  @UseGuards(ServiceAuthGuard)
-  async runProjectEvidenceIndexPage(
-    request: ProjectEvidenceIndexLease,
-  ): Promise<ProjectEvidenceIndexPageResult> {
-    const parsed = indexLeaseSchema.safeParse(request);
-    if (!parsed.success) {
-      throw new RpcException({
-        code: grpc.status.INVALID_ARGUMENT,
-        message: 'INVALID_PROJECT_EVIDENCE_LEASE',
-      });
-    }
-    if (!this.runIndexPage) {
-      throw new RpcException({
-        code: grpc.status.UNAVAILABLE,
-        message: 'PROJECT_EVIDENCE_INDEX_UNAVAILABLE',
-      });
-    }
-    try {
-      const result = await this.runIndexPage(parsed.data);
-      return {
-        accepted: result.accepted,
-        stopped: result.stopped,
-        ...(result.keepPolling ? {keep_polling: true} : {}),
-      };
-    } catch {
-      throw new RpcException({
-        code: grpc.status.UNAVAILABLE,
-        message: 'PROJECT_EVIDENCE_INDEX_PAGE_INCOMPLETE',
-      });
-    }
-  }
-
-  @UseGuards(ServiceAuthGuard)
-  async cleanupProjectEvidenceVectors(
-    request: CleanupProjectEvidenceVectorsRequest,
-  ): Promise<CleanupProjectEvidenceVectorsResponse> {
-    const result = cleanupSchema.safeParse(request);
-    if (!result.success) {
-      throw new RpcException({
-        code: grpc.status.INVALID_ARGUMENT,
-        message: 'INVALID_PROJECT_EVIDENCE_CLEANUP',
-      });
-    }
-    if (!this.cleanupVectors) {
-      throw new RpcException({
-        code: grpc.status.UNAVAILABLE,
-        message: 'PROJECT_EVIDENCE_CLEANUP_UNAVAILABLE',
-      });
-    }
-    const {scope, vector_ids: ids} = result.data;
-    try {
-      await this.cleanupVectors(
-        {
-          orgId: scope.org_id,
-          projectId: scope.project_id,
-          generation: scope.generation,
-          modelReleaseId: scope.model_release_id,
-          profile: scope.profile,
-        },
-        ids,
-      );
-    } catch {
-      throw new RpcException({
-        code: grpc.status.UNAVAILABLE,
-        message: 'PROJECT_EVIDENCE_CLEANUP_INCOMPLETE',
-      });
-    }
-    return {};
   }
 
   @UseGuards(ServiceAuthGuard)

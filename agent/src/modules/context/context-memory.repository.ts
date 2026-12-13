@@ -525,7 +525,7 @@ export class ContextMemoryRepository {
   /**
    * Offboarding / member-removal memory purge: soft-deletes preferences and
    * invalidates summaries for an actor (globally or within a single project),
-   * returning vector IDs for Milvus `agent_memory_index` cleanup.
+   * returning the affected IDs for the deletion receipt.
    */
   async purgeActorMemory(input: {
     actorId: string;

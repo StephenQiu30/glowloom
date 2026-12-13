@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
 import {HttpClientService} from '../../infrastructure/http/http-client.service.js';
-import {evidencePin} from '../rag/run-evidence.store.js';
+import {evidencePin} from '../context/run-evidence.store.js';
 
 const endpoint = z.url().refine(raw => {
   const u = new URL(raw);

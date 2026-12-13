@@ -1,7 +1,7 @@
 import {Injectable, Optional} from '@nestjs/common';
 import {createHash, randomUUID} from 'node:crypto';
 import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
-import {CitationVerifierService} from '../rag/citation-verifier.service.js';
+import {CitationVerifierService} from '../context/citation-verifier.service.js';
 import type {
   GatewayTextGenerator,
   TaskPlanSnapshot,

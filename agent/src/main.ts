@@ -9,8 +9,6 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import {AppModule} from './app.module.js';
-import {z} from 'zod';
-import {evidencePin} from './modules/rag/run-evidence.store.js';
 import {BusinessApproval} from './infrastructure/go-business/approval.client.js';
 import {loadConfig} from './config/agent.config.js';
 import {createPrismaDatabaseBundle} from './infrastructure/prisma/prisma.service.js';
@@ -26,10 +24,7 @@ import type {
   GatewayProviderProtocol,
 } from './modules/gateway/gateway.types.js';
 import {PipelineRegistry} from './modules/orchestration/pipelines/pipeline-engine.service.js';
-import {AgenticRagOrchestratorService} from './modules/rag/agentic-rag-orchestrator.service.js';
-import {BusinessKnowledgeCommitBridge} from './modules/rag/business-knowledge-commit.adapter.js';
-import {GatewayRagIntelligenceProvider} from './modules/rag/gateway-rag-intelligence.provider.js';
-import type {RagModuleOptions} from './modules/rag/rag.module.js';
+import {SessionSummarizerService} from './modules/context/session-summarizer.service.js';
 import {DbSkillProvider} from './modules/skill/providers/db-skill.provider.js';
 import {FsSkillProvider} from './modules/skill/providers/fs-skill.provider.js';
 import {SkillParserService} from './modules/skill/skill-parser.service.js';
@@ -45,24 +40,12 @@ import {SessionStore} from './modules/session/session.repository.js';
 import type {AgentApplication} from './modules/session/session.types.js';
 import {SkillRegistry} from './modules/skill/skill-definition.loader.js';
 import {connectTemporalRuns} from './modules/orchestration/temporal/temporal-worker.runtime.js';
-import {HttpClientService} from './infrastructure/http/http-client.service.js';
-import {ProjectEvidenceMilvusIndexService} from './infrastructure/milvus/project-evidence-milvus-index.service.js';
-import type {RunProjectEvidenceIndexPage} from './modules/orchestration/temporal/project-evidence-index.contracts.js';
-import {projectEvidenceIndexActivities} from './modules/rag/project-evidence-index-activity.service.js';
-import {ProjectEvidenceIndexService} from './modules/rag/project-evidence-index.service.js';
-import {KnowledgeIngestActivityService} from './modules/rag/knowledge-ingest-activity.service.js';
-import {RedisKnowledgeStagingStore} from './modules/rag/redis-knowledge-staging.store.js';
-import {PrivateVectorIndexService} from './modules/rag/private-vector-index.service.js';
 import {ContextMemoryRepository} from './modules/context/context-memory.repository.js';
 import {ContextCompactorService} from './modules/context/context-compactor.service.js';
 import {TokenBudgetService} from './modules/context/token-budget.service.js';
 import {GatewayOrchestratorService} from './modules/gateway/gateway-orchestrator.service.js';
 import {ToolPolicyService} from './modules/tool-calling/tool-policy.service.js';
-import type {KnowledgeIngestActivities} from './modules/orchestration/temporal/temporal.contracts.js';
-import type {
-  CleanupProjectEvidence,
-  DirectCreationAdmission,
-} from './modules/transport/grpc/agent-runtime.controller.js';
+import type {DirectCreationAdmission} from './modules/transport/grpc/agent-runtime.controller.js';
 
 export function resolveRuntimeProtoPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -107,9 +90,6 @@ export async function startAgentHybridServer(options: {
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
-  rag?: RagModuleOptions;
-  runIndexPage?: RunProjectEvidenceIndexPage;
-  cleanupProjectEvidence?: CleanupProjectEvidence;
   directCreation?: DirectCreationAdmission;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
 }): Promise<AgentHybridServer> {
@@ -122,14 +102,9 @@ export async function startAgentHybridServer(options: {
       ...(options.skills ? {skills: options.skills} : {}),
       ...(options.prisma ? {prisma: options.prisma} : {}),
       ...(options.gateway ? {gateway: options.gateway} : {}),
-      ...(options.rag ? {rag: options.rag} : {}),
       ...(options.directCreation
         ? {directCreation: options.directCreation}
         : {}),
-      ...(options.cleanupProjectEvidence
-        ? {cleanupProjectEvidence: options.cleanupProjectEvidence}
-        : {}),
-      ...(options.runIndexPage ? {runIndexPage: options.runIndexPage} : {}),
     }),
     new FastifyAdapter({logger: false}),
     {logger: false},
@@ -191,7 +166,6 @@ export async function bootstrapAgentProcess(
   const prompts = new PromptRegistry(config.langfuse, logger);
   let dbBundle: ReturnType<typeof createPrismaDatabaseBundle> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
-  let knowledgeStagingStore: RedisKnowledgeStagingStore | undefined;
   let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
   let businessGrpc: BusinessGrpcClient | undefined;
   let service: SessionService | undefined;
@@ -241,9 +215,6 @@ export async function bootstrapAgentProcess(
 
     dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
     eventBus = createEventBus(config.redisUrl, logger);
-    if (config.redisUrl) {
-      knowledgeStagingStore = new RedisKnowledgeStagingStore(config.redisUrl);
-    }
     const agentTeam = createAgentTeam({
       gatewayConfig: {
         businessOrigin: config.businessOrigin,
@@ -303,45 +274,8 @@ export async function bootstrapAgentProcess(
       chunkTimeoutMs: config.chunkTimeoutMs,
     });
 
-    let liveProjectIndex: ProjectEvidenceIndexService | undefined;
-    let liveKnowledgeIngest: KnowledgeIngestActivityService | undefined;
-    const projectMilvus = config.milvus
-      ? {
-          adapter: new ProjectEvidenceMilvusIndexService(
-            new HttpClientService(),
-          ),
-          config: config.milvus,
-        }
-      : undefined;
-    const indexActivities =
-      businessGrpc && projectMilvus
-        ? projectEvidenceIndexActivities(
-            businessGrpc,
-            projectMilvus.adapter,
-            projectMilvus.config,
-            undefined,
-            () => liveProjectIndex,
-          )
-        : undefined;
-    const knowledgeIngestActivities: KnowledgeIngestActivities = {
-      async parseAndEmbedEpisode(input) {
-        if (!liveKnowledgeIngest) {
-          throw new Error('KnowledgeIngestActivityService is not initialized');
-        }
-        return liveKnowledgeIngest.parseAndEmbedEpisode(input);
-      },
-      async commitKnowledgeCandidate(input) {
-        if (!liveKnowledgeIngest) {
-          throw new Error('KnowledgeIngestActivityService is not initialized');
-        }
-        return liveKnowledgeIngest.commitKnowledgeCandidate(input);
-      },
-    };
     if (temporal) {
-      const worker = await temporal.startWorker(service, {
-        ...knowledgeIngestActivities,
-        ...(indexActivities ?? {}),
-      });
+      const worker = await temporal.startWorker(service);
       void worker.done.catch((error: unknown) => {
         logger.error(
           {err: error instanceof Error ? error.message : String(error)},
@@ -402,135 +336,6 @@ export async function bootstrapAgentProcess(
                 })),
               };
             },
-            async resolveProjectEvidenceEmbeddingPlan(req) {
-              const resp =
-                await businessGrpc!.resolveProjectEvidenceEmbeddingPlan({
-                  identity: {
-                    actor_id: req.identity.actorId,
-                    org_id: req.identity.orgId,
-                    scope_id: req.identity.scopeId,
-                    project_id: req.identity.projectId ?? '',
-                  },
-                  dispatch_id: req.dispatchId,
-                  idempotency_key: req.idempotencyKey,
-                  model_key: req.modelKey,
-                  model_release_id: req.projectEvidence.modelReleaseId,
-                  generation: req.projectEvidence.generation,
-                  purpose: req.projectEvidence.purpose,
-                  profile: req.projectEvidence.profile,
-                  ...(req.projectEvidence.sourceReference
-                    ? {
-                        source_reference: {
-                          kind: req.projectEvidence.sourceReference.kind,
-                          id: req.projectEvidence.sourceReference.id,
-                          part: req.projectEvidence.sourceReference.part,
-                          version: req.projectEvidence.sourceReference.version,
-                        },
-                      }
-                    : {}),
-                  ...(req.projectEvidence.indexLease
-                    ? {index_lease: req.projectEvidence.indexLease}
-                    : {}),
-                  text: req.text,
-                });
-              return {
-                modelReleaseId: resp.model_release_id,
-                freezeId: resp.freeze_id,
-                projectState: resp.project_state ?? '',
-                ...(resp.project_attempt_id
-                  ? {projectAttemptId: resp.project_attempt_id}
-                  : {}),
-                ...(resp.settled_vector?.length && resp.settled_usage
-                  ? {
-                      settledEmbedding: {
-                        vector: resp.settled_vector,
-                        usage: {
-                          inputTokens: resp.settled_usage.input_tokens,
-                          totalTokens: resp.settled_usage.total_tokens,
-                          cachedInputTokens: 0,
-                          cacheWriteTokens: 0,
-                          outputTokens: 0,
-                          reasoningTokens: 0,
-                          source: 'provider_usage' as const,
-                        },
-                      },
-                    }
-                  : {}),
-                ...(resp.deadline_ms > 0 ? {deadlineMs: resp.deadline_ms} : {}),
-                ...(resp.embedding_dimensions > 0
-                  ? {embeddingDimensions: resp.embedding_dimensions}
-                  : {}),
-                ...(resp.max_input_tokens > 0
-                  ? {maxInputTokens: resp.max_input_tokens}
-                  : {}),
-                ...(resp.embedding_instruction
-                  ? {embeddingInstruction: resp.embedding_instruction}
-                  : {}),
-                candidates: (resp.candidates ?? []).map(item => ({
-                  channelId: item.channel_id,
-                  providerId: item.provider_id,
-                  protocol: (item.protocol ||
-                    'openai-compatible') as GatewayProviderProtocol,
-                  baseUrl: item.base_url,
-                  upstreamModelId: item.upstream_model_id,
-                  apiKey: item.api_key,
-                  credentialVersion: item.credential_version,
-                  purchaseRevision: item.purchase_revision,
-                  priority: item.priority,
-                  quotaGroupId: item.quota_group_id,
-                  maxConcurrency: item.max_concurrency,
-                  rpmLimit: item.rpm_limit,
-                  ...(item.extra_headers
-                    ? {extraHeaders: item.extra_headers}
-                    : {}),
-                  allowPrivateNetwork: item.allow_private_network,
-                  supportsStreaming: item.supports_streaming,
-                })),
-              };
-            },
-            async settleProjectEvidenceEmbedding(req) {
-              const resp = await businessGrpc!.settleProjectEvidenceEmbedding({
-                identity: {
-                  actor_id: req.identity.actorId,
-                  org_id: req.identity.orgId,
-                  scope_id: req.identity.scopeId,
-                  project_id: req.identity.projectId ?? '',
-                },
-                dispatch_id: req.dispatchId,
-                attempt_id: req.attemptId,
-                freeze_id: req.freezeId,
-                channel_id: req.channelId,
-                credential_version: req.credentialVersion,
-                purchase_revision: req.purchaseRevision,
-                vector: req.vector ?? [],
-                provider_request_id: req.providerRequestId ?? '',
-                status: req.status,
-                finish_reason: req.finishReason ?? '',
-                error_code: req.errorCode ?? '',
-                usage: {
-                  input_tokens: req.usage.inputTokens,
-                  cached_input_tokens: req.usage.cachedInputTokens,
-                  cache_write_tokens: req.usage.cacheWriteTokens,
-                  output_tokens: req.usage.outputTokens,
-                  reasoning_tokens: req.usage.reasoningTokens,
-                  total_tokens: req.usage.totalTokens,
-                  source: req.usage.source,
-                },
-                raw_usage_json: Buffer.from(
-                  JSON.stringify(req.rawUsage),
-                  'utf8',
-                ),
-              });
-              return {
-                settlementStatus:
-                  resp.settlement_status === 'settled'
-                    ? 'settled'
-                    : resp.settlement_status === 'pending'
-                      ? 'pending'
-                      : 'reconciliation_required',
-                ...(resp.receipt_id ? {receiptId: resp.receipt_id} : {}),
-              };
-            },
             async settleDispatch(req) {
               const resp = await businessGrpc!.settleDispatch({
                 identity: {
@@ -580,15 +385,6 @@ export async function bootstrapAgentProcess(
 
     hybridServer = await startAgentHybridServer({
       service,
-      ...(projectMilvus
-        ? {
-            cleanupProjectEvidence: (scope, ids) =>
-              projectMilvus.adapter.delete(projectMilvus.config, scope, ids),
-          }
-        : {}),
-      ...(temporal && indexActivities
-        ? {runIndexPage: temporal.runProjectEvidenceIndexPage}
-        : {}),
       serviceToken: config.serviceToken,
       ...(businessGrpc
         ? {
@@ -611,22 +407,8 @@ export async function bootstrapAgentProcess(
         ...(dbProvider ? {dbProvider} : {}),
         localOverride: config.skillLocalOverride,
       },
-      rag: {
-        ...(config.milvus ? {milvus: config.milvus} : {}),
-        ...(knowledgeStagingStore ? {knowledgeStagingStore} : {}),
-        ...(businessGrpc
-          ? {
-              knowledgeCommitBridge: new BusinessKnowledgeCommitBridge(
-                businessGrpc,
-              ),
-            }
-          : {}),
-      },
       configureApplication: nestApp => {
         if (typeof nestApp.get !== 'function') return;
-        liveKnowledgeIngest = nestApp.get(KnowledgeIngestActivityService);
-        if (indexActivities)
-          liveProjectIndex = nestApp.get(ProjectEvidenceIndexService);
         if (businessGrpc) {
           const gatewayOrchestrator = nestApp.get(GatewayOrchestratorService);
           agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
@@ -635,79 +417,9 @@ export async function bootstrapAgentProcess(
         if (!service) return;
         const session = service;
         if (dbBundle) {
-          session.attachContextMemory(
-            new ContextMemoryRepository(dbBundle.db),
-            nestApp.get(PrivateVectorIndexService),
-          );
+          session.attachContextMemory(new ContextMemoryRepository(dbBundle.db));
         }
-        try {
-          const ragIntelligence = nestApp.get(GatewayRagIntelligenceProvider, {
-            strict: false,
-          });
-          if (ragIntelligence) {
-            session.attachRagIntelligence(ragIntelligence);
-          }
-        } catch {
-          // GatewayRagIntelligenceProvider is only registered when GatewayModule is active.
-        }
-        if (!businessGrpc) return;
-        const business = businessGrpc;
-        session.attachProjectEvidenceRag({
-          orchestrator: nestApp.get(AgenticRagOrchestratorService),
-          async validateCandidates({context, vectorIds, kinds}) {
-            const {identity} = context;
-            const result = await business.validateProjectEvidenceCandidates({
-              identity: {
-                actor_id: identity.actorId,
-                org_id: identity.orgId,
-                scope_id: identity.scopeId,
-                project_id: identity.projectId,
-              },
-              generation: context.generation,
-              model_release_id: context.modelReleaseId,
-              profile: context.profile,
-              vector_ids: [...vectorIds],
-              kinds: [...kinds],
-            });
-            return (result.candidates ?? []).map(candidate => ({
-              ...evidencePin.parse(candidate.reference),
-              vectorId: z.uuid().parse(candidate.vector_id),
-            }));
-          },
-          async readIndexContext(identity) {
-            const orgId = identity.orgId ?? identity.actorId;
-            const scopeId = identity.scopeId ?? identity.projectId;
-            const result = await business.getProjectEvidenceIndexContext({
-              identity: {
-                actor_id: identity.actorId,
-                org_id: orgId,
-                scope_id: scopeId,
-                project_id: identity.projectId,
-              },
-            });
-            if (
-              !result.agent_index_ready ||
-              !result.generation ||
-              !result.model_release_id ||
-              !result.model_key ||
-              !result.profile
-            ) {
-              return undefined;
-            }
-            return {
-              identity: {
-                actorId: identity.actorId,
-                orgId,
-                scopeId,
-                projectId: identity.projectId,
-              },
-              generation: result.generation,
-              modelReleaseId: result.model_release_id,
-              modelKey: result.model_key,
-              profile: result.profile,
-            };
-          },
-        });
+        session.attachSessionSummarizer(nestApp.get(SessionSummarizerService));
       },
     });
     if (closing) {
@@ -726,7 +438,6 @@ export async function bootstrapAgentProcess(
         langfuseEnabled: Boolean(config.langfuse),
         temporalEnabled: Boolean(temporal),
         redisEnabled: Boolean(config.redisUrl),
-        milvusEnabled: Boolean(config.milvus),
       },
       'Glowloom Agent NestJS hybrid service listening',
     );
@@ -758,7 +469,6 @@ export async function bootstrapAgentProcess(
         businessGrpc?.close();
         const cleanup = await Promise.allSettled([
           eventBus?.close(),
-          knowledgeStagingStore?.close(),
           prompts.shutdown(),
           dbBundle?.close(),
         ]);

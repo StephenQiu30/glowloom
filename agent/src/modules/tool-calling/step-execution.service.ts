@@ -58,25 +58,10 @@ function hasReceipt(toolName: string, result: unknown): boolean {
 }
 
 const citation = z.string().regex(/^E[1-9]\d*$/);
-const verifiedEvidence = z.object({
-  evidence: z
-    .array(
-      z.object({
-        citation,
-        version: z.string().trim().min(1),
-        excerpt: z.string().trim().min(1),
-      }),
-    )
-    .min(1),
-});
 function confirmedRead(name: string, result: unknown): string[] | undefined {
   const value = object.safeParse(result);
   if (!value.success || value.data.isError) return;
   const key = name.replace(/^glowloom_/, '');
-  if (key === 'search_and_verify_project_knowledge')
-    return verifiedEvidence
-      .safeParse(result)
-      .data?.evidence.map(item => item.citation);
   if (key === 'read_project_evidence')
     return value.data.status === 'ok' &&
       Array.isArray(value.data.items) &&

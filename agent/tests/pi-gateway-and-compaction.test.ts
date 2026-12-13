@@ -1,8 +1,5 @@
 import {createDelegationRecorder} from '../src/modules/session/delegation-recorder.helper.js';
 import type {RunEvent} from '../src/modules/session/session.types.js';
-import {mkdtemp, rm, writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
 import {describe, expect, it, jest} from '@jest/globals';
 import {z} from 'zod';
 import type {Message} from '@earendil-works/pi-ai';
@@ -25,7 +22,6 @@ import {
   piModel,
   type GatewayModel,
 } from '../src/modules/pi/pi-stream.adapter.js';
-import {runRagEvalFile} from '../src/modules/rag/rag-eval.cli.js';
 
 const prompts = await new PromptRegistry(
   undefined,
@@ -670,37 +666,5 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       invalidatedSummaryIds: [],
     });
     expect(saveContextSummary).toHaveBeenCalledTimes(1);
-  });
-
-  it('evaluates offline RAG case suites through rag-eval.cli.ts', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'glowloom-rag-eval-'));
-    try {
-      const suiteFile = path.join(dir, 'cases.json');
-      await writeFile(
-        suiteFile,
-        JSON.stringify({
-          k: 6,
-          cases: [
-            {
-              caseId: 'case-1',
-              question: '第4集谁持有银戒？',
-              answerable: true,
-              expectedRefs: ['e1'],
-              retrievedRefs: ['e1', 'e2'],
-              citedRefs: ['e1'],
-              openedRefs: ['e1', 'e2'],
-            },
-          ],
-        }),
-        'utf8',
-      );
-      const report = await runRagEvalFile(suiteFile);
-      expect(report.recallAtK).toBe(1);
-      expect(report.mrr).toBe(1);
-      expect(report.fabricatedCitationCount).toBe(0);
-      expect(report.aclLeakCount).toBe(0);
-    } finally {
-      await rm(dir, {recursive: true, force: true});
-    }
   });
 });

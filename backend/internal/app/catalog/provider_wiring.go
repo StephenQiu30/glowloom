@@ -3,11 +3,9 @@ package catalog
 
 import (
 	"context"
-	"strings"
 
 	"gorm.io/gorm"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/credentialschema"
@@ -30,16 +28,6 @@ func RegisterProvider(ctx context.Context, handlers map[string]taskruntime.Handl
 	context.AfterFunc(ctx, objects.Close)
 	runtime.Objects = objects.Registry()
 	runtime.RegisterWorker(handlers)
-	if strings.HasPrefix(cfg.AgentOrigin, "grpc://") {
-		client, err := runtimeclient.New(cfg.AgentOrigin, cfg.AgentServiceToken)
-		if err != nil {
-			return err
-		}
-		aigateway.RegisterEvidenceIndexWorker(handlers, client)
-		if err := aigateway.RegisterEvidenceCleanupWorker(ctx, database, handlers, client); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

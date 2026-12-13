@@ -19,27 +19,25 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentRuntime_CreateSession_FullMethodName                 = "/glowloom.agent.AgentRuntime/CreateSession"
-	AgentRuntime_ListSessions_FullMethodName                  = "/glowloom.agent.AgentRuntime/ListSessions"
-	AgentRuntime_GetSession_FullMethodName                    = "/glowloom.agent.AgentRuntime/GetSession"
-	AgentRuntime_UpdateSession_FullMethodName                 = "/glowloom.agent.AgentRuntime/UpdateSession"
-	AgentRuntime_ListBuiltinSkills_FullMethodName             = "/glowloom.agent.AgentRuntime/ListBuiltinSkills"
-	AgentRuntime_StartRun_FullMethodName                      = "/glowloom.agent.AgentRuntime/StartRun"
-	AgentRuntime_AdmitDirectCreation_FullMethodName           = "/glowloom.agent.AgentRuntime/AdmitDirectCreation"
-	AgentRuntime_ListRuns_FullMethodName                      = "/glowloom.agent.AgentRuntime/ListRuns"
-	AgentRuntime_GetRun_FullMethodName                        = "/glowloom.agent.AgentRuntime/GetRun"
-	AgentRuntime_GetCurrentSubmission_FullMethodName          = "/glowloom.agent.AgentRuntime/GetCurrentSubmission"
-	AgentRuntime_GetSubmission_FullMethodName                 = "/glowloom.agent.AgentRuntime/GetSubmission"
-	AgentRuntime_ListMessages_FullMethodName                  = "/glowloom.agent.AgentRuntime/ListMessages"
-	AgentRuntime_GetMessage_FullMethodName                    = "/glowloom.agent.AgentRuntime/GetMessage"
-	AgentRuntime_ApplyDecision_FullMethodName                 = "/glowloom.agent.AgentRuntime/ApplyDecision"
-	AgentRuntime_StreamRunEvents_FullMethodName               = "/glowloom.agent.AgentRuntime/StreamRunEvents"
-	AgentRuntime_CheckHealth_FullMethodName                   = "/glowloom.agent.AgentRuntime/CheckHealth"
-	AgentRuntime_RunProjectEvidenceIndexPage_FullMethodName   = "/glowloom.agent.AgentRuntime/RunProjectEvidenceIndexPage"
-	AgentRuntime_CleanupProjectEvidenceVectors_FullMethodName = "/glowloom.agent.AgentRuntime/CleanupProjectEvidenceVectors"
-	AgentRuntime_ListUserPreferences_FullMethodName           = "/glowloom.agent.AgentRuntime/ListUserPreferences"
-	AgentRuntime_UpsertUserPreference_FullMethodName          = "/glowloom.agent.AgentRuntime/UpsertUserPreference"
-	AgentRuntime_DeleteUserPreference_FullMethodName          = "/glowloom.agent.AgentRuntime/DeleteUserPreference"
+	AgentRuntime_CreateSession_FullMethodName        = "/glowloom.agent.AgentRuntime/CreateSession"
+	AgentRuntime_ListSessions_FullMethodName         = "/glowloom.agent.AgentRuntime/ListSessions"
+	AgentRuntime_GetSession_FullMethodName           = "/glowloom.agent.AgentRuntime/GetSession"
+	AgentRuntime_UpdateSession_FullMethodName        = "/glowloom.agent.AgentRuntime/UpdateSession"
+	AgentRuntime_ListBuiltinSkills_FullMethodName    = "/glowloom.agent.AgentRuntime/ListBuiltinSkills"
+	AgentRuntime_StartRun_FullMethodName             = "/glowloom.agent.AgentRuntime/StartRun"
+	AgentRuntime_AdmitDirectCreation_FullMethodName  = "/glowloom.agent.AgentRuntime/AdmitDirectCreation"
+	AgentRuntime_ListRuns_FullMethodName             = "/glowloom.agent.AgentRuntime/ListRuns"
+	AgentRuntime_GetRun_FullMethodName               = "/glowloom.agent.AgentRuntime/GetRun"
+	AgentRuntime_GetCurrentSubmission_FullMethodName = "/glowloom.agent.AgentRuntime/GetCurrentSubmission"
+	AgentRuntime_GetSubmission_FullMethodName        = "/glowloom.agent.AgentRuntime/GetSubmission"
+	AgentRuntime_ListMessages_FullMethodName         = "/glowloom.agent.AgentRuntime/ListMessages"
+	AgentRuntime_GetMessage_FullMethodName           = "/glowloom.agent.AgentRuntime/GetMessage"
+	AgentRuntime_ApplyDecision_FullMethodName        = "/glowloom.agent.AgentRuntime/ApplyDecision"
+	AgentRuntime_StreamRunEvents_FullMethodName      = "/glowloom.agent.AgentRuntime/StreamRunEvents"
+	AgentRuntime_CheckHealth_FullMethodName          = "/glowloom.agent.AgentRuntime/CheckHealth"
+	AgentRuntime_ListUserPreferences_FullMethodName  = "/glowloom.agent.AgentRuntime/ListUserPreferences"
+	AgentRuntime_UpsertUserPreference_FullMethodName = "/glowloom.agent.AgentRuntime/UpsertUserPreference"
+	AgentRuntime_DeleteUserPreference_FullMethodName = "/glowloom.agent.AgentRuntime/DeleteUserPreference"
 )
 
 // AgentRuntimeClient is the client API for AgentRuntime service.
@@ -65,8 +63,6 @@ type AgentRuntimeClient interface {
 	ApplyDecision(ctx context.Context, in *ApplyDecisionRequest, opts ...grpc.CallOption) (*DecisionPayloadResponse, error)
 	StreamRunEvents(ctx context.Context, in *StreamRunEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[RunEventFrame], error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
-	RunProjectEvidenceIndexPage(ctx context.Context, in *ProjectEvidenceIndexLease, opts ...grpc.CallOption) (*ProjectEvidenceIndexPageResult, error)
-	CleanupProjectEvidenceVectors(ctx context.Context, in *CleanupProjectEvidenceVectorsRequest, opts ...grpc.CallOption) (*CleanupProjectEvidenceVectorsResponse, error)
 	ListUserPreferences(ctx context.Context, in *ListUserPreferencesRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error)
 	UpsertUserPreference(ctx context.Context, in *UpsertUserPreferenceRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error)
 	DeleteUserPreference(ctx context.Context, in *DeleteUserPreferenceRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error)
@@ -249,26 +245,6 @@ func (c *agentRuntimeClient) CheckHealth(ctx context.Context, in *HealthRequest,
 	return out, nil
 }
 
-func (c *agentRuntimeClient) RunProjectEvidenceIndexPage(ctx context.Context, in *ProjectEvidenceIndexLease, opts ...grpc.CallOption) (*ProjectEvidenceIndexPageResult, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ProjectEvidenceIndexPageResult)
-	err := c.cc.Invoke(ctx, AgentRuntime_RunProjectEvidenceIndexPage_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentRuntimeClient) CleanupProjectEvidenceVectors(ctx context.Context, in *CleanupProjectEvidenceVectorsRequest, opts ...grpc.CallOption) (*CleanupProjectEvidenceVectorsResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CleanupProjectEvidenceVectorsResponse)
-	err := c.cc.Invoke(ctx, AgentRuntime_CleanupProjectEvidenceVectors_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *agentRuntimeClient) ListUserPreferences(ctx context.Context, in *ListUserPreferencesRequest, opts ...grpc.CallOption) (*MemoryPayloadResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(MemoryPayloadResponse)
@@ -322,8 +298,6 @@ type AgentRuntimeServer interface {
 	ApplyDecision(context.Context, *ApplyDecisionRequest) (*DecisionPayloadResponse, error)
 	StreamRunEvents(*StreamRunEventsRequest, grpc.ServerStreamingServer[RunEventFrame]) error
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
-	RunProjectEvidenceIndexPage(context.Context, *ProjectEvidenceIndexLease) (*ProjectEvidenceIndexPageResult, error)
-	CleanupProjectEvidenceVectors(context.Context, *CleanupProjectEvidenceVectorsRequest) (*CleanupProjectEvidenceVectorsResponse, error)
 	ListUserPreferences(context.Context, *ListUserPreferencesRequest) (*MemoryPayloadResponse, error)
 	UpsertUserPreference(context.Context, *UpsertUserPreferenceRequest) (*MemoryPayloadResponse, error)
 	DeleteUserPreference(context.Context, *DeleteUserPreferenceRequest) (*MemoryPayloadResponse, error)
@@ -384,12 +358,6 @@ func (UnimplementedAgentRuntimeServer) StreamRunEvents(*StreamRunEventsRequest, 
 }
 func (UnimplementedAgentRuntimeServer) CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckHealth not implemented")
-}
-func (UnimplementedAgentRuntimeServer) RunProjectEvidenceIndexPage(context.Context, *ProjectEvidenceIndexLease) (*ProjectEvidenceIndexPageResult, error) {
-	return nil, status.Error(codes.Unimplemented, "method RunProjectEvidenceIndexPage not implemented")
-}
-func (UnimplementedAgentRuntimeServer) CleanupProjectEvidenceVectors(context.Context, *CleanupProjectEvidenceVectorsRequest) (*CleanupProjectEvidenceVectorsResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method CleanupProjectEvidenceVectors not implemented")
 }
 func (UnimplementedAgentRuntimeServer) ListUserPreferences(context.Context, *ListUserPreferencesRequest) (*MemoryPayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListUserPreferences not implemented")
@@ -702,42 +670,6 @@ func _AgentRuntime_CheckHealth_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AgentRuntime_RunProjectEvidenceIndexPage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ProjectEvidenceIndexLease)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentRuntimeServer).RunProjectEvidenceIndexPage(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentRuntime_RunProjectEvidenceIndexPage_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentRuntimeServer).RunProjectEvidenceIndexPage(ctx, req.(*ProjectEvidenceIndexLease))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentRuntime_CleanupProjectEvidenceVectors_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CleanupProjectEvidenceVectorsRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentRuntimeServer).CleanupProjectEvidenceVectors(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentRuntime_CleanupProjectEvidenceVectors_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentRuntimeServer).CleanupProjectEvidenceVectors(ctx, req.(*CleanupProjectEvidenceVectorsRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _AgentRuntime_ListUserPreferences_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListUserPreferencesRequest)
 	if err := dec(in); err != nil {
@@ -860,14 +792,6 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AgentRuntime_CheckHealth_Handler,
 		},
 		{
-			MethodName: "RunProjectEvidenceIndexPage",
-			Handler:    _AgentRuntime_RunProjectEvidenceIndexPage_Handler,
-		},
-		{
-			MethodName: "CleanupProjectEvidenceVectors",
-			Handler:    _AgentRuntime_CleanupProjectEvidenceVectors_Handler,
-		},
-		{
 			MethodName: "ListUserPreferences",
 			Handler:    _AgentRuntime_ListUserPreferences_Handler,
 		},
@@ -891,28 +815,22 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	AgentBusiness_ExecuteDirectCreation_FullMethodName               = "/glowloom.agent.AgentBusiness/ExecuteDirectCreation"
-	AgentBusiness_AuthorizeRun_FullMethodName                        = "/glowloom.agent.AgentBusiness/AuthorizeRun"
-	AgentBusiness_ReserveBudget_FullMethodName                       = "/glowloom.agent.AgentBusiness/ReserveBudget"
-	AgentBusiness_ReportUsage_FullMethodName                         = "/glowloom.agent.AgentBusiness/ReportUsage"
-	AgentBusiness_GetProjectDigest_FullMethodName                    = "/glowloom.agent.AgentBusiness/GetProjectDigest"
-	AgentBusiness_RecordApprovalAudit_FullMethodName                 = "/glowloom.agent.AgentBusiness/RecordApprovalAudit"
-	AgentBusiness_GetRunDecisions_FullMethodName                     = "/glowloom.agent.AgentBusiness/GetRunDecisions"
-	AgentBusiness_IssueExecutionGrant_FullMethodName                 = "/glowloom.agent.AgentBusiness/IssueExecutionGrant"
-	AgentBusiness_MarkRunQuiesced_FullMethodName                     = "/glowloom.agent.AgentBusiness/MarkRunQuiesced"
-	AgentBusiness_ExecuteBusinessTool_FullMethodName                 = "/glowloom.agent.AgentBusiness/ExecuteBusinessTool"
-	AgentBusiness_GetCallReceipt_FullMethodName                      = "/glowloom.agent.AgentBusiness/GetCallReceipt"
-	AgentBusiness_ListProjectSkills_FullMethodName                   = "/glowloom.agent.AgentBusiness/ListProjectSkills"
-	AgentBusiness_LoadSkillBundle_FullMethodName                     = "/glowloom.agent.AgentBusiness/LoadSkillBundle"
-	AgentBusiness_ResolveDispatchPlan_FullMethodName                 = "/glowloom.agent.AgentBusiness/ResolveDispatchPlan"
-	AgentBusiness_SettleDispatch_FullMethodName                      = "/glowloom.agent.AgentBusiness/SettleDispatch"
-	AgentBusiness_GetProjectEvidenceIndexContext_FullMethodName      = "/glowloom.agent.AgentBusiness/GetProjectEvidenceIndexContext"
-	AgentBusiness_ValidateProjectEvidenceCandidates_FullMethodName   = "/glowloom.agent.AgentBusiness/ValidateProjectEvidenceCandidates"
-	AgentBusiness_PrepareProjectEvidenceIndexPage_FullMethodName     = "/glowloom.agent.AgentBusiness/PrepareProjectEvidenceIndexPage"
-	AgentBusiness_CommitProjectEvidenceIndexPage_FullMethodName      = "/glowloom.agent.AgentBusiness/CommitProjectEvidenceIndexPage"
-	AgentBusiness_ResolveProjectEvidenceEmbeddingPlan_FullMethodName = "/glowloom.agent.AgentBusiness/ResolveProjectEvidenceEmbeddingPlan"
-	AgentBusiness_SettleProjectEvidenceEmbedding_FullMethodName      = "/glowloom.agent.AgentBusiness/SettleProjectEvidenceEmbedding"
-	AgentBusiness_CheckHealth_FullMethodName                         = "/glowloom.agent.AgentBusiness/CheckHealth"
+	AgentBusiness_ExecuteDirectCreation_FullMethodName = "/glowloom.agent.AgentBusiness/ExecuteDirectCreation"
+	AgentBusiness_AuthorizeRun_FullMethodName          = "/glowloom.agent.AgentBusiness/AuthorizeRun"
+	AgentBusiness_ReserveBudget_FullMethodName         = "/glowloom.agent.AgentBusiness/ReserveBudget"
+	AgentBusiness_ReportUsage_FullMethodName           = "/glowloom.agent.AgentBusiness/ReportUsage"
+	AgentBusiness_GetProjectDigest_FullMethodName      = "/glowloom.agent.AgentBusiness/GetProjectDigest"
+	AgentBusiness_RecordApprovalAudit_FullMethodName   = "/glowloom.agent.AgentBusiness/RecordApprovalAudit"
+	AgentBusiness_GetRunDecisions_FullMethodName       = "/glowloom.agent.AgentBusiness/GetRunDecisions"
+	AgentBusiness_IssueExecutionGrant_FullMethodName   = "/glowloom.agent.AgentBusiness/IssueExecutionGrant"
+	AgentBusiness_MarkRunQuiesced_FullMethodName       = "/glowloom.agent.AgentBusiness/MarkRunQuiesced"
+	AgentBusiness_ExecuteBusinessTool_FullMethodName   = "/glowloom.agent.AgentBusiness/ExecuteBusinessTool"
+	AgentBusiness_GetCallReceipt_FullMethodName        = "/glowloom.agent.AgentBusiness/GetCallReceipt"
+	AgentBusiness_ListProjectSkills_FullMethodName     = "/glowloom.agent.AgentBusiness/ListProjectSkills"
+	AgentBusiness_LoadSkillBundle_FullMethodName       = "/glowloom.agent.AgentBusiness/LoadSkillBundle"
+	AgentBusiness_ResolveDispatchPlan_FullMethodName   = "/glowloom.agent.AgentBusiness/ResolveDispatchPlan"
+	AgentBusiness_SettleDispatch_FullMethodName        = "/glowloom.agent.AgentBusiness/SettleDispatch"
+	AgentBusiness_CheckHealth_FullMethodName           = "/glowloom.agent.AgentBusiness/CheckHealth"
 )
 
 // AgentBusinessClient is the client API for AgentBusiness service.
@@ -937,13 +855,6 @@ type AgentBusinessClient interface {
 	LoadSkillBundle(ctx context.Context, in *LoadSkillBundleRequest, opts ...grpc.CallOption) (*LoadSkillBundleResponse, error)
 	ResolveDispatchPlan(ctx context.Context, in *ResolveDispatchPlanRequest, opts ...grpc.CallOption) (*ResolveDispatchPlanResponse, error)
 	SettleDispatch(ctx context.Context, in *SettleDispatchRequest, opts ...grpc.CallOption) (*SettleDispatchResponse, error)
-	// Project RAG uses its own Go policy budget; the scope-wallet gateway RPCs are not equivalent.
-	GetProjectEvidenceIndexContext(ctx context.Context, in *ProjectEvidenceIndexContextRequest, opts ...grpc.CallOption) (*ProjectEvidenceIndexContextResponse, error)
-	ValidateProjectEvidenceCandidates(ctx context.Context, in *ValidateProjectEvidenceCandidatesRequest, opts ...grpc.CallOption) (*ValidateProjectEvidenceCandidatesResponse, error)
-	PrepareProjectEvidenceIndexPage(ctx context.Context, in *ProjectEvidenceIndexLease, opts ...grpc.CallOption) (*ProjectEvidenceIndexPage, error)
-	CommitProjectEvidenceIndexPage(ctx context.Context, in *CommitProjectEvidenceIndexPageRequest, opts ...grpc.CallOption) (*ProjectEvidenceIndexPageResult, error)
-	ResolveProjectEvidenceEmbeddingPlan(ctx context.Context, in *ProjectEvidenceEmbeddingPlanRequest, opts ...grpc.CallOption) (*ResolveDispatchPlanResponse, error)
-	SettleProjectEvidenceEmbedding(ctx context.Context, in *ProjectEvidenceEmbeddingSettleRequest, opts ...grpc.CallOption) (*SettleDispatchResponse, error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
 }
 
@@ -1105,66 +1016,6 @@ func (c *agentBusinessClient) SettleDispatch(ctx context.Context, in *SettleDisp
 	return out, nil
 }
 
-func (c *agentBusinessClient) GetProjectEvidenceIndexContext(ctx context.Context, in *ProjectEvidenceIndexContextRequest, opts ...grpc.CallOption) (*ProjectEvidenceIndexContextResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ProjectEvidenceIndexContextResponse)
-	err := c.cc.Invoke(ctx, AgentBusiness_GetProjectEvidenceIndexContext_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentBusinessClient) ValidateProjectEvidenceCandidates(ctx context.Context, in *ValidateProjectEvidenceCandidatesRequest, opts ...grpc.CallOption) (*ValidateProjectEvidenceCandidatesResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ValidateProjectEvidenceCandidatesResponse)
-	err := c.cc.Invoke(ctx, AgentBusiness_ValidateProjectEvidenceCandidates_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentBusinessClient) PrepareProjectEvidenceIndexPage(ctx context.Context, in *ProjectEvidenceIndexLease, opts ...grpc.CallOption) (*ProjectEvidenceIndexPage, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ProjectEvidenceIndexPage)
-	err := c.cc.Invoke(ctx, AgentBusiness_PrepareProjectEvidenceIndexPage_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentBusinessClient) CommitProjectEvidenceIndexPage(ctx context.Context, in *CommitProjectEvidenceIndexPageRequest, opts ...grpc.CallOption) (*ProjectEvidenceIndexPageResult, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ProjectEvidenceIndexPageResult)
-	err := c.cc.Invoke(ctx, AgentBusiness_CommitProjectEvidenceIndexPage_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentBusinessClient) ResolveProjectEvidenceEmbeddingPlan(ctx context.Context, in *ProjectEvidenceEmbeddingPlanRequest, opts ...grpc.CallOption) (*ResolveDispatchPlanResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ResolveDispatchPlanResponse)
-	err := c.cc.Invoke(ctx, AgentBusiness_ResolveProjectEvidenceEmbeddingPlan_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *agentBusinessClient) SettleProjectEvidenceEmbedding(ctx context.Context, in *ProjectEvidenceEmbeddingSettleRequest, opts ...grpc.CallOption) (*SettleDispatchResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(SettleDispatchResponse)
-	err := c.cc.Invoke(ctx, AgentBusiness_SettleProjectEvidenceEmbedding_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *agentBusinessClient) CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HealthResponse)
@@ -1197,13 +1048,6 @@ type AgentBusinessServer interface {
 	LoadSkillBundle(context.Context, *LoadSkillBundleRequest) (*LoadSkillBundleResponse, error)
 	ResolveDispatchPlan(context.Context, *ResolveDispatchPlanRequest) (*ResolveDispatchPlanResponse, error)
 	SettleDispatch(context.Context, *SettleDispatchRequest) (*SettleDispatchResponse, error)
-	// Project RAG uses its own Go policy budget; the scope-wallet gateway RPCs are not equivalent.
-	GetProjectEvidenceIndexContext(context.Context, *ProjectEvidenceIndexContextRequest) (*ProjectEvidenceIndexContextResponse, error)
-	ValidateProjectEvidenceCandidates(context.Context, *ValidateProjectEvidenceCandidatesRequest) (*ValidateProjectEvidenceCandidatesResponse, error)
-	PrepareProjectEvidenceIndexPage(context.Context, *ProjectEvidenceIndexLease) (*ProjectEvidenceIndexPage, error)
-	CommitProjectEvidenceIndexPage(context.Context, *CommitProjectEvidenceIndexPageRequest) (*ProjectEvidenceIndexPageResult, error)
-	ResolveProjectEvidenceEmbeddingPlan(context.Context, *ProjectEvidenceEmbeddingPlanRequest) (*ResolveDispatchPlanResponse, error)
-	SettleProjectEvidenceEmbedding(context.Context, *ProjectEvidenceEmbeddingSettleRequest) (*SettleDispatchResponse, error)
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
 	mustEmbedUnimplementedAgentBusinessServer()
 }
@@ -1259,24 +1103,6 @@ func (UnimplementedAgentBusinessServer) ResolveDispatchPlan(context.Context, *Re
 }
 func (UnimplementedAgentBusinessServer) SettleDispatch(context.Context, *SettleDispatchRequest) (*SettleDispatchResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SettleDispatch not implemented")
-}
-func (UnimplementedAgentBusinessServer) GetProjectEvidenceIndexContext(context.Context, *ProjectEvidenceIndexContextRequest) (*ProjectEvidenceIndexContextResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method GetProjectEvidenceIndexContext not implemented")
-}
-func (UnimplementedAgentBusinessServer) ValidateProjectEvidenceCandidates(context.Context, *ValidateProjectEvidenceCandidatesRequest) (*ValidateProjectEvidenceCandidatesResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ValidateProjectEvidenceCandidates not implemented")
-}
-func (UnimplementedAgentBusinessServer) PrepareProjectEvidenceIndexPage(context.Context, *ProjectEvidenceIndexLease) (*ProjectEvidenceIndexPage, error) {
-	return nil, status.Error(codes.Unimplemented, "method PrepareProjectEvidenceIndexPage not implemented")
-}
-func (UnimplementedAgentBusinessServer) CommitProjectEvidenceIndexPage(context.Context, *CommitProjectEvidenceIndexPageRequest) (*ProjectEvidenceIndexPageResult, error) {
-	return nil, status.Error(codes.Unimplemented, "method CommitProjectEvidenceIndexPage not implemented")
-}
-func (UnimplementedAgentBusinessServer) ResolveProjectEvidenceEmbeddingPlan(context.Context, *ProjectEvidenceEmbeddingPlanRequest) (*ResolveDispatchPlanResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method ResolveProjectEvidenceEmbeddingPlan not implemented")
-}
-func (UnimplementedAgentBusinessServer) SettleProjectEvidenceEmbedding(context.Context, *ProjectEvidenceEmbeddingSettleRequest) (*SettleDispatchResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method SettleProjectEvidenceEmbedding not implemented")
 }
 func (UnimplementedAgentBusinessServer) CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckHealth not implemented")
@@ -1572,114 +1398,6 @@ func _AgentBusiness_SettleDispatch_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
-func _AgentBusiness_GetProjectEvidenceIndexContext_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ProjectEvidenceIndexContextRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentBusinessServer).GetProjectEvidenceIndexContext(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentBusiness_GetProjectEvidenceIndexContext_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentBusinessServer).GetProjectEvidenceIndexContext(ctx, req.(*ProjectEvidenceIndexContextRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentBusiness_ValidateProjectEvidenceCandidates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ValidateProjectEvidenceCandidatesRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentBusinessServer).ValidateProjectEvidenceCandidates(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentBusiness_ValidateProjectEvidenceCandidates_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentBusinessServer).ValidateProjectEvidenceCandidates(ctx, req.(*ValidateProjectEvidenceCandidatesRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentBusiness_PrepareProjectEvidenceIndexPage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ProjectEvidenceIndexLease)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentBusinessServer).PrepareProjectEvidenceIndexPage(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentBusiness_PrepareProjectEvidenceIndexPage_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentBusinessServer).PrepareProjectEvidenceIndexPage(ctx, req.(*ProjectEvidenceIndexLease))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentBusiness_CommitProjectEvidenceIndexPage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CommitProjectEvidenceIndexPageRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentBusinessServer).CommitProjectEvidenceIndexPage(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentBusiness_CommitProjectEvidenceIndexPage_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentBusinessServer).CommitProjectEvidenceIndexPage(ctx, req.(*CommitProjectEvidenceIndexPageRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentBusiness_ResolveProjectEvidenceEmbeddingPlan_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ProjectEvidenceEmbeddingPlanRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentBusinessServer).ResolveProjectEvidenceEmbeddingPlan(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentBusiness_ResolveProjectEvidenceEmbeddingPlan_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentBusinessServer).ResolveProjectEvidenceEmbeddingPlan(ctx, req.(*ProjectEvidenceEmbeddingPlanRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _AgentBusiness_SettleProjectEvidenceEmbedding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ProjectEvidenceEmbeddingSettleRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(AgentBusinessServer).SettleProjectEvidenceEmbedding(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: AgentBusiness_SettleProjectEvidenceEmbedding_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(AgentBusinessServer).SettleProjectEvidenceEmbedding(ctx, req.(*ProjectEvidenceEmbeddingSettleRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _AgentBusiness_CheckHealth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HealthRequest)
 	if err := dec(in); err != nil {
@@ -1764,30 +1482,6 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SettleDispatch",
 			Handler:    _AgentBusiness_SettleDispatch_Handler,
-		},
-		{
-			MethodName: "GetProjectEvidenceIndexContext",
-			Handler:    _AgentBusiness_GetProjectEvidenceIndexContext_Handler,
-		},
-		{
-			MethodName: "ValidateProjectEvidenceCandidates",
-			Handler:    _AgentBusiness_ValidateProjectEvidenceCandidates_Handler,
-		},
-		{
-			MethodName: "PrepareProjectEvidenceIndexPage",
-			Handler:    _AgentBusiness_PrepareProjectEvidenceIndexPage_Handler,
-		},
-		{
-			MethodName: "CommitProjectEvidenceIndexPage",
-			Handler:    _AgentBusiness_CommitProjectEvidenceIndexPage_Handler,
-		},
-		{
-			MethodName: "ResolveProjectEvidenceEmbeddingPlan",
-			Handler:    _AgentBusiness_ResolveProjectEvidenceEmbeddingPlan_Handler,
-		},
-		{
-			MethodName: "SettleProjectEvidenceEmbedding",
-			Handler:    _AgentBusiness_SettleProjectEvidenceEmbedding_Handler,
 		},
 		{
 			MethodName: "CheckHealth",

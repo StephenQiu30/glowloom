@@ -143,7 +143,7 @@ func TestGatewayProjectAuthorizationUsesWorkspace(t *testing.T) {
 	}
 }
 
-func TestSemanticIndexUsesEvidencePersistence(t *testing.T) {
+func TestRetiredIndexHasNoWriters(t *testing.T) {
 	for _, directory := range []string{"internal/app/aigateway", "cmd/glowloom"} {
 		assertNoPackageTableReferences(t, directory, "workspace.evidence_semantic_policy")
 		assertNoPackageTableReferences(t, directory, "workspace.agent_evidence_vector_manifest")
@@ -156,7 +156,7 @@ func TestGoDoesNotOwnProjectVectors(t *testing.T) {
 		assertNoPackageTableReferences(t, dir, "workspace.evidence_vector_manifest")
 	}
 	if _, err := os.Stat(filepath.Join(root, "internal/creation/evidence/adapter/milvus")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("project Milvus adapter belongs to Agent, not Go: %v", err)
+		t.Fatalf("project vector adapter is retired: %v", err)
 	}
 }
 

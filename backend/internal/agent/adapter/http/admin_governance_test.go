@@ -43,25 +43,25 @@ func TestAdminGovernanceProxyAuthorizationAndForwarding(t *testing.T) {
 
 	// Non-admin must receive 403.
 	w := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/platform/agent-governance/knowledge/projects", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/platform/agent-governance/memory/overview", nil)
 	setupRouter("creator").ServeHTTP(w, req)
 	require.Equal(t, http.StatusForbidden, w.Code)
 
 	// Path traversal must receive 400.
 	w = httptest.NewRecorder()
-	req = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/platform/agent-governance/knowledge/..%2Fsecret", nil)
+	req = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/platform/agent-governance/memory/..%2Fsecret", nil)
 	setupRouter("platform_admin").ServeHTTP(w, req)
 	require.Equal(t, http.StatusBadRequest, w.Code)
 
 	// Authorized platform_admin forwards cleanly with service token & actor header.
 	w = httptest.NewRecorder()
-	req = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/platform/agent-governance/knowledge/audits?status=warned", nil)
+	req = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/platform/agent-governance/hitl/interrupts?status=pending", nil)
 	setupRouter("platform_admin").ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, "Bearer "+token, gotAuth)
 	require.Equal(t, adminID.String(), gotActor)
-	require.Equal(t, "/internal/admin/governance/knowledge/audits", gotPath)
-	require.Equal(t, "status=warned", gotQuery)
+	require.Equal(t, "/internal/admin/governance/hitl/interrupts", gotPath)
+	require.Equal(t, "status=pending", gotQuery)
 	require.True(t, strings.Contains(w.Body.String(), `"items":[]`))
 }
 

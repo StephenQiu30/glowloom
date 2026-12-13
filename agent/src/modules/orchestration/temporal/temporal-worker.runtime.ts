@@ -17,13 +17,6 @@ import {
   readStageActivities,
   type ReadStageExecutor,
 } from './stage-dag.adapter.js';
-import type {KnowledgeIngestActivities} from './temporal.contracts.js';
-import {
-  projectEvidenceIndexWorkflowType,
-  type ProjectEvidenceIndexActivities,
-  type RunProjectEvidenceIndexPage,
-} from './project-evidence-index.contracts.js';
-import type {projectEvidenceIndexWorkflow} from './workflows/project-evidence-index.workflow.js';
 import type {creativeApprovalWorkflow} from './workflows/session-run.workflow.js';
 
 export interface TemporalRunConfig {
@@ -129,43 +122,15 @@ export async function connectTemporalRuns(
     },
   };
 
-  const runProjectEvidenceIndexPage: RunProjectEvidenceIndexPage =
-    async lease => {
-      const workflowId = `project-evidence-index/${lease.generation}/${lease.epoch}/${lease.owner}`;
-      try {
-        const handle = await client.workflow.start<
-          typeof projectEvidenceIndexWorkflow
-        >(projectEvidenceIndexWorkflowType, {
-          workflowId,
-          taskQueue: config.taskQueue,
-          workflowIdConflictPolicy: 'USE_EXISTING',
-          workflowIdReusePolicy: 'REJECT_DUPLICATE',
-          workflowExecutionTimeout: '75 seconds',
-          args: [lease],
-        });
-        return await handle.result();
-      } catch (error) {
-        if (!(error instanceof WorkflowExecutionAlreadyStartedError))
-          throw error;
-        return client.workflow
-          .getHandle<typeof projectEvidenceIndexWorkflow>(workflowId)
-          .result();
-      }
-    };
-
   let worker: Worker | undefined;
   let done: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   return {
     gateway,
-    runProjectEvidenceIndexPage,
     startSessionPlan: createSessionPlanClient(client, config.taskQueue),
     startReadPlan: createStageDagClient(client, config.taskQueue),
     async startWorker(
       service: TemporalRunActivities,
-      extraActivities?: Partial<
-        KnowledgeIngestActivities & ProjectEvidenceIndexActivities
-      >,
       readStage?: ReadStageExecutor,
     ) {
       if (worker || closing)
@@ -206,7 +171,6 @@ export async function connectTemporalRuns(
         },
       };
       const activities = {
-        ...(extraActivities ?? {}),
         ...runActivities,
         ...(service.pollSessionStep
           ? sessionPlanActivities(input => service.pollSessionStep!(input))

@@ -5,7 +5,6 @@ import {
   wrapMcpToolsetWithHarness,
   type CanvasSceneAppliedEvent,
 } from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
-import {RedisKnowledgeStagingStore} from '../src/modules/rag/redis-knowledge-staging.store.js';
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 
 describe('Canvas MCP Harness & ToolPolicy Integration', () => {
@@ -206,48 +205,5 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
       'canvas_inspect',
       'canvas_read_guide',
     ]);
-  });
-
-  it('persists, reads, and deletes staged episode knowledge via RedisKnowledgeStagingStore with TTL', async () => {
-    const backing = new Map<string, string>();
-    const setMock = jest.fn<
-      (
-        key: string,
-        value: string,
-        mode?: string,
-        ttl?: number,
-      ) => Promise<string>
-    >(async (key, value) => {
-      backing.set(key, value);
-      return 'OK';
-    });
-    const store = new RedisKnowledgeStagingStore(
-      {
-        get: async key => backing.get(key) ?? null,
-        set: setMock,
-        del: async key => (backing.delete(key) ? 1 : 0),
-        quit: async () => 'OK',
-      },
-      300,
-    );
-
-    await store.set('ep-1', {
-      episodeId: 'ep-1',
-      chunks: [],
-      facts: [],
-    });
-    expect(setMock).toHaveBeenCalledWith(
-      'glowloom:agent:rag:staging:ep-1',
-      expect.any(String),
-      'EX',
-      300,
-    );
-    expect(await store.get('ep-1')).toEqual({
-      episodeId: 'ep-1',
-      chunks: [],
-      facts: [],
-    });
-    await store.delete('ep-1');
-    expect(await store.get('ep-1')).toBeUndefined();
   });
 });

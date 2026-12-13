@@ -1,5 +1,6 @@
 import {z} from 'zod';
 
+// Existing datasets remain readable. Only active domains accept new cases through dataset creation.
 export const evalDomainSchema = z.enum([
   'ingestion',
   'routing',
@@ -49,7 +50,7 @@ export const createEvalDatasetSchema = z.object({
     .regex(/^[a-z0-9-]+$/),
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(1000).default(''),
-  domain: evalDomainSchema,
+  domain: evalDomainSchema.extract(['routing', 'hitl', 'e2e']),
   active: z.boolean().default(true),
   createdBy: z.uuid().optional(),
 });

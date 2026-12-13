@@ -1,6 +1,5 @@
 import {Module, type DynamicModule} from '@nestjs/common';
 import {HttpClientModule} from './infrastructure/http/http-client.module.js';
-import {MilvusModule} from './infrastructure/milvus/milvus.module.js';
 import {
   PrismaModule,
   type PrismaModuleOptions,
@@ -12,7 +11,7 @@ import {GatewayModule} from './modules/gateway/gateway.module.js';
 import {GovernanceModule} from './modules/governance/governance.module.js';
 import {HitlModule} from './modules/hitl/hitl.module.js';
 import {McpModule} from './modules/mcp/mcp.module.js';
-import {RagModule, type RagModuleOptions} from './modules/rag/rag.module.js';
+import {SessionSummarizerService} from './modules/context/session-summarizer.service.js';
 import {ReasoningModule} from './modules/reasoning/reasoning.module.js';
 import {
   SkillModule,
@@ -27,7 +26,6 @@ import {
 export interface AppModuleOptions extends TransportModuleOptions {
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
-  rag?: RagModuleOptions;
 }
 
 @Module({})
@@ -40,7 +38,6 @@ export class AppModule {
       imports: [
         ...(options.prisma ? [PrismaModule.register(options.prisma)] : []),
         HttpClientModule,
-        MilvusModule,
         ReasoningModule,
         ContextModule,
         DeliveryModule,
@@ -49,10 +46,7 @@ export class AppModule {
         HitlModule,
         EvalModule,
         GovernanceModule.register({serviceToken: options.serviceToken}),
-        RagModule.register({
-          ...(options.rag ?? {}),
-          gatewayModule,
-        }),
+        gatewayModule,
         ...(options.skills ? [SkillModule.register(options.skills)] : []),
         TransportModule.register({
           service: options.service,
@@ -62,12 +56,9 @@ export class AppModule {
           ...(options.directCreation
             ? {directCreation: options.directCreation}
             : {}),
-          ...(options.cleanupProjectEvidence
-            ? {cleanupProjectEvidence: options.cleanupProjectEvidence}
-            : {}),
-          ...(options.runIndexPage ? {runIndexPage: options.runIndexPage} : {}),
         }),
       ],
+      providers: [SessionSummarizerService],
     };
   }
 }

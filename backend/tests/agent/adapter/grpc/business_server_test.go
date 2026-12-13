@@ -103,12 +103,10 @@ func TestBusinessServerAuthAndListProjectSkills(t *testing.T) {
 }
 
 type stubDispatchControl struct {
-	resolveResp       *agentpb.ResolveDispatchPlanResponse
-	settleResp        *agentpb.SettleDispatchResponse
-	lastResolve       *agentpb.ResolveDispatchPlanRequest
-	lastSettle        *agentpb.SettleDispatchRequest
-	lastProjectPlan   *agentpb.ProjectEvidenceEmbeddingPlanRequest
-	lastProjectSettle *agentpb.ProjectEvidenceEmbeddingSettleRequest
+	resolveResp *agentpb.ResolveDispatchPlanResponse
+	settleResp  *agentpb.SettleDispatchResponse
+	lastResolve *agentpb.ResolveDispatchPlanRequest
+	lastSettle  *agentpb.SettleDispatchRequest
 }
 
 func (s *stubDispatchControl) ResolveDispatchPlan(_ context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
@@ -118,23 +116,6 @@ func (s *stubDispatchControl) ResolveDispatchPlan(_ context.Context, req *agentp
 
 func (s *stubDispatchControl) SettleDispatch(_ context.Context, req *agentpb.SettleDispatchRequest) (*agentpb.SettleDispatchResponse, error) {
 	s.lastSettle = req
-	return s.settleResp, nil
-}
-
-func (*stubDispatchControl) GetProjectEvidenceIndexContext(_ context.Context, _ *agentpb.ProjectEvidenceIndexContextRequest) (*agentpb.ProjectEvidenceIndexContextResponse, error) {
-	return &agentpb.ProjectEvidenceIndexContextResponse{
-		AgentIndexReady: true, Generation: uuid.NewString(), ModelReleaseId: uuid.NewString(),
-		ModelKey: "embedding-model", Profile: "fixture-profile", EmbeddingDimensions: 2,
-	}, nil
-}
-
-func (s *stubDispatchControl) ResolveProjectEvidenceEmbeddingPlan(_ context.Context, req *agentpb.ProjectEvidenceEmbeddingPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
-	s.lastProjectPlan = req
-	return s.resolveResp, nil
-}
-
-func (s *stubDispatchControl) SettleProjectEvidenceEmbedding(_ context.Context, req *agentpb.ProjectEvidenceEmbeddingSettleRequest) (*agentpb.SettleDispatchResponse, error) {
-	s.lastProjectSettle = req
 	return s.settleResp, nil
 }
 
@@ -218,59 +199,4 @@ func TestBusinessServerDispatchControlPlane(t *testing.T) {
 	require.Equal(t, "settled", settled.GetSettlementStatus())
 	require.Equal(t, freezeID, settled.GetReceiptId())
 	require.Equal(t, int64(100), dispatchCtrl.lastSettle.GetUsage().GetInputTokens())
-
-	projectPlanRequest := &agentpb.ProjectEvidenceEmbeddingPlanRequest{
-		Identity:   &agentpb.Identity{ActorId: uuid.NewString(), OrgId: uuid.NewString(), ScopeId: uuid.NewString(), ProjectId: uuid.NewString()},
-		DispatchId: uuid.NewString(), IdempotencyKey: "rag-project-embedding", ModelKey: "embedding-model",
-		ModelReleaseId: releaseID, Generation: uuid.NewString(), Purpose: "query", Profile: "fixture-profile", Text: "query text",
-	}
-	projectPlan, err := client.ResolveProjectEvidenceEmbeddingPlan(ctx, projectPlanRequest)
-	require.NoError(t, err)
-	require.Equal(t, releaseID, projectPlan.GetModelReleaseId())
-	require.Equal(t, projectPlanRequest.GetIdempotencyKey(), dispatchCtrl.lastProjectPlan.GetIdempotencyKey())
-	require.Equal(t, projectPlanRequest.GetIdentity().GetProjectId(), dispatchCtrl.lastProjectPlan.GetIdentity().GetProjectId())
-
-	projectSettleRequest := &agentpb.ProjectEvidenceEmbeddingSettleRequest{
-		Identity: projectPlanRequest.Identity, DispatchId: projectPlanRequest.DispatchId,
-		AttemptId: uuid.NewString(), FreezeId: freezeID, Status: "succeeded",
-	}
-	projectSettled, err := client.SettleProjectEvidenceEmbedding(ctx, projectSettleRequest)
-	require.NoError(t, err)
-	require.Equal(t, "settled", projectSettled.GetSettlementStatus())
-	require.Equal(t, freezeID, dispatchCtrl.lastProjectSettle.GetFreezeId())
-	require.Equal(t, projectSettleRequest.GetIdentity().GetActorId(), dispatchCtrl.lastProjectSettle.GetIdentity().GetActorId())
-
-	indexContext, err := client.GetProjectEvidenceIndexContext(ctx, &agentpb.ProjectEvidenceIndexContextRequest{
-		Identity: projectPlanRequest.Identity,
-	})
-	require.NoError(t, err)
-	require.True(t, indexContext.GetAgentIndexReady())
-	require.Equal(t, "fixture-profile", indexContext.GetProfile())
-
-	lease := &agentpb.ProjectEvidenceIndexLease{Generation: indexContext.GetGeneration(), Owner: "fixture-worker", Epoch: 1}
-	_, err = client.PrepareProjectEvidenceIndexPage(t.Context(), lease)
-	require.Equal(t, codes.Unauthenticated, status.Code(err))
-	page, err := client.PrepareProjectEvidenceIndexPage(ctx, lease)
-	require.NoError(t, err)
-	require.Len(t, page.GetVectors(), 1)
-	require.Equal(t, []float32{0.25, 0.5}, page.GetVectors()[0].GetValues())
-	ack := &agentpb.CommitProjectEvidenceIndexPageRequest{Lease: lease, VectorIds: []string{page.GetVectors()[0].GetVectorId()}}
-	_, err = client.CommitProjectEvidenceIndexPage(t.Context(), ack)
-	require.Equal(t, codes.Unauthenticated, status.Code(err))
-	receipt, err := client.CommitProjectEvidenceIndexPage(ctx, ack)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, receipt.GetAccepted())
-}
-
-func (*stubDispatchControl) PrepareProjectEvidenceIndexPage(_ context.Context, req *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceIndexPage, error) {
-	return &agentpb.ProjectEvidenceIndexPage{Generation: req.GetGeneration(), Vectors: []*agentpb.ProjectEvidenceIndexVector{
-		{VectorId: uuid.NewString(), Values: []float32{0.25, 0.5}},
-	}}, nil
-}
-func (*stubDispatchControl) CommitProjectEvidenceIndexPage(_ context.Context, req *agentpb.CommitProjectEvidenceIndexPageRequest) (*agentpb.ProjectEvidenceIndexPageResult, error) {
-	return &agentpb.ProjectEvidenceIndexPageResult{Accepted: int32(len(req.GetVectorIds()))}, nil
-}
-
-func (*stubDispatchControl) ValidateProjectEvidenceCandidates(context.Context, *agentpb.ValidateProjectEvidenceCandidatesRequest) (*agentpb.ValidateProjectEvidenceCandidatesResponse, error) {
-	return &agentpb.ValidateProjectEvidenceCandidatesResponse{}, nil
 }

@@ -32,11 +32,6 @@ func SearchableKinds() []string {
 	return slices.DeleteFunc(ReadableKinds(), func(kind string) bool { return kind == "shot_decision" })
 }
 
-// EmbeddingKinds enumerates source kinds admitted by the project embedding policy.
-func EmbeddingKinds() []string {
-	return []string{"brief", "decision", "canvas_node", "storyboard_shot", "script_source", "project_text", "episode_passage", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
-}
-
 // Query searches published sources or locates an exact object by stable ID.
 type Query struct {
 	Text      string     `json:"query"`
@@ -85,20 +80,6 @@ func (q Query) ListsEpisodePassages() bool {
 	return q.EpisodeID != nil && strings.EqualFold(q.Text, q.EpisodeID.String()) && len(q.Kinds) == 1 && q.Kinds[0] == "episode_passage"
 }
 
-// AllowsEmbedding reports whether a normalized query can use an external embedding.
-func (q Query) AllowsEmbedding() bool {
-	if _, err := uuid.Parse(q.Text); q.EpisodeID != nil || q.ShotID != nil || err == nil {
-		return false
-	}
-	allowed := EmbeddingKinds()
-	for _, kind := range q.Kinds {
-		if !slices.Contains(allowed, kind) {
-			return false
-		}
-	}
-	return true
-}
-
 // Reference pins the exact authorized excerpt. Part is one-based.
 type Reference struct {
 	Kind    string    `json:"kind"`
@@ -134,10 +115,8 @@ type Item struct {
 
 // Result distinguishes an empty search, ambiguous names and an outdated locator.
 type Result struct {
-	SemanticEligible   bool   `json:"semantic_eligible,omitempty"`
 	RetrievalMode      string `json:"retrieval_mode,omitempty"`
 	NextAfterPart      int    `json:"next_after_part,omitempty"`
-	Exact              bool   `json:"-"` // An exact title, alias or business locator needs no semantic lookup.
 	Status             string `json:"status"`
 	Items              []Item `json:"items"`
 	ScriptIndexPending bool   `json:"script_index_pending,omitempty"`

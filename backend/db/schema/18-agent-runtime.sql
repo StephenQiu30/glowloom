@@ -205,7 +205,6 @@ CREATE TABLE agent.gateway_attempts (
     upstream_model_id text NOT NULL,
     credential_version text NOT NULL,
     purchase_revision bigint NOT NULL CHECK (purchase_revision >= 0),
-    embedding_vector jsonb CHECK (embedding_vector IS NULL OR jsonb_typeof(embedding_vector)='array'),
     status text NOT NULL DEFAULT 'prepared' CHECK (status IN ('prepared', 'dispatched', 'succeeded', 'failed', 'unknown', 'cancelled')),
     provider_request_id text,
     finish_reason text,
@@ -221,41 +220,6 @@ CREATE INDEX gateway_attempts_unknown_idx ON agent.gateway_attempts(status, star
 
 REVOKE ALL ON agent.gateway_dispatches, agent.gateway_attempts FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE ON agent.gateway_dispatches, agent.gateway_attempts TO glowloom_agent;
-
--- Agent autonomous knowledge ingestion quality ledger (Design 58 §3.1).
-CREATE TABLE agent.knowledge_ingestion_audits (
-    id uuid PRIMARY KEY,
-    org_id uuid NOT NULL,
-    project_id uuid NOT NULL,
-    source_id uuid NOT NULL,
-    source_kind text NOT NULL CHECK (source_kind IN ('script', 'text_document', 'canvas_note')),
-    source_title text NOT NULL,
-    source_version text NOT NULL,
-    generation uuid,
-    index_mode text NOT NULL DEFAULT 'semantic' CHECK (index_mode IN ('lexical', 'semantic')),
-    status text NOT NULL CHECK (status IN ('passed', 'warned', 'rejected', 'failed')),
-    failure_code text,
-    parser_version text NOT NULL,
-    chunk_count integer NOT NULL DEFAULT 0 CHECK (chunk_count >= 0),
-    total_chars integer NOT NULL DEFAULT 0 CHECK (total_chars >= 0),
-    char_len_p50 integer NOT NULL DEFAULT 0 CHECK (char_len_p50 >= 0),
-    char_len_p95 integer NOT NULL DEFAULT 0 CHECK (char_len_p95 >= 0),
-    orphan_chunk_count integer NOT NULL DEFAULT 0 CHECK (orphan_chunk_count >= 0),
-    orphan_chunk_ratio double precision NOT NULL DEFAULT 0 CHECK (orphan_chunk_ratio >= 0 AND orphan_chunk_ratio <= 1),
-    duplicate_chunk_count integer NOT NULL DEFAULT 0 CHECK (duplicate_chunk_count >= 0),
-    duplicate_ratio double precision NOT NULL DEFAULT 0 CHECK (duplicate_ratio >= 0 AND duplicate_ratio <= 1),
-    heading_coverage double precision NOT NULL DEFAULT 0 CHECK (heading_coverage >= 0 AND heading_coverage <= 1),
-    entity_count integer NOT NULL DEFAULT 0 CHECK (entity_count >= 0),
-    reused_vector_count integer NOT NULL DEFAULT 0 CHECK (reused_vector_count >= 0),
-    reused_vector_ratio double precision NOT NULL DEFAULT 0 CHECK (reused_vector_ratio >= 0 AND reused_vector_ratio <= 1),
-    duration_ms integer NOT NULL DEFAULT 0 CHECK (duration_ms >= 0),
-    warnings_json jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(warnings_json) = 'array'),
-    sample_chunks_json jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(sample_chunks_json) = 'array'),
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
-);
-CREATE INDEX knowledge_ingestion_audits_project_idx ON agent.knowledge_ingestion_audits(project_id, created_at DESC);
-CREATE INDEX knowledge_ingestion_audits_source_idx ON agent.knowledge_ingestion_audits(source_id, source_version);
-CREATE INDEX knowledge_ingestion_audits_status_idx ON agent.knowledge_ingestion_audits(status, created_at DESC);
 
 -- Unified Agent HITL interrupts & policy configurations (Design 58 §3.2).
 CREATE TABLE agent.agent_interrupts (
@@ -382,5 +346,5 @@ CREATE TABLE agent.eval_results (
 );
 CREATE INDEX eval_results_run_idx ON agent.eval_results(eval_run_id, created_at ASC);
 
-REVOKE ALL ON agent.knowledge_ingestion_audits, agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results FROM PUBLIC;
-GRANT SELECT, INSERT, UPDATE, DELETE ON agent.knowledge_ingestion_audits, agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results TO glowloom_agent;
+REVOKE ALL ON agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON agent.agent_interrupts, agent.hitl_policies, agent.eval_datasets, agent.eval_cases, agent.eval_suites, agent.eval_runs, agent.eval_results TO glowloom_agent;

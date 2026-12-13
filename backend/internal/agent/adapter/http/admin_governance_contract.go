@@ -3,77 +3,6 @@ package http
 // These wire types document the JSON returned by the Agent service.
 // The Go proxy forwards the original body and does not transform these views.
 
-// KnowledgeProjectSummary summarizes knowledge ingestion audits for a project.
-type KnowledgeProjectSummary struct {
-	ProjectID            string  `json:"projectId" binding:"required"`
-	OrgID                string  `json:"orgId" binding:"required"`
-	TotalAudits          float64 `json:"totalAudits" binding:"required"`
-	DistinctSources      float64 `json:"distinctSources" binding:"required"`
-	PassedCount          float64 `json:"passedCount" binding:"required"`
-	WarnedCount          float64 `json:"warnedCount" binding:"required"`
-	RejectedCount        float64 `json:"rejectedCount" binding:"required"`
-	FailedCount          float64 `json:"failedCount" binding:"required"`
-	TotalChunks          float64 `json:"totalChunks" binding:"required"`
-	AvgOrphanRatio       float64 `json:"avgOrphanRatio" binding:"required"`
-	AvgDuplicateRatio    float64 `json:"avgDuplicateRatio" binding:"required"`
-	AvgHeadingCoverage   float64 `json:"avgHeadingCoverage" binding:"required"`
-	AvgReusedVectorRatio float64 `json:"avgReusedVectorRatio" binding:"required"`
-	LatestGeneration     string  `json:"latestGeneration,omitempty"`
-	LatestIndexMode      string  `json:"latestIndexMode" binding:"required" enums:"lexical,semantic"`
-	LastAuditedAt        string  `json:"lastAuditedAt" binding:"required"`
-}
-
-// KnowledgeAuditWarning identifies a quality warning and the affected chunks.
-type KnowledgeAuditWarning struct {
-	Code         string    `json:"code" binding:"required"`
-	Message      string    `json:"message" binding:"required"`
-	ChunkIndices []float64 `json:"chunkIndices,omitempty"`
-}
-
-// KnowledgeSampleChunk shows an excerpt and its quality signals.
-type KnowledgeSampleChunk struct {
-	Part             float64  `json:"part" binding:"required"`
-	StartOffset      float64  `json:"startOffset" binding:"required"`
-	EndOffset        float64  `json:"endOffset" binding:"required"`
-	HeadingPath      []string `json:"headingPath" binding:"required"`
-	ContextualHeader string   `json:"contextualHeader" binding:"required"`
-	Preview          string   `json:"preview" binding:"required"`
-	IsDuplicate      bool     `json:"isDuplicate" binding:"required"`
-	IsOrphan         bool     `json:"isOrphan" binding:"required"`
-}
-
-// KnowledgeIngestionAudit reports the results of one ingestion quality check.
-type KnowledgeIngestionAudit struct {
-	ID                  string                  `json:"id" binding:"required"`
-	OrgID               string                  `json:"orgId" binding:"required"`
-	ProjectID           string                  `json:"projectId" binding:"required"`
-	SourceID            string                  `json:"sourceId" binding:"required"`
-	SourceKind          string                  `json:"sourceKind" binding:"required" enums:"script,text_document,canvas_note"`
-	SourceTitle         string                  `json:"sourceTitle" binding:"required"`
-	SourceVersion       string                  `json:"sourceVersion" binding:"required"`
-	Generation          string                  `json:"generation,omitempty"`
-	IndexMode           string                  `json:"indexMode" binding:"required" enums:"lexical,semantic"`
-	Status              string                  `json:"status" binding:"required" enums:"passed,warned,rejected,failed"`
-	FailureCode         string                  `json:"failureCode,omitempty"`
-	ParserVersion       string                  `json:"parserVersion" binding:"required"`
-	ChunkCount          float64                 `json:"chunkCount" binding:"required"`
-	TotalChars          float64                 `json:"totalChars" binding:"required"`
-	CharLenP50          float64                 `json:"charLenP50" binding:"required"`
-	CharLenP95          float64                 `json:"charLenP95" binding:"required"`
-	OrphanChunkCount    float64                 `json:"orphanChunkCount" binding:"required"`
-	OrphanChunkRatio    float64                 `json:"orphanChunkRatio" binding:"required"`
-	DuplicateChunkCount float64                 `json:"duplicateChunkCount" binding:"required"`
-	DuplicateRatio      float64                 `json:"duplicateRatio" binding:"required"`
-	HeadingCoverage     float64                 `json:"headingCoverage" binding:"required"`
-	EntityCount         float64                 `json:"entityCount" binding:"required"`
-	ReusedVectorCount   float64                 `json:"reusedVectorCount" binding:"required"`
-	ReusedVectorRatio   float64                 `json:"reusedVectorRatio" binding:"required"`
-	DurationMs          float64                 `json:"durationMs" binding:"required"`
-	Warnings            []KnowledgeAuditWarning `json:"warnings" binding:"required"`
-	SampleChunks        []KnowledgeSampleChunk  `json:"sampleChunks" binding:"required"`
-	CreatedAt           string                  `json:"createdAt" binding:"required"`
-}
-
 // MemoryHealthOverviewRecentManifestSamples describes a recent context manifest and its token usage.
 type MemoryHealthOverviewRecentManifestSamples struct {
 	RunID                 string  `json:"runId" binding:"required"`
@@ -236,45 +165,6 @@ type HitlPolicyView struct {
 	UpdatedAt                 string   `json:"updatedAt" binding:"required"`
 }
 
-// ListKnowledgeProjectsResult contains project-level knowledge audit summaries.
-type ListKnowledgeProjectsResult struct {
-	Items []KnowledgeProjectSummary `json:"items" binding:"required"`
-}
-
-// ListKnowledgeAuditsResult contains matching ingestion audits.
-type ListKnowledgeAuditsResult struct {
-	Items []KnowledgeIngestionAudit `json:"items" binding:"required"`
-}
-
-// PreviewKnowledgeAuditInput accepts text and source metadata for a quality preview.
-type PreviewKnowledgeAuditInput struct {
-	SourceTitle string `json:"sourceTitle" binding:"required"`
-	SourceKind  string `json:"sourceKind,omitempty" enums:"script,text_document,canvas_note"`
-	Text        string `json:"text" binding:"required"`
-	Persist     bool   `json:"persist,omitempty"`
-}
-
-// PreviewKnowledgeAuditResultReport contains the preview quality signals and excerpts.
-type PreviewKnowledgeAuditResultReport struct {
-	Status            string                  `json:"status" binding:"required"`
-	DetectedStructure string                  `json:"detectedStructure" binding:"required"`
-	ChunkCount        float64                 `json:"chunkCount" binding:"required"`
-	CharLenP50        float64                 `json:"charLenP50" binding:"required"`
-	CharLenP95        float64                 `json:"charLenP95" binding:"required"`
-	OrphanChunkRatio  float64                 `json:"orphanChunkRatio" binding:"required"`
-	DuplicateRatio    float64                 `json:"duplicateRatio" binding:"required"`
-	HeadingCoverage   float64                 `json:"headingCoverage" binding:"required"`
-	EntityCount       float64                 `json:"entityCount" binding:"required"`
-	FailureCode       string                  `json:"failureCode,omitempty"`
-	Warnings          []KnowledgeAuditWarning `json:"warnings" binding:"required"`
-	SampleChunks      []KnowledgeSampleChunk  `json:"sampleChunks" binding:"required"`
-}
-
-// PreviewKnowledgeAuditResult wraps the requested quality preview.
-type PreviewKnowledgeAuditResult struct {
-	Report PreviewKnowledgeAuditResultReport `json:"report" binding:"required"`
-}
-
 // ListRegisteredGradersResult contains the available suite graders.
 type ListRegisteredGradersResult struct {
 	Items []RegisteredGraderInfo `json:"items" binding:"required"`
@@ -290,7 +180,7 @@ type CreateEvalDatasetInput struct {
 	Slug        string `json:"slug" binding:"required"`
 	Name        string `json:"name" binding:"required"`
 	Description string `json:"description,omitempty"`
-	Domain      string `json:"domain" binding:"required" enums:"ingestion,routing,retrieval,hitl,e2e"`
+	Domain      string `json:"domain" binding:"required" enums:"routing,hitl,e2e"`
 }
 
 // ListEvalCasesResult contains the cases in the selected dataset.
@@ -359,32 +249,6 @@ type UpsertHitlPolicyInput struct {
 	ForceInterruptToolNames   []string `json:"forceInterruptToolNames" binding:"required"`
 	InterruptTimeoutSec       float64  `json:"interruptTimeoutSec" binding:"required"`
 }
-
-// @Summary 查询知识库项目
-// @ID listKnowledgeProjects
-// @Tags agent-governance
-// @Produce json
-// @Success 200 {object} ListKnowledgeProjectsResult
-// @Router /api/platform/agent-governance/knowledge/projects [get]
-
-// @Summary 查询知识入库审计
-// @ID listKnowledgeAudits
-// @Tags agent-governance
-// @Produce json
-// @Param projectId query string false "projectId"
-// @Param status query string false "status"
-// @Param limit query integer false "limit"
-// @Success 200 {object} ListKnowledgeAuditsResult
-// @Router /api/platform/agent-governance/knowledge/audits [get]
-
-// @Summary 预览知识入库质检
-// @ID previewKnowledgeAudit
-// @Tags agent-governance
-// @Produce json
-// @Accept json
-// @Param input body PreviewKnowledgeAuditInput true "请求参数"
-// @Success 200 {object} PreviewKnowledgeAuditResult
-// @Router /api/platform/agent-governance/knowledge/audit-preview [post]
 
 // @Summary 读取记忆概况
 // @ID getMemoryHealthOverview

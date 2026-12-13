@@ -1193,7 +1193,7 @@ declare namespace API {
 
   type CreateEvalDatasetInput = {
     description?: string;
-    domain: "ingestion" | "routing" | "retrieval" | "hitl" | "e2e";
+    domain: "routing" | "hitl" | "e2e";
     name: string;
     slug: string;
   };
@@ -3748,73 +3748,6 @@ declare namespace API {
 
   type Kind = "character" | "location" | "prop";
 
-  type KnowledgeAuditWarning = {
-    chunkIndices?: number[];
-    code: string;
-    message: string;
-  };
-
-  type KnowledgeIngestionAudit = {
-    charLenP50: number;
-    charLenP95: number;
-    chunkCount: number;
-    createdAt: string;
-    duplicateChunkCount: number;
-    duplicateRatio: number;
-    durationMs: number;
-    entityCount: number;
-    failureCode?: string;
-    generation?: string;
-    headingCoverage: number;
-    id: string;
-    indexMode: "lexical" | "semantic";
-    orgId: string;
-    orphanChunkCount: number;
-    orphanChunkRatio: number;
-    parserVersion: string;
-    projectId: string;
-    reusedVectorCount: number;
-    reusedVectorRatio: number;
-    sampleChunks: KnowledgeSampleChunk[];
-    sourceId: string;
-    sourceKind: "script" | "text_document" | "canvas_note";
-    sourceTitle: string;
-    sourceVersion: string;
-    status: "passed" | "warned" | "rejected" | "failed";
-    totalChars: number;
-    warnings: KnowledgeAuditWarning[];
-  };
-
-  type KnowledgeProjectSummary = {
-    avgDuplicateRatio: number;
-    avgHeadingCoverage: number;
-    avgOrphanRatio: number;
-    avgReusedVectorRatio: number;
-    distinctSources: number;
-    failedCount: number;
-    lastAuditedAt: string;
-    latestGeneration?: string;
-    latestIndexMode: "lexical" | "semantic";
-    orgId: string;
-    passedCount: number;
-    projectId: string;
-    rejectedCount: number;
-    totalAudits: number;
-    totalChunks: number;
-    warnedCount: number;
-  };
-
-  type KnowledgeSampleChunk = {
-    contextualHeader: string;
-    endOffset: number;
-    headingPath: string[];
-    isDuplicate: boolean;
-    isOrphan: boolean;
-    part: number;
-    preview: string;
-    startOffset: number;
-  };
-
   type LabelAllocation = {
     labelKind?: string;
     ordinal?: number;
@@ -4246,23 +4179,6 @@ declare namespace API {
 
   type ListHitlPoliciesResult = {
     items: HitlPolicyView[];
-  };
-
-  type listKnowledgeAuditsParams = {
-    /** projectId */
-    projectId?: string;
-    /** status */
-    status?: string;
-    /** limit */
-    limit?: number;
-  };
-
-  type ListKnowledgeAuditsResult = {
-    items: KnowledgeIngestionAudit[];
-  };
-
-  type ListKnowledgeProjectsResult = {
-    items: KnowledgeProjectSummary[];
   };
 
   type listMediaAssetsParams = {
@@ -5646,32 +5562,6 @@ declare namespace API {
     id: string;
   };
 
-  type PreviewKnowledgeAuditInput = {
-    persist?: boolean;
-    sourceKind?: "script" | "text_document" | "canvas_note";
-    sourceTitle: string;
-    text: string;
-  };
-
-  type PreviewKnowledgeAuditResult = {
-    report: PreviewKnowledgeAuditResultReport;
-  };
-
-  type PreviewKnowledgeAuditResultReport = {
-    charLenP50: number;
-    charLenP95: number;
-    chunkCount: number;
-    detectedStructure: string;
-    duplicateRatio: number;
-    entityCount: number;
-    failureCode?: string;
-    headingCoverage: number;
-    orphanChunkRatio: number;
-    sampleChunks: KnowledgeSampleChunk[];
-    status: string;
-    warnings: KnowledgeAuditWarning[];
-  };
-
   type previewLibraryMediaAssetParams = {
     /** 二进制素材条目UUID */
     item_id: string;
@@ -5958,7 +5848,6 @@ declare namespace API {
     next_after_part?: number;
     retrieval_mode?: string;
     script_index_pending?: boolean;
-    semantic_eligible?: boolean;
     status?: string;
   };
 

@@ -1,5 +1,5 @@
 import {expect, it} from '@jest/globals';
-import {RunEvidence} from '../src/modules/rag/run-evidence.store.js';
+import {RunEvidence} from '../src/modules/context/run-evidence.store.js';
 
 const pin = {
   kind: 'prop',

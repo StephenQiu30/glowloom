@@ -1,6 +1,6 @@
 # Agent 服务 AI 运行时网关与 Prisma 数据层设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与RAG协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：已确认（2026-12-03 定型独立 Agent 服务、Prisma 7 ORM 与 Vercel AI SDK 网关合同）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：已确认（2026-12-03 定型独立 Agent 服务、Prisma 7 ORM 与 Vercel AI SDK 网关合同）
 
 ## 1. 设计目标、约束与对应规格
 
@@ -23,7 +23,7 @@
 - **Go × Agent 权威分工**（沿用[设计48 §4.4](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)）：
   - **Go 持有**：模型目录、供应商连接、加密 API Key、模型发布与计价合同版本、项目权限校验、唯一积分钱包（余额/冻结/核销/释放流水）。
   - **Agent 网关持有**：运行态幂等派发记录（`agent.gateway_dispatches`）、逐次上游尝试轨迹（`agent.gateway_attempts`）、Redis 共享配额与渠道冷却、Vercel AI SDK 多 Provider 协议执行、Prompt Cache/思考链中间件、可信用量归一化与异步媒体 Temporal 等待。
-  - **项目 RAG Embedding**：迁移后由 Agent `GatewayOrchestratorService.generateEmbedding` 执行多供应商模型调用；项目索引与查询必须走专用 `AgentBusiness.ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding` 合同。Go 在该合同内按当前 `evidence_semantic_policy` 校验 generation、BudgetID、LimitCredits、用途（document/query）、release/profile，并负责项目预算冻结、唯一结算与 unknown reconciliation。通用 `ResolveDispatchPlan` 的 scope 钱包冻结不等价，不得用于项目 RAG。Agent 先经 Go 查询当前向量上下文；`agent_index_ready` 是独立逐项目读切换门禁，未回填/通过 canary 时继续走 Go 旧读路径。Embedding profile、维度与 release 必须固定绑定索引代次；当前 `ark_embedding` adapter 已在 Agent Gateway 实现，专用计划由 Go 返回维度、maxInput 与指令。切换验收仍须逐一核对所有已发布 Embedding route 的协议、用量和 unknown reconciliation parity；任何未等价 route 都阻止 canary。
+  - **项目资料读取**按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
 - **代码与目录规范硬约束**：
   - 严格遵循 **Google TypeScript Style Guide**（Strict ESM、NodeNext `.js` 相对扩展名、具名导出、`import type`、单引号、`PascalCase`/`lowerCamelCase`/`kebab-case`、接口无 `I` 前缀、禁 `any`、禁手写 `index.ts` barrel、禁无职责 `utils`）。
   - 严格遵循 **NestJS 11 官方模块化分层规范**（`@Module()` 边界清晰、薄 Controller、Service 编排用例、Repository 封装 Prisma、显式 Injection Token、使用 `ZodValidationPipe`，禁用 `class-validator`/`class-transformer`/Swagger/`@nestjs/axios`）。
@@ -110,7 +110,6 @@ agent/
 │   │   │   ├── business-mcp.client.ts          # MCP 客户端与受控传输
 │   │   │   ├── approval.client.ts              # 审批请求与回执校验
 │   │   │   └── run-identity.types.ts           # 请求身份字段
-│   │   ├── milvus/                             # 私有集合和受限项目索引分离
 │   │   └── observability/                      # 日志工厂、追踪上下文与 Langfuse 提示词注册
 │   └── modules/
 │       ├── gateway/                     # ★ Vercel AI SDK AI 运行时网关模块

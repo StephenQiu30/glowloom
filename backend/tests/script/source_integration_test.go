@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"testing"
@@ -96,6 +97,65 @@ func scriptCounts(t *testing.T, db *gorm.DB, pid uuid.UUID) (int64, int64, int64
 	return sources, versions, commands
 }
 
+type sourceEvent struct {
+	ID                                uuid.UUID
+	Topic, Payload, Action, RequestID string
+	Revision                          int64
+}
+
+// Project creation already emits Canvas events. Check the entire partition so
+// unexpected writes, deletions and replacements remain visible on every path.
+func sourceOutbox(t *testing.T, owner *gorm.DB, pid uuid.UUID) map[uuid.UUID]sourceEvent {
+	t.Helper()
+	var rows []sourceEvent
+	if err := owner.Raw(`SELECT id, topic, payload::text AS payload,
+        payload->'data'->>'action' AS action, payload->'data'->>'request_id' AS request_id,
+        (payload->'aggregate'->>'revision')::bigint AS revision
+        FROM infra.outbox WHERE partition_key=?`, pid.String()).Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	events := make(map[uuid.UUID]sourceEvent, len(rows))
+	for _, row := range rows {
+		events[row.ID] = row
+	}
+	return events
+}
+
+func checkSourcePublication(t *testing.T, owner *gorm.DB, in app.SourceCommand, before map[uuid.UUID]sourceEvent, revision int64) map[uuid.UUID]sourceEvent {
+	t.Helper()
+	after := sourceOutbox(t, owner, in.ProjectID)
+	for id, event := range before {
+		if after[id] != event {
+			t.Fatalf("existing outbox event %s changed or disappeared", id)
+		}
+	}
+	var changes, audits int
+	for id, event := range after {
+		if _, exists := before[id]; exists {
+			continue
+		}
+		switch {
+		case event.Topic == "glowloom.workspace.project_changed" && event.Revision == revision:
+			changes++
+		case event.Topic == "glowloom.audit.recorded" && event.Action == "script.source_"+string(in.Action) && event.RequestID == in.RequestID.String():
+			audits++
+		default:
+			t.Fatalf("unexpected outbox event %s (%s)", id, event.Topic)
+		}
+	}
+	if changes != 1 || audits != 1 {
+		t.Fatalf("expected one project change and one script audit, got %d and %d", changes, audits)
+	}
+	return after
+}
+
+func checkSourceOutboxUnchanged(t *testing.T, owner *gorm.DB, pid uuid.UUID, before map[uuid.UUID]sourceEvent) {
+	t.Helper()
+	if after := sourceOutbox(t, owner, pid); !maps.Equal(before, after) {
+		t.Fatalf("outbox changed without publication (before=%d after=%d)", len(before), len(after))
+	}
+}
+
 func TestScriptSourcePGImmutableFormatHistoryReplayAndActualCAS(t *testing.T) {
 	db, owner := scriptTestDB(t)
 	actor, pid := scriptActorProject(t, owner)
@@ -110,10 +170,12 @@ func TestScriptSourcePGImmutableFormatHistoryReplayAndActualCAS(t *testing.T) {
 	}
 	_, input := sourceCommand()
 	input.ProjectID = pid
+	events := sourceOutbox(t, owner, pid)
 	first, err := service.Write(t.Context(), scriptActor(actor), input)
 	if err != nil || first.ScriptRevision != 1 || first.ProjectRevision != 2 {
 		t.Fatal("first save", first, err)
 	}
+	events = checkSourcePublication(t, owner, input, events, 2)
 	firstBase, err := scriptStore(db).LoadBase(t.Context(), scriptActor(actor), pid, &first.VersionID)
 	if err != nil || len(firstBase.Sources) != 1 {
 		t.Fatal(err)
@@ -138,6 +200,7 @@ func TestScriptSourcePGImmutableFormatHistoryReplayAndActualCAS(t *testing.T) {
 	if err != nil || second.ScriptRevision != 2 || second.VersionID == first.VersionID {
 		t.Fatal("format save", second, err)
 	}
+	events = checkSourcePublication(t, owner, update, events, 3)
 	secondBase, err := scriptStore(db).LoadBase(t.Context(), scriptActor(actor), pid, nil)
 	if err != nil || secondBase.Version.ContentHash != firstBase.Version.ContentHash || secondBase.Version.DocumentSHA256 == firstBase.Version.DocumentSHA256 || secondBase.Sources[0].PreviousID == nil || *secondBase.Sources[0].PreviousID != firstBase.Sources[0].ID || secondBase.Sources[0].LineageID != lineage {
 		t.Fatal("format/lineage facts", secondBase, err)
@@ -146,6 +209,7 @@ func TestScriptSourcePGImmutableFormatHistoryReplayAndActualCAS(t *testing.T) {
 	if err != nil || replay.VersionID != first.VersionID || replay.ScriptRevision != 1 {
 		t.Fatal("durable original receipt", replay, err)
 	}
+	checkSourceOutboxUnchanged(t, owner, pid, events)
 	stale := update
 	stale.Key = uuid.New()
 	if _, err := service.Write(t.Context(), scriptActor(actor), stale); !errors.Is(err, app.ErrConflict) {
@@ -154,10 +218,7 @@ func TestScriptSourcePGImmutableFormatHistoryReplayAndActualCAS(t *testing.T) {
 	if s, v, c := scriptCounts(t, owner, pid); s != 2 || v != 2 || c != 2 {
 		t.Fatal("rejected CAS wrote", s, v, c)
 	}
-	var events int64
-	if err := owner.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key=?`, pid.String()).Scan(&events).Error; err != nil || events != 4 {
-		t.Fatal("project plus script audit atomic events", events, err)
-	}
+	checkSourceOutboxUnchanged(t, owner, pid, events)
 	if err := db.Exec(`UPDATE script.script_source SET title='illegal' WHERE project_id=?`, pid).Error; err == nil {
 		t.Fatal("runtime immutable source UPDATE allowed")
 	}

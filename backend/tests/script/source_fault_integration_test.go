@@ -45,29 +45,29 @@ func TestScriptSourcePGMissingFormalInsertRollsBackWholePublication(t *testing.T
 			objects := &sourceObjects{data: make(map[string][]byte)}
 			_, in := sourceCommand()
 			in.ProjectID = pid
+			events := sourceOutbox(t, owner, pid)
 			release := scriptNullInsert(t, owner, table, "project_id", pid)
 			service := app.NewSourceService(scriptStore(db), objects, time.Now)
 			if _, err := service.Write(t.Context(), scriptActor(actor), in); err == nil {
 				t.Fatal("missing immutable row published a successful receipt")
 			}
 			s, v, c := scriptCounts(t, owner, pid)
-			var revision, events, receipts int64
+			var revision, receipts int64
 			if err := owner.Raw(`SELECT revision FROM workspace.project WHERE id=?`, pid).Scan(&revision).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := owner.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key=?`, pid.String()).Scan(&events).Error; err != nil {
-				t.Fatal(err)
-			}
+			checkSourceOutboxUnchanged(t, owner, pid, events)
 			if err := owner.Raw(`SELECT count(*) FROM script.command_result WHERE actor_id=?`, actor.ID).Scan(&receipts).Error; err != nil {
 				t.Fatal(err)
 			}
-			if s != 0 || v != 0 || c != 1 || revision != 1 || events != 0 || receipts != 0 {
-				t.Fatalf("incomplete publication escaped rollback: sources=%d versions=%d command=%d revision=%d events=%d receipts=%d", s, v, c, revision, events, receipts)
+			if s != 0 || v != 0 || c != 1 || revision != 1 || receipts != 0 {
+				t.Fatalf("incomplete publication escaped rollback: sources=%d versions=%d command=%d revision=%d receipts=%d", s, v, c, revision, receipts)
 			}
 			release()
 			if _, err := service.Write(t.Context(), scriptActor(actor), in); err != nil {
 				t.Fatal("original key recovery", err)
 			}
+			checkSourcePublication(t, owner, in, events, 2)
 		})
 	}
 }

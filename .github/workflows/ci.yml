@@ -24,7 +24,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      GLOWLOOM_TEST_MILVUS_ORIGIN: http://127.0.0.1:19530
       GLOWLOOM_TEST_LOG_KAFKA_BROKERS: 127.0.0.1:9092
       GLOWLOOM_TEST_ANALYTICS_DSN: postgres://postgres@127.0.0.1:5432/glowloom_logs_ci?sslmode=disable
       # Metadata and worker-recovery tests share this isolated local COS protocol fixture.
@@ -57,7 +56,6 @@ jobs:
       GLOWLOOM_TEST_CANVAS_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_reference?sslmode=disable
       GLOWLOOM_TEST_REFERENCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_reference?sslmode=disable
       GLOWLOOM_TEST_WORKSPACE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_studio_inputs_test?sslmode=disable
-      GLOWLOOM_TEST_RAG_AGENT_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_studio_inputs_test?sslmode=disable
       GLOWLOOM_TEST_EXISTING_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_governance?sslmode=disable
       GLOWLOOM_TEST_MEDIA_STORE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_media_store_test?sslmode=disable
       GLOWLOOM_TEST_GOVERNANCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_governance?sslmode=disable
@@ -126,6 +124,7 @@ jobs:
           baseline="$RUNNER_TEMP/proto-baseline"
           mkdir -p "$baseline"
           git -C .. archive "$base" -- backend/buf.yaml backend/api/proto | tar -x -C "$baseline"
+          bash ../.github/verify-agent-retirement.sh "$baseline/backend"
           buf breaking --against "$baseline/backend"
           generated="$RUNNER_TEMP/proto-generated"
           buf generate --output "$generated"
@@ -232,8 +231,6 @@ jobs:
       - name: Check Agent and build the entry point used by Go tests
         if: env.FULL_REGRESSION == 'true'
         working-directory: agent
-        env:
-          GLOWLOOM_TEST_AGENT_MILVUS_ORIGIN: ${{ env.GLOWLOOM_TEST_MILVUS_ORIGIN }}
         run: |
           pnpm lint
           pnpm format:check
@@ -345,21 +342,28 @@ jobs:
             '{endpoint: $endpoint, bucket: $bucket, access_key: $access_key, secret_key: $secret_key, region: "us-east-1"}' \
             > "$RUNNER_TEMP/document-storage.json"
           document_storage_config="$(jq '.profiles["test-main"].bucket = "glowloom-receipt-test"' <<< "$GLOWLOOM_OBJECT_STORAGE_CONFIG")"
+          GLOWLOOM_TEST_SCRIPT_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_script_recovery_ci_test?sslmode=disable' \
+          GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
+          GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
+            go test -race -count=1 -json ./tests/script | tee "$RUNNER_TEMP/private-storage.jsonl"
           GLOWLOOM_TEST_DOCUMENT_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_document_ci_test?sslmode=disable&options=-c%20role%3Dglowloom_app' \
           GLOWLOOM_TEST_DOCUMENT_OWNER_DSN='postgres://postgres@127.0.0.1:5432/glowloom_document_ci_test?sslmode=disable' \
-          GLOWLOOM_TEST_SCRIPT_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_script_recovery_ci_test?sslmode=disable' \
           GLOWLOOM_TEST_LIBRARY_OWNER_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_library?sslmode=disable' \
           GLOWLOOM_TEST_MEDIA_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_library?sslmode=disable&options=-c%20role%3Dglowloom_app' \
           GLOWLOOM_TEST_OPERATION_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_stage_handoff_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
-            go test -race -count=1 -json ./tests/media ./tests/script ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|AgentEpisodePlanPinsFormalEpisodeAndConfirmedReferences|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|MediaToolRetained.*|MediaPurgeIndependentCanvasFenceRetainsUnknownAndReleasesOnlyAfterCancel|PersonalUpload(ConcurrentAcceptanceHasOneOriginalAndLibraryRevision|RechecksRevocationBeforePublishing)|M1StagedIngestPrivateImageCreatesOneCandidate|TerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived|StorageDepthRemovalUsesCurrentAttemptAndRetiredEvidence|DepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery|StorageAcceptedPrivateCopyRequiresCleanupAndPrivateTargetBeforeRealRemoval|StorageCancelledCopyRemovalUsesCoordinatorLockOrder)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
+            go test -race -count=1 -json ./tests/media ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|MediaToolRetained.*|MediaPurgeIndependentCanvasFenceRetainsUnknownAndReleasesOnlyAfterCancel|PersonalUpload(ConcurrentAcceptanceHasOneOriginalAndLibraryRevision|RechecksRevocationBeforePublishing)|M1StagedIngestPrivateImageCreatesOneCandidate|TerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived|StorageDepthRemovalUsesCurrentAttemptAndRetiredEvidence|DepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery|StorageAcceptedPrivateCopyRequiresCleanupAndPrivateTargetBeforeRealRemoval|StorageCancelledCopyRemovalUsesCoordinatorLockOrder)$' | tee -a "$RUNNER_TEMP/private-storage.jsonl"
           GLOWLOOM_TEST_OBJECT_STORAGE=1 \
           GLOWLOOM_TEST_MEDIA_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_media_ingest_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
             go test -race -count=1 -json ./tests/media -run '^TestMediaIngest(PersistsOneCandidateAndModeratesExactlyOnce|AndModerationUnderRuntimeRole)$' | tee -a "$RUNNER_TEMP/private-storage.jsonl"
-          if jq -s -e 'any(.[]; .Action == "skip")' "$RUNNER_TEMP/private-storage.jsonl"; then
+          if ! jq -es '
+            all(.[]; .Action != "skip")
+            and any(.[]; .Action=="pass" and .Test=="TestScriptSourcePGMissingFormalInsertRollsBackWholePublication")
+            and any(.[]; .Action=="pass" and .Test=="TestScriptSourcePGImmutableFormatHistoryReplayAndActualCAS")
+          ' "$RUNNER_TEMP/private-storage.jsonl" > /dev/null; then
             echo "Private storage regressions must run with PostgreSQL and the COS fixture"
             exit 1
           fi
@@ -373,9 +377,9 @@ jobs:
               and all($ai[]; .Action!="skip")
               and any(.[]; .Action=="pass" and .Test=="TestEditorUploadRecoveryIsPrivateAndReauthorized")
               and any(.[]; .Action=="pass" and .Test=="TestLegacyBibleLocationPreservesLongNameHashAndDraftReference")
-              and any(.[]; .Action=="pass" and .Test=="TestProjectRAGIndexesSearchesAndFencesOriginalReceipts")
-              and any(.[]; .Action=="pass" and .Test=="TestProjectRAGIndexesSearchesAndFencesOriginalReceipts/Agent_rebuilds_through_Temporal_and_rolls_back_to_lexical")
               and any(.[]; .Action=="pass" and .Test=="TestKafkaRequestLookupAfterIndexRecovery")
+              and any(.[]; .Action=="pass" and .Test=="TestProjectEvidenceReview")
+              and any(.[]; .Action=="pass" and .Test=="TestProjectEvidenceHTTPResolvesOnlyCurrentProjectSources")
               and any(.[]; .Action=="pass" and .Test=="TestProjectTextPublishesLocatedEvidenceAndExpiresReceipts")
               and any(.[]; .Action=="pass" and .Test=="TestProjectTextWithdrawalFiltersAgentHistoryAndLiveEvents")
           ' "$race_log" > /dev/null || {

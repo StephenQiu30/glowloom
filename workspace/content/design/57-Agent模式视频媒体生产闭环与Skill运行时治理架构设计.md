@@ -1,9 +1,9 @@
 # Agent 模式视频媒体生产闭环与 Skill 运行时治理架构设计
 
 > **状态**：2026-12-07 · 架构设计评审稿（待评审确认后执行全栈改造）。
-> **关联文档**：[需求39 · Agent 模式视频媒体生产闭环与 Skill 运行时治理需求](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md) · [PRD40 · Agent 模式视频媒体生产闭环与 Skill 运行时治理](../prd/40-Agent模式视频媒体生产闭环与Skill运行时治理.md#media-ac) · [设计56 · Agent 意图识别与工具调用及任务编排架构设计](56-Agent意图识别与工具调用及任务编排架构设计.md) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](55-Agent短期记忆与长期记忆架构设计.md)
+> **关联文档**：[需求39 · Agent 模式视频媒体生产闭环与 Skill 运行时治理需求](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md) · [PRD40 · Agent 模式视频媒体生产闭环与 Skill 运行时治理](../prd/40-Agent模式视频媒体生产闭环与Skill运行时治理.md#media-ac) · [设计56 · Agent 意图识别与工具调用及任务编排架构设计](56-Agent意图识别与工具调用及任务编排架构设计.md) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](55-Agent短期记忆与长期记忆架构设计.md)
 
-本设计承接[需求39](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md)的全部软件需求规格（`FR-MEDIA-01`～`08`、`NFR-MEDIA-01`～`04`、`DR-MEDIA-01`、`IR-MEDIA-01`），作为[设计56](56-Agent意图识别与工具调用及任务编排架构设计.md)与[设计48](48-Agent服务Pi架构与技术选型设计.md)的专项补强设计，打通 **Go MCP 多参考视频报价 → Skill 运行时工具契约与向量治理 → 意图/工具/DAG 审批与审计一致性 → 前端对话内视频实时播放与画布采用** 全链路闭环。
+本设计承接[需求39](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md)的全部软件需求规格（`FR-MEDIA-01`～`08`、`NFR-MEDIA-01`～`04`、`DR-MEDIA-01`、`IR-MEDIA-01`），作为[设计56](56-Agent意图识别与工具调用及任务编排架构设计.md)与[设计48](48-Agent服务Pi架构与技术选型设计.md)的专项补强设计，打通 **Go MCP 多参考视频报价 → Skill 运行时工具契约与目录治理 → 意图/工具/DAG 审批与审计一致性 → 前端对话内视频实时播放与画布采用** 全链路闭环。
 
 ---
 
@@ -22,7 +22,7 @@
 | --- | --- | --- | --- |
 | [需求39](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md) | `FR-MEDIA-01`、`FR-MEDIA-02`、`DR-MEDIA-01` | Go MCP `quoteInput.MediaInputs` 透传、分镜 `ConfirmKey` 兼容、`productionOperationsSnapshot` 兼容 | Go Backend（`backend/internal/app/agent/`） |
 | [需求39](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md) | `FR-MEDIA-03`、`FR-MEDIA-06`、`FR-MEDIA-07`、`IR-MEDIA-01` | 意图正则扩展、全量工具白名单对齐、DAG `waiting_approval` 挂起、`context_manifests` 延后落库、`shot_delivery` 门禁、`PipelineRegistry` 桥接 | Agent Runtime（`agent/src/modules/orchestration/`、`tool-calling/`、`session/`） |
-| [需求39](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md) | `FR-MEDIA-04`、`FR-MEDIA-05`、`NFR-MEDIA-02` | `toolsFor([])` 修复、`canvas-scene-builder` 前缀与 `effect` 修复、`main.ts` Provider 兜底与去重、全量 Skill 向量索引、`skillInventoryText` 纳管预算、清理 `canvas-drafts.helper.ts`、`short-drama-produce` 协议更新 | Agent Skill Runtime（`agent/src/modules/skill/`、`agent/resources/skills/`、`agent/src/main.ts`） |
+| [需求39](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md) | `FR-MEDIA-04`、`FR-MEDIA-05`、`NFR-MEDIA-02` | `toolsFor([])` 修复、`canvas-scene-builder` 前缀与 `effect` 修复、`main.ts` Provider 兜底与去重、授权 Skill 目录匹配、`skillInventoryText` 纳管预算、清理 `canvas-drafts.helper.ts`、`short-drama-produce` 协议更新 | Agent Skill Runtime（`agent/src/modules/skill/`、`agent/resources/skills/`、`agent/src/main.ts`） |
 | [需求39](../requirement/39-Agent模式视频媒体生产闭环与Skill运行时治理需求.md) | `FR-MEDIA-08` | 审批卡片去误导、审批后单条/批量 `<ConversationResults>` 视频播放与 `onAdopt` 采用、`params.ratio` 兼容、`generationKind` 可选 Skill | Frontend（`frontend/src/components/conversations/`、`generation/`） |
 
 ### 1.3 不可违背的架构约束与未知项
@@ -76,7 +76,7 @@ sequenceDiagram
   FE-->>Creator: 对话内直接播放生成视频 + 一键「采用到画布」
 ```
 
-### 2.2 Skill 运行时加载、工具契约与向量推荐闭环
+### 2.2 Skill 运行时加载、工具契约与词法推荐闭环
 
 ```mermaid
 flowchart TB
@@ -84,12 +84,12 @@ flowchart TB
   Reg --> Branch{"用户是否显式勾选 Skill?"}
   Branch -->|"是: 领域契约 Skill\n如 canvas-scene-builder"| DomainCheck["pinBusinessToolSchemas\n兼容裸名 canvas_* 与 glowloom_*\n校验非 billable read/write 效应"]
   Branch -->|"是: 方法型 Skill\n如 short-drama-produce"| MethodCheck["allowedTools=[] 时不清空工具\n走 Role ∩ Intent 裁剪"]
-  Branch -->|"否: 未选 Skill"| Unpinned["IntentRouter + PrivateVectorIndex.searchSkills\n(全量目录索引，防单条投毒)"]
+  Branch -->|"未指定 Skill"| Unpinned["按当前授权目录做词法匹配"]
   Unpinned --> Budget["ContextAssembler.skillInventoryText\n纳入 TokenBudget；direct 问答跳过注入"]
   DomainCheck --> Exec["PiProducer / TaskOrchestrator 执行"]
   MethodCheck --> Exec
   Budget --> Exec
-  Exec --> Finish["收口: 写入完整 ContextManifest.orchestration\n+ 异步全量刷新 Skill 向量索引"]
+  Exec --> Finish["写入 ContextManifest.orchestration"]
 ```
 
 ---
@@ -102,7 +102,7 @@ flowchart TB
 | --- | --- | --- |
 | **Go 控制面与 MCP 工具层** | `backend/internal/app/agent/{creation.go,gateway_tools.go,goal_completion.go}` | 维护 `quoteInput.MediaInputs` Schema 与网关透传、Agent 渠道分镜确认鉴权与画布快照兼容，保持 Go 唯一业务事实权威。 |
 | **Agent Skill 运行时层** | `agent/src/main.ts`、`agent/src/modules/skill/{skill-contract.adapter.ts,skill-parser.service.ts,skill-domains.loader.ts}`、`agent/src/modules/session/canvas-drafts.helper.ts`、`agent/resources/skills/short-drama-produce/SKILL.md` | 负责 Skill 目录兜底发现、工具名称/效应契约解析、方法型 Skill 工具保留、预算化技能清单与平台原生生产指令。 |
-| **Agent 编排与记忆审计层** | `agent/src/modules/orchestration/{intent-router.service.ts,task-planner.service.ts,task-orchestrator.service.ts}`、`agent/src/modules/tool-calling/{tool-orchestrator.service.ts,tool-policy.service.ts}`、`agent/src/modules/session/{session.service.ts,media-planning.helper.ts}`、`agent/src/modules/pi/pi-producer.service.ts` | 负责自然语言视频意图识别、全量 MCP 工具域白名单对齐、`shot_delivery` 门禁、DAG 审批挂起同步、静态 `PipelineRegistry` 桥接、全量 Skill 向量索引与完整 `ContextManifest` 审计落库。 |
+| **Agent 编排与记忆审计层** | `agent/src/modules/orchestration/{intent-router.service.ts,task-planner.service.ts,task-orchestrator.service.ts}`、`agent/src/modules/tool-calling/{tool-orchestrator.service.ts,tool-policy.service.ts}`、`agent/src/modules/session/{session.service.ts,media-planning.helper.ts}`、`agent/src/modules/pi/pi-producer.service.ts` | 负责自然语言视频意图识别、全量 MCP 工具域白名单对齐、`shot_delivery` 门禁、DAG 审批挂起同步、静态 `PipelineRegistry` 桥接、授权 Skill 目录匹配与完整 `ContextManifest` 审计落库。 |
 | **前端对话与生成展示层** | `frontend/src/components/conversations/{conversation-state.ts,conversation-thread.tsx,conversation-result.tsx,use-conversation.ts}`、`frontend/src/components/generation/task-detail.tsx` | 负责审批态报价清晰展示、审批后单条/批量视频任务内嵌轮询与播放、画布采用回调、视频 `ratio` 比例还原与可选 Skill 放开。 |
 
 ---
@@ -150,8 +150,8 @@ flowchart TB
    - `skill-contract.adapter.ts` + `pinBusinessToolSchemas`：当工具来自内置已审核 Skill 的 `glowloom.tools` 声明时，由 `pinBusinessToolSchemas` 从 Go MCP 权威 `_meta.effect` 读取并锁定为 `'read'` 或 `'write'`（严格拒绝 `'billable'` 与确认类工具，且 `studioPhrases` 自动匹配路径保持纯只读红线），让 `canvas-scene-builder` 的 `canvas_create_scene` / `canvas_patch_nodes` 正常通过 `domainTools` 校验。
 3. **修复生产 Skill 兜底加载与 `SkillModule` 去重（`FR-MEDIA-04`）**：
    - `agent/src/main.ts` L209–215：始终将 `localProvider` 与 `mountedProvider` 传入 `DynamicSkillRegistryService`（利用其内部已有的 `[local, mounted, db]` 合并顺序，在 `localOverride=false` 时 DB 仍覆盖 Local，未同步 DB 时自动回退内置 33 个 Skill）；移除 L584 重复且未使用的第二个 `DynamicSkillRegistryService` 构造。
-4. **修复 Skill 向量单条投毒、预算化清单与遗留冲突（`FR-MEDIA-05`）**：
-   - `persistPostRunMemoryAndSkills`：改用 `this.dynamicSkills.discover(params.identity.projectId)` 获取完整目录后构建 `SkillIndexDocument[]`（携带真实 `version`、`deliveryKind` 与 `studioPhrases`），仅当全量目录哈希变化时写入 `PrivateVectorIndexService.indexSkills`；同样在 `IntentRouterService` 入参中透传完整目录摘要而非单条 `packages`。
+4. **修复 Skill 单项偏置、预算化清单与遗留冲突（`FR-MEDIA-05`）**：
+   - IntentRouterService 使用本轮授权目录和原始触发词，保留显式选择优先级。上一轮选中的 Skill 不影响本轮候选范围。
    - `PiProducer` 与 `ContextAssemblerService`：在 `direct` 纯问答轮次不注入全量 33 Skill 清单；在非直答未选 Skill 轮次，将精简版（Top 推荐 + 同入口单行摘要）经 `ContextAssemblerService.skillInventoryText` 纳入 `TokenBudgetService` 核算，防止约 5K Token 静默溢出。
    - `canvas-drafts.helper.ts`：删除遗留硬编码 `skills` 表（`episode-script-analysis` / `chapter-asset-extraction` / `short-drama-storyboard`），完全以 `glowloom.delivery === 'canvas-cards'` 为唯一事实来源。
    - `session.service.ts`：优先采用 `domain?.runtime?.reasoningEffort`（如 `canvas-scene-builder` 的 `medium`），缺省再按 `deliveryKind` 推导。
@@ -202,7 +202,7 @@ flowchart TB
 | --- | --- |
 | 模型在 `media_inputs` 中传入伪造或跨项目 `media_asset_id` | Go 网关事务内校验项目与作用域归属，直接拒绝并返回结构化错误，不产生任何预留扣费。 |
 | 生产环境未提前运行 `pnpm skills:sync` | `DynamicSkillRegistryService` 自动回退 `localProvider` 加载内置 33 个 Skill，服务零降级可用。 |
-| Milvus 不可用或嵌入模型未就绪 | `PrivateVectorIndexService.searchSkills` 自动使用全量目录词法匹配，不阻塞意图路由，也不发生单条投毒。 |
+| 当前目录无匹配 | 不推荐 Skill，保留通用处理或澄清 |
 | `planned_dag` 中间步骤触发 `operation_propose` | `approvalHandedOff` 标记驱动当前步骤优雅转 `waiting_approval` 并停止后续未审批步骤，绝不静默跳过或继续消费工具预算。 |
 | `shot_delivery_propose`/`shot_delivery_create` 尚未接入 Temporal | 由 `ToolPolicyService` 硬拦截，不向模型暴露，防止触发 Go 审批屏障死锁。 |
 

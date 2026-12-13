@@ -32,14 +32,8 @@ type SkillCatalogStore interface {
 // DispatchControlPlane provides Go-owned model catalog resolution, credential unsealing,
 // wallet credit freezing, and idempotent settlement to the Agent AI Runtime Gateway.
 type DispatchControlPlane interface {
-	ValidateProjectEvidenceCandidates(context.Context, *agentpb.ValidateProjectEvidenceCandidatesRequest) (*agentpb.ValidateProjectEvidenceCandidatesResponse, error)
-	PrepareProjectEvidenceIndexPage(context.Context, *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceIndexPage, error)
-	CommitProjectEvidenceIndexPage(context.Context, *agentpb.CommitProjectEvidenceIndexPageRequest) (*agentpb.ProjectEvidenceIndexPageResult, error)
 	ResolveDispatchPlan(ctx context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error)
 	SettleDispatch(ctx context.Context, req *agentpb.SettleDispatchRequest) (*agentpb.SettleDispatchResponse, error)
-	GetProjectEvidenceIndexContext(ctx context.Context, req *agentpb.ProjectEvidenceIndexContextRequest) (*agentpb.ProjectEvidenceIndexContextResponse, error)
-	ResolveProjectEvidenceEmbeddingPlan(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error)
-	SettleProjectEvidenceEmbedding(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingSettleRequest) (*agentpb.SettleDispatchResponse, error)
 }
 
 // ServerOption configures optional capabilities on BusinessServer.
@@ -257,30 +251,6 @@ func (s *BusinessServer) SettleDispatch(ctx context.Context, req *agentpb.Settle
 	return s.dispatch.SettleDispatch(ctx, req)
 }
 
-// GetProjectEvidenceIndexContext returns current vector-space metadata after Go authorization.
-func (s *BusinessServer) GetProjectEvidenceIndexContext(ctx context.Context, req *agentpb.ProjectEvidenceIndexContextRequest) (*agentpb.ProjectEvidenceIndexContextResponse, error) {
-	if s.dispatch == nil {
-		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
-	}
-	return s.dispatch.GetProjectEvidenceIndexContext(ctx, req)
-}
-
-// ResolveProjectEvidenceEmbeddingPlan admits an embedding against the Go-owned project policy budget.
-func (s *BusinessServer) ResolveProjectEvidenceEmbeddingPlan(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
-	if s.dispatch == nil {
-		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
-	}
-	return s.dispatch.ResolveProjectEvidenceEmbeddingPlan(ctx, req)
-}
-
-// SettleProjectEvidenceEmbedding validates project ownership before using Go's unique settlement ledger.
-func (s *BusinessServer) SettleProjectEvidenceEmbedding(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingSettleRequest) (*agentpb.SettleDispatchResponse, error) {
-	if s.dispatch == nil {
-		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
-	}
-	return s.dispatch.SettleProjectEvidenceEmbedding(ctx, req)
-}
-
 func mapDomainError(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrInvalid):
@@ -294,28 +264,4 @@ func mapDomainError(err error) error {
 	default:
 		return status.Error(codes.Internal, err.Error())
 	}
-}
-
-// PrepareProjectEvidenceIndexPage serves settled vectors for a live indexing lease.
-func (s *BusinessServer) PrepareProjectEvidenceIndexPage(ctx context.Context, req *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceIndexPage, error) {
-	if s.dispatch == nil {
-		return nil, status.Error(codes.Unavailable, "project evidence control plane unavailable")
-	}
-	return s.dispatch.PrepareProjectEvidenceIndexPage(ctx, req)
-}
-
-// CommitProjectEvidenceIndexPage acknowledges writes after the Go fence is rechecked.
-func (s *BusinessServer) CommitProjectEvidenceIndexPage(ctx context.Context, req *agentpb.CommitProjectEvidenceIndexPageRequest) (*agentpb.ProjectEvidenceIndexPageResult, error) {
-	if s.dispatch == nil {
-		return nil, status.Error(codes.Unavailable, "project evidence control plane unavailable")
-	}
-	return s.dispatch.CommitProjectEvidenceIndexPage(ctx, req)
-}
-
-// ValidateProjectEvidenceCandidates verifies vector IDs without returning source text.
-func (s *BusinessServer) ValidateProjectEvidenceCandidates(ctx context.Context, req *agentpb.ValidateProjectEvidenceCandidatesRequest) (*agentpb.ValidateProjectEvidenceCandidatesResponse, error) {
-	if s.dispatch == nil {
-		return nil, status.Error(codes.Unavailable, "project evidence control plane unavailable")
-	}
-	return s.dispatch.ValidateProjectEvidenceCandidates(ctx, req)
 }

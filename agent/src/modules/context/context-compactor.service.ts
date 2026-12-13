@@ -156,7 +156,7 @@ export interface SessionCompactionResult {
  *    uncompacted turns outside the protected 4-turn tail into structured
  *    `agent.context_summaries` (strict 64-char SHA-256 digests), performs
  *    Roll-up compaction when active summaries exceed 4, and returns invalidated
- *    summary IDs for Milvus synchronization.
+ *    summary IDs for the compaction result.
  */
 @Injectable()
 export class ContextCompactorService {

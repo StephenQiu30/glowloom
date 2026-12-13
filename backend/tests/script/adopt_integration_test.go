@@ -221,6 +221,4 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 	browse.Text = "戒指"
 	_, err = evidencepg.Search(db, project, browse)
 	require.ErrorIs(t, err, evidence.ErrInvalid)
-	_, err = evidencepg.ReadEmbeddingPassage(db, project, secondPage.Items[0].Reference)
-	require.ErrorIs(t, err, evidencepg.ErrStale, "an adopted episode passage stays lexical only")
 }

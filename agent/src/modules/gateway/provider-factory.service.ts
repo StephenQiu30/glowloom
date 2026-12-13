@@ -189,7 +189,7 @@ export class ProviderFactoryService {
         !embeddingInstruction?.trim()
       ) {
         throw new PreSendProviderConfigurationError(
-          'Go project embedding plan omitted the Ark model contract',
+          'Go embedding plan omitted the Ark model contract',
         );
       }
       return this.createArkEmbeddingModel({
@@ -255,7 +255,7 @@ export class ProviderFactoryService {
       async doEmbed({values, abortSignal}) {
         if (values.length !== 1 || !values[0]?.trim()) {
           throw new PreSendProviderConfigurationError(
-            'Ark project embedding accepts exactly one non-empty text value',
+            'Ark embedding accepts exactly one non-empty text value',
           );
         }
         const response = await controlledFetch(

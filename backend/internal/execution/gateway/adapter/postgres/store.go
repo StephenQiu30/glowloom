@@ -182,7 +182,8 @@ func (s *Store) Read(ctx context.Context, scope, id uuid.UUID) (domain.Record, e
 		}
 		var err error
 		record, err = scanRecord(tx, id)
-		if owner.Origin == domain.EmbeddingOrigin && record.Receipt != nil {
+		// Never expose the contents of previously billed private embedding receipts.
+		if owner.Origin == "project_rag" && record.Receipt != nil {
 			record.Receipt.Body = json.RawMessage("null")
 		}
 		if err == nil && record.Scope != scope {

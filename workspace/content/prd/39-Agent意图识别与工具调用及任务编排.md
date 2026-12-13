@@ -1,6 +1,6 @@
 # Agent 意图识别与工具调用及任务编排
 
-> 2026-12-11 · 产品评审稿增补。主设计为[设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md)，需求来源为[需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)。跨领域依赖：[设计53 · Agent 推理链路与工具调用及 MCP 与 RAG 协同](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](../design/55-Agent短期记忆与长期记忆架构设计.md) · [PRD35 · AI 短剧制作多 Agent 编排](35-AI短剧制作多Agent编排.md) · [PRD38 · Agent 短期记忆与长期记忆](38-Agent短期记忆与长期记忆.md)。实施计划：[Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)。
+> 2026-12-11 · 产品评审稿增补。主设计为[设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md)，需求来源为[需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md)。跨领域依赖：[设计53 · Agent 推理链路与工具调用及 MCP 与项目取证](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计55 · Agent 短期记忆与长期记忆架构设计](../design/55-Agent短期记忆与长期记忆架构设计.md) · [PRD35 · AI 短剧制作多 Agent 编排](35-AI短剧制作多Agent编排.md) · [PRD38 · Agent 短期记忆与长期记忆](38-Agent短期记忆与长期记忆.md)。实施计划：[Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)。
 
 <a id="module-prds"></a>
 
@@ -58,7 +58,7 @@ PRD39 承接跨模块用户旅程和集成验收，保留既有 AC-ORCH 编号�
 
 | 优先级 / 批次 | 交付项 | 关联 SRS 与主设计 | 价值与前置依赖 |
 | --- | --- | --- | --- |
-| **P0（首批）** | 两级意图路由器（`IntentRouterService`）、Skill 语义推荐、三档复杂度分流与低置信度澄清 | `FR-ORCH-01`、`FR-ORCH-02`、`NFR-ORCH-02` · [设计56 §4.1](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#intent-router) | 解决盲跑与简单问答过重问题；复用现有网关与 `PrivateVectorIndexService` |
+| **P0（首批）** | 两级意图路由器（`IntentRouterService`）、Skill 词法推荐、三档复杂度分流与低置信度澄清 | `FR-ORCH-01`、`FR-ORCH-02`、`NFR-ORCH-02` · [设计56 §4.1](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#intent-router) | 解决盲跑与简单问答过重问题；复用现有网关与 本地词法匹配 |
 | **P0（首批）** | 意图驱动动态工具裁剪与统一工具执行监督器（`ToolOrchestratorService`） | `FR-ORCH-03`、`FR-ORCH-04`、`NFR-ORCH-01` · [设计56 §4.2](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#tool-orchestrator) | 显著降低工具误调、Token 浪费与只读瞬时失败中断 |
 | **P0（首批）** | 动态 `TaskPlan` 规划与 DAG 拓扑调度器（`TaskOrchestratorService`，收口 `PipelineRegistry`）、单步失败局部重规划与 Critic 自检 | `FR-ORCH-05`、`FR-ORCH-06`、`FR-ORCH-07`、`NFR-ORCH-03` · [设计56 §4.3、§4.4](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#task-orchestrator) | 打通复杂多域任务自动编排与容错恢复 |
 | **P1（同版或紧随）** | SSE 计划流事件（`intent.classified` / `plan.created` / `plan.step.updated`）、`context_manifests` 零 DDL 审计与前端「任务编排计划」卡片 | `FR-ORCH-08`、`NFR-ORCH-04`、`DR-ORCH-01`、`IR-ORCH-01` · [设计56 §4.5](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#plan-observability) | 让复杂任务推进透明可感、刷新可回放、线上可排查 |
@@ -81,7 +81,7 @@ PRD39 承接跨模块用户旅程和集成验收，保留既有 AC-ORCH 编号�
 
 | 规则 ID | 规则内容 | 对应状态与异常反馈 |
 | --- | --- | --- |
-| `BR-ORCH-01` | **显式选择绝对优先**：当创作者手动勾选了特定 Skill 或从短剧工作室特定按钮发起任务时，系统严格以显式契约为主，不擅自切走领域。 | 仅在未显式指定时启用自动意图路由与 Skill 语义推荐。 |
+| `BR-ORCH-01` | **显式选择绝对优先**：当创作者手动勾选了特定 Skill 或从短剧工作室特定按钮发起任务时，系统严格以显式契约为主，不擅自切走领域。 | 仅在未显式指定时启用自动意图路由与 Skill 词法推荐。 |
 | `BR-ORCH-02` | **轻量不打扰、复杂必透明**：`direct` 简单问答不显示任务计划卡片；`planned_dag` 复合任务必须在执行第一步前即展示完整步骤列表并实时更新状态。 | 刷新页面后从 `run.completed` / `run.failed` 恢复终态计划卡片，保持视觉一致。 |
 | `BR-ORCH-03` | **只读可重试、写操作不盲重、计费必审批**：只读检索遇短暂超时自动静默重试；写操作绝不盲目重复提交；计费步骤必定进入「等待确认」。 | 审批被拒或超时后，该步标为已取消/驳回，已完成的非计费步骤成果保持可用并诚实说明。 |
 | `BR-ORCH-04` | **缺关键参数先澄清**：当低置信度写/改稿请求缺少必要目标（如哪一集、哪张画布节点）时，不猜想执行，直接用一句清晰的话请创作者指定目标。 | 创作者补充目标后，下一轮结合会话上下文自动推进执行。 |
@@ -139,7 +139,7 @@ PRD39 承接跨模块用户旅程和集成验收，保留既有 AC-ORCH 编号�
    - `planned_dag` 触发占比、平均步数、重规划触发率、Critic 修正率与复合任务完成率；
    - `direct` / `tool_loop` / `planned_dag` 三档各自的首字时延（TTFT）与端到端耗时分位值。
 2. **人工盲测复盘**：上线首周抽取 20 组跨多域复合对话与 10 组边界歧义样本，对照 `agent.context_manifests` 与 Langfuse Trace 复核路由准确性、工具裁剪是否过严以及计划拆分粒度是否合理，用于校准 `OPEN-ORCH-01`（计划是否需要前置确认）与 `OPEN-ORCH-02`（澄清阈值）。
-3. **发布与回退**：具体灰度顺序、验证脚本与回退开关由 [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) 维护；Agent Runtime 和 RAG 迁移仍按 [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) 的既有范围执行。
+3. **发布与回退**：具体灰度顺序、验证脚本与回退开关由 [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) 维护；Agent Runtime 和项目检索退役仍按 [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) 的既有范围执行。
 
 [返回 PRD 导航](00-PRD导航.md) · [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) · [主设计56](../design/56-Agent意图识别与工具调用及任务编排架构设计.md)
 
