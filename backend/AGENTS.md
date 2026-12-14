@@ -6,3 +6,5 @@
 - 以 [Google Go Style Guide](https://google.github.io/styleguide/go/guide) 为编码与评审准则。加上下文时保留可判定的错误链，沿调用链传递 `context.Context`。后台任务须有明确的所有者、取消条件和退出策略。
 - 接口形状在拥有者的 Handler/DTO 或 `.proto` 中修改，再经项目生成命令更新下游合同。用模块公开接口或真实协议入口验证行为。应用适用的 [Go CI 门禁](../.github/workflows/ci.yml)。
 - 按数据库所有权维护表结构。单体使用 [schema.sql](db/schema.sql)，独立 Canvas 服务使用 [canvas.sql](db/canvas.sql)，两者通过 `\ir` 加载各自模块和共享定义。存量库由授权管理员在发布前核对实际结构并受控升级。服务启动和运行阶段保持无 DDL，空库初始化只用于新库。
+
+- 修改画布访问前对照[设计59](../workspace/content/design/59-独立Canvas服务架构设计.md)核对目标库和命令入口。独立画布经生命周期 RPC 和授权接口协作，避免新增跨库直写。

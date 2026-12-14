@@ -1,3 +1,8 @@
+---
+owner: workspace
+status: active
+---
+
 # Workspace 官方 Fumadocs 设计
 
 ## 1. 设计目标、约束与对应规格

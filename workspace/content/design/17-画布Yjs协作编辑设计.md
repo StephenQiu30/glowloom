@@ -1,3 +1,8 @@
+---
+owner: canvas
+status: active
+---
+
 # 画布Yjs协作编辑设计
 
 已确认方向：Yjs协作、Go业务服务、服务端持久事实、无浏览器业务持久草稿。以下接线、共享结构和恢复细节为工程设计建议，须通过第8节验证；不代表已启用生产Yjs服务。
@@ -215,7 +220,11 @@ Yjs 是唯一并发合并机制。Go 保留的有限字段赋值、前像检查�
 
 Go 在画布行锁内复核权限、writerTerm、epoch、commitSeq 和业务修订。通过领域校验后，业务图、`canvas.collab_document` 二进制、`canvas.collab_update` 接受增量、`canvas.collab_receipt` 终态及 Outbox 在同一事务提交。拒绝只记录回执；数据库或运行时不确定错误不伪造拒绝。数据库触发器保护已初始化文档；使用其他协议的客户端收到 `unsupported_protocol_version`，可升级到协议 5。无缓存 finalize；提交后从 PostgreSQL 重载就是跨进程恢复依据。
 
+<a id="canvas-wire"></a>
+
 #### 10.2 WS 协作协议
+
+当前协议版本为 `5`。版本以 Go Canvas 的 `ProtocolVersion` 为准。首版协议 4 仅供追溯。连接与重连见[设计15](15-画布WebSocket实时通道设计.md)，生命周期、授权和数据库边界见[设计59](59-独立Canvas服务架构设计.md)。
 
 - `join` 带 `protocol_version:5`、页面 UUID `client_id`、创作空间和 CSRF。每次消息和服务端心跳复核权限。
 - 首个有写权限的连接自动初始化未转换画布，必须无损且通过修订围栏。只读连接不触发转换，返回 `yjs_migration_required` 等待可编辑成员初始化。保留显式 `yjs_initialize.body.revision` 控制消息的修订校验；它不再是协议选择开关，也不在浏览器凭空创建首份共享文档。

@@ -9,7 +9,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 ## 1. 当前阶段与文件职责
 
-已确认规则保留：邮箱 + 密码、注册验证邮箱；个人与团队创作者共用账号，平台管理与团队管理权限分别校验；账号注销采用即时软删除并撤权。当前实施进度、下一步与剩余接受统一见 [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/main/BACKLOG.md)，历史证据保留在[用户系统设计](./content/design/01-用户系统总体设计.md)和[测试与运行设计](./content/design/01-用户系统总体设计.md)。
+业务规则从[领域索引](content/requirement/00-需求导航.md)查阅。运行拓扑及迁移边界由[总体架构](ARCHITECTURE.md)维护。
 
 [文档索引](./content/index.mdx)按领域组织需求、设计、验收和证据。按[编写规范](./content/templates/05-编写规范.md)更新现有专题。BACKLOG 维护当前进度、优先级与阻塞。调研保留来源、适用版本与边界，设计采纳及产品验收各有独立记录。AGENTS 维护长期协作规则，根 DESIGN 维护共享视觉与交互。产品范围沿[产品规格](./content/requirement/01-产品范围.md)与[总 PRD](./content/prd/10-产品总览与交付边界.md)核对。
 
@@ -21,9 +21,9 @@ Agent 创作与运行架构见[设计48](./content/design/48-Agent服务Pi架构
 
 `canvas/` 维护私有包 `@glowloom/canvas` 与 Canvas 镜像内的 Yjs CRDT 进程。Yjs 提供前后端同构的协作内核，并通过私有 gRPC 计算候选，不包含 React/Next/Three.js 等浏览器 UI 源码或前端 peerDependencies，也不直接访问数据库；Go 拥有鉴权、接受、WebSocket 广播与持久化权威。全部画布浏览器编辑器 UI 统一归位 `frontend/src/components/canvas-editor/`（与 `frontend/src/components/canvas/` 同属 `frontend/` 唯一 UI 权威），单向消费 `@glowloom/canvas/{recovery,session,journal,wire,model,rich-text,service-document}` 纯内核子路径，不再维护 `canvas/editor/` 与 `@glowloom/canvas-host` 反向别名。
 
-Go 业务后端已按 [设计47](./content/design/47-Go模块化单体架构与RPC集成设计.md)（来源 [需求32](./content/requirement/32-Go模块化单体架构改造需求.md)）收敛为遵循 Google Go 规范的**模块化单体**：唯一入口为 `backend/cmd/glowloom`，默认 `--role=all` 通过 `errgroup` 在单进程内统一运行公开 HTTP/SSE/WebSocket API、后台任务 Worker、Kafka（`franz-go`）异步事件 Relay，以及进程内有界并发（`semaphore.Weighted`）的 TXT/DOCX 文档提取与 FFmpeg 规范化；已移除独立 `gateway`、`creation`、`media`、`worker`、`relay` 微服务容器、`writefence` 分布式围栏与旧 Go 内部微服务 proto，跨模块不变量回归 PostgreSQL 本地 ACID 事务。独立 `canvas/` 与 `agent/` 为 Node 24 TypeScript 运行时，Go 单体与二者通过标准 **gRPC + Protobuf + Buf**（方案 A：`backend/api/proto/glowloom/{canvas,agent}/runtime.proto`，生成物位于 `backend/internal/gen/`）通信，其中 Agent 事件流采用 gRPC Server Streaming，对外浏览器保持标准 HTTP/SSE/WebSocket 合同。Compose 包含 `frontend`、`backend`、`canvas`、`agent` 与 `workspace`。Canvas 镜像同时运行 Go 业务进程和 Yjs CRDT 进程。
+Go 入口为 `backend/cmd/glowloom`。Backend 和独立 Canvas 分别使用 `--role=all` 与 `--role=canvas`。跨服务 gRPC 合同在 `backend/api/proto/glowloom/`，Canvas 分为 authority、lifecycle 和 runtime，Agent 使用 runtime。通过 Buf 和各服务生成命令同步绑定。
 
-Go 业务代码收敛于 `backend/internal/`（按业务域组织 `identity`、`creation`、`media`、`execution` 及专用子包 `agent`、`skill`、`analytics`、`observability`、`audit`、`infra`、`platform`、`app`、`gen`），保留根 `backend/go.mod`/`go.sum`、`backend/cmd/glowloom`、`backend/api/proto`、`backend/db` 与 `backend/tests`。已有业务分层保持 `adapter → application → domain`：`domain` 只含规则，`application` 编排用例，`adapter/<技术>` 对接协议、数据库或外部系统；领域与应用不依赖 Gin、GORM，跨模块事实由消费方定义小接口，不使用 `util`、`common` 等无职责通用包。
+Go 业务代码收敛于 `backend/internal/`（按业务域组织 `identity`、`creation`、`media`、`execution` 及专用子包 `datacenter`、`agent`、`skill`、`analytics`、`observability`、`audit`、`infra`、`platform`、`app`、`gen`），保留根 `backend/go.mod`/`go.sum`、`backend/cmd/glowloom`、`backend/api/proto`、`backend/db` 与 `backend/tests`。已有业务分层保持 `adapter → application → domain`：`domain` 只含规则，`application` 编排用例，`adapter/<技术>` 对接协议、数据库或外部系统；领域与应用不依赖 Gin、GORM，跨模块事实由消费方定义小接口，不使用 `util`、`common` 等无职责通用包。
 
 `backend/internal/platform/` 的职责为 Go 配置、日志及 PostgreSQL、Redis、Kafka、对象存储连接。Agent 独立拥有 Pi 执行循环、gRPC/健康探针与受限 PostgreSQL 运行存储；双方不共享业务数据库模型。配置只接受当前 `GLOWLOOM_*`，不保留旧键回退。实际凭据、数据库角色与既有资源使用现有部署配置；新增受限角色/schema 由部署管理员按完整结构定义提供，应用启动不建表。
 
@@ -54,12 +54,11 @@ Go 源码以 [Google Go Style Guide](https://google.github.io/styleguide/go/guid
 
 NestJS 的组织基准以服务实际锁定的框架主版本和本地 CLI 为准。仓库里的多语言工程可以分别使用 Nest CLI 的 Standard mode。只有由 Nest CLI 统一管理多应用或库时，才启用其 Monorepo mode。目录名 `modules/`、`common/`、`infrastructure/` 和 `generated/` 各有项目用途，框架通过模块元数据确定依赖关系。 [官方 CLI 工作区说明](https://docs.nestjs.com/v11/cli/monorepo)
 
-| 范围         | 可核对的规范                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 框架要求     | NestJS 11 从根模块构建应用依赖图。`@Module()` 的 `controllers` 注册控制器，`providers` 注册依赖注入对象。`imports` 引入其他模块，`exports` 显式声明供其他模块注入的 provider。可配置模块可使用 `DynamicModule` 补充注册。 [官方模块说明](https://docs.nestjs.com/v11/modules) · [动态模块](https://docs.nestjs.com/v11/fundamentals/dynamic-modules)                                                                                                                                                                                         |
-| 官方组织建议 | 按功能把相关的 Controller、Service 与 Module 放在一起。Controller 处理请求、协议转换及响应，Provider 承担用例、业务规则和外部依赖。一个功能同时提供 HTTP 和 gRPC 时，控制器可以同属一个功能模块。 [控制器](https://docs.nestjs.com/v11/controllers) · [Provider](https://docs.nestjs.com/v11/providers) · [功能模块](https://docs.nestjs.com/v11/modules#feature-modules)                                                                                                                                                                    |
-| CLI 默认结构 | 已用 `@nestjs/cli@11.0.24` 验证。`nest new <name> --package-manager pnpm --strict` 在 Standard mode 生成 `src/main.ts`、`src/app.module.ts`、示例 Controller 与 Service，以及 `nest-cli.json`、TypeScript 和测试配置。在项目根运行 `nest generate module runtime`、`nest generate controller runtime`、`nest generate service runtime` 会生成同一个 `src/runtime/` 下的文件。Starter 的示例路由、Jest 与 `test/` 属于模板选项。 [官方快速开始](https://docs.nestjs.com/v11/first-steps) · [CLI 命令](https://docs.nestjs.com/v11/cli/usages) |
-| 多协议启动   | HTTP 与 gRPC 共进程时，通过 `NestFactory` 创建应用，以 `connectMicroservice()` 注册 `Transport.GRPC`，再启动微服务和 HTTP 监听。每个传输的鉴权、验证和错误映射在注册时明确配置。Hybrid 微服务默认独立于 HTTP 应用的全局配置。 [Hybrid 应用](https://docs.nestjs.com/v11/faq/hybrid-application) · [gRPC](https://docs.nestjs.com/v11/microservices/grpc) · [生命周期](https://docs.nestjs.com/v11/fundamentals/lifecycle-events)                                                                                                             |
+| 范围         | 可核对的规范                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 框架要求     | NestJS 11 从根模块构建应用依赖图。`@Module()` 的 `controllers` 注册控制器，`providers` 注册依赖注入对象。`imports` 引入其他模块，`exports` 显式声明供其他模块注入的 provider。可配置模块可使用 `DynamicModule` 补充注册。 [官方模块说明](https://docs.nestjs.com/v11/modules) · [动态模块](https://docs.nestjs.com/v11/fundamentals/dynamic-modules)                                                                             |
+| 官方组织建议 | 按功能把相关的 Controller、Service 与 Module 放在一起。Controller 处理请求、协议转换及响应，Provider 承担用例、业务规则和外部依赖。一个功能同时提供 HTTP 和 gRPC 时，控制器可以同属一个功能模块。 [控制器](https://docs.nestjs.com/v11/controllers) · [Provider](https://docs.nestjs.com/v11/providers) · [功能模块](https://docs.nestjs.com/v11/modules#feature-modules)                                                        |
+| 多协议启动   | HTTP 与 gRPC 共进程时，通过 `NestFactory` 创建应用，以 `connectMicroservice()` 注册 `Transport.GRPC`，再启动微服务和 HTTP 监听。每个传输的鉴权、验证和错误映射在注册时明确配置。Hybrid 微服务默认独立于 HTTP 应用的全局配置。 [Hybrid 应用](https://docs.nestjs.com/v11/faq/hybrid-application) · [gRPC](https://docs.nestjs.com/v11/microservices/grpc) · [生命周期](https://docs.nestjs.com/v11/fundamentals/lifecycle-events) |
 
 本仓库的 Agent 和 Canvas 在 `src/modules/<feature>/` 组织业务能力。模块使用 `<feature>.module.ts`，Controller、Service、仓储和策略就近放置。明确区分 `.controller.ts` 协议入口、`.service.ts` 用例、`.policy.ts` 规则和 `.repository.ts` 持久化。技术客户端与连接工厂归 `infrastructure/`，守卫和通用错误归 `common/`，环境与静态配置归 `config/`。按实际职责建目录，避免空模块和无职责的转导文件。
 
@@ -82,12 +81,12 @@ NestJS 源码采用仓库的 Node.js 24、pnpm、TypeScript strict 和 ESM/NodeN
 - 按接受的设计维护 Handler/DTO 和注解，由固定版本 swag 生成规范，再由固定版本 @umijs/openapi 生成前端调用；`frontend/src/api/` 全部为生成文件，不手改，不在组件目录手写业务请求函数或维护另一套客户端。`frontend/openapi2ts.config.ts` 只声明生成配置，遵循 [@umijs/openapi 官方用法](https://github.com/chenshuai2144/openapi2typescript#usage)，不执行外部命令、切换进程目录或改写工具模板。在 `frontend/` 执行 `pnpm api:generate`：先运行 `api:schema` 将后端注解导出到忽略目录 `node_modules/.cache/openapi/swagger.json`，再运行官方 openapi2ts 和项目 Prettier。无需启动后端；生成需要 Go、Node 和已安装的前端依赖。`pnpm api:check` 独立重生成并逐文件核对、核对全部 operationId，发现手改、漏生成或额外文件即失败。
 - 通用请求层为 `frontend/src/lib/request.ts`：使用 Axios 实例、原生 Axios 配置和拦截器，统一超时、幂等键、multipart 与 HTTP 错误转换，直接返回后端 payload。取消保留 Axios 的取消语义；传输层不导入 UI/认证组件，不弹窗或跳转。认证文案和会话校验位于 `components/auth/contracts.ts`。页面导入 `@/api/<标签>`，类型使用生成的 `API` 命名空间。下载传入自定义 options 时显式指定 `responseType: "blob"`；@umijs/openapi 1.14.1 原始模板只有在 options 未提供时使用 hook 默认值，不通过改写模板改变该行为。
 - 后端不提供在线 Swagger 路由，不新增跟踪的 backend/docs 产物。生成合同检查与实际路由双向核对。
-- `backend/db/schema.sql` 是仓库唯一的 PostgreSQL 空库初始化入口，按依赖顺序加载 `backend/db/schema/` 下的结构模块。CI 使用标准 PostgreSQL 18。项目出场与原文读取由 Go 和 PostgreSQL 负责。开发、CI 和部署先用 `schema.sql` 初始化空库，再导入 `backend/db/data.sql` 的公共供应商、能力、版本化模型候选及官方计价参考。模型目录运行时读取 PostgreSQL 的固定版本快照；种子不写入连接、凭据、真实验证或已审核价目，同版本内容冲突拒绝导入。存量环境以 PostgreSQL 实际结构为准，部署前核对其与当前定义是否一致。仓库仅维护完整结构，禁止向已有业务库重放空库 SQL，禁止新增 migrations 目录或增量 SQL 文件，服务启动及运行时严禁执行任何动态 DDL，防止新实例冷启动时产生数据与结构不一致。邮箱与身份引用保护见[用户系统设计](./content/design/01-用户系统总体设计.md#81-d6-迁移与切换)。
+- 业务库与独立画布库按各自入口加载 `backend/db/schema/` 下的结构模块。CI 使用标准 PostgreSQL 18。项目出场与原文读取由 Go 和 PostgreSQL 负责。业务库在开发、CI 和部署时先用 `schema.sql` 初始化空库，再导入 `backend/db/data.sql` 的公共供应商、能力、版本化模型候选及官方计价参考。模型目录运行时读取 PostgreSQL 的固定版本快照；种子不写入连接、凭据、真实验证或已审核价目，同版本内容冲突拒绝导入。存量环境以 PostgreSQL 实际结构为准，部署前核对其与当前定义是否一致。仓库仅维护完整结构，禁止向已有业务库重放空库 SQL，禁止新增 migrations 目录或增量 SQL 文件，服务启动及运行时严禁执行任何动态 DDL，防止新实例冷启动时产生数据与结构不一致。邮箱与身份引用保护见[用户系统设计](./content/design/01-用户系统总体设计.md#81-d6-迁移与切换)。
 - Go 的业务查询与写入由表所属模块的 PostgreSQL 适配器维护。HTTP、Worker 和组合层调用所属模块的查询或命令。同一快照或原子操作需要跨域事实时，由所属模块提供投影或谓词并复用调用方的事务。
 - 常规查询、分页、行锁、写入和冲突处理使用 GORM。业务合同确实依赖 PostgreSQL 专有能力时，在所属适配器保留最小必要表达式或参数化 SQL。就近记录它保障的业务约束及事务边界，并用回归覆盖，例如行出现前的事务级 advisory lock、数据库时钟校验租约和冻结 JSONB 合同的投影。 [GORM 查询](https://gorm.io/docs/query.html) · [行锁与子查询](https://gorm.io/docs/advanced_query.html) · [参数化 SQL](https://gorm.io/docs/sql_builder.html)
 - 浏览器请求经同站代理；服务端 `GLOWLOOM_BACKEND_ORIGIN` 不进入浏览器。凭据不进入文档、日志、前端包或提交。
 - 默认本地工程验证不发起真实收费生成；fixture、协议握手或页面成功不能代替真实供应商验收。模型可用性以实际配置和适配能力为准。
-- 跨服务 RPC 的唯一协议真源位于 `backend/api/proto/glowloom/{canvas,agent}/runtime.proto`，经 Buf 生成 Go 合同至 `backend/internal/gen/`，并通过 Compose `additional_contexts` 注入 `canvas/` 与 `agent/` 构建上下文。
+- 跨服务 RPC 以 `backend/api/proto/glowloom/` 下的 .proto 文件为准，经 Buf 生成 Go 合同至 `backend/internal/gen/`，并通过 Compose `additional_contexts` 将运行时协议注入 `canvas/` 与 `agent/` 构建上下文。
 - `docker-compose-env.yml` 启动 PostgreSQL、Redis、Kafka 和 Temporal 并创建共享私有网络。数据库初始化和存量核对完成后，用 `docker compose up -d --build --wait` 启动正式应用拓扑。前端经 `backend:8080` 访问业务 API，经 `canvas:4410` 转发画布实时连接。
 
 诊断事件通过现有 Kafka 传输，由 Go 写入 log_center 并为管理端提供授权查询。参见[日志设计](content/design/52-管理后台日志服务中心设计.md#log-pipeline)。项目上下文采用[关系与原文查询](content/design/50-创作项目知识库设计.md#subject-occurrence)，[历史执行面退役](content/plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)另行实施，现有运行环境与 CI 尚未据此变更。
@@ -141,7 +140,7 @@ Go 版本由 `backend/go.mod` 指定。四个 Node 工程分别安装依赖，�
 | 测试     | `go test ./tests/<模块>/...`                          | `pnpm test`                                        |
 | 构建     | `go build ./...`                                      | `pnpm build`                                       |
 
-Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`，独立画布代理使用 `GLOWLOOM_CANVAS_LIVE_ORIGIN`。Workspace 的 `pnpm test` 校验内容导航，构建后另跑 `node --test tests/markdown-standalone.test.mjs`。Next.js 使用各自的组件、MDX 和样式格式配置。
+Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`，独立画布代理使用 `GLOWLOOM_CANVAS_LIVE_ORIGIN`。Workspace 的 `pnpm test` 校验编号、导航、相对链接、设计归属与状态，并与 Go 核对画布协议版本，构建后另跑 `node --test tests/markdown-standalone.test.mjs`。Next.js 使用各自的组件、MDX 和样式格式配置。
 
 修改 `backend/api/proto/` 时，使用对应服务的 `pnpm proto:generate` 更新 TypeScript 绑定。CI 从空输出目录重建并对比整棵目录。两个服务固定相同的 ts-proto 版本，生成文件省略本机工具版本注释。Go 绑定和兼容性由 Buf 验证，前端业务 API 由 `pnpm api:check` 验证。
 
@@ -155,7 +154,7 @@ Frontend 的路由类型生成和构建要求设置 `GLOWLOOM_BACKEND_ORIGIN`，
 | Agent     | 模块依赖、驱动归属、仓储访问、工作流隔离、Run 状态转换         | `pnpm test --runTestsByPath tests/module-boundaries.test.ts tests/run-transition.test.ts` |
 | Canvas    | 浏览器共享内核不依赖服务端实现，导出合同可在前端使用           | `pnpm build && node --test tests/architecture.test.mjs`                                   |
 | Frontend  | 共享逻辑不反向依赖视图，组件不导入路由实现，跨服务使用公开合同 | `pnpm test --runTestsByPath tests/unit/module-boundaries.test.ts`                         |
-| Workspace | 专题关联、导航与可达性                                         | `pnpm test`                                                                               |
+| Workspace | 专题关联、编号、状态、链接和画布协议                           | `pnpm test`                                                                               |
 
 涉及状态转换时，补充成功、拒绝、重复调用与竞争写入的测试。修改服务合同还要验证消费方能否读取并确认回执。隔离 PostgreSQL 用例沿用 CI 的受限角色和空库初始化步骤，禁止接入开发业务库。
 
@@ -180,3 +179,9 @@ Go 测试统一放在 `backend/tests/<业务模块>/`，通过模块构造函数
 需求、设计、PRD、Plan、长期调研和模板继续各自保留独立文件与导航。原始需求、确认、文件名及稳定 ID 不因整理而删除或覆盖；引用修复不得改变业务含义。技术合同、产品范围和实施步骤各有唯一维护位置，当前调度只在 BACKLOG。仓库根 AGENTS、DESIGN 和各工程 README 继续各自维护，知识站通过链接引用。知识正文不添加脚本、测试、依赖或构建产物；本机编辑器配置和第三方版权不随整理覆盖或删除。
 
 提交遵循 AGENTS；只包含本任务，报告检查结果、未决项与工作区状态。未经用户要求不提交、推送或发布，不改外部任务系统状态。
+
+<a id="page-recovery"></a>
+
+### 浏览器业务恢复
+
+2026-10-24 确认的规则适用于草稿、创建、复制、试运行和配置命令。未决请求只在当前页面内存按身份和范围隔离，重试保留原命令与版本。切换身份时释放私有内容并阻止迟到回调。禁止回读或上传旧 IndexedDB、localStorage、sessionStorage 业务数据。刷新或关闭后从服务端核对已接受事实，跨页通过身份通知重新查询。验证见[计划19](content/plan/19-画布Yjs协作编辑实施计划.md)。

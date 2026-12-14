@@ -1,3 +1,8 @@
+---
+owner: agent
+status: baseline
+---
+
 # Agent 推理链路、工具调用、MCP 与项目取证设计
 
 > **状态**：已随 2026-12-03 Phase 1–5 源码基线（`2850375`）落地核心代码与单元测试，隔离 PostgreSQL / Temporal / 真实模型联验按 Plan43 推进。
@@ -28,7 +33,7 @@ MCP 协商版本、工具 Schema、错误模型和 Agent 运行约束以[项目 
 
 ### 1.3 不可违背的系统约束
 
-1. **数据库唯一真源与受限角色**：全部 PostgreSQL 结构唯一由 `backend/db/schema.sql` 定义，严禁任何服务启动或运行期动态 DDL。`glowloom_agent` 角色对 `agent_business`、`public` 与钱包表零写权限；离线 Skill 入库同步只能由受权运维/应用 DSN 通过幂等 `pnpm skills:sync` 执行。
+1. **数据库唯一真源与受限角色**：全部 PostgreSQL 结构由 `backend/db/schema.sql` 加载所属模块，严禁任何服务启动或运行期动态 DDL。`glowloom_agent` 角色对 `agent_business`、`public` 与钱包表零写权限；离线 Skill 入库同步只能由受权运维/应用 DSN 通过幂等 `pnpm skills:sync` 执行。
 2. **Temporal 沙箱物理隔离**：`agent/src/temporal/workflows.ts` 与 `agent/src/modules/orchestration/temporal/workflows/*` 严禁引入 `@nestjs/*`、`reflect-metadata`、`undici`、`pg`、`@prisma/client`、`generated/prisma`，由架构边界单测（`tests/module-boundaries.test.ts`）强制拦截。ORM 与 AI 运行时网关详细设计见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。
 3. **隔离**：项目材料只经受权业务接口读取，禁止写入 Skill 或个人记忆索引。
 4. **单一出站 HTTP 通道**：Agent 源码 `src/` 除 `src/infrastructure/http/http-client.service.ts` 外，ESLint 禁止裸调全局 `fetch`，强制经 `HttpClientService (undici)` 统一施加超时、熔断与 `traceparent` 透传。

@@ -1,3 +1,8 @@
+---
+owner: agent
+status: accepted
+---
+
 # Agent 解析质量、HITL 与动态 Evals 治理设计
 
 > **状态**：2026-12-08 · 架构设计正式稿（已纳入实施库，配套 [Plan47](../plan/47-Agent自治知识库、HITL与动态Evals后台治理实施计划.md) 分阶段落地）。

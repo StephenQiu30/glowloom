@@ -186,7 +186,7 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 
 复用 Go 准入提供的资源范围、项目版本与回源 ACL。隔离样本包括两个项目、两个成员、有效与撤回的资料、已删除画布节点和不完整附件。用相同目标通过两个现有产品入口采样。
 
-旧实现盘点（项目检索编排待退役）见 [SessionService](../../../agent/src/modules/session/session.service.ts)、[Agentic RAG](../../../agent/src/modules/rag/agentic-rag-orchestrator.service.ts)、[引用核验](../../../agent/src/modules/rag/citation-verifier.service.ts)。
+会话与取证入口见 [SessionService](../../../agent/src/modules/session/session.service.ts)、[引用核验](../../../agent/src/modules/context/citation-verifier.service.ts)。
 
 | 任务 ID | 前置与实施动作 | 交付与退出条件 | 对应验收 |
 | --- | --- | --- | --- |

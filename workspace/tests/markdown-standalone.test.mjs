@@ -87,10 +87,19 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
   assert.doesNotMatch(htmlBody, /待归类/);
   assert.doesNotMatch(results, /plan\/49-Agent/);
 
+  const archive = '/docs/operations/03-架构治理台账';
+  const historical = await get(archive);
+  assert.equal(historical.status, 200);
+  assert.match(await historical.text(), /d52b168d9/);
+  const historicalSearch = await get('/api/search?query=架构治理台账');
+  assert.equal(historicalSearch.status, 200);
+  assert.doesNotMatch(await historicalSearch.text(), /operations\/03-/);
+
   const topic = 'design/45-Workspace官方Fumadocs设计.md';
   for (const [url, file] of [
     ['/docs/architecture.md', 'ARCHITECTURE.md'],
     ['/docs.md', 'content/index.mdx'],
+    [archive + '.md', 'content/operations/03-架构治理台账.md'],
     [`/docs/${topic}`, `content/${topic}`],
   ]) {
     const original = await get(url);
@@ -108,6 +117,7 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
     assert.match(index.headers.get('content-type'), /^text\/plain/);
     const text = await index.text();
     assert.match(text, /architecture/);
+    assert.doesNotMatch(text, /^# .*\(\/docs\/operations\/0[35]-/m);
     if (path === '/llms.txt') {
       const agent = text
         .split('- 智能体与知识\n')[1]
@@ -121,7 +131,10 @@ test('standalone docs prevent negotiated cache mixing and serve original Markdow
       assert.match(text, /Agent服务Pi架构与技术选型设计/);
       assert.ok(text.includes('/docs/architecture.md'));
       assert.match(text, /docs\/prd\/39-[^)]+\.md\)/);
-      assert.doesNotMatch(text, /docs\/(?:plan\/49-|prd\/42-)/);
+      assert.doesNotMatch(
+        text,
+        /docs\/(?:plan\/49-|prd\/42-|operations\/0[35]-|research\/01-)/,
+      );
     }
   }
 });

@@ -1,4 +1,10 @@
+---
+archived: true
+---
+
 # Agent 服务架构与技术选型调研
+
+现行架构见[设计48](../design/48-Agent服务Pi架构与技术选型设计.md)。以下路径仅对应调研时点。
 
 > 观察日期：2026-11-25 ～ 2026-12-01\
 > 研究对象：Agent 框架与执行内核（Mastra、Pi、DeepSeek Harness、Vercel AI SDK、LangChain、LangGraph）、AI 网关（Bifrost / LiteLLM / Portkey / New-API）、同赛道开源项目（[`glanderness/BeefTV`](https://github.com/glanderness/BeefTV) / [`HBAI-Ltd/Toonflow-app`](https://github.com/HBAI-Ltd/Toonflow-app)）、异步编排引擎（Temporal / Restate / DBOS）与双轨 Evals\
@@ -86,16 +92,16 @@ Go 受理已批准的业务操作并返回稳定任务身份。长流程由 Temp
 
 ### 6.1 Temporal 长任务与 Mastra 模块复评
 
-2026-11-30 用户确认长任务需要 Temporal。当前 Agent 包、Go 依赖和 Compose 仍使用原有调度链。已有的 PG 恢复扫描查找租约过期的任务，并将有工作流标识的运行标记为待审批；Mastra 仍实际承担步骤挂起与恢复。采用 Temporal 的目标是稳定跨审批、跨进程和跨服务的长流程；收益用恢复时间、重复消费、人工介入及独立节点并行吞吐衡量。[现行审批恢复](../../../agent/src/sessions/service.ts) · [运行存储](../../../agent/src/sessions/store.ts) · [需求确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-10)
+2026-11-30 用户确认长任务需要 Temporal。当前 Agent 包、Go 依赖和 Compose 仍使用原有调度链。已有的 PG 恢复扫描查找租约过期的任务，并将有工作流标识的运行标记为待审批；Mastra 仍实际承担步骤挂起与恢复。采用 Temporal 的目标是稳定跨审批、跨进程和跨服务的长流程；收益用恢复时间、重复消费、人工介入及独立节点并行吞吐衡量。现行审批恢复（`agent/src/sessions/service.ts`） · 运行存储（`agent/src/sessions/store.ts`） · [需求确认](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-10)
 
 | 复核对象 | 现有能力与织光取舍 |
 | --- | --- |
 | 原生 Temporal TypeScript SDK | Workflow 通过历史重放确定性控制逻辑，Activity 执行模型、工具、持久化和外部 API。Signal 可异步投递业务事件，调用方需要 Workflow 处理结果时可选 Update；持久计时器用于到期回查。生产路径首选原生 SDK，以冻结的画布 DAG 为数据，平台部署的解释器调度预先注册的节点。审批与供应商操作仍需稳定业务身份、可靠转发和幂等回执。[工作流边界](https://docs.temporal.io/workflow-definition) · [消息与响应](https://docs.temporal.io/develop/typescript/workflows/message-passing) · [Activity 幂等](https://docs.temporal.io/activity-definition#idempotency) |
-| Mastra 定义流程，Temporal 执行 | 官方 `@mastra/temporal` 将步骤映射为 Activity，复用固定模板的输入输出 schema、步骤组合与通过步骤恢复的接口。核对 npm 发布包 0.6.3，自述标注实验性；要求 Node ≥22.13、Mastra Core ≥1.85.1-0 且低于 2.0.0-0；仓库 Node 24、锁定 Core 1.86.0 符合这两项版本条件。官方兼容表要求静态 Workflow ID 与可在构建时解析的链。工具无法为 Temporal 运行提供 Mastra 流式事件和 Studio 运行历史。织光文件流程使用 `state/setState`，用户画布会动态构造步骤并访问前序结果。这些语义要改写或单独实现。已有 Mastra 快照也不会因此自动进入 Temporal 历史。[固定发布包](https://www.npmjs.com/package/@mastra/temporal/v/0.6.3) · [官方支持与限制](https://mastra.ai/integrations/deploy/temporal#compatibility) · [文件流程](../../../agent/src/mastra/pipeline-engine.ts) · [画布流程](../../../agent/src/mastra/canvas-workflow.ts) |
-| Mastra Agent 与 Memory | 迁移前，Mastra 定义制作人和专家，并配置最近 20 条消息与工作记忆。现行制作人和专家由 Pi 装配，宿主从当前会话读取历史。记忆模块有复用价值的场景是历史会话读取与偏好装配。以同一用户跨项目隔离、撤权、删除和恢复原会话为测试集，评估经 Pi 独立访问所需的适配、依赖与维护成本。[Pi 角色装配](../../../agent/src/pi/team.ts) · [官方 Memory](https://mastra.ai/docs/memory/overview) |
-| MCP 客户端 | 当前 `@mastra/mcp` 能为每个项目和 Run 注入授权头、超时和 trace；此处经 Pi 继续调用 Go 即可单独测试。保留现有客户端可减少迁移工作，标准 MCP 客户端可缩小长期依赖。比较工具列表、取消、撤权、工具结果归一与连接释放，连同依赖成本决定。[现有业务客户端](../../../agent/src/business/mcp-client.ts) |
-| Evals / Studio | `createScorer` 已用于短剧和轨迹评测，适合以开发依赖保留可重复的规则、既有错例和报告。须校准旧规则，例如短剧夹具把 `manualCanvasRedraw` 视为许可，现行付费合同需要创作者确认重抽对应的清单与报价。本次定向运行 `pnpm exec vitest run evals/short-drama.eval.test.ts evals/trajectory.eval.test.ts`，两个文件的 5 项离线测试通过；这组结果反映当前夹具接受的行为。迁移时补入明确批准和缺批准两例。首次解析的事实与有据事实 F1、召回和盲评仍按独立标准判断。Studio 可供开发者调试，实际画布与用户进度依旧由产品界面呈现。[短剧评分器](../../../agent/evals/short-drama.eval.test.ts) · [独立事实评分](../../../agent/evals/script-facts.ts) · [Mastra Evals](https://mastra.ai/docs/evals/overview) |
-| 可观测性及 Prompt | 项目 Prompt 注册器已直接调用 Langfuse 客户端；源码另有构建 `@mastra/langfuse` exporter 的函数。后者的注册、生效和上报需用 Trace 验证。新路径统一关联 Run、Workflow、Activity、模型调用与 Go 回执，验收可见性、敏感输入处理、重复上报后再定 exporter 的保留范围。[项目接线](../../../agent/src/observability/langfuse.ts) · [Mastra 观测](https://mastra.ai/docs/observability/overview) |
+| Mastra 定义流程，Temporal 执行 | 官方 `@mastra/temporal` 将步骤映射为 Activity，复用固定模板的输入输出 schema、步骤组合与通过步骤恢复的接口。核对 npm 发布包 0.6.3，自述标注实验性；要求 Node ≥22.13、Mastra Core ≥1.85.1-0 且低于 2.0.0-0；仓库 Node 24、锁定 Core 1.86.0 符合这两项版本条件。官方兼容表要求静态 Workflow ID 与可在构建时解析的链。工具无法为 Temporal 运行提供 Mastra 流式事件和 Studio 运行历史。织光文件流程使用 `state/setState`，用户画布会动态构造步骤并访问前序结果。这些语义要改写或单独实现。已有 Mastra 快照也不会因此自动进入 Temporal 历史。[固定发布包](https://www.npmjs.com/package/@mastra/temporal/v/0.6.3) · [官方支持与限制](https://mastra.ai/integrations/deploy/temporal#compatibility) · 文件流程（`agent/src/mastra/pipeline-engine.ts`） · 画布流程（`agent/src/mastra/canvas-workflow.ts`） |
+| Mastra Agent 与 Memory | 迁移前，Mastra 定义制作人和专家，并配置最近 20 条消息与工作记忆。现行制作人和专家由 Pi 装配，宿主从当前会话读取历史。记忆模块有复用价值的场景是历史会话读取与偏好装配。以同一用户跨项目隔离、撤权、删除和恢复原会话为测试集，评估经 Pi 独立访问所需的适配、依赖与维护成本。Pi 角色装配（`agent/src/pi/team.ts`） · [官方 Memory](https://mastra.ai/docs/memory/overview) |
+| MCP 客户端 | 当前 `@mastra/mcp` 能为每个项目和 Run 注入授权头、超时和 trace；此处经 Pi 继续调用 Go 即可单独测试。保留现有客户端可减少迁移工作，标准 MCP 客户端可缩小长期依赖。比较工具列表、取消、撤权、工具结果归一与连接释放，连同依赖成本决定。现有业务客户端（`agent/src/business/mcp-client.ts`） |
+| Evals / Studio | `createScorer` 已用于短剧和轨迹评测，适合以开发依赖保留可重复的规则、既有错例和报告。须校准旧规则，例如短剧夹具把 `manualCanvasRedraw` 视为许可，现行付费合同需要创作者确认重抽对应的清单与报价。本次定向运行 `pnpm exec vitest run evals/short-drama.eval.test.ts evals/trajectory.eval.test.ts`，两个文件的 5 项离线测试通过；这组结果反映当前夹具接受的行为。迁移时补入明确批准和缺批准两例。首次解析的事实与有据事实 F1、召回和盲评仍按独立标准判断。Studio 可供开发者调试，实际画布与用户进度依旧由产品界面呈现。短剧评分器（`agent/evals/short-drama.eval.test.ts`） · 独立事实评分（`agent/evals/script-facts.ts`） · [Mastra Evals](https://mastra.ai/docs/evals/overview) |
+| 可观测性及 Prompt | 项目 Prompt 注册器已直接调用 Langfuse 客户端；源码另有构建 `@mastra/langfuse` exporter 的函数。后者的注册、生效和上报需用 Trace 验证。新路径统一关联 Run、Workflow、Activity、模型调用与 Go 回执，验收可见性、敏感输入处理、重复上报后再定 exporter 的保留范围。项目接线（`agent/src/observability/langfuse.ts`） · [Mastra 观测](https://mastra.ai/docs/observability/overview) |
 
 **对照怎么做。** 用同一份固定短剧六阶段模板和一张由创作者改过的 DAG。先用原生 Temporal 跑通；隔离分支用锁定的 Mastra 适配器测同一批冻结输入。记录可编译的节点和改写点，比较审批传递、结果回到 Pi、前端事件、更换 Worker 的历史重放，以及重复回调下的真实作品效果和钱包回执。实验组隔离，使用模拟供应商保证同一份报价不会产生两次真实消费。当前建议是原生 SDK 承载生产长流程、保留现有离线评分资产，并分别评估固定模板的 Mastra 编排接口和独立工具模块。包版本范围满足仅是安装前提，两条路径均未在本轮对照实跑。[产品设计](../design/48-Agent服务Pi架构与技术选型设计.md#workflow-engine-choice)
 

@@ -1,3 +1,8 @@
+---
+owner: agent
+status: migrating
+---
+
 # Agent 服务 Pi 架构与技术选型设计
 
 > 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [项目上下文与剧本出场关系](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [AI运行时网关与Prisma数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md) · 关联调研：[调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：已确认（2026-12-03 全量定型，并吸收原设计 32 通用创作运行合同）
@@ -26,7 +31,7 @@
 
 ### 1.3 不可绕过的硬约束与边界
 
-1. **数据库唯一真源**：`backend/db/schema.sql` 是仓库唯一 PostgreSQL 结构定义；严禁 `migrations/`、ORM 自动迁移与运行时 DDL。`agent` 服务仅使用受限 `agent` 数据库角色访问 `agent` schema，不持有 DDL 权限。
+1. **数据库唯一真源**：`backend/db/schema.sql` 按依赖顺序加载业务库和 Agent 的结构模块；严禁 `migrations/`、ORM 自动迁移与运行时 DDL。`agent` 服务仅使用受限 `agent` 数据库角色访问 `agent` schema，不持有 DDL 权限。
 2. **Go 单体权威边界**：身份认证、组织/项目授权、积分与预算预冻结/实扣/释放账本、模型目录/凭据/计价发布、作品/画布/剧本/设定集权威写入均归 Go 模块化单体（[设计47](47-Go模块化单体架构与RPC集成设计.md)）。
 3. **公共前端合同不变**：浏览器始终经 Frontend 同站代理访问 Go 公开 `/api` 与 SSE，不直接暴露内部 gRPC 或内部 MCP。
 4. **工程规范与边界门禁**：Agent 代码遵循 Google TypeScript Style Guide（strict ESM、扁平职责模块、禁裸 `fetch`、禁 `class-validator`/Kysely/Mastra、禁硬编码业务 Skill 名称）与 NestJS 11 官方模块化目录规范，并由 `agent/tests/architecture/module-boundaries.test.ts` 静态 AST 强制校验。
@@ -182,7 +187,7 @@ flowchart LR
 
 ### 4.5 持久化、静态 Schema 与 Temporal 确定性恢复
 
-1. **运行表与无 DDL 启动**：Prisma 7（`@prisma/adapter-pg` + `pg.Pool`）通过受限 `glowloom_agent` 角色读写 `service_sessions`、`service_runs`、`service_run_events`、`service_public_messages`、`service_control_inbox`、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches` 与 `gateway_attempts`，物理表结构唯一定义于 `backend/db/schema.sql`，`agent/prisma/schema.prisma` 仅做类型镜像，严禁 `prisma migrate` 与运行时 DDL（详见[设计54 §4.2](54-Agent服务AI运行时网关与Prisma数据层设计.md)）。
+1. **运行表与无 DDL 启动**：Prisma 7（`@prisma/adapter-pg` + `pg.Pool`）通过受限 `glowloom_agent` 角色读写 `service_sessions`、`service_runs`、`service_run_events`、`service_public_messages`、`service_control_inbox`、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches` 与 `gateway_attempts`，物理表结构由 `backend/db/schema.sql` 引入的模块定义，`agent/prisma/schema.prisma` 仅做类型镜像，严禁 `prisma migrate` 与运行时 DDL（详见[设计54 §4.2](54-Agent服务AI运行时网关与Prisma数据层设计.md)）。
 2. **受理与预算防重**：受理事务原子写入 Run、冻结的流程/资源引用、稳定 Workflow ID 与待启动指令；事务提交后可重复转发 Start，终态重复请求返回原 Run。付费操作在 Activity 派发前再次复核授权与剩余预算，操作 ID 绑定 `(run_id, node_id, logical_action)` 跨重试沿用。
 3. **确定性边界与事件续传**：Workflow 仅流转业务 ID、产物引用与小型控制数据；所有 LLM、MCP、DB、对象存储与媒体 I/O 均在 Activity 内执行（长 Activity 按可恢复进度发 heartbeat）。产物与公开事件按稳定事件键幂等写 PG，前端经 Go 按公开递增序号断线续传。
 4. **审批、回调与取消**：Go 先校验当前权限、报价与输入摘要，在业务事务内落库决定与待投递通知，携带 `decision_id` 发 Signal（需同步结果时用 Update）唤醒 Workflow；Workflow 按 ID 幂等合并重复或早到 Signal；用户取消立即停止未派发节点，已受理媒体任务按供应商取消能力与实耗核对结算。
@@ -248,6 +253,8 @@ flowchart LR
 <a id="agent-resource-layout"></a>
 
 ### 4.8 Agent 服务目录结构与运行资源隔离
+
+下表给出模块职责。当前 [SessionService](../../../agent/src/modules/session/session.service.ts) 仍直接协调分镜执行、恢复扫描和记忆写入。调整时保持 Run 条件写入与事件顺序，按[计划48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)核对取消、重放及结果未知的处理。
 
 | 目录 / 模块 | NestJS 11 + Pi 权威职责 |
 | --- | --- |

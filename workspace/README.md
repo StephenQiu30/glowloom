@@ -23,3 +23,5 @@ node --test tests/markdown-standalone.test.mjs
 [内容加载器](lib/source.ts)发布 [总体架构](ARCHITECTURE.md)、[工程规范](PROJECT.md) 和 content 正文。前两者分别使用 /docs/architecture 与 /docs/project。专题保留 /docs/分类/文件名 路径，追加 .md 可查看原文。归档页从搜索与模型索引排除，旧链接继续访问。
 
 [搜索](app/api/search/route.ts)使用站内索引。独立图解和可编辑源文件放在 public/design 下。[知识库地图](public/design/workspace/guide.html)的[源稿](public/design/workspace/candidate.archify.md)随领域划分更新。
+
+内容检查从仓库读取根目录规范、各服务 AGENTS 和 Go 画布协议版本。在完整 checkout 中运行。历史页保留原 URL，归档规则见[编写规范](content/templates/05-编写规范.md#设计状态与归档)。

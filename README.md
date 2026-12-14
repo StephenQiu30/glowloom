@@ -17,11 +17,11 @@
   <a href="BACKLOG.md">当前进展</a>
 </p>
 
-> 独立 Agent 服务采用 Node.js、TypeScript 和受限 PostgreSQL，通过 gRPC 接收运行请求。当前运行内核为 Mastra，重构使用 Pi，模型网关继续采用 Vercel AI SDK，长任务接入 Temporal。见 [Agent 服务设计](workspace/content/design/48-Agent服务Pi架构与技术选型设计.md)。
+> Agent 使用 NestJS、Pi Agent Core 和 Prisma 7。模型调用经 Vercel AI SDK，持久任务由 Temporal 调度。各服务的职责和迁移进度见[总体架构](workspace/ARCHITECTURE.md)。
 
 ## 在织光中创作
 
-Glowloom 是一个围绕视觉创作组织的 Web 工作台。这个仓库同时包含 Next.js 前端、Go 后端、TypeScript Agent、私有 Yjs 协作运行时及产品文档。
+Glowloom 是面向个人与团队的视觉创作工作台。仓库包含 Frontend、Backend、独立 Canvas（Go 与 Yjs）、Agent 和 Workspace。
 
 - **从参考开始**：通过创作入口和多参考提示词编辑器，组织文字、图片及其他参考内容。
 - **在画布中连接**：用节点组织创作内容、主体与引用关系，配合画布持久化和协作运行时。
@@ -163,9 +163,9 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 
 ```text
 frontend/      Next.js 工作台与交互界面（含画布编辑器 UI）
-backend/       单 Go module 模块化单体（API / Worker / Relay）与数据库唯一结构定义
-agent/         独立 Node 24 TypeScript Agent 服务（gRPC + MCP + Kysely，目标内核 Pi）
-canvas/        纯 Yjs 协作引擎（同构内核 + 无状态 gRPC 候选计算）
+backend/       单 Go module 模块化单体（API / Worker / Relay）及 Canvas Go 入口与两库结构定义
+agent/         独立 Node 24 TypeScript Agent 服务（Pi、gRPC、MCP、Prisma 7）
+canvas/        独立服务镜像与 Yjs 同构内核，启动 Go Canvas 与 NestJS 候选计算进程
 workspace/     官方 Fumadocs 知识库（正文在 content/）
 ```
 
@@ -174,10 +174,10 @@ GitHub 仓库现名为 `StephenQiu30/glowloom`。后端保留根单 Go module `g
 ```text
 backend/
   cmd/glowloom/  模块化单体唯一入口（默认 --role=all）
-  internal/      identity/、creation/、media/、execution/、agent/、skill/、analytics/、observability/、audit/、infra/、platform/、app/、gen/
+  internal/      identity/、creation/、media/、execution/、agent/、skill/、datacenter/、analytics/、observability/、audit/、infra/、platform/、app/、gen/
   api/proto/     唯一跨服务 gRPC/Protobuf 协议源（Buf 管理）
   tests/         集中行为与工程门禁
-  db/            schema.sql 入口、schema/ 模块、公共 data.sql
+  db/            业务库 schema.sql、画布库 canvas.sql、共享 schema/ 模块和业务种子 data.sql
 ```
 
 配置只使用当前 `GLOWLOOM_*`，旧环境变量别名已移除；运行资源名称以实际部署为准。

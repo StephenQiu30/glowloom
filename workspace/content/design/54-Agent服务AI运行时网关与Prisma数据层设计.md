@@ -1,3 +1,8 @@
+---
+owner: agent
+status: migrating
+---
+
 # Agent 服务 AI 运行时网关与 Prisma 数据层设计
 
 > 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与项目取证](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：已确认（2026-12-03 定型独立 Agent 服务、Prisma 7 ORM 与 Vercel AI SDK 网关合同）
@@ -12,7 +17,7 @@
    - `agent/` 拥有独立的 `package.json`、冻结锁文件、`Dockerfile`（只读根文件系统）、环境变量命名空间与 CI/CD 门禁，仅通过强类型双向 gRPC（`:4402`）和受控内部 MCP 与 Go 单体交互，通过 Fastify 5（`:4401`）暴露探针（`/healthz`、`/readyz`），不向浏览器直接暴露端口。
    - **数据库物理与权限隔离**：仅持受限 `glowloom_agent` PostgreSQL 角色读写 `agent` schema，严禁跨 schema 直读/直写 Go 的 `identity`、`catalog`、`billing`、`creation`、`media` 业务表；Redis 独立前缀 `glowloom:agent:gateway:*`。
 2. **单一 ORM 收口（Prisma 7 替代 Kysely）**：
-   - 全面采用 **Prisma 7 + `@prisma/adapter-pg` + `pg.Pool`** 替代原 Kysely，消除双套数据访问层，提升开发一致性与类型体验；同时严格遵守仓库**唯一 DDL 真源约束**（表结构只在 `backend/db/schema.sql` 维护，严禁 `prisma migrate`、`prisma db push` 与运行时 DDL）。
+   - 全面采用 **Prisma 7 + `@prisma/adapter-pg` + `pg.Pool`** 替代原 Kysely，消除双套数据访问层，提升开发一致性与类型体验；同时严格遵守业务库的结构约束（表结构在 `backend/db/schema.sql` 引入的模块中维护，严禁 `prisma migrate`、`prisma db push` 与运行时 DDL）。
 3. **基于 Vercel AI SDK 的统一 AI 运行时网关**：
    - 统一承接 Pi 主 Agent/领域专家的模型推理、Go 公开 `/api/ai/*`（Chat Completions / Responses / Messages）与普通文本/向量/媒体生成请求。
    - 完整闭环「幂等占位 → Go 鉴权与积分冻结 → 号池主备选路与共享配额占额 → 受控出站单次派发（`maxRetries: 0`）→ 真流式文本与思考链推送 → 可信用量归一化 → 幂等通知 Go 唯一钱包结算」。
@@ -87,47 +92,7 @@ sequenceDiagram
 
 ### 4.1 独立 Agent 服务的 Google TS + NestJS 11 标准目录组织
 
-全服务目录和文件命名见[设计48](48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。下列目录聚焦技术接入和运行网关。驱动导入归属由 `tests/module-boundaries.test.ts` 检查，出站 HTTP 由共享客户端和 ESLint 规则约束。
-
-```text
-agent/
-├── prisma/schema.prisma                 # Go agent schema 的映射
-├── src/
-│   ├── infrastructure/                  # 跨服务通信与存储基础设施（仅单向被 modules/ 消费）
-│   │   ├── prisma/
-│   │   │   ├── prisma.module.ts         # @Global() 注册 PrismaService
-│   │   │   └── prisma.service.ts        # pg.Pool + PrismaPg Adapter + PrismaClient 生命周期
-│   │   ├── http/
-│   │   │   ├── http-client.module.ts
-│   │   │   ├── http-client.service.ts   # 全仓唯一出站 undici 封装（SSRF/DNS 固定/禁 30x 重定向/traceparent）
-│   │   │   └── http.errors.ts
-│   │   ├── postgres/postgres-pool.factory.ts   # Prisma 与离线 Skill 同步分别配置连接池
-│   │   ├── redis/redis-client.factory.ts        # 独立发布、订阅和知识暂存连接
-│   │   ├── identity/run-identifier.helper.ts    # 从命名空间和标签确定性派生 ID
-│   │   ├── go-business/
-│   │   │   ├── business-client.config.ts       # Go 地址、凭据和超时合同
-│   │   │   ├── business-grpc.client.ts         # AgentBusiness RPC
-│   │   │   ├── business-mcp.client.ts          # MCP 客户端与受控传输
-│   │   │   ├── approval.client.ts              # 审批请求与回执校验
-│   │   │   └── run-identity.types.ts           # 请求身份字段
-│   │   └── observability/                      # 日志工厂、追踪上下文与 Langfuse 提示词注册
-│   └── modules/
-│       ├── gateway/                     # ★ Vercel AI SDK AI 运行时网关模块
-│       │   ├── gateway.module.ts
-│       │   ├── dispatch-status.types.ts      # 派发、尝试和结算状态
-│       │   ├── gateway.types.ts         # 派发计划、尝试状态、归一化 Usage 类型合同
-│       │   ├── provider-factory.service.ts     # 多厂商 @ai-sdk/* 装配 + maxRetries:0 + 受控 undici
-│       │   ├── route-selector.service.ts       # 主备选路 + Redis 共享配额占额与分级冷却
-│       │   ├── gateway.middleware.ts           # wrapLanguageModel（PromptCache 锚点 + CoT 参数 + 预算前检）
-│       │   ├── usage-normalizer.service.ts     # 跨厂商 Usage / reasoningTokens / providerRequestId 归一化
-│       │   ├── gateway-dispatch.repository.ts  # Prisma 仓储（gateway_dispatches / gateway_attempts）
-│       │   ├── gateway-orchestrator.service.ts # 统一文本/流式/向量派发、恢复与 Go 结算状态机
-│       │   └── media-gateway.service.ts        # 媒体网关
-│       └── transport/grpc/ai-gateway.controller.ts
-└── tests/
-    ├── module-boundaries.test.ts
-    └── gateway-runtime.test.ts
-```
+通用目录与模块依赖见[设计48](48-Agent服务Pi架构与技术选型设计.md#agent-resource-layout)，NestJS 规范见[PROJECT](../../PROJECT.md#nestjs-服务)。网关由 `transport/grpc` 接收调用，`modules/gateway` 处理选路、派发、用量归一与回执，`infrastructure/prisma` 管理数据库连接。恢复先核对原派发身份和供应商回执。
 
 ### 4.2 Prisma 7 数据层规范与防漂移约束
 
@@ -136,7 +101,7 @@ agent/
      - `generator client { provider = "prisma-client", output = "../src/generated/prisma", moduleFormat = "esm" }`
      - `datasource db { provider = "postgresql", schemas = ["agent"] }`
    - 每个 Model 显式使用 `@@schema("agent")` 与 `@@map("<table_name>")`，字段使用 `@map("<column_name>")`，保证 TypeScript 端遵循 Google TS `lowerCamelCase` 命名，PostgreSQL 端保持 `snake_case` 与 `backend/db/schema.sql` 逐列一致。
-   - **唯一 DDL 真源纪律**：严禁提交 `agent/prisma/migrations/`，严禁在 CI、Dockerfile 或服务启动时执行 `prisma migrate` / `prisma db push`；新增或修改表结构必须先修改 `backend/db/schema.sql` 并同步更新 `agent/prisma/schema.prisma`，再运行 `pnpm prisma:generate`。
+   - **唯一 DDL 真源纪律**：严禁提交 `agent/prisma/migrations/`，严禁在 CI、Dockerfile 或服务启动时执行 `prisma migrate` / `prisma db push`；新增或修改表结构先更新 `backend/db/schema.sql` 引入的 SQL 模块 并同步更新 `agent/prisma/schema.prisma`，再运行 `pnpm prisma:generate`。
 2. **`PrismaService`（NestJS 基础设施封装）**：
    - 使用标准 `pg.Pool`（`max`、`connectionTimeoutMillis: 5000`、`idleTimeoutMillis: 30000`、`statement_timeout: 10000`）创建 `new PrismaPg(pool)` 并传入 `new PrismaClient({ adapter })`。
    - 实现 `OnModuleInit`（执行 `SELECT 1` 探活校验受限角色连通性）与 `OnModuleDestroy`（优雅关闭 `$disconnect()` 与 `pool.end()`）。

@@ -1,4 +1,11 @@
+---
+owner: canvas
+status: migrating
+---
+
 # 独立 Canvas 服务架构设计
+
+迁移期间，素材创建与命令仍由 Backend 装配本地存储。独立协作链路已使用 Canvas 库。核对 [Backend 路由](../../../backend/internal/app/public_api.go)、[双进程启动](../../../canvas/start-service.mjs)和[前端转发](../../../frontend/next.config.ts)后，按下方切换条件逐项退役。
 
 2026-12-09 确认的首要目标是 Canvas 自己提供 MCP，由 Agent 按创作意图自主读写画布。采用一次彻底切换，独立 Canvas 接管画布业务、持久化和实时协作，调用方统一迁到目标合同。现行部署见[总体架构](../../ARCHITECTURE.md)。
 
