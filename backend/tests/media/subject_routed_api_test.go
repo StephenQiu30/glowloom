@@ -13,11 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -49,7 +50,7 @@ func TestSubjectPublicAPIThroughNativeCOSUploadSaveAndExportWithoutCloudCredenti
 		t.Fatal(err)
 	}
 	// This fixture shares one rollback transaction with the HTTP handlers.
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, tx, registry, identityruntime.SessionDependencies{})
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, tx, registry, identityruntime.SessionDependencies{})
 	if err != nil {
 		t.Fatal(err)
 	}

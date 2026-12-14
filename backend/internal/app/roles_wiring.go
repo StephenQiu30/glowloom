@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
-
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
@@ -87,16 +85,13 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 	case "flow":
 		service := maintenanceapp.NewService(pgoutbox.NewPartitionStore(dbConn.DB), pginbox.NewStore(dbConn.DB))
 		handlers = maintenancetask.Handlers(service)
-		if cfg.CanvasLifecycleOrigin != "" {
-			lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
-			if err != nil {
-				return nil, err
-			}
-			context.AfterFunc(ctx, func() { _ = lifecycle.Close() })
-			handlers[workspacetask.Retention] = workspacetask.RetentionHandler(newIndependentRetention(dbConn.DB, lifecycle))
-		} else {
-			handlers[workspacetask.Retention] = workspacetask.RetentionHandler(NewProjectRetention(dbConn.DB))
+
+		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+		if err != nil {
+			return nil, err
 		}
+		context.AfterFunc(ctx, func() { _ = lifecycle.Close() })
+		handlers[workspacetask.Retention] = workspacetask.RetentionHandler(newIndependentRetention(dbConn.DB, lifecycle))
 	case "media":
 		objects, err := subjectwire.OpenObjects(cfg)
 		if err != nil {
@@ -110,23 +105,15 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 		if err != nil {
 			return nil, fmt.Errorf("configure media export renderer: %w", err)
 		}
-		var copyOwner pgcanvas.CopyOwner
-		var mediaLifecycle *canvaswire.LifecycleClient
-		var reader pgcanvas.ProductionReader
-		if cfg.CanvasLifecycleOrigin != "" {
-			lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
-			if err != nil {
-				return nil, err
-			}
-			context.AfterFunc(ctx, func() { _ = lifecycle.Close() })
-			mediaLifecycle = lifecycle
-			copyOwner = lifecycle
-			reader = lifecycle
+		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+		if err != nil {
+			return nil, err
 		}
-		exports := mediawire.ProvideRoutedMediaExportStore(dbConn.DB, mediawire.NewMediaWorkerScopeAccess, reader)
+		context.AfterFunc(ctx, func() { _ = lifecycle.Close() })
+		exports := mediawire.ProvideRoutedMediaExportStore(dbConn.DB, mediawire.NewMediaWorkerScopeAccess, lifecycle)
 		exportWorker := toolapp.NewRoutedWorker(exports, mediawire.ToolObjects(dbConn.DB, registry), toolproject.NewRenderer(exportRenderer), mediaflow.FFProber{}, mediaflow.FFUploadRenderer{})
 		handlers[tooltask.Export] = tooltask.ExportHandler(exportWorker, exports)
-		depthWorker, depths, err := mediawire.ProvideMediaDepthWorker(dbConn.DB, registry, cfg, reader)
+		depthWorker, depths, err := mediawire.ProvideMediaDepthWorker(dbConn.DB, registry, cfg, lifecycle)
 		if err != nil {
 			return nil, err
 		}
@@ -136,11 +123,8 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 		handlers[scripttask.Import] = scripttask.ImportHandler(importWorker, imports)
 		transferWorker, transfers := mediawire.ProvideMediaTransferWorker(dbConn.DB, registry)
 		handlers[mediatask.Transfer] = mediatask.TransferHandler(transferWorker, transfers)
-		purgeWorker, purges := mediawire.NewRoutedMediaPurgeWorker(dbConn.DB, registry)
-		if mediaLifecycle != nil {
-			purgeWorker, purges = mediawire.NewIndependentCanvasMediaPurgeWorker(dbConn.DB, registry, mediaLifecycle)
-		}
-		copyWorker, copies := copywire.ProvideProjectCopyWorker(dbConn.DB, registry, copyOwner)
+		purgeWorker, purges := mediawire.NewIndependentCanvasMediaPurgeWorker(dbConn.DB, registry, lifecycle)
+		copyWorker, copies := copywire.ProvideProjectCopyWorker(dbConn.DB, registry, lifecycle)
 		handlers[workspacetask.Copy] = workspacetask.CopyHandler(copyWorker, copies)
 		handlers[mediatask.Purge] = mediatask.PurgeHandler(purgeWorker, purges)
 	default:
@@ -184,29 +168,27 @@ func provideRelayRuntime(ctx context.Context, cfg config.Config, dbConn *db.Conn
 	}
 	relay := outboxapp.NewRelay(pgoutboxrelay.NewStore(dbConn.DB), kafkaoutbox.NewPublisher(kafkaConn.Client))
 	runtime := &relayRuntime{outbox: relay, realtime: realtimeConsumer, audit: auditConsumer}
-	cleanupCanvas := func() {}
-	if cfg.CanvasLifecycleOrigin != "" {
-		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
-		if err != nil {
-			auditConsumer.Close()
-			realtimeConsumer.Close()
-			return nil, nil, err
-		}
-		worker := workspaceapp.NewProjectProvisioningWorker(workspacewire.ProvideWorkspaceLifecycleStore(dbConn.DB), lifecycle)
-		events := canvaswire.NewLifecycleEvents(workspaceevent.NewProjectProvisioningHandler(worker), lifecycle, processed)
-		consumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, "glowloom-canvas-lifecycle",
-			[]string{workspaceapp.ProjectCanvasProvisionTopic, canvaswire.AuthorityInvalidationTopic, canvaswire.DocumentChangedTopic}, events)
-		if err != nil {
-			_ = lifecycle.Close()
-			auditConsumer.Close()
-			realtimeConsumer.Close()
-			return nil, nil, err
-		}
-		runtime.canvas = consumer
-		cleanupCanvas = func() {
-			consumer.Close()
-			_ = lifecycle.Close()
-		}
+
+	lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+	if err != nil {
+		auditConsumer.Close()
+		realtimeConsumer.Close()
+		return nil, nil, err
+	}
+	worker := workspaceapp.NewProjectProvisioningWorker(workspacewire.ProvideWorkspaceLifecycleStore(dbConn.DB), lifecycle)
+	events := canvaswire.NewLifecycleEvents(workspaceevent.NewProjectProvisioningHandler(worker), lifecycle, processed)
+	consumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, "glowloom-canvas-lifecycle",
+		[]string{workspaceapp.ProjectCanvasProvisionTopic, canvaswire.AuthorityInvalidationTopic, canvaswire.DocumentChangedTopic}, events)
+	if err != nil {
+		_ = lifecycle.Close()
+		auditConsumer.Close()
+		realtimeConsumer.Close()
+		return nil, nil, err
+	}
+	runtime.canvas = consumer
+	cleanupCanvas := func() {
+		consumer.Close()
+		_ = lifecycle.Close()
 	}
 	stopStorageRuntime, err := startStorageRuntime(ctx, cfg, false, dbConn.DB)
 	if err != nil {

@@ -61,7 +61,7 @@ func TestIndependentCanvasDatabaseWritesAndDeliversYjs(t *testing.T) {
 	t.Cleanup(server.Close)
 	origin := "http://" + server.Listener.Addr().String()
 	loginService, login, actor := canvasAccessFixture(t, backendDB, origin)
-	projects := workspacewire.ProvideWorkspaceLifecycleStore(backendDB).WithCanvasProvisioning().WithCreationCanvasCheck(lifecycle.HasDocument)
+	projects := workspacewire.ProvideWorkspaceLifecycleStore(backendDB).WithCreationCanvasCheck(lifecycle.HasDocument)
 	projectKey := uuid.New()
 	project, err := workspaceapp.NewCreateProjectCommand(projects, time.Now).
 		ExecuteIdempotent(ctx, actor, projectKey, workspacesource.CreateProjectInput{Name: "独立数据库联调", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString()})

@@ -138,7 +138,7 @@ func provideAPIServer(ctx context.Context, cfg config.Config, logger *zap.Logger
 		_ = logConn.Close()
 		stopStorageRuntime()
 	}
-	routes, err = newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, analysisConn.DB, storage, sessions, runtimeCtx)
+	routes, err = newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, analysisConn.DB, storage, sessions, nil, runtimeCtx)
 	if err != nil {
 		stopRuntimes()
 		return nil, nil, err

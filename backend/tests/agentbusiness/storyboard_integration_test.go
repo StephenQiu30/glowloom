@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -73,7 +75,7 @@ func TestAgentStoryboardRealPostgresYjs(t *testing.T) {
 
 	memory := gin.New()
 	memory.Use(func(c *gin.Context) { c.Set("principal", actor) })
-	workspacehttp.RegisterProjectMemory(memory.Group("/api"), workspace.NewProjectMemories(workspacewire.ProvideWorkspaceLifecycleStore(db), time.Now))
+	workspacehttp.RegisterProjectMemory(memory.Group("/api"), workspace.NewProjectMemories(routerfixture.Workspace(workspacewire.ProvideWorkspaceLifecycleStore(db), db), time.Now))
 	memoryPath := "/api/projects/" + scope.ProjectID.String() + "/memory"
 	memoryRequest := func(method, suffix string, key uuid.UUID, input any) *httptest.ResponseRecorder {
 		t.Helper()

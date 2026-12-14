@@ -28,14 +28,14 @@ var (
 
 // Store keeps project persistence behind an explicitly injected database handle.
 type Store struct {
-	db                 *gorm.DB
-	scopes             RequestScopeFactory
-	work               ProjectWorkFactory
-	cover              ProjectCoverFactory
-	shotExists         func(context.Context, uuid.UUID, uuid.UUID) (bool, error)
-	canvasProvisioning bool
-	assetSeed          *canvas.AssetSeed
-	creationCanvas     func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	db             *gorm.DB
+	scopes         RequestScopeFactory
+	work           ProjectWorkFactory
+	cover          ProjectCoverFactory
+	shotExists     func(context.Context, uuid.UUID, uuid.UUID) (bool, error)
+	fixtureCanvas  func(*gorm.DB, uuid.UUID, uuid.UUID, string) error
+	assetSeed      *canvas.AssetSeed
+	creationCanvas func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
 }
 
 // NewStore has no request authority and fails closed for project requests.
@@ -44,15 +44,16 @@ func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 
 // WithAssetSeed persists the seed with the pending project before dispatch.
 func (s *Store) WithAssetSeed(seed canvas.AssetSeed) *Store {
-	bound := s.WithCanvasProvisioning()
+	bound := *s
+	bound.fixtureCanvas = nil
 	bound.assetSeed = &seed
-	return bound
+	return &bound
 }
 
-// WithCanvasProvisioning selects the asynchronous independent-Canvas contract.
-func (s *Store) WithCanvasProvisioning() *Store {
+// WithFixtureCanvas supports single-transaction integration fixtures.
+func (s *Store) WithFixtureCanvas(f func(*gorm.DB, uuid.UUID, uuid.UUID, string) error) *Store {
 	bound := *s
-	bound.canvasProvisioning = true
+	bound.fixtureCanvas = f
 	return &bound
 }
 

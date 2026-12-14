@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/credentialproof"
@@ -22,7 +24,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
 
@@ -87,7 +88,7 @@ func TestPublicRouterGeneratedSwaggerContract(t *testing.T) {
 	if !ok || pending["x-nullable"] != true {
 		t.Fatal("pending_proposal must remain nullable in Swagger")
 	}
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
 		Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t),
 	}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	if err != nil {
@@ -117,7 +118,7 @@ func TestPublicRouterGeneratedSwaggerContract(t *testing.T) {
 }
 
 func TestPublicRouterRemovedAuthenticationRoutes(t *testing.T) {
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
 		Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t),
 	}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	if err != nil {
@@ -140,7 +141,7 @@ func TestPublicRouterRemovedAuthenticationRoutes(t *testing.T) {
 }
 
 func TestRetiredCatalogDiagnosticsStayOffPublicRouter(t *testing.T) {
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
 		Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t),
 	}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	if err != nil {
@@ -179,7 +180,7 @@ func TestRetiredCatalogDiagnosticsStayOffPublicRouter(t *testing.T) {
 }
 
 func TestPublicBusinessRoutesRequireSession(t *testing.T) {
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
 		Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t),
 	}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	if err != nil {
@@ -265,7 +266,7 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 }
 
 func TestPublicRouterRemovedSwaggerRoutes(t *testing.T) {
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t),
 		Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t),
 	}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	if err != nil {
@@ -297,7 +298,7 @@ func TestWorkspaceAPIDoesNotExposeAnonymousAccessOutsideThisHost(t *testing.T) {
 		{"external browser", "local", "127.0.0.1:8080", "https://glowloom.example"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t), Env: tc.env, HTTPAddr: tc.address, PublicOrigin: tc.origin}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
+			_, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t), Env: tc.env, HTTPAddr: tc.address, PublicOrigin: tc.origin}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 			if err == nil {
 				t.Fatal("nonlocal workspace configuration was accepted")
 			}

@@ -14,15 +14,6 @@ func createProjectRowsInTx(tx *gorm.DB, project domain.Project, ownerScope uuid.
 	if err := insertProjectRow(tx, project, ownerScope); err != nil {
 		return err
 	}
-	if project.CanvasID != uuid.Nil {
-		result := tx.Exec(`INSERT INTO canvas.document(id,project_id,name,viewport) VALUES(?,?,?, '{"x":0,"y":0,"zoom":1}'::jsonb)`, project.CanvasID, project.ID, project.Name)
-		if result.Error != nil {
-			return fmt.Errorf("insert initial canvas: %w", result.Error)
-		}
-		if result.RowsAffected != 1 {
-			return fmt.Errorf("insert initial canvas: inserted %d rows", result.RowsAffected)
-		}
-	}
 	return initializeProjectActivityAndBudget(tx, project.ID, ownerScope)
 }
 

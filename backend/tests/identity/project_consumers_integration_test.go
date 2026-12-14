@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"gorm.io/gorm"
@@ -68,7 +70,7 @@ func projectConsumerFixture(t *testing.T) (*gorm.DB, identity.Principal, uuid.UU
 
 func TestProjectConsumersUseScopeAndExactSession(t *testing.T) {
 	tx, actor, team, scope, project, factory := projectConsumerFixture(t)
-	store := pgworkspace.NewScopedStore(tx, factory, nil, nil)
+	store := routerfixture.Workspace(pgworkspace.NewScopedStore(tx, factory, nil, nil), tx)
 	personalScope := actor.ScopeID
 	actor.ScopeID = scope
 	page, err := store.ListProjectsForActor(t.Context(), actor, workspace.ListProjectsInput{Limit: 20})
@@ -253,7 +255,7 @@ func TestCreateProjectPersistsSelectedScopeAndProtectsReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	actor.ScopeID = scope
-	store := pgworkspace.NewScopedStore(tx, factory, nil, nil)
+	store := routerfixture.Workspace(pgworkspace.NewScopedStore(tx, factory, nil, nil), tx)
 	command := workspace.NewCreateProjectCommand(store, time.Now)
 	key := uuid.New()
 	input := workspacesource.CreateProjectInput{Name: "Retained team work", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString()}

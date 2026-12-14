@@ -164,17 +164,10 @@ func (s *Store) verifyMemoryShot(tx *gorm.DB, project uuid.UUID, shot *uuid.UUID
 	if shot == nil {
 		return nil
 	}
-	var exists bool
-	var err error
-	if s.shotExists != nil {
-		exists, err = s.shotExists(tx.Statement.Context, project, *shot)
-	} else {
-		err = tx.Raw(`SELECT EXISTS (
-		SELECT 1 FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id AND NOT d.is_delete
-		WHERE d.project_id=? AND NOT n.is_delete AND n.node_type='storyboard'
-		  AND n.config#>'{storyboard,shots}' @> jsonb_build_array(jsonb_build_object('id',?::text))
-	)`, project, shot.String()).Scan(&exists).Error
+	if s.shotExists == nil {
+		return source.ErrProjectDependencyUnavailable
 	}
+	exists, err := s.shotExists(tx.Statement.Context, project, *shot)
 	if err == nil && !exists {
 		return source.ErrProjectNotFound
 	}

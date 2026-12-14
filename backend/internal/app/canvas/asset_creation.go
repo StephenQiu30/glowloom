@@ -28,30 +28,21 @@ import (
 	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
 )
 
-type assetCreationAccess struct{ tx *gorm.DB }
+// AssetAccess handles Backend authorization and private studio drafts.
+type AssetAccess struct{ tx *gorm.DB }
 
-// AssetCreationAuthority binds the actual workspace creator to the canvas transaction.
-func AssetCreationAuthority(tx *gorm.DB) application.AssetCreationAccess {
-	return assetCreationAccess{tx: tx}
+// AssetCreationAuthority binds request authorization to its database transaction.
+func AssetCreationAuthority(tx *gorm.DB) AssetAccess {
+	return AssetAccess{tx: tx}
 }
 
-func (a assetCreationAccess) AuthorizeAssetCreation(ctx context.Context, actor identity.Principal) error {
+// AuthorizeAssetCreation verifies current write access to the selected scope.
+func (a AssetAccess) AuthorizeAssetCreation(ctx context.Context, actor identity.Principal) error {
 	return assetMutationAccess{tx: a.tx}.AuthorizeAssetCommand(ctx, actor, true)
 }
 
-func (a assetCreationAccess) CreateAssetProject(ctx context.Context, actor identity.Principal, key uuid.UUID, name string) (application.AssetProject, error) {
-	project, err := workspaceapp.NewCreateProjectCommand(workspacewire.ProvideWorkspaceLifecycleStore(a.tx), time.Now).ExecuteIdempotent(ctx, actor, key, workspacesource.CreateProjectInput{Name: name, AspectRatio: "16:9", StyleType: "realistic", RequestID: key.String()})
-	if errors.Is(err, workspacesource.ErrIdempotencyConflict) {
-		return application.AssetProject{}, application.ErrIdempotencyConflict
-	}
-	if err != nil {
-		return application.AssetProject{}, assetMutationError(err)
-	}
-	return application.AssetProject{ProjectID: project.ID, CanvasID: project.CanvasID}, nil
-}
-
 // SaveStudioDraft uses the same transaction and private project authorization as project creation.
-func (a assetCreationAccess) SaveStudioDraft(ctx context.Context, actor identity.Principal, project, key uuid.UUID, b application.StudioBrief) (uuid.UUID, error) {
+func (a AssetAccess) SaveStudioDraft(ctx context.Context, actor identity.Principal, project, key uuid.UUID, b application.StudioBrief) (uuid.UUID, error) {
 	// Long imported scripts exceed the generation editor's byte limit.
 	// Preserve those originals in the versioned brief without truncating them.
 	if utf8.RuneCountInString(b.Text) > 100000 {

@@ -136,7 +136,7 @@ func TestIndependentCanvasProjectWorkerCompensatesWhenOwnerLosesAuthority(t *tes
 	backendDB := canvasDB(t, "GLOWLOOM_TEST_CANVAS_AUTHORITY_DB_DSN")
 	_, login, actor := canvasAccessFixture(t, backendDB, liveOrigin)
 	ctx := t.Context()
-	projects := workspacewire.ProvideWorkspaceLifecycleStore(backendDB).WithCanvasProvisioning()
+	projects := workspacewire.ProvideWorkspaceLifecycleStore(backendDB)
 	creator := workspaceapp.NewCreateProjectCommand(projects, time.Now)
 	key := uuid.New()
 	input := workspacesource.CreateProjectInput{Name: "补偿测试项目", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString()}

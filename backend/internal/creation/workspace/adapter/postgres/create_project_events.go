@@ -51,7 +51,7 @@ func (s *Store) createProject(ctx context.Context, actor identityapp.Principal, 
 		(actor.ScopeID == uuid.Nil || actor.SessionID == uuid.Nil || actor.CredentialEpoch < 1) {
 		return domain.Project{}, identityapp.ErrForbidden
 	}
-	if s.canvasProvisioning {
+	if s.fixtureCanvas == nil {
 		if request == nil {
 			return domain.Project{}, workspacesource.ErrInvalidCreateProject
 		}
@@ -72,6 +72,9 @@ func (s *Store) createProject(ctx context.Context, actor identityapp.Principal, 
 			return err
 		}
 		if err := createProjectRowsInTx(tx, project, actor.ScopeID); err != nil {
+			return err
+		}
+		if err := s.fixtureCanvas(tx, project.CanvasID, project.ID, project.Name); err != nil {
 			return err
 		}
 		if err := insertProjectEvents(tx, events); err != nil {

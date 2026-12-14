@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -115,7 +117,7 @@ func newMediaCompositionFixture(t *testing.T) mediaCompositionFixture {
 	storageConfig := businessStorageConfig(t)
 	cfg.ObjectStorage = &storageConfig
 	businessStorageEnvironment(t, fixture.owner)
-	fixture.router, err = app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, fixture.runtime, businessStorageRegistry(t), identityruntime.SessionDependencies{})
+	fixture.router, err = routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, fixture.runtime, businessStorageRegistry(t), identityruntime.SessionDependencies{})
 	if err != nil {
 		t.Fatal(err)
 	}

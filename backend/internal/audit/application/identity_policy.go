@@ -65,7 +65,7 @@ func NewRecordedActionParser() *Parser {
 			fields["bible."+kind+"_"+action] = []string{"revision", "project_revision", "version_id", "content_sha256"}
 		}
 	}
-	for _, action := range []string{"merge", "split", "look_create", "look_update", "look_delete", "look_default", "references", "voice_bind", "voice_unbind"} {
+	for _, action := range []string{"merge", "split", "look_create", "look_update", "look_delete", "look_default", "library_role_create", "library_role_delete", "library_role_open", "references", "voice_bind", "voice_unbind"} {
 		fields["bible.character_"+action] = []string{"revision", "project_revision", "version_id", "content_sha256"}
 	}
 	for _, action := range []string{"script.source_create", "script.source_update", "script.source_delete", "script.source_import", "script.source_reorder"} {

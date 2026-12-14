@@ -16,11 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -162,7 +163,7 @@ func TestYjsBrowserFixture(t *testing.T) {
 			t.Fatal("isolated QA object storage unavailable")
 		}
 	}
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, database, storage, identityruntime.SessionDependencies{}, life)
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, database, storage, identityruntime.SessionDependencies{}, life)
 	if err != nil {
 		t.Fatal(err)
 	}

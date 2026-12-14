@@ -47,7 +47,9 @@ func (s *ProjectCopyStore) WithCopyOwner(owner CopyOwner) *ProjectCopyStore {
 // VerifyIndependentPrimary verifies the mapped document before publishing the project.
 func (s *ProjectCopyStore) VerifyIndependentPrimary(ctx context.Context, project, id uuid.UUID) (bool, error) {
 	if s.owner == nil {
-		return false, nil
+		var found bool
+		err := s.db.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)", id, project).Scan(&found).Error
+		return found, err
 	}
 	loc, err := s.owner.ReadDocumentBinding(ctx, id)
 	if err != nil {

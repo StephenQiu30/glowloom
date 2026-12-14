@@ -323,25 +323,20 @@ func bindCopyPrimaryCanvas(ctx context.Context, tx *gorm.DB, job domain.ProjectC
 	if frozen.Target.CanvasID == uuid.Nil {
 		return nil
 	}
-	if inspector, ok := owner.(interface {
+	inspector, ok := owner.(interface {
 		VerifyIndependentPrimary(context.Context, uuid.UUID, uuid.UUID) (bool, error)
-	}); ok {
-		independent, err := inspector.VerifyIndependentPrimary(ctx, job.TargetProjectID, frozen.Target.CanvasID)
-		if err != nil {
-			return err
-		}
-		if independent {
-			r := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND initial_canvas_id IS NULL`, frozen.Target.CanvasID, job.TargetProjectID, job.OrgID)
-			if r.Error != nil {
-				return r.Error
-			}
-			if r.RowsAffected != 1 {
-				return ErrUnavailable
-			}
-			return nil
-		}
+	})
+	if !ok {
+		return ErrUnavailable
 	}
-	written := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND initial_canvas_id IS NULL AND EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)`, frozen.Target.CanvasID, job.TargetProjectID, job.OrgID, frozen.Target.CanvasID, job.TargetProjectID)
+	verified, err := inspector.VerifyIndependentPrimary(ctx, job.TargetProjectID, frozen.Target.CanvasID)
+	if err != nil {
+		return err
+	}
+	if !verified {
+		return domain.ErrInvalidProjectCopy
+	}
+	written := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND initial_canvas_id IS NULL`, frozen.Target.CanvasID, job.TargetProjectID, job.OrgID)
 	if written.Error != nil {
 		return written.Error
 	}

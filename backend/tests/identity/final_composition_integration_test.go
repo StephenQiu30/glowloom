@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 
 	"github.com/google/uuid"
@@ -14,7 +16,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
@@ -27,7 +28,7 @@ func TestFinalUserRouterSeparatesIdentityAndContentScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	storage := identityRouterStorage(t, &cfg)
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, tx, storage, identityruntime.SessionDependencies{})
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, tx, storage, identityruntime.SessionDependencies{})
 	if err != nil {
 		t.Fatal(err)
 	}

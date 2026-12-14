@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/datacenter"
 
 	obshttp "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/http"
@@ -47,7 +49,6 @@ import (
 	bibleapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	canvashttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/http"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
-	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	prompthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/http"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
@@ -88,7 +89,23 @@ import (
 // @description Glowloom local workspace API for projects, canvases, media, scripts, bible, model catalog and operations.
 // @BasePath /
 func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
-	routes, err := newBusinessRouter(logger, ready, tp, cfg, database, database, database, storage, sessions, lifetime...)
+	routes, err := newBusinessRouter(logger, ready, tp, cfg, database, database, database, storage, sessions, nil, lifetime...)
+	if err != nil {
+		return nil, err
+	}
+	return routes.router, nil
+}
+
+// CanvasFixture supplies in-process routes only to integration test assemblies.
+type CanvasFixture interface {
+	Workspace(*pgworkspace.Store, *gorm.DB) *pgworkspace.Store
+	Register(context.Context, *gorm.DB, config.Config, *identityhttp.EmailAuthHandler, *gin.RouterGroup, *gin.RouterGroup, *gin.RouterGroup) (func(uuid.UUID), canvasapp.AssetCreationStore)
+	Role(*gorm.DB, config.Config) bibleapp.LibraryRoleCanvas
+}
+
+// NewFixtureRouter requires explicit integration dependencies.
+func NewFixtureRouter(fixture CanvasFixture, logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
+	routes, err := newBusinessRouter(logger, ready, tp, cfg, database, database, database, storage, sessions, fixture, lifetime...)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +118,7 @@ type businessRoutes struct {
 	deliverAgentControls func(context.Context)
 }
 
-func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database, logDatabase, analysisDatabase *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*businessRoutes, error) {
+func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database, logDatabase, analysisDatabase *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, fixture CanvasFixture, lifetime ...context.Context) (*businessRoutes, error) {
 	if database == nil {
 		return nil, fmt.Errorf("public API requires database")
 	}
@@ -183,7 +200,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	var creator canvasapp.AssetCreationStore
 	commands := pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
 	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
-	if cfg.CanvasLifecycleOrigin != "" {
+	if fixture == nil {
 		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
 		if err != nil {
 			return nil, err
@@ -198,7 +215,9 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		projection = lifecycle
 		commands.WithAssetOwner(lifecycle)
 		creator = canvaswire.NewIndependentAssetCreator(database, lifecycle)
-		workspaceStore = workspaceStore.WithCanvasProvisioning().WithCreationCanvasCheck(lifecycle.HasDocument).WithShotReader(lifecycle.ShotExists)
+		workspaceStore = workspaceStore.WithCreationCanvasCheck(lifecycle.HasDocument).WithShotReader(lifecycle.ShotExists)
+	} else {
+		workspaceStore = fixture.Workspace(workspaceStore, database)
 	}
 	subjectObjects := subjectwire.UseRegistry(storage)
 	emailAuth, err := identityruntime.NewAuth(database, cfg, time.Now)
@@ -251,9 +270,9 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	transfers := mediawire.ProvideRoutedMediaTransferStore(database)
 	workspacehttp.NewProjectCopyHandler(workspaceapp.NewProjectCopyService(copies, time.Now)).Register(protected)
 	mediahttp.NewTransferHandler(transfers, resolveLegacyMediaActor).Register(protected)
-	purgeStore := mediawire.ProvideMediaPurgeStore(database)
-	if cfg.CanvasLifecycleOrigin != "" {
-		purgeStore = mediawire.ProvideIndependentCanvasMediaPurgeStore(database)
+	purgeStore := mediawire.ProvideIndependentCanvasMediaPurgeStore(database)
+	if fixture != nil {
+		purgeStore = mediawire.ProvideMediaPurgeStore(database)
 	}
 	mediahttp.NewPurgeHandler(purgeStore, resolveLegacyMediaActor).Register(protected)
 	usage := mediawire.ProvideRoutedMediaStorageUsage(database, subjectObjects.Registry(), cfg.ObjectStorage)
@@ -263,19 +282,8 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	socketRoutes := api.Group("")
 	socketRoutes.Use(auth.RequireSession())
 	canvashttp.RegisterInformation(protected, canvaswire.NewInformation(database, canvasBindings))
-	if canvasBindings == nil {
-		live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)
-		notifyCanvas = live.Notify
-		creator = pgcanvas.NewAssetCreationStore(database, canvaswire.AssetCreationAuthority)
-		canvasStore := workspaceCanvasStore(database)
-		documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(notifyCanvas)
-		if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
-			live.WithYjs(canvasapp.NewYjsService(canvasStore, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
-		}
-		live.Register(socketLifetime, socketRoutes)
-		documentsHandler.RegisterLocation(identityProtected)
-		documentsHandler.Register(protected)
-		canvashttp.NewAssistantHandler(canvasapp.NewAssistant(pgcanvas.NewAssistantStore(database, mediawire.NewCanvasProjectAccess))).Register(protected)
+	if fixture != nil {
+		notifyCanvas, creator = fixture.Register(socketLifetime, database, cfg, auth, socketRoutes, identityProtected, protected)
 	}
 	billinghttp.RegisterWalletLive(socketLifetime, socketRoutes, cfg.PublicOrigin, sessions.RedisClient, func(ctx context.Context, r *http.Request, scope uuid.UUID, csrf string) error {
 		actor, err := auth.AuthenticateSocket(ctx, r, csrf)
@@ -336,10 +344,10 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	bibleStore := biblewire.ProvideBibleStoreWithObjects(database, subjectObjects.Registry(), parameterValidator).
 		WithLibraryRoleCanvas(func(tx *gorm.DB) bibleapp.LibraryRoleCanvas {
-			if roleOwner != nil {
+			if fixture == nil {
 				return biblewire.IndependentRoleCanvas(tx, roleOwner)
 			}
-			return biblewire.NewLibraryRoleCanvas(tx, workspaceCanvasMedia, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))
+			return fixture.Role(tx, cfg)
 		})
 	biblehttp.NewHandler(bibleapp.NewService(bibleStore, time.Now), resolveLegacyBibleActor).WithNotification(notifyCanvas).Register(protected)
 	mediahttp.NewAssetDownloadHandler(mediawire.ProvideAssetDownloads(database, subjectObjects.Routed), resolveLegacyMediaActor).Register(protected)

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -51,15 +53,15 @@ func workspaceWorkerScope(tx *gorm.DB) workspaceapp.WorkerScopeResolver {
 }
 
 func workspaceStore(db *gorm.DB) *pgworkspace.Store {
-	return pgworkspace.NewScopedStore(db, workspaceRequestScope, nil, nil)
+	return routerfixture.Workspace(pgworkspace.NewScopedStore(db, workspaceRequestScope, nil, nil), db)
 }
 
 func workspaceStoreWithWork(db *gorm.DB, work pgworkspace.ProjectWorkFactory) *pgworkspace.Store {
-	return pgworkspace.NewScopedStore(db, workspaceRequestScope, work, nil)
+	return routerfixture.Workspace(pgworkspace.NewScopedStore(db, workspaceRequestScope, work, nil), db)
 }
 
 func workspaceStoreWithCover(db *gorm.DB, work pgworkspace.ProjectWorkFactory, cover pgworkspace.ProjectCoverFactory) *pgworkspace.Store {
-	return pgworkspace.NewScopedStore(db, workspaceRequestScope, work, cover)
+	return routerfixture.Workspace(pgworkspace.NewScopedStore(db, workspaceRequestScope, work, cover), db)
 }
 
 func workspaceProjectAccess(tx *gorm.DB) *pgworkspace.ProjectContentAccessStore {

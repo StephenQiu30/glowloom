@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -31,7 +32,7 @@ func TestCanvasAssetCreationAllocatesActualPrimaryAndTemplatesWithoutGeneration(
 	if err := db.Exec(`DELETE FROM workspace.project WHERE id=? AND owner_id=?`, fixtureProject, actor.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, canvaswire.AssetCreationAuthority))
+	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, routerfixture.AssetCreationAuthority))
 	for _, input := range []application.AssetCreationInput{{}, {Kind: "short_drama"}, {TemplateKey: "director-stage-v1"}} {
 		key := uuid.New()
 		created, err := creator.Create(t.Context(), actor, key, input)
@@ -129,7 +130,7 @@ func TestCanvasAssetCreationRollsBackProjectBudgetAuditAndReceipts(t *testing.T)
 	}
 	failed := errors.New("owned fixture post-creation failure")
 	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, func(tx *gorm.DB) application.AssetCreationAccess {
-		return failAssetCreation{AssetCreationAccess: canvaswire.AssetCreationAuthority(tx), err: failed}
+		return failAssetCreation{AssetCreationAccess: routerfixture.AssetCreationAuthority(tx), err: failed}
 	}))
 	key := uuid.New()
 	if _, err := creator.Create(t.Context(), actor, key, application.AssetCreationInput{TemplateKey: "director-stage-v1"}); !errors.Is(err, failed) {
@@ -157,7 +158,7 @@ func TestCanvasAssetCreationRollsBackProjectBudgetAuditAndReceipts(t *testing.T)
 func TestCanvasAssetCreationConcurrentRetryAndRevokedSession(t *testing.T) {
 	db := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
 	actor, _ := seedCanvasActor(t, db)
-	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, canvaswire.AssetCreationAuthority))
+	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, routerfixture.AssetCreationAuthority))
 	key := uuid.New()
 	input := application.AssetCreationInput{TemplateKey: "director-stage-v1"}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -210,7 +211,7 @@ func TestCanvasAssetCreationReceiptFailureRollsBackSeedGraph(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, canvaswire.AssetCreationAuthority))
+	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, routerfixture.AssetCreationAuthority))
 	if _, err := creator.Create(t.Context(), actor, uuid.New(), application.AssetCreationInput{TemplateKey: "director-stage-v1"}); err == nil {
 		t.Fatal("receipt failure claimed successful template creation")
 	}
@@ -228,7 +229,7 @@ func TestCanvasAssetCreationReceiptFailureRollsBackSeedGraph(t *testing.T) {
 func TestCanvasAssetCreationPersistsDirectorTemplateIdempotently(t *testing.T) {
 	db := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
 	actor, _ := seedCanvasActor(t, db)
-	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, canvaswire.AssetCreationAuthority))
+	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, routerfixture.AssetCreationAuthority))
 	key := uuid.New()
 	input := application.AssetCreationInput{TemplateKey: "director-stage-v1"}
 	created, err := creator.Create(t.Context(), actor, key, input)
@@ -256,7 +257,7 @@ func TestCanvasAssetCreationPersistsDirectorTemplateIdempotently(t *testing.T) {
 func TestStudioBriefAtomicReplay(t *testing.T) {
 	db := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
 	actor, _ := seedCanvasActor(t, db)
-	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, canvaswire.AssetCreationAuthority))
+	creator := application.NewAssetCreator(pgcanvas.NewAssetCreationStore(db, routerfixture.AssetCreationAuthority))
 	key := uuid.New()
 	input := application.AssetCreationInput{Kind: "short_drama", Studio: &application.StudioBrief{Mode: "create", Text: "第1集\n海边", Episodes: 2}}
 	got, err := creator.Create(t.Context(), actor, key, input)

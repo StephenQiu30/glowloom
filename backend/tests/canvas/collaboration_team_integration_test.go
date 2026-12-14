@@ -4,13 +4,14 @@ import (
 	"context"
 	"net/http/httptest"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"testing"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -73,7 +74,7 @@ func newTeamLiveFixtures(t *testing.T, configure ...func(*config.Config)) (liveF
 	life, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	storage := canvasRouterStorage(t, &cfg)
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, db, storage, identityruntime.SessionDependencies{}, life)
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, db, storage, identityruntime.SessionDependencies{}, life)
 	if err != nil {
 		t.Fatal(err)
 	}

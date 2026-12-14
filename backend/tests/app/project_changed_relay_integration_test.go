@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
@@ -66,7 +68,7 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 	}
 
 	actor := identityfixture.Session(t, dbConn.DB, identityapp.Principal{ID: actorID, OrgID: orgID, Role: identitydomain.RoleProducer})
-	store := workspacewire.ProvideWorkspaceLifecycleStore(dbConn.DB)
+	store := routerfixture.Workspace(workspacewire.ProvideWorkspaceLifecycleStore(dbConn.DB), dbConn.DB)
 	created, err := workspaceapp.NewCreateProjectCommand(store, time.Now).Execute(
 		ctx, actor, workspacesource.CreateProjectInput{
 			Name: "Relay 实时项目", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString(),

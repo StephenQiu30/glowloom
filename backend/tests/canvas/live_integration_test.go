@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	canvasfixture "github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 
 	"github.com/coder/websocket"
@@ -19,7 +21,6 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -68,7 +69,7 @@ func newLiveFixture(t *testing.T, lifetime ...context.Context) liveFixture {
 		t.Fatal(err)
 	}
 	storage := canvasRouterStorage(t, &cfg)
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, db, storage, identityruntime.SessionDependencies{}, lifetime...)
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, db, storage, identityruntime.SessionDependencies{}, lifetime...)
 	if err != nil {
 		t.Fatal(err)
 	}

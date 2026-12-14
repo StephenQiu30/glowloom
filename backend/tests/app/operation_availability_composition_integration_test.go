@@ -9,12 +9,13 @@ import (
 	"os"
 	"testing"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -56,7 +57,7 @@ func TestBusinessRouterComposesExecutionAvailabilityForQuotesAndConfirmation(t *
 	require.NoError(t, err)
 	account := identityfixture.Create(t, runtime.DB, cfg, "Synthetic availability HTTP", "SyntheticAvailability123")
 	scope := identityfixture.Scope(t, runtime.DB, account.User.ID)
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, runtime.DB, businessUnitRegistry(t), identityruntime.SessionDependencies{})
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, runtime.DB, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	require.NoError(t, err)
 	call := func(method, path string, body any, key string) *httptest.ResponseRecorder {
 		t.Helper()

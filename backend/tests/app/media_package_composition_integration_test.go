@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 
@@ -38,7 +40,7 @@ import (
 
 func TestMediaPackageProductionRouterInstallsAllSix(t *testing.T) {
 	gin.SetMode(gin.ReleaseMode)
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t), Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t)}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t), Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t)}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -113,7 +115,7 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	ctx := t.Context()
 	db := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
 	auth, login, actor := canvasAccessFixture(t, db, liveOrigin)
-	projects := workspacewire.ProvideWorkspaceLifecycleStore(db)
+	projects := routerfixture.Workspace(workspacewire.ProvideWorkspaceLifecycleStore(db), db)
 	projectKey := uuid.New()
 	project, err := workspaceapp.NewCreateProjectCommand(projects, time.Now).ExecuteIdempotent(ctx, actor, projectKey, workspacesource.CreateProjectInput{
 		Name: "Canvas MCP acceptance", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString(),

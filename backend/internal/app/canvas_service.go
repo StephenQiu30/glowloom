@@ -18,15 +18,10 @@ import (
 
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
-	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
-	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
-	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
-	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
@@ -35,15 +30,6 @@ import (
 	kafkaoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/kafka"
 	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/postgres"
 )
-
-func workspaceCanvasMedia(tx *gorm.DB) canvasapp.MediaReader {
-	return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
-}
-
-func workspaceCanvasStore(database *gorm.DB) *pgcanvas.Store {
-	return pgcanvas.NewScopedStore(database, workspaceCanvasMedia, mediawire.NewCanvasProjectAccess).
-		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
-}
 
 // NewIndependentCanvasRouter registers independent Canvas HTTP, live editing, and MCP routes.
 func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) *gin.Engine {

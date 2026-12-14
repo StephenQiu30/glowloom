@@ -88,8 +88,8 @@ func run() error {
 	if partitions {
 		return app.EnsurePartitions(ctx, cfg, logger, time.Now().UTC())
 	}
-	if cfg.Env == "local" && cfg.CanvasLifecycleOrigin == "" && (role == app.RoleAPI || role == app.RoleWorker || role == app.RoleAll) {
-		return fmt.Errorf("GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN is required for local %s", role)
+	if cfg.CanvasLifecycleOrigin == "" && (role == app.RoleAPI || role == app.RoleWorker || role == app.RoleRelay || role == app.RoleAll) {
+		return fmt.Errorf("GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN is required for %s", role)
 	}
 	logger.Info("starting", zap.String("role", string(role)))
 	switch role {

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
+
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
@@ -21,7 +23,6 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
@@ -52,7 +53,7 @@ func TestPublicCanvasAPIWithLocalPostgres(t *testing.T) {
 		cfg.ObjectStorage = localConfig.ObjectStorage
 		mediaDigests = seedOwnedCanvasBrowserMedia(t, database, storage, *cfg.ObjectStorage, project)
 	}
-	router, err := app.NewBusinessRouter(zap.NewNop(), func(_ context.Context) error { return nil }, noop.NewTracerProvider(), cfg, database, storage, identityruntime.SessionDependencies{})
+	router, err := routerfixture.NewBusinessRouter(zap.NewNop(), func(_ context.Context) error { return nil }, noop.NewTracerProvider(), cfg, database, storage, identityruntime.SessionDependencies{})
 	if err != nil {
 		t.Fatal(err)
 	}
