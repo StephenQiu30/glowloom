@@ -225,6 +225,7 @@ jobs:
         if: env.FULL_REGRESSION != 'true'
         working-directory: agent
         run: |
+          pnpm run build
           report="$RUNNER_TEMP/agent-postgres.json"
           pnpm test --runInBand --runTestsByPath tests/{session-approval,gateway-runtime,canvas-skill-runtime}.test.ts --json --outputFile="$report"
           jq -e '.numPassedTestSuites == 3 and .numPendingTests == 0 and .numTodoTests == 0' "$report"

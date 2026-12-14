@@ -51,11 +51,11 @@ func ProvideProjectCopyStoreWithAccess(database *gorm.DB, scopes pgmedia.ScopeAc
 }
 
 // ProvideProjectCopyStoreWithObjects freezes media and script output destinations.
-func ProvideProjectCopyStoreWithObjects(database *gorm.DB, scopes pgmedia.ScopeAccessFactory) *pgworkspace.ProjectCopyStore {
-	return provideProjectCopyStore(database, scopes, true)
+func ProvideProjectCopyStoreWithObjects(database *gorm.DB, scopes pgmedia.ScopeAccessFactory, owner ...pgcanvas.CopyOwner) *pgworkspace.ProjectCopyStore {
+	return provideProjectCopyStore(database, scopes, true, owner...)
 }
 
-func provideProjectCopyStore(database *gorm.DB, scopes pgmedia.ScopeAccessFactory, routed bool) *pgworkspace.ProjectCopyStore {
+func provideProjectCopyStore(database *gorm.DB, scopes pgmedia.ScopeAccessFactory, routed bool, owner ...pgcanvas.CopyOwner) *pgworkspace.ProjectCopyStore {
 	newMediaStore := pgmedia.NewScopedProjectCopyStore
 	if routed {
 		newMediaStore = mediawire.NewRoutedProjectCopyStore
@@ -74,6 +74,9 @@ func provideProjectCopyStore(database *gorm.DB, scopes pgmedia.ScopeAccessFactor
 				}, func(tx *gorm.DB) canvasapp.ProjectAccess {
 					return mediawire.NewCanvasProjectAccessWithScope(tx, scopes(tx))
 				}).WithSubjectSources(subjectwire.NewCanvasCopySources)
+			if len(owner) > 0 {
+				canvas.WithCopyOwner(owner[0])
+			}
 			return workspaceapp.ProjectCopyOwners{Media: media, Canvas: canvas, Budget: pgbilling.NewScopedStore(tx, func(db *gorm.DB) billingapp.ProjectAccess { return copyBudgetAccess{scopes(db)} }), Cover: projectCopyCoverOwner{tx: tx, scopes: scopes}}
 		}, func(tx *gorm.DB, authority workspaceapp.ProjectCopyAuthority) workspaceapp.ProjectCopyScriptOwner {
 			store := provideScriptProjectCopyStore(tx, authority)
@@ -93,8 +96,8 @@ func (a copyBudgetAccess) AuthorizeBilling(ctx context.Context, actor identityap
 }
 
 // ProvideProjectCopyWorker routes every owned private object by its frozen location.
-func ProvideProjectCopyWorker(database *gorm.DB, registry *objectstorage.Registry) (*workspaceapp.ProjectCopyWorker, *pgworkspace.ProjectCopyStore) {
-	store := ProvideProjectCopyStoreWithObjects(database, mediawire.NewMediaWorkerScopeAccess)
+func ProvideProjectCopyWorker(database *gorm.DB, registry *objectstorage.Registry, owner ...pgcanvas.CopyOwner) (*workspaceapp.ProjectCopyWorker, *pgworkspace.ProjectCopyStore) {
+	store := ProvideProjectCopyStoreWithObjects(database, mediawire.NewMediaWorkerScopeAccess, owner...)
 	transfer := func(job workspacedomain.ProjectCopyJob, worker uuid.UUID, cleanup bool) *mediaapp.ProjectCopyTransfer {
 		return mediaapp.NewRoutedProjectCopyTransfer(pgworkspace.NewProjectCopyMediaObjects(store, job.ID, worker, cleanup), mediaobjects.NewRoutedCopyObjects(registry, pgmedia.NewStorageRoutes(database)), "")
 	}

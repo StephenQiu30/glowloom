@@ -295,7 +295,7 @@ func (s *ProjectCopyStore) completeOwner(ctx context.Context, actor identityapp.
 			if err != nil {
 				return err
 			}
-			if err := bindCopyPrimaryCanvas(tx, before); err != nil {
+			if err := bindCopyPrimaryCanvas(ctx, tx, before, owners.Canvas); err != nil {
 				return err
 			}
 			if err := saved.AcceptCanvasReceipt(worker, domain.ProjectCopyReceipt{ManifestSHA256: receipt.ManifestSHA256, ContentSHA256: receipt.ContentSHA256, PrimaryCount: receipt.Documents, SecondaryCount: receipt.ClearedOperationBindings}); err != nil {
@@ -315,13 +315,31 @@ func (s *ProjectCopyStore) completeOwner(ctx context.Context, actor identityapp.
 
 // Bind the primary document after its owner has materialized the frozen graph,
 // in the same fenced transaction. Never choose an arbitrary target document.
-func bindCopyPrimaryCanvas(tx *gorm.DB, job domain.ProjectCopyJob) error {
+func bindCopyPrimaryCanvas(ctx context.Context, tx *gorm.DB, job domain.ProjectCopyJob, owner application.ProjectCopyCanvasOwner) error {
 	frozen, err := readFrozenCopyWorkspace(tx, job)
 	if err != nil {
 		return err
 	}
 	if frozen.Target.CanvasID == uuid.Nil {
 		return nil
+	}
+	if inspector, ok := owner.(interface {
+		VerifyIndependentPrimary(context.Context, uuid.UUID, uuid.UUID) (bool, error)
+	}); ok {
+		independent, err := inspector.VerifyIndependentPrimary(ctx, job.TargetProjectID, frozen.Target.CanvasID)
+		if err != nil {
+			return err
+		}
+		if independent {
+			r := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND initial_canvas_id IS NULL`, frozen.Target.CanvasID, job.TargetProjectID, job.OrgID)
+			if r.Error != nil {
+				return r.Error
+			}
+			if r.RowsAffected != 1 {
+				return ErrUnavailable
+			}
+			return nil
+		}
 	}
 	written := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND org_id=? AND status='copying' AND NOT is_delete AND initial_canvas_id IS NULL AND EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)`, frozen.Target.CanvasID, job.TargetProjectID, job.OrgID, frozen.Target.CanvasID, job.TargetProjectID)
 	if written.Error != nil {

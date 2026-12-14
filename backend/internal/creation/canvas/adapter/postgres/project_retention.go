@@ -37,3 +37,29 @@ func (s *ProjectRetentionStore) ClearProjectContent(ctx context.Context, project
 	}
 	return nil
 }
+
+// ClearExpiredProject retires the binding and clears private collaboration data
+// before removing its graph. Duplicate deliveries see the same retired binding.
+func (s *Store) ClearExpiredProject(ctx context.Context, project, org, scope, main uuid.UUID) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var state string
+		if err := tx.Raw(`SELECT state FROM canvas.project_registration WHERE project_id=? AND org_id=? AND scope_id=? AND canvas_id=? FOR UPDATE`, project, org, scope, main).Row().Scan(&state); err != nil {
+			return err
+		}
+		if state == "aborted" {
+			return nil
+		}
+		if err := tx.Exec(`SELECT id FROM canvas.document WHERE project_id=? ORDER BY id FOR UPDATE`, project).Error; err != nil {
+			return err
+		}
+		for _, table := range []string{"collab_version", "collab_control_receipt", "collab_receipt", "collab_update", "collab_field_version", "collab_document", "collab_checkpoint", "director_recovery", "mcp_call_receipt"} {
+			if err := tx.Exec("DELETE FROM canvas."+table+" WHERE document_id IN (SELECT id FROM canvas.document WHERE project_id=?)", project).Error; err != nil {
+				return err
+			}
+		}
+		if err := NewProjectRetentionStore(tx).ClearProjectContent(ctx, project); err != nil {
+			return err
+		}
+		return tx.Exec(`UPDATE canvas.project_registration SET state='aborted',name='已删除画布' WHERE project_id=?`, project).Error
+	})
+}

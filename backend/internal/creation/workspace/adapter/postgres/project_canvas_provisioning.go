@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -16,6 +18,7 @@ import (
 )
 
 type projectCanvasExecution struct {
+	Seed   *canvas.AssetSeed `json:"seed,omitempty"`
 	Actor  identity.Principal
 	Events []identity.OutboxEvent
 }
@@ -34,7 +37,7 @@ func (r projectCanvasSourceRow) decode() (application.ProjectProvisioning, []ide
 		project.OrgID != work.Actor.OrgID || !validProjectCreatedEvents(work.Actor, project, work.Events) {
 		return application.ProjectProvisioning{}, nil, workspacesource.ErrProjectDependencyUnavailable
 	}
-	return application.ProjectProvisioning{Actor: work.Actor, OperationID: r.OperationID, Project: project, State: r.State}, work.Events, nil
+	return application.ProjectProvisioning{Seed: work.Seed, Actor: work.Actor, OperationID: r.OperationID, Project: project, State: r.State}, work.Events, nil
 }
 
 const provisionSourceColumns = `canvas_operation_id AS operation_id,project_id,canvas_provision_state AS state,request_hash,response_body AS body,canvas_execution AS execution`
@@ -65,6 +68,9 @@ func (s *Store) reserveCanvasProject(ctx context.Context, actor identity.Princip
 			record, _, err := row.decode()
 			if err != nil {
 				return err
+			}
+			if (record.Seed == nil) != (s.assetSeed == nil) || (record.Seed != nil && *record.Seed != *s.assetSeed) {
+				return workspacesource.ErrIdempotencyConflict
 			}
 			result = record.Project
 			switch record.State {
@@ -102,7 +108,7 @@ func (s *Store) reserveCanvasProject(ctx context.Context, actor identity.Princip
 		if err != nil {
 			return err
 		}
-		work, err := json.Marshal(projectCanvasExecution{Actor: actor, Events: events})
+		work, err := json.Marshal(projectCanvasExecution{Seed: s.assetSeed, Actor: actor, Events: events})
 		if err != nil {
 			return err
 		}

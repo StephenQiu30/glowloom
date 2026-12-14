@@ -101,7 +101,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		}
 	}
 	id := *grant.Scope.CanvasID
-	target, err := canvasTargetScope(ctx, b.db, grant.Scope)
+	target, err := b.canvasTargetScope(ctx, b.db, grant.Scope)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -122,7 +122,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		sessionKey = uuid.NewSHA1(grant.Scope.ActorID, []byte("episode-storyboard:"+domain.ContentHash(input.Source)))
 	}
 	command := uuid.NewSHA1(sessionKey, []byte("canvas:append-drafts"))
-	store := canvasStore(b.db)
+	store := b.production(b.db)
 	state, err := store.LoadYjs(ctx, actor, id)
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
@@ -134,9 +134,9 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	var prepared canvas.PreparedYjsCommands
+	var prepared productionCommand
 	if !accepted {
-		prepared, err = canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, actor, id, canvas.YjsCommandInput{
+		prepared, err = store.PrepareCommands(ctx, actor, id, canvas.YjsCommandInput{
 			CommandID: command, SessionID: sessionKey, ExpectedRevision: int64(state.Document.Revision), ExpectedCommitSeq: &state.CommitSeq,
 			Operations: draftCardOperations(input.Cards, state.CommandDocument.Nodes, command),
 		})
@@ -145,12 +145,12 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		}
 	}
 	receipt, err := b.Store.ExecuteAtomicTool(ctx, appendCanvasDraftsTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
-		current, err := canvasTargetScope(ctx, tx, s)
+		current, err := b.canvasTargetScope(ctx, tx, s)
 		if err != nil {
 			return domain.CallResult{}, err
 		}
 		actor := app.Principal(current)
-		txStore := canvasStore(tx)
+		txStore := b.production(tx)
 		accepted, err := txStore.HasAcceptedYjsCommand(ctx, actor.ID, id, sessionKey, command)
 		if err != nil {
 			return domain.CallResult{}, err
@@ -169,7 +169,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 				delivery.Status = "reused"
 			}
 		} else {
-			result, err := canvas.NewYjsService(txStore, b.canvasRuntime).CommitCommands(ctx, actor, prepared)
+			result, err := txStore.CommitCommands(ctx, actor, prepared)
 			if err != nil {
 				return domain.CallResult{}, businessError(err)
 			}

@@ -24,7 +24,7 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 	if a.Scope.CanvasID == nil {
 		return result, domain.ErrNotFound
 	}
-	target, err := canvasTargetScope(ctx, b.db, a.Scope)
+	target, err := b.canvasTargetScope(ctx, b.db, a.Scope)
 	if err != nil {
 		return result, err
 	}
@@ -62,8 +62,8 @@ func (b *Boundary) prepareDeliveredVideo(ctx context.Context, target domain.Scop
 		VideoNodeID: videoID,
 	}
 	actor := app.Principal(target)
-	store := canvasStore(b.db)
-	service := canvas.NewYjsService(store, b.canvasRuntime)
+	store := b.production(b.db)
+	service := store
 	for attempt := 0; attempt < 3; attempt++ {
 		// Read the receipt before the graph. A concurrent commit between the
 		// reads is resolved on the next attempt without replacing its input.

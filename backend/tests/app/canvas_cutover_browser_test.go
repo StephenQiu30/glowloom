@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"net"
 	"net/http"
@@ -27,15 +28,19 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
+	copywire "github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopy"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/refreshredis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/sessiontoken"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
@@ -113,10 +118,16 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken = "grpc://"+lifecycleListener.Addr().String(), uuid.NewString()
 	lifecycleStore := pgcanvas.NewServiceLifecycle(canvas.DB)
 	lifecycleServer := grpc.NewServer()
-	canvaspb.RegisterCanvasLifecycleServer(lifecycleServer, canvaswire.NewLifecycleServer(lifecycleStore, cfg.CanvasServiceToken))
+	canvaspb.RegisterCanvasLifecycleServer(lifecycleServer, canvaswire.NewLifecycleServer(lifecycleStore, cfg.CanvasServiceToken).WithMutations(canvas.DB, runtime))
 	go func() { _ = lifecycleServer.Serve(lifecycleListener) }()
 	t.Cleanup(lifecycleServer.Stop)
 	team, sharedCanvas := seedProductCanvasInvitation(t, backend.DB, lifecycleStore, owner)
+	// The fixture databases and synthetic account were checked above. Make
+	// every accidental legacy Canvas access fail throughout the product flow.
+	require.NoError(t, backend.DB.Exec("ALTER SCHEMA canvas RENAME TO archived_cutover_canvas").Error)
+	t.Cleanup(func() {
+		require.NoError(t, backend.DB.Exec("ALTER SCHEMA archived_cutover_canvas RENAME TO canvas").Error)
+	})
 	recipientPassword := uuid.NewString() + "Aa!"
 	recipient := identityfixture.Create(t, backend.DB, cfg, "Canvas product invitation recipient", recipientPassword)
 	backendHandler, err := app.NewBusinessRouter(zap.NewNop(), nil, tp, cfg, backend.DB, businessUnitRegistry(t), sessions, ctx)
@@ -191,7 +202,8 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	videoDoc, videoNode := seedVideoReference(t, backend.DB, canvas.DB, document, owner)
 	browser := exec.CommandContext(ctx, "node", "tests/browser/check-independent-canvas.mjs", chrome, testURL, "product")
 	browser.Dir = command.Dir
-	browser.Env = append(os.Environ(), "GLOWLOOM_TEST_VIDEO_DOCUMENT="+videoDoc.String(), "GLOWLOOM_TEST_CANVAS_PRODUCT_EMAIL="+email,
+	seedKey := uuid.NewString()
+	browser.Env = append(os.Environ(), "GLOWLOOM_TEST_ASSET_KEY="+seedKey, "GLOWLOOM_TEST_VIDEO_DOCUMENT="+videoDoc.String(), "GLOWLOOM_TEST_CANVAS_PRODUCT_EMAIL="+email,
 		"GLOWLOOM_TEST_CANVAS_PRODUCT_PASSWORD="+password, "GLOWLOOM_TEST_CANVAS_PRODUCT_NODE="+title,
 		"GLOWLOOM_TEST_CANVAS_PRODUCT_CREATION_REQUEST="+creationRequest.String(),
 		"GLOWLOOM_TEST_CANVAS_INVITATION_DOCUMENT="+sharedCanvas.String(),
@@ -208,7 +220,7 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	require.True(t, disconnected)
 	var oldRows, newRows int
 	const count = "SELECT count(*) FROM canvas.document WHERE name='浏览器重命名的子画布' AND is_delete"
-	require.NoError(t, backend.DB.Raw(count).Scan(&oldRows).Error)
+	require.NoError(t, backend.DB.Raw(strings.Replace(count, "canvas.document", "archived_cutover_canvas.document", 1)).Scan(&oldRows).Error)
 	require.NoError(t, canvas.DB.Raw(count).Scan(&newRows).Error)
 	require.Zero(t, oldRows)
 	require.Positive(t, newRows)
@@ -244,6 +256,98 @@ WHERE i.canvas_id=? AND i.team_id=? AND i.accepted_user_id=? AND i.status='accep
 	require.NoError(t, err)
 	source.InputRevision--
 	_, err = inputs.ReadCanvasInput(ctx, project, source, promptapp.MatchInputRevision)
+	require.Error(t, err)
+	var copyID uuid.UUID
+	copyActor := identity.Principal{ID: owner, ScopeID: scope}
+	require.NoError(t, backend.DB.Raw("SELECT id,org_id FROM workspace.project_copy_job WHERE actor_id=? AND owner_scope_id=? AND target_name=?", owner, scope, "复制"+seedKey[:8]).Row().Scan(&copyID, &copyActor.OrgID))
+	worker, _ := copywire.ProvideProjectCopyWorker(backend.DB, businessUnitRegistry(t), lifecycleClient)
+	job, err := worker.Execute(ctx, workspaceapp.ProjectCopyWorkID{OrgID: copyActor.OrgID, JobID: copyID, WorkerID: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, "succeeded", job.Status, job.FailureCode)
+	var primary uuid.UUID
+	require.NoError(t, backend.DB.Raw("SELECT initial_canvas_id FROM workspace.project WHERE id=? AND NOT independent_canvas", job.TargetProjectID).Row().Scan(&primary))
+	exists, err := lifecycleClient.HasDocument(ctx, job.TargetProjectID, scope, primary)
+	require.NoError(t, err)
+	require.True(t, exists)
+	require.NoError(t, backend.DB.Exec(`WITH expired AS (
+ UPDATE workspace.project SET revision=revision+1,is_delete=true,delete_time=now()-interval '31 days',purge_after=now()-interval '1 day'
+ WHERE id=? AND NOT is_delete RETURNING id,org_id,owner_scope_id,revision,purge_after)
+ INSERT INTO workspace.project_retention_job(project_id,org_id,owner_scope_id,deleted_revision,purge_after)
+ SELECT * FROM expired`, job.TargetProjectID).Error)
+	require.NoError(t, backend.DB.Transaction(func(tx *gorm.DB) error {
+		return lifecycleClient.ExpiredProjects(tx).ClearProjectContent(ctx, job.TargetProjectID)
+	}))
+	require.NoError(t, backend.DB.Transaction(func(tx *gorm.DB) error {
+		return lifecycleClient.ExpiredProjects(tx).ClearProjectContent(ctx, job.TargetProjectID)
+	}))
+	exists, err = lifecycleClient.HasDocument(ctx, job.TargetProjectID, scope, primary)
+	require.NoError(t, err)
+	require.False(t, exists)
+	var remaining int
+	require.NoError(t, canvas.DB.Raw("SELECT count(*) FROM canvas.node WHERE document_id=?", primary).Row().Scan(&remaining))
+	require.Zero(t, remaining)
+	actor := identity.Principal{ID: owner, ScopeID: scope}
+	state, err := lifecycleClient.ProductionState(ctx, backend.DB, actor, videoDoc)
+	require.NoError(t, err)
+	require.Equal(t, project, state.CommandDocument.ProjectID)
+	require.True(t, state.Document.Permissions.Write)
+	documents, err := lifecycleClient.ProductionDocuments(ctx, backend.DB, actor, project)
+	require.NoError(t, err)
+	require.NotEmpty(t, documents)
+	shotID := uuid.New()
+	text := "景别：全景\n对白：继续向前"
+	width, height := 380.0, 240.0
+	var imageID, assetID uuid.UUID
+	require.NoError(t, canvas.DB.Raw("SELECT id,ref_id FROM canvas.node WHERE document_id=? AND node_type='image' AND NOT is_delete", videoDoc).Row().Scan(&imageID, &assetID))
+	cmd := canvasapp.YjsCommandInput{CommandID: uuid.New(), SessionID: uuid.New(), ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: []graph.Operation{
+		{Type: graph.OperationCreateNode, Node: &graph.Node{ID: shotID, Title: "分镜 · 全景", NodeType: graph.NodeTypeText, NodeAction: graph.NodeActionResource, X: 980, Y: 80, Width: &width, Height: &height, Config: graph.NodeConfig{Text: &text}}},
+	}}
+	commandReceipt, err := lifecycleClient.CommitProduction(ctx, backend.DB, actor, videoDoc, cmd)
+	require.NoError(t, err)
+	require.Equal(t, canvasapp.YjsReceiptStatusAccepted, commandReceipt.Status)
+	commandAccepted, err := lifecycleClient.ProductionAccepted(ctx, backend.DB, owner, videoDoc, cmd.SessionID, cmd.CommandID)
+	require.NoError(t, err)
+	require.True(t, commandAccepted)
+	again, err := lifecycleClient.CommitProduction(ctx, backend.DB, actor, videoDoc, cmd)
+	require.NoError(t, err)
+	require.Equal(t, commandReceipt.CommitSeq, again.CommitSeq)
+	cmd.Operations[0].Node.Title = "不同输入"
+	_, err = lifecycleClient.CommitProduction(ctx, backend.DB, actor, videoDoc, cmd)
+	require.ErrorIs(t, err, canvasapp.ErrYjsContention)
+	cmd.CommandID = uuid.New()
+	_, err = lifecycleClient.CommitProduction(ctx, backend.DB, actor, videoDoc, cmd)
+	require.ErrorIs(t, err, canvasapp.ErrYjsContention)
+	updated, err := lifecycleClient.ProductionState(ctx, backend.DB, actor, videoDoc)
+	require.NoError(t, err)
+	require.Equal(t, commandReceipt.CommitSeq, updated.CommitSeq)
+	var shotText string
+	require.NoError(t, canvas.DB.Raw("SELECT (config#>>'{composer,document,content,0,content,0,text}') || chr(10) || (config#>>'{composer,document,content,1,content,0,text}') FROM canvas.node WHERE id=? AND document_id=?", shotID, videoDoc).Row().Scan(&shotText))
+	require.Equal(t, text, shotText)
+	live, err := lifecycleClient.LiveGoalNode(ctx, project, videoDoc, shotID, updated.CommandDocument.Revision)
+	require.NoError(t, err)
+	require.True(t, live)
+	replace := canvasapp.YjsCommandInput{CommandID: uuid.New(), SessionID: cmd.SessionID, ExpectedRevision: updated.CommandDocument.Revision, ExpectedCommitSeq: &updated.CommitSeq, Operations: []graph.Operation{{Type: "replace_media", NodeID: imageID, ExpectedMediaRef: &graph.MediaRef{AssetID: assetID}, NewMediaRef: &graph.MediaRef{Empty: true}}}}
+	hasEditor := true
+	original, err := json.Marshal(graph.EditorConfig{SchemaVersion: 1, Files: []graph.EditorFileReference{{ReferenceKey: "image-file", FileID: assetID, Version: "1", Purpose: "CONTENT"}}})
+	require.NoError(t, err)
+	empty, err := json.Marshal(graph.EditorConfig{SchemaVersion: 1})
+	require.NoError(t, err)
+	replace.Operations = append([]graph.Operation{{Type: "set", NodeID: imageID, Path: []string{"config", "editor"}, ExpectedExists: &hasEditor, Expected: original, Value: empty}}, replace.Operations...)
+	cleared, err := lifecycleClient.CommitProduction(ctx, backend.DB, actor, videoDoc, replace)
+	require.NoError(t, err)
+	replace.CommandID = uuid.New()
+	replace.ExpectedRevision = int64(cleared.ContentRevision)
+	replace.ExpectedCommitSeq = &cleared.CommitSeq
+	replace.Operations[1].ExpectedMediaRef, replace.Operations[1].NewMediaRef = replace.Operations[1].NewMediaRef, replace.Operations[1].ExpectedMediaRef
+	replace.Operations[0].Expected, replace.Operations[0].Value = empty, original
+	restored, err := lifecycleClient.CommitProduction(ctx, backend.DB, actor, videoDoc, replace)
+	require.NoError(t, err)
+	require.Equal(t, canvasapp.YjsReceiptStatusAccepted, restored.Status)
+	var restoredID uuid.UUID
+	require.NoError(t, canvas.DB.Raw("SELECT ref_id FROM canvas.node WHERE id=? AND document_id=?", imageID, videoDoc).Row().Scan(&restoredID))
+	require.Equal(t, assetID, restoredID)
+	actor.ScopeID = uuid.New()
+	_, err = lifecycleClient.ProductionState(ctx, backend.DB, actor, videoDoc)
 	require.Error(t, err)
 	login, err := auth.Login(ctx, email, password, false)
 	require.NoError(t, err)

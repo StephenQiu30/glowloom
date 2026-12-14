@@ -25,7 +25,7 @@ func (b *Boundary) loadEpisodeDeliveries(ctx context.Context, scope domain.Scope
 	}
 	for i, scene := range p.Scenes {
 		session, d := basicDelivery(scope.ActorID, p.CanvasID, scene)
-		accepted, e := canvasStore(b.db).HasAcceptedYjsCommand(ctx, scope.ActorID, p.CanvasID, session, d.CommandID)
+		accepted, e := b.production(b.db).HasAcceptedYjsCommand(ctx, scope.ActorID, p.CanvasID, session, d.CommandID)
 		if e != nil {
 			return e
 		}
@@ -100,7 +100,7 @@ func (b *Boundary) EpisodeTimeline(ctx context.Context, scope domain.Scope, id u
 			return app.SceneTimeline{}, err
 		}
 		var shots []app.SceneTimelineShot
-		store := canvasStore(db)
+		store := b.production(db)
 		for _, group := range groups {
 			current, e := sceneShotBindings(ctx, store, scope, group, nodes)
 			if e != nil {

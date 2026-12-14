@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -17,7 +19,21 @@ import (
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 )
 
+// RoleCanvasOwner provides the canonical project role graph.
+type RoleCanvasOwner interface {
+	pgcanvas.ProductionReader
+	RoleDocuments(context.Context, uuid.UUID, uuid.UUID) ([]uuid.UUID, error)
+	CommitProduction(context.Context, *gorm.DB, identity.Principal, uuid.UUID, canvasapp.YjsCommandInput) (canvasapp.YjsReceipt, error)
+}
+
+// IndependentRoleCanvas keeps the current Bible authority and delegates the graph to Canvas.
+func IndependentRoleCanvas(tx *gorm.DB, owner RoleCanvasOwner) bibleapp.LibraryRoleCanvas {
+	return libraryRoleCanvas{tx: tx, owner: owner}
+}
+
 type libraryRoleCanvas struct {
+	tx      *gorm.DB
+	owner   RoleCanvasOwner
 	store   *pgcanvas.Store
 	service *canvasapp.YjsService
 }
@@ -67,7 +83,7 @@ func (a libraryRoleCanvas) CreateRoleNode(ctx context.Context, actor bibleapp.Ac
 }
 
 func (a libraryRoleCanvas) EnsureRoleNode(ctx context.Context, actor bibleapp.Actor, project, key uuid.UUID, input bibleapp.LibraryRoleInput, version bibledomain.Version) (uuid.UUID, error) {
-	documents, err := a.store.RoleDocuments(ctx, project, version.EntryID)
+	documents, err := a.roleDocuments(ctx, project, version.EntryID)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -81,7 +97,7 @@ func (a libraryRoleCanvas) EnsureRoleNode(ctx context.Context, actor bibleapp.Ac
 }
 
 func (a libraryRoleCanvas) DeleteRoleNodes(ctx context.Context, actor bibleapp.Actor, project, node, key uuid.UUID) ([]uuid.UUID, error) {
-	documents, err := a.store.RoleDocuments(ctx, project, node)
+	documents, err := a.roleDocuments(ctx, project, node)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +114,13 @@ func (a libraryRoleCanvas) DeleteRoleNodes(ctx context.Context, actor bibleapp.A
 
 func (a libraryRoleCanvas) change(ctx context.Context, actor bibleapp.Actor, project, canvasID, key uuid.UUID, operation func(canvasdomain.Document) canvasdomain.Operation) error {
 	principal := IdentityActor(actor)
-	state, err := a.store.LoadYjs(ctx, principal, canvasID)
+	var state canvasapp.YjsState
+	var err error
+	if a.owner != nil {
+		state, err = a.owner.ProductionState(ctx, a.tx, principal, canvasID)
+	} else {
+		state, err = a.store.LoadYjs(ctx, principal, canvasID)
+	}
 	if errors.Is(err, canvasapp.ErrNotFound) {
 		return bibleapp.ErrNotFound
 	}
@@ -108,18 +130,24 @@ func (a libraryRoleCanvas) change(ctx context.Context, actor bibleapp.Actor, pro
 	if state.Document.ProjectID != project {
 		return bibleapp.ErrNotFound
 	}
-	prepared, err := a.service.PrepareCommands(ctx, principal, canvasID, canvasapp.YjsCommandInput{
+	input := canvasapp.YjsCommandInput{
 		CommandID: uuid.NewSHA1(key, canvasID[:]), SessionID: actor.SessionID,
 		ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq,
 		Operations: []canvasdomain.Operation{operation(state.CommandDocument)},
-	})
+	}
+	var receipt canvasapp.YjsReceipt
+	if a.owner != nil {
+		receipt, err = a.owner.CommitProduction(ctx, a.tx, principal, canvasID, input)
+	} else {
+		var prepared canvasapp.PreparedYjsCommands
+		prepared, err = a.service.PrepareCommands(ctx, principal, canvasID, input)
+		if err == nil {
+			receipt, err = a.service.CommitCommands(ctx, principal, prepared)
+		}
+	}
 	if errors.Is(err, canvasapp.ErrYjsContention) {
 		return bibleapp.ErrConflict
 	}
-	if err != nil {
-		return err
-	}
-	receipt, err := a.service.CommitCommands(ctx, principal, prepared)
 	if err != nil {
 		return err
 	}
@@ -127,4 +155,11 @@ func (a libraryRoleCanvas) change(ctx context.Context, actor bibleapp.Actor, pro
 		return bibleapp.ErrConflict
 	}
 	return nil
+}
+
+func (a libraryRoleCanvas) roleDocuments(ctx context.Context, project, node uuid.UUID) ([]uuid.UUID, error) {
+	if a.owner != nil {
+		return a.owner.RoleDocuments(ctx, project, node)
+	}
+	return a.store.RoleDocuments(ctx, project, node)
 }

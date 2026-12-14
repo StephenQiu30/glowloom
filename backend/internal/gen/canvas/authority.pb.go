@@ -27,10 +27,12 @@ type ResolveMediaFactsRequest struct {
 	//
 	//	*ResolveMediaFactsRequest_Socket
 	//	*ResolveMediaFactsRequest_Grant
-	Caller        isResolveMediaFactsRequest_Caller `protobuf_oneof:"caller"`
-	AssetIds      []string                          `protobuf:"bytes,3,rep,name=asset_ids,json=assetIds,proto3" json:"asset_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Caller         isResolveMediaFactsRequest_Caller `protobuf_oneof:"caller"`
+	AssetIds       []string                          `protobuf:"bytes,3,rep,name=asset_ids,json=assetIds,proto3" json:"asset_ids,omitempty"`
+	SubjectId      string                            `protobuf:"bytes,4,opt,name=subject_id,json=subjectId,proto3" json:"subject_id,omitempty"`
+	SubjectVersion string                            `protobuf:"bytes,5,opt,name=subject_version,json=subjectVersion,proto3" json:"subject_version,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ResolveMediaFactsRequest) Reset() {
@@ -95,6 +97,20 @@ func (x *ResolveMediaFactsRequest) GetAssetIds() []string {
 	return nil
 }
 
+func (x *ResolveMediaFactsRequest) GetSubjectId() string {
+	if x != nil {
+		return x.SubjectId
+	}
+	return ""
+}
+
+func (x *ResolveMediaFactsRequest) GetSubjectVersion() string {
+	if x != nil {
+		return x.SubjectVersion
+	}
+	return ""
+}
+
 type isResolveMediaFactsRequest_Caller interface {
 	isResolveMediaFactsRequest_Caller()
 }
@@ -114,6 +130,7 @@ func (*ResolveMediaFactsRequest_Grant) isResolveMediaFactsRequest_Caller() {}
 type ResolveMediaFactsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Assets        []*MediaFact           `protobuf:"bytes,1,rep,name=assets,proto3" json:"assets,omitempty"`
+	SubjectJson   []byte                 `protobuf:"bytes,2,opt,name=subject_json,json=subjectJson,proto3" json:"subject_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -151,6 +168,13 @@ func (*ResolveMediaFactsResponse) Descriptor() ([]byte, []int) {
 func (x *ResolveMediaFactsResponse) GetAssets() []*MediaFact {
 	if x != nil {
 		return x.Assets
+	}
+	return nil
+}
+
+func (x *ResolveMediaFactsResponse) GetSubjectJson() []byte {
+	if x != nil {
+		return x.SubjectJson
 	}
 	return nil
 }
@@ -827,14 +851,18 @@ var File_glowloom_canvas_authority_proto protoreflect.FileDescriptor
 
 const file_glowloom_canvas_authority_proto_rawDesc = "" +
 	"\n" +
-	"\x1fglowloom/canvas/authority.proto\x12\x0fglowloom.canvas\x1a\x1fglowloom/canvas/lifecycle.proto\"\xcb\x01\n" +
+	"\x1fglowloom/canvas/authority.proto\x12\x0fglowloom.canvas\x1a\x1fglowloom/canvas/lifecycle.proto\"\x93\x02\n" +
 	"\x18ResolveMediaFactsRequest\x12A\n" +
 	"\x06socket\x18\x01 \x01(\v2'.glowloom.canvas.AuthorizeSocketRequestH\x00R\x06socket\x12E\n" +
 	"\x05grant\x18\x02 \x01(\v2-.glowloom.canvas.AuthorizeGrantProjectRequestH\x00R\x05grant\x12\x1b\n" +
-	"\tasset_ids\x18\x03 \x03(\tR\bassetIdsB\b\n" +
-	"\x06caller\"O\n" +
+	"\tasset_ids\x18\x03 \x03(\tR\bassetIds\x12\x1d\n" +
+	"\n" +
+	"subject_id\x18\x04 \x01(\tR\tsubjectId\x12'\n" +
+	"\x0fsubject_version\x18\x05 \x01(\tR\x0esubjectVersionB\b\n" +
+	"\x06caller\"r\n" +
 	"\x19ResolveMediaFactsResponse\x122\n" +
-	"\x06assets\x18\x01 \x03(\v2\x1a.glowloom.canvas.MediaFactR\x06assets\"\x8c\x01\n" +
+	"\x06assets\x18\x01 \x03(\v2\x1a.glowloom.canvas.MediaFactR\x06assets\x12!\n" +
+	"\fsubject_json\x18\x02 \x01(\fR\vsubjectJson\"\x8c\x01\n" +
 	"\tMediaFact\x12\x19\n" +
 	"\basset_id\x18\x01 \x01(\tR\aassetId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +

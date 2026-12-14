@@ -5,6 +5,14 @@ package glowloom.canvas;
 option go_package = "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspb";
 
 service CanvasLifecycle {
+  rpc GetAssetCreation(GetAssetCreationRequest) returns (GetAssetCreationResponse);
+  rpc ChangeProductionDocument(ChangeProductionDocumentRequest) returns (ChangeProductionDocumentResponse);
+  rpc ReadProjectFact(ReadProjectFactRequest) returns (ReadProjectFactResponse);
+  rpc ProjectCopy(ProjectCopyRequest) returns (ProjectCopyResponse);
+  rpc ClearExpiredProject(ClearExpiredProjectRequest) returns (ClearExpiredProjectResponse);
+  rpc ReadProductionCanvas(ReadProductionCanvasRequest) returns (ReadProductionCanvasResponse);
+  rpc CommitProductionCommand(CommitProductionCommandRequest) returns (CommitProductionCommandResponse);
+  rpc MutateAsset(MutateAssetRequest) returns (MutateAssetResponse);
   rpc ListAssetCanvases(ListAssetCanvasesRequest) returns (ListAssetCanvasesResponse);
   rpc GetGenerationInput(GetGenerationInputRequest) returns (GetGenerationInputResponse);
   rpc RegisterProject(ProjectRegistrationRequest) returns (ProjectRegistrationReceipt);
@@ -16,7 +24,18 @@ service CanvasLifecycle {
   rpc CompleteAssetPurge(AssetPurgeRequest) returns (AssetPurgeReceipt);
 }
 
+message MutateAssetRequest {
+  string operation_id = 1;
+  bytes admission_json = 2;
+  bytes command_json = 3;
+}
+
+message MutateAssetResponse {
+  bytes result_json = 1;
+}
+
 message DocumentBindingRequest {
+  bool include_deleted = 2;
   string canvas_id = 1;
 }
 
@@ -29,6 +48,14 @@ message DocumentBinding {
   int64 updated_at_unix_micros = 6;
 }
 
+message AssetSeed {
+  string actor_id = 1;
+  string key = 2;
+  string request_hash = 3;
+  string kind = 4;
+  string template_key = 5;
+}
+
 message ProjectRegistrationRequest {
   string operation_id = 1;
   string project_id = 2;
@@ -36,6 +63,7 @@ message ProjectRegistrationRequest {
   string org_id = 4;
   string scope_id = 5;
   string name = 6;
+  AssetSeed asset_seed = 7;
 }
 
 enum ProjectRegistrationStatus {
@@ -120,4 +148,103 @@ message ListAssetCanvasesRequest {
 
 message ListAssetCanvasesResponse {
   bytes items_json = 1;
+}
+
+message ReadProductionCanvasRequest {
+  bytes admission_json = 1;
+  string session_id = 2;
+  string command_id = 3;
+  bool list_project = 4;
+}
+
+message ReadProductionCanvasResponse {
+  bytes document_json = 1;
+  bool writable = 2;
+  string epoch = 3;
+  int64 commit_seq = 4;
+  bool accepted = 5;
+  reserved 6;
+}
+
+message CommitProductionCommandRequest {
+  bytes admission_json = 1;
+  string session_id = 2;
+  string command_id = 3;
+  bytes operations_json = 4;
+  bytes media_json = 5;
+  bytes subjects_json = 6;
+}
+
+message CommitProductionCommandResponse {
+  bytes receipt_json = 1;
+}
+
+message ClearExpiredProjectRequest {
+  string project_id = 1;
+  string org_id = 2;
+  string scope_id = 3;
+  string canvas_id = 4;
+  int64 deleted_revision = 5;
+  int64 purge_after_unix_micros = 6;
+}
+message ClearExpiredProjectResponse {
+  string project_id = 1;
+  int64 deleted_revision = 2;
+}
+
+message ProjectCopyRequest {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_PREVIEW = 1;
+    ACTION_FREEZE = 2;
+    ACTION_READ_FROZEN = 3;
+    ACTION_COPY = 4;
+    ACTION_CLEANUP = 5;
+    ACTION_INSPECT = 6;
+  }
+  Action action = 1;
+  bytes intent_json = 2;
+}
+
+message ProjectCopyResponse {
+  bytes result_json = 1;
+}
+
+message ReadProjectFactRequest {
+  string project_id = 1;
+  oneof fact {
+    string shot_id = 2;
+    bytes quote_key_json = 3;
+    bytes goal_key_json = 4;
+    bytes subject_key_json = 6;
+    string role_node_id = 7;
+  }
+  bool exact_revision = 5;
+}
+message ReadProjectFactResponse {
+  bool present = 1;
+  bytes shot_json = 2;
+  bytes subject_json = 3;
+}
+
+message ChangeProductionDocumentRequest {
+  bytes admission_json = 1;
+  string operation_id = 2;
+  oneof action {
+    bytes create_json = 3;
+    bytes rename_json = 4;
+  }
+}
+message ChangeProductionDocumentResponse {
+  bytes document_json = 1;
+}
+
+message GetAssetCreationRequest {
+  string actor_id = 1;
+  string scope_id = 2;
+  string key = 3;
+  string request_hash = 4;
+}
+message GetAssetCreationResponse {
+  bytes receipt_json = 1;
 }

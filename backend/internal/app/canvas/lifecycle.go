@@ -32,6 +32,7 @@ type LifecycleStore interface {
 
 // LifecycleServer serves the authenticated Canvas lifecycle RPCs.
 type LifecycleServer struct {
+	mutations *mutationService
 	pb.UnimplementedCanvasLifecycleServer
 	store LifecycleStore
 	token string
@@ -61,7 +62,12 @@ func (s *LifecycleServer) GetDocumentBinding(ctx context.Context, req *pb.Docume
 	if err != nil || id == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid Canvas document")
 	}
-	binding, err := s.store.ReadDocumentBinding(ctx, id)
+	var binding app.DocumentBinding
+	if req.IncludeDeleted && s.mutations != nil {
+		binding, err = s.mutations.owner.ReadMutationBinding(ctx, id)
+	} else {
+		binding, err = s.store.ReadDocumentBinding(ctx, id)
+	}
 	if errors.Is(err, app.ErrNotFound) {
 		return nil, status.Error(codes.NotFound, "Canvas document unavailable")
 	}
@@ -79,6 +85,12 @@ func (s *LifecycleServer) project(ctx context.Context, req *pb.ProjectRegistrati
 		return nil, err
 	}
 	input := app.ProjectRegistration{Name: req.GetName()}
+	if seed := req.GetAssetSeed(); seed != nil {
+		input.Seed = &app.AssetSeed{Kind: seed.Kind, TemplateKey: seed.TemplateKey, RequestHash: seed.RequestHash}
+		if !readUUIDs([]string{seed.ActorId, seed.Key}, []*uuid.UUID{&input.Seed.ActorID, &input.Seed.Key}) || len(seed.RequestHash) != 64 {
+			return nil, status.Error(codes.InvalidArgument, "invalid asset seed")
+		}
+	}
 	if !readUUIDs(
 		[]string{req.GetOperationId(), req.GetProjectId(), req.GetCanvasId(), req.GetOrgId(), req.GetScopeId()},
 		[]*uuid.UUID{&input.OperationID, &input.ProjectID, &input.CanvasID, &input.OrgID, &input.ScopeID},
@@ -217,8 +229,13 @@ func (c *LifecycleClient) HasDocument(ctx context.Context, project, scope, canva
 
 // ReadDocumentMetadata returns the document binding, timestamps, and current revision.
 func (c *LifecycleClient) ReadDocumentMetadata(ctx context.Context, canvasID uuid.UUID) (app.DocumentBinding, error) {
+	return c.ReadMutationBinding(ctx, canvasID, false)
+}
+
+// ReadMutationBinding includes a tombstone only when resolving delete retries.
+func (c *LifecycleClient) ReadMutationBinding(ctx context.Context, canvasID uuid.UUID, deleted bool) (app.DocumentBinding, error) {
 	var binding app.DocumentBinding
-	out, err := c.Client.GetDocumentBinding(ctx, &pb.DocumentBindingRequest{CanvasId: canvasID.String()})
+	out, err := c.Client.GetDocumentBinding(ctx, &pb.DocumentBindingRequest{CanvasId: canvasID.String(), IncludeDeleted: deleted})
 	if status.Code(err) == codes.NotFound {
 		return binding, app.ErrNotFound
 	}
@@ -249,7 +266,11 @@ func lifecycleProject(ctx context.Context, input app.ProjectRegistration, action
 	if !input.Valid() {
 		return "", app.ErrServiceConflict
 	}
-	out, err := action(ctx, &pb.ProjectRegistrationRequest{
+	var seed *pb.AssetSeed
+	if s := input.Seed; s != nil {
+		seed = &pb.AssetSeed{ActorId: s.ActorID.String(), Key: s.Key.String(), Kind: s.Kind, TemplateKey: s.TemplateKey, RequestHash: s.RequestHash}
+	}
+	out, err := action(ctx, &pb.ProjectRegistrationRequest{AssetSeed: seed,
 		OperationId: input.OperationID.String(), ProjectId: input.ProjectID.String(), CanvasId: input.CanvasID.String(),
 		OrgId: input.OrgID.String(), ScopeId: input.ScopeID.String(), Name: input.Name,
 	})

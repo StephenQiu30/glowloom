@@ -20,6 +20,7 @@ import (
 )
 
 type generationAccess struct {
+	canvas  CanvasInputOwner
 	tx      *gorm.DB
 	objects Objects
 }

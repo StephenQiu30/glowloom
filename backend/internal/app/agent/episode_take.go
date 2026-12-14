@@ -62,7 +62,7 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 		return empty, domain.ErrNotFound
 	}
 	_, videoID := shotVideoIDs(in.NodeID)
-	store := canvasStore(b.db)
+	store := b.production(b.db)
 	actor := app.Principal(scope)
 	state, err := store.LoadYjs(ctx, actor, production.CanvasID)
 	if err != nil {
@@ -131,7 +131,7 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 		ops = append(ops, graph.Operation{Type: "replace_media", NodeID: videoID, ExpectedMediaRef: &before, NewMediaRef: &graph.MediaRef{AssetID: in.AssetID}})
 	}
 	command := uuid.NewSHA1(videoID, []byte("adopt:"+domain.ContentHash(in)+":"+strconv.FormatInt(state.CommandDocument.Revision, 10)))
-	prepared, err := canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, actor, production.CanvasID, canvas.YjsCommandInput{CommandID: command, SessionID: original.CommandID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: ops})
+	prepared, err := store.PrepareCommands(ctx, actor, production.CanvasID, canvas.YjsCommandInput{CommandID: command, SessionID: original.CommandID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: ops})
 	if err != nil {
 		return empty, businessError(err)
 	}
@@ -142,7 +142,7 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 		if _, e := check(tx, true); e != nil {
 			return e
 		}
-		result, e := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, actor, prepared)
+		result, e := b.production(tx).CommitCommands(ctx, actor, prepared)
 		if e != nil {
 			return e
 		}

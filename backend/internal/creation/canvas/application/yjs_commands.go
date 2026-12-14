@@ -8,7 +8,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
 
 // YjsCommandInput contains semantic business operations; transport identities
@@ -28,7 +27,7 @@ type PreparedYjsCommands struct {
 	Update         YjsUpdate
 	Candidate      YjsCandidate
 	Initialization *YjsCandidate
-	mediaFacts     map[uuid.UUID]media.AssetSummary
+	mediaFacts     preparedSources
 }
 
 // YjsCommandRuntime applies a domain-evaluated candidate through native shared
@@ -109,7 +108,7 @@ func (s *YjsService) prepareCommands(ctx context.Context, a identity.Principal, 
 	result.Base = base
 	result.Update = update
 	result.Candidate = candidate
-	result.mediaFacts, err = s.prepareMedia(ctx, candidate.Projection)
+	result.mediaFacts, err = s.prepareMedia(ctx, base.Document, candidate.Projection)
 	if err != nil {
 		return PreparedYjsCommands{}, err
 	}

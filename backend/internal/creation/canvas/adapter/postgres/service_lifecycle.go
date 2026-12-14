@@ -65,12 +65,28 @@ VALUES(?,?,?,?,?,?,?)`, input.ProjectID, input.OperationID, input.CanvasID, inpu
 				if err := tx.Exec(`INSERT INTO canvas.document(id,project_id,name) VALUES(?,?,?)`, input.CanvasID, input.ProjectID, input.Name).Error; err != nil {
 					return err
 				}
+				if input.Seed != nil {
+					if err := seedRegisteredAsset(tx, input); err != nil {
+						return err
+					}
+				}
 			}
 			state = target
 			return nil
 		}
-		if record.ProjectRegistration != input {
+		binding := input
+		binding.Seed = nil
+		if record.ProjectRegistration != binding {
 			return application.ErrServiceConflict
+		}
+		if seed := input.Seed; seed != nil && record.State == application.ProjectRegistered {
+			var matches bool
+			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.asset_creation_receipt WHERE actor_id=? AND scope_id=? AND idem_key=? AND request_hash=? AND project_id=? AND document_id=? AND response_body->>'kind'=? AND response_body->>'template_key'=?)`, seed.ActorID, input.ScopeID, seed.Key, seed.RequestHash, input.ProjectID, input.CanvasID, seed.Kind, seed.TemplateKey).Scan(&matches).Error; err != nil {
+				return err
+			}
+			if !matches {
+				return application.ErrServiceConflict
+			}
 		}
 		state = record.State
 		if state == application.ProjectAborted || target == application.ProjectRegistered {

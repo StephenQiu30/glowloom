@@ -313,7 +313,7 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 			return YjsReceipt{}, err
 		}
 		if candidate != nil {
-			facts, err := s.prepareMedia(commitCtx, candidate.Projection)
+			facts, err := s.prepareMedia(commitCtx, base.Document, candidate.Projection)
 			if err != nil {
 				return YjsReceipt{}, err
 			}

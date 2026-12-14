@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -38,4 +39,57 @@ func (s *Store) CommitYjsCommands(ctx context.Context, a identity.Principal, in 
 		return err
 	})
 	return receipt, err
+}
+
+// AcceptProduction ties the stable semantic request hash to its Yjs receipt.
+// Candidate generation happens before the document lock. A concurrent retry
+// rechecks the durable receipt before treating a stale revision as a conflict.
+func (s *Store) AcceptProduction(ctx context.Context, access application.AccessAdmission, runtime application.YjsCommandRuntime, input application.YjsCommandInput, raw []byte) (application.YjsReceipt, error) {
+	var out application.YjsReceipt
+	key := uuid.NewSHA1(access.DocumentID, []byte("production/"+input.SessionID.String()+"/"+input.CommandID.String()))
+	hash := requestHash("canvas-production", raw)
+	prepared, prepareErr := application.NewYjsService(s, runtime).PrepareCommands(ctx, access.Actor, access.DocumentID, input)
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := IndependentProjectAccess(tx).AuthorizeProject(ctx, access.Actor, access.ProjectID, true); err != nil {
+			return err
+		}
+		if err := lifecycleLock(tx, "production/"+key.String(), false); err != nil {
+			return err
+		}
+		var prior struct {
+			DocumentID   uuid.UUID
+			RequestHash  string
+			ResponseBody []byte
+		}
+		r := tx.Raw("SELECT document_id,request_hash,response_body FROM canvas.save_receipt WHERE actor_id=? AND idem_key=?", access.Actor.ID, key).Scan(&prior)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected != 0 {
+			if prior.DocumentID != access.DocumentID || prior.RequestHash != hash {
+				return application.ErrYjsContention
+			}
+			return json.Unmarshal(prior.ResponseBody, &out)
+		}
+		if prepareErr != nil {
+			return prepareErr
+		}
+		bound := *s
+		bound.db = tx
+		var err error
+		out, err = application.NewYjsService(&bound, runtime).CommitCommands(ctx, access.Actor, prepared)
+		if err != nil {
+			return err
+		}
+		if out.Status != application.YjsReceiptStatusAccepted {
+			return application.ErrYjsContention
+		}
+		out.Update = nil
+		data, err := json.Marshal(out)
+		if err != nil {
+			return err
+		}
+		return tx.Exec(`INSERT INTO canvas.save_receipt(actor_id,idem_key,document_id,request_hash,result_revision,response_body) VALUES(?,?,?,?,?,?::jsonb)`, access.Actor.ID, key, access.DocumentID, hash, int64(out.ContentRevision), string(data)).Error
+	})
+	return out, err
 }

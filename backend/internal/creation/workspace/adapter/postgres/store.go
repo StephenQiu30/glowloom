@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -30,7 +32,9 @@ type Store struct {
 	scopes             RequestScopeFactory
 	work               ProjectWorkFactory
 	cover              ProjectCoverFactory
+	shotExists         func(context.Context, uuid.UUID, uuid.UUID) (bool, error)
 	canvasProvisioning bool
+	assetSeed          *canvas.AssetSeed
 	creationCanvas     func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
 }
 
@@ -38,10 +42,24 @@ type Store struct {
 // NewScopedStore must be used by content consumers.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 
+// WithAssetSeed persists the seed with the pending project before dispatch.
+func (s *Store) WithAssetSeed(seed canvas.AssetSeed) *Store {
+	bound := s.WithCanvasProvisioning()
+	bound.assetSeed = &seed
+	return bound
+}
+
 // WithCanvasProvisioning selects the asynchronous independent-Canvas contract.
 func (s *Store) WithCanvasProvisioning() *Store {
 	bound := *s
 	bound.canvasProvisioning = true
+	return &bound
+}
+
+// WithShotReader resolves storyboard identities in the owning Canvas service.
+func (s *Store) WithShotReader(reader func(context.Context, uuid.UUID, uuid.UUID) (bool, error)) *Store {
+	bound := *s
+	bound.shotExists = reader
 	return &bound
 }
 

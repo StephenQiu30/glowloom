@@ -53,6 +53,17 @@ type CanvasBindingReader interface {
 // WithCanvasBindings installs the owner of external Canvas document bindings.
 func (b *Boundary) WithCanvasBindings(reader CanvasBindingReader) *Boundary {
 	b.canvasBindings = reader
+	if reader != nil {
+		b.Store.WithGoalSource(func(ctx context.Context, _ *gorm.DB, project, doc, node uuid.UUID, revision int64) (bool, error) {
+			owner, ok := reader.(interface {
+				LiveGoalNode(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, int64) (bool, error)
+			})
+			if !ok {
+				return false, canvas.ErrServiceConflict
+			}
+			return owner.LiveGoalNode(ctx, project, doc, node, revision)
+		})
+	}
 	return b
 }
 
@@ -75,7 +86,8 @@ func (b *Boundary) WithCreditOperationSaga(enabled bool) *Boundary {
 
 // NewBoundary injects the owning business adapters for the Agent boundary.
 func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
-	b := &Boundary{Store: NewBusinessStore(database, ProvideControlAccess, time.Now), db: database, bindings: append(append(businessTools(), creationTools()...), exportTools()...)}
+	b := &Boundary{Store: NewBusinessStore(database, ProvideControlAccess, time.Now), db: database}
+	b.bindings = append(append(b.businessTools(), creationTools()...), b.exportTools()...)
 	b.Store.WithReceiptValidator(verifyEvidenceReplay)
 	b.bindings = append(b.bindings, evidenceTools()...)
 	b.Store.WithProposalValidator(func(tx *gorm.DB) app.DecisionValidator { return b.proposalValidator(tx) })
@@ -92,6 +104,9 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 
 // AtomicTool executes a business tool in the transaction that owns its receipt.
 func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
+	if b.canvasBindings != nil && (name == storyboardWriteTool || name == storyboardReadTool) {
+		return domain.CallReceipt{}, domain.ErrNotFound
+	}
 	if name == episodePlanTool {
 		return b.readEpisodePlan(ctx, in)
 	}
@@ -126,14 +141,14 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 		return b.Store.ExecuteAtomicTool(ctx, name, in, func(tx *gorm.DB, s domain.Scope, key uuid.UUID) (domain.CallResult, error) {
 			switch name {
 			case "canvas_get", "canvas_snapshot", "canvas_selection_read", "canvas_shot_field_propose", "canvas_rename", storyboardReadTool:
-				target, err := canvasTargetScope(ctx, tx, s)
+				target, err := b.canvasTargetScope(ctx, tx, s)
 				if err != nil {
 					return domain.CallResult{}, err
 				}
 				s = target
 			default:
 				if binding.descriptor.Effect == "write" {
-					if err := requireSourceWriteTarget(ctx, tx, s); err != nil {
+					if err := b.requireSourceWriteTarget(ctx, tx, s); err != nil {
 						return domain.CallResult{}, err
 					}
 				}
@@ -203,7 +218,7 @@ func (b *Boundary) CheckCanvas(ctx context.Context, a identity.Principal, projec
 			return businessError(err)
 		}
 		if b.canvasBindings == nil {
-			_, err := canvasTargetScope(ctx, tx, source)
+			_, err := b.canvasTargetScope(ctx, tx, source)
 			return err
 		}
 		target, err := authorizedCanvasScope(ctx, tx, source, binding)

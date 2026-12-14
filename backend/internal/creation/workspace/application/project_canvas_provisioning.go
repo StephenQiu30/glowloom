@@ -17,6 +17,7 @@ const ProjectCanvasProvisionTopic = "glowloom.workspace.project_canvas_provision
 
 // ProjectProvisioning identifies a pending project and its original creation authority.
 type ProjectProvisioning struct {
+	Seed        *canvas.AssetSeed
 	Actor       identity.Principal
 	OperationID uuid.UUID
 	Project     domain.Project
@@ -55,7 +56,7 @@ func (w *ProjectProvisioningWorker) Execute(ctx context.Context, operation uuid.
 	if err != nil {
 		return err
 	}
-	target := canvas.ProjectRegistration{
+	target := canvas.ProjectRegistration{Seed: record.Seed,
 		OperationID: record.OperationID, ProjectID: record.Project.ID, CanvasID: record.Project.CanvasID,
 		OrgID: record.Project.OrgID, ScopeID: record.Actor.ScopeID, Name: record.Project.Name,
 	}

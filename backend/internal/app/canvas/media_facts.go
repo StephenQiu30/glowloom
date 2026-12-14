@@ -2,6 +2,7 @@ package canvas
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/google/uuid"
@@ -21,6 +22,7 @@ type mediaFactReader func(context.Context, identity.Principal, bool, uuid.UUID, 
 
 // WithMediaFacts provides the owner that resolves project media evidence.
 func (s *AuthorityServer) WithMediaFacts(database *gorm.DB) *AuthorityServer {
+	s.subjectFacts = subjectReader(database)
 	s.mediaFacts = func(ctx context.Context, actor identity.Principal, worker bool, project uuid.UUID, ids []uuid.UUID) ([]media.AssetSummary, error) {
 		scopes := mediawire.NewMediaScopeAccess
 		if worker {
@@ -51,7 +53,7 @@ func (s *AuthorityServer) ResolveMediaFacts(ctx context.Context, req *pb.Resolve
 	if s.mediaFacts == nil {
 		return nil, status.Error(codes.Unavailable, "Canvas media facts unavailable")
 	}
-	if len(req.GetAssetIds()) < 1 || len(req.GetAssetIds()) > 128 {
+	if (len(req.GetAssetIds()) < 1 && req.SubjectId == "") || len(req.GetAssetIds()) > 128 {
 		return nil, status.Error(codes.InvalidArgument, "invalid Canvas asset batch")
 	}
 	ids := make([]uuid.UUID, len(req.GetAssetIds()))
@@ -91,6 +93,17 @@ func (s *AuthorityServer) ResolveMediaFacts(ctx context.Context, req *pb.Resolve
 		actor.PlatformEpoch = admission.GetPlatformEpoch()
 	default:
 		return nil, status.Error(codes.InvalidArgument, "Canvas media requires a current project admission")
+	}
+	if req.SubjectId != "" {
+		if s.subjectFacts == nil || len(ids) != 0 {
+			return nil, status.Error(codes.InvalidArgument, "invalid subject request")
+		}
+		source, err := s.subjectFacts(ctx, actor, project, req.SubjectId, req.SubjectVersion)
+		if err != nil {
+			return nil, status.Error(codes.PermissionDenied, "subject unavailable")
+		}
+		data, err := json.Marshal(source)
+		return &pb.ResolveMediaFactsResponse{SubjectJson: data}, err
 	}
 	facts, err := s.mediaFacts(ctx, actor, worker, project, ids)
 	if err != nil {

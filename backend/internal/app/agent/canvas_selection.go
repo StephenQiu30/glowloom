@@ -22,7 +22,7 @@ type canvasSelection struct {
 	NodeIDs   []uuid.UUID     `json:"node_ids"`
 }
 
-func selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
+func (b *Boundary) selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 	var pin canvasSelection
 	if err := decode(raw, &pin); err != nil {
 		return nil, err
@@ -30,7 +30,7 @@ func selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope domain.Scope, _
 	if scope.CanvasID == nil || pin.CanvasID != *scope.CanvasID || len(pin.NodeIDs) < 1 || len(pin.NodeIDs) > 32 {
 		return nil, domain.ErrInvalid
 	}
-	state, err := canvasStore(tx).LoadYjs(ctx, app.Principal(scope), pin.CanvasID)
+	state, err := b.production(tx).LoadYjs(ctx, app.Principal(scope), pin.CanvasID)
 	if err != nil {
 		return nil, err
 	}

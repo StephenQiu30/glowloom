@@ -21,13 +21,13 @@ func ProvideMediaExportStore(database *gorm.DB) *pgtool.Store {
 }
 
 // ProvideMediaExportStoreWithAccess assembles the export store with explicit scope access.
-func ProvideMediaExportStoreWithAccess(database *gorm.DB, scopes pgmedia.ScopeAccessFactory) *pgtool.Store {
+func ProvideMediaExportStoreWithAccess(database *gorm.DB, scopes pgmedia.ScopeAccessFactory, owner ...pgcanvas.ProductionReader) *pgtool.Store {
 	return pgtool.NewStore(database,
 		func(tx *gorm.DB) toolapp.TimelineReader {
 			return canvasapp.NewTimelineReader(pgcanvas.NewScopedStore(tx,
 				func(mediaTx *gorm.DB) canvasapp.MediaReader {
 					return LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(mediaTx, scopes)))
-				}, func(tx *gorm.DB) canvasapp.ProjectAccess { return canvasScopedAccess{ScopeAccess: scopes(tx), tx: tx} }))
+				}, func(tx *gorm.DB) canvasapp.ProjectAccess { return canvasScopedAccess{ScopeAccess: scopes(tx), tx: tx} }).WithProductionReader(firstCanvasReader(owner)))
 		},
 		func(tx *gorm.DB) toolapp.DerivedMedia {
 			return LegacyDerivedMedia(mediaapp.NewDerivedService(pgmedia.NewScopedStore(tx, scopes)))
@@ -35,8 +35,8 @@ func ProvideMediaExportStoreWithAccess(database *gorm.DB, scopes pgmedia.ScopeAc
 }
 
 // ProvideRoutedMediaExportStore freezes the output destination at admission.
-func ProvideRoutedMediaExportStore(database *gorm.DB, scopes pgmedia.ScopeAccessFactory) *pgtool.Store {
-	return ProvideMediaExportStoreWithAccess(database, scopes).WithStorageAdmission(func(tx *gorm.DB) toolapp.ToolStorageLedger { return pgmedia.NewStorageRoutes(tx) })
+func ProvideRoutedMediaExportStore(database *gorm.DB, scopes pgmedia.ScopeAccessFactory, owner ...pgcanvas.ProductionReader) *pgtool.Store {
+	return ProvideMediaExportStoreWithAccess(database, scopes, owner...).WithStorageAdmission(func(tx *gorm.DB) toolapp.ToolStorageLedger { return pgmedia.NewStorageRoutes(tx) })
 }
 
 // ToolObjects provides each tool execution its own frozen object resolver.

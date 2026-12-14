@@ -25,6 +25,7 @@ import (
 
 // Store owns database transactions and current project access checks.
 type Store struct {
+	projection ProductionReader
 	projectAuthority
 	db           *gorm.DB
 	media        MediaReaderFactory

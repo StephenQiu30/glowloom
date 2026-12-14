@@ -31,8 +31,9 @@ import (
 )
 
 type assetMutationAccess struct {
-	tx      *gorm.DB
-	runtime canvasapp.YjsRuntime
+	independent *pgcanvas.Store
+	tx          *gorm.DB
+	runtime     canvasapp.YjsRuntime
 }
 
 // AssetMutationAuthority preserves the existing module owners under the command transaction.
@@ -92,7 +93,7 @@ func (a assetMutationAccess) RenameAsset(ctx context.Context, actor identity.Pri
 		result.ProjectRevision = saved.Project.Revision
 		return result, nil
 	}
-	store := pgcanvas.NewScopedStore(a.tx, nil, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(nil))
+	store := a.documentStore()
 	state, err := store.LoadYjs(ctx, actor, facts.ID)
 	if err != nil {
 		return result, err
@@ -108,7 +109,7 @@ func (a assetMutationAccess) RenameAsset(ctx context.Context, actor identity.Pri
 		result.Revision = saved.ContentRevision
 		return result, nil
 	}
-	doc, err := canvasapp.NewService(pgcanvas.NewScopedStore(a.tx, nil, mediawire.NewCanvasProjectAccess)).Rename(ctx, actor, facts.ID, key.String(), canvasapp.RenameInput{ExpectedRevision: int64(item.ExpectedRevision), Name: name})
+	doc, err := canvasapp.NewService(store).Rename(ctx, actor, facts.ID, key.String(), canvasapp.RenameInput{ExpectedRevision: int64(item.ExpectedRevision), Name: name})
 	if err == nil {
 		result.Revision = canvasapp.Revision(doc.Revision)
 	}
@@ -131,9 +132,16 @@ func (a assetMutationAccess) DeleteAsset(ctx context.Context, actor identity.Pri
 		result.ProjectRevision = saved.Project.Revision
 		return result, nil
 	}
-	deleted, err := canvasapp.NewService(pgcanvas.NewScopedStore(a.tx, nil, mediawire.NewCanvasProjectAccess)).Delete(ctx, actor, facts.ID, key.String(), canvasapp.DeleteInput{ExpectedRevision: int64(item.ExpectedRevision)})
+	deleted, err := canvasapp.NewService(a.documentStore()).Delete(ctx, actor, facts.ID, key.String(), canvasapp.DeleteInput{ExpectedRevision: int64(item.ExpectedRevision)})
 	if err == nil {
 		result.Revision = canvasapp.Revision(deleted.Revision)
 	}
 	return result, assetMutationError(err)
+}
+
+func (a assetMutationAccess) documentStore() *pgcanvas.Store {
+	if a.independent != nil {
+		return a.independent
+	}
+	return pgcanvas.NewScopedStore(a.tx, nil, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(nil))
 }

@@ -87,14 +87,14 @@ func subjectStore(tx *gorm.DB) *pgsubject.Store {
 	return pgsubject.NewStore(tx, pgsubject.Factories{Scope: func(inner *gorm.DB) subject.ScopeAccess { return subjectScope{inner} }})
 }
 
-func businessTools() []toolBinding {
+func (b *Boundary) businessTools() []toolBinding {
 	return []toolBinding{
 		tool("canvas_list", "列出当前项目画布与真实版本", "read", `{"type":"object","properties":{},"additionalProperties":false}`, func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 			var in struct{}
 			if err := decode(raw, &in); err != nil {
 				return nil, err
 			}
-			return canvasService(tx).List(ctx, app.Principal(s), s.ProjectID)
+			return b.production(tx).List(ctx, app.Principal(s), s.ProjectID)
 		}),
 		tool("canvas_get", "读取当前范围内画布现场", "read", `{"type":"object","properties":{"canvas_id":{"type":"string","format":"uuid"}},"required":["canvas_id"],"additionalProperties":false}`, func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 			var in struct {
@@ -103,7 +103,7 @@ func businessTools() []toolBinding {
 			if err := decode(raw, &in); err != nil {
 				return nil, err
 			}
-			doc, err := canvasService(tx).Get(ctx, app.Principal(s), in.CanvasID)
+			doc, err := b.production(tx).Get(ctx, app.Principal(s), in.CanvasID)
 			if err == nil && (doc.ProjectID != s.ProjectID || s.CanvasID != nil && doc.ID != *s.CanvasID) {
 				return nil, domain.ErrNotFound
 			}
@@ -117,7 +117,7 @@ func businessTools() []toolBinding {
 			if err := decode(raw, &in); err != nil {
 				return nil, err
 			}
-			return canvasService(tx).Create(ctx, app.Principal(s), s.ProjectID, key.String(), canvas.CreateInput{Name: in.Name, Kind: in.Kind, Scope: json.RawMessage(`{}`)})
+			return b.production(tx).Create(ctx, app.Principal(s), s.ProjectID, key.String(), canvas.CreateInput{Name: in.Name, Kind: in.Kind, Scope: json.RawMessage(`{}`)})
 		}),
 		tool("canvas_rename", "按成功回执真实版本重命名画布", "write", `{"type":"object","properties":{"canvas_id":{"type":"string","format":"uuid"},"expected_revision":{"type":"integer","minimum":1},"name":{"type":"string","minLength":1}},"required":["canvas_id","expected_revision","name"],"additionalProperties":false}`, func(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, raw json.RawMessage) (any, error) {
 			var in struct {
@@ -128,14 +128,14 @@ func businessTools() []toolBinding {
 			if err := decode(raw, &in); err != nil {
 				return nil, err
 			}
-			doc, err := canvasService(tx).Get(ctx, app.Principal(s), in.CanvasID)
+			doc, err := b.production(tx).Get(ctx, app.Principal(s), in.CanvasID)
 			if err != nil {
 				return nil, err
 			}
 			if doc.ProjectID != s.ProjectID || s.CanvasID != nil && doc.ID != *s.CanvasID {
 				return nil, domain.ErrNotFound
 			}
-			return canvasService(tx).Rename(ctx, app.Principal(s), in.CanvasID, key.String(), canvas.RenameInput{ExpectedRevision: in.ExpectedRevision, Name: in.Name})
+			return b.production(tx).Rename(ctx, app.Principal(s), in.CanvasID, key.String(), canvas.RenameInput{ExpectedRevision: in.ExpectedRevision, Name: in.Name})
 		}),
 		tool("script_workspace", "读取正式剧本工作区版本", "read", `{"type":"object","properties":{},"additionalProperties":false}`, func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 			var in struct{}

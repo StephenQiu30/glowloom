@@ -114,6 +114,11 @@ func transfer(ctx context.Context, source, target *pgx.Conn, commit bool) (repor
 	if _, err := dst.Exec(ctx, "SET CONSTRAINTS ALL IMMEDIATE"); err != nil {
 		return report, fmt.Errorf("check imported Canvas relationships: %w", err)
 	}
+	if err := requireAbsent(ctx, dst, `SELECT 1 FROM canvas.document d LEFT JOIN canvas.project_registration p ON p.project_id=d.project_id
+LEFT JOIN canvas.document m ON m.id=p.canvas_id AND m.project_id=p.project_id
+WHERE p.project_id IS NULL OR m.id IS NULL`, "imported document has no registered project or primary canvas"); err != nil {
+		return report, err
+	}
 	if commit {
 		// A sequence change may survive transaction rollback. It is performed
 		// only after verification and only against the empty, locked destination.

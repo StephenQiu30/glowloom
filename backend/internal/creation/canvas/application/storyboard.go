@@ -67,6 +67,11 @@ func (s *YjsService) ReadStoryboard(ctx context.Context, actor identity.Principa
 	return storyboardView(base.CommandDocument, base.CommitSeq), nil
 }
 
+// StoryboardProjection reads the board from a committed native projection.
+func StoryboardProjection(doc domain.Document, seq Revision) StoryboardView {
+	return storyboardView(doc, seq)
+}
+
 func storyboardView(doc domain.Document, seq Revision) StoryboardView {
 	view := StoryboardView{CanvasID: doc.ID, ProjectID: doc.ProjectID, Revision: doc.Revision, CommitSeq: seq}
 	if node, found := domain.StoryboardNode(doc); found {

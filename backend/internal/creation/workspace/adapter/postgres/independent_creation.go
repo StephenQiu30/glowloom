@@ -63,3 +63,16 @@ func (s *Store) EnsureIndependentCreation(ctx context.Context, actor identity.Pr
 	})
 	return project, err
 }
+
+// BindPersonalContainer publishes the registered primary for a hidden media container.
+// The scope advisory lock is held by EnsureIndependentCreation in this transaction.
+func BindPersonalContainer(tx *gorm.DB, actor identity.Principal, project, main uuid.UUID) error {
+	r := tx.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=? AND owner_id=? AND owner_scope_id=? AND org_id=? AND independent_media AND NOT is_delete AND status='active' AND initial_canvas_id IS NULL`, main, project, actor.ID, actor.ScopeID, actor.OrgID)
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected != 1 {
+		return ErrProjectNotFound
+	}
+	return nil
+}

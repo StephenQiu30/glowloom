@@ -19,21 +19,37 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CanvasLifecycle_ListAssetCanvases_FullMethodName   = "/glowloom.canvas.CanvasLifecycle/ListAssetCanvases"
-	CanvasLifecycle_GetGenerationInput_FullMethodName  = "/glowloom.canvas.CanvasLifecycle/GetGenerationInput"
-	CanvasLifecycle_RegisterProject_FullMethodName     = "/glowloom.canvas.CanvasLifecycle/RegisterProject"
-	CanvasLifecycle_AbortProject_FullMethodName        = "/glowloom.canvas.CanvasLifecycle/AbortProject"
-	CanvasLifecycle_GetDocumentBinding_FullMethodName  = "/glowloom.canvas.CanvasLifecycle/GetDocumentBinding"
-	CanvasLifecycle_InvalidateAuthority_FullMethodName = "/glowloom.canvas.CanvasLifecycle/InvalidateAuthority"
-	CanvasLifecycle_PrepareAssetPurge_FullMethodName   = "/glowloom.canvas.CanvasLifecycle/PrepareAssetPurge"
-	CanvasLifecycle_CancelAssetPurge_FullMethodName    = "/glowloom.canvas.CanvasLifecycle/CancelAssetPurge"
-	CanvasLifecycle_CompleteAssetPurge_FullMethodName  = "/glowloom.canvas.CanvasLifecycle/CompleteAssetPurge"
+	CanvasLifecycle_GetAssetCreation_FullMethodName         = "/glowloom.canvas.CanvasLifecycle/GetAssetCreation"
+	CanvasLifecycle_ChangeProductionDocument_FullMethodName = "/glowloom.canvas.CanvasLifecycle/ChangeProductionDocument"
+	CanvasLifecycle_ReadProjectFact_FullMethodName          = "/glowloom.canvas.CanvasLifecycle/ReadProjectFact"
+	CanvasLifecycle_ProjectCopy_FullMethodName              = "/glowloom.canvas.CanvasLifecycle/ProjectCopy"
+	CanvasLifecycle_ClearExpiredProject_FullMethodName      = "/glowloom.canvas.CanvasLifecycle/ClearExpiredProject"
+	CanvasLifecycle_ReadProductionCanvas_FullMethodName     = "/glowloom.canvas.CanvasLifecycle/ReadProductionCanvas"
+	CanvasLifecycle_CommitProductionCommand_FullMethodName  = "/glowloom.canvas.CanvasLifecycle/CommitProductionCommand"
+	CanvasLifecycle_MutateAsset_FullMethodName              = "/glowloom.canvas.CanvasLifecycle/MutateAsset"
+	CanvasLifecycle_ListAssetCanvases_FullMethodName        = "/glowloom.canvas.CanvasLifecycle/ListAssetCanvases"
+	CanvasLifecycle_GetGenerationInput_FullMethodName       = "/glowloom.canvas.CanvasLifecycle/GetGenerationInput"
+	CanvasLifecycle_RegisterProject_FullMethodName          = "/glowloom.canvas.CanvasLifecycle/RegisterProject"
+	CanvasLifecycle_AbortProject_FullMethodName             = "/glowloom.canvas.CanvasLifecycle/AbortProject"
+	CanvasLifecycle_GetDocumentBinding_FullMethodName       = "/glowloom.canvas.CanvasLifecycle/GetDocumentBinding"
+	CanvasLifecycle_InvalidateAuthority_FullMethodName      = "/glowloom.canvas.CanvasLifecycle/InvalidateAuthority"
+	CanvasLifecycle_PrepareAssetPurge_FullMethodName        = "/glowloom.canvas.CanvasLifecycle/PrepareAssetPurge"
+	CanvasLifecycle_CancelAssetPurge_FullMethodName         = "/glowloom.canvas.CanvasLifecycle/CancelAssetPurge"
+	CanvasLifecycle_CompleteAssetPurge_FullMethodName       = "/glowloom.canvas.CanvasLifecycle/CompleteAssetPurge"
 )
 
 // CanvasLifecycleClient is the client API for CanvasLifecycle service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type CanvasLifecycleClient interface {
+	GetAssetCreation(ctx context.Context, in *GetAssetCreationRequest, opts ...grpc.CallOption) (*GetAssetCreationResponse, error)
+	ChangeProductionDocument(ctx context.Context, in *ChangeProductionDocumentRequest, opts ...grpc.CallOption) (*ChangeProductionDocumentResponse, error)
+	ReadProjectFact(ctx context.Context, in *ReadProjectFactRequest, opts ...grpc.CallOption) (*ReadProjectFactResponse, error)
+	ProjectCopy(ctx context.Context, in *ProjectCopyRequest, opts ...grpc.CallOption) (*ProjectCopyResponse, error)
+	ClearExpiredProject(ctx context.Context, in *ClearExpiredProjectRequest, opts ...grpc.CallOption) (*ClearExpiredProjectResponse, error)
+	ReadProductionCanvas(ctx context.Context, in *ReadProductionCanvasRequest, opts ...grpc.CallOption) (*ReadProductionCanvasResponse, error)
+	CommitProductionCommand(ctx context.Context, in *CommitProductionCommandRequest, opts ...grpc.CallOption) (*CommitProductionCommandResponse, error)
+	MutateAsset(ctx context.Context, in *MutateAssetRequest, opts ...grpc.CallOption) (*MutateAssetResponse, error)
 	ListAssetCanvases(ctx context.Context, in *ListAssetCanvasesRequest, opts ...grpc.CallOption) (*ListAssetCanvasesResponse, error)
 	GetGenerationInput(ctx context.Context, in *GetGenerationInputRequest, opts ...grpc.CallOption) (*GetGenerationInputResponse, error)
 	RegisterProject(ctx context.Context, in *ProjectRegistrationRequest, opts ...grpc.CallOption) (*ProjectRegistrationReceipt, error)
@@ -51,6 +67,86 @@ type canvasLifecycleClient struct {
 
 func NewCanvasLifecycleClient(cc grpc.ClientConnInterface) CanvasLifecycleClient {
 	return &canvasLifecycleClient{cc}
+}
+
+func (c *canvasLifecycleClient) GetAssetCreation(ctx context.Context, in *GetAssetCreationRequest, opts ...grpc.CallOption) (*GetAssetCreationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetAssetCreationResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_GetAssetCreation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) ChangeProductionDocument(ctx context.Context, in *ChangeProductionDocumentRequest, opts ...grpc.CallOption) (*ChangeProductionDocumentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ChangeProductionDocumentResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_ChangeProductionDocument_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) ReadProjectFact(ctx context.Context, in *ReadProjectFactRequest, opts ...grpc.CallOption) (*ReadProjectFactResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadProjectFactResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_ReadProjectFact_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) ProjectCopy(ctx context.Context, in *ProjectCopyRequest, opts ...grpc.CallOption) (*ProjectCopyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProjectCopyResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_ProjectCopy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) ClearExpiredProject(ctx context.Context, in *ClearExpiredProjectRequest, opts ...grpc.CallOption) (*ClearExpiredProjectResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ClearExpiredProjectResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_ClearExpiredProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) ReadProductionCanvas(ctx context.Context, in *ReadProductionCanvasRequest, opts ...grpc.CallOption) (*ReadProductionCanvasResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadProductionCanvasResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_ReadProductionCanvas_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) CommitProductionCommand(ctx context.Context, in *CommitProductionCommandRequest, opts ...grpc.CallOption) (*CommitProductionCommandResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CommitProductionCommandResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_CommitProductionCommand_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) MutateAsset(ctx context.Context, in *MutateAssetRequest, opts ...grpc.CallOption) (*MutateAssetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MutateAssetResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_MutateAsset_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *canvasLifecycleClient) ListAssetCanvases(ctx context.Context, in *ListAssetCanvasesRequest, opts ...grpc.CallOption) (*ListAssetCanvasesResponse, error) {
@@ -147,6 +243,14 @@ func (c *canvasLifecycleClient) CompleteAssetPurge(ctx context.Context, in *Asse
 // All implementations must embed UnimplementedCanvasLifecycleServer
 // for forward compatibility.
 type CanvasLifecycleServer interface {
+	GetAssetCreation(context.Context, *GetAssetCreationRequest) (*GetAssetCreationResponse, error)
+	ChangeProductionDocument(context.Context, *ChangeProductionDocumentRequest) (*ChangeProductionDocumentResponse, error)
+	ReadProjectFact(context.Context, *ReadProjectFactRequest) (*ReadProjectFactResponse, error)
+	ProjectCopy(context.Context, *ProjectCopyRequest) (*ProjectCopyResponse, error)
+	ClearExpiredProject(context.Context, *ClearExpiredProjectRequest) (*ClearExpiredProjectResponse, error)
+	ReadProductionCanvas(context.Context, *ReadProductionCanvasRequest) (*ReadProductionCanvasResponse, error)
+	CommitProductionCommand(context.Context, *CommitProductionCommandRequest) (*CommitProductionCommandResponse, error)
+	MutateAsset(context.Context, *MutateAssetRequest) (*MutateAssetResponse, error)
 	ListAssetCanvases(context.Context, *ListAssetCanvasesRequest) (*ListAssetCanvasesResponse, error)
 	GetGenerationInput(context.Context, *GetGenerationInputRequest) (*GetGenerationInputResponse, error)
 	RegisterProject(context.Context, *ProjectRegistrationRequest) (*ProjectRegistrationReceipt, error)
@@ -166,6 +270,30 @@ type CanvasLifecycleServer interface {
 // pointer dereference when methods are called.
 type UnimplementedCanvasLifecycleServer struct{}
 
+func (UnimplementedCanvasLifecycleServer) GetAssetCreation(context.Context, *GetAssetCreationRequest) (*GetAssetCreationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetAssetCreation not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) ChangeProductionDocument(context.Context, *ChangeProductionDocumentRequest) (*ChangeProductionDocumentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ChangeProductionDocument not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) ReadProjectFact(context.Context, *ReadProjectFactRequest) (*ReadProjectFactResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReadProjectFact not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) ProjectCopy(context.Context, *ProjectCopyRequest) (*ProjectCopyResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProjectCopy not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) ClearExpiredProject(context.Context, *ClearExpiredProjectRequest) (*ClearExpiredProjectResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ClearExpiredProject not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) ReadProductionCanvas(context.Context, *ReadProductionCanvasRequest) (*ReadProductionCanvasResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReadProductionCanvas not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) CommitProductionCommand(context.Context, *CommitProductionCommandRequest) (*CommitProductionCommandResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CommitProductionCommand not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) MutateAsset(context.Context, *MutateAssetRequest) (*MutateAssetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MutateAsset not implemented")
+}
 func (UnimplementedCanvasLifecycleServer) ListAssetCanvases(context.Context, *ListAssetCanvasesRequest) (*ListAssetCanvasesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAssetCanvases not implemented")
 }
@@ -212,6 +340,150 @@ func RegisterCanvasLifecycleServer(s grpc.ServiceRegistrar, srv CanvasLifecycleS
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&CanvasLifecycle_ServiceDesc, srv)
+}
+
+func _CanvasLifecycle_GetAssetCreation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAssetCreationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).GetAssetCreation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_GetAssetCreation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).GetAssetCreation(ctx, req.(*GetAssetCreationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_ChangeProductionDocument_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ChangeProductionDocumentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).ChangeProductionDocument(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_ChangeProductionDocument_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).ChangeProductionDocument(ctx, req.(*ChangeProductionDocumentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_ReadProjectFact_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadProjectFactRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).ReadProjectFact(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_ReadProjectFact_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).ReadProjectFact(ctx, req.(*ReadProjectFactRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_ProjectCopy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProjectCopyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).ProjectCopy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_ProjectCopy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).ProjectCopy(ctx, req.(*ProjectCopyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_ClearExpiredProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ClearExpiredProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).ClearExpiredProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_ClearExpiredProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).ClearExpiredProject(ctx, req.(*ClearExpiredProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_ReadProductionCanvas_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadProductionCanvasRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).ReadProductionCanvas(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_ReadProductionCanvas_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).ReadProductionCanvas(ctx, req.(*ReadProductionCanvasRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_CommitProductionCommand_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CommitProductionCommandRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).CommitProductionCommand(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_CommitProductionCommand_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).CommitProductionCommand(ctx, req.(*CommitProductionCommandRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_MutateAsset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MutateAssetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).MutateAsset(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_MutateAsset_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).MutateAsset(ctx, req.(*MutateAssetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _CanvasLifecycle_ListAssetCanvases_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -383,6 +655,38 @@ var CanvasLifecycle_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "glowloom.canvas.CanvasLifecycle",
 	HandlerType: (*CanvasLifecycleServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetAssetCreation",
+			Handler:    _CanvasLifecycle_GetAssetCreation_Handler,
+		},
+		{
+			MethodName: "ChangeProductionDocument",
+			Handler:    _CanvasLifecycle_ChangeProductionDocument_Handler,
+		},
+		{
+			MethodName: "ReadProjectFact",
+			Handler:    _CanvasLifecycle_ReadProjectFact_Handler,
+		},
+		{
+			MethodName: "ProjectCopy",
+			Handler:    _CanvasLifecycle_ProjectCopy_Handler,
+		},
+		{
+			MethodName: "ClearExpiredProject",
+			Handler:    _CanvasLifecycle_ClearExpiredProject_Handler,
+		},
+		{
+			MethodName: "ReadProductionCanvas",
+			Handler:    _CanvasLifecycle_ReadProductionCanvas_Handler,
+		},
+		{
+			MethodName: "CommitProductionCommand",
+			Handler:    _CanvasLifecycle_CommitProductionCommand_Handler,
+		},
+		{
+			MethodName: "MutateAsset",
+			Handler:    _CanvasLifecycle_MutateAsset_Handler,
+		},
 		{
 			MethodName: "ListAssetCanvases",
 			Handler:    _CanvasLifecycle_ListAssetCanvases_Handler,

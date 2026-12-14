@@ -95,7 +95,7 @@ func (b *Boundary) executeStoryboardWrite(ctx context.Context, in domain.CallInp
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
 	key := uuid.NewSHA1(grant.RootRunID, []byte("storyboard:"+grant.SubmissionID.String()+":"+domain.ContentHash(in.Call)))
-	target, err := canvasTargetScope(ctx, b.db, grant.Scope)
+	target, err := b.canvasTargetScope(ctx, b.db, grant.Scope)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -107,7 +107,7 @@ func (b *Boundary) executeStoryboardWrite(ctx context.Context, in domain.CallInp
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
 	receipt, err := b.Store.ExecuteAtomicTool(ctx, storyboardWriteTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
-		target, err := canvasTargetScope(ctx, tx, s)
+		target, err := b.canvasTargetScope(ctx, tx, s)
 		if err != nil {
 			return domain.CallResult{}, err
 		}

@@ -53,7 +53,7 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 	if decision != "" && decision != "adopted" && decision != "discarded" {
 		return out, domain.ErrInvalid
 	}
-	target, err := canvasTargetScope(ctx, b.db, authority.Scope)
+	target, err := b.canvasTargetScope(ctx, b.db, authority.Scope)
 	if err != nil {
 		return out, err
 	}
@@ -62,7 +62,7 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 	if err != nil {
 		return out, err
 	}
-	store := canvasStore(db)
+	store := b.production(db)
 	head, err := store.ReadYjsHead(ctx, app.Principal(target), p.CanvasID)
 	if err != nil {
 		return out, businessError(err)
@@ -83,7 +83,7 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 		return out, domain.ErrUnavailable
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		var prepared canvas.PreparedYjsCommands
+		var prepared productionCommand
 		if decision == "adopted" {
 			state, e := store.LoadYjs(ctx, app.Principal(target), p.CanvasID)
 			if e != nil {
@@ -109,7 +109,7 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 				}
 				return out, domain.ErrNotFound
 			}
-			prepared, e = canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, app.Principal(target), p.CanvasID, canvas.YjsCommandInput{CommandID: id, SessionID: authority.RootRunID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: []canvasdomain.Operation{op}})
+			prepared, e = store.PrepareCommands(ctx, app.Principal(target), p.CanvasID, canvas.YjsCommandInput{CommandID: id, SessionID: authority.RootRunID, ExpectedRevision: state.CommandDocument.Revision, ExpectedCommitSeq: &state.CommitSeq, Operations: []canvasdomain.Operation{op}})
 			if errors.Is(e, canvas.ErrYjsContention) {
 				continue
 			}
@@ -129,14 +129,14 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 			if current.Status != "pending" {
 				return domain.ErrConflict
 			}
-			currentScope, e := canvasTargetScope(ctx, tx, authority.Scope)
+			currentScope, e := b.canvasTargetScope(ctx, tx, authority.Scope)
 			if e != nil {
 				return e
 			}
 			owner := app.Principal(currentScope)
-			s := canvasStore(tx)
+			s := b.production(tx)
 			if decision == "adopted" {
-				receipt, e := canvas.NewYjsService(s, b.canvasRuntime).CommitCommands(ctx, owner, prepared)
+				receipt, e := s.CommitCommands(ctx, owner, prepared)
 				if e != nil {
 					return e
 				}

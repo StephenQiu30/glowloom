@@ -17,11 +17,11 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
-func provideMediaToolSourceWithAccess(tx *gorm.DB, scopes pgmedia.ScopeAccessFactory) toolapp.SavedMediaSourceReader {
+func provideMediaToolSourceWithAccess(tx *gorm.DB, scopes pgmedia.ScopeAccessFactory, owner ...pgcanvas.ProductionReader) toolapp.SavedMediaSourceReader {
 	return canvasapp.NewSavedMediaSourceReader(pgcanvas.NewScopedStore(tx,
 		func(mediaTx *gorm.DB) canvasapp.MediaReader {
 			return LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(mediaTx, scopes)))
-		}, func(tx *gorm.DB) canvasapp.ProjectAccess { return canvasScopedAccess{ScopeAccess: scopes(tx), tx: tx} }))
+		}, func(tx *gorm.DB) canvasapp.ProjectAccess { return canvasScopedAccess{ScopeAccess: scopes(tx), tx: tx} }).WithProductionReader(firstCanvasReader(owner)))
 }
 
 // ProvideMediaDepthStore retains read, cancellation and exact reconciliation
@@ -31,11 +31,11 @@ func ProvideMediaDepthStore(database *gorm.DB, enabled bool) *pgtool.DepthStore 
 }
 
 // ProvideMediaDepthStoreWithAccess assembles the depth store with explicit scope access.
-func ProvideMediaDepthStoreWithAccess(database *gorm.DB, enabled bool, scopes pgmedia.ScopeAccessFactory) *pgtool.DepthStore {
+func ProvideMediaDepthStoreWithAccess(database *gorm.DB, enabled bool, scopes pgmedia.ScopeAccessFactory, owner ...pgcanvas.ProductionReader) *pgtool.DepthStore {
 	var source pgtool.SavedMediaSourceFactory
 	if enabled {
 		source = func(tx *gorm.DB) toolapp.SavedMediaSourceReader {
-			return provideMediaToolSourceWithAccess(tx, scopes)
+			return provideMediaToolSourceWithAccess(tx, scopes, owner...)
 		}
 	}
 	return pgtool.NewDepthStore(database, source,
@@ -45,15 +45,15 @@ func ProvideMediaDepthStoreWithAccess(database *gorm.DB, enabled bool, scopes pg
 }
 
 // ProvideRoutedMediaDepthStore freezes physical output identity at admission.
-func ProvideRoutedMediaDepthStore(database *gorm.DB, enabled bool, scopes pgmedia.ScopeAccessFactory) *pgtool.DepthStore {
-	return ProvideMediaDepthStoreWithAccess(database, enabled, scopes).WithStorageAdmission(func(tx *gorm.DB) toolapp.ToolStorageLedger {
+func ProvideRoutedMediaDepthStore(database *gorm.DB, enabled bool, scopes pgmedia.ScopeAccessFactory, owner ...pgcanvas.ProductionReader) *pgtool.DepthStore {
+	return ProvideMediaDepthStoreWithAccess(database, enabled, scopes, owner...).WithStorageAdmission(func(tx *gorm.DB) toolapp.ToolStorageLedger {
 		return pgmedia.NewStorageRoutes(tx)
 	})
 }
 
 // ProvideMediaDepthWorker retains one native inference slot while each durable
 // attempt opens a separately pinned physical object view.
-func ProvideMediaDepthWorker(database *gorm.DB, registry *objectstorage.Registry, cfg config.Config) (*toolapp.DepthWorker, *pgtool.DepthStore, error) {
+func ProvideMediaDepthWorker(database *gorm.DB, registry *objectstorage.Registry, cfg config.Config, owner ...pgcanvas.ProductionReader) (*toolapp.DepthWorker, *pgtool.DepthStore, error) {
 	if registry == nil {
 		return nil, nil, mediaapp.ErrStorageNotReady
 	}
@@ -72,7 +72,14 @@ func ProvideMediaDepthWorker(database *gorm.DB, registry *objectstorage.Registry
 			return nil, nil, fmt.Errorf("configure offline video depth inference: %w", err)
 		}
 	}
-	store := ProvideRoutedMediaDepthStore(database, processor != nil, NewMediaWorkerScopeAccess)
+	store := ProvideRoutedMediaDepthStore(database, processor != nil, NewMediaWorkerScopeAccess, owner...)
 	consumer := toolapp.NewRoutedDepthWorker(store, ToolObjects(database, registry), processor, mediaflow.FFProber{}, mediaflow.FFUploadRenderer{}, verifier)
 	return consumer, store, nil
+}
+
+func firstCanvasReader(owner []pgcanvas.ProductionReader) pgcanvas.ProductionReader {
+	if len(owner) == 0 {
+		return nil
+	}
+	return owner[0]
 }

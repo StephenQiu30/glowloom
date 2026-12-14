@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
 	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
@@ -85,7 +87,16 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 	case "flow":
 		service := maintenanceapp.NewService(pgoutbox.NewPartitionStore(dbConn.DB), pginbox.NewStore(dbConn.DB))
 		handlers = maintenancetask.Handlers(service)
-		handlers[workspacetask.Retention] = workspacetask.RetentionHandler(NewProjectRetention(dbConn.DB))
+		if cfg.CanvasLifecycleOrigin != "" {
+			lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+			if err != nil {
+				return nil, err
+			}
+			context.AfterFunc(ctx, func() { _ = lifecycle.Close() })
+			handlers[workspacetask.Retention] = workspacetask.RetentionHandler(newIndependentRetention(dbConn.DB, lifecycle))
+		} else {
+			handlers[workspacetask.Retention] = workspacetask.RetentionHandler(NewProjectRetention(dbConn.DB))
+		}
 	case "media":
 		objects, err := subjectwire.OpenObjects(cfg)
 		if err != nil {
@@ -99,30 +110,38 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 		if err != nil {
 			return nil, fmt.Errorf("configure media export renderer: %w", err)
 		}
-		exports := mediawire.ProvideRoutedMediaExportStore(dbConn.DB, mediawire.NewMediaWorkerScopeAccess)
-		exportWorker := toolapp.NewRoutedWorker(exports, mediawire.ToolObjects(dbConn.DB, registry), toolproject.NewRenderer(exportRenderer), mediaflow.FFProber{}, mediaflow.FFUploadRenderer{})
-		handlers[tooltask.Export] = tooltask.ExportHandler(exportWorker, exports)
-		depthWorker, depths, err := mediawire.ProvideMediaDepthWorker(dbConn.DB, registry, cfg)
-		if err != nil {
-			return nil, err
-		}
-		handlers[tooltask.Depth] = tooltask.DepthHandler(depthWorker, depths)
-		copyWorker, copies := copywire.ProvideProjectCopyWorker(dbConn.DB, registry)
-		handlers[workspacetask.Copy] = workspacetask.CopyHandler(copyWorker, copies)
-		extractor := scriptwire.NewSourceExtractor()
-		importWorker, imports := scriptwire.ProvideScriptImportWorkerWithObjects(dbConn.DB, registry, extractor)
-		handlers[scripttask.Import] = scripttask.ImportHandler(importWorker, imports)
-		transferWorker, transfers := mediawire.ProvideMediaTransferWorker(dbConn.DB, registry)
-		handlers[mediatask.Transfer] = mediatask.TransferHandler(transferWorker, transfers)
-		purgeWorker, purges := mediawire.NewRoutedMediaPurgeWorker(dbConn.DB, registry)
+		var copyOwner pgcanvas.CopyOwner
+		var mediaLifecycle *canvaswire.LifecycleClient
+		var reader pgcanvas.ProductionReader
 		if cfg.CanvasLifecycleOrigin != "" {
 			lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
 			if err != nil {
 				return nil, err
 			}
 			context.AfterFunc(ctx, func() { _ = lifecycle.Close() })
-			purgeWorker, purges = mediawire.NewIndependentCanvasMediaPurgeWorker(dbConn.DB, registry, lifecycle)
+			mediaLifecycle = lifecycle
+			copyOwner = lifecycle
+			reader = lifecycle
 		}
+		exports := mediawire.ProvideRoutedMediaExportStore(dbConn.DB, mediawire.NewMediaWorkerScopeAccess, reader)
+		exportWorker := toolapp.NewRoutedWorker(exports, mediawire.ToolObjects(dbConn.DB, registry), toolproject.NewRenderer(exportRenderer), mediaflow.FFProber{}, mediaflow.FFUploadRenderer{})
+		handlers[tooltask.Export] = tooltask.ExportHandler(exportWorker, exports)
+		depthWorker, depths, err := mediawire.ProvideMediaDepthWorker(dbConn.DB, registry, cfg, reader)
+		if err != nil {
+			return nil, err
+		}
+		handlers[tooltask.Depth] = tooltask.DepthHandler(depthWorker, depths)
+		extractor := scriptwire.NewSourceExtractor()
+		importWorker, imports := scriptwire.ProvideScriptImportWorkerWithObjects(dbConn.DB, registry, extractor)
+		handlers[scripttask.Import] = scripttask.ImportHandler(importWorker, imports)
+		transferWorker, transfers := mediawire.ProvideMediaTransferWorker(dbConn.DB, registry)
+		handlers[mediatask.Transfer] = mediatask.TransferHandler(transferWorker, transfers)
+		purgeWorker, purges := mediawire.NewRoutedMediaPurgeWorker(dbConn.DB, registry)
+		if mediaLifecycle != nil {
+			purgeWorker, purges = mediawire.NewIndependentCanvasMediaPurgeWorker(dbConn.DB, registry, mediaLifecycle)
+		}
+		copyWorker, copies := copywire.ProvideProjectCopyWorker(dbConn.DB, registry, copyOwner)
+		handlers[workspacetask.Copy] = workspacetask.CopyHandler(copyWorker, copies)
 		handlers[mediatask.Purge] = mediatask.PurgeHandler(purgeWorker, purges)
 	default:
 		return nil, fmt.Errorf("%w: worker queue %q", ErrRoleNotAvailable, queue)

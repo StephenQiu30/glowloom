@@ -4,6 +4,8 @@
 
 Compose 的 `canvas` 镜像同时运行 Go Canvas 和 Yjs CRDT。Yjs 合并并发更新、校验协作候选，Go 负责鉴权、持久化、广播和 MCP。Go 通过容器内 `grpc://127.0.0.1:4402` 调用 Yjs。前端从 `@glowloom/canvas` 的共享子路径使用同一数据合同。架构与职责见[设计 17](../workspace/content/design/17-画布Yjs协作编辑设计.md)。
 
+本地 Backend 的 api、worker、all 角色启动时必须配置 `GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN` 和独立服务凭据。Compose 已配置服务地址。
+
 在本目录执行 `pnpm install --frozen-lockfile` 和 `pnpm build`，再安装前端本地依赖或运行 Go 协作集成测试。`pnpm test` 会先编译，再对产物运行测试。
 
 本包只计算候选，不直连业务数据库，也不广播。Go 负责业务校验、持久化和提交后广播；测试内存存储不作为运行时后备。Go 接口与协作服务接线的实施状态以根目录 BACKLOG 为准，不能将核心测试通过等同于多人服务已经启用。
@@ -33,21 +35,27 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 用两个空白隔离库联调。Backend 库加载 `backend/db/schema.sql` 和 `backend/db/data.sql`，Canvas 库加载 `backend/db/canvas.sql`。为 Go Canvas 配置一个仅继承 `glowloom_canvas` 的专用登录。启动会校验独立 schema 和实际登录角色。 [数据库规范](../backend/AGENTS.md) · [Canvas 空库入口](../backend/db/canvas.sql)
 
-| 进程                             | 本地配置                                                                                                                                                                                                                                                                                             |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Backend API、Relay、Media Worker | Backend 启用 Access 会话协议、`GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR` 和 `GLOWLOOM_CANVAS_AUTHORITY_TOKEN`。跨库流程联调另设 `GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN=grpc://127.0.0.1:4411` 和专用 `GLOWLOOM_CANVAS_SERVICE_TOKEN`                                                                             |
-| Go Canvas                        | 在 `backend` 运行 `go run ./cmd/glowloom --role=canvas`。配置独立 `GLOWLOOM_CANVAS_DB_DSN`、两个方向与 Backend 匹配的令牌、`GLOWLOOM_CANVAS_AUTHORITY_ORIGIN`、同源前台 `GLOWLOOM_PUBLIC_ORIGIN` 及 Node Yjs 地址和令牌。HTTP/MCP 默认监听 `127.0.0.1:4410`，生命周期 gRPC 默认监听 `127.0.0.1:4411` |
-| Agent                            | 启动时设置 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN=http://127.0.0.1:4410`，从绑定了明确画布的会话发起运行                                                                                                                                                                                                  |
-| 前端                             | 启动开发服务器前设置 `GLOWLOOM_CANVAS_LIVE_ORIGIN=http://127.0.0.1:4410`，浏览器继续通过原同源 WebSocket 地址连接                                                                                                                                                                                    |
+| 进程                                     | 本地配置                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend API、Relay、Media 和 Flow Worker | Backend 启用 Access 会话协议、`GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR` 和 `GLOWLOOM_CANVAS_AUTHORITY_TOKEN`。跨库流程联调另设 `GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN=grpc://127.0.0.1:4411` 和专用 `GLOWLOOM_CANVAS_SERVICE_TOKEN`                                                                             |
+| Go Canvas                                | 在 `backend` 运行 `go run ./cmd/glowloom --role=canvas`。配置独立 `GLOWLOOM_CANVAS_DB_DSN`、两个方向与 Backend 匹配的令牌、`GLOWLOOM_CANVAS_AUTHORITY_ORIGIN`、同源前台 `GLOWLOOM_PUBLIC_ORIGIN` 及 Node Yjs 地址和令牌。HTTP/MCP 默认监听 `127.0.0.1:4410`，生命周期 gRPC 默认监听 `127.0.0.1:4411` |
+| Agent                                    | 启动时设置 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN=http://127.0.0.1:4410`，从绑定了明确画布的会话发起运行                                                                                                                                                                                                  |
+| 前端                                     | 启动开发服务器前设置 `GLOWLOOM_CANVAS_LIVE_ORIGIN=http://127.0.0.1:4410`，浏览器继续通过原同源 WebSocket 地址连接                                                                                                                                                                                    |
 
 也可按[仓库本地部署说明](../README.md)启动基础设施并准备独立库、Access 会话和令牌，再从仓库根目录执行 `docker compose up -d --build --wait`。Compose 接入 `canvas:4410` 的 MCP 与同源实时代理、`canvas:4411` 的生命周期 RPC 和 `backend:4403` 的鉴权 RPC。
 
 在 `backend` 运行 `go test -race ./tests/canvas -run '^TestIndependentCanvas' -count=1 -v`。设置 `GLOWLOOM_TEST_CANVAS_DB_DSN`、`GLOWLOOM_TEST_CANVAS_SERVICE_DB_DSN`、`GLOWLOOM_TEST_CANVAS_AUTHORITY_DB_DSN`、`GLOWLOOM_TEST_CANVAS_REDIS_URL` 和隔离的测试存储配置，Canvas 测试库名为 `canvas_service_test`。浏览器验收时在 `frontend` 启动 `pnpm canvas:browser`，设置 `GLOWLOOM_TEST_CANVAS_BROWSER_VITE=http://127.0.0.1:5198` 和 `GLOWLOOM_TEST_CANVAS_BROWSER_EXE` 指向 Chrome。设置 `GLOWLOOM_TEST_CANVAS_KAFKA_BROKERS` 可验收创建和撤权事件的真实 Kafka 重放。实际 Pi 工具循环使用脚本化模型，执行前需安装 Canvas、Agent 与前端依赖，并编译 Node Yjs 运行时。
 
-这些配置用于隔离验收。Canvas 可用 `GLOWLOOM_KAFKA_BROKERS` 发布自身的事务 outbox，Backend Relay 消费主画布内容更新并更新项目最近活动。已入库素材通过 Backend 的版本化事实校验，再由 Canvas 在提交事务中校验回收屏障。提示词和主体的事实授权、项目复制及生成与分镜回写仍属于统一切换范围。 [独立 Canvas 切换设计](../workspace/content/design/59-独立Canvas服务架构设计.md)
+这些配置用于隔离验收。Canvas 可用 `GLOWLOOM_KAFKA_BROKERS` 发布自身的事务 outbox，Backend Relay 消费主画布内容更新并更新项目最近活动。已入库素材通过 Backend 的版本化事实校验，再由 Canvas 在提交事务中校验回收屏障。资产写入、项目复制和到期清理、生成绑定及分镜卡片经生命周期 RPC 提交。项目复制修复命令也需要生命周期地址和令牌。 [独立 Canvas 切换设计](../workspace/content/design/59-独立Canvas服务架构设计.md)
 
 ## 存量画布离线搬迁
 
 从停写后的 Backend 备份或受保护的源库执行。先确认项目复制、素材回收和画布工具调用均已收敛，且源库的画布 outbox 已投递。目标数据库使用 `backend/db/canvas.sql` 初始化。操作凭据须能锁定源表和写入空目标库。运行服务仍使用各自的受限登录。
 
 设置 `GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN` 和 `GLOWLOOM_CANVAS_CUTOVER_TARGET_DSN`，在 `backend` 执行 `go run ./cmd/glowloom canvas-cutover` 做回滚验证。确认输出的行数和 SHA-256，保持源库停写，再用 `-commit` 提交，并比对同一组校验值。工具复制主画布绑定、图、协作状态及历史、未过期的画布管理回执和可重放的 MCP 回执，并初始化已完成素材回收的屏障。提交前校验目标外键和每张表的内容摘要，目标库已有业务数据时退出。
+
+### 独立库回归
+
+后端 CI 使用专用的 `canvas_cutover_source` 和 `canvas_cutover_target`。产品回归只接受这两个库名以及合成账号。测试会临时将源库的 `canvas` 改名为 `archived_cutover_canvas`，测试结束时恢复，禁止指向共享库。运行入口见 [CI](../.github/workflows/ci.yml) 的独立 Canvas 浏览器作业。
+
+存量迁移须先停写、备份并完成真实事件投递，保留源库用于回滚核验。离线命令会检查活动连线端点、输入版本、协作头、主画布登记及目标库外键。既有独立库的运维升级需核对 [Canvas 权限](../backend/db/canvas.sql) 中到期清理所需的列更新和历史清理权限。空库初始化脚本不能直接用于升级。

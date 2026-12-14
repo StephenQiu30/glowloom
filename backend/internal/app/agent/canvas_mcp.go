@@ -55,7 +55,7 @@ type canvasToolRunner struct {
 
 // CanvasMCPTools constructs the high-level declarative MCP tool catalog mounted at /internal/canvas-mcp.
 func (b *Boundary) CanvasMCPTools() []app.Tool {
-	if b == nil || b.canvasRuntime == nil {
+	if b == nil || b.canvasRuntime == nil || b.canvasBindings != nil {
 		return nil
 	}
 	return canvasMCPToolCatalog()
@@ -178,11 +178,11 @@ func validationFailureReceipt(name string, in domain.CallInput, report *canvasVa
 
 // AtomicCanvasTool executes one high-level Canvas MCP tool under Go's authority and Yjs commit lock.
 func (b *Boundary) AtomicCanvasTool(ctx context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
-	if b == nil || b.canvasRuntime == nil {
+	if b == nil || b.canvasRuntime == nil || b.canvasBindings != nil {
 		return domain.CallReceipt{}, domain.ErrUnavailable
 	}
 	runner := canvasToolRunner{
-		store: b.Store, db: b.db, graph: canvasStore, target: canvasTargetScope, mainCanvas: b.mainCanvasTarget,
+		store: b.Store, db: b.db, graph: canvasStore, target: b.canvasTargetScope, mainCanvas: b.mainCanvasTarget,
 		verifyMedia: b.verifyProjectMediaAsset, runtime: b.canvasRuntime, notify: b.canvasNotify,
 	}
 	return runner.execute(ctx, name, in)

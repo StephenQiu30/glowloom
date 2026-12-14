@@ -104,36 +104,7 @@ func (s *AssetCreationStore) CreateAsset(ctx context.Context, actor identity.Pri
 		if !matches {
 			return application.ErrNotFound
 		}
-		before, err := load(tx, project.CanvasID, true)
-		if err != nil {
-			return err
-		}
-		if len(before.Nodes) != 0 || len(before.Edges) != 0 {
-			return domain.ErrInvalidCommand
-		}
-		if err := tx.Exec(`UPDATE canvas.document SET kind=? WHERE id=?`, input.Kind, project.CanvasID).Error; err != nil {
-			return err
-		}
-		before.Kind = input.Kind
-		if input.TemplateKey != "" {
-			candidate, err := domain.ApplySystemAssetTemplate(before, input.TemplateKey)
-			if err != nil {
-				return err
-			}
-			if err := advanceContentVersions(before, &candidate.Document); err != nil {
-				return err
-			}
-			if err := saveGraph(tx, before, candidate.Document); err != nil {
-				return err
-			}
-			if err := saveInputs(tx, actor.ID, candidate.Inputs); err != nil {
-				return err
-			}
-			if err := savedAudit(tx, actor, candidate.Document, key.String()); err != nil {
-				return err
-			}
-		}
-		if err := changed(tx, actor, project.CanvasID, project.ProjectID, 1); err != nil {
+		if err := seedAssetGraph(tx, actor, key, project, input); err != nil {
 			return err
 		}
 		result = application.CreatedAssetCanvas{ID: project.CanvasID, ProjectID: project.ProjectID, Name: input.Name, Kind: input.Kind, Collection: "current", Revision: 1, ProjectRevision: 1, TemplateKey: input.TemplateKey, IsTemplate: false}
@@ -157,4 +128,59 @@ func (s *AssetCreationStore) CreateAsset(ctx context.Context, actor identity.Pri
 		return nil
 	})
 	return result, err
+}
+
+func seedAssetGraph(tx *gorm.DB, actor identity.Principal, key uuid.UUID, project application.AssetProject, input application.AssetCreationInput) error {
+	before, err := load(tx, project.CanvasID, true)
+	if err != nil {
+		return err
+	}
+	if len(before.Nodes) != 0 || len(before.Edges) != 0 {
+		return domain.ErrInvalidCommand
+	}
+	if err := tx.Exec(`UPDATE canvas.document SET kind=? WHERE id=?`, input.Kind, project.CanvasID).Error; err != nil {
+		return err
+	}
+	before.Kind = input.Kind
+	if input.TemplateKey != "" {
+		candidate, err := domain.ApplySystemAssetTemplate(before, input.TemplateKey)
+		if err != nil {
+			return err
+		}
+		if err := advanceContentVersions(before, &candidate.Document); err != nil {
+			return err
+		}
+		if err := saveGraph(tx, before, candidate.Document); err != nil {
+			return err
+		}
+		if err := saveInputs(tx, actor.ID, candidate.Inputs); err != nil {
+			return err
+		}
+		if err := savedAudit(tx, actor, candidate.Document, key.String()); err != nil {
+			return err
+		}
+	}
+	if err := changed(tx, actor, project.CanvasID, project.ProjectID, 1); err != nil {
+		return err
+	}
+	return nil
+}
+
+func seedRegisteredAsset(tx *gorm.DB, r application.ProjectRegistration) error {
+	seed := r.Seed
+	actor := identity.Principal{ID: seed.ActorID, OrgID: r.OrgID, ScopeID: r.ScopeID}
+	input, err := application.NormalizeAssetCreation(application.AssetCreationInput{Name: r.Name, Kind: seed.Kind, TemplateKey: seed.TemplateKey})
+	if err != nil || seed.ActorID == uuid.Nil || seed.Key == uuid.Nil || len(seed.RequestHash) != 64 || domain.IsRetiredSystemAssetTemplate(seed.TemplateKey) {
+		return application.ErrServiceConflict
+	}
+	project := application.AssetProject{ProjectID: r.ProjectID, CanvasID: r.CanvasID}
+	if err := seedAssetGraph(tx, actor, seed.Key, project, input); err != nil {
+		return err
+	}
+	result := application.CreatedAssetCanvas{ID: r.CanvasID, ProjectID: r.ProjectID, Name: r.Name, Kind: input.Kind, TemplateKey: input.TemplateKey, Collection: "current", Revision: 1, ProjectRevision: 1}
+	body, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return tx.Exec(`INSERT INTO canvas.asset_creation_receipt(actor_id,scope_id,idem_key,request_hash,project_id,document_id,response_body) VALUES(?,?,?,?,?,?,?::jsonb)`, actor.ID, actor.ScopeID, seed.Key, seed.RequestHash, r.ProjectID, r.CanvasID, string(body)).Error
 }

@@ -48,7 +48,7 @@ func (b *Boundary) WithCanvasRuntime(runtime canvas.YjsCommandRuntime) *Boundary
 		if err := decode(raw, &input); err != nil {
 			return nil, err
 		}
-		state, err := canvasStore(tx).LoadYjs(ctx, app.Principal(s), input.CanvasID)
+		state, err := b.production(tx).LoadYjs(ctx, app.Principal(s), input.CanvasID)
 		if err != nil {
 			return nil, err
 		}
@@ -57,9 +57,9 @@ func (b *Boundary) WithCanvasRuntime(runtime canvas.YjsCommandRuntime) *Boundary
 		}
 		return map[string]any{"document": state.Document, "epoch": state.Epoch, "commit_seq": state.CommitSeq, "writer_term": state.WriterTerm}, nil
 	})
-	selection := tool("canvas_selection_read", "读取已绑定画布当前修订内的指定节点", "read", `{"type":"object","properties":{"canvas_id":{"type":"string","format":"uuid"},"revision":{"type":"string"},"commit_seq":{"type":"string"},"node_ids":{"type":"array","items":{"type":"string","format":"uuid"},"minItems":1,"maxItems":32,"uniqueItems":true}},"required":["canvas_id","revision","commit_seq","node_ids"],"additionalProperties":false}`, selectedCanvasNodes)
+	selection := tool("canvas_selection_read", "读取已绑定画布当前修订内的指定节点", "read", `{"type":"object","properties":{"canvas_id":{"type":"string","format":"uuid"},"revision":{"type":"string"},"commit_seq":{"type":"string"},"node_ids":{"type":"array","items":{"type":"string","format":"uuid"},"minItems":1,"maxItems":32,"uniqueItems":true}},"required":["canvas_id","revision","commit_seq","node_ids"],"additionalProperties":false}`, b.selectedCanvasNodes)
 	selection.descriptor.Roles = []string{"host"}
-	proposal := tool("canvas_shot_field_propose", "保存已选镜头一个字段的修改建议，供作者决定", "write", commandSchema(shotFieldInput{}), proposeShotField)
+	proposal := tool("canvas_shot_field_propose", "保存已选镜头一个字段的修改建议，供作者决定", "write", commandSchema(shotFieldInput{}), b.proposeShotField)
 	proposal.descriptor.Roles = []string{"host"}
 	b.bindings = append(b.bindings, proposal)
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: proposal.descriptor})
@@ -98,11 +98,11 @@ func (b *Boundary) executeCanvasCommands(ctx context.Context, in domain.CallInpu
 	if requested.CanvasID == uuid.Nil || grant.Scope.CanvasID != nil && *grant.Scope.CanvasID != requested.CanvasID {
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
-	target, err := canvasTargetScope(ctx, b.db, grant.Scope)
+	target, err := b.canvasTargetScope(ctx, b.db, grant.Scope)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	state, err := canvasStore(b.db).LoadYjs(ctx, app.Principal(target), requested.CanvasID)
+	state, err := b.production(b.db).LoadYjs(ctx, app.Principal(target), requested.CanvasID)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
@@ -110,18 +110,18 @@ func (b *Boundary) executeCanvasCommands(ctx context.Context, in domain.CallInpu
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
 	commandID := uuid.NewSHA1(grant.RootRunID, []byte("canvas-command:"+grant.SubmissionID.String()+":"+domain.ContentHash(in.Call)))
-	prepared, err := canvas.NewYjsService(canvasStore(b.db), b.canvasRuntime).PrepareCommands(ctx, app.Principal(target), requested.CanvasID, canvas.YjsCommandInput{CommandID: commandID, SessionID: grant.SubmissionID, ExpectedRevision: requested.ExpectedRevision, ExpectedCommitSeq: requested.ExpectedCommitSeq, Operations: requested.Operations})
+	prepared, err := b.production(b.db).PrepareCommands(ctx, app.Principal(target), requested.CanvasID, canvas.YjsCommandInput{CommandID: commandID, SessionID: grant.SubmissionID, ExpectedRevision: requested.ExpectedRevision, ExpectedCommitSeq: requested.ExpectedCommitSeq, Operations: requested.Operations})
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
 	}
 	// All expensive Node computation is complete. This lock encloses the current
 	// grant check, formal Yjs acceptance and original business call receipt.
 	receipt, err := b.Store.ExecuteAtomicTool(ctx, "canvas_commands", in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
-		target, err := canvasTargetScope(ctx, tx, s)
+		target, err := b.canvasTargetScope(ctx, tx, s)
 		if err != nil {
 			return domain.CallResult{}, err
 		}
-		receipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, app.Principal(target), prepared)
+		receipt, err := b.production(tx).CommitCommands(ctx, app.Principal(target), prepared)
 		if err != nil {
 			return domain.CallResult{}, businessError(err)
 		}

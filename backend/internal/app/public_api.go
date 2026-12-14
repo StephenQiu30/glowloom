@@ -175,7 +175,13 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	var canvasBindings agentwire.CanvasBindingReader
 	var generationInputs aigateway.CanvasGenerationReader
+	promptSources := subjectwire.NewPromptSources
 	var assetInventory canvasapp.AssetInventory
+	var roleOwner biblewire.RoleCanvasOwner
+	var copyOwner pgcanvas.CopyOwner
+	var projection pgcanvas.ProductionReader
+	var creator canvasapp.AssetCreationStore
+	commands := pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
 	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
 	if cfg.CanvasLifecycleOrigin != "" {
 		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
@@ -185,8 +191,14 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		context.AfterFunc(socketLifetime, func() { _ = lifecycle.Close() })
 		canvasBindings = lifecycle
 		generationInputs = lifecycle
+		promptSources = subjectwire.IndependentPromptSources(lifecycle)
 		assetInventory = lifecycle
-		workspaceStore = workspaceStore.WithCanvasProvisioning().WithCreationCanvasCheck(lifecycle.HasDocument)
+		roleOwner = lifecycle
+		copyOwner = lifecycle
+		projection = lifecycle
+		commands.WithAssetOwner(lifecycle)
+		creator = canvaswire.NewIndependentAssetCreator(database, lifecycle)
+		workspaceStore = workspaceStore.WithCanvasProvisioning().WithCreationCanvasCheck(lifecycle.HasDocument).WithShotReader(lifecycle.ShotExists)
 	}
 	subjectObjects := subjectwire.UseRegistry(storage)
 	emailAuth, err := identityruntime.NewAuth(database, cfg, time.Now)
@@ -235,7 +247,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	workspacehttp.RegisterProjectMemory(protected, workspaceapp.NewProjectMemories(workspaceStore, time.Now))
 	workspacehttp.RegisterProjectKnowledge(protected, workspacewire.NewProjectKnowledge(database))
 	workspacehttp.NewProjectCreationRecoveryHandler(workspaceapp.NewProjectCreationRecoveryQuery(workspaceStore)).Register(protected)
-	copies := copywire.ProvideProjectCopyStoreWithObjects(database, mediawire.NewMediaScopeAccess)
+	copies := copywire.ProvideProjectCopyStoreWithObjects(database, mediawire.NewMediaScopeAccess, copyOwner)
 	transfers := mediawire.ProvideRoutedMediaTransferStore(database)
 	workspacehttp.NewProjectCopyHandler(workspaceapp.NewProjectCopyService(copies, time.Now)).Register(protected)
 	mediahttp.NewTransferHandler(transfers, resolveLegacyMediaActor).Register(protected)
@@ -247,13 +259,16 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	usage := mediawire.ProvideRoutedMediaStorageUsage(database, subjectObjects.Registry(), cfg.ObjectStorage)
 	mediahttp.NewStorageUsageHandler(usage, resolveLegacyMediaActor).Register(protected)
 	workspacehttp.NewProjectFolderHandler(workspaceapp.NewProjectFolders(workspacewire.ProvideProjectFolderStore(database), time.Now)).Register(protected)
-	live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)
+	var notifyCanvas func(uuid.UUID)
 	socketRoutes := api.Group("")
 	socketRoutes.Use(auth.RequireSession())
 	canvashttp.RegisterInformation(protected, canvaswire.NewInformation(database, canvasBindings))
 	if canvasBindings == nil {
+		live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)
+		notifyCanvas = live.Notify
+		creator = pgcanvas.NewAssetCreationStore(database, canvaswire.AssetCreationAuthority)
 		canvasStore := workspaceCanvasStore(database)
-		documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(live.Notify)
+		documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(notifyCanvas)
 		if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
 			live.WithYjs(canvasapp.NewYjsService(canvasStore, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
 		}
@@ -271,8 +286,8 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return err
 	})
 	canvashttp.NewAssetHandler(canvasapp.NewAssetQuery(pgcanvas.NewAssetStore(database, canvaswire.AssetAuthority).WithInventory(assetInventory))).Register(protected)
-	canvashttp.NewAssetCreationHandler(canvasapp.NewAssetCreator(pgcanvas.NewAssetCreationStore(database, canvaswire.AssetCreationAuthority))).Register(protected)
-	canvashttp.NewAssetCommandHandler(canvasapp.NewAssetCommands(pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))))).WithNotification(live.Notify).Register(protected)
+	canvashttp.NewAssetCreationHandler(canvasapp.NewAssetCreator(creator)).Register(protected)
+	canvashttp.NewAssetCommandHandler(canvasapp.NewAssetCommands(commands)).WithNotification(notifyCanvas).Register(protected)
 	assetReader := pgmedia.NewScopedStore(database, mediawire.NewMediaScopeAccess)
 	documentReader := pgmedia.NewScopedDocumentSourceStore(database, mediawire.NewMediaScopeAccess)
 	assetQuery := mediaapp.NewRoutedAssetQuery(assetReader, subjectObjects.Routed, cfg.ObjectStorage.Access.PreviewTTL)
@@ -306,13 +321,13 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	mediahttp.NewVideoLinkHandler(mediaapp.NewVideoLinkService(scopedUpload, videoLinks), resolveLegacyMediaActor).Register(protected)
 	packages := mediawire.ProvideRoutedMediaPackages(database, registry, scopedUpload)
 	mediahttp.NewPackageHandler(packages, resolveLegacyMediaActor).Register(protected)
-	exports := mediawire.ProvideRoutedMediaExportStore(database, mediawire.NewMediaScopeAccess)
+	exports := mediawire.ProvideRoutedMediaExportStore(database, mediawire.NewMediaScopeAccess, projection)
 	exportQuery := toolapp.NewRoutedExportQuery(exports, subjectObjects.Routed, subjectObjects.Routed, cfg.ObjectStorage.Access.PreviewTTL)
 	exportQuery.WithLaunchOrigin(cfg.PublicOrigin)
 	exportHandler := toolhttp.NewHandler(exports, exportQuery)
 	exportHandler.Register(protected)
 	exportHandler.RegisterLaunch(api)
-	depths := mediawire.ProvideRoutedMediaDepthStore(database, cfg.VideoDepthPythonPath != "", mediawire.NewMediaScopeAccess)
+	depths := mediawire.ProvideRoutedMediaDepthStore(database, cfg.VideoDepthPythonPath != "", mediawire.NewMediaScopeAccess, projection)
 	depthQuery := toolapp.NewRoutedDepthQuery(depths, subjectObjects.Routed, subjectObjects.Routed, cfg.ObjectStorage.Access.PreviewTTL)
 	toolhttp.NewDepthHandler(depths, depthQuery).Register(protected)
 	parameterValidator, err := paramvalidation.NewValidator()
@@ -321,9 +336,12 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	bibleStore := biblewire.ProvideBibleStoreWithObjects(database, subjectObjects.Registry(), parameterValidator).
 		WithLibraryRoleCanvas(func(tx *gorm.DB) bibleapp.LibraryRoleCanvas {
+			if roleOwner != nil {
+				return biblewire.IndependentRoleCanvas(tx, roleOwner)
+			}
 			return biblewire.NewLibraryRoleCanvas(tx, workspaceCanvasMedia, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))
 		})
-	biblehttp.NewHandler(bibleapp.NewService(bibleStore, time.Now), resolveLegacyBibleActor).WithNotification(live.Notify).Register(protected)
+	biblehttp.NewHandler(bibleapp.NewService(bibleStore, time.Now), resolveLegacyBibleActor).WithNotification(notifyCanvas).Register(protected)
 	mediahttp.NewAssetDownloadHandler(mediawire.ProvideAssetDownloads(database, subjectObjects.Routed), resolveLegacyMediaActor).Register(protected)
 	voiceJobs := aigateway.NewVoiceJobs(gatewayRuntime)
 	subjectStore := subjectwire.NewStore(database, subjectObjects, voiceJobs.CapabilityInTransaction)
@@ -334,13 +352,13 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	cataloghttp.NewHandler(catalogapp.NewListModelsQuery(aigateway.Catalog{DB: database})).Register(protected)
 	workspacehttp.NewModelDefaultsHandler(workspaceapp.NewModelDefaultsService(aigateway.Defaults{Runtime: gatewayRuntime}, time.Now)).Register(protected)
 	prompthttp.NewHandler(promptapp.NewPreferences(promptwire.ProvidePreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
-	prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(database, subjectwire.NewPromptSources), resolveLegacyPromptActor).Register(protected)
+	prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(database, promptSources), resolveLegacyPromptActor).Register(protected)
 	agentModel, agentRecover, err := ConfigureAgentBoundaryModel(database, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("configure agent model gateway: %w", err)
 	}
 	documentExtractor := scriptwire.NewSourceExtractor()
-	agentOptions := AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
+	agentOptions := AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: notifyCanvas, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
 	if cfg.CanvasAuthorityToken != "" {
 		if cfg.CanvasAuthorityToken == cfg.CanvasRuntimeToken {
 			return nil, fmt.Errorf("canvas authority and runtime credentials must be independent")

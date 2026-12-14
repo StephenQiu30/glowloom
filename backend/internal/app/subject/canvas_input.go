@@ -4,6 +4,10 @@ import (
 	"context"
 	"strconv"
 
+	"gorm.io/gorm"
+
+	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+
 	"github.com/google/uuid"
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
@@ -13,6 +17,16 @@ import (
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
+
+// CanvasInputOwner reads a versioned local subject from its owning document.
+type CanvasInputOwner interface {
+	SubjectInput(context.Context, uuid.UUID, uuid.UUID, int64) (canvasdomain.Node, error)
+}
+
+// IndependentPromptSources binds both subject variants to their respective owners.
+func IndependentPromptSources(owner CanvasInputOwner) func(*gorm.DB) prompt.SubjectSources {
+	return func(tx *gorm.DB) prompt.SubjectSources { return generationAccess{tx: tx, canvas: owner} }
+}
 
 // ResolveCanvasSubject expands only the exact saved local input in the authorized project.
 func (g generationAccess) resolvePromptCanvasSubject(ctx context.Context, actor identity.Principal, project uuid.UUID, id, version string) (promptdomain.ReferenceSource, error) {
@@ -25,24 +39,18 @@ func (g generationAccess) resolvePromptCanvasSubject(ctx context.Context, actor 
 	if _, err := scopewire.ProvideProjectContentAccess(g.tx).Authorize(ctx, actor, project, false); err != nil {
 		return out, err
 	}
-	node, err := canvaspg.ReadSubjectInput(ctx, g.tx, project, nodeID, revision)
+	var node canvasdomain.Node
+	var err error
+	if g.canvas != nil {
+		node, err = g.canvas.SubjectInput(ctx, project, nodeID, revision)
+	} else {
+		node, err = canvaspg.ReadSubjectInput(ctx, g.tx, project, nodeID, revision)
+	}
 	if err != nil {
 		return out, err
 	}
 	if err := canvas.ValidateSubjectNodes(ctx, actor, project, []canvasdomain.Node{node}, g); err != nil {
 		return out, err
 	}
-	local := node.Config.Subject.Local
-	out.Description = node.Title
-	if local.Description != "" {
-		out.Description += "：" + local.Description
-	}
-	for _, media := range local.Media() {
-		source := promptdomain.SourceMedia{SourceID: media.AssetID.String(), SourceVersion: strconv.FormatInt(media.AssetRevision, 10), MediaKind: media.Kind}
-		if media.BindingID != nil {
-			source.BindingID = media.BindingID.String()
-		}
-		out.Media = append(out.Media, source)
-	}
-	return out, nil
+	return canvas.LocalReference(node)
 }

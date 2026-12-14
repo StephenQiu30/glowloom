@@ -13,7 +13,7 @@ import (
 func TestGatewayEditorComposesPromptAccessFromOwner(t *testing.T) {
 	// Gateway still adapts legacy storyboard sources and media signing.
 	operationWiring := map[string]string{
-		"storyboard_quote.go": "ProvideQuoteSourceReader",
+		"storyboard_quote.go": "NewQuoteSourceReader",
 		"media_inputs.go":     "NewProjectMediaSigner",
 	}
 	files, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), "internal/app/aigateway", "*.go"))

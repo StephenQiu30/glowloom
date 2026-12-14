@@ -19,8 +19,15 @@ var (
 	ErrServiceConflict = errors.New("canvas service command conflicts with its original input")
 )
 
+// AssetSeed binds a system template to its original authorized creation request.
+type AssetSeed struct {
+	ActorID, Key                   uuid.UUID
+	RequestHash, Kind, TemplateKey string
+}
+
 // ProjectRegistration binds one Backend creation operation to one Canvas document.
 type ProjectRegistration struct {
+	Seed        *AssetSeed `gorm:"-"`
 	OperationID uuid.UUID
 	ProjectID   uuid.UUID
 	CanvasID    uuid.UUID
@@ -63,7 +70,8 @@ type AccessAdmission struct {
 	ExpiresAt    time.Time
 	Versions     []AuthorityVersion
 	Presentation ProjectPresentation
-	MediaFacts   MediaFactsResolver
+	SubjectFacts SubjectResolver    `json:"-"`
+	MediaFacts   MediaFactsResolver `json:"-"`
 }
 
 type accessAdmissionKey struct{}

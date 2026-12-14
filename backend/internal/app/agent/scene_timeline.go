@@ -14,7 +14,6 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
-	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -50,7 +49,7 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 	if a.Scope.CanvasID == nil {
 		return result, domain.ErrNotFound
 	}
-	target, err := canvasTargetScope(ctx, b.db, a.Scope)
+	target, err := b.canvasTargetScope(ctx, b.db, a.Scope)
 	if err != nil {
 		return result, err
 	}
@@ -60,7 +59,7 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 		return result, err
 	}
 	resolve := func(db *gorm.DB, nodes map[uuid.UUID]graph.Node, lock bool) (app.SceneTimeline, error) {
-		shots, err := sceneShotBindings(ctx, canvasStore(db), target, original, nodes)
+		shots, err := sceneShotBindings(ctx, b.production(db), target, original, nodes)
 		if err != nil {
 			return app.SceneTimeline{}, err
 		}
@@ -74,8 +73,8 @@ func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, id
 	var result app.SceneTimeline
 	id := *target.CanvasID
 	actor := app.Principal(target)
-	store := canvasStore(b.db)
-	service := canvas.NewYjsService(store, b.canvasRuntime)
+	store := b.production(b.db)
+	service := store
 	for attempt := 0; attempt < 3; attempt++ {
 		state, err := store.LoadYjs(ctx, actor, id)
 		if err != nil {
@@ -147,7 +146,7 @@ func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, id
 			if checked.Digest != digest {
 				return domain.ErrConflict
 			}
-			receipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, actor, prepared)
+			receipt, err := b.production(tx).CommitCommands(ctx, actor, prepared)
 			if err != nil {
 				return err
 			}
@@ -174,7 +173,7 @@ func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, id
 	return result, domain.ErrConflict
 }
 
-func sceneShotBindings(ctx context.Context, store *pgcanvas.Store, scope domain.Scope, original draftDelivery, nodes map[uuid.UUID]graph.Node) ([]app.SceneTimelineShot, error) {
+func sceneShotBindings(ctx context.Context, store productionCanvas, scope domain.Scope, original draftDelivery, nodes map[uuid.UUID]graph.Node) ([]app.SceneTimelineShot, error) {
 	rows := make([]app.SceneTimelineShot, len(original.Nodes))
 	for i, item := range original.Nodes {
 		shot := &rows[i]

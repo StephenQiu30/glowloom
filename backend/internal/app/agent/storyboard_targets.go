@@ -28,12 +28,13 @@ func (b *Boundary) StoryboardTargets(ctx context.Context, actor identity.Princip
 	if !storyboardOrdinal.MatchString(text) {
 		return nil, nil
 	}
-	target, err := canvasTargetScope(ctx, b.db, domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project, CanvasID: &id})
+	target, err := b.canvasTargetScope(ctx, b.db, domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project, CanvasID: &id})
 	if err != nil {
 		return nil, err
 	}
 	actor.OrgID, actor.ScopeID = target.OrgID, target.ScopeID
-	view, err := canvas.NewYjsService(canvasStore(b.db), nil).ReadStoryboard(ctx, actor, id)
+	state, err := b.production(b.db).LoadYjs(ctx, actor, id)
+	view := canvas.StoryboardProjection(state.CommandDocument, state.CommitSeq)
 	if errors.Is(err, canvas.ErrNotFound) {
 		return nil, nil
 	}

@@ -50,3 +50,10 @@ GRANT INSERT,UPDATE(revision) ON canvas.authority_watermark TO glowloom_canvas;
 GRANT INSERT ON canvas.authority_invalidation TO glowloom_canvas;
 GRANT INSERT,UPDATE(state) ON canvas.asset_purge_fence TO glowloom_canvas;
 GRANT INSERT ON canvas.mcp_call_receipt TO glowloom_canvas;
+
+-- Expired project retention is executed only by the Canvas owner.
+GRANT UPDATE(name) ON canvas.project_registration TO glowloom_canvas;
+GRANT UPDATE(commands,is_delete) ON canvas.command_log TO glowloom_canvas;
+GRANT UPDATE(response_body) ON canvas.save_receipt TO glowloom_canvas;
+GRANT DELETE ON canvas.collab_version,canvas.collab_control_receipt,canvas.collab_receipt,
+ canvas.collab_update,canvas.collab_field_version,canvas.collab_document,canvas.mcp_call_receipt TO glowloom_canvas;

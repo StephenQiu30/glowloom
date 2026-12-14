@@ -188,7 +188,7 @@ type shotFieldInput struct {
 	After    string    `json:"after"`
 }
 
-func proposeShotField(ctx context.Context, tx *gorm.DB, scope domain.Scope, id uuid.UUID, raw json.RawMessage) (any, error) {
+func (b *Boundary) proposeShotField(ctx context.Context, tx *gorm.DB, scope domain.Scope, id uuid.UUID, raw json.RawMessage) (any, error) {
 	var p shotFieldInput
 	if err := decode(raw, &p); err != nil {
 		return nil, err
@@ -203,7 +203,7 @@ func proposeShotField(ctx context.Context, tx *gorm.DB, scope domain.Scope, id u
 	if !shots[p.NodeID] {
 		return nil, domain.ErrNotFound
 	}
-	state, err := canvasStore(tx).LoadYjs(ctx, app.Principal(scope), p.CanvasID)
+	state, err := b.production(tx).LoadYjs(ctx, app.Principal(scope), p.CanvasID)
 	if err != nil {
 		return nil, err
 	}

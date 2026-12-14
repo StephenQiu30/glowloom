@@ -100,7 +100,7 @@ func (b *Boundary) CreateEpisodeStoryboard(ctx context.Context, s domain.Scope, 
 		return empty, err
 	}
 	actor := app.Principal(s)
-	store := canvasStore(b.db)
+	store := b.production(b.db)
 	state, err := store.LoadYjs(ctx, actor, p.CanvasID)
 	if err != nil {
 		return empty, businessError(err)
@@ -111,22 +111,24 @@ func (b *Boundary) CreateEpisodeStoryboard(ctx context.Context, s domain.Scope, 
 	if b.canvasRuntime == nil {
 		return empty, domain.ErrUnavailable
 	}
-	prepared, err := canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, actor, p.CanvasID, canvas.YjsCommandInput{
+	prepared, err := store.PrepareCommands(ctx, actor, p.CanvasID, canvas.YjsCommandInput{
 		CommandID: d.CommandID, SessionID: session, ExpectedRevision: int64(state.Document.Revision), ExpectedCommitSeq: &state.CommitSeq, Operations: draftCardOperations(basicCards(d, excerpt), state.CommandDocument.Nodes, d.CommandID),
 	})
 	if err != nil {
 		return empty, businessError(err)
 	}
 	err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		receipt, e := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, actor, prepared)
+		if _, err := episodeDefinitions(ctx, tx, s, scene.Source, true); err != nil {
+			return err
+		}
+		receipt, e := b.production(tx).CommitCommands(ctx, actor, prepared)
 		if e != nil {
 			return businessError(e)
 		}
 		if receipt.Status != canvas.YjsReceiptStatusAccepted {
 			return domain.ErrConflict
 		}
-		_, e = episodeDefinitions(ctx, tx, s, scene.Source, true)
-		return e
+		return nil
 	})
 	if err != nil {
 		return empty, err

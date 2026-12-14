@@ -72,12 +72,29 @@ func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Prin
 			// One private container can receive conversations from distinct source projects.
 			key = uuid.NewSHA1(key, project[:])
 			project = container.ID
+			if b.canvasBindings != nil && container.CanvasID == uuid.Nil {
+				registrar, ok := b.canvasBindings.(workspace.ProjectCanvasProvisioner)
+				if !ok {
+					return domain.ErrUnavailable
+				}
+				main := uuid.NewSHA1(project, []byte("independent-media/root"))
+				state, err := registrar.RegisterProject(ctx, canvas.ProjectRegistration{ProjectID: project, CanvasID: main, ScopeID: actor.ScopeID, OrgID: actor.OrgID, Name: container.Name, OperationID: uuid.NewSHA1(project, []byte("initial-canvas/"+main.String()))})
+				if err != nil {
+					return businessError(err)
+				}
+				if state != canvas.ProjectRegistered {
+					return domain.ErrConflict
+				}
+				if err := pgworkspace.BindPersonalContainer(tx, actor, project, main); err != nil {
+					return businessError(err)
+				}
+			}
 		}
 		name := []rune(strings.TrimSpace(title))
 		if len(name) > 128 {
 			name = name[:128]
 		}
-		doc, err := canvasService(tx).Create(ctx, actor, project, key.String(), canvas.CreateInput{Name: string(name)})
+		doc, err := b.production(tx).Create(ctx, actor, project, key.String(), canvas.CreateInput{Name: string(name)})
 		if err != nil {
 			return businessError(err)
 		}
@@ -89,13 +106,19 @@ func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Prin
 
 // canvasTargetScope resolves only the work being edited. Source reads, grants
 // and billing retain their original project and scope.
-func canvasTargetScope(ctx context.Context, db *gorm.DB, source domain.Scope) (domain.Scope, error) {
+func (b *Boundary) canvasTargetScope(ctx context.Context, db *gorm.DB, source domain.Scope) (domain.Scope, error) {
 	if source.CanvasID == nil {
 		return source, nil
 	}
 	var target domain.Scope
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		location, err := canvasService(tx).Locate(ctx, agentapp.Principal(source), *source.CanvasID)
+		var location canvas.Location
+		var err error
+		if b.canvasBindings != nil {
+			location, err = b.canvasBindings.ReadDocumentBinding(ctx, *source.CanvasID)
+		} else {
+			location, err = canvasService(tx).Locate(ctx, agentapp.Principal(source), *source.CanvasID)
+		}
 		if err != nil {
 			return businessError(err)
 		}
@@ -123,8 +146,8 @@ func authorizedCanvasScope(ctx context.Context, tx *gorm.DB, source domain.Scope
 
 // Project mutations require the bound work and its source project to coincide.
 // Cross-scope conversations can read source facts and edit their bound canvas.
-func requireSourceWriteTarget(ctx context.Context, tx *gorm.DB, source domain.Scope) error {
-	target, err := canvasTargetScope(ctx, tx, source)
+func (b *Boundary) requireSourceWriteTarget(ctx context.Context, tx *gorm.DB, source domain.Scope) error {
+	target, err := b.canvasTargetScope(ctx, tx, source)
 	if err != nil {
 		return err
 	}

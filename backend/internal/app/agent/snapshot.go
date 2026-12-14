@@ -26,7 +26,7 @@ func (b *Boundary) projectSnapshot(ctx context.Context, s domain.Scope) (map[str
 		if project.OwnerScopeID != s.ScopeID {
 			return domain.ErrGrant
 		}
-		canvases, err := canvasService(tx).List(ctx, actor, s.ProjectID)
+		canvases, err := b.production(tx).List(ctx, actor, s.ProjectID)
 		if err != nil {
 			return err
 		}
@@ -53,11 +53,11 @@ func (b *Boundary) projectSnapshot(ctx context.Context, s domain.Scope) (map[str
 					return nil
 				}
 			}
-			target, err := canvasTargetScope(ctx, tx, s)
+			target, err := b.canvasTargetScope(ctx, tx, s)
 			if err != nil {
 				return err
 			}
-			doc, err := canvasService(tx).Get(ctx, application.Principal(target), *s.CanvasID)
+			doc, err := b.production(tx).Get(ctx, application.Principal(target), *s.CanvasID)
 			if err != nil {
 				return businessError(err)
 			}

@@ -116,7 +116,7 @@ func (s *YjsService) RestoreVersion(ctx context.Context, a identity.Principal, i
 	if err != nil {
 		return YjsRestoreResult{}, err
 	}
-	facts, err := s.prepareMedia(commitCtx, candidate.Projection)
+	facts, err := s.prepareMedia(commitCtx, base.Document, candidate.Projection)
 	if err != nil {
 		return YjsRestoreResult{}, err
 	}

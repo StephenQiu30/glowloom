@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"gorm.io/gorm"
@@ -94,7 +96,14 @@ func Run(args []string) error {
 		return errors.New("connect explicit copy repair database failed")
 	}
 	defer func() { _ = conn.Close() }()
-	store := workspacepg.NewCopyPrimaryRepairStore(conn.DB, func(tx *gorm.DB) application.CopyPrimaryInspector { return canvaspg.NewProjectCopyStore(tx, nil, nil) })
+	client, err := canvaswire.NewLifecycleClient(os.Getenv("GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN"), os.Getenv("GLOWLOOM_CANVAS_SERVICE_TOKEN"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = client.Close() }()
+	store := workspacepg.NewCopyPrimaryRepairStore(conn.DB, func(tx *gorm.DB) application.CopyPrimaryInspector {
+		return canvaspg.NewProjectCopyStore(tx, nil, nil).WithCopyOwner(client)
+	})
 	var result any
 	if command.Action == "review" {
 		result, err = store.Review(ctx, command.Input.OrgID, command.Input.JobID)

@@ -23,7 +23,7 @@ func (s *Store) FreezeMediaSource(ctx context.Context, actor identityapp.Princip
 		if err := s.authorize(tx, actor, project, true); err != nil {
 			return err
 		}
-		doc, err := load(tx, canvas, false)
+		doc, err := s.mediaSourceDocument(ctx, tx, actor, canvas)
 		if err != nil {
 			return err
 		}

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"slices"
 
+	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -40,13 +42,15 @@ func nativePrompt(m domain.Model, raw json.RawMessage) string {
 
 // CanvasGenerationReader resolves saved editor inputs and ordinary node versions.
 type CanvasGenerationReader interface {
+	subjectwire.CanvasInputOwner
+	ReadShotSource(context.Context, uuid.UUID, canvasapp.QuoteSourceKey, bool) (canvasapp.QuoteSource, error)
 	GenerationInputs(uuid.UUID) prompt.CanvasInputs
 	NodeVersion(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, int64) (int64, error)
 }
 
 func (c Creation) editorInputs(tx *gorm.DB, scope uuid.UUID) *promptwire.EditorInputs {
 	if c.Runtime.CanvasInputs != nil {
-		return promptwire.WithCanvasInputs(tx, subjectwire.NewPromptSources, c.Runtime.CanvasInputs.GenerationInputs(scope))
+		return promptwire.WithCanvasInputs(tx, subjectwire.IndependentPromptSources(c.Runtime.CanvasInputs), c.Runtime.CanvasInputs.GenerationInputs(scope))
 	}
 	return promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources)
 }

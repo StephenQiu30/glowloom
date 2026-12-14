@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
@@ -45,6 +47,10 @@ func workspaceCanvasStore(database *gorm.DB) *pgcanvas.Store {
 
 // NewIndependentCanvasRouter registers independent Canvas HTTP, live editing, and MCP routes.
 func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) *gin.Engine {
+	router, _ := independentRouter(ctx, database, origin, authority, runtime)
+	return router
+}
+func independentRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) (*gin.Engine, func(uuid.UUID)) {
 	router := canvasHTTPRouter(database, origin)
 	store := pgcanvas.NewIndependentStore(database, nil)
 	live := canvaswire.NewIndependentLive(origin, store, runtime, authority)
@@ -53,7 +59,7 @@ func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin s
 	canvaswire.RegisterIndependentLocation(api, origin, store, authority)
 	canvaswire.RegisterIndependentDocuments(api, database, origin, store, authority, live.Notify)
 	router.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(database, authority, runtime, live.Notify)))
-	return router
+	return router, live.Notify
 }
 
 func canvasHTTPRouter(database *gorm.DB, origin string) *gin.Engine {
@@ -139,10 +145,12 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 		return fmt.Errorf("listen Canvas lifecycle: %w", err)
 	}
 	defer closeResource("lifecycle listener", links.Close)
-	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(64<<10), grpc.MaxSendMsgSize(64<<10))
-	canvaspb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(connection.DB), cfg.CanvasServiceToken))
+	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(16<<20), grpc.MaxSendMsgSize(36<<20))
+	runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+	router, notify := independentRouter(ctx, connection.DB, cfg.PublicOrigin, authority, runtime)
+	canvaspb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(connection.DB), cfg.CanvasServiceToken).WithMutations(connection.DB, runtime).WithNotifications(notify))
 	defer grpcServer.Stop()
-	server := &http.Server{Addr: addr, Handler: NewIndependentCanvasRouter(ctx, connection.DB, cfg.PublicOrigin, authority, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
+	server := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	defer closeResource("HTTP server", server.Close)
 	result := make(chan error, 3)
 	if cfg.KafkaBrokers != "" {

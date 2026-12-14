@@ -23,7 +23,7 @@ func (s *Store) FreezeTimeline(ctx context.Context, actor identityapp.Principal,
 		if err := s.authorize(tx, actor, project, true); err != nil {
 			return err
 		}
-		doc, err := load(tx, canvas, false)
+		doc, err := s.mediaSourceDocument(ctx, tx, actor, canvas)
 		if err != nil {
 			return err
 		}
@@ -93,4 +93,23 @@ func (s *Store) FreezeTimeline(ctx context.Context, actor identityapp.Principal,
 		return result.Validate()
 	})
 	return result, err
+}
+
+// ProductionReader provides the committed document to Backend media admission.
+type ProductionReader interface {
+	ProductionState(context.Context, *gorm.DB, identityapp.Principal, uuid.UUID) (application.YjsState, error)
+}
+
+// WithProductionReader selects independent projections for saved media and exports.
+func (s *Store) WithProductionReader(owner ProductionReader) *Store {
+	s.projection = owner
+	return s
+}
+
+func (s *Store) mediaSourceDocument(ctx context.Context, tx *gorm.DB, actor identityapp.Principal, id uuid.UUID) (domain.Document, error) {
+	if s.projection == nil {
+		return load(tx, id, false)
+	}
+	state, err := s.projection.ProductionState(ctx, tx, actor, id)
+	return state.CommandDocument, err
 }

@@ -21,6 +21,7 @@ type AssetMutationFactory func(*gorm.DB) application.AssetMutationAccess
 
 // AssetCommandStore keeps personal preferences and existing lifecycle receipts atomic.
 type AssetCommandStore struct {
+	remote AssetOwner
 	db     *gorm.DB
 	access AssetMutationFactory
 }
@@ -164,7 +165,13 @@ func (s *AssetCommandStore) ApplyAssetCommand(ctx context.Context, actor identit
 				return err
 			}
 			entry := application.AssetCommandResult{ID: item.ID}
-			facts, err := assetCommandFacts(tx, actor, item.ID, write)
+			var facts application.AssetMutationFacts
+			var err error
+			if s.remote == nil {
+				facts, err = assetCommandFacts(tx, actor, item.ID, write)
+			} else {
+				facts, err = s.remoteFacts(ctx, tx, actor, item.ID, input.Action == application.AssetCommandDelete)
+			}
 			if err == nil {
 				entry.Revision, entry.ProjectRevision = application.Revision(facts.Revision), facts.ProjectRevision
 				// Recycling a main entry is a workspace lifecycle action. It may
@@ -172,18 +179,24 @@ func (s *AssetCommandStore) ApplyAssetCommand(ctx context.Context, actor identit
 				projectWrite := write && (input.Action != application.AssetCommandDelete || !facts.IsMain)
 				err = access.AuthorizeAssetProject(ctx, actor, facts.ProjectID, projectWrite)
 			}
-			if err == nil && write && facts.Revision != int64(item.ExpectedRevision) {
+			if err == nil && write && (s.remote == nil || facts.IsMain) && facts.Revision != int64(item.ExpectedRevision) {
 				err = &application.RevisionConflict{CurrentRevision: facts.Revision}
 			}
 			if err == nil {
 				itemKey := uuid.NewSHA1(key, []byte(string(input.Action)+"/"+item.ID.String()))
-				switch input.Action {
-				case application.AssetCommandFavorite:
-					entry, err = favoriteAsset(tx, actor, facts, item, *input.Favorite)
-				case application.AssetCommandRename:
-					entry, err = access.RenameAsset(ctx, actor, facts, itemKey, item, input.Name)
-				case application.AssetCommandDelete:
-					entry, err = access.DeleteAsset(ctx, actor, facts, itemKey, item)
+				if s.remote != nil && (!facts.IsMain || !write) {
+					single := input
+					single.Items = []application.AssetCommandItem{item}
+					entry, err = s.remote.ApplyDocumentAsset(ctx, tx, actor, facts, itemKey, single)
+				} else {
+					switch input.Action {
+					case application.AssetCommandFavorite:
+						entry, err = favoriteAsset(tx, actor, facts, item, *input.Favorite)
+					case application.AssetCommandRename:
+						entry, err = access.RenameAsset(ctx, actor, facts, itemKey, item, input.Name)
+					case application.AssetCommandDelete:
+						entry, err = access.DeleteAsset(ctx, actor, facts, itemKey, item)
+					}
 				}
 			}
 			if err != nil {
@@ -206,4 +219,98 @@ func (s *AssetCommandStore) ApplyAssetCommand(ctx context.Context, actor identit
 		return receipt(tx, actor.ID, key.String(), hash, 200, result)
 	})
 	return result, err
+}
+
+// AssetOwner resolves Canvas facts and persists commands outside the Backend database.
+type AssetOwner interface {
+	ReadMutationBinding(context.Context, uuid.UUID, bool) (application.DocumentBinding, error)
+	ApplyDocumentAsset(context.Context, *gorm.DB, identity.Principal, application.AssetMutationFacts, uuid.UUID, application.AssetCommandInput) (application.AssetCommandResult, error)
+}
+
+// WithAssetOwner selects independent storage for document mutations.
+func (s *AssetCommandStore) WithAssetOwner(owner AssetOwner) { s.remote = owner }
+
+func (s *AssetCommandStore) remoteFacts(ctx context.Context, tx *gorm.DB, actor identity.Principal, id uuid.UUID, deleted bool) (application.AssetMutationFacts, error) {
+	var facts application.AssetMutationFacts
+	b, err := s.remote.ReadMutationBinding(ctx, id, deleted)
+	if err != nil {
+		return facts, err
+	}
+	if b.ScopeID != actor.ScopeID {
+		return facts, application.ErrNotFound
+	}
+	read := tx.Raw(`SELECT initial_canvas_id=? AS is_main, revision AS project_revision FROM workspace.project WHERE id=? AND org_id=? AND owner_scope_id=? AND NOT is_delete AND status IN ('active','archived') FOR UPDATE`, id, b.ProjectID, actor.OrgID, actor.ScopeID).Scan(&facts)
+	if read.Error != nil {
+		return facts, read.Error
+	}
+	if read.RowsAffected != 1 {
+		return facts, application.ErrNotFound
+	}
+	facts.ID, facts.ProjectID, facts.Revision = id, b.ProjectID, b.Revision
+	return facts, nil
+}
+
+// ReadMutationBinding includes tombstones so a timed-out deletion can replay its receipt.
+func (s *Store) ReadMutationBinding(ctx context.Context, id uuid.UUID) (application.DocumentBinding, error) {
+	return s.readDocumentBinding(ctx, id, true)
+}
+
+// CommitAssetItem fences the authorized project and saves the item receipt alongside its mutation.
+func (s *AssetCommandStore) CommitAssetItem(ctx context.Context, admission application.AccessAdmission, key uuid.UUID, input application.AssetCommandInput) (application.AssetCommandResult, error) {
+	var out application.AssetCommandResult
+	if key == uuid.Nil || len(input.Items) != 1 || input.Validate() != nil || input.Items[0].ID != admission.DocumentID {
+		return out, domain.ErrInvalidCommand
+	}
+	actor, item := admission.Actor, input.Items[0]
+	body, err := json.Marshal(input)
+	if err != nil {
+		return out, err
+	}
+	hash := requestHash("canvas-asset/"+admission.ProjectID.String()+"/"+actor.ScopeID.String(), body)
+	ctx = application.WithAccessAdmission(ctx, admission)
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		write := input.Action != application.AssetCommandFavorite
+		if err := IndependentProjectAccess(tx).AuthorizeProject(ctx, actor, admission.ProjectID, write); err != nil {
+			return err
+		}
+		found, err := replay(tx, actor.ID, key.String(), hash, &out)
+		if err != nil || found {
+			return err
+		}
+		facts := application.AssetMutationFacts{ID: item.ID, ProjectID: admission.ProjectID}
+		read := tx.Raw(`SELECT revision,asset_collection AS collection FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete FOR UPDATE`, item.ID, admission.ProjectID).Scan(&facts)
+		if read.Error != nil {
+			return read.Error
+		}
+		facts.ID, facts.ProjectID = item.ID, admission.ProjectID
+		out.ID, out.Revision = item.ID, application.Revision(facts.Revision)
+		switch {
+		case read.RowsAffected != 1:
+			err = application.ErrNotFound
+		case write && item.ID == admission.Presentation.MainCanvasID:
+			err = application.ErrMainCanvasManagedByProject
+		case write && int64(item.ExpectedRevision) != facts.Revision:
+			err = &application.RevisionConflict{CurrentRevision: facts.Revision}
+		case !write:
+			out, err = favoriteAsset(tx, actor, facts, item, *input.Favorite)
+		case input.Action == application.AssetCommandRename:
+			out, err = s.access(tx).RenameAsset(ctx, actor, facts, uuid.NewSHA1(key, []byte("rename")), item, input.Name)
+		case input.Action == application.AssetCommandDelete:
+			out, err = s.access(tx).DeleteAsset(ctx, actor, facts, uuid.NewSHA1(key, []byte("delete")), item)
+		}
+		if err != nil {
+			out.Code = assetFailureCode(err)
+			if out.Code == "" {
+				return err
+			}
+			out.Status = application.AssetCommandFailed
+			return err
+		}
+		out.Status = application.AssetCommandSucceeded
+		return receipt(tx, actor.ID, key.String(), hash, 200, out)
+	})
+	if err != nil && out.Code != "" {
+		return out, nil
+	}
+	return out, err
 }

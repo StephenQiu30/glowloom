@@ -25,6 +25,7 @@ type CopyMediaReaderFactory func(*gorm.DB, application.ProjectCopyBinding) appli
 // Each method runs on the workspace coordinator's injected transaction; it never
 // starts an independent transaction or inspects workspace's job/finance tables.
 type ProjectCopyStore struct {
+	owner CopyOwner
 	projectAuthority
 	db          *gorm.DB
 	sourceMedia MediaReaderFactory
@@ -99,26 +100,28 @@ func (s *ProjectCopyStore) Freeze(ctx context.Context, actor identityapp.Princip
 	if err := s.authorizeCopy(tx, actor, binding.TargetProjectID); err != nil {
 		return application.ProjectCopySnapshot{}, err
 	}
-	var rows []documentRow
-	if err := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,schema_version FROM canvas.document WHERE project_id=? AND NOT is_delete ORDER BY id LIMIT 257 FOR SHARE`, binding.SourceProjectID).Scan(&rows).Error; err != nil {
-		return application.ProjectCopySnapshot{}, fmt.Errorf("freeze project canvases: %w", err)
-	}
-	if len(rows) > 256 {
-		return application.ProjectCopySnapshot{}, domain.ErrUnsupportedProjectCopy
-	}
-	documents := make([]domain.Document, 0, len(rows))
-	for _, row := range rows {
-		doc, err := loadCopyDocument(tx, row)
+	var documents []domain.Document
+	var err error
+	intent := CopyIntent{Binding: binding, ActorID: actor.ID, ScopeID: actor.ScopeID, Assets: assets}
+	if s.owner != nil {
+		reply, e := s.owner.CopyCall(ctx, "preview", intent)
+		if e != nil {
+			return application.ProjectCopySnapshot{}, e
+		}
+		documents = reply.Documents
+	} else {
+		documents, err = readCopyDocuments(tx, binding)
 		if err != nil {
 			return application.ProjectCopySnapshot{}, err
 		}
+	}
+	for _, doc := range documents {
 		if err := application.ValidateSubjectNodes(ctx, actor, binding.SourceProjectID, doc.Nodes, s.copySubjectSources(tx, binding)); err != nil {
 			return application.ProjectCopySnapshot{}, err
 		}
 		if err := (&Store{db: tx, media: s.sourceMedia}).checkMediaReferences(ctx, tx, actor, binding.SourceProjectID, []domain.Command{{Type: "AddNodes", Nodes: doc.Nodes}}, doc); err != nil {
 			return application.ProjectCopySnapshot{}, err
 		}
-		documents = append(documents, doc)
 	}
 	copied, _, err := application.PrepareProjectCopy(binding, documents, assets)
 	if err != nil {
@@ -138,7 +141,40 @@ func (s *ProjectCopyStore) Freeze(ctx context.Context, actor identityapp.Princip
 	for i, document := range documents {
 		snapshot.DocumentMapping[document.ID] = copied[i].Document.ID
 	}
-	if err := tx.Exec(`INSERT INTO canvas.project_copy_snapshot(id,job_id,org_id,source_project_id,target_project_id,manifest_sha256,document_count,documents,asset_mapping) VALUES(?,?,?,?,?,?,?,?::jsonb,?::jsonb)`, snapshot.ID, binding.JobID, actor.OrgID, binding.SourceProjectID, binding.TargetProjectID, snapshot.ManifestSHA256, snapshot.Documents, string(body), string(mapping)).Error; err != nil {
+	if s.owner != nil {
+		intent.Snapshot = snapshot
+		reply, err := s.owner.CopyCall(ctx, "freeze", intent)
+		if err != nil {
+			return application.ProjectCopySnapshot{}, err
+		}
+		if reply.Snapshot.ID != snapshot.ID || reply.Snapshot.ManifestSHA256 != snapshot.ManifestSHA256 {
+			return application.ProjectCopySnapshot{}, domain.ErrInvalidProjectCopy
+		}
+		return snapshot, nil
+	}
+	return saveCopySnapshot(tx, binding, snapshot, body, mapping)
+}
+func readCopyDocuments(tx *gorm.DB, binding application.ProjectCopyBinding) ([]domain.Document, error) {
+	var rows []documentRow
+	if err := tx.Raw(`SELECT id,project_id,name,kind,asset_collection,scope,revision,viewport,schema_version FROM canvas.document WHERE project_id=? AND NOT is_delete ORDER BY id LIMIT 257 FOR SHARE`, binding.SourceProjectID).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("freeze project canvases: %w", err)
+	}
+	if len(rows) > 256 {
+		return nil, domain.ErrUnsupportedProjectCopy
+	}
+	documents := make([]domain.Document, 0, len(rows))
+	for _, row := range rows {
+		doc, err := loadCopyDocument(tx, row)
+		if err != nil {
+			return nil, err
+		}
+		documents = append(documents, doc)
+	}
+
+	return documents, nil
+}
+func saveCopySnapshot(tx *gorm.DB, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot, body, mapping []byte) (application.ProjectCopySnapshot, error) {
+	if err := tx.Exec(`INSERT INTO canvas.project_copy_snapshot(id,job_id,org_id,source_project_id,target_project_id,manifest_sha256,document_count,documents,asset_mapping) VALUES(?,?,?,?,?,?,?,?::jsonb,?::jsonb)`, snapshot.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID, snapshot.ManifestSHA256, snapshot.Documents, string(body), string(mapping)).Error; err != nil {
 		return application.ProjectCopySnapshot{}, fmt.Errorf("persist frozen project canvases: %w", err)
 	}
 	return snapshot, nil
@@ -154,6 +190,49 @@ func (s *ProjectCopyStore) Copy(ctx context.Context, actor identityapp.Principal
 	if err := s.authorizeCopy(tx, actor, binding.TargetProjectID); err != nil {
 		return application.ProjectCopyReceipt{}, err
 	}
+	intent := CopyIntent{Binding: binding, Snapshot: expected, ActorID: actor.ID, ScopeID: actor.ScopeID}
+	var data CopyData
+	var err error
+	if s.owner != nil {
+		data, err = s.owner.CopyCall(ctx, "read_frozen", intent)
+	} else {
+		data, err = readFrozenCanvases(tx, binding, expected)
+	}
+	if err != nil {
+		return application.ProjectCopyReceipt{}, err
+	}
+	copied, contentHash, err := application.PrepareProjectCopy(binding, data.Documents, data.Assets)
+	if err != nil || contentHash != data.ContentHash {
+		return application.ProjectCopyReceipt{}, domain.ErrInvalidProjectCopy
+	}
+	for _, item := range copied {
+		if err := application.ValidateSubjectNodes(ctx, actor, binding.TargetProjectID, item.Document.Nodes, s.copySubjectSources(tx, binding)); err != nil {
+			return application.ProjectCopyReceipt{}, err
+		}
+	}
+	if s.targetMedia == nil && len(copied) > 0 {
+		return application.ProjectCopyReceipt{}, fmt.Errorf("copy media authorization unavailable")
+	}
+	for _, item := range copied {
+		doc := item.Document
+		reader := &Store{db: tx, media: func(database *gorm.DB) application.MediaReader { return s.targetMedia(database, binding) }}
+		if err := reader.checkMediaReferences(ctx, tx, actor, binding.TargetProjectID, []domain.Command{{Type: "AddNodes", Nodes: doc.Nodes}}, doc); err != nil {
+			return application.ProjectCopyReceipt{}, err
+		}
+	}
+	if s.owner != nil {
+		reply, err := s.owner.CopyCall(ctx, "copy", intent)
+		if err != nil {
+			return application.ProjectCopyReceipt{}, err
+		}
+		if reply.Receipt.ContentSHA256 != contentHash || reply.Receipt.ManifestSHA256 != expected.ManifestSHA256 || reply.Receipt.Documents != len(copied) {
+			return application.ProjectCopyReceipt{}, domain.ErrInvalidProjectCopy
+		}
+		return reply.Receipt, nil
+	}
+	return persistCopiedDocuments(tx, actor, binding, expected, copied, contentHash)
+}
+func readFrozenCanvases(tx *gorm.DB, binding application.ProjectCopyBinding, expected application.ProjectCopySnapshot) (CopyData, error) {
 	var row struct {
 		ManifestSHA256 string
 		DocumentCount  int
@@ -162,37 +241,36 @@ func (s *ProjectCopyStore) Copy(ctx context.Context, actor identityapp.Principal
 	}
 	read := tx.Raw(`SELECT manifest_sha256,document_count,documents,asset_mapping FROM canvas.project_copy_snapshot WHERE id=? AND job_id=? AND org_id=? AND source_project_id=? AND target_project_id=?`, expected.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).Scan(&row)
 	if read.Error != nil {
-		return application.ProjectCopyReceipt{}, fmt.Errorf("read frozen project canvases: %w", read.Error)
+		return CopyData{}, fmt.Errorf("read frozen project canvases: %w", read.Error)
 	}
 	if read.RowsAffected != 1 || row.ManifestSHA256 != expected.ManifestSHA256 || row.DocumentCount != expected.Documents {
-		return application.ProjectCopyReceipt{}, domain.ErrInvalidProjectCopy
+		return CopyData{}, domain.ErrInvalidProjectCopy
 	}
 	var documents []domain.Document
 	var assets map[uuid.UUID]uuid.UUID
 	if strictCopyJSON(row.Documents, &documents) != nil || strictCopyJSON(row.AssetMapping, &assets) != nil || len(documents) != expected.Documents {
-		return application.ProjectCopyReceipt{}, domain.ErrInvalidProjectCopy
+		return CopyData{}, domain.ErrInvalidProjectCopy
 	}
 	body, err := json.Marshal(documents)
 	if err != nil {
-		return application.ProjectCopyReceipt{}, err
+		return CopyData{}, err
 	}
 	mapping, err := json.Marshal(assets)
 	if err != nil {
-		return application.ProjectCopyReceipt{}, err
+		return CopyData{}, err
 	}
 	hash := sha256.Sum256(append(append(body, '\n'), mapping...))
 	if hex.EncodeToString(hash[:]) != expected.ManifestSHA256 {
-		return application.ProjectCopyReceipt{}, domain.ErrInvalidProjectCopy
+		return CopyData{}, domain.ErrInvalidProjectCopy
 	}
-	copied, contentHash, err := application.PrepareProjectCopy(binding, documents, assets)
+	_, contentHash, err := application.PrepareProjectCopy(binding, documents, assets)
 	if err != nil {
-		return application.ProjectCopyReceipt{}, err
+		return CopyData{}, err
 	}
-	for _, item := range copied {
-		if err := application.ValidateSubjectNodes(ctx, actor, binding.TargetProjectID, item.Document.Nodes, s.copySubjectSources(tx, binding)); err != nil {
-			return application.ProjectCopyReceipt{}, err
-		}
-	}
+
+	return CopyData{Documents: documents, Assets: assets, ContentHash: contentHash}, nil
+}
+func persistCopiedDocuments(tx *gorm.DB, actor identityapp.Principal, binding application.ProjectCopyBinding, expected application.ProjectCopySnapshot, copied []domain.ProjectDocumentCopy, contentHash string) (application.ProjectCopyReceipt, error) {
 	result := application.ProjectCopyReceipt{ManifestSHA256: expected.ManifestSHA256, ContentSHA256: contentHash, Documents: len(copied)}
 	for _, item := range copied {
 		result.ClearedOperationBindings += item.ClearedOperationBindings
@@ -215,15 +293,9 @@ func (s *ProjectCopyStore) Copy(ctx context.Context, actor identityapp.Principal
 		}
 		return result, nil
 	}
-	if s.targetMedia == nil && len(copied) > 0 {
-		return application.ProjectCopyReceipt{}, fmt.Errorf("copy media authorization unavailable")
-	}
+
 	for _, item := range copied {
 		doc := item.Document
-		reader := &Store{db: tx, media: func(database *gorm.DB) application.MediaReader { return s.targetMedia(database, binding) }}
-		if err := reader.checkMediaReferences(ctx, tx, actor, binding.TargetProjectID, []domain.Command{{Type: "AddNodes", Nodes: doc.Nodes}}, doc); err != nil {
-			return application.ProjectCopyReceipt{}, err
-		}
 		viewport, err := json.Marshal(doc.Viewport)
 		if err != nil {
 			return application.ProjectCopyReceipt{}, err
@@ -271,6 +343,13 @@ func (s *ProjectCopyStore) Cleanup(ctx context.Context, actor identityapp.Princi
 	if err := s.authorizeCopy(tx, actor, binding.TargetProjectID); err != nil {
 		return err
 	}
+	if s.owner != nil {
+		_, err := s.owner.CopyCall(ctx, "cleanup", CopyIntent{Binding: binding, Snapshot: snapshot, ActorID: actor.ID, ScopeID: actor.ScopeID})
+		return err
+	}
+	return cleanupFrozenCanvases(tx, binding, snapshot)
+}
+func cleanupFrozenCanvases(tx *gorm.DB, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot) error {
 	var frozen struct{ Documents, AssetMapping []byte }
 	read := tx.Raw(`SELECT documents,asset_mapping FROM canvas.project_copy_snapshot WHERE id=? AND job_id=? AND org_id=? AND source_project_id=? AND target_project_id=? AND manifest_sha256=? AND document_count=?`, snapshot.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID, snapshot.ManifestSHA256, snapshot.Documents).Scan(&frozen)
 	if read.Error != nil {

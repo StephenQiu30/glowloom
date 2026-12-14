@@ -69,6 +69,15 @@ AND NOT EXISTS(SELECT 1 FROM canvas.document d WHERE d.id=p.initial_canvas_id AN
 		{`SELECT 1 FROM canvas.document d LEFT JOIN workspace.project p ON p.id=d.project_id
 WHERE p.id IS NULL OR p.initial_canvas_id IS NULL OR p.owner_scope_id IS NULL`,
 			"a source Canvas lacks its canonical project and scope binding"},
+		{`SELECT 1 FROM canvas.edge e JOIN canvas.document d ON d.id=e.document_id
+LEFT JOIN canvas.node s ON s.document_id=d.id AND s.id=e.source_node_id AND NOT s.is_delete
+LEFT JOIN canvas.node t ON t.document_id=d.id AND t.id=e.target_node_id AND NOT t.is_delete
+WHERE NOT d.is_delete AND NOT e.is_delete AND (s.id IS NULL OR t.id IS NULL)`,
+			"a live Canvas connection has an absent or removed endpoint"},
+		{`SELECT 1 FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id
+LEFT JOIN canvas.node_input i ON i.node_id=n.id AND i.input_revision=n.input_revision
+WHERE NOT d.is_delete AND NOT n.is_delete AND n.input_revision IS NOT NULL AND i.node_id IS NULL`,
+			"a Canvas input revision has no immutable head"},
 		{`SELECT 1 FROM canvas.collab_document c JOIN canvas.document d ON d.id=c.document_id
 WHERE NOT d.is_delete AND c.content_revision<>d.revision`,
 			"a collaboration head diverges from its projected document revision"},

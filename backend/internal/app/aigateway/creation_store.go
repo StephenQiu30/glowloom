@@ -140,7 +140,7 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			if !in.Source.Valid() {
 				return domain.ErrInvalid
 			}
-			if err := checkStoryboardQuoteInput(tx, p, in); err != nil {
+			if err := c.checkStoryboardQuoteInput(tx, p, in); err != nil {
 				return err
 			}
 			prompt, memoryVersion, err := storyboardMemoryPrompt(tx, p, in.Source.ShotID, in.Prompt)
@@ -327,7 +327,7 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 			return err
 		}
 		if storyboard {
-			if err := checkStoryboardConfirmation(tx, call, source); err != nil {
+			if err := c.checkStoryboardConfirmation(tx, call, source); err != nil {
 				return err
 			}
 		}

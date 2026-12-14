@@ -229,7 +229,7 @@ func (v proposalValidator) ValidateProposal(ctx context.Context, s domain.Scope,
 		if p.BudgetMicros != 0 || p.PriceVersion != shotDeliveryPriceVersion || p.CanvasRevision != delivery.Input.ExpectedRevision {
 			return domain.ErrConflict
 		}
-		task, asset, err := loadShotCandidate(ctx, v.tx, s, delivery.Input)
+		task, asset, err := loadShotCandidate(ctx, v.canvas, v.tx, s, delivery.Input)
 		if err != nil {
 			return err
 		}

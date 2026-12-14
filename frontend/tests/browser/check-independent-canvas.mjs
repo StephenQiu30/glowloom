@@ -272,6 +272,32 @@ try {
       };
       const recovery = await send(${JSON.stringify(`/api/project-creations/${process.env.GLOWLOOM_TEST_CANVAS_PRODUCT_CREATION_REQUEST}`)});
       const createKey = crypto.randomUUID();
+      const seedKey=${JSON.stringify(process.env.GLOWLOOM_TEST_ASSET_KEY)};
+      const seed={kind:"canvas",name:"独立模板"+seedKey.slice(0,8),template_key:"director-stage-v1"};
+      const seeded=await send("/api/canvas-assets","POST",seed,seedKey);
+      if(seeded.status!==201)throw new Error("asset seed "+JSON.stringify(seeded));
+      const again=await send("/api/canvas-assets","POST",seed,seedKey);
+      if(again.status!==201||again.body.id!==seeded.body.id)throw new Error("asset replay "+JSON.stringify(again));
+      const seededDoc=await send("/api/canvases/"+seeded.body.id);
+      if(seededDoc.status!==200||!seededDoc.body.nodes?.length)throw new Error("missing seeded graph "+seededDoc.status+JSON.stringify(Object.keys(seededDoc.body)));
+      const copied=await send("/api/projects/"+seeded.body.project_id+"/copies","POST",{expected_revision:1,target_name:"复制"+seedKey.slice(0,8)},crypto.randomUUID());
+      if(copied.status!==202||copied.body.documents!==1)throw new Error("copy freeze "+JSON.stringify(copied));
+
+      const mutate=async (command,key=crypto.randomUUID())=>{
+        const result=await send("/api/canvas-assets/commands","POST",command,key);
+        if(result.status!==200||result.body.succeeded!==1)throw new Error("asset command "+command.action+JSON.stringify(result));
+        return result.body.results[0];
+      };
+      const favorite={action:"favorite",favorite:true,items:[{id:seeded.body.id,expected_revision:"1"}]};
+      const favKey=crypto.randomUUID();
+      const fav=await mutate(favorite,favKey);
+      if(!fav.favorite||(await mutate(favorite,favKey)).favorite_revision!==fav.favorite_revision)throw new Error("favorite replay");
+      const secondary=await send(collection,"POST",{name:"资产子画布",scope:{}},crypto.randomUUID());
+      const secondaryID=secondary.body.id;
+      const patch=await mutate({action:"rename",name:"资产改名",items:[{id:secondaryID,expected_revision:secondary.body.revision}]});
+      if((await send("/api/canvases/"+secondaryID)).body.name!=="资产改名")throw new Error("asset rename did not persist");
+      await mutate({action:"delete",items:[{id:secondaryID,expected_revision:patch.revision}]});
+      if((await send("/api/canvases/"+secondaryID)).status!==404)throw new Error("asset delete did not persist");
       const child = { name: "浏览器创建的子画布", scope: {} };
       const created = await send(collection, "POST", child, createKey);
       if (created.status !== 201) throw new Error("Canvas create: " + JSON.stringify(created));

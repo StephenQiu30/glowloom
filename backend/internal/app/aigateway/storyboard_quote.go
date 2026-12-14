@@ -19,12 +19,12 @@ import (
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
 
-func checkStoryboardQuoteInput(tx *gorm.DB, projectID uuid.UUID, in operationhttp.QuoteItemRequest) error {
+func (c Creation) checkStoryboardQuoteInput(tx *gorm.DB, projectID uuid.UUID, in operationhttp.QuoteItemRequest) error {
 	if in.InputSource != nil || in.ExpectedSubmissionEpoch != nil || in.PromptTemplate != nil ||
 		in.Capability != "video.generate" || in.Mode != "text2video" || in.OutputCount != 1 || len(in.MediaInputs) != 0 {
 		return domain.ErrInvalid
 	}
-	shot, err := operation.ReadStoryboardQuoteShot(operationwire.ProvideQuoteSourceReader(tx), projectID, *in.Source, true)
+	shot, err := operation.ReadStoryboardQuoteShot(c.shotReader(tx), projectID, *in.Source, true)
 	switch {
 	case errors.Is(err, operation.ErrPublicNotFound):
 		return operation.ErrQuoteSourceStale
@@ -44,9 +44,9 @@ type storyboardQuoteSource struct {
 	MemoryVersion string `json:"memory_version"`
 }
 
-func checkStoryboardConfirmation(tx *gorm.DB, call domain.Call, frozenSource storyboardQuoteSource) error {
+func (c Creation) checkStoryboardConfirmation(tx *gorm.DB, call domain.Call, frozenSource storyboardQuoteSource) error {
 	source := frozenSource.CanvasSource
-	shot, err := operation.ReadStoryboardQuoteShot(operationwire.ProvideQuoteSourceReader(tx), call.Project, source, false)
+	shot, err := operation.ReadStoryboardQuoteShot(c.shotReader(tx), call.Project, source, false)
 	switch {
 	case errors.Is(err, operation.ErrPublicNotFound), errors.Is(err, operation.ErrInvalidFreeQuote):
 		return operation.ErrQuoteSourceStale
@@ -165,4 +165,11 @@ func checkStoryboardConsumption(tx *gorm.DB, projectID, operationID uuid.UUID, s
 		return domain.ErrUnknown
 	}
 	return nil
+}
+
+func (c Creation) shotReader(tx *gorm.DB) operation.QuoteSourceReader {
+	if c.Runtime != nil && c.Runtime.CanvasInputs != nil {
+		return operationwire.NewQuoteSourceReader(tx, c.Runtime.CanvasInputs)
+	}
+	return operationwire.NewQuoteSourceReader(tx, nil)
 }

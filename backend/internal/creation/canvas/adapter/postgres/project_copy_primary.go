@@ -20,6 +20,10 @@ func (s *ProjectCopyStore) InspectPrimary(ctx context.Context, binding applicati
 	if s == nil || s.db == nil || binding.Validate() != nil || expected.ID == uuid.Nil {
 		return application.ProjectCopyPrimaryProof{}, domain.ErrInvalidProjectCopy
 	}
+	if s.owner != nil {
+		reply, err := s.owner.CopyCall(ctx, "inspect", CopyIntent{Binding: binding, Snapshot: expected})
+		return reply.Proof, err
+	}
 	tx := s.db.WithContext(ctx)
 	var row struct {
 		ManifestSHA256 string
@@ -27,7 +31,7 @@ func (s *ProjectCopyStore) InspectPrimary(ctx context.Context, binding applicati
 		Documents      []byte
 		AssetMapping   []byte
 	}
-	read := tx.Raw(`SELECT manifest_sha256,document_count,documents,asset_mapping FROM canvas.project_copy_snapshot WHERE id=? AND job_id=? AND org_id=? AND source_project_id=? AND target_project_id=? FOR SHARE`, expected.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).Scan(&row)
+	read := tx.Raw(`SELECT manifest_sha256,document_count,documents,asset_mapping FROM canvas.project_copy_snapshot WHERE id=? AND job_id=? AND org_id=? AND source_project_id=? AND target_project_id=?`, expected.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).Scan(&row)
 	if read.Error != nil {
 		return application.ProjectCopyPrimaryProof{}, fmt.Errorf("read frozen project canvases: %w", read.Error)
 	}
@@ -64,7 +68,7 @@ func (s *ProjectCopyStore) InspectPrimary(ctx context.Context, binding applicati
 		DocumentCount            int
 		ClearedOperationBindings int
 	}
-	replayed := tx.Raw(`SELECT content_sha256,document_count,cleared_operation_bindings FROM canvas.project_copy_receipt WHERE snapshot_id=? FOR SHARE`, expected.ID).Scan(&previous)
+	replayed := tx.Raw(`SELECT content_sha256,document_count,cleared_operation_bindings FROM canvas.project_copy_receipt WHERE snapshot_id=?`, expected.ID).Scan(&previous)
 	if replayed.Error != nil {
 		return application.ProjectCopyPrimaryProof{}, replayed.Error
 	}

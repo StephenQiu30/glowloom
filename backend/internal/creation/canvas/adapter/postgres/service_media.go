@@ -32,6 +32,19 @@ func (s *Store) PrepareYjsMedia(ctx context.Context, document application.Docume
 	if !s.independent {
 		return nil, nil
 	}
+	ids, err := RetainedMediaIDs(document)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	access, ok := application.ReadAccessAdmission(ctx)
+	if !ok || access.DocumentID != document.ID || access.ProjectID != document.ProjectID || !access.Writable || access.MediaFacts == nil {
+		return nil, media.ErrUnavailable
+	}
+	return access.MediaFacts(ctx, ids)
+}
+
+// RetainedMediaIDs resolves all references from a prospective Canvas projection.
+func RetainedMediaIDs(document application.DocumentDTO) ([]uuid.UUID, error) {
 	nodes := make([]domain.Node, 0, len(document.Nodes))
 	for _, item := range document.Nodes {
 		node := domain.Node{Config: item.Config, RefType: item.RefType, RefID: item.RefID}
@@ -41,15 +54,7 @@ func (s *Store) PrepareYjsMedia(ctx context.Context, document application.Docume
 		}
 		nodes = append(nodes, node)
 	}
-	ids, err := projectionRetainedMedia(domain.Document{Nodes: nodes})
-	if err != nil || len(ids) == 0 {
-		return nil, err
-	}
-	access, ok := application.ReadAccessAdmission(ctx)
-	if !ok || access.DocumentID != document.ID || access.ProjectID != document.ProjectID || !access.Writable || access.MediaFacts == nil {
-		return nil, media.ErrUnavailable
-	}
-	return access.MediaFacts(ctx, ids)
+	return projectionRetainedMedia(domain.Document{Nodes: nodes})
 }
 
 // LockReference checks Backend's prepared identity. The projection transaction

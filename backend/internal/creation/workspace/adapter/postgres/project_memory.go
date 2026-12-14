@@ -64,7 +64,7 @@ func (s *Store) ListProjectMemories(ctx context.Context, actor identity.Principa
 	var view application.ProjectMemoryView
 	err := s.readMemory(ctx, actor, project, func(tx *gorm.DB) error {
 		var err error
-		if err := verifyMemoryShot(tx, project, shot); err != nil {
+		if err := s.verifyMemoryShot(tx, project, shot); err != nil {
 			return err
 		}
 		view.Items, err = ReadActiveMemoriesForShot(tx, project, shot)
@@ -88,7 +88,7 @@ func (s *Store) ListProjectMemories(ctx context.Context, actor identity.Principa
 func (s *Store) ProjectMemoryHistory(ctx context.Context, actor identity.Principal, project uuid.UUID, shot *uuid.UUID, key string, before int64) ([]application.ProjectMemory, error) {
 	items := make([]application.ProjectMemory, 0)
 	err := s.readMemory(ctx, actor, project, func(tx *gorm.DB) error {
-		if err := verifyMemoryShot(tx, project, shot); err != nil {
+		if err := s.verifyMemoryShot(tx, project, shot); err != nil {
 			return err
 		}
 		return tx.Raw(`SELECT `+memoryColumns+` FROM workspace.project_memory_revision
@@ -112,7 +112,7 @@ func (s *Store) ChangeProjectMemory(ctx context.Context, actor identity.Principa
 		if _, err := access.Authorize(ctx, actor, project, true); err != nil {
 			return err
 		}
-		if err := verifyMemoryShot(tx, project, input.ShotID); err != nil {
+		if err := s.verifyMemoryShot(tx, project, input.ShotID); err != nil {
 			return err
 		}
 		read := tx.Raw(`SELECT `+memoryColumns+`
@@ -160,16 +160,21 @@ func (s *Store) ChangeProjectMemory(ctx context.Context, actor identity.Principa
 }
 
 // The owning project lock keeps canvas writers and confirmation ordered.
-func verifyMemoryShot(tx *gorm.DB, project uuid.UUID, shot *uuid.UUID) error {
+func (s *Store) verifyMemoryShot(tx *gorm.DB, project uuid.UUID, shot *uuid.UUID) error {
 	if shot == nil {
 		return nil
 	}
 	var exists bool
-	err := tx.Raw(`SELECT EXISTS (
+	var err error
+	if s.shotExists != nil {
+		exists, err = s.shotExists(tx.Statement.Context, project, *shot)
+	} else {
+		err = tx.Raw(`SELECT EXISTS (
 		SELECT 1 FROM canvas.node n JOIN canvas.document d ON d.id=n.document_id AND NOT d.is_delete
 		WHERE d.project_id=? AND NOT n.is_delete AND n.node_type='storyboard'
 		  AND n.config#>'{storyboard,shots}' @> jsonb_build_array(jsonb_build_object('id',?::text))
 	)`, project, shot.String()).Scan(&exists).Error
+	}
 	if err == nil && !exists {
 		return source.ErrProjectNotFound
 	}

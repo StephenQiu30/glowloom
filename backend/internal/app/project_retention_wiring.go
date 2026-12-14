@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 
+	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -28,5 +30,11 @@ func (o retentionContent) ClearProjectContent(ctx context.Context, project uuid.
 func NewProjectRetention(db *gorm.DB) *workspaceapp.ProjectRetention {
 	return workspaceapp.NewProjectRetention(pgworkspace.NewProjectRetentionStore(db, func(tx *gorm.DB) pgworkspace.ProjectRetentionContent {
 		return retentionContent{canvas: pgcanvas.NewProjectRetentionStore(tx), prompt: pgprompt.NewProjectRetentionStore(tx)}
+	}))
+}
+
+func newIndependentRetention(db *gorm.DB, client *canvaswire.LifecycleClient) *workspaceapp.ProjectRetention {
+	return workspaceapp.NewProjectRetention(pgworkspace.NewProjectRetentionStore(db, func(tx *gorm.DB) pgworkspace.ProjectRetentionContent {
+		return retentionContent{canvas: client.ExpiredProjects(tx), prompt: pgprompt.NewProjectRetentionStore(tx)}
 	}))
 }

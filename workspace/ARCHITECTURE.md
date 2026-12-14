@@ -9,7 +9,7 @@ description: Glowloom 的通用创作 Agent、领域子 Agent 与 Skill、业务
 
 Glowloom 为个人和团队提供剧本、主体、画布、分镜、媒体生成与制作工作台。Go 模块化单体拥有业务权限、正式数据、任务和费用。独立模式下 Canvas 持有画布文档和协作状态，Agent 运行时负责编排。独立 Workspace 从 Git 文档构建研发知识站。
 
-独立 Canvas 已接入浏览器协作、Agent MCP 和 Backend 生命周期 RPC。资产列表、生成输入恢复及报价校验已接入独立读取。资产写入、项目复制和生成回写仍在迁移，范围与切换条件见[设计59](content/design/59-独立Canvas服务架构设计.md)。
+独立 Canvas 已接入浏览器协作、Agent MCP 和 Backend 生命周期 RPC。独立模式下，资产与分镜命令、生成结果绑定、项目复制和到期清理均由 Canvas 保存。Backend 负责项目权限、素材事实、任务与费用。隔离验收和部署切换条件见[设计59](content/design/59-独立Canvas服务架构设计.md)。
 
 ## 2. 参与者与职责
 

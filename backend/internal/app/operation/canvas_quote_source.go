@@ -1,6 +1,7 @@
 package operation
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -14,11 +15,23 @@ import (
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
 
-type quoteSourceReader struct{ tx *gorm.DB }
+// ShotOwner checks the exact storyboard source used by the quote.
+type ShotOwner interface {
+	ReadShotSource(context.Context, uuid.UUID, canvasapp.QuoteSourceKey, bool) (canvasapp.QuoteSource, error)
+}
+type quoteSourceReader struct {
+	tx    *gorm.DB
+	owner ShotOwner
+}
 
-// ProvideQuoteSourceReader binds Canvas reads to the caller's quote transaction.
+// ProvideQuoteSourceReader binds a transaction-local reader.
 func ProvideQuoteSourceReader(tx *gorm.DB) operation.QuoteSourceReader {
 	return quoteSourceReader{tx: tx}
+}
+
+// NewQuoteSourceReader delegates source checks to the owning Canvas service.
+func NewQuoteSourceReader(tx *gorm.DB, owner ShotOwner) operation.QuoteSourceReader {
+	return quoteSourceReader{tx: tx, owner: owner}
 }
 
 func (r quoteSourceReader) ReadQuoteSource(project uuid.UUID, source operationdomain.CanvasSource, exactRevision bool) (operation.QuoteSource, error) {
@@ -26,7 +39,13 @@ func (r quoteSourceReader) ReadQuoteSource(project uuid.UUID, source operationdo
 		CanvasID: source.CanvasID, NodeID: source.NodeID, Revision: source.Revision,
 		RowID: source.RowID, ShotID: source.ShotID, ShotRevision: source.ShotRevision,
 	}
-	facts, err := canvaspg.ReadQuoteSource(r.tx, project, key, exactRevision)
+	var facts canvasapp.QuoteSource
+	var err error
+	if r.owner != nil {
+		facts, err = r.owner.ReadShotSource(r.tx.Statement.Context, project, key, exactRevision)
+	} else {
+		facts, err = canvaspg.ReadQuoteSource(r.tx, project, key, exactRevision)
+	}
 	if err != nil {
 		return operation.QuoteSource{}, quoteSourceError(err)
 	}

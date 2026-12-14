@@ -2,6 +2,8 @@ package canvas
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -80,4 +82,72 @@ func (a assetCreationAccess) SaveStudioDraft(ctx context.Context, actor identity
 	}
 	result, err := promptwire.ProvideDraftStore(a.tx, nil).SaveDraft(ctx, promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, Key: uuid.NewSHA1(key, []byte("studio-brief")), Draft: draft})
 	return result.DraftID, err
+}
+
+// NewIndependentAssetCreator records the intent before attempting synchronous
+// provisioning. The outbox worker can finish the same operation after a crash.
+func NewIndependentAssetCreator(db *gorm.DB, client *LifecycleClient) application.AssetCreationStore {
+	return independentCreator{db, client}
+}
+
+type independentCreator struct {
+	db     *gorm.DB
+	client *LifecycleClient
+}
+
+func (c independentCreator) CreateAsset(ctx context.Context, actor identity.Principal, key uuid.UUID, input application.AssetCreationInput) (application.CreatedAssetCanvas, error) {
+	var zero application.CreatedAssetCanvas
+
+	body, err := json.Marshal(input)
+	if err != nil {
+		return zero, err
+	}
+	digest := sha256.Sum256(append([]byte("POST /api/canvas-assets/"+actor.OrgID.String()+"/"+actor.ScopeID.String()+"\x00"), body...))
+	seed := application.AssetSeed{Key: key, ActorID: actor.ID, RequestHash: hex.EncodeToString(digest[:]), Kind: input.Kind, TemplateKey: input.TemplateKey}
+	prior, found, err := c.priorCreation(ctx, actor, seed)
+	if err != nil {
+		return zero, err
+	}
+	if found {
+		if input.Studio != nil && prior.StudioDraftID == nil {
+			id, e := AssetCreationAuthority(c.db).SaveStudioDraft(ctx, actor, prior.ProjectID, key, *input.Studio)
+			if e != nil {
+				return zero, e
+			}
+			prior.StudioDraftID = &id
+		}
+		return prior, nil
+	}
+	if domain.IsRetiredSystemAssetTemplate(input.TemplateKey) {
+		return zero, domain.ErrInvalidCommand
+	}
+	store := workspacewire.ProvideWorkspaceLifecycleStore(c.db).WithAssetSeed(seed)
+	projectKey := uuid.NewSHA1(key, []byte("canvas-assets/owning-project"))
+	project, err := workspaceapp.NewCreateProjectCommand(store, time.Now).ExecuteIdempotent(ctx, actor, projectKey, workspacesource.CreateProjectInput{Name: input.Name, AspectRatio: "16:9", StyleType: "realistic", RequestID: projectKey.String()})
+	if errors.Is(err, workspacesource.ErrIdempotencyConflict) {
+		return zero, application.ErrIdempotencyConflict
+	}
+	if err != nil {
+		return zero, assetMutationError(err)
+	}
+	operation := uuid.NewSHA1(project.ID, []byte("initial-canvas/"+project.CanvasID.String()))
+	if err := workspaceapp.NewProjectProvisioningWorker(store, c.client).Execute(ctx, operation); err != nil {
+		return zero, assetMutationError(err)
+	}
+	exists, err := c.client.HasDocument(ctx, project.ID, actor.ScopeID, project.CanvasID)
+	if err != nil {
+		return zero, err
+	}
+	if !exists {
+		return zero, application.ErrNotFound
+	}
+	result := application.CreatedAssetCanvas{ID: project.CanvasID, ProjectID: project.ID, Name: input.Name, Kind: input.Kind, TemplateKey: input.TemplateKey, Collection: "current", Revision: 1, ProjectRevision: 1}
+	if input.Studio != nil {
+		id, err := AssetCreationAuthority(c.db).SaveStudioDraft(ctx, actor, project.ID, key, *input.Studio)
+		if err != nil {
+			return zero, err
+		}
+		result.StudioDraftID = &id
+	}
+	return result, nil
 }
