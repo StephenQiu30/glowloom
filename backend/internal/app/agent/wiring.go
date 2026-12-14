@@ -47,6 +47,7 @@ func (b *Boundary) WithCanvasNotification(notify func(uuid.UUID)) *Boundary {
 // CanvasBindingReader reads the owning service's current document binding.
 type CanvasBindingReader interface {
 	ReadDocumentBinding(context.Context, uuid.UUID) (canvas.Location, error)
+	ReadDocumentMetadata(context.Context, uuid.UUID) (canvas.DocumentBinding, error)
 }
 
 // WithCanvasBindings installs the owner of external Canvas document bindings.
@@ -77,7 +78,7 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 	b := &Boundary{Store: NewBusinessStore(database, ProvideControlAccess, time.Now), db: database, bindings: append(append(businessTools(), creationTools()...), exportTools()...)}
 	b.Store.WithReceiptValidator(verifyEvidenceReplay)
 	b.bindings = append(b.bindings, evidenceTools()...)
-	b.Store.WithProposalValidator(func(tx *gorm.DB) app.DecisionValidator { return proposalValidator{tx: tx, gateway: b.gateway} })
+	b.Store.WithProposalValidator(func(tx *gorm.DB) app.DecisionValidator { return b.proposalValidator(tx) })
 	b.Capabilities.Model = model
 	for _, binding := range b.bindings {
 		b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: binding.descriptor})

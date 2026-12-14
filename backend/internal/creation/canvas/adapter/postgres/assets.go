@@ -1,8 +1,11 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -17,8 +20,9 @@ type AssetAccessFactory func(*gorm.DB) application.AssetAccess
 
 // AssetStore owns the actual-document asset inventory.
 type AssetStore struct {
-	db     *gorm.DB
-	access AssetAccessFactory
+	inventory application.AssetInventory
+	db        *gorm.DB
+	access    AssetAccessFactory
 }
 
 // NewAssetStore injects the existing database and current request authority.
@@ -45,54 +49,9 @@ func (s *AssetStore) ListAssets(ctx context.Context, actor identity.Principal, i
 		if err := access.AuthorizeScope(ctx, actor); err != nil {
 			return err
 		}
-		column := "d.update_time"
-		if input.Sort == "created" {
-			column = "d.create_time"
-		}
-		query := `SELECT d.id,d.project_id,
- CASE WHEN p.initial_canvas_id=d.id THEN p.name ELSE d.name END AS name,
- d.kind,d.revision,d.create_time AS created_at,d.update_time AS updated_at,
- d.asset_collection AS collection,COALESCE(pref.favorite,false) AS favorite,
- COALESCE(pref.revision,0) AS favorite_revision,p.revision AS project_revision,
- (d.asset_collection='current') AS can_copy_project,
- CASE WHEN p.initial_canvas_id=d.id AND p.cover_asset_id IS NOT NULL THEN p.cover_asset_id
- ELSE (SELECT n.ref_id FROM canvas.node n WHERE n.document_id=d.id AND n.node_type='image'
- AND n.ref_type='media_asset' AND n.ref_id IS NOT NULL AND NOT n.is_delete ORDER BY n.z_index,n.id LIMIT 1) END AS cover_asset_id,
- COALESCE(p.initial_canvas_id=d.id,false) AS is_main
- FROM canvas.document d JOIN workspace.project p ON p.id=d.project_id
- LEFT JOIN canvas.asset_preference pref ON pref.document_id=d.id AND pref.actor_id=?::uuid AND pref.scope_id=?::uuid
- WHERE p.org_id=?::uuid AND p.owner_scope_id=?::uuid AND NOT p.is_delete
- AND p.status IN ('active','archived') AND NOT d.is_delete AND d.kind=? AND d.asset_collection=?`
-		args := []any{actor.ID, actor.ScopeID, actor.OrgID, actor.ScopeID, input.Kind, input.Collection}
-		if input.FavoriteOnly {
-			query += ` AND COALESCE(pref.favorite,false)`
-		}
-
-		if input.Search != "" {
-			query += ` AND strpos(lower(CASE WHEN p.initial_canvas_id=d.id THEN p.name ELSE d.name END),lower(?))>0`
-			args = append(args, input.Search)
-		}
-		if input.CreatedFrom != nil {
-			query += ` AND d.create_time>=?`
-			args = append(args, *input.CreatedFrom)
-		}
-		if input.CreatedBefore != nil {
-			query += ` AND d.create_time<?`
-			args = append(args, *input.CreatedBefore)
-		}
-		direction, comparison := "DESC", "<"
-		if input.Order == "asc" {
-			direction, comparison = "ASC", ">"
-		}
-		if input.After != nil {
-			query += ` AND (` + column + `,d.id)` + comparison + `(?,?::uuid)`
-			args = append(args, input.After.Time, input.After.ID)
-		}
-		query += ` ORDER BY ` + column + ` ` + direction + `,d.id ` + direction + ` LIMIT ?`
-		args = append(args, input.Limit+1)
-		var items []application.AssetCanvas
-		if err := tx.Raw(query, args...).Scan(&items).Error; err != nil {
-			return fmt.Errorf("read canvas assets: %w", err)
+		items, err := s.inventoryRows(ctx, tx, actor, input)
+		if err != nil {
+			return err
 		}
 		checked := make(map[uuid.UUID]bool)
 		for _, item := range items {
@@ -128,4 +87,122 @@ func (s *AssetStore) ListAssets(ctx context.Context, actor identity.Principal, i
 		return nil
 	})
 	return page, err
+}
+
+// WithInventory selects the independent owner. A failed request never retries against local documents.
+func (s *AssetStore) WithInventory(reader application.AssetInventory) *AssetStore {
+	s.inventory = reader
+	return s
+}
+
+func (s *AssetStore) inventoryRows(ctx context.Context, tx *gorm.DB, actor identity.Principal, input application.AssetListInput) ([]application.AssetCanvas, error) {
+	const visible = `SELECT id,initial_canvas_id,name,revision,cover_asset_id FROM workspace.project
+ WHERE org_id=? AND owner_scope_id=? AND NOT is_delete AND status IN ('active','archived')`
+	if s.inventory == nil {
+		return readAssetRows(tx, actor, input, "("+visible+")", []any{actor.OrgID, actor.ScopeID})
+	}
+	// Merge the first Limit+1 rows from disjoint project batches under the same keyset cursor.
+	var after uuid.UUID
+	var items []application.AssetCanvas
+	for {
+		var projects []application.AssetProjectView
+		if err := tx.Raw(visible+" AND id>? ORDER BY id LIMIT 256", actor.OrgID, actor.ScopeID, after).Scan(&projects).Error; err != nil {
+			return nil, err
+		}
+		if len(projects) == 0 {
+			break
+		}
+		rows, err := s.inventory.ReadAssetBatch(ctx, actor, input, projects)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, rows...)
+		slices.SortFunc(items, func(a, b application.AssetCanvas) int {
+			cmp := a.UpdatedAt.Compare(b.UpdatedAt)
+			if input.Sort == "created" {
+				cmp = a.CreatedAt.Compare(b.CreatedAt)
+			}
+			if cmp == 0 {
+				cmp = bytes.Compare(a.ID[:], b.ID[:])
+			}
+			if input.Order == "asc" {
+				return cmp
+			}
+			return -cmp
+		})
+		items = items[:min(len(items), input.Limit+1)]
+		if len(projects) < 256 {
+			break
+		}
+		after = projects[len(projects)-1].ID
+	}
+	return items, nil
+}
+
+// ReadAssetBatch joins current project presentation with registered Canvas documents only.
+func (s *ServiceLifecycle) ReadAssetBatch(ctx context.Context, actor identity.Principal, input application.AssetListInput, batch []application.AssetProjectView) ([]application.AssetCanvas, error) {
+	input, err := application.NormalizeAssetListInput(input)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(batch)
+	if err != nil {
+		return nil, err
+	}
+	const registered = `(SELECT v.* FROM jsonb_to_recordset(?::jsonb) AS v(id uuid,initial_canvas_id uuid,name text,revision bigint,cover_asset_id uuid)
+ JOIN canvas.project_registration r ON r.project_id=v.id AND r.canvas_id=v.initial_canvas_id
+ WHERE r.org_id=? AND r.scope_id=? AND r.state='created')`
+	return readAssetRows(s.db.WithContext(ctx), actor, input, registered, []any{string(body), actor.OrgID, actor.ScopeID})
+}
+
+func readAssetRows(tx *gorm.DB, actor identity.Principal, input application.AssetListInput, projects string, args []any) ([]application.AssetCanvas, error) {
+	column := "d.update_time"
+	if input.Sort == "created" {
+		column = "d.create_time"
+	}
+	query := `SELECT d.id,d.project_id,
+ CASE WHEN p.initial_canvas_id=d.id THEN p.name ELSE d.name END AS name,
+ d.kind,d.revision,d.create_time AS created_at,d.update_time AS updated_at,
+ d.asset_collection AS collection,COALESCE(pref.favorite,false) AS favorite,
+ COALESCE(pref.revision,0) AS favorite_revision,p.revision AS project_revision,
+ (d.asset_collection='current') AS can_copy_project,
+ CASE WHEN p.initial_canvas_id=d.id AND p.cover_asset_id IS NOT NULL THEN p.cover_asset_id
+ ELSE (SELECT n.ref_id FROM canvas.node n WHERE n.document_id=d.id AND n.node_type='image'
+ AND n.ref_type='media_asset' AND n.ref_id IS NOT NULL AND NOT n.is_delete ORDER BY n.z_index,n.id LIMIT 1) END AS cover_asset_id,
+ COALESCE(p.initial_canvas_id=d.id,false) AS is_main
+ FROM canvas.document d JOIN ` + projects + ` p ON p.id=d.project_id
+ LEFT JOIN canvas.asset_preference pref ON pref.document_id=d.id AND pref.actor_id=?::uuid AND pref.scope_id=?::uuid
+ WHERE NOT d.is_delete AND d.kind=? AND d.asset_collection=?`
+	args = append(args, actor.ID, actor.ScopeID, input.Kind, input.Collection)
+	if input.FavoriteOnly {
+		query += ` AND COALESCE(pref.favorite,false)`
+	}
+
+	if input.Search != "" {
+		query += ` AND strpos(lower(CASE WHEN p.initial_canvas_id=d.id THEN p.name ELSE d.name END),lower(?))>0`
+		args = append(args, input.Search)
+	}
+	if input.CreatedFrom != nil {
+		query += ` AND d.create_time>=?`
+		args = append(args, *input.CreatedFrom)
+	}
+	if input.CreatedBefore != nil {
+		query += ` AND d.create_time<?`
+		args = append(args, *input.CreatedBefore)
+	}
+	direction, comparison := "DESC", "<"
+	if input.Order == "asc" {
+		direction, comparison = "ASC", ">"
+	}
+	if input.After != nil {
+		query += ` AND (` + column + `,d.id)` + comparison + `(?,?::uuid)`
+		args = append(args, input.After.Time, input.After.ID)
+	}
+	query += ` ORDER BY ` + column + ` ` + direction + `,d.id ` + direction + ` LIMIT ?`
+	args = append(args, input.Limit+1)
+	var items []application.AssetCanvas
+	if err := tx.Raw(query, args...).Scan(&items).Error; err != nil {
+		return nil, fmt.Errorf("read canvas assets: %w", err)
+	}
+	return items, nil
 }

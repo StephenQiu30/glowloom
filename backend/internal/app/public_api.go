@@ -22,6 +22,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 
+	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	biblewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/bible"
 	canvaswire "github.com/StephenQiu30/glowloom-server/backend/internal/app/canvas"
@@ -172,8 +173,9 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if len(lifetime) > 0 && lifetime[0] != nil {
 		socketLifetime = lifetime[0]
 	}
-	var canvasBindings identityruntime.CanvasBindingReader
-	var canvasMetadata canvaswire.DocumentMetadataReader
+	var canvasBindings agentwire.CanvasBindingReader
+	var generationInputs aigateway.CanvasGenerationReader
+	var assetInventory canvasapp.AssetInventory
 	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
 	if cfg.CanvasLifecycleOrigin != "" {
 		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
@@ -182,7 +184,8 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		}
 		context.AfterFunc(socketLifetime, func() { _ = lifecycle.Close() })
 		canvasBindings = lifecycle
-		canvasMetadata = lifecycle
+		generationInputs = lifecycle
+		assetInventory = lifecycle
 		workspaceStore = workspaceStore.WithCanvasProvisioning().WithCreationCanvasCheck(lifecycle.HasDocument)
 	}
 	subjectObjects := subjectwire.UseRegistry(storage)
@@ -219,6 +222,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if err != nil {
 		return nil, err
 	}
+	gatewayRuntime.CanvasInputs = generationInputs
 	gatewayRuntime.Objects = subjectObjects.Registry()
 	protected.Use(workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(database)))
 	protected.Use(workspacehttp.RequireProjectAccess(workspaceStore))
@@ -243,13 +247,13 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	usage := mediawire.ProvideRoutedMediaStorageUsage(database, subjectObjects.Registry(), cfg.ObjectStorage)
 	mediahttp.NewStorageUsageHandler(usage, resolveLegacyMediaActor).Register(protected)
 	workspacehttp.NewProjectFolderHandler(workspaceapp.NewProjectFolders(workspacewire.ProvideProjectFolderStore(database), time.Now)).Register(protected)
-	canvasStore := workspaceCanvasStore(database)
 	live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)
 	socketRoutes := api.Group("")
 	socketRoutes.Use(auth.RequireSession())
-	documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(live.Notify)
-	canvashttp.RegisterInformation(protected, canvaswire.NewInformation(database, canvasMetadata))
+	canvashttp.RegisterInformation(protected, canvaswire.NewInformation(database, canvasBindings))
 	if canvasBindings == nil {
+		canvasStore := workspaceCanvasStore(database)
+		documentsHandler := canvashttp.NewHandler(canvasapp.NewService(canvasStore)).WithNotification(live.Notify)
 		if cfg.CanvasRuntimeURL != "" && len(cfg.CanvasRuntimeToken) >= 32 {
 			live.WithYjs(canvasapp.NewYjsService(canvasStore, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
 		}
@@ -266,7 +270,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		_, err = scopewire.ProvideRequestScopeAccess(database).Resolve(ctx, actor, scope, false)
 		return err
 	})
-	canvashttp.NewAssetHandler(canvasapp.NewAssetQuery(pgcanvas.NewAssetStore(database, canvaswire.AssetAuthority))).Register(protected)
+	canvashttp.NewAssetHandler(canvasapp.NewAssetQuery(pgcanvas.NewAssetStore(database, canvaswire.AssetAuthority).WithInventory(assetInventory))).Register(protected)
 	canvashttp.NewAssetCreationHandler(canvasapp.NewAssetCreator(pgcanvas.NewAssetCreationStore(database, canvaswire.AssetCreationAuthority))).Register(protected)
 	canvashttp.NewAssetCommandHandler(canvasapp.NewAssetCommands(pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))))).WithNotification(live.Notify).Register(protected)
 	assetReader := pgmedia.NewScopedStore(database, mediawire.NewMediaScopeAccess)

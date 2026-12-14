@@ -30,6 +30,8 @@ import (
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/refreshredis"
@@ -135,7 +137,7 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 	token := uuid.NewString()
 	authorityServer := grpc.NewServer()
 	canvaspb.RegisterCanvasAuthorityServer(authorityServer, canvaswire.NewAuthorityServer(nil, nil, token, origin).
-		WithProjectSocketAuthority(canvaswire.WorkspaceProjectSocketAuthority(backend.DB, identityhttp.NewEmailAuthHandler(auth, origin, false))))
+		WithMediaFacts(backend.DB).WithProjectSocketAuthority(canvaswire.WorkspaceProjectSocketAuthority(backend.DB, identityhttp.NewEmailAuthHandler(auth, origin, false))))
 	go func() { _ = authorityServer.Serve(authorityListener) }()
 	t.Cleanup(authorityServer.Stop)
 	authority, err := canvaswire.NewAuthorityClient("grpc://"+authorityListener.Addr().String(), token)
@@ -186,9 +188,10 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 		nextLog, _ := os.ReadFile(logFile.Name())
 		t.Fatalf("Next: %s", nextLog)
 	}
+	videoDoc, videoNode := seedVideoReference(t, backend.DB, canvas.DB, document, owner)
 	browser := exec.CommandContext(ctx, "node", "tests/browser/check-independent-canvas.mjs", chrome, testURL, "product")
 	browser.Dir = command.Dir
-	browser.Env = append(os.Environ(), "GLOWLOOM_TEST_CANVAS_PRODUCT_EMAIL="+email,
+	browser.Env = append(os.Environ(), "GLOWLOOM_TEST_VIDEO_DOCUMENT="+videoDoc.String(), "GLOWLOOM_TEST_CANVAS_PRODUCT_EMAIL="+email,
 		"GLOWLOOM_TEST_CANVAS_PRODUCT_PASSWORD="+password, "GLOWLOOM_TEST_CANVAS_PRODUCT_NODE="+title,
 		"GLOWLOOM_TEST_CANVAS_PRODUCT_CREATION_REQUEST="+creationRequest.String(),
 		"GLOWLOOM_TEST_CANVAS_INVITATION_DOCUMENT="+sharedCanvas.String(),
@@ -199,6 +202,10 @@ WHERE u.display_name='Canvas MCP editor' AND NOT n.is_delete ORDER BY n.create_t
 		nextLog, _ := os.ReadFile(logFile.Name())
 		t.Fatalf("%v\nBrowser: %s\nNext: %s", err, output, nextLog)
 	}
+	var disconnected bool
+	require.NoError(t, canvas.DB.Raw(`SELECT NOT EXISTS (SELECT 1 FROM canvas.edge WHERE document_id=? AND NOT is_delete)
+ AND EXISTS (SELECT 1 FROM canvas.node WHERE id=? AND NOT is_delete AND input_revision>1 AND config#>'{draft,composer,references}'='[]'::jsonb AND config#>>'{draft,composer,document,content,0,content,0,text}'='镜头向前移动')`, videoDoc, videoNode).Row().Scan(&disconnected))
+	require.True(t, disconnected)
 	var oldRows, newRows int
 	const count = "SELECT count(*) FROM canvas.document WHERE name='浏览器重命名的子画布' AND is_delete"
 	require.NoError(t, backend.DB.Raw(count).Scan(&oldRows).Error)
@@ -216,6 +223,28 @@ WHERE i.canvas_id=? AND i.team_id=? AND i.accepted_user_id=? AND i.status='accep
 	// Even while the archived data is still present, service loss must fail closed.
 	var scope uuid.UUID
 	require.NoError(t, backend.DB.Raw(`SELECT owner_scope_id FROM workspace.project WHERE initial_canvas_id=?`, document).Row().Scan(&scope))
+	lifecycleClient, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lifecycleClient.Close()) })
+	var project uuid.UUID
+	source := promptdomain.InputSource{Kind: "canvas_input", CanvasID: videoDoc, NodeID: videoNode}
+	require.NoError(t, canvas.DB.Raw(`SELECT d.project_id,d.revision,n.input_revision FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id WHERE d.id=? AND n.id=?`, videoDoc, videoNode).Row().Scan(&project, &source.CanvasRevision, &source.InputRevision))
+	inputs := lifecycleClient.GenerationInputs(scope)
+	quote, err := inputs.ReadCanvasInput(ctx, project, source, promptapp.MatchCanvasRevision)
+	require.NoError(t, err)
+	version, err := lifecycleClient.NodeVersion(ctx, scope, project, videoDoc, videoNode, source.CanvasRevision)
+	require.NoError(t, err)
+	require.Equal(t, quote.ContentVersion, version)
+	require.Error(t, lifecycleClient.GenerationInputs(uuid.New()).CheckCanvasInputOwner(ctx, project, source.Owner()))
+	require.Error(t, inputs.CheckCanvasInputOwner(ctx, uuid.New(), source.Owner()))
+	source.CanvasRevision--
+	_, err = inputs.ReadCanvasInput(ctx, project, source, promptapp.MatchCanvasRevision)
+	require.Error(t, err)
+	_, err = inputs.ReadCanvasInput(ctx, project, source, promptapp.MatchInputRevision)
+	require.NoError(t, err)
+	source.InputRevision--
+	_, err = inputs.ReadCanvasInput(ctx, project, source, promptapp.MatchInputRevision)
+	require.Error(t, err)
 	login, err := auth.Login(ctx, email, password, false)
 	require.NoError(t, err)
 	require.NotEmpty(t, login.AccessToken)

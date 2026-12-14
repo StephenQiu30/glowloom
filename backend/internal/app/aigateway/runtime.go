@@ -55,7 +55,8 @@ func projectScope(ctx context.Context, tx *gorm.DB, scope, project uuid.UUID) er
 
 // Runtime shares only cryptography and protocol transport across new consumers.
 type Runtime struct {
-	Keys provider.Keys
+	CanvasInputs CanvasGenerationReader
+	Keys         provider.Keys
 	// MediaArchive and VoiceMedia are optional byte-processing dependencies for isolated tests.
 	MediaArchive    GatewayArchiver
 	VoiceMedia      VoiceMediaPreparer

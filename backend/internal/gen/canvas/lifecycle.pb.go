@@ -125,6 +125,61 @@ func (AssetPurgeStatus) EnumDescriptor() ([]byte, []int) {
 	return file_glowloom_canvas_lifecycle_proto_rawDescGZIP(), []int{1}
 }
 
+type GetGenerationInputRequest_Purpose int32
+
+const (
+	GetGenerationInputRequest_PURPOSE_UNSPECIFIED  GetGenerationInputRequest_Purpose = 0
+	GetGenerationInputRequest_PURPOSE_RECOVERY     GetGenerationInputRequest_Purpose = 1
+	GetGenerationInputRequest_PURPOSE_QUOTE        GetGenerationInputRequest_Purpose = 2
+	GetGenerationInputRequest_PURPOSE_CONFIRMATION GetGenerationInputRequest_Purpose = 3
+	GetGenerationInputRequest_PURPOSE_NODE_VERSION GetGenerationInputRequest_Purpose = 4
+)
+
+// Enum value maps for GetGenerationInputRequest_Purpose.
+var (
+	GetGenerationInputRequest_Purpose_name = map[int32]string{
+		0: "PURPOSE_UNSPECIFIED",
+		1: "PURPOSE_RECOVERY",
+		2: "PURPOSE_QUOTE",
+		3: "PURPOSE_CONFIRMATION",
+		4: "PURPOSE_NODE_VERSION",
+	}
+	GetGenerationInputRequest_Purpose_value = map[string]int32{
+		"PURPOSE_UNSPECIFIED":  0,
+		"PURPOSE_RECOVERY":     1,
+		"PURPOSE_QUOTE":        2,
+		"PURPOSE_CONFIRMATION": 3,
+		"PURPOSE_NODE_VERSION": 4,
+	}
+)
+
+func (x GetGenerationInputRequest_Purpose) Enum() *GetGenerationInputRequest_Purpose {
+	p := new(GetGenerationInputRequest_Purpose)
+	*p = x
+	return p
+}
+
+func (x GetGenerationInputRequest_Purpose) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (GetGenerationInputRequest_Purpose) Descriptor() protoreflect.EnumDescriptor {
+	return file_glowloom_canvas_lifecycle_proto_enumTypes[2].Descriptor()
+}
+
+func (GetGenerationInputRequest_Purpose) Type() protoreflect.EnumType {
+	return &file_glowloom_canvas_lifecycle_proto_enumTypes[2]
+}
+
+func (x GetGenerationInputRequest_Purpose) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use GetGenerationInputRequest_Purpose.Descriptor instead.
+func (GetGenerationInputRequest_Purpose) EnumDescriptor() ([]byte, []int) {
+	return file_glowloom_canvas_lifecycle_proto_rawDescGZIP(), []int{9, 0}
+}
+
 type DocumentBindingRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CanvasId      string                 `protobuf:"bytes,1,opt,name=canvas_id,json=canvasId,proto3" json:"canvas_id,omitempty"`
@@ -689,6 +744,278 @@ func (x *AssetPurgeReceipt) GetStatus() AssetPurgeStatus {
 	return AssetPurgeStatus_ASSET_PURGE_STATUS_UNSPECIFIED
 }
 
+type GetGenerationInputRequest struct {
+	state          protoimpl.MessageState            `protogen:"open.v1"`
+	ScopeId        string                            `protobuf:"bytes,1,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	ProjectId      string                            `protobuf:"bytes,2,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	CanvasId       string                            `protobuf:"bytes,3,opt,name=canvas_id,json=canvasId,proto3" json:"canvas_id,omitempty"`
+	NodeId         string                            `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	CanvasRevision int64                             `protobuf:"varint,5,opt,name=canvas_revision,json=canvasRevision,proto3" json:"canvas_revision,omitempty"`
+	InputRevision  int64                             `protobuf:"varint,6,opt,name=input_revision,json=inputRevision,proto3" json:"input_revision,omitempty"`
+	Purpose        GetGenerationInputRequest_Purpose `protobuf:"varint,7,opt,name=purpose,proto3,enum=glowloom.canvas.GetGenerationInputRequest_Purpose" json:"purpose,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *GetGenerationInputRequest) Reset() {
+	*x = GetGenerationInputRequest{}
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGenerationInputRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGenerationInputRequest) ProtoMessage() {}
+
+func (x *GetGenerationInputRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGenerationInputRequest.ProtoReflect.Descriptor instead.
+func (*GetGenerationInputRequest) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_lifecycle_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetGenerationInputRequest) GetScopeId() string {
+	if x != nil {
+		return x.ScopeId
+	}
+	return ""
+}
+
+func (x *GetGenerationInputRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *GetGenerationInputRequest) GetCanvasId() string {
+	if x != nil {
+		return x.CanvasId
+	}
+	return ""
+}
+
+func (x *GetGenerationInputRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *GetGenerationInputRequest) GetCanvasRevision() int64 {
+	if x != nil {
+		return x.CanvasRevision
+	}
+	return 0
+}
+
+func (x *GetGenerationInputRequest) GetInputRevision() int64 {
+	if x != nil {
+		return x.InputRevision
+	}
+	return 0
+}
+
+func (x *GetGenerationInputRequest) GetPurpose() GetGenerationInputRequest_Purpose {
+	if x != nil {
+		return x.Purpose
+	}
+	return GetGenerationInputRequest_PURPOSE_UNSPECIFIED
+}
+
+type GetGenerationInputResponse struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	ContentVersion        int64                  `protobuf:"varint,1,opt,name=content_version,json=contentVersion,proto3" json:"content_version,omitempty"`
+	DraftJson             []byte                 `protobuf:"bytes,2,opt,name=draft_json,json=draftJson,proto3" json:"draft_json,omitempty"`
+	SubjectReferencesJson []byte                 `protobuf:"bytes,3,opt,name=subject_references_json,json=subjectReferencesJson,proto3" json:"subject_references_json,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *GetGenerationInputResponse) Reset() {
+	*x = GetGenerationInputResponse{}
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGenerationInputResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGenerationInputResponse) ProtoMessage() {}
+
+func (x *GetGenerationInputResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGenerationInputResponse.ProtoReflect.Descriptor instead.
+func (*GetGenerationInputResponse) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_lifecycle_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetGenerationInputResponse) GetContentVersion() int64 {
+	if x != nil {
+		return x.ContentVersion
+	}
+	return 0
+}
+
+func (x *GetGenerationInputResponse) GetDraftJson() []byte {
+	if x != nil {
+		return x.DraftJson
+	}
+	return nil
+}
+
+func (x *GetGenerationInputResponse) GetSubjectReferencesJson() []byte {
+	if x != nil {
+		return x.SubjectReferencesJson
+	}
+	return nil
+}
+
+type ListAssetCanvasesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ActorId       string                 `protobuf:"bytes,1,opt,name=actor_id,json=actorId,proto3" json:"actor_id,omitempty"`
+	ScopeId       string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	OrgId         string                 `protobuf:"bytes,3,opt,name=org_id,json=orgId,proto3" json:"org_id,omitempty"`
+	FiltersJson   []byte                 `protobuf:"bytes,4,opt,name=filters_json,json=filtersJson,proto3" json:"filters_json,omitempty"`
+	ProjectsJson  []byte                 `protobuf:"bytes,5,opt,name=projects_json,json=projectsJson,proto3" json:"projects_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAssetCanvasesRequest) Reset() {
+	*x = ListAssetCanvasesRequest{}
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAssetCanvasesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAssetCanvasesRequest) ProtoMessage() {}
+
+func (x *ListAssetCanvasesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAssetCanvasesRequest.ProtoReflect.Descriptor instead.
+func (*ListAssetCanvasesRequest) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_lifecycle_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListAssetCanvasesRequest) GetActorId() string {
+	if x != nil {
+		return x.ActorId
+	}
+	return ""
+}
+
+func (x *ListAssetCanvasesRequest) GetScopeId() string {
+	if x != nil {
+		return x.ScopeId
+	}
+	return ""
+}
+
+func (x *ListAssetCanvasesRequest) GetOrgId() string {
+	if x != nil {
+		return x.OrgId
+	}
+	return ""
+}
+
+func (x *ListAssetCanvasesRequest) GetFiltersJson() []byte {
+	if x != nil {
+		return x.FiltersJson
+	}
+	return nil
+}
+
+func (x *ListAssetCanvasesRequest) GetProjectsJson() []byte {
+	if x != nil {
+		return x.ProjectsJson
+	}
+	return nil
+}
+
+type ListAssetCanvasesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemsJson     []byte                 `protobuf:"bytes,1,opt,name=items_json,json=itemsJson,proto3" json:"items_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAssetCanvasesResponse) Reset() {
+	*x = ListAssetCanvasesResponse{}
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAssetCanvasesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAssetCanvasesResponse) ProtoMessage() {}
+
+func (x *ListAssetCanvasesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_canvas_lifecycle_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAssetCanvasesResponse.ProtoReflect.Descriptor instead.
+func (*ListAssetCanvasesResponse) Descriptor() ([]byte, []int) {
+	return file_glowloom_canvas_lifecycle_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListAssetCanvasesResponse) GetItemsJson() []byte {
+	if x != nil {
+		return x.ItemsJson
+	}
+	return nil
+}
+
 var File_glowloom_canvas_lifecycle_proto protoreflect.FileDescriptor
 
 const file_glowloom_canvas_lifecycle_proto_rawDesc = "" +
@@ -736,7 +1063,36 @@ const file_glowloom_canvas_lifecycle_proto_rawDesc = "" +
 	"\basset_id\x18\x01 \x01(\tR\aassetId\x12\x19\n" +
 	"\bpurge_id\x18\x02 \x01(\tR\apurgeId\x12%\n" +
 	"\x0easset_revision\x18\x03 \x01(\x03R\rassetRevision\x129\n" +
-	"\x06status\x18\x04 \x01(\x0e2!.glowloom.canvas.AssetPurgeStatusR\x06status*\x9a\x01\n" +
+	"\x06status\x18\x04 \x01(\x0e2!.glowloom.canvas.AssetPurgeStatusR\x06status\"\xaa\x03\n" +
+	"\x19GetGenerationInputRequest\x12\x19\n" +
+	"\bscope_id\x18\x01 \x01(\tR\ascopeId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x02 \x01(\tR\tprojectId\x12\x1b\n" +
+	"\tcanvas_id\x18\x03 \x01(\tR\bcanvasId\x12\x17\n" +
+	"\anode_id\x18\x04 \x01(\tR\x06nodeId\x12'\n" +
+	"\x0fcanvas_revision\x18\x05 \x01(\x03R\x0ecanvasRevision\x12%\n" +
+	"\x0einput_revision\x18\x06 \x01(\x03R\rinputRevision\x12L\n" +
+	"\apurpose\x18\a \x01(\x0e22.glowloom.canvas.GetGenerationInputRequest.PurposeR\apurpose\"\x7f\n" +
+	"\aPurpose\x12\x17\n" +
+	"\x13PURPOSE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10PURPOSE_RECOVERY\x10\x01\x12\x11\n" +
+	"\rPURPOSE_QUOTE\x10\x02\x12\x18\n" +
+	"\x14PURPOSE_CONFIRMATION\x10\x03\x12\x18\n" +
+	"\x14PURPOSE_NODE_VERSION\x10\x04\"\x9c\x01\n" +
+	"\x1aGetGenerationInputResponse\x12'\n" +
+	"\x0fcontent_version\x18\x01 \x01(\x03R\x0econtentVersion\x12\x1d\n" +
+	"\n" +
+	"draft_json\x18\x02 \x01(\fR\tdraftJson\x126\n" +
+	"\x17subject_references_json\x18\x03 \x01(\fR\x15subjectReferencesJson\"\xaf\x01\n" +
+	"\x18ListAssetCanvasesRequest\x12\x19\n" +
+	"\bactor_id\x18\x01 \x01(\tR\aactorId\x12\x19\n" +
+	"\bscope_id\x18\x02 \x01(\tR\ascopeId\x12\x15\n" +
+	"\x06org_id\x18\x03 \x01(\tR\x05orgId\x12!\n" +
+	"\ffilters_json\x18\x04 \x01(\fR\vfiltersJson\x12#\n" +
+	"\rprojects_json\x18\x05 \x01(\fR\fprojectsJson\":\n" +
+	"\x19ListAssetCanvasesResponse\x12\x1d\n" +
+	"\n" +
+	"items_json\x18\x01 \x01(\fR\titemsJson*\x9a\x01\n" +
 	"\x19ProjectRegistrationStatus\x12+\n" +
 	"'PROJECT_REGISTRATION_STATUS_UNSPECIFIED\x10\x00\x12'\n" +
 	"#PROJECT_REGISTRATION_STATUS_CREATED\x10\x01\x12'\n" +
@@ -746,8 +1102,10 @@ const file_glowloom_canvas_lifecycle_proto_rawDesc = "" +
 	"\x1bASSET_PURGE_STATUS_PREPARED\x10\x01\x12 \n" +
 	"\x1cASSET_PURGE_STATUS_CANCELLED\x10\x02\x12\x1d\n" +
 	"\x19ASSET_PURGE_STATUS_PURGED\x10\x03\x12\x1d\n" +
-	"\x19ASSET_PURGE_STATUS_IN_USE\x10\x042\xd5\x05\n" +
-	"\x0fCanvasLifecycle\x12k\n" +
+	"\x19ASSET_PURGE_STATUS_IN_USE\x10\x042\xb0\a\n" +
+	"\x0fCanvasLifecycle\x12j\n" +
+	"\x11ListAssetCanvases\x12).glowloom.canvas.ListAssetCanvasesRequest\x1a*.glowloom.canvas.ListAssetCanvasesResponse\x12m\n" +
+	"\x12GetGenerationInput\x12*.glowloom.canvas.GetGenerationInputRequest\x1a+.glowloom.canvas.GetGenerationInputResponse\x12k\n" +
 	"\x0fRegisterProject\x12+.glowloom.canvas.ProjectRegistrationRequest\x1a+.glowloom.canvas.ProjectRegistrationReceipt\x12h\n" +
 	"\fAbortProject\x12+.glowloom.canvas.ProjectRegistrationRequest\x1a+.glowloom.canvas.ProjectRegistrationReceipt\x12_\n" +
 	"\x12GetDocumentBinding\x12'.glowloom.canvas.DocumentBindingRequest\x1a .glowloom.canvas.DocumentBinding\x12s\n" +
@@ -768,44 +1126,54 @@ func file_glowloom_canvas_lifecycle_proto_rawDescGZIP() []byte {
 	return file_glowloom_canvas_lifecycle_proto_rawDescData
 }
 
-var file_glowloom_canvas_lifecycle_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_glowloom_canvas_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_glowloom_canvas_lifecycle_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_glowloom_canvas_lifecycle_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_glowloom_canvas_lifecycle_proto_goTypes = []any{
-	(ProjectRegistrationStatus)(0),       // 0: glowloom.canvas.ProjectRegistrationStatus
-	(AssetPurgeStatus)(0),                // 1: glowloom.canvas.AssetPurgeStatus
-	(*DocumentBindingRequest)(nil),       // 2: glowloom.canvas.DocumentBindingRequest
-	(*DocumentBinding)(nil),              // 3: glowloom.canvas.DocumentBinding
-	(*ProjectRegistrationRequest)(nil),   // 4: glowloom.canvas.ProjectRegistrationRequest
-	(*ProjectRegistrationReceipt)(nil),   // 5: glowloom.canvas.ProjectRegistrationReceipt
-	(*AuthorityVersion)(nil),             // 6: glowloom.canvas.AuthorityVersion
-	(*AuthorityInvalidationRequest)(nil), // 7: glowloom.canvas.AuthorityInvalidationRequest
-	(*AuthorityInvalidationReceipt)(nil), // 8: glowloom.canvas.AuthorityInvalidationReceipt
-	(*AssetPurgeRequest)(nil),            // 9: glowloom.canvas.AssetPurgeRequest
-	(*AssetPurgeReceipt)(nil),            // 10: glowloom.canvas.AssetPurgeReceipt
+	(ProjectRegistrationStatus)(0),         // 0: glowloom.canvas.ProjectRegistrationStatus
+	(AssetPurgeStatus)(0),                  // 1: glowloom.canvas.AssetPurgeStatus
+	(GetGenerationInputRequest_Purpose)(0), // 2: glowloom.canvas.GetGenerationInputRequest.Purpose
+	(*DocumentBindingRequest)(nil),         // 3: glowloom.canvas.DocumentBindingRequest
+	(*DocumentBinding)(nil),                // 4: glowloom.canvas.DocumentBinding
+	(*ProjectRegistrationRequest)(nil),     // 5: glowloom.canvas.ProjectRegistrationRequest
+	(*ProjectRegistrationReceipt)(nil),     // 6: glowloom.canvas.ProjectRegistrationReceipt
+	(*AuthorityVersion)(nil),               // 7: glowloom.canvas.AuthorityVersion
+	(*AuthorityInvalidationRequest)(nil),   // 8: glowloom.canvas.AuthorityInvalidationRequest
+	(*AuthorityInvalidationReceipt)(nil),   // 9: glowloom.canvas.AuthorityInvalidationReceipt
+	(*AssetPurgeRequest)(nil),              // 10: glowloom.canvas.AssetPurgeRequest
+	(*AssetPurgeReceipt)(nil),              // 11: glowloom.canvas.AssetPurgeReceipt
+	(*GetGenerationInputRequest)(nil),      // 12: glowloom.canvas.GetGenerationInputRequest
+	(*GetGenerationInputResponse)(nil),     // 13: glowloom.canvas.GetGenerationInputResponse
+	(*ListAssetCanvasesRequest)(nil),       // 14: glowloom.canvas.ListAssetCanvasesRequest
+	(*ListAssetCanvasesResponse)(nil),      // 15: glowloom.canvas.ListAssetCanvasesResponse
 }
 var file_glowloom_canvas_lifecycle_proto_depIdxs = []int32{
 	0,  // 0: glowloom.canvas.ProjectRegistrationReceipt.status:type_name -> glowloom.canvas.ProjectRegistrationStatus
-	6,  // 1: glowloom.canvas.AuthorityInvalidationRequest.versions:type_name -> glowloom.canvas.AuthorityVersion
+	7,  // 1: glowloom.canvas.AuthorityInvalidationRequest.versions:type_name -> glowloom.canvas.AuthorityVersion
 	1,  // 2: glowloom.canvas.AssetPurgeReceipt.status:type_name -> glowloom.canvas.AssetPurgeStatus
-	4,  // 3: glowloom.canvas.CanvasLifecycle.RegisterProject:input_type -> glowloom.canvas.ProjectRegistrationRequest
-	4,  // 4: glowloom.canvas.CanvasLifecycle.AbortProject:input_type -> glowloom.canvas.ProjectRegistrationRequest
-	2,  // 5: glowloom.canvas.CanvasLifecycle.GetDocumentBinding:input_type -> glowloom.canvas.DocumentBindingRequest
-	7,  // 6: glowloom.canvas.CanvasLifecycle.InvalidateAuthority:input_type -> glowloom.canvas.AuthorityInvalidationRequest
-	9,  // 7: glowloom.canvas.CanvasLifecycle.PrepareAssetPurge:input_type -> glowloom.canvas.AssetPurgeRequest
-	9,  // 8: glowloom.canvas.CanvasLifecycle.CancelAssetPurge:input_type -> glowloom.canvas.AssetPurgeRequest
-	9,  // 9: glowloom.canvas.CanvasLifecycle.CompleteAssetPurge:input_type -> glowloom.canvas.AssetPurgeRequest
-	5,  // 10: glowloom.canvas.CanvasLifecycle.RegisterProject:output_type -> glowloom.canvas.ProjectRegistrationReceipt
-	5,  // 11: glowloom.canvas.CanvasLifecycle.AbortProject:output_type -> glowloom.canvas.ProjectRegistrationReceipt
-	3,  // 12: glowloom.canvas.CanvasLifecycle.GetDocumentBinding:output_type -> glowloom.canvas.DocumentBinding
-	8,  // 13: glowloom.canvas.CanvasLifecycle.InvalidateAuthority:output_type -> glowloom.canvas.AuthorityInvalidationReceipt
-	10, // 14: glowloom.canvas.CanvasLifecycle.PrepareAssetPurge:output_type -> glowloom.canvas.AssetPurgeReceipt
-	10, // 15: glowloom.canvas.CanvasLifecycle.CancelAssetPurge:output_type -> glowloom.canvas.AssetPurgeReceipt
-	10, // 16: glowloom.canvas.CanvasLifecycle.CompleteAssetPurge:output_type -> glowloom.canvas.AssetPurgeReceipt
-	10, // [10:17] is the sub-list for method output_type
-	3,  // [3:10] is the sub-list for method input_type
-	3,  // [3:3] is the sub-list for extension type_name
-	3,  // [3:3] is the sub-list for extension extendee
-	0,  // [0:3] is the sub-list for field type_name
+	2,  // 3: glowloom.canvas.GetGenerationInputRequest.purpose:type_name -> glowloom.canvas.GetGenerationInputRequest.Purpose
+	14, // 4: glowloom.canvas.CanvasLifecycle.ListAssetCanvases:input_type -> glowloom.canvas.ListAssetCanvasesRequest
+	12, // 5: glowloom.canvas.CanvasLifecycle.GetGenerationInput:input_type -> glowloom.canvas.GetGenerationInputRequest
+	5,  // 6: glowloom.canvas.CanvasLifecycle.RegisterProject:input_type -> glowloom.canvas.ProjectRegistrationRequest
+	5,  // 7: glowloom.canvas.CanvasLifecycle.AbortProject:input_type -> glowloom.canvas.ProjectRegistrationRequest
+	3,  // 8: glowloom.canvas.CanvasLifecycle.GetDocumentBinding:input_type -> glowloom.canvas.DocumentBindingRequest
+	8,  // 9: glowloom.canvas.CanvasLifecycle.InvalidateAuthority:input_type -> glowloom.canvas.AuthorityInvalidationRequest
+	10, // 10: glowloom.canvas.CanvasLifecycle.PrepareAssetPurge:input_type -> glowloom.canvas.AssetPurgeRequest
+	10, // 11: glowloom.canvas.CanvasLifecycle.CancelAssetPurge:input_type -> glowloom.canvas.AssetPurgeRequest
+	10, // 12: glowloom.canvas.CanvasLifecycle.CompleteAssetPurge:input_type -> glowloom.canvas.AssetPurgeRequest
+	15, // 13: glowloom.canvas.CanvasLifecycle.ListAssetCanvases:output_type -> glowloom.canvas.ListAssetCanvasesResponse
+	13, // 14: glowloom.canvas.CanvasLifecycle.GetGenerationInput:output_type -> glowloom.canvas.GetGenerationInputResponse
+	6,  // 15: glowloom.canvas.CanvasLifecycle.RegisterProject:output_type -> glowloom.canvas.ProjectRegistrationReceipt
+	6,  // 16: glowloom.canvas.CanvasLifecycle.AbortProject:output_type -> glowloom.canvas.ProjectRegistrationReceipt
+	4,  // 17: glowloom.canvas.CanvasLifecycle.GetDocumentBinding:output_type -> glowloom.canvas.DocumentBinding
+	9,  // 18: glowloom.canvas.CanvasLifecycle.InvalidateAuthority:output_type -> glowloom.canvas.AuthorityInvalidationReceipt
+	11, // 19: glowloom.canvas.CanvasLifecycle.PrepareAssetPurge:output_type -> glowloom.canvas.AssetPurgeReceipt
+	11, // 20: glowloom.canvas.CanvasLifecycle.CancelAssetPurge:output_type -> glowloom.canvas.AssetPurgeReceipt
+	11, // 21: glowloom.canvas.CanvasLifecycle.CompleteAssetPurge:output_type -> glowloom.canvas.AssetPurgeReceipt
+	13, // [13:22] is the sub-list for method output_type
+	4,  // [4:13] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_glowloom_canvas_lifecycle_proto_init() }
@@ -818,8 +1186,8 @@ func file_glowloom_canvas_lifecycle_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_glowloom_canvas_lifecycle_proto_rawDesc), len(file_glowloom_canvas_lifecycle_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   9,
+			NumEnums:      3,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

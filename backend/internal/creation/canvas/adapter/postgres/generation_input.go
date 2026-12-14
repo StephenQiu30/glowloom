@@ -114,3 +114,38 @@ func (s *GenerationInputs) CheckCanvasInputOwner(ctx context.Context, project uu
 	}
 	return nil
 }
+
+// ReadGenerationInput binds the requested node to the active registration and
+// reads its facts under one Canvas transaction. An owner check needs no draft.
+func (s *ServiceLifecycle) ReadGenerationInput(ctx context.Context, scope, project uuid.UUID, source promptdomain.InputSource, policy promptapp.CanvasRevisionPolicy) (promptapp.CanvasInput, error) {
+	var out promptapp.CanvasInput
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var registered int
+		r := tx.Raw("SELECT 1 FROM canvas.project_registration WHERE project_id=? AND scope_id=? AND state='created' FOR SHARE", project, scope).Scan(&registered)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected != 1 {
+			return promptapp.ErrDraftNotFound
+		}
+		reader := NewGenerationInputs(tx)
+		if source.CanvasRevision == 0 {
+			return reader.CheckCanvasInputOwner(ctx, project, source.Owner())
+		}
+		if source.InputRevision == 0 {
+			version, found, err := LockOrdinaryQuoteSource(tx, project, source.CanvasID, source.NodeID, source.CanvasRevision)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return promptdomain.ErrInputStale
+			}
+			out.ContentVersion = version
+			return nil
+		}
+		var err error
+		out, err = reader.ReadCanvasInput(ctx, project, source, policy)
+		return err
+	})
+	return out, err
+}

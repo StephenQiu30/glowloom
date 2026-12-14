@@ -10,8 +10,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
-	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
@@ -155,6 +153,16 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 		model, raw, editor, err := c.quoteInput(ctx, tx, a, p, in)
 		if err != nil {
 			return err
+		}
+		// Freeze both the effective prompt and result target from the same Canvas read.
+		if in.InputSource != nil && in.InputSource.Kind == "canvas_input" {
+			if editor == nil || editor.TargetContentVersion == nil || *editor.TargetContentVersion < 1 {
+				return domain.ErrConflict
+			}
+			source = canonical(struct {
+				*promptdomain.InputSource
+				Version string `json:"target_content_version"`
+			}{in.InputSource, strconv.FormatInt(*editor.TargetContentVersion, 10)})
 		}
 		if in.ExpectedModelVersion != uuid.Nil && model.ID != in.ExpectedModelVersion {
 			return domain.ErrUnavailable
@@ -303,7 +311,7 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 			if json.Unmarshal(row.Source, &source) != nil || json.Unmarshal(row.Draft, &frozen) != nil {
 				return domain.ErrInvalid
 			}
-			current, err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).ReadConfirmationInput(ctx, a, p, source)
+			current, err := c.editorInputs(tx, a.ScopeID).ReadConfirmationInput(ctx, a, p, source)
 			if err != nil {
 				return err
 			}

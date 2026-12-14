@@ -35,10 +35,12 @@ func (c Creation) freezeCreationSource(ctx context.Context, tx *gorm.DB, a ident
 	case in.InputSource != nil && in.Source != nil:
 		return nil, domain.ErrInvalid
 	case in.InputSource != nil:
-		if in.InputSource.Kind != "canvas_input" {
-			return canonical(in.InputSource), nil
+		if in.InputSource.Kind == "canvas_input" {
+			if err := c.authorizeCanvasRead(ctx, tx, a, project, in.InputSource.CanvasID); err != nil {
+				return nil, err
+			}
 		}
-		canvasID, nodeID, revision = in.InputSource.CanvasID, in.InputSource.NodeID, in.InputSource.CanvasRevision
+		return canonical(in.InputSource), nil
 	case in.Source == nil:
 		return canonical(nil), nil
 	case !in.Source.Valid() || in.Source.RowID != nil:
@@ -54,20 +56,27 @@ func (c Creation) freezeCreationSource(ctx context.Context, tx *gorm.DB, a ident
 		return nil, err
 	}
 
-	contentVersion, found, err := canvaspg.LockOrdinaryQuoteSource(tx, project, canvasID, nodeID, revision)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, domain.ErrConflict
+	var contentVersion int64
+	if reader := c.Runtime.CanvasInputs; reader != nil {
+		version, err := reader.NodeVersion(ctx, a.ScopeID, project, canvasID, nodeID, revision)
+		if errors.Is(err, promptdomain.ErrInputStale) {
+			return nil, domain.ErrConflict
+		}
+		if err != nil {
+			return nil, err
+		}
+		contentVersion = version
+	} else {
+		version, found, err := canvaspg.LockOrdinaryQuoteSource(tx, project, canvasID, nodeID, revision)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, domain.ErrConflict
+		}
+		contentVersion = version
 	}
 	version := strconv.FormatInt(contentVersion, 10)
-	if in.InputSource != nil {
-		return canonical(struct {
-			*promptdomain.InputSource
-			Version string `json:"target_content_version"`
-		}{in.InputSource, version}), nil
-	}
 	return canonical(struct {
 		*operationdomain.CanvasSource
 		Version string `json:"target_content_version"`

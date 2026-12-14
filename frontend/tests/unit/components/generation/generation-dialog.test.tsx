@@ -2590,3 +2590,33 @@ it("首页图片使用比例尺寸摘要，隐藏重复尺寸输入和可沿用�
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(api.quote).not.toHaveBeenCalled();
 });
+
+it("视频参考直接断开指定连线，空素材也可移除", async () => {
+  const { canvas, props, rerender } = await compactWorkspace(
+    false,
+    [],
+    false,
+    "video",
+  );
+  const onDisconnect = jest.fn<(id: string) => boolean>(() => true);
+  const edgeID = crypto.randomUUID();
+  rerender(
+    <RichGeneration
+      {...props}
+      canvas={{
+        ...canvas,
+        onDisconnect,
+        incomingSources: [
+          {
+            edgeID,
+            nodeID: crypto.randomUUID(),
+            kind: "image",
+            title: "错连素材",
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "断开错连素材" }));
+  expect(onDisconnect).toHaveBeenCalledWith(edgeID);
+});

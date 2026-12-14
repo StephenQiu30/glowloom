@@ -232,7 +232,7 @@ func transferTable(ctx context.Context, src, dst pgx.Tx, report *cutoverReport, 
 
 func copyColumns(ctx context.Context, tx pgx.Tx, table string) ([]string, string, error) {
 	var columns, key []string
-	err := tx.QueryRow(ctx, `SELECT array_agg(quote_ident(a.attname) ORDER BY a.attnum),
+	err := tx.QueryRow(ctx, `SELECT array_agg(quote_ident(a.attname) ORDER BY a.attname),
  ARRAY(SELECT quote_ident(p.attname)
  FROM pg_index i CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum,ordinality)
  JOIN pg_attribute p ON p.attrelid=i.indrelid AND p.attnum=k.attnum

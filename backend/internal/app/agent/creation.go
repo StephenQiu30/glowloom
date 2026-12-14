@@ -206,7 +206,12 @@ func creationTools() []toolBinding {
 
 // proposalValidator uses live owning application facts at approval and again
 // immediately before confirmation; no model-supplied price or revision is trusted.
+func (b *Boundary) proposalValidator(tx *gorm.DB) proposalValidator {
+	return proposalValidator{tx: tx, gateway: b.gateway, canvas: b.canvasBindings}
+}
+
 type proposalValidator struct {
+	canvas  CanvasBindingReader
 	tx      *gorm.DB
 	gateway *aigateway.Runtime
 }
@@ -255,7 +260,7 @@ func (v proposalValidator) validateOperation(ctx context.Context, s domain.Scope
 	if quoted.Quote.QuoteMicros > p.BudgetMicros || p.PriceVersion != quoted.ModelVersion.String() {
 		return empty, domain.ErrConflict
 	}
-	revision, err := gatewayQuoteRevision(ctx, v.tx, s, quoted.Source)
+	revision, err := v.quoteRevision(ctx, s, quoted.Source, nil)
 	if err != nil {
 		return empty, err
 	}
@@ -306,7 +311,7 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if json.Unmarshal(proposal.Candidate, &candidate) != nil || candidate.OperationID != requested.OperationID {
 		return domain.CallResult{}, domain.ErrBlocked
 	}
-	quoted, err := (proposalValidator{tx: tx, gateway: b.gateway}).validateOperation(ctx, s, proposal, requested.OperationID)
+	quoted, err := (b.proposalValidator(tx)).validateOperation(ctx, s, proposal, requested.OperationID)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -344,7 +349,7 @@ func (b *Boundary) proposeOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	revision, err := gatewayQuoteRevision(ctx, tx, s, quoted.Source)
+	revision, err := b.proposalValidator(tx).quoteRevision(ctx, s, quoted.Source, nil)
 	if err != nil {
 		return domain.CallResult{}, err
 	}

@@ -5,6 +5,8 @@ package glowloom.canvas;
 option go_package = "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspb";
 
 service CanvasLifecycle {
+  rpc ListAssetCanvases(ListAssetCanvasesRequest) returns (ListAssetCanvasesResponse);
+  rpc GetGenerationInput(GetGenerationInputRequest) returns (GetGenerationInputResponse);
   rpc RegisterProject(ProjectRegistrationRequest) returns (ProjectRegistrationReceipt);
   rpc AbortProject(ProjectRegistrationRequest) returns (ProjectRegistrationReceipt);
   rpc GetDocumentBinding(DocumentBindingRequest) returns (DocumentBinding);
@@ -83,4 +85,39 @@ message AssetPurgeReceipt {
   string purge_id = 2;
   int64 asset_revision = 3;
   AssetPurgeStatus status = 4;
+}
+
+message GetGenerationInputRequest {
+  string scope_id = 1;
+  string project_id = 2;
+  string canvas_id = 3;
+  string node_id = 4;
+  int64 canvas_revision = 5;
+  int64 input_revision = 6;
+  enum Purpose {
+    PURPOSE_UNSPECIFIED = 0;
+    PURPOSE_RECOVERY = 1;
+    PURPOSE_QUOTE = 2;
+    PURPOSE_CONFIRMATION = 3;
+    PURPOSE_NODE_VERSION = 4;
+  }
+  Purpose purpose = 7;
+}
+
+message GetGenerationInputResponse {
+  int64 content_version = 1;
+  bytes draft_json = 2;
+  bytes subject_references_json = 3;
+}
+
+message ListAssetCanvasesRequest {
+  string actor_id = 1;
+  string scope_id = 2;
+  string org_id = 3;
+  bytes filters_json = 4;
+  bytes projects_json = 5;
+}
+
+message ListAssetCanvasesResponse {
+  bytes items_json = 1;
 }

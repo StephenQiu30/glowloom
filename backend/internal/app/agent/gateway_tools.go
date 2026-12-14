@@ -51,7 +51,7 @@ func (b *Boundary) gatewayCreation(tx *gorm.DB, root uuid.UUID) (aigateway.Creat
 	}
 	runtime := *b.gateway
 	runtime.DB = tx
-	return aigateway.Creation{Runtime: &runtime, Authorize: gatewayWorkerAuthority, Run: root, Origin: creationOrigin, RunLimit: aigateway.ApprovedRunLimit, Permit: aigateway.AgentPermit}, nil
+	return aigateway.Creation{Runtime: &runtime, CanvasBindings: b.canvasBindings, Authorize: gatewayWorkerAuthority, Run: root, Origin: creationOrigin, RunLimit: aigateway.ApprovedRunLimit, Permit: aigateway.AgentPermit}, nil
 }
 func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
 	var input quoteInput
@@ -139,7 +139,9 @@ func newGatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, run, id u
 	return quote, businessError(err)
 }
 
-func gatewayQuoteRevision(ctx context.Context, tx *gorm.DB, s domain.Scope, source aigateway.QuoteCanvasSource) (int64, error) {
+// Each proposal, decision and confirmation reads the current owner again.
+// A batch shares a revision only within this validation and scope.
+func (v proposalValidator) quoteRevision(ctx context.Context, s domain.Scope, source aigateway.QuoteCanvasSource, revisions map[uuid.UUID]int64) (int64, error) {
 	if s.CanvasID != nil && source.CanvasID != uuid.Nil && *s.CanvasID != source.CanvasID {
 		return 0, domain.ErrNotFound
 	}
@@ -149,9 +151,30 @@ func gatewayQuoteRevision(ctx context.Context, tx *gorm.DB, s domain.Scope, sour
 		}
 		source.CanvasID = *s.CanvasID
 	}
-	revision, err := pgcanvas.LockQuoteDocumentRevision(ctx, tx, s.ProjectID, source.CanvasID)
-	if err != nil {
-		return 0, err
+	revision, seen := revisions[source.CanvasID]
+	if !seen {
+		if v.canvas != nil {
+			doc, err := v.canvas.ReadDocumentMetadata(ctx, source.CanvasID)
+			if err != nil {
+				return 0, businessError(err)
+			}
+			if doc.CanvasID != source.CanvasID || doc.ProjectID != s.ProjectID || doc.ScopeID != s.ScopeID {
+				return 0, domain.ErrNotFound
+			}
+			if doc.Revision < 1 {
+				return 0, domain.ErrConflict
+			}
+			revision = doc.Revision
+		} else {
+			var err error
+			revision, err = pgcanvas.LockQuoteDocumentRevision(ctx, v.tx, s.ProjectID, source.CanvasID)
+			if err != nil {
+				return 0, err
+			}
+		}
+		if revisions != nil {
+			revisions[source.CanvasID] = revision
+		}
 	}
 	if source.Revision > 0 && source.Revision != revision {
 		return 0, domain.ErrConflict

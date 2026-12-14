@@ -33,6 +33,7 @@ import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { CanvasSubjectConnectionBar } from "../subject/canvas-subject-connection-bar.tsx";
 import type { CanvasLinkedReferenceSource } from "@/components/generation/reference-source";
 import { canvasInputPort } from "../constants/canvas-input-ports.ts";
+import { removeCanvasReferences } from "../lib/canvas-reference-state.ts";
 import { canvasEdgeReferenceFiles } from "../lib/canvas-resource-references.ts";
 import { canonical } from "@/components/generation/draft-save";
 
@@ -209,6 +210,30 @@ export function CanvasGenerationPanel({
       return client.prepareInput(nodeID);
     },
     referenceSources: references,
+    onDisconnect: (edgeID) => {
+      const graph = client.getSnapshot().document;
+      if (
+        !graph ||
+        !graph.connections.some(
+          (edge) => edge.id === edgeID && edge.toNodeId === nodeID,
+        ) ||
+        !client.canAcceptAudioConnectionInput(nodeID)
+      )
+        return false;
+      const next = {
+        ...graph,
+        ...removeCanvasReferences(graph.nodes, graph.connections, {
+          connectionIds: new Set([edgeID]),
+        }),
+      };
+      if (!client.canAccept(next)) return false;
+      client.change(next, true);
+      return (
+        client
+          .getSnapshot()
+          .document?.connections.every((edge) => edge.id !== edgeID) === true
+      );
+    },
     onMotion:
       capability === "video" && view.writable && !view.migration
         ? () => motionButton.current?.click()

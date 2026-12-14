@@ -1649,6 +1649,7 @@ function EditorWorkspace({
         canvasSources={canvas?.referenceSources ?? referenceSources}
         canvasSubjectSources={canvas?.subjectSources ?? subjectSources}
         incomingSources={canvas?.incomingSources}
+        onDisconnect={canvas?.onDisconnect}
         onMotion={canvas?.onMotion}
       />
     ) : null;

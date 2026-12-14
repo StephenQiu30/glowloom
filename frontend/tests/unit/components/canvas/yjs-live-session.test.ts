@@ -1,3 +1,4 @@
+import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state";
 import { draftRequest } from "@/components/generation/draft-save";
 import type { RecoveryRecord } from "@glowloom/canvas/session";
 import type { ServiceGraph } from "@glowloom/canvas/service-document";
@@ -5007,4 +5008,69 @@ it("applies contiguous deltas with authoritative metadata and reconnects on a ga
     expect(client.getSnapshot().connected).toBe(false);
     expect(client.getSnapshot().dto?.revision).toBe("2");
   });
+});
+
+it("断开视频素材时同步清除边绑定和标签，继续编辑不恢复连线", async () => {
+  const f = setup(true, undefined, (doc) => {
+    const [target, source] = doc.nodes!;
+    const id = crypto.randomUUID();
+    const input = emptyPromptDraft();
+    input.references = [id, "manual"].map((key, order) => ({
+      id: key,
+      source: { kind: "media", sourceId: "same-asset", sourceVersion: "1" },
+      mediaKind: "image",
+      bindingGeneration: 1,
+      role: "reference_image",
+      order,
+    }));
+    input.labelState.highWater.image = 2;
+    input.references.forEach((ref, i) => {
+      input.labelState.allocations[ref.id] = {
+        labelKind: "image",
+        ordinal: i + 1,
+      };
+    });
+    input.document.content[0].content = [
+      { type: "text", text: "保留" },
+      { type: "reference", attrs: { referenceId: id } },
+      { type: "reference", attrs: { referenceId: "manual" } },
+    ];
+    target.node_type = "video";
+    target.input_revision = 1;
+    target.config = { draft: { composer: input as API.PromptDraft } };
+    doc.edges = [
+      {
+        id,
+        edge_type: "annotation",
+        source_node_id: source.id,
+        target_node_id: target.id,
+      },
+    ];
+  });
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().document).not.toBeNull(),
+  );
+  const graph = f.client.getSnapshot().document!;
+  const edge = graph.connections[0];
+  const next = removeCanvasReferences(graph.nodes, graph.connections, {
+    connectionIds: new Set([edge.id]),
+  });
+  f.client.change({ ...graph, ...next }, true);
+  const current = () => f.client.getSnapshot().document!;
+  const read = () =>
+    current().nodes.find((n) => n.id === f.nodeID)!.serviceData!.config!.draft!
+      .composer as PromptDraft;
+  expect(current().connections).toEqual([]);
+  expect(read().references.map((r) => [r.id, r.order])).toEqual([
+    ["manual", 0],
+  ]);
+  expect(read().document.content[0].content).toEqual([
+    { type: "text", text: "保留" },
+    { type: "reference", attrs: { referenceId: "manual" } },
+  ]);
+  const edited = structuredClone(read());
+  edited.document.content[0].content!.push({ type: "text", text: "继续编辑" });
+  expect(f.client.changeInput(f.nodeID, edited)).toBe(true);
+  expect(current().connections).toEqual([]);
+  expect(read()).toEqual(edited);
 });

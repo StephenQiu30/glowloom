@@ -38,9 +38,23 @@ func nativePrompt(m domain.Model, raw json.RawMessage) string {
 	return v.Input
 }
 
+// CanvasGenerationReader resolves saved editor inputs and ordinary node versions.
+type CanvasGenerationReader interface {
+	GenerationInputs(uuid.UUID) prompt.CanvasInputs
+	NodeVersion(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID, int64) (int64, error)
+}
+
+func (c Creation) editorInputs(tx *gorm.DB, scope uuid.UUID) *promptwire.EditorInputs {
+	if c.Runtime.CanvasInputs != nil {
+		return promptwire.WithCanvasInputs(tx, subjectwire.NewPromptSources, c.Runtime.CanvasInputs.GenerationInputs(scope))
+	}
+	return promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources)
+}
+
 type editorQuoteInput struct {
-	Draft    promptdomain.Draft
-	Compiled promptdomain.CompiledDraft
+	TargetContentVersion *int64
+	Draft                promptdomain.Draft
+	Compiled             promptdomain.CompiledDraft
 }
 
 func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Principal, p uuid.UUID, in operationhttp.QuoteItemRequest) (domain.Model, json.RawMessage, *editorQuoteInput, error) {
@@ -61,7 +75,7 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 	}
 	switch {
 	case in.InputSource != nil:
-		snapshot, err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).ReadQuoteInput(ctx, a, p, *in.InputSource)
+		snapshot, err := c.editorInputs(tx, a.ScopeID).ReadQuoteInput(ctx, a, p, *in.InputSource)
 		if err != nil {
 			return model, nil, nil, err
 		}
@@ -77,7 +91,7 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		if err != nil {
 			return model, nil, nil, err
 		}
-		editor = &editorQuoteInput{Draft: d, Compiled: compiled}
+		editor = &editorQuoteInput{TargetContentVersion: snapshot.TargetContentVersion, Draft: d, Compiled: compiled}
 		name = model.Name
 		mode = *d.Mode
 		text = compiled.Prompt

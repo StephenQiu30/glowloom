@@ -7,6 +7,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
@@ -49,4 +50,22 @@ func (s *Store) PrepareYjsMedia(ctx context.Context, document application.Docume
 		return nil, media.ErrUnavailable
 	}
 	return access.MediaFacts(ctx, ids)
+}
+
+// LockReference checks Backend's prepared identity. The projection transaction
+// also fences these assets against concurrent purge before accepting the edit.
+func (preparedMediaReader) LockReference(ctx context.Context, project, id uuid.UUID, revision int64, kind string, ready bool) error {
+	fact, ok := application.ReadPreparedMedia(ctx, id)
+	if !ok || fact.ID != id || fact.ProjectID != project || fact.Revision != revision || fact.Kind != kind || ready {
+		return promptdomain.ErrReferenceUnavailable
+	}
+	return nil
+}
+
+// Private upload receipts stay with Backend. Only a verified asset can be pinned.
+func (preparedMediaReader) HasUploadAttempt(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error) {
+	return false, promptdomain.ErrReferenceUnavailable
+}
+func (preparedMediaReader) ResolveUpload(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (uuid.UUID, int64, string, error) {
+	return uuid.Nil, 0, "", promptdomain.ErrReferenceUnavailable
 }

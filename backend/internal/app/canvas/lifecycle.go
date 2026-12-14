@@ -19,6 +19,8 @@ const lifecycleAudience = "canvas-service"
 
 // LifecycleStore persists project bindings, authority invalidations, and asset purge fences.
 type LifecycleStore interface {
+	generationInputStore
+	app.AssetInventory
 	RegisterProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
 	AbortProject(context.Context, app.ProjectRegistration) (app.ProjectRegistrationState, error)
 	ReadDocumentBinding(context.Context, uuid.UUID) (app.DocumentBinding, error)

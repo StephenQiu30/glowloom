@@ -128,6 +128,84 @@ try {
       201,
       `product login: ${owner.code ?? "unexpected status"}`,
     );
+    const videoDoc = process.env.GLOWLOOM_TEST_VIDEO_DOCUMENT;
+    if (videoDoc) {
+      const prompt = '[contenteditable=true][aria-label="创作提示词"]';
+      const node = '[aria-label="视频节点：视频回归"]';
+      const click = async (selector) => {
+        const position = await waitFor(
+          () =>
+            evaluate(
+              `(()=>{const r=document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();return r?.width && {x:r.x+r.width/2,y:r.y+r.height/2}})()`,
+            ),
+          selector,
+        );
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+          await request("Input.dispatchMouseEvent", {
+            type,
+            ...position,
+            button: "left",
+            clickCount: 1,
+          });
+      };
+      const press = async (name) =>
+        waitFor(
+          () =>
+            evaluate(
+              `(()=>{const b=[...document.querySelectorAll("button")].find(b=>b.textContent.trim()===${JSON.stringify(name)}&&!b.disabled);if(!b)return false;b.click();return true})()`,
+            ),
+          name,
+        );
+      await request("Page.navigate", {
+        url: origin + "/canvas?canvas_id=" + videoDoc,
+      });
+      await waitFor(
+        () =>
+          evaluate(
+            `!!document.querySelector('[data-canvas-sync="synced"]') && !!document.querySelector('${node}')`,
+          ),
+        "video editor ready",
+      );
+      await click(node);
+
+      await click('button[aria-label="查看图片1详情"]');
+      await press("移除");
+      await press("移除参考及标签");
+
+      await waitFor(
+        () =>
+          evaluate(
+            `!document.body.innerText.includes("移除参考及标签") && !document.body.innerText.includes("已连接 1 项")`,
+          ),
+        "disconnect reference",
+      );
+      await click(prompt);
+      await request("Input.insertText", { text: "镜头向前移动" });
+      const persisted = () =>
+        evaluate(
+          `document.querySelector('${prompt}')?.innerText.includes("镜头向前移动") && !!document.querySelector('[data-canvas-sync="synced"]') && !document.body.innerText.includes("已连接 1 项")`,
+        );
+      await waitFor(persisted, "video prompt saved without the removed image");
+      const previous = await evaluate("performance.timeOrigin");
+      await request("Page.reload");
+      await waitFor(
+        async () => (await evaluate("performance.timeOrigin")) !== previous,
+        "reload video document",
+      );
+      await waitFor(
+        () =>
+          evaluate(
+            `!!document.querySelector('[data-canvas-sync="synced"]') && !!document.querySelector('${node}')`,
+          ),
+        "video editor ready",
+      );
+      await click(node);
+
+      await waitFor(persisted, "video prompt persisted after reload");
+      process.stdout.write(
+        "Video prompt persisted without the removed image after reload.\n",
+      );
+    }
     // Reload so the application hydrates from the session just issued by Backend.
     await request("Page.navigate", { url: start });
     const label = JSON.stringify(process.env.GLOWLOOM_TEST_CANVAS_PRODUCT_NODE);
@@ -201,6 +279,8 @@ try {
       const id = created.body.id;
       const url = "/api/canvases/" + id;
       const list = await send(collection);
+      const assets=await send("/api/canvases?kind=canvas&limit=1&search="+encodeURIComponent(child.name));
+      if (assets.status!==200 || assets.body.items?.[0]?.id!==id)throw new Error("Independent asset inventory missing the created document "+JSON.stringify(assets));
       const wrongScope = await fetch(url, {
         headers: { "X-Creation-Scope": crypto.randomUUID() },
       });

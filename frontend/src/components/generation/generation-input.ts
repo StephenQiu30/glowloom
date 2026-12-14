@@ -48,6 +48,7 @@ export type CanvasComposerOwner = {
   flush: (draft: PromptDraft) => Promise<API.InputSource>;
   referenceSources?: CanvasReferenceSource[];
   subjectSources?: CanvasSubjectReferenceSource[];
+  onDisconnect?: (edgeID: string) => boolean;
   incomingSources?: CanvasLinkedReferenceSource[];
   onMotion?: () => void;
 };

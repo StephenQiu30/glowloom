@@ -25,6 +25,8 @@ func (s *Store) validateComposerReferences(ctx context.Context, tx *gorm.DB, act
 	var sources prompt.DraftSources
 	if s.draftSources != nil {
 		sources = s.draftSources(tx)
+	} else if s.independent {
+		sources.Media = preparedMediaReader{}
 	}
 	if err := application.ValidateSubjectNodes(ctx, actor, project, nodes, sources.Subjects); err != nil {
 		return err

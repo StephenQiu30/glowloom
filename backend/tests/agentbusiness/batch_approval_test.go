@@ -13,6 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -171,7 +172,25 @@ func TestAgentSingleApprovalStillConfirmsOriginalQuote(t *testing.T) {
 	require.Equal(t, 2*creditMicros, snapshot.PendingCommitment)
 }
 
+type approvalCanvas struct {
+	canvas.DocumentBinding
+	err error
+}
+
+func (c *approvalCanvas) ReadDocumentBinding(context.Context, uuid.UUID) (canvas.Location, error) {
+	return c.Location, c.err
+}
+
+func (c *approvalCanvas) ReadDocumentMetadata(context.Context, uuid.UUID) (canvas.DocumentBinding, error) {
+	return c.DocumentBinding, c.err
+}
+
 func TestAgentBatchProposalIdentifiesVideoVariantsAndRejectsChangedCanvas(t *testing.T) {
+	t.Run("local", func(t *testing.T) { checkBatchRevision(t, false) })
+	t.Run("independent", func(t *testing.T) { checkBatchRevision(t, true) })
+}
+
+func checkBatchRevision(t *testing.T, independent bool) {
 	db, b, router, actor, g := realCanvasBoundary(t)
 	ledger := newCostGateway(t, db, g.Scope, g.RootRunID)
 	b.WithGateway(&aigateway.Runtime{DB: db, Provider: unsentBatchProvider{t}})
@@ -202,6 +221,10 @@ func TestAgentBatchProposalIdentifiesVideoVariantsAndRejectsChangedCanvas(t *tes
 		BatchID uuid.UUID `json:"batch_id"`
 	}
 	require.NoError(t, json.Unmarshal(quote.Result, &target))
+	owner := &approvalCanvas{DocumentBinding: canvas.DocumentBinding{Location: canvas.Location{CanvasID: doc.ID, ProjectID: g.Scope.ProjectID, ScopeID: g.Scope.ScopeID}, Revision: revision}}
+	if independent {
+		b.WithCanvasBindings(owner)
+	}
 	status, proposed, msg := businessToolRequest(t, router, g, "operation_batch_propose", "video-propose", target)
 	require.Equal(t, http.StatusOK, status, msg)
 	var proposal domain.Proposal
@@ -221,11 +244,31 @@ func TestAgentBatchProposalIdentifiesVideoVariantsAndRejectsChangedCanvas(t *tes
 	require.JSONEq(t, `{"duration_seconds":5,"resolution":"720p","aspect_ratio":"16:9"}`, string(candidate.Items[0].Params))
 	require.JSONEq(t, `{"duration_seconds":8,"resolution":"1080p","aspect_ratio":"16:9"}`, string(candidate.Items[1].Params))
 	require.NotContains(t, string(proposal.Candidate), "supplier-only")
-	otherGrant := secondBatchRun(t, b, g)
-	anotherNode := node
-	anotherNode.ID = uuid.New()
-	status, _, msg = businessToolRequest(t, router, otherGrant, "canvas_commands", "edit-while-reviewing", agentwire.CanvasCommandsInput{CanvasID: doc.ID, ExpectedRevision: revision, Operations: []canvasdomain.Operation{{Type: "create_node", Node: &anotherNode}}})
-	require.Equal(t, http.StatusOK, status, msg)
-	_, err := b.Store.Decide(t.Context(), actor, g.Scope.ProjectID, g.RootRunID, domain.DecisionInput{RequestID: uuid.New(), Action: "approve", ProposalID: proposal.ProposalID, CandidateHash: proposal.CandidateHash, ExpectedAuthorizationRevision: proposal.AuthorizationRevision})
-	require.ErrorIs(t, err, domain.ErrConflict)
+	approve := func() error {
+		_, err := b.Store.Decide(t.Context(), actor, g.Scope.ProjectID, g.RootRunID, domain.DecisionInput{RequestID: uuid.New(), Action: "approve", ProposalID: proposal.ProposalID, CandidateHash: proposal.CandidateHash, ExpectedAuthorizationRevision: proposal.AuthorizationRevision})
+		return err
+	}
+	if independent {
+		original := owner.Location
+		owner.ProjectID = uuid.New()
+		require.ErrorIs(t, approve(), domain.ErrNotFound)
+		owner.Location = original
+		owner.ScopeID = uuid.New()
+		require.ErrorIs(t, approve(), domain.ErrNotFound)
+		owner.Location = original
+		owner.CanvasID = uuid.New()
+		require.ErrorIs(t, approve(), domain.ErrNotFound)
+		owner.Location = original
+		owner.err = context.DeadlineExceeded
+		require.ErrorIs(t, approve(), context.DeadlineExceeded)
+		owner.err = nil
+		owner.Revision++
+	} else {
+		otherGrant := secondBatchRun(t, b, g)
+		anotherNode := node
+		anotherNode.ID = uuid.New()
+		status, _, msg = businessToolRequest(t, router, otherGrant, "canvas_commands", "edit-while-reviewing", agentwire.CanvasCommandsInput{CanvasID: doc.ID, ExpectedRevision: revision, Operations: []canvasdomain.Operation{{Type: "create_node", Node: &anotherNode}}})
+		require.Equal(t, http.StatusOK, status, msg)
+	}
+	require.ErrorIs(t, approve(), domain.ErrConflict)
 }

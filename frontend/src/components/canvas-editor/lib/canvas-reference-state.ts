@@ -40,6 +40,57 @@ export function reconcileCanvasReferences(
   });
 }
 
+// Only an edge ID proves provenance. A separate reference to the same file
+// may be intentional. Keep label allocations so old labels cannot be reused.
+function detachGenerationReferences(
+  node: CanvasNodeData,
+  removed: ReadonlySet<string>,
+): CanvasNodeData {
+  const data = node.serviceData;
+  const draft = data?.config?.draft;
+  const composer = draft?.composer;
+  if (
+    !data ||
+    !composer?.references?.some((ref) => ref.id && removed.has(ref.id))
+  )
+    return node;
+  const references = composer.references
+    .filter((ref) => !ref.id || !removed.has(ref.id))
+    .map((ref, order) => ({ ...ref, order }));
+  const document = composer.document;
+  return {
+    ...node,
+    serviceData: {
+      ...data,
+      config: {
+        ...data.config,
+        draft: {
+          ...draft,
+          composer: {
+            ...composer,
+            references,
+            document: document && {
+              ...document,
+              content: document.content?.map((paragraph) =>
+                paragraph.content
+                  ? {
+                      ...paragraph,
+                      content: paragraph.content.filter(
+                        (part) =>
+                          part.type !== "reference" ||
+                          !removed.has(part.attrs?.referenceId ?? ""),
+                      ),
+                    }
+                  : paragraph,
+              ),
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
 /** Apply graph removals and inline reference cleanup as one undoable edit. */
 export function removeCanvasReferences(
   nodes: CanvasNodeData[],
@@ -60,8 +111,20 @@ export function removeCanvasReferences(
         removal.source?.toNodeId === edge.toNodeId
       ),
   );
+  const retained = new Set(nextConnections.map((edge) => edge.id));
+  const removedByTarget = new Map<string, Set<string>>();
+  for (const edge of connections) {
+    if (retained.has(edge.id)) continue;
+    const ids = removedByTarget.get(edge.toNodeId) ?? new Set<string>();
+    ids.add(edge.id);
+    removedByTarget.set(edge.toNodeId, ids);
+  }
   const nextNodes = nodes
     .filter((node) => !removal.nodeIds?.has(node.id))
+    .map((node) => {
+      const removed = removedByTarget.get(node.id);
+      return removed ? detachGenerationReferences(node, removed) : node;
+    })
     .map((node) =>
       node.metadata?.groupId && removal.nodeIds?.has(node.metadata.groupId)
         ? { ...node, metadata: { ...node.metadata, groupId: undefined } }

@@ -116,3 +116,17 @@ func (q *AssetQuery) List(ctx context.Context, actor identity.Principal, input A
 	}
 	return q.store.ListAssets(ctx, actor, input)
 }
+
+// AssetProjectView supplies the Backend-owned fields used in asset sorting and presentation.
+type AssetProjectView struct {
+	ID              uuid.UUID  `json:"id"`
+	InitialCanvasID uuid.UUID  `json:"initial_canvas_id"`
+	Name            string     `json:"name"`
+	Revision        int64      `json:"revision"`
+	CoverAssetID    *uuid.UUID `json:"cover_asset_id"`
+}
+
+// AssetInventory reads at most Limit+1 matches within the requested project batch.
+type AssetInventory interface {
+	ReadAssetBatch(context.Context, identity.Principal, AssetListInput, []AssetProjectView) ([]AssetCanvas, error)
+}

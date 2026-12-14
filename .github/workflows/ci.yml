@@ -151,7 +151,7 @@ jobs:
                 --topic "$topic" --partitions 1 --replication-factor 1
             done
           else
-            docker compose -f "$fixture" up -d --wait --wait-timeout 60 postgres
+            docker compose -f "$fixture" up -d --wait --wait-timeout 150 postgres temporal
           fi
       - name: Initialize isolated test databases
         run: |

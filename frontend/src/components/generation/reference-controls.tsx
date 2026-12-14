@@ -13,6 +13,7 @@ import {
   FolderOpen,
   Scan,
   Link2,
+  X,
   ArrowLeft,
   Search,
   Copy,
@@ -208,6 +209,7 @@ export function ReferenceControls({
   canvasMentions,
   canvasSources,
   canvasSubjectSources,
+  onDisconnect,
   incomingSources,
   onMotion,
   onChooseProject,
@@ -228,6 +230,7 @@ export function ReferenceControls({
   canvasMentions?: CanvasMentionContext;
   canvasSources?: CanvasReferenceSource[];
   canvasSubjectSources?: CanvasSubjectReferenceSource[];
+  onDisconnect?: (edgeID: string) => boolean;
   incomingSources?: CanvasLinkedReferenceSource[];
   onMotion?: () => void;
   onChooseProject?: () => void;
@@ -1872,18 +1875,41 @@ export function ReferenceControls({
                       ),
                   )
                   .map((source) => (
-                    <ConnectedReference
+                    <div
+                      className="group/connection relative shrink-0"
                       key={
                         source.kind === "text"
                           ? source.edgeID
                           : `${source.edgeID}:${source.assetID ?? ""}`
                       }
-                      source={source}
-                      projectID={projectID}
-                      authorized={authorized}
-                      disabled={disabled || !!readingSource}
-                      onAdd={addCanvasSource}
-                    />
+                    >
+                      <ConnectedReference
+                        source={source}
+                        projectID={projectID}
+                        authorized={authorized}
+                        disabled={disabled || !!readingSource}
+                        onAdd={addCanvasSource}
+                      />
+                      {onDisconnect && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="icon-xs"
+                          className="absolute top-0 right-0 z-10 size-5 rounded-full md:opacity-0 md:group-hover/connection:opacity-100 md:focus-visible:opacity-100"
+                          disabled={disabled}
+                          aria-label={`断开${source.title}`}
+                          onClick={() =>
+                            setError(
+                              onDisconnect(source.edgeID)
+                                ? ""
+                                : "暂时无法断开，请完成当前输入后重试",
+                            )
+                          }
+                        >
+                          <X />
+                        </Button>
+                      )}
+                    </div>
                   ))}
                 {!directUpload && !frameSlots?.length && (
                   <Popover
@@ -2292,11 +2318,26 @@ export function ReferenceControls({
               <DialogContent>
                 <DialogTitle>移除这份参考？</DialogTitle>
                 <DialogDescription>
-                  正文中的对应标签也会移除，可撤销。
+                  {onDisconnect &&
+                  incomingSources?.some((source) => source.edgeID === remove)
+                    ? "同时断开画布连线并移除对应标签，可撤销。"
+                    : "正文中的对应标签也会移除，可撤销。"}
                 </DialogDescription>
                 <Button
                   onClick={() => {
-                    session.removeReference(remove);
+                    if (
+                      onDisconnect &&
+                      incomingSources?.some(
+                        (source) => source.edgeID === remove,
+                      )
+                    ) {
+                      if (!onDisconnect(remove)) {
+                        setError("暂时无法断开，请完成当前输入后重试");
+                        setRemove(null);
+                        return;
+                      }
+                      setDetailsID(null);
+                    } else session.removeReference(remove);
                     setRemove(null);
                   }}
                 >

@@ -19,6 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	CanvasLifecycle_ListAssetCanvases_FullMethodName   = "/glowloom.canvas.CanvasLifecycle/ListAssetCanvases"
+	CanvasLifecycle_GetGenerationInput_FullMethodName  = "/glowloom.canvas.CanvasLifecycle/GetGenerationInput"
 	CanvasLifecycle_RegisterProject_FullMethodName     = "/glowloom.canvas.CanvasLifecycle/RegisterProject"
 	CanvasLifecycle_AbortProject_FullMethodName        = "/glowloom.canvas.CanvasLifecycle/AbortProject"
 	CanvasLifecycle_GetDocumentBinding_FullMethodName  = "/glowloom.canvas.CanvasLifecycle/GetDocumentBinding"
@@ -32,6 +34,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type CanvasLifecycleClient interface {
+	ListAssetCanvases(ctx context.Context, in *ListAssetCanvasesRequest, opts ...grpc.CallOption) (*ListAssetCanvasesResponse, error)
+	GetGenerationInput(ctx context.Context, in *GetGenerationInputRequest, opts ...grpc.CallOption) (*GetGenerationInputResponse, error)
 	RegisterProject(ctx context.Context, in *ProjectRegistrationRequest, opts ...grpc.CallOption) (*ProjectRegistrationReceipt, error)
 	AbortProject(ctx context.Context, in *ProjectRegistrationRequest, opts ...grpc.CallOption) (*ProjectRegistrationReceipt, error)
 	GetDocumentBinding(ctx context.Context, in *DocumentBindingRequest, opts ...grpc.CallOption) (*DocumentBinding, error)
@@ -47,6 +51,26 @@ type canvasLifecycleClient struct {
 
 func NewCanvasLifecycleClient(cc grpc.ClientConnInterface) CanvasLifecycleClient {
 	return &canvasLifecycleClient{cc}
+}
+
+func (c *canvasLifecycleClient) ListAssetCanvases(ctx context.Context, in *ListAssetCanvasesRequest, opts ...grpc.CallOption) (*ListAssetCanvasesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAssetCanvasesResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_ListAssetCanvases_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasLifecycleClient) GetGenerationInput(ctx context.Context, in *GetGenerationInputRequest, opts ...grpc.CallOption) (*GetGenerationInputResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetGenerationInputResponse)
+	err := c.cc.Invoke(ctx, CanvasLifecycle_GetGenerationInput_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *canvasLifecycleClient) RegisterProject(ctx context.Context, in *ProjectRegistrationRequest, opts ...grpc.CallOption) (*ProjectRegistrationReceipt, error) {
@@ -123,6 +147,8 @@ func (c *canvasLifecycleClient) CompleteAssetPurge(ctx context.Context, in *Asse
 // All implementations must embed UnimplementedCanvasLifecycleServer
 // for forward compatibility.
 type CanvasLifecycleServer interface {
+	ListAssetCanvases(context.Context, *ListAssetCanvasesRequest) (*ListAssetCanvasesResponse, error)
+	GetGenerationInput(context.Context, *GetGenerationInputRequest) (*GetGenerationInputResponse, error)
 	RegisterProject(context.Context, *ProjectRegistrationRequest) (*ProjectRegistrationReceipt, error)
 	AbortProject(context.Context, *ProjectRegistrationRequest) (*ProjectRegistrationReceipt, error)
 	GetDocumentBinding(context.Context, *DocumentBindingRequest) (*DocumentBinding, error)
@@ -140,6 +166,12 @@ type CanvasLifecycleServer interface {
 // pointer dereference when methods are called.
 type UnimplementedCanvasLifecycleServer struct{}
 
+func (UnimplementedCanvasLifecycleServer) ListAssetCanvases(context.Context, *ListAssetCanvasesRequest) (*ListAssetCanvasesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAssetCanvases not implemented")
+}
+func (UnimplementedCanvasLifecycleServer) GetGenerationInput(context.Context, *GetGenerationInputRequest) (*GetGenerationInputResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetGenerationInput not implemented")
+}
 func (UnimplementedCanvasLifecycleServer) RegisterProject(context.Context, *ProjectRegistrationRequest) (*ProjectRegistrationReceipt, error) {
 	return nil, status.Error(codes.Unimplemented, "method RegisterProject not implemented")
 }
@@ -180,6 +212,42 @@ func RegisterCanvasLifecycleServer(s grpc.ServiceRegistrar, srv CanvasLifecycleS
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&CanvasLifecycle_ServiceDesc, srv)
+}
+
+func _CanvasLifecycle_ListAssetCanvases_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAssetCanvasesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).ListAssetCanvases(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_ListAssetCanvases_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).ListAssetCanvases(ctx, req.(*ListAssetCanvasesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasLifecycle_GetGenerationInput_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetGenerationInputRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasLifecycleServer).GetGenerationInput(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasLifecycle_GetGenerationInput_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasLifecycleServer).GetGenerationInput(ctx, req.(*GetGenerationInputRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _CanvasLifecycle_RegisterProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -315,6 +383,14 @@ var CanvasLifecycle_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "glowloom.canvas.CanvasLifecycle",
 	HandlerType: (*CanvasLifecycleServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ListAssetCanvases",
+			Handler:    _CanvasLifecycle_ListAssetCanvases_Handler,
+		},
+		{
+			MethodName: "GetGenerationInput",
+			Handler:    _CanvasLifecycle_GetGenerationInput_Handler,
+		},
 		{
 			MethodName: "RegisterProject",
 			Handler:    _CanvasLifecycle_RegisterProject_Handler,

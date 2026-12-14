@@ -10,8 +10,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
-	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -41,7 +39,7 @@ func (c Creation) CurrentSubmission(ctx context.Context, a identity.Principal, p
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		if err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).AuthorizeInputOwner(ctx, a, p, owner); err != nil {
+		if err := c.editorInputs(tx, a.ScopeID).AuthorizeInputOwner(ctx, a, p, owner); err != nil {
 			return err
 		}
 		slot, err := pggateway.ReadCreationSlot(ctx, tx, a.ID, p, owner.Key(), false)

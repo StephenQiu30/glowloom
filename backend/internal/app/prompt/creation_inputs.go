@@ -22,6 +22,11 @@ func ProvideEditorInputs(tx *gorm.DB, subjectSources func(*gorm.DB) promptapp.Su
 	return &EditorInputs{store: ProvideDraftStore(tx, subjectSources)}
 }
 
+// WithCanvasInputs uses the owning Canvas service after Backend project authorization.
+func WithCanvasInputs(tx *gorm.DB, subjects func(*gorm.DB) promptapp.SubjectSources, inputs promptapp.CanvasInputs) *EditorInputs {
+	return &EditorInputs{store: draftStore(tx, subjects, inputs)}
+}
+
 // ReadQuoteInput resolves the locked saved input and its result target.
 func (e *EditorInputs) ReadQuoteInput(ctx context.Context, actor identity.Principal, project uuid.UUID, source promptdomain.InputSource) (promptapp.InputSnapshot, error) {
 	input, err := e.store.ReadQuoteInput(ctx, ActorFromPrincipal(actor), project, source)

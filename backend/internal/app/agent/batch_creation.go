@@ -138,7 +138,9 @@ func (b *Boundary) quoteBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, 
 
 // The gateway owns the ordered list, frozen contract and maximum price. All
 // source revisions are checked again when approving and admitting the batch.
-func readBatchCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, run, id uuid.UUID) (batchCandidate, error) {
+func (v proposalValidator) readBatchCandidate(ctx context.Context, s domain.Scope, run, id uuid.UUID) (batchCandidate, error) {
+	tx := v.tx
+	revisions := make(map[uuid.UUID]int64)
 	out := batchCandidate{Kind: operationBatchKind, BatchID: id}
 	if id == uuid.Nil || run == uuid.Nil {
 		return out, domain.ErrInvalid
@@ -163,7 +165,7 @@ func readBatchCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, run, i
 		if s.CanvasID != nil && item.CanvasID != nil && *s.CanvasID != *item.CanvasID {
 			return out, domain.ErrNotFound
 		}
-		revision, err := gatewayQuoteRevision(ctx, tx, s, row.Source)
+		revision, err := v.quoteRevision(ctx, s, row.Source, revisions)
 		if err != nil {
 			return out, err
 		}
@@ -193,7 +195,7 @@ func (v proposalValidator) validateBatch(ctx context.Context, s domain.Scope, p 
 	if v.gateway == nil {
 		return frozen, domain.ErrUnavailable
 	}
-	current, err := readBatchCandidate(ctx, v.tx, s, p.Grant.RootRunID, frozen.BatchID)
+	current, err := v.readBatchCandidate(ctx, s, p.Grant.RootRunID, frozen.BatchID)
 	if err != nil {
 		return frozen, err
 	}
@@ -212,7 +214,7 @@ func (b *Boundary) proposeBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err := decode(in.Input, &req); err != nil {
 		return domain.CallResult{}, err
 	}
-	candidate, err := readBatchCandidate(ctx, tx, s, in.Grant.RootRunID, req.BatchID)
+	candidate, err := b.proposalValidator(tx).readBatchCandidate(ctx, s, in.Grant.RootRunID, req.BatchID)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -256,7 +258,7 @@ func (b *Boundary) confirmBatch(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err := pggateway.LockBatchDecision(tx, req.BatchID); err != nil {
 		return domain.CallResult{}, err
 	}
-	candidate, err := (proposalValidator{tx: tx, gateway: b.gateway}).validateBatch(ctx, s, proposal)
+	candidate, err := (b.proposalValidator(tx)).validateBatch(ctx, s, proposal)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
