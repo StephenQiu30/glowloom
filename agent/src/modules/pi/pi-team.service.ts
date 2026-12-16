@@ -171,7 +171,12 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
           : {}),
         ...(useOrchestrator && orchestrator
           ? {
-              customStreamFactory: ({stepMs, chunkMs, streaming}) => ({
+              customStreamFactory: ({
+                stepMs,
+                chunkMs,
+                streaming,
+                delegationId,
+              }) => ({
                 descriptor: piModelFromKey(modelKey),
                 streamFn: createOrchestratorStreamFn(orchestrator, {
                   identity: {
@@ -186,6 +191,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
                   },
                   modelKey,
                   runId: identity.runId ?? 'ephemeral',
+                  ...(delegationId ? {delegationId} : {}),
                   stepMs,
                   ...(chunkMs !== undefined ? {chunkMs} : {}),
                   ...(streaming !== undefined ? {streaming} : {}),

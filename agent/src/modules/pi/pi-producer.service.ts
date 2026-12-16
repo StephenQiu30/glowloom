@@ -1,3 +1,4 @@
+import {InlineThinkingFilter} from '../reasoning/reasoning-sanitizer.service.js';
 import {promptByRole} from '../../config/agent-prompts.config.js';
 import {createHash} from 'node:crypto';
 import type {DomainExpert} from '../skill/skill-domains.loader.js';
@@ -103,6 +104,7 @@ export type PiDelegationEvent = {
 );
 
 export interface ScopedPiStreamFactoryInput {
+  delegationId?: string;
   stepMs: number;
   chunkMs?: number;
   streaming?: boolean;
@@ -245,7 +247,10 @@ function extractProviderOptions(
     : undefined;
 }
 
-async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
+async function piTools(
+  toolset: Record<string, unknown>,
+  onWriteUnknown?: () => void,
+): Promise<AgentTool[]> {
   const tools: AgentTool[] = [];
   for (const [name, resource] of Object.entries(toolset)) {
     if (
@@ -275,10 +280,16 @@ async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
         if (tool.requireApproval) {
           throw new Error('This tool requires a creator approval');
         }
-        const result = await tool.execute(input, {
-          toolCallId: id,
-          ...(signal ? {abortSignal: signal} : {}),
-        });
+        const result = await tool
+          .execute(input, {
+            toolCallId: id,
+            ...(signal ? {abortSignal: signal} : {}),
+          })
+          .catch((error: unknown) => {
+            // An execution exception is not a confirmed tool rejection. Stop the entire generation.
+            if (effect === 'write') onWriteUnknown?.();
+            throw error;
+          });
         const rawText =
           typeof result === 'string' ? result : (JSON.stringify(result) ?? '');
         const text = truncateToolText(rawText, name);
@@ -309,9 +320,11 @@ async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
 function collectAssistantText(messages: readonly Message[]): string {
   const last = messages.findLast(message => message.role === 'assistant');
   if (!last) return '';
-  return last.content
-    .flatMap(part => (part.type === 'text' ? [part.text] : []))
-    .join('');
+  return new InlineThinkingFilter().push(
+    last.content
+      .flatMap(part => (part.type === 'text' ? [part.text] : []))
+      .join(''),
+  );
 }
 
 function collectReasoning(messages: readonly Message[]): string {
@@ -353,6 +366,7 @@ export function createScopedPiProducer(
       );
       const maxToolSteps = Math.max(1, options.maxToolSteps ?? 32);
 
+      let writeUnknown = false;
       let totalTurns = 0;
       let totalToolCalls = 0;
 
@@ -362,22 +376,27 @@ export function createScopedPiProducer(
       const streaming = options.streaming ?? parsedSettings.streaming ?? false;
       const providerOptions = extractProviderOptions(options.modelSettings);
 
-      const {descriptor, streamFn} = runtime.customStreamFactory
-        ? runtime.customStreamFactory({
-            stepMs,
-            ...(chunkMs !== undefined ? {chunkMs} : {}),
-            streaming,
-            ...(providerOptions ? {providerOptions} : {}),
-          })
-        : {
-            descriptor: piModel(runtime.model),
-            streamFn: gatewayStream(runtime.model, stepMs, {
-              streaming,
+      const createStream = (delegationId?: string) =>
+        runtime.customStreamFactory
+          ? runtime.customStreamFactory({
+              ...(delegationId ? {delegationId} : {}),
+              stepMs,
               ...(chunkMs !== undefined ? {chunkMs} : {}),
+              streaming,
               ...(providerOptions ? {providerOptions} : {}),
-            }),
-          };
+            })
+          : {
+              descriptor: piModel(runtime.model),
+              streamFn: gatewayStream(runtime.model, stepMs, {
+                streaming,
+                ...(chunkMs !== undefined ? {chunkMs} : {}),
+                ...(providerOptions ? {providerOptions} : {}),
+              }),
+            };
 
+      const {descriptor, streamFn} = createStream(
+        options.delegation?.delegationId,
+      );
       const workspaceSkills = runtime.workspace?.skills;
       const skillList = (await workspaceSkills?.list()) ?? [];
       const inventory =
@@ -418,7 +437,12 @@ export function createScopedPiProducer(
       }
 
       async function toolsForRole(role: AgentRole) {
-        return [...(await piTools(businessToolsForRole(role))), ...resources];
+        return [
+          ...(await piTools(businessToolsForRole(role), () => {
+            writeUnknown = true;
+          })),
+          ...resources,
+        ];
       }
 
       const toPiHistory = (
@@ -521,8 +545,17 @@ export function createScopedPiProducer(
           available,
         );
 
+        let activeTools: AgentTool[] | undefined;
+        let lastRead = '';
+        let repeatedReads = 0;
+        const readNames = new Set(
+          Object.entries(mergedBusinessTools)
+            .filter(([, tool]) => resolveToolEffect(tool) === 'read')
+            .map(([name]) => name),
+        );
         let localTurns = 0;
         let reasoningOpen = false;
+        let visibleText = new InlineThinkingFilter();
         const reasoningSegments: string[] = [];
 
         const handleLoopEvent = (event: AgentEvent) => {
@@ -552,15 +585,18 @@ export function createScopedPiProducer(
                   ...(delegationId ? {delegationId} : {}),
                 });
               }
-              emitRuntimeEvent({
-                type: 'text.delta',
-                role,
-                delta: sub.delta,
-                ...(delegationId ? {delegationId} : {}),
-              });
+              const delta = visibleText.push(sub.delta);
+              if (delta)
+                emitRuntimeEvent({
+                  type: 'text.delta',
+                  role,
+                  delta,
+                  ...(delegationId ? {delegationId} : {}),
+                });
             }
           } else if (event.type === 'message_end') {
             if (event.message.role === 'assistant') {
+              visibleText = new InlineThinkingFilter();
               const msg = event.message as AssistantMessage;
               // Emit non-streaming reasoning once at message end so UI receives it even when streaming=false.
               if (!streaming) {
@@ -621,6 +657,10 @@ export function createScopedPiProducer(
           }
         };
 
+        const scopedStream =
+          delegationId && !options.delegation
+            ? createStream(delegationId).streamFn
+            : streamFn;
         const runOnePass = async (
           promptsForPass: Message[],
           seedMessages: Message[],
@@ -643,8 +683,15 @@ export function createScopedPiProducer(
                 return messages;
               },
               toolExecution: 'parallel',
+              prepareNextTurn({context}) {
+                if (!activeTools) return;
+                return {context: {...context, tools: activeTools}};
+              },
               prepareRequest() {
                 signal.throwIfAborted();
+                if (writeUnknown)
+                  throw new Error('plan_step_write_receipt_unconfirmed');
+                if (repeatedReads >= 3) throw new Error('agent_no_progress');
                 if (totalTurns + 1 > maxTotalTurns) {
                   throw new Error('Pi agent exhausted its turn limit');
                 }
@@ -663,6 +710,17 @@ export function createScopedPiProducer(
               },
               async beforeToolCall(ctx) {
                 signal.throwIfAborted();
+                if (writeUnknown)
+                  return {
+                    block: true,
+                    reason: '写入结果待核实',
+                    terminate: true,
+                  };
+                if (
+                  activeTools &&
+                  !activeTools.some(tool => tool.name === ctx.toolCall.name)
+                )
+                  return {block: true, reason: '当前 Skill 不允许调用该工具'};
                 if (totalToolCalls + 1 > maxToolSteps) {
                   return {
                     block: true,
@@ -695,6 +753,48 @@ export function createScopedPiProducer(
                 const rawText = ctx.result.content
                   .map(part => (part.type === 'text' ? part.text : ''))
                   .join('\n');
+                // Compare consecutive single reads only. A wait or progress poll has its own deadline.
+                const name = ctx.toolCall.name;
+                if (name === 'skill_activate' && !ctx.isError) {
+                  const selected = z
+                    .object({name: z.string().trim()})
+                    .parse(ctx.args);
+                  const scope = skillList.find(
+                    item => item.name === selected.name,
+                  )?.toolScope;
+                  if (scope) {
+                    const restricted = toolPolicy.restrictSkill(
+                      businessToolsForRole(role),
+                      scope,
+                      toolPolicyRole(role),
+                    );
+                    activeTools = (activeTools ?? available).filter(
+                      tool =>
+                        resources.includes(tool) ||
+                        Object.hasOwn(restricted, tool.name),
+                    );
+                  }
+                }
+                if (
+                  readNames.has(name) &&
+                  !/(?:^|_)(?:poll|wait|status|operation_task)(?:_|$)/.test(
+                    name,
+                  ) &&
+                  ctx.assistantMessage.content.filter(
+                    part => part.type === 'toolCall',
+                  ).length === 1
+                ) {
+                  const key = createHash('sha256')
+                    .update(
+                      JSON.stringify([name, ctx.args, ctx.isError, rawText]),
+                    )
+                    .digest('hex');
+                  repeatedReads = key === lastRead ? repeatedReads + 1 : 1;
+                  lastRead = key;
+                } else {
+                  lastRead = '';
+                  repeatedReads = 0;
+                }
                 const bounded = truncateToolText(rawText, ctx.toolCall.name);
                 if (bounded !== rawText) {
                   return {
@@ -706,7 +806,7 @@ export function createScopedPiProducer(
             },
             handleLoopEvent,
             signal,
-            streamFn,
+            scopedStream,
           );
 
         const initialMessages = system ? [system, ...previous] : previous;
@@ -716,6 +816,8 @@ export function createScopedPiProducer(
         );
         signal.throwIfAborted();
 
+        if (writeUnknown)
+          throw new Error('plan_step_write_receipt_unconfirmed');
         const firstReasoning = collectReasoning(firstPass);
         if (firstReasoning) reasoningSegments.push(firstReasoning);
 
@@ -757,6 +859,8 @@ export function createScopedPiProducer(
               [...initialMessages, ...firstPass],
             );
             signal.throwIfAborted();
+            if (writeUnknown)
+              throw new Error('plan_step_write_receipt_unconfirmed');
             const contReasoning = collectReasoning(continuation);
             if (contReasoning) reasoningSegments.push(contReasoning);
             const contLast = continuation.findLast(

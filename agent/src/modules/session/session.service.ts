@@ -1,4 +1,7 @@
-import {lookupOperation} from '../../infrastructure/go-business/operation-receipt.client.js';
+import {
+  lookupOperation,
+  type OperationJournal,
+} from '../../infrastructure/go-business/operation-receipt.client.js';
 import {
   ReviewAgentClient,
   type ReviewCheckpoint,
@@ -46,7 +49,10 @@ import type {
 } from '../pi/pi-producer.service.js';
 import {RunLoopBudget} from '../pi/run-loop-budget.service.js';
 import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
-import {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
+import {
+  ReasoningProgress,
+  ReasoningSanitizerService,
+} from '../reasoning/reasoning-sanitizer.service.js';
 import {FsSkillProvider} from '../skill/providers/fs-skill.provider.js';
 import {
   dynamicSkillToDomainSnapshot,
@@ -130,6 +136,7 @@ import {
 import {
   filterToolsByAllowlist,
   skillWorkspace,
+  skillToolScope,
   type PinnedSkill,
   type SkillRegistry,
 } from '../skill/skill-definition.loader.js';
@@ -338,7 +345,10 @@ export class SessionService implements AgentApplication {
     input: StartRunInput,
     runId: string,
   ) {
-    if (!domain.contract.tools.length) return;
+    const internal = domain.contract.tools.filter(
+      tool => !tool.server || tool.server === 'glowloom',
+    );
+    if (!internal.length) return;
     const identity = {
       actorId: input.identity.actorId,
       orgId: input.identity.orgId ?? input.identity.actorId,
@@ -349,15 +359,12 @@ export class SessionService implements AgentApplication {
     const session = await this.mcpSessionManager
       .openGoSession(this.options.mcpConfig, identity)
       .catch((error: unknown) => {
-        if (
-          domain.allowPartial &&
-          domain.contract.tools.every(tool => tool.optional)
-        )
+        if (domain.allowPartial && internal.every(tool => tool.optional))
           return undefined;
         throw error;
       });
     try {
-      for (const tool of domain.contract.tools) {
+      for (const tool of internal) {
         const advertised =
           session?.tools[tool.name] ?? session?.tools['glowloom_' + tool.name];
         if (advertised) {
@@ -530,6 +537,12 @@ export class SessionService implements AgentApplication {
               input.identity.projectId,
               selectedDomain.domain.allowPartial,
             );
+            if (mcpBindings)
+              await this.mcpServices.pinExternalSchemas(
+                {...selectedDomain.domain, mcpBindings},
+                input.identity.projectId,
+                this.options.mcpConfig.timeoutMs ?? 15_000,
+              );
             return {
               ...selectedDomain,
               domain: {
@@ -954,16 +967,14 @@ export class SessionService implements AgentApplication {
       const expired = await this.options.store.claimExpiredRuns(10);
       for (const run of expired) {
         let code = 'lease_expired_recovered';
-        if (
-          this.options.startSessionPlan &&
-          !run.workflow_run_id &&
-          !this.activeControllers.has(run.id)
-        ) {
-          const recovered = await this.options.store.checkpoints.reclaim(
-            run.id,
-            this.ownerId,
-            this.options.leaseMs,
-          );
+        if (!run.workflow_run_id && !this.activeControllers.has(run.id)) {
+          const recovered =
+            this.options.startSessionPlan &&
+            (await this.options.store.checkpoints.reclaim(
+              run.id,
+              this.ownerId,
+              this.options.leaseMs,
+            ));
           if (recovered) {
             void this.executeRun(
               run.id,
@@ -1465,13 +1476,16 @@ export class SessionService implements AgentApplication {
       let scopedTools = discoveredTools;
       let missing: string[] = [];
       if (domain && current) {
-        const declaredSkillTools =
-          packages.length && !domain.contract.experts.length
-            ? packages.flatMap(pkg => pkg.allowedTools)
-            : [];
+        const declaredSkillTools = packages.some(
+          pkg => pkg.runtime || pkg.explicitToolList || pkg.allowedTools.length,
+        )
+          ? packages.flatMap(
+              pkg => skillToolScope(pkg)?.tools ?? pkg.allowedTools,
+            )
+          : undefined;
         const producerAllowed = this.toolPolicy.filterTools(discoveredTools, {
           role: 'producer',
-          ...(declaredSkillTools.length > 0
+          ...(declaredSkillTools !== undefined
             ? {declaredTools: declaredSkillTools}
             : {}),
         });
@@ -1482,7 +1496,7 @@ export class SessionService implements AgentApplication {
             ...acc,
             ...this.toolPolicy.filterTools(discoveredTools, {
               role: expert.role,
-              ...(declaredSkillTools.length > 0
+              ...(declaredSkillTools !== undefined
                 ? {declaredTools: declaredSkillTools}
                 : {}),
             }),
@@ -1751,7 +1765,7 @@ export class SessionService implements AgentApplication {
       }
       if (domain?.contract.studioPhrases && studio?.episode_id)
         userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
-      const modelTools = toolsFor(
+      const modelTools: Record<string, unknown> = toolsFor(
         explicitlySelected && !domain
           ? packages.flatMap(pkg => pkg.allowedTools)
           : undefined,
@@ -1929,29 +1943,21 @@ export class SessionService implements AgentApplication {
         },
       };
       let recordedAppliedSkills = false;
-      const collectedReasoningParts: string[] = [];
+      const reasoningProgress = new ReasoningProgress();
       const handlePiRuntimeEvent = (event: PiRuntimeEvent) => {
         if (event.type === 'reasoning.start') {
-          publishEphemeralEvent('assistant.reasoning.start', {
+          const delta = reasoningProgress.next(event.role);
+          if (!delta) return;
+          const source = {
             role: event.role,
             ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
+          };
+          publishEphemeralEvent('assistant.reasoning.start', source);
+          publishEphemeralEvent('assistant.reasoning.delta', {
+            ...source,
+            delta,
           });
-        } else if (event.type === 'reasoning.delta') {
-          const redacted = this.reasoningSanitizer.redactForUi(event.delta);
-          if (redacted) {
-            publishEphemeralEvent('assistant.reasoning.delta', {
-              role: event.role,
-              delta: redacted,
-              ...(event.delegationId
-                ? {delegation_id: event.delegationId}
-                : {}),
-            });
-          }
-        } else if (event.type === 'reasoning.end') {
-          publishEphemeralEvent('assistant.reasoning.end', {
-            role: event.role,
-            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
-          });
+          publishEphemeralEvent('assistant.reasoning.end', source);
         } else if (event.type === 'text.delta') {
           if (event.role === 'producer') {
             publishEphemeralEvent('assistant.text.delta', {
@@ -2010,10 +2016,39 @@ export class SessionService implements AgentApplication {
         this.contextMemory,
         this.options.logger,
       );
+      const runJournal: OperationJournal = (operation, receiptId) =>
+        this.options.store.checkpoints.recordRunOperation(
+          runId,
+          this.ownerId,
+          operation,
+          receiptId,
+        );
+      const withRunReceipts = (
+        tools: Record<string, unknown>,
+        stepId: string,
+      ) =>
+        observeStepToolExecution(tools, {
+          planId: 'pi:run',
+          version: 1,
+          stepId,
+          journal: runJournal,
+        }).tools;
       const runBudget = new RunLoopBudget(
         this.options.maxModelRequests ?? 24,
         this.options.maxToolSteps ?? 32,
       );
+      const gateway = this.gatewayOrchestrator;
+      const planningGateway: GatewayTextGenerator | undefined = gateway && {
+        generateText: request => {
+          controller.signal.throwIfAborted();
+          if (!runBudget.takeTurn())
+            throw new Error('agent_turn_budget_exhausted');
+          return gateway.generateText({
+            ...request,
+            reserveModelRequest: modelOptions.reserveModelRequest,
+          });
+        },
+      };
       const domainExpert =
         domain?.contract.experts.length === 1
           ? domain.contract.experts[0]
@@ -2066,7 +2101,7 @@ export class SessionService implements AgentApplication {
               }));
 
         // L1 Two-tier Intent Recognition & Complexity Routing (Design 56 §4.1).
-        const intentRouter = new IntentRouterService(this.gatewayOrchestrator);
+        const intentRouter = new IntentRouterService(planningGateway);
         const intentClassification =
           resumedPlan || orchestratorMode === 'off'
             ? undefined
@@ -2413,7 +2448,7 @@ export class SessionService implements AgentApplication {
               missingSlots: [],
               rationale: `static_pipeline:${staticPipelineId}`,
             };
-          const taskPlanner = new TaskPlannerService(this.gatewayOrchestrator);
+          const taskPlanner = new TaskPlannerService(planningGateway);
           const taskOrchestrator = new TaskOrchestratorService(taskPlanner);
           const plan =
             resumedPlan ??
@@ -2452,14 +2487,23 @@ export class SessionService implements AgentApplication {
               this.toolOrchestrator.superviseToolset(modelTools);
             const stageSkill = (step: TaskPlanStep) =>
               packages.find(pkg => pkg.name === step.skillName);
-            const stepTools = (step: TaskPlanStep) =>
-              this.toolPolicy.filterStepTools(
+            const stepTools = (step: TaskPlanStep) => {
+              const scoped = this.toolPolicy.filterStepTools(
                 fullSupervisedTools,
                 step,
-                step.skillName
-                  ? (stageSkill(step)?.allowedTools ?? [])
-                  : undefined,
               );
+              if (!step.skillName) return scoped;
+              const skill = stageSkill(step);
+              if (!skill) return {};
+              return this.toolPolicy.restrictSkill(
+                scoped,
+                skillToolScope(skill) ?? {
+                  tools: skill.allowedTools,
+                  readOnly: false,
+                },
+                step.role,
+              );
+            };
             const missingCapability = (step: TaskPlanStep) =>
               (step.requiresCapability ||
                 step.allowedTools.length > 0 ||
@@ -2541,7 +2585,7 @@ export class SessionService implements AgentApplication {
                             receiptId,
                           ),
                       }
-                    : {}),
+                    : {journal: runJournal}),
                   planId,
                   version,
                   stepId: step.stepId,
@@ -2750,13 +2794,6 @@ export class SessionService implements AgentApplication {
                       glowloom: stepExecution.tools,
                     },
                   });
-                  if (stepGen.reasoning) {
-                    const redactedStepReasoning =
-                      this.reasoningSanitizer.redactForUi(stepGen.reasoning);
-                    if (redactedStepReasoning) {
-                      collectedReasoningParts.push(redactedStepReasoning);
-                    }
-                  }
                   if (approvalHandedOff) {
                     return {
                       text: '已提交生成报价提案，等待创作者确认。',
@@ -2811,7 +2848,7 @@ export class SessionService implements AgentApplication {
             const combinedDraft = dagResult.stepOutputs
               .map(o => `### ${o.title}\n\n${o.text.trim()}`)
               .join('\n\n');
-            const critic = new CriticGateService(this.gatewayOrchestrator);
+            const critic = new CriticGateService(planningGateway);
             const checked = await critic.verify({
               draftReply: combinedDraft || '本次没有可确认完成的步骤。',
               goal: question,
@@ -2881,17 +2918,12 @@ export class SessionService implements AgentApplication {
             ...resolvedReasoning.providerOptions,
           } as Record<string, unknown>,
           toolsets: {
-            glowloom: supervisedTools,
+            glowloom: withRunReceipts(
+              supervisedTools,
+              assignment?.delegationId ?? 'producer',
+            ),
           },
         });
-        if (generated.reasoning) {
-          const redactedReasoning = this.reasoningSanitizer.redactForUi(
-            generated.reasoning,
-          );
-          if (redactedReasoning) {
-            collectedReasoningParts.push(redactedReasoning);
-          }
-        }
         persistContextAudit();
         if (generated.truncated && !approvalHandedOff)
           throw new Error('agent_output_truncated');
@@ -2981,7 +3013,14 @@ export class SessionService implements AgentApplication {
                 `按以下技能完成当前画布步骤。输出该步骤的实际创作成果。以工具回执确认的状态描述真实执行结果。\n\n${skill.instructions}`,
                 await skillWorkspace([skill]),
               );
-              const toolsets = toolsFor(skill.allowedTools);
+              const toolsets = this.toolPolicy.restrictSkill(
+                toolsFor(),
+                skillToolScope(skill) ?? {
+                  tools: skill.allowedTools,
+                  readOnly: false,
+                },
+                'producer',
+              );
               const context = upstream.map(result => ({
                 node: result.title,
                 content: result.text,
@@ -3013,7 +3052,14 @@ export class SessionService implements AgentApplication {
                     timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
                   } as Record<string, unknown>,
                   ...(Object.keys(toolsets).length > 0
-                    ? {toolsets: {glowloom: toolsets}}
+                    ? {
+                        toolsets: {
+                          glowloom: withRunReceipts(
+                            toolsets,
+                            'canvas:' + node.id,
+                          ),
+                        },
+                      }
                     : {}),
                 },
               );
@@ -3239,8 +3285,8 @@ export class SessionService implements AgentApplication {
         {
           leaseOwner: this.ownerId,
           assistantText,
-          ...(collectedReasoningParts.length > 0
-            ? {reasoningText: collectedReasoningParts.join('\n\n')}
+          ...(reasoningProgress.summary()
+            ? {reasoningText: reasoningProgress.summary()}
             : {}),
         },
       );
@@ -3265,6 +3311,25 @@ export class SessionService implements AgentApplication {
       });
     } catch (cause: unknown) {
       const error = failedDomainTool ?? cause;
+      const code =
+        lastTaskPlan?.steps.some(
+          step => step.errorCode === 'plan_step_write_receipt_unconfirmed',
+        ) ||
+        (cause instanceof CanvasNodeExecutionError &&
+          cause.cause instanceof Error &&
+          cause.cause.message === 'plan_step_write_receipt_unconfirmed')
+          ? 'plan_step_write_receipt_unconfirmed'
+          : cause instanceof Error &&
+              [
+                'agent_no_progress',
+                'plan_step_write_receipt_unconfirmed',
+              ].includes(cause.message)
+            ? cause.message
+            : error instanceof DomainError
+              ? error.code
+              : failedPlan
+                ? 'plan_incomplete'
+                : 'execution_failed';
       if (controller.signal.aborted) {
         return;
       }
@@ -3282,12 +3347,7 @@ export class SessionService implements AgentApplication {
           'failed',
           'run.failed',
           {
-            code:
-              error instanceof DomainError
-                ? error.code
-                : failedPlan
-                  ? 'plan_incomplete'
-                  : 'execution_failed',
+            code,
             ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
             ...(error instanceof DomainError ? {reason: error.message} : {}),
             ...(error instanceof CanvasNodeExecutionError
@@ -3299,12 +3359,7 @@ export class SessionService implements AgentApplication {
             ...(unconfirmedDraft && !failedDomainTool
               ? {assistantText: unconfirmedDraft}
               : {}),
-            errorCode:
-              error instanceof DomainError
-                ? error.code
-                : failedPlan
-                  ? 'plan_incomplete'
-                  : 'execution_failed',
+            errorCode: code,
           },
         ),
       );

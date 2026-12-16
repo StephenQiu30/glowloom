@@ -1,3 +1,4 @@
+import * as nestCore from '@nestjs/core';
 import {describe, expect, it, jest} from '@jest/globals';
 
 const stopRecovery = jest.fn(async () => {});
@@ -29,6 +30,7 @@ const mockCreateApp = jest.fn(async () => {
 });
 
 jest.unstable_mockModule('@nestjs/core', () => ({
+  ...nestCore,
   NestFactory: {create: mockCreateApp},
 }));
 jest.unstable_mockModule('../src/config/agent.config.js', () => ({

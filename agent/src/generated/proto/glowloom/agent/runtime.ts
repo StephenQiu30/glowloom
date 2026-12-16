@@ -2,7 +2,7 @@
 // source: glowloom/agent/runtime.proto
 
 /* eslint-disable */
-import type { Metadata } from "@grpc/grpc-js";
+import type { Metadata, ServerUnaryCall, ServerWritableStream } from "@grpc/grpc-js";
 import { GrpcMethod, GrpcStreamMethod } from "@nestjs/microservices";
 import { Observable } from "rxjs";
 
@@ -686,31 +686,37 @@ export interface AgentRuntimeController {
   createSession(
     request: CreateSessionRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<CreateSessionRequest, SessionPayloadResponse>,
   ): Promise<SessionPayloadResponse> | Observable<SessionPayloadResponse> | SessionPayloadResponse;
 
   listSessions(
     request: ListSessionsRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ListSessionsRequest, SessionPayloadResponse>,
   ): Promise<SessionPayloadResponse> | Observable<SessionPayloadResponse> | SessionPayloadResponse;
 
   getSession(
     request: GetSessionRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetSessionRequest, SessionPayloadResponse>,
   ): Promise<SessionPayloadResponse> | Observable<SessionPayloadResponse> | SessionPayloadResponse;
 
   updateSession(
     request: UpdateSessionRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<UpdateSessionRequest, SessionPayloadResponse>,
   ): Promise<SessionPayloadResponse> | Observable<SessionPayloadResponse> | SessionPayloadResponse;
 
   listBuiltinSkills(
     request: ListBuiltinSkillsRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ListBuiltinSkillsRequest, ListBuiltinSkillsResponse>,
   ): Promise<ListBuiltinSkillsResponse> | Observable<ListBuiltinSkillsResponse> | ListBuiltinSkillsResponse;
 
   startRun(
     request: StartRunRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<StartRunRequest, RunPayloadResponse>,
   ): Promise<RunPayloadResponse> | Observable<RunPayloadResponse> | RunPayloadResponse;
 
   /** Ordinary creation uses saved form inputs without opening a conversational Run. */
@@ -718,63 +724,79 @@ export interface AgentRuntimeController {
   admitDirectCreation(
     request: DirectCreationRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<DirectCreationRequest, DirectCreationResponse>,
   ): Promise<DirectCreationResponse> | Observable<DirectCreationResponse> | DirectCreationResponse;
 
   listRuns(
     request: ListRunsRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ListRunsRequest, RunPayloadResponse>,
   ): Promise<RunPayloadResponse> | Observable<RunPayloadResponse> | RunPayloadResponse;
 
   getRun(
     request: GetRunRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetRunRequest, RunPayloadResponse>,
   ): Promise<RunPayloadResponse> | Observable<RunPayloadResponse> | RunPayloadResponse;
 
   getCurrentSubmission(
     request: GetCurrentSubmissionRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetCurrentSubmissionRequest, RunPayloadResponse>,
   ): Promise<RunPayloadResponse> | Observable<RunPayloadResponse> | RunPayloadResponse;
 
   getSubmission(
     request: GetSubmissionRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetSubmissionRequest, RunPayloadResponse>,
   ): Promise<RunPayloadResponse> | Observable<RunPayloadResponse> | RunPayloadResponse;
 
   listMessages(
     request: ListMessagesRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ListMessagesRequest, MessagePayloadResponse>,
   ): Promise<MessagePayloadResponse> | Observable<MessagePayloadResponse> | MessagePayloadResponse;
 
   getMessage(
     request: GetMessageRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetMessageRequest, MessagePayloadResponse>,
   ): Promise<MessagePayloadResponse> | Observable<MessagePayloadResponse> | MessagePayloadResponse;
 
   applyDecision(
     request: ApplyDecisionRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ApplyDecisionRequest, DecisionPayloadResponse>,
   ): Promise<DecisionPayloadResponse> | Observable<DecisionPayloadResponse> | DecisionPayloadResponse;
 
-  streamRunEvents(request: StreamRunEventsRequest, metadata?: Metadata): Observable<RunEventFrame>;
+  streamRunEvents(
+    request: StreamRunEventsRequest,
+    metadata?: Metadata,
+    call?: ServerWritableStream<StreamRunEventsRequest, RunEventFrame>,
+  ): Observable<RunEventFrame>;
 
   checkHealth(
     request: HealthRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<HealthRequest, HealthResponse>,
   ): Promise<HealthResponse> | Observable<HealthResponse> | HealthResponse;
 
   listUserPreferences(
     request: ListUserPreferencesRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ListUserPreferencesRequest, MemoryPayloadResponse>,
   ): Promise<MemoryPayloadResponse> | Observable<MemoryPayloadResponse> | MemoryPayloadResponse;
 
   upsertUserPreference(
     request: UpsertUserPreferenceRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<UpsertUserPreferenceRequest, MemoryPayloadResponse>,
   ): Promise<MemoryPayloadResponse> | Observable<MemoryPayloadResponse> | MemoryPayloadResponse;
 
   deleteUserPreference(
     request: DeleteUserPreferenceRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<DeleteUserPreferenceRequest, MemoryPayloadResponse>,
   ): Promise<MemoryPayloadResponse> | Observable<MemoryPayloadResponse> | MemoryPayloadResponse;
 }
 
@@ -871,81 +893,97 @@ export interface AgentBusinessController {
   executeDirectCreation(
     request: DirectCreationRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<DirectCreationRequest, DirectCreationResponse>,
   ): Promise<DirectCreationResponse> | Observable<DirectCreationResponse> | DirectCreationResponse;
 
   authorizeRun(
     request: AuthorizeRunRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<AuthorizeRunRequest, AuthorizeRunResponse>,
   ): Promise<AuthorizeRunResponse> | Observable<AuthorizeRunResponse> | AuthorizeRunResponse;
 
   reserveBudget(
     request: ReserveBudgetRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ReserveBudgetRequest, ReserveBudgetResponse>,
   ): Promise<ReserveBudgetResponse> | Observable<ReserveBudgetResponse> | ReserveBudgetResponse;
 
   reportUsage(
     request: ReportUsageRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ReportUsageRequest, ReportUsageResponse>,
   ): Promise<ReportUsageResponse> | Observable<ReportUsageResponse> | ReportUsageResponse;
 
   getProjectDigest(
     request: GetProjectDigestRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetProjectDigestRequest, GetProjectDigestResponse>,
   ): Promise<GetProjectDigestResponse> | Observable<GetProjectDigestResponse> | GetProjectDigestResponse;
 
   recordApprovalAudit(
     request: RecordApprovalAuditRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<RecordApprovalAuditRequest, RecordApprovalAuditResponse>,
   ): Promise<RecordApprovalAuditResponse> | Observable<RecordApprovalAuditResponse> | RecordApprovalAuditResponse;
 
   getRunDecisions(
     request: GetRunDecisionsRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetRunDecisionsRequest, GetRunDecisionsResponse>,
   ): Promise<GetRunDecisionsResponse> | Observable<GetRunDecisionsResponse> | GetRunDecisionsResponse;
 
   issueExecutionGrant(
     request: IssueExecutionGrantRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<IssueExecutionGrantRequest, ExecutionGrantResponse>,
   ): Promise<ExecutionGrantResponse> | Observable<ExecutionGrantResponse> | ExecutionGrantResponse;
 
   markRunQuiesced(
     request: MarkRunQuiescedRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<MarkRunQuiescedRequest, ExecutionGrantResponse>,
   ): Promise<ExecutionGrantResponse> | Observable<ExecutionGrantResponse> | ExecutionGrantResponse;
 
   executeBusinessTool(
     request: ExecuteBusinessToolRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ExecuteBusinessToolRequest, CallReceiptResponse>,
   ): Promise<CallReceiptResponse> | Observable<CallReceiptResponse> | CallReceiptResponse;
 
   getCallReceipt(
     request: GetCallReceiptRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GetCallReceiptRequest, CallReceiptResponse>,
   ): Promise<CallReceiptResponse> | Observable<CallReceiptResponse> | CallReceiptResponse;
 
   listProjectSkills(
     request: ListProjectSkillsRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ListProjectSkillsRequest, ListProjectSkillsResponse>,
   ): Promise<ListProjectSkillsResponse> | Observable<ListProjectSkillsResponse> | ListProjectSkillsResponse;
 
   loadSkillBundle(
     request: LoadSkillBundleRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<LoadSkillBundleRequest, LoadSkillBundleResponse>,
   ): Promise<LoadSkillBundleResponse> | Observable<LoadSkillBundleResponse> | LoadSkillBundleResponse;
 
   resolveDispatchPlan(
     request: ResolveDispatchPlanRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ResolveDispatchPlanRequest, ResolveDispatchPlanResponse>,
   ): Promise<ResolveDispatchPlanResponse> | Observable<ResolveDispatchPlanResponse> | ResolveDispatchPlanResponse;
 
   settleDispatch(
     request: SettleDispatchRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<SettleDispatchRequest, SettleDispatchResponse>,
   ): Promise<SettleDispatchResponse> | Observable<SettleDispatchResponse> | SettleDispatchResponse;
 
   checkHealth(
     request: HealthRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<HealthRequest, HealthResponse>,
   ): Promise<HealthResponse> | Observable<HealthResponse> | HealthResponse;
 }
 
@@ -1009,23 +1047,34 @@ export interface AiRuntimeGatewayClient {
 export interface AiRuntimeGatewayController {
   /** One paid attempt. Chunks preserve the native receipt for Go settlement. */
 
-  generateMedia(request: GatewayMediaRequest, metadata?: Metadata): Observable<GatewayMediaChunk>;
+  generateMedia(
+    request: GatewayMediaRequest,
+    metadata?: Metadata,
+    call?: ServerWritableStream<GatewayMediaRequest, GatewayMediaChunk>,
+  ): Observable<GatewayMediaChunk>;
 
   estimateVideoTokens(
     request: EstimateVideoTokensRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<EstimateVideoTokensRequest, EstimateVideoTokensResponse>,
   ): Promise<EstimateVideoTokensResponse> | Observable<EstimateVideoTokensResponse> | EstimateVideoTokensResponse;
 
   generateText(
     request: GatewayTextRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GatewayTextRequest, GatewayTextResponse>,
   ): Promise<GatewayTextResponse> | Observable<GatewayTextResponse> | GatewayTextResponse;
 
-  streamText(request: GatewayTextRequest, metadata?: Metadata): Observable<GatewayStreamFrame>;
+  streamText(
+    request: GatewayTextRequest,
+    metadata?: Metadata,
+    call?: ServerWritableStream<GatewayTextRequest, GatewayStreamFrame>,
+  ): Observable<GatewayStreamFrame>;
 
   generateEmbedding(
     request: GatewayEmbeddingRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<GatewayEmbeddingRequest, GatewayEmbeddingResponse>,
   ): Promise<GatewayEmbeddingResponse> | Observable<GatewayEmbeddingResponse> | GatewayEmbeddingResponse;
 }
 

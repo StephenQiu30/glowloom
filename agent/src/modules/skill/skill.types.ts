@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {
+  skillRoleSchema,
   pinnedSkillSchema,
   type PinnedSkill,
 } from './skill-definition.loader.js';
@@ -20,13 +21,7 @@ export const skillDeliveryKindSchema = z.enum([
 ]);
 export type SkillDeliveryKind = z.infer<typeof skillDeliveryKindSchema>;
 
-export const skillRoleSchema = z.enum([
-  'producer',
-  'scriptwriter',
-  'asset_director',
-  'production',
-  'continuity_reviewer',
-]);
+export {skillRoleSchema} from './skill-definition.loader.js';
 export type SkillRole = z.infer<typeof skillRoleSchema>;
 
 export const skillReasoningEffortSchema = z.enum([

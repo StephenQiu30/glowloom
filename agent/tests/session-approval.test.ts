@@ -631,6 +631,80 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       );
     });
 
+    it('fences ordinary Pi writes and reconciles their original receipt without resuming a DAG', async () => {
+      const owner = randomUUID();
+      const {runId} = await store.admitRun(
+        await draft(),
+        owner,
+        30000,
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
+      );
+      const op = {
+        key: 'd'.repeat(64),
+        name: 'canvas_create',
+        callId: randomUUID(),
+        contractVersion: 'v1' as const,
+        inputHash: 'a'.repeat(64),
+      };
+      await store.checkpoints.recordRunOperation(runId, owner, op);
+      await expect(
+        store.checkpoints.recordRunOperation(runId, owner, op),
+      ).rejects.toThrow('operation_conflict');
+      await expect(
+        store.checkpoints.recordRunOperation(runId, randomUUID(), op),
+      ).rejects.toThrow('lease_lost');
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      expect(
+        await store.checkpoints.reclaim(runId, randomUUID(), 30000),
+      ).toBeUndefined();
+      let reads = 0;
+      for (let i = 0; i < 2; i++) {
+        await store.checkpoints.reconcileInterrupted(
+          runId,
+          async checkpoint => {
+            reads++;
+            expect(checkpoint).toEqual(op);
+            return randomUUID();
+          },
+        );
+      }
+      expect(reads).toBe(1);
+    });
+
+    it('refuses a new submission when the previous write receipt is unknown', async () => {
+      const input = await draft(),
+        owner = randomUUID();
+      const resources = async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      });
+      const prior = await store.admitRun(input, owner, 30000, resources);
+      await store.transitionRun(
+        prior.runId,
+        [prior.status],
+        'failed',
+        'run.failed',
+        {},
+        {leaseOwner: owner, errorCode: 'plan_step_write_receipt_unconfirmed'},
+      );
+      await expect(
+        store.admitRun(
+          {
+            ...input,
+            requestId: randomUUID(),
+            retryOfRunId: prior.runId,
+            expectedExecutionRevision: prior.acceptedRevision,
+          },
+          owner,
+          30000,
+          resources,
+        ),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+    });
+
     it('reconciles an interrupted write without making its Pi step resumable', async () => {
       const owner = randomUUID();
       const {runId} = await store.admitRun(

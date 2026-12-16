@@ -1,5 +1,6 @@
 import {type z} from 'zod';
 import {draftCardKind} from './skill-draft-result.parser.js';
+import {skillToolBinding} from './skill-definition.loader.js';
 import type {DomainSnapshot} from './skill-domains.loader.js';
 import type {DynamicSkillPackage} from './skill.types.js';
 
@@ -61,15 +62,15 @@ export function dynamicSkillToDomainSnapshot(
             };
 
   const optionalTools = new Set(runtime.optionalTools);
-  const tools: DomainSnapshot['contract']['tools'] = runtime.tools.map(
-    toolName => ({
-      name: toolName,
+  const servers = runtime.mcpServers;
+  const tools: DomainSnapshot['contract']['tools'] = runtime.tools.map(tool => {
+    return {
+      ...skillToolBinding(tool, servers),
       effect: 'read' as const,
-      optional: optionalTools.has(toolName),
-      // Until Go advertises a schema, the declaration accepts no input.
+      optional: optionalTools.has(tool),
       inputSchema: {type: 'object' as const, not: {}},
-    }),
-  );
+    };
+  });
 
   const experts: DomainSnapshot['contract']['experts'] =
     runtime.role && runtime.role !== 'producer'

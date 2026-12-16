@@ -1,5 +1,61 @@
 import {Injectable} from '@nestjs/common';
 
+// Public progress is derived from the active role, never from provider thinking bytes.
+export class ReasoningProgress {
+  private readonly labels = new Set<string>();
+  next(role: string) {
+    const label =
+      role === 'continuity_reviewer'
+        ? '核对原文与连续性'
+        : role === 'tool_operator'
+          ? '核对可用工具与执行条件'
+          : role === 'scriptwriter'
+            ? '整理剧本与创作要求'
+            : role === 'asset_director'
+              ? '核对素材与美术要求'
+              : role === 'production' || role === 'workflow_worker'
+                ? '处理创作步骤'
+                : '分析创作目标与上下文';
+    if (this.labels.has(label)) return;
+    this.labels.add(label);
+    return label;
+  }
+  summary() {
+    return [...this.labels].join('\n\n');
+  }
+}
+
+// Some compatible providers put reasoning tags in ordinary text deltas.
+// Keep partial delimiters private until they are known to be ordinary text.
+export class InlineThinkingFilter {
+  private buffer = '';
+  private hidden = false;
+
+  push(chunk: string) {
+    this.buffer += chunk;
+    let visible = '';
+    for (;;) {
+      const delimiter = this.hidden ? '</think>' : '<think>';
+      const index = this.buffer.toLowerCase().indexOf(delimiter);
+      if (index < 0) {
+        let keep = Math.min(this.buffer.length, delimiter.length - 1);
+        while (
+          keep &&
+          !delimiter.startsWith(this.buffer.slice(-keep).toLowerCase())
+        )
+          keep--;
+        if (!this.hidden)
+          visible += this.buffer.slice(0, this.buffer.length - keep);
+        this.buffer = this.buffer.slice(this.buffer.length - keep);
+        return visible;
+      }
+      if (!this.hidden) visible += this.buffer.slice(0, index);
+      this.hidden = !this.hidden;
+      this.buffer = this.buffer.slice(index + delimiter.length);
+    }
+  }
+}
+
 const SENSITIVE_PATTERNS: readonly RegExp[] = [
   /Bearer\s+[A-Za-z0-9._-]{16,}/gi,
   /GLOWLOOM_[A-Z0-9_]+\s*[:=]\s*\S+/gi,
@@ -17,9 +73,9 @@ export interface PublicHistoryTurn {
  * Enforces Glowloom's Chain-of-Thought safety and context hygiene contract:
  * 1. Within an active multi-step tool loop, raw `thinking` + `providerMetadata`
  *    (signatures) are preserved intact for upstream model continuity.
- * 2. Before streaming or persisting collapsible reasoning for the UI
+ * 2. Before streaming or persisting public progress for the UI
  *    (`service_public_messages.kind = 'reasoning'`), secrets and internal headers
- *    are redacted and bounded.
+ *    are excluded by construction. Free text fields require separate redaction.
  * 3. Across user turns, prior `kind === 'reasoning'` records are stripped from
  *    LLM prompt history to prevent exponential token growth.
  */

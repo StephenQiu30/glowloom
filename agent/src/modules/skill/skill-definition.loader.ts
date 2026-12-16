@@ -28,7 +28,22 @@ const fileSchema = z.object({
   encoding: z.enum(['utf-8', 'base64']).optional(),
 });
 
+export const skillRoleSchema = z.enum([
+  'producer',
+  'scriptwriter',
+  'asset_director',
+  'production',
+  'continuity_reviewer',
+]);
+const toolScopeSchema = z.object({
+  role: skillRoleSchema.optional(),
+  tools: z.array(z.string()),
+  mcpServers: z.array(z.string()),
+  studioPhrases: z.array(z.string()),
+});
 export const pinnedSkillSchema = declarativeSkillSchema.extend({
+  runtime: toolScopeSchema.optional(),
+  explicitToolList: z.boolean().optional(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   tree: z.object({entries: z.record(z.string(), fileSchema)}),
   blobs: z.array(
@@ -43,7 +58,50 @@ export const pinnedSkillSchema = declarativeSkillSchema.extend({
 });
 export type PinnedSkill = z.infer<typeof pinnedSkillSchema>;
 
+// A Skill can restrict an existing grant. Only the host can grant a new tool.
+export function skillToolBinding(tool: string, servers: readonly string[]) {
+  const qualified =
+    /^mcp__([a-z][a-z0-9-]{0,23})__([a-z][a-z0-9_-]{0,79})$/.exec(tool);
+  const server =
+    qualified?.[1] ?? (servers.length === 1 ? servers[0] : undefined);
+  if (
+    (qualified && !servers.includes(qualified[1]!)) ||
+    (!qualified && (servers.length > 1 || tool.startsWith('mcp__'))) ||
+    (server && !/^[a-z][a-z0-9-]{0,23}$/.test(server))
+  ) {
+    throw new Error('Skill 工具必须明确绑定已声明的服务。');
+  }
+  const name = qualified?.[2] ?? tool;
+  return server && server !== 'glowloom' ? {server, name} : {name};
+}
+
+export function skillToolScope(pkg: PinnedSkill) {
+  const runtime = pkg.runtime;
+  if (
+    !runtime ||
+    (!runtime.tools.length && !runtime.role && !runtime.studioPhrases.length)
+  ) {
+    return pkg.explicitToolList || pkg.allowedTools.length
+      ? {tools: pkg.allowedTools, readOnly: false}
+      : undefined;
+  }
+  const declared = runtime.tools.map(tool => {
+    const {server, name} = skillToolBinding(tool, runtime.mcpServers);
+    return server ? 'mcp__' + server + '__' + name : name;
+  });
+  return {
+    role: runtime.role,
+    tools: pkg.explicitToolList
+      ? declared.filter(n => pkg.allowedTools.includes(n))
+      : declared,
+    readOnly:
+      runtime.role === 'continuity_reviewer' ||
+      runtime.studioPhrases.length > 0,
+  };
+}
+
 export interface SkillSummary {
+  toolScope?: ReturnType<typeof skillToolScope>;
   name: string;
   description: string;
   instructions: string;
@@ -235,6 +293,7 @@ export function pinSkill(
     ...(publish && meta.metadata?.['glowloom-output']
       ? {generationKind: meta.metadata['glowloom-output']}
       : {}),
+    ...(meta['allowed-tools'] !== undefined ? {explicitToolList: true} : {}),
     allowedTools:
       typeof tools === 'string'
         ? tools.split(/\s+/).filter(Boolean)
@@ -266,6 +325,7 @@ export async function skillWorkspace(
           description: pkg.description,
           instructions: pkg.instructions,
           files: Object.keys(pkg.tree.entries).sort(),
+          toolScope: skillToolScope(pkg),
         }));
       },
       async getInstructions(skillName: string): Promise<string | undefined> {

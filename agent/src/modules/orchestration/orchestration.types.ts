@@ -1,3 +1,4 @@
+import type {BudgetReservation} from './run-budget.types.js';
 import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 
 export type OrchestratorMode = 'auto' | 'rule_only' | 'off';
@@ -105,9 +106,10 @@ export interface GatewayTextGenerator {
     temperature?: number;
     reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
     purpose?: 'intent';
+    reserveModelRequest?: () => Promise<BudgetReservation>;
     timeoutMs?: number;
     signal?: AbortSignal;
-  }): Promise<{text: string}>;
+  }): Promise<{text: string; finishReason?: string}>;
 }
 
 export function resolveOrchestratorMode(

@@ -559,6 +559,13 @@ export class SessionStore {
           if (!original) {
             throw new AgentError('run_not_found', 'Original run not found');
           }
+          if (original.errorCode === 'plan_step_write_receipt_unconfirmed') {
+            throw new AgentError(
+              'revision_conflict',
+              '原操作回执尚未核实，不能重新执行。',
+              409,
+            );
+          }
           if (
             original.errorCode === 'execution_outcome_unknown' ||
             (original.workflowRunId ===
@@ -1506,6 +1513,16 @@ export class SessionStore {
       `,
     );
     if (changed.length === 0) return [];
+    if (isTerminalStatus(status)) {
+      await trx.planStep.updateMany({
+        where: {runId, planId: 'pi:run', state: 'running'},
+        data: {
+          state: status === 'completed' ? 'completed' : 'failed',
+          outputText: status === 'completed' ? 'confirmed' : null,
+          updatedAt: new Date(),
+        },
+      });
+    }
 
     if (options.appliedDecisionId) {
       await markDecisionApplied(trx, runId, options.appliedDecisionId);

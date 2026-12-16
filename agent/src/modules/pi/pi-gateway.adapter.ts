@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import type {StreamFn} from '@earendil-works/pi-agent-core';
 import {
   createAssistantMessageEventStream,
@@ -9,7 +9,7 @@ import {
   type Model,
   type ToolCall,
 } from '@earendil-works/pi-ai';
-import type {ModelMessage} from 'ai';
+import type {AssistantModelMessage, ModelMessage} from 'ai';
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import type {GatewayOrchestratorService} from '../gateway/gateway-orchestrator.service.js';
 import type {
@@ -23,6 +23,7 @@ export interface PiGatewayBinding {
   identity: GatewayDispatchIdentity;
   modelKey: string;
   runId: string;
+  delegationId?: string;
   stepMs: number;
   chunkMs?: number;
   streaming?: boolean;
@@ -35,7 +36,10 @@ export interface PiGatewayBinding {
   }>;
 }
 
-function toAiSdkMessages(messages: readonly Message[]): ModelMessage[] {
+function toAiSdkMessages(
+  messages: readonly Message[],
+  native: WeakMap<Message, AssistantModelMessage>,
+): ModelMessage[] {
   const out: ModelMessage[] = [];
   for (const message of messages) {
     if (message.role === 'system') continue;
@@ -57,6 +61,11 @@ function toAiSdkMessages(messages: readonly Message[]): ModelMessage[] {
         });
       }
     } else if (message.role === 'assistant') {
+      const original = native.get(message);
+      if (original) {
+        out.push(original);
+        continue;
+      }
       const parts: Array<
         | {type: 'text'; text: string}
         | {type: 'reasoning'; text: string}
@@ -108,7 +117,8 @@ function toAiSdkMessages(messages: readonly Message[]): ModelMessage[] {
 function mapFinishReason(raw: string): 'stop' | 'toolUse' | 'length' {
   if (raw === 'tool-calls' || raw === 'tool_calls') return 'toolUse';
   if (raw === 'length') return 'length';
-  return 'stop';
+  if (raw === 'stop') return 'stop';
+  throw new Error('Unexpected model finish reason: ' + raw);
 }
 
 function pushOrchestratorError(
@@ -134,9 +144,13 @@ function pushOrchestratorError(
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function deriveStepRequestId(runId: string, stepSeq: number): string {
+function deriveStepRequestId(
+  runId: string,
+  stepSeq: number,
+  scope: string,
+): string {
   if (UUID_RE.test(runId)) {
-    return runIdentifier(runId, `pi:step:${stepSeq}`);
+    return runIdentifier(runId, `pi:${scope}step:${stepSeq}`);
   }
   return randomUUID();
 }
@@ -169,6 +183,15 @@ export function createOrchestratorStreamFn(
   binding: PiGatewayBinding,
 ): StreamFn {
   let stepSeq = 0;
+  const native = new WeakMap<Message, AssistantModelMessage>();
+  const scope = binding.delegationId
+    ? 'delegate:' +
+      createHash('sha256')
+        .update(binding.delegationId)
+        .digest('hex')
+        .slice(0, 32) +
+      ':'
+    : '';
 
   return async (descriptor, transcript, options) => {
     const eventStream = createAssistantMessageEventStream();
@@ -188,6 +211,10 @@ export function createOrchestratorStreamFn(
     }
 
     stepSeq += 1;
+    let original: AssistantModelMessage | undefined;
+    const retain = (message: Message) => {
+      if (original) native.set(message, original);
+    };
     let commonInput: Parameters<GatewayOrchestratorService['generateText']>[0];
     try {
       const systemPrompt = getCurrentSystemPrompt(transcript.messages);
@@ -198,11 +225,14 @@ export function createOrchestratorStreamFn(
           inputSchema: tool.parameters as Record<string, unknown>,
         }),
       );
-      const messages = toAiSdkMessages(transcript.messages);
-      const requestId = deriveStepRequestId(binding.runId, stepSeq);
-      const idempotencyKey = `pi-run/${binding.runId}/step/${stepSeq}`;
+      const messages = toAiSdkMessages(transcript.messages, native);
+      const requestId = deriveStepRequestId(binding.runId, stepSeq, scope);
+      const idempotencyKey = `pi-run/${binding.runId}/${scope}step/${stepSeq}`;
 
       commonInput = {
+        onAssistantMessage: message => {
+          original = message;
+        },
         identity: binding.identity,
         requestId,
         idempotencyKey,
@@ -248,7 +278,7 @@ export function createOrchestratorStreamFn(
           eventStream.push({type: 'start', partial: message});
           let textIndex = -1;
           let thinkingIndex = -1;
-          let finishReason: 'stop' | 'toolUse' | 'length' = 'stop';
+          let finishReason: 'stop' | 'toolUse' | 'length' | undefined;
 
           armChunkTimer();
           for await (const frame of orchestrator.streamText({
@@ -317,6 +347,8 @@ export function createOrchestratorStreamFn(
             }
           }
 
+          if (!finishReason) throw new Error('missing_gateway_finish');
+          retain(message);
           if (
             finishReason === 'stop' &&
             message.content.some(part => part.type === 'toolCall')
@@ -362,10 +394,10 @@ export function createOrchestratorStreamFn(
       message.usage.cacheRead = result.usage.cachedInputTokens;
       message.usage.cacheWrite = result.usage.cacheWriteTokens;
       message.usage.totalTokens = result.usage.totalTokens;
+      retain(message);
+      const finish = mapFinishReason(result.finishReason);
       message.stopReason =
-        result.toolCalls.length > 0
-          ? 'toolUse'
-          : mapFinishReason(result.finishReason);
+        finish === 'stop' && result.toolCalls.length ? 'toolUse' : finish;
       eventStream.push({type: 'done', reason: message.stopReason, message});
     } catch (error: unknown) {
       pushOrchestratorError(eventStream, descriptor, error, signal);

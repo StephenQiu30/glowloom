@@ -305,12 +305,18 @@ export class ToolOrchestratorService {
           while (true) {
             try {
               const result = await originalExecute(input, context);
+              const failed =
+                !!result &&
+                typeof result === 'object' &&
+                'isError' in result &&
+                result.isError === true;
               options.onTelemetry?.({
                 toolName: name,
                 effect: effect ?? 'unknown',
                 durationMs: Date.now() - startedAt,
                 retryCount,
-                ok: true,
+                ok: !failed,
+                ...(failed ? {errorCategory: 'execution_error' as const} : {}),
               });
               return result;
             } catch (error: unknown) {
@@ -343,6 +349,7 @@ export class ToolOrchestratorService {
                       ? error.message
                       : String(error);
                 return {
+                  isError: true,
                   status: 'validation_error',
                   retryable: true,
                   tool: name,

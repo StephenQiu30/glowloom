@@ -1,7 +1,7 @@
 import {Injectable} from '@nestjs/common';
 import {parse} from 'yaml';
 import {z} from 'zod';
-import {pinSkill} from './skill-definition.loader.js';
+import {pinSkill, skillToolBinding} from './skill-definition.loader.js';
 import {
   skillRuntimeMetadataSchema,
   type DynamicSkillPackage,
@@ -93,6 +93,8 @@ export class SkillParserService {
         : {}),
     });
 
+    for (const tool of runtime.tools)
+      skillToolBinding(tool, runtime.mcpServers);
     return {
       ...pinned,
       ...(runtime.title ? {catalogTitle: runtime.title} : {}),

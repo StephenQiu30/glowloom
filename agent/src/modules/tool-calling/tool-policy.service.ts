@@ -1,3 +1,4 @@
+import type {skillToolScope} from '../skill/skill-definition.loader.js';
 import {Injectable} from '@nestjs/common';
 import {z} from 'zod';
 import type {SkillRole} from '../skill/skill.types.js';
@@ -67,6 +68,25 @@ export interface ToolAccessContext {
  */
 @Injectable()
 export class ToolPolicyService {
+  restrictSkill<T>(
+    tools: Record<string, T>,
+    scope: ReturnType<typeof skillToolScope>,
+    role: SkillRole,
+  ) {
+    if (!scope) return tools;
+    const selected = this.filterTools(tools, {
+      role: ('role' in scope && scope.role) || role,
+      declaredTools: scope.tools,
+    });
+    return scope.readOnly
+      ? Object.fromEntries(
+          Object.entries(selected).filter(
+            ([, resource]) => resolveToolEffect(resource) === 'read',
+          ),
+        )
+      : selected;
+  }
+
   filterStepTools<T>(
     tools: Record<string, T>,
     step: {role: SkillRole; kind: string; allowedTools: readonly string[]},

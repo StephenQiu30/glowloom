@@ -188,6 +188,24 @@ export class PlanCheckpointRepository {
     });
   }
 
+  // A non-DAG run has a single execution boundary. It is never a resumable plan.
+  async recordRunOperation(
+    runId: string,
+    owner: string,
+    operation: OperationCheckpoint,
+    receiptId?: string,
+  ) {
+    return this.recordOperation(
+      runId,
+      owner,
+      'pi:run',
+      1,
+      'run',
+      operation,
+      receiptId,
+    );
+  }
+
   async recordOperation(
     runId: string,
     owner: string,
@@ -202,6 +220,23 @@ export class PlanCheckpointRepository {
       const where = {
         runId_planId_version_stepId: {runId, planId, version, stepId},
       };
+      if (planId === 'pi:run' && !receiptId) {
+        await tx.planStep.createMany({
+          data: [
+            {
+              runId,
+              planId,
+              stepId,
+              version,
+              ordinal: 0,
+              state: 'running',
+              definition: {requiresWrite: true},
+              capabilityDigest: 'pi:run:v1',
+            },
+          ],
+          skipDuplicates: true,
+        });
+      }
       const row = await tx.planStep.findUniqueOrThrow({
         where,
         select: {operations: true, state: true},
@@ -348,7 +383,7 @@ export class PlanCheckpointRepository {
         where: {runId},
         orderBy: {version: 'desc'},
       });
-      if (!latest) return;
+      if (!latest || latest.planId === 'pi:run') return;
       const {version, planId} = latest;
       const rows = await tx.planStep.findMany({
         where: {runId, planId, version},

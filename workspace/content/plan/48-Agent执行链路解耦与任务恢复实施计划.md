@@ -162,6 +162,12 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 - [前端计划回放](../../../frontend/tests/unit/task-plan-state.test.ts)与对话状态、消息线程共 42 项通过。浏览器通过本地 Vite 模拟接口注入已提交事件，未连接生产环境。页面回放依赖快照携带的事件，长历史截断后仍需验证游标补读。
 - 未启用新远端服务或真实收费生成。普通任务暂停与恢复、原业务回执接入动态 DAG、三入口主角色联验与 A2A 独立验收仍未完成。
 
+### 2026-12-16 本地回归
+
+- [执行回归](../../../agent/tests/agent-execution.test.ts)覆盖委派请求身份、截断时禁止派发、同轮签名、无进展停止、Skill 收窄、公开进度及质检缺口。普通 Pi 写入复用步骤日志与原回执查询。意图、规划和质检接入 Run 的模型预算。超过 2,000 字符的交付保留全文，只做确定性校验。
+- 依赖以 [Agent 锁文件](../../../agent/pnpm-lock.yaml) 为准。NestJS 12.6.3、Pi 1.10.0、AI SDK 7.1.5、Temporal 1.28.0 完成构建与本地回归。保留 Node 24 类型、TypeScript 6.0.3 和 Prisma 7.10.1。
+- 隔离 PostgreSQL、Temporal 下 41 个 Jest 套件通过，238 项通过，1 项独立画布用例在隔离 Redis 和画布夹具下由 Go 的 TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor 联验通过。TestBusinessMCPAgentInterop 启用竞态检查通过。外部 MCP 使用本地模拟服务，模型使用夹具，未做真实收费调用、线上 A2A 或生产验收。
+
 ## 5. 交付检查与遗留事项
 
 - 现有 Requirement、Design、PRD 与 Plan 已补齐四模块和委派的追溯关系；接口、执行路径与验收尚未实现或验证。

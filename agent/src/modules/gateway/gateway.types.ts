@@ -1,4 +1,4 @@
-import type {ModelMessage} from 'ai';
+import type {AssistantModelMessage, ModelMessage} from 'ai';
 import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
@@ -75,6 +75,8 @@ export interface GatewayToolCallResult {
 }
 
 export interface GatewayTextInput {
+  /** In-memory only. Never serialize native assistant parts to public frames. */
+  onAssistantMessage?: (message: AssistantModelMessage) => void;
   identity: GatewayDispatchIdentity;
   requestId: string;
   idempotencyKey: string;

@@ -4,10 +4,12 @@ import {z} from 'zod';
 import {
   OfficialMcpClient,
   type MCPClient,
+  type McpExecutableTool,
 } from '../../infrastructure/go-business/business-mcp.client.js';
 import {
   DomainError,
   domainToolName,
+  domainToolInputSchema,
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
 
@@ -105,6 +107,36 @@ export class McpServiceRegistry {
     return pins;
   }
 
+  /** Capture the approved remote schema at admission; execution compares a fresh discovery. */
+  async pinExternalSchemas(
+    domain: DomainSnapshot,
+    project: string,
+    timeout: number,
+  ) {
+    if (!domain.mcpBindings) return;
+    const clients: MCPClient[] = [];
+    try {
+      const tools = await this.discover(domain, project, clients, timeout);
+      for (const dependency of domain.contract.tools) {
+        if (!dependency.server || dependency.server === 'glowloom') continue;
+        const name = domainToolName(dependency);
+        const resource = tools[name];
+        if (!resource) {
+          if (dependency.optional && domain.allowPartial) continue;
+          throw new DomainError(
+            'domain_dependency_unavailable',
+            '外部只读工具不可用：' + name,
+          );
+        }
+        dependency.inputSchema = domainToolInputSchema.parse(
+          await resource.inputSchema.jsonSchema,
+        );
+      }
+    } finally {
+      await Promise.allSettled(clients.map(client => client.disconnect()));
+    }
+  }
+
   async authorize(
     pins: NonNullable<DomainSnapshot['mcpBindings']>,
     project: string,
@@ -127,7 +159,7 @@ export class McpServiceRegistry {
     clients: MCPClient[],
     timeout: number,
   ) {
-    const available: Record<string, unknown> = Object.create(null);
+    const available: Record<string, McpExecutableTool> = Object.create(null);
     if (!domain.mcpBindings) return available;
     const services = await this.authorize(domain.mcpBindings, project);
     await Promise.all(
@@ -149,7 +181,9 @@ export class McpServiceRegistry {
           },
         });
         clients.push(client);
-        const tools = await client.listTools().catch(() => ({}));
+        const tools: Awaited<ReturnType<typeof client.listTools>> = await client
+          .listTools()
+          .catch(() => ({}));
         for (const [key, tool] of Object.entries(tools)) {
           const grant = service.tools.find(
             t => key === service.id + '_' + t.name,
@@ -173,6 +207,8 @@ export class McpServiceRegistry {
             .safeParse(tool.mcp ?? {});
           if (
             !metadata.success ||
+            (metadata.data.annotations?.readOnlyHint !== true &&
+              metadata.data._meta?.effect !== 'read') ||
             metadata.data.annotations?.readOnlyHint === false ||
             metadata.data.annotations?.destructiveHint ||
             (metadata.data._meta?.effect &&

@@ -62,6 +62,15 @@ function mapProtocolForReasoning(
   return protocol;
 }
 
+function validArguments(
+  input: unknown,
+  invalid?: boolean,
+): input is Record<string, unknown> {
+  return (
+    !invalid && !!input && typeof input === 'object' && !Array.isArray(input)
+  );
+}
+
 function buildAiSdkTools(
   specs: readonly GatewayToolSpec[] | undefined,
 ): ToolSet | undefined {
@@ -227,6 +236,9 @@ export class GatewayOrchestratorService {
       maxOutputTokens: input.maxOutputTokens ?? null,
       temperature: input.temperature ?? null,
       reasoningEffort: input.reasoningEffort ?? 'none',
+      ...(input.reasoningBudgetTokens !== undefined
+        ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
+        : {}),
     });
 
     const dispatch = await this.claimDispatch(
@@ -354,16 +366,23 @@ export class GatewayOrchestratorService {
           skipBridgeSettlement: Boolean(input.preResolvedPlan),
         });
 
-        const toolCalls: GatewayToolCallResult[] = (result.toolCalls ?? []).map(
-          tc => ({
+        const native = result.response?.messages?.findLast(
+          m => m.role === 'assistant',
+        );
+        if (native) input.onAssistantMessage?.(native);
+        const toolCalls: GatewayToolCallResult[] = [];
+        let invalidCall = false;
+        for (const tc of result.toolCalls ?? []) {
+          if (tc.providerExecuted || !validArguments(tc.input, tc.invalid)) {
+            invalidCall = true;
+            break;
+          }
+          toolCalls.push({
             toolCallId: tc.toolCallId,
             toolName: tc.toolName,
-            input:
-              typeof tc.input === 'object' && tc.input !== null
-                ? (tc.input as Record<string, unknown>)
-                : {},
-          }),
-        );
+            input: tc.input,
+          });
+        }
 
         return {
           dispatchId: dispatch.id,
@@ -371,8 +390,10 @@ export class GatewayOrchestratorService {
           ...(providerRequestId ? {providerRequestId} : {}),
           text: result.text ?? '',
           reasoning: result.reasoningText ?? '',
-          toolCalls,
-          finishReason: String(result.finishReason ?? 'stop'),
+          toolCalls: invalidCall ? [] : toolCalls,
+          finishReason: invalidCall
+            ? 'error'
+            : String(result.finishReason ?? 'stop'),
           usage: normalized,
           rawUsage: rawRecord,
           settlementStatus,
@@ -464,6 +485,9 @@ export class GatewayOrchestratorService {
       maxOutputTokens: input.maxOutputTokens ?? null,
       temperature: input.temperature ?? null,
       reasoningEffort: input.reasoningEffort ?? 'none',
+      ...(input.reasoningBudgetTokens !== undefined
+        ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
+        : {}),
     });
 
     const dispatch = await this.claimDispatch(
@@ -552,6 +576,7 @@ export class GatewayOrchestratorService {
           : AbortSignal.timeout(deadlineMs),
       });
 
+      let invalidCall = false;
       for await (const part of stream.fullStream) {
         if (part.type === 'text-delta') {
           emittedAnyChunk = true;
@@ -570,6 +595,13 @@ export class GatewayOrchestratorService {
             reasoningDelta: part.text,
           };
         } else if (part.type === 'tool-call') {
+          if (
+            part.providerExecuted ||
+            !validArguments(part.input, part.invalid)
+          ) {
+            invalidCall = true;
+            continue;
+          }
           emittedAnyChunk = true;
           yield {
             dispatchId: dispatch.id,
@@ -578,10 +610,7 @@ export class GatewayOrchestratorService {
             toolCall: {
               toolCallId: part.toolCallId,
               toolName: part.toolName,
-              input:
-                typeof part.input === 'object' && part.input !== null
-                  ? (part.input as Record<string, unknown>)
-                  : {},
+              input: part.input,
             },
           };
         } else if (part.type === 'error') {
@@ -600,6 +629,10 @@ export class GatewayOrchestratorService {
         ]);
       const {normalized, rawRecord} =
         this.usageNormalizer.normalizeLanguageUsage(usageRaw, providerMetadata);
+      const native = responseMeta?.messages?.findLast(
+        m => m.role === 'assistant',
+      );
+      if (native) input.onAssistantMessage?.(native);
       const providerRequestId = responseMeta?.id;
       const settlementStatus = await this.settleAndFinalize({
         identity: input.identity,
@@ -621,7 +654,7 @@ export class GatewayOrchestratorService {
         dispatchId: dispatch.id,
         attemptId,
         frameType: 'finish',
-        finishReason: String(finishReason ?? 'stop'),
+        finishReason: invalidCall ? 'error' : String(finishReason ?? 'stop'),
         ...(providerRequestId ? {providerRequestId} : {}),
         usage: normalized,
         rawUsage: rawRecord,

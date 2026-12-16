@@ -127,6 +127,21 @@ it('loads two project-approved MCP services with the same tool name, intersects 
     const pins = await registry.pin(contract, project, false);
     if (!pins) throw new Error('Missing pins');
     const domain = {...base, contract, mcpBindings: pins};
+    const admitted = {
+      ...domain,
+      contract: {
+        ...contract,
+        tools: dependencies.map(dep => ({
+          ...dep,
+          inputSchema: {type: 'object' as const, not: {}},
+        })),
+      },
+    };
+    await registry.pinExternalSchemas(admitted, project, 2000);
+    expect(admitted.contract.tools.map(t => t.inputSchema)).toEqual([
+      schema,
+      schema,
+    ]);
     const live = await registry.discover(domain, project, clients, 2000);
     const shadowed: Record<string, unknown> = {
       ...live,

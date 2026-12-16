@@ -11,7 +11,7 @@ status: migrating
 
 ### 1.1 目标与独立服务定位
 
-将 **`agent` 建设为完全独立运行、独立部署、独立扩缩容的 Node.js 24 TypeScript 服务（镜像 `glowloom/agent`）**，在统一 NestJS 11 工程骨架内以 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）** 作为唯一 ORM 数据访问层，并基于 **Vercel AI SDK Core（`ai` + `@ai-sdk/*`）** 补全织光**AI 运行时网关（`GatewayModule`）**：
+将 **`agent` 建设为完全独立运行、独立部署、独立扩缩容的 Node.js 24 TypeScript 服务（镜像 `glowloom/agent`）**，在统一 NestJS 12 工程骨架内以 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）** 作为唯一 ORM 数据访问层，并基于 **Vercel AI SDK Core（`ai` + `@ai-sdk/*`）** 补全织光**AI 运行时网关（`GatewayModule`）**：
 
 1. **独立服务边界（零耦合部署与运行）**：
    - `agent/` 拥有独立的 `package.json`、冻结锁文件、`Dockerfile`（只读根文件系统）、环境变量命名空间与 CI/CD 门禁，仅通过强类型双向 gRPC（`:4402`）和受控内部 MCP 与 Go 单体交互，通过 Fastify 5（`:4401`）暴露探针（`/healthz`、`/readyz`），不向浏览器直接暴露端口。
@@ -31,7 +31,7 @@ status: migrating
   - **项目资料读取**按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
 - **代码与目录规范硬约束**：
   - 严格遵循 **Google TypeScript Style Guide**（Strict ESM、NodeNext `.js` 相对扩展名、具名导出、`import type`、单引号、`PascalCase`/`lowerCamelCase`/`kebab-case`、接口无 `I` 前缀、禁 `any`、禁手写 `index.ts` barrel、禁无职责 `utils`）。
-  - 严格遵循 **NestJS 11 官方模块化分层规范**（`@Module()` 边界清晰、薄 Controller、Service 编排用例、Repository 封装 Prisma、显式 Injection Token、使用 `ZodValidationPipe`，禁用 `class-validator`/`class-transformer`/Swagger/`@nestjs/axios`）。
+  - 严格遵循 **NestJS 12 官方模块化分层规范**（`@Module()` 边界清晰、薄 Controller、Service 编排用例、Repository 封装 Prisma、显式 Injection Token、使用 `ZodValidationPipe`，禁用 `class-validator`/`class-transformer`/Swagger/`@nestjs/axios`）。
   - **Temporal Workflow 沙箱纯洁性**：`workflows/` 严禁导入 `@nestjs/*`、`reflect-metadata`、`@prisma/client`、`generated/prisma`、`pg`、`ioredis`、`undici` 或任何网络/文件 I/O，由 AST 边界单测强制拦截。
   - **出站网络统一收口**：全仓除 `OutboundHttpService`（基于 `undici`）外严禁裸调全局 `fetch()`。
 
@@ -74,7 +74,7 @@ sequenceDiagram
 | 公开 `/api/ai/*` | Go 受理外接 SDK 请求后经 `AiRuntimeGateway` gRPC 调 Agent | Go 校验调用身份，Agent 执行流式推理与用量归集 |
 | 普通生图、生视频 | Go 保留浏览器的报价与确认协议，经 `AgentRuntime.AdmitDirectCreation` 将结构化单项或批量命令交给 Agent | Agent 经 `AgentBusiness.ExecuteDirectCreation` 调用 Go 的原报价与确认逻辑。普通模式无需创建 Run 或调用语言模型 |
 | Agent 模式生图、生视频 | Agent 在 Run 内通过授权工具完成报价与提案，获得创作者批准后提交原报价 | Go 复用普通模式的报价、积分冻结、入队、供应商回执、归档和结算能力。任务关联 `run_id`，普通模式无法确认 Agent 所属报价 |
-| Pi 主 Agent / 领域专家多步工具循环 | `PiStreamAdapterService` 直接调用进程内 `GatewayOrchestratorService` | 同轮多步 Tool Calling 保真 `thinking` 与 `providerMetadata(signature)`，实时推 `assistant.reasoning.delta` 与 `assistant.text.delta`，父子调用共用 Run 预算 |
+| Pi 主 Agent / 领域专家多步工具循环 | `PiStreamAdapterService` 直接调用进程内 `GatewayOrchestratorService` | 同轮多步 Tool Calling 保真 `thinking` 与 `providerMetadata(signature)`，通过 `assistant.reasoning.delta` 发布角色进度，正文经 `assistant.text.delta` 发布，父子调用共用 Run 预算 |
 | 主路建连前失败安全换路 | 首选渠道发送前建连拒绝或超时未发出 | 确认 `status='prepared'` 且未向网络发出字节时，释放原槽位并在同一截止时间内选独立备用渠道记第 2 条 `attempt`（最多补尝试 1 次） |
 | 发送后断流或进程崩溃 | 网络已发出字节后超时、响应丢失或容器重启 | 立即将 `attempt` 标记 `unknown` 并阻断自动补发；恢复任务按 `provider_request_id` / 原尝试向 Go 查单或等待采购对账 |
 | 异步媒体任务（如 Seedance 2.0） | 创作者批准报价清单后由 Temporal Activity 调 `DispatchMediaTask` | 按稳定操作 ID 派发并落库上游任务 ID；Go 收到供应商回调先落业务回执再发 Temporal Signal 唤醒，缺回调由持久计时器受限回查 |
@@ -90,7 +90,7 @@ sequenceDiagram
 
 ## 4. 详细设计
 
-### 4.1 独立 Agent 服务的 Google TS + NestJS 11 标准目录组织
+### 4.1 独立 Agent 服务的 Google TS + NestJS 12 标准目录组织
 
 通用目录与模块依赖见[设计48](48-Agent服务Pi架构与技术选型设计.md#agent-resource-layout)，NestJS 规范见[PROJECT](../../PROJECT.md#nestjs-服务)。网关由 `transport/grpc` 接收调用，`modules/gateway` 处理选路、派发、用量归一与回执，`infrastructure/prisma` 管理数据库连接。恢复先核对原派发身份和供应商回执。
 

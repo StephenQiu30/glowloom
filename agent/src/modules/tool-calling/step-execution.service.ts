@@ -90,6 +90,7 @@ export function observeStepToolExecution<T>(
     journal?: OperationJournal;
   },
 ) {
+  let unconfirmed = false;
   let reads = 0;
   const evidence = new Set<string>();
   let attempted = 0;
@@ -123,6 +124,7 @@ export function observeStepToolExecution<T>(
           receipt?.forEach(key => evidence.add(key));
           return result;
         }
+        if (unconfirmed) throw new Error('plan_step_write_receipt_unconfirmed');
         attempted += 1;
         // Rebuilding the same frozen step must preserve identity even if Pi regenerates call IDs.
         // The owner compares argument hashes separately and rejects a changed payload.
@@ -145,7 +147,10 @@ export function observeStepToolExecution<T>(
                   .digest('hex'),
               }
             : context,
-        );
+        ).catch((error: unknown) => {
+          unconfirmed = true;
+          throw error;
+        });
         if (hasReceipt(name, result)) confirmed += 1;
         return result;
       },

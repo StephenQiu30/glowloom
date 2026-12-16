@@ -61,25 +61,7 @@ export class CriticGateService {
       );
     }
 
-    // 2. Honest disclosure guard for failed/skipped DAG steps (BR-ORCH-05).
-    const incompleteSteps = (input.plan?.steps ?? []).filter(
-      s => s.status === 'failed' || s.status === 'skipped',
-    );
-    if (incompleteSteps.length > 0) {
-      const missingNotice = incompleteSteps
-        .map(
-          s =>
-            `- 「${s.title}」（${s.status === 'skipped' ? '已跳过' : '未完成'}${s.errorCode ? `：${s.errorCode}` : ''}）`,
-        )
-        .join('\n');
-      if (!text.includes('未完成') && !text.includes('已跳过')) {
-        text = `${text}\n\n> 以下计划步骤未完全执行，请知悉：\n${missingNotice}`;
-        adjusted = true;
-        notes.push('appended_incomplete_step_disclosure');
-      }
-    }
-
-    // 3. Optional lightweight LLM L3 constraint check (only for multi-step DAG with L3 constraints).
+    // 2. Optional lightweight LLM L3 constraint check (only for multi-step DAG with L3 constraints).
     if (
       input.plan &&
       input.confirmedConstraints &&
@@ -88,6 +70,7 @@ export class CriticGateService {
       input.identity &&
       input.modelKey &&
       input.modelKey !== 'default' &&
+      text.length <= 2000 &&
       text.length > 0
     ) {
       try {
@@ -97,7 +80,7 @@ export class CriticGateService {
             .slice(0, 8)
             .map(c => `- ${c}`)
             .join('\n')}`,
-          `待交付草稿：\n${text.slice(0, 2000)}`,
+          `待交付草稿：\n${text}`,
           '如果草稿完全遵守项目约定且没有明显遗漏用户子目标，请仅回复 OK；若存在明确冲突，请直接输出修正后的完整中文答复（保持原有合法 [E*] 编号，严禁编造新编号）。',
         ].join('\n\n');
         const digest = createHash('sha256')
@@ -121,9 +104,10 @@ export class CriticGateService {
         });
         const trimmed = checked.text.trim();
         if (
+          (!checked.finishReason || checked.finishReason === 'stop') &&
           trimmed.length > 0 &&
           !/^ok[.。!！]?$/i.test(trimmed) &&
-          trimmed.length >= Math.min(40, Math.floor(text.length * 0.4))
+          trimmed.length >= Math.floor(text.length * 0.8)
         ) {
           const rechecked = this.citationVerifier.verifyAndClean(
             trimmed,
@@ -135,6 +119,24 @@ export class CriticGateService {
         }
       } catch {
         // Safe pass-through on timeout or gateway unavailability.
+      }
+    }
+
+    // 3. Honest disclosure guard for failed/skipped DAG steps (BR-ORCH-05).
+    const incompleteSteps = (input.plan?.steps ?? []).filter(
+      s => s.status === 'failed' || s.status === 'skipped',
+    );
+    if (incompleteSteps.length > 0) {
+      const missingNotice = incompleteSteps
+        .map(
+          s =>
+            `- 「${s.title}」（${s.status === 'skipped' ? '已跳过' : '未完成'}${s.errorCode ? `：${s.errorCode}` : ''}）`,
+        )
+        .join('\n');
+      if (!text.includes(missingNotice)) {
+        text = `${text}\n\n> 以下计划步骤未完全执行，请知悉：\n${missingNotice}`;
+        adjusted = true;
+        notes.push('appended_incomplete_step_disclosure');
       }
     }
 

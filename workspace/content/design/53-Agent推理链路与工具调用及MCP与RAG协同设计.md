@@ -66,7 +66,7 @@ sequenceDiagram
     loop Step 1..N (受 maxModelRequests / maxToolSteps 约束)
         PI->>AI: streamFn(messages含本轮signature, tools, providerOptions)
         AI-->>PI: reasoning-delta (CoT) + tool-call / text-delta
-        PI->>SVC: ReasoningSanitizer 脱敏（屏蔽凭证与内部路径）
+        PI->>SVC: 报告角色进度，原生推理块仅在同轮使用
         SVC-->>UI: 推送 assistant.reasoning.delta / assistant.text.delta
         alt 模型发出 tool-call
             PI->>MCP: 执行 ToolPolicy 放行的工具（携带 RunIdentityHeaders）
@@ -78,7 +78,7 @@ sequenceDiagram
     end
 
     SVC->>SVC: DeliveryRegistry 按 glowloom.delivery 策略校验
-    SVC->>DB: 持久化 kind='reasoning'(脱敏) 与 kind='assistant' + ContextManifest
+    SVC->>DB: 持久化 kind='reasoning'(角色进度) 与 kind='assistant' + ContextManifest
     SVC-->>UI: 推送 run.completed
 ```
 
@@ -109,7 +109,7 @@ flowchart TD
 
 | 决策 ID | 主题 | 采纳方案 | 淘汰方案与放弃理由 | 复评条件 |
 | --- | --- | --- | --- | --- |
-| `DEC-AGRT-01` | **CoT 思考链生命周期管理** | **同轮多步工具循环内保真（含 `providerMetadata.signature`），跨轮组装 LLM Context 时彻底剥离；UI 展示与落库前经 `ReasoningSanitizerService` 脱敏** | ① 全量历史思考链回灌：Token 费用指数膨胀且诱发模型复读旧推理错误；② 完全丢弃思考链：破坏 Anthropic Extended Thinking / OpenAI Responses 多步工具签名校验，且创作者无法审查审稿依据 | 上游供应商取消同轮 thinking signature 要求或引入原生推理压缩协议 |
+| `DEC-AGRT-01` | **CoT 思考链生命周期管理** | **同轮多步工具循环内保真（含 `providerMetadata.signature`），跨轮组装 LLM Context 时彻底剥离；公开流与历史只保留按角色生成的进度摘要** | ① 全量历史思考链回灌：Token 费用指数膨胀且诱发模型复读旧推理错误；② 完全丢弃思考链：破坏 Anthropic Extended Thinking / OpenAI Responses 多步工具签名校验，且创作者无法审查审稿依据 | 上游供应商取消同轮 thinking signature 要求或引入原生推理压缩协议 |
 | `DEC-AGRT-02` | **ReAct 推理内核与模型接入** | **Pi (`@earendil-works/pi-agent-core`) 负责 ReAct 步进循环与角色切换 + Vercel AI SDK 负责统一多模型 `streamFn`（经 Go 受权网关）** | 使用 Mastra Agent/Workflow 封装：依赖树重、与 Zod v4 / NestJS DI / Temporal 原生沙箱存在版本与抽象冲突，已于 Phase 1 全量移除 | Pi 上游停止维护或 Vercel AI SDK 原生提供等价受控状态机 |
 | `DEC-AGRT-03` | **MCP 协议客户端选型** | **直接使用官方 `@modelcontextprotocol/sdk`（Streamable HTTP），封装 `McpSessionManagerService` 统一连接、超时与 `finally` 释放** | 继续使用 `@mastra/mcp`：跟随 Mastra 引入非必要传输封装与依赖锁死；协议更新滞后于 MCP 官方规范 | 无；保持跟随官方 MCP SDK 主线 |
 | `DEC-AGRT-04` | **Tool Calling 权限与动态 Skill 绑定** | **四重交集（Role ∩ Skill ∩ MCP ∩ HITL）+ 零硬编码 `SKILL.md` (`metadata['glowloom.*']`) + `DeliveryRegistryService` 按交付策略路由** | 保留 `agent/capabilities/` + `domain.json` + 前后端按 Skill 名称 `if/else`：双轨元数据割裂，每次新增 Skill 均需改三端代码 | 未来引入第三方托管可执行代码插件时，需另行评审隔离沙箱合同 |
@@ -151,13 +151,20 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 1. **同轮多步 ReAct 循环内（In-Loop）**：模型返回 `reasoning` + `providerMetadata`（如 Anthropic `signature`）后发出 `tool-call` 时，循环内存必须完整保留该 `assistant` 思考块与签名并回传给下一步模型调用，防止多步工具调用因签名断裂报错。`pi-producer.service.ts` 将 `ReasoningPolicyService` 解析出的 `providerOptions` 与 `timeout: { stepMs, chunkMs }` 透传至 `pi-stream.adapter.ts` / `pi-gateway.adapter.ts`；当 `GatewayOrchestratorService` 就绪时，Pi 默认经 `PiGatewayAdapter` 统一走独立网关派发与结算（支持 `GLOWLOOM_PI_USE_ORCHESTRATOR=false` 灰度回退）。
 2. **流式协议、错误契约与持久化（Persist & Stream）**：
    - `pi-stream.adapter.ts` 与 `pi-gateway.adapter.ts` 严格遵守 `pi-agent-core` 的 `StreamFn` 契约：流式输出先发射 `{ type: 'start', partial }` 再推送 `thinking_delta` / `text_delta`，任何上游错误或取消均封装为 `stopReason: 'error' | 'aborted'` 事件流而非裸抛异常。
-   - `pi-producer.service.ts` 订阅 `runAgentLoop` 的 `emit` 回调（`GLOWLOOM_PI_STREAMING` 默认开启，可显式设为 `false` 回退非流式；`PiGatewayAdapter` 同步实施 `stepMs` + `chunkMs` 单块空闲超时保护），经 `ReasoningSanitizerService.redactForUi()` 脱敏后向 `RunEventBus` 实时发布非持久化临时流事件（`id = ephemeral:<runId>:<seq>`：`assistant.reasoning.start/delta/end`、`assistant.text.delta`、`tool.started/completed`、`delegation.started/completed`、`canvas.scene.applied`）；Go SSE 代理（`public.go`）对高频临时帧按 `500ms` 时间窗节流权威与证据复核、对提交帧保持逐帧强校验；前端 SSE 客户端放行 `ephemeral:*` 临时帧且不覆盖持久化 `Last-Event-ID` 断点游标。
-   - Run 完成事务将脱敏思考链持久化为 `agent.service_public_messages(kind='reasoning')` 供刷新折叠回看，同时支持主 Agent 遭遇 `stopReason === 'length'` 截断时在剩余步数预算内自动续写 1 次。
+   - `pi-producer.service.ts` 订阅 `runAgentLoop` 的 `emit` 回调（`GLOWLOOM_PI_STREAMING` 默认开启，可显式设为 `false` 回退非流式；`PiGatewayAdapter` 同步实施 `stepMs` + `chunkMs` 单块空闲超时保护），由 `ReasoningProgress` 按角色产生固定进度，正文先过滤跨片段的内联推理块，再向 `RunEventBus` 实时发布非持久化临时流事件（`id = ephemeral:<runId>:<seq>`：`assistant.reasoning.start/delta/end`、`assistant.text.delta`、`tool.started/completed`、`delegation.started/completed`、`canvas.scene.applied`）；Go SSE 代理（`public.go`）对高频临时帧按 `500ms` 时间窗节流权威与证据复核、对提交帧保持逐帧强校验；前端 SSE 客户端放行 `ephemeral:*` 临时帧且不覆盖持久化 `Last-Event-ID` 断点游标。
+   - Run 完成事务将去重后的角色进度摘要持久化为 `agent.service_public_messages(kind='reasoning')` 供刷新折叠回看，同时支持主 Agent 遭遇 `stopReason === 'length'` 截断时在剩余步数预算内自动续写 1 次。
 3. **跨轮对话装配（Cross-Turn）**：下一轮用户发问时，`ContextAssemblerService` 调用 `ReasoningSanitizerService.stripReasoningFromCrossTurnHistory()` 彻底过滤所有历史 `kind === 'reasoning'` 消息，只保留 `user` 与 `assistant` 最终答复进入新一轮 LLM 上下文。
 
 ---
 
 #### 4.1.4 Pi ReAct 步进合同
+
+| 边界 | 协议与 SDK | 织光装配及失败处理 | 验证入口 |
+| --- | --- | --- | --- |
+| 模型调用 | Pi 1.10.0、AI SDK 7.1.5 | 以 Run、委派标识和轮次区分模型请求。主循环沿用原键。截断或异常终止禁止派发。连续三轮相同单次读取且结果未变时停止，等待和状态轮询另计。 | `agent-execution.test.ts` |
+| 工具写入 | MCP 2025-11-25、TS SDK 1.32.2、Go SDK 1.8.0 | 版本化 Go 写操作先记录操作身份，再发起调用。普通循环在 `plan_steps` 使用 `pi:run` 记录回执，不能作为 DAG 恢复。结果未知先回查原请求，禁止自动重发。 | `business-mcp.test.ts`、`session-approval.test.ts` |
+| Skill | SKILL.md 与项目 metadata | 单个外部服务可通过 `glowloom.mcp_servers` 绑定短工具名。多服务时 `glowloom.tools` 使用 `mcp__服务名__工具名`，内部工具可显式限定为 glowloom。按项目登记、只读声明和实时 Schema 校验，歧义时拒绝。激活只可收窄原有权限。 | `mcp-registry.test.ts`、`agent-execution.test.ts` |
+
 
 <a id="react-step-loop"></a>
 
@@ -280,7 +287,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 
 | 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
 | --- | --- | --- | --- |
-| **CoT 思考链包含敏感凭据或超长输出** | 日志或前端流中严禁出现密钥/内网路径 | `ReasoningSanitizerService` 在流式推送与持久化前强制正则脱敏并按字节/字符上限截断 | 非常规自定义凭据格式可能漏匹配；结合 Go 侧密钥不进模型原则双层兜底 |
+| **CoT 思考链包含敏感凭据或超长输出** | 日志或前端流中严禁出现密钥/内网路径 | 原生推理与签名仅在同轮内存中使用，公开角色进度由宿主生成 | 非常规自定义凭据格式可能漏匹配；结合 Go 侧密钥不进模型原则双层兜底 |
 | **多步 ReAct 断流或部分 tool-call 参数截断** | 工具调用未完成即断连或超时 | 未收到完整可校验的 Zod 工具参数前零副作用派发；超过 `stepTimeoutMs` / `chunkTimeoutMs` 中止当前步并可按原运行身份重试 | 非幂等外部副作用依赖 Go 侧稳定操作 ID（`operation_id`）去重 |
 | **Go `AgentBusiness` gRPC 暂不可达** | Agent 启动或运行期拉取 DB Skill 失败 | `main.ts` 中的 `DbSkillProvider` 捕获异常记 `warn` 并降级回本地内置 `resources/skills/`，保障核心创作链路不中断；仅依赖 DB 私有 Skill 的运行在受理期明确返回不可用 | 降级期间新发布的市场/项目私有 Skill 暂不可见；配合 `/readyz` 与告警及时发现 |
 | **Go 内部或外部 MCP 断连/超时** | 工具发现为空或调用报错 | `McpSessionManagerService` 捕获异常并确保 `finally` 释放连接；必需工具缺失时按 `DomainError(domain_dependency_unavailable)` 显式告知创作者，可选工具缺失则降级并标明证据缺口 | 外部第三方 MCP 延迟抖动；限制外部 MCP 仅只读且强制单次调用超时 |
@@ -295,7 +302,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 
 | SRS ID | 设计章节或 DEC ID | 技术保证与验证条件 | 对应 PRD 或 Plan |
 | --- | --- | --- | --- |
-| `FR-AGV2-01` / `FR-AGV2-02` | §4.4.2 · `DEC-AGRT-06` | NestJS 11 + Fastify 5 + `ts-proto` 强类型 gRPC 混合服务启动、鉴权拦截、流式事件与优雅退出；`tests/nestjs-hybrid-transport.test.ts`、`tests/grpc-and-health.test.ts`、`tests/server-shutdown.test.ts` 与 Go `internal/agent/adapter/grpc/business_server_test.go` 通过 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43 T-AGV2-20](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
+| `FR-AGV2-01` / `FR-AGV2-02` | §4.4.2 · `DEC-AGRT-06` | NestJS 12 + Fastify 5 + `ts-proto` 强类型 gRPC 混合服务启动、鉴权拦截、流式事件与优雅退出；`tests/nestjs-hybrid-transport.test.ts`、`tests/grpc-and-health.test.ts`、`tests/server-shutdown.test.ts` 与 Go `internal/agent/adapter/grpc/business_server_test.go` 通过 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43 T-AGV2-20](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 | `FR-AGV2-03` / `FR-AGV2-11` | §4.3.2 · `DEC-AGRT-04` | 删除 `capabilities/` 后 32 个标准 `resources/skills/` 自动发现、单包损坏隔离、三层优先级覆盖、`pnpm skills:sync -- --dry-run` 幂等记录、零硬编码 `DeliveryRegistryService` 与前端目录动态匹配；`tests/skill-and-delivery.test.ts` 与前端 `script-panel.test.tsx` / `conversation-state.test.ts` 通过 | [PRD34 AC-AGV2-10](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 | `FR-AGV2-04` / `FR-AGV2-06` | §4.1 · §4.2 · `DEC-AGRT-01` · `DEC-AGRT-02` | 多供应商 `ReasoningPolicyService` 参数映射、`ReasoningSanitizerService` 敏感信息脱敏与跨轮 `reasoning` 剥离、`ContextAssemblerService` 8 层优先级与 Token 预算裁剪；`tests/reasoning-and-context.test.ts` 通过 | [PRD34 AC-AGV2-11](../prd/34-Agent服务架构重构与技术选型.md#ai-runtime-gateway-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc) |
 | `FR-AGV2-05` / `FR-AGV2-07` | §4.3.1 · §4.4.1 · `DEC-AGRT-03` | 官方 `@modelcontextprotocol/sdk` 连接管理、四重交集 `ToolPolicyService` 校验、计费动作 HITL 挂起与恢复；`tests/mcp-registry.test.ts`、`tests/session-approval.test.ts`、`tests/workflow-hitl.test.ts` 通过（隔离 PostgreSQL + Temporal 实测套件需配置 `GLOWLOOM_TEST_*` 环境变量执行） | [PRD34 AC-AGV2-13](../prd/34-Agent服务架构重构与技术选型.md#temporal-task-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#temporal-task-poc) |
