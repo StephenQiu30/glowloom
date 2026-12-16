@@ -60,7 +60,6 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 
 存量迁移须先停写、备份并完成真实事件投递，保留源库用于回滚核验。离线命令会检查活动连线端点、输入版本、协作头、主画布登记及目标库外键。既有独立库的运维升级需核对 [Canvas 权限](../backend/db/canvas.sql) 中到期清理所需的列更新和历史清理权限。空库初始化脚本不能直接用于升级。
 
-
 切换后，Backend 的 API、任务执行器和事件消费者都必须配置 Canvas 生命周期服务。服务不可达时请求失败或进入待确认状态，禁止恢复本地读写。单库路由只由 `backend/tests/routerfixture` 装配。执行 `go test ./tests/boundaries -run TestCanvasSQLStaysWithOwner` 可检查跨模块 SQL。
 
 现有库切换前核对项目创建回执、邀请链接、授权失效触发器、生成输出序号和回收围栏。切换时解除项目主画布指向旧库的外键，归档旧 schema 并撤销应用账号访问权。恢复写入之后，不可直接切回归档库，必须先对账新增写入。Kafka 应按当前生产者的完整 topic 名建置并检查消费者积压。
