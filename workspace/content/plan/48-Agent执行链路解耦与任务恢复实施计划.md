@@ -174,9 +174,15 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 - [计划执行](../../../agent/src/modules/orchestration/plan-execution.service.ts)连接调度、[委派](../../../agent/src/modules/delegation/plan-delegation.service.ts)和[会话进度](../../../agent/src/modules/session/session-plan.service.ts)。[步骤测试](../../../agent/tests/plan-execution.test.ts)覆盖能力缺失、重规划、观测故障和已执行写入的进度保存失败。[远端审稿测试](../../../agent/tests/remote-review.test.ts)用模拟客户端验证调用前后复核原文，版本变化时禁止交付。
 - 本地对照 `8458abc5b`。六个只读步骤从 48 个候选工具中各选一个，模拟冻结、并发判定、执行与缺失检查。工具范围筛选从 42 次降至 6 次，工具集合、只读判定与用于冻结的能力信息一致。该对照未测线上模型和网络耗时。
 
+### 2026-12-16 主智能体、上下文与工具执行拆分
+
+- [会话入口](../../../agent/src/modules/session/session.service.ts)准备本轮租约、审批交接、事件和检查点。[主智能体](../../../agent/src/modules/agent/root-agent.service.ts)负责澄清、直答、计划执行和审查，并处理画布节点与逐场分镜的生成。调用方向见[设计48 §4.8](../design/48-Agent服务Pi架构与技术选型设计.md#48-agent-服务目录结构与运行资源隔离)。
+- [上下文测试](../../../agent/tests/reasoning-and-context.test.ts)验证主角色专属交付指令与共享约束的隔离。[会话回归](../../../agent/tests/canvas-skill-runtime.test.ts)使用模拟模型对照 `1101d3e71`，普通问候的装配次数从两次降至一次。规则澄清用例没有触发上下文装配或模型请求。该结果仅衡量调用次数。
+- [运行工具测试](../../../agent/tests/run-tools.test.ts)覆盖准入连接释放、部分发现失败清理、授权撤销、预算预留期间取消和审批交接。工具确认仍由审批流程执行。
+
 ## 5. 交付检查与遗留事项
 
-- 会话模块仍直接协调普通生成、画布图和整集分镜。三入口统一主角色、远程真实服务和产品交付仍需分别验收。
+- 普通生成、画布图和逐场分镜共享主智能体实例的装配方式。会话仍协调分镜进度和交付写回。三个产品入口的主角色表现、真实远程审稿和产品交付仍需分别验收。
 - 实施状态、优先级、估算、负责人和阻塞归 BACKLOG；本计划不填入未确认的排期或承诺。
 - 先评审 T-ORCH-01 的差距清单和 T-ORCH-02 的 capability contract，再按边界/写入风险拆分可合并工作；T-ORCH-03/04 可在合同冻结后并行。T-ORCH-06 依赖首条委派路径通过及 owner operation receipt。模块内失败在对应模块计划记录，跨模块问题在 Plan48 记录。
 - 如果 Temporal History 无法在当前保留周期内满足单 Run 恢复，或 Activity payload 必须保存大体量数据，应先更新需求/设计再决定存储扩展；不在执行阶段自行绕开零 DDL 约束。

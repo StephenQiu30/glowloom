@@ -1,4 +1,9 @@
-import {describe, expect, it} from '@jest/globals';
+import {describe, expect, it, jest} from '@jest/globals';
+import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
+import {
+  createContextServices,
+  RunContext,
+} from '../src/modules/context/run-context.service.js';
 import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
 import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.service.js';
@@ -6,6 +11,53 @@ import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sani
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 
 describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
+  it('keeps the producer delivery contract out of the shared expert context', async () => {
+    const services = createContextServices({});
+    const discover = jest.fn(async () => []);
+    const context = new RunContext({
+      ...services,
+      identity: {
+        actorId: 'actor',
+        orgId: 'org',
+        scopeId: 'scope',
+        projectId: 'project',
+        runId: 'run',
+      },
+      sessionId: 'session',
+      signal: new AbortController().signal,
+      modelKey: undefined,
+      modelProtocol: undefined,
+      promptDigest: 'a'.repeat(64),
+      domain: undefined,
+      packages: [],
+      explicitlySelected: true,
+      draftInstructions: 'ONLY_PRODUCER_DELIVERY',
+      memory: undefined,
+      dynamicSkills: {discover},
+      loadHistory: async () => [],
+      summarizer: undefined,
+      trace: undefined,
+      logger: createAgentLogger('error'),
+      project: {
+        constraints: ['SHARED_PROJECT_RULE'],
+        invalidationRequested: false,
+      },
+    });
+    const snapshot = await context.load();
+    const turn = await context.assemble(
+      'goal',
+      'goal',
+      snapshot,
+      undefined,
+      [],
+    );
+    expect(discover).not.toHaveBeenCalled();
+    expect(turn.context.systemPrompt).toContain('ONLY_PRODUCER_DELIVERY');
+    expect(turn.sharedInstructions).not.toContain('ONLY_PRODUCER_DELIVERY');
+    expect(turn.sharedInstructions).toContain('SHARED_PROJECT_RULE');
+    expect(turn.context.systemPrompt).toContain('SHARED_PROJECT_RULE');
+  });
+
   it('maps unified reasoning effort across Anthropic, OpenAI, Google, and OpenAI-compatible providers', () => {
     const policy = new ReasoningPolicyService();
 

@@ -1,3 +1,6 @@
+import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
+import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
 import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 import {workflowBundle} from './fixtures/workflow-bundle.js';
 import {resourceDirectory} from '../src/config/agent.config.js';
@@ -18,6 +21,7 @@ import {
 } from '../src/modules/skill/skill-definition.loader.js';
 
 import {
+  jest,
   afterAll,
   beforeAll,
   beforeEach,
@@ -38,6 +42,11 @@ afterAll(async () => {
   let db: ReturnType<typeof createPrismaDatabaseBundle>;
   let store: SessionStore;
   let service: SessionService;
+  const contextAssembler = new ContextAssemblerService(
+    new TokenBudgetService(),
+    new ReasoningSanitizerService(),
+  );
+  const assemble = jest.spyOn(contextAssembler, 'assemble');
   let replaceSession: () => SessionService;
   const firstOutput = `已完成审查并读取固定版本的阶段契约。审查编号 ${randomUUID()}`;
   const secondOutput = '复核了上游审查意见。';
@@ -53,6 +62,7 @@ afterAll(async () => {
 
   beforeEach(() => {
     requests.length = 0;
+    assemble.mockClear();
   });
 
   beforeAll(async () => {
@@ -228,6 +238,7 @@ afterAll(async () => {
         ...(temporal ? {startSessionPlan: temporal.startSessionPlan} : {}),
         eventBus,
         agentTeam: team,
+        contextAssembler,
         pipelines,
         mcpConfig: gateway,
         skills,
@@ -253,6 +264,41 @@ afterAll(async () => {
     });
     return {identity, session};
   }
+
+  it.each([
+    {goal: '帮我改写', calls: 0},
+    {goal: '你好', calls: 1},
+  ])(
+    'routes $goal without redundant model or context work',
+    async ({goal, calls}) => {
+      const {identity, session} = await createSession();
+      const accepted = await service.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal,
+        manifest: {model_key: 'test-model'},
+      });
+      const id = String(accepted.root_run_id);
+      await retryAssertion(
+        async () =>
+          expect((await service.getRun(identity, id)).state.status).toBe(
+            'completed',
+          ),
+        {timeout: 6000},
+      );
+      expect(requests).toHaveLength(calls);
+      expect(assemble).toHaveBeenCalledTimes(calls);
+      const snapshot = await service.getRun(identity, id);
+      expect(
+        snapshot.events.filter(event =>
+          ['plan.created', 'delegation.started'].includes(event.event_type),
+        ),
+      ).toEqual([]);
+    },
+    10000,
+  );
 
   (process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS ? it : it.skip)(
     'dispatches a real Session plan through Temporal, persists outputs, and replays public steps',

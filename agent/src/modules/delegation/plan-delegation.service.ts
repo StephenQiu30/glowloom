@@ -18,7 +18,7 @@ import type {
 } from './review-agent.client.js';
 import {executeRemoteReview} from './remote-review.service.js';
 
-interface PlanDelegationOptions {
+export interface PlanDelegationOptions {
   identity: RunIdentityHeaders & {runId: string};
   evidence: RunEvidence;
   runBudget: RunLoopBudget;

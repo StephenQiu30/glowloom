@@ -1,11 +1,17 @@
+import {RootAgent, publicIntent} from '../agent/root-agent.service.js';
 import {
-  lookupOperation,
-  type OperationJournal,
-} from '../../infrastructure/go-business/operation-receipt.client.js';
+  RunContext,
+  createContextServices,
+  extractProjectMemorySnapshot,
+} from '../context/run-context.service.js';
+import {UserPreferencesService} from '../context/user-preferences.service.js';
+import {
+  openRunTools,
+  pinRunTools,
+  type RunTools,
+} from '../mcp/run-tools.service.js';
+import {lookupOperation} from '../../infrastructure/go-business/operation-receipt.client.js';
 import {ReviewAgentClient} from '../delegation/review-agent.client.js';
-import {createPlanDelegation} from '../delegation/plan-delegation.service.js';
-import {executeTaskPlan} from '../orchestration/plan-execution.service.js';
-import {PlanCapabilities} from '../orchestration/plan-capabilities.service.js';
 import {SessionPlanService} from './session-plan.service.js';
 import type {
   StepDispatch,
@@ -13,93 +19,46 @@ import type {
 } from '../orchestration/temporal/temporal.contracts.js';
 import {planProgress} from './plan-progress.helper.js';
 import {createDelegationRecorder} from './delegation-recorder.helper.js';
-import {mediaPlanningContext} from './media-planning.helper.js';
-import {ContextAssemblerService} from '../context/context-assembler.service.js';
-import {ContextMemorySnapshotService} from '../context/context-memory-snapshot.service.js';
-import {
-  ContextCompactorService,
-  ensureSha256Hex,
-} from '../context/context-compactor.service.js';
-import type {
-  ContextMemoryRepository,
-  UserPreferenceRecord,
-} from '../context/context-memory.repository.js';
-import {TokenBudgetService} from '../context/token-budget.service.js';
+import {prepareRunInput} from './run-input.helper.js';
+import type {ContextAssemblerService} from '../context/context-assembler.service.js';
+import type {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {DeliveryRegistryService} from '../delivery/delivery-registry.service.js';
-import {
-  McpSessionManagerService,
-  type ActiveMcpSession,
-} from '../mcp/mcp-session.service.js';
+import {McpSessionManagerService} from '../mcp/mcp-session.service.js';
 import {canvasWorkflowSchema} from '../orchestration/pipelines/canvas-delivery.workflow.js';
-import {CriticGateService} from '../orchestration/critic-gate.service.js';
-import {IntentRouterService} from '../orchestration/intent-router.service.js';
 import {
-  resolveOrchestratorMode,
   type GatewayTextGenerator,
-  type IntentClassification,
-  type OrchestrationAuditSummary,
   type TaskPlanSnapshot,
 } from '../orchestration/orchestration.types.js';
-import {TaskPlannerService} from '../orchestration/task-planner.service.js';
-import type {
-  PiRuntimeEvent,
-  PiSubAgentAssignment,
-} from '../pi/pi-producer.service.js';
+import {createRunProgress} from './run-progress.helper.js';
 import {RunLoopBudget} from '../pi/run-loop-budget.service.js';
-import {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
-import {
-  ReasoningProgress,
-  ReasoningSanitizerService,
-} from '../reasoning/reasoning-sanitizer.service.js';
+import type {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
+import type {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
 import {FsSkillProvider} from '../skill/providers/fs-skill.provider.js';
 import {resolveAdmissionSkills} from '../skill/skill-admission.service.js';
 import {SkillParserService} from '../skill/skill-parser.service.js';
 import {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
 import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
-import {observeStepToolExecution} from '../tool-calling/step-execution.service.js';
-import {
-  resolveToolEffect,
-  ToolPolicyService,
-} from '../tool-calling/tool-policy.service.js';
+import {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
-import type {MCPClient} from '../../infrastructure/go-business/business-mcp.client.js';
 import {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
-import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
-import {
-  RunEvidence,
-  evidenceReviewInstructions,
-  openPinnedEvidence,
-} from '../context/run-evidence.store.js';
 import {CitationVerifierService} from '../context/citation-verifier.service.js';
 import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
 import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
 import {randomUUID} from 'node:crypto';
 import type {Logger} from 'pino';
-import {z} from 'zod';
 import {
   checkDomainSelection,
-  domainApprovalTools,
-  domainToolInputSchema,
-  domainToolName,
   studioContext,
   DomainError,
-  domainTools,
-  grantsDomainTool,
   validateDomainValue,
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
 import {loadPrivateSkills} from '../skill/providers/run-skills.resolver.js';
-import {
-  type CanvasBridgeOptions,
-  wrapMcpToolsetWithHarness,
-} from '../tool-calling/canvas-tool-harness.adapter.js';
-import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
 import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
 import {
   ApprovalConfirmationDeclined,
   ApprovalProposalError,
-  proposalToolInputs,
   type ApprovalConfirmation,
   type BusinessApproval,
 } from '../../infrastructure/go-business/approval.client.js';
@@ -114,25 +73,15 @@ import {
   draftInstructions,
   parseDraftResult,
   selectedDraftKinds,
-  scriptExcerptPin,
-  readScriptExcerpt,
   runEpisodeStoryboards,
-  readCanvasSelection,
   proposeShotField,
-  shotFieldName,
   writeCanvasDrafts,
 } from './canvas-drafts.helper.js';
 import {
   CanvasNodeExecutionError,
   type AgentTeam,
 } from '../pi/pi-team.service.js';
-import {
-  filterToolsByAllowlist,
-  skillWorkspace,
-  skillToolScope,
-  type PinnedSkill,
-  type SkillRegistry,
-} from '../skill/skill-definition.loader.js';
+import type {SkillRegistry} from '../skill/skill-definition.loader.js';
 import type {RunEventBus} from './session-event-bus.service.js';
 import type {SessionStore, TemporalDispatch} from './session.repository.js';
 import type {
@@ -149,6 +98,17 @@ import type {
   UpsertUserPreferenceInput,
   UserPreferenceView,
 } from './session.types.js';
+
+function runIdentity(input: StartRunInput, runId: string) {
+  return {
+    actorId: input.identity.actorId,
+    orgId: input.identity.orgId ?? input.identity.actorId,
+    scopeId: input.identity.scopeId ?? input.identity.projectId,
+    projectId: input.identity.projectId,
+    runId,
+    ...(input.traceparent ? {traceparent: input.traceparent} : {}),
+  };
+}
 
 export interface SessionServiceOptions {
   store: SessionStore;
@@ -191,11 +151,7 @@ export class SessionService implements AgentApplication {
 
   private readonly dynamicSkills: DynamicSkillRegistryService;
   private readonly deliveryRegistry: DeliveryRegistryService;
-  private readonly reasoningPolicy: ReasoningPolicyService;
-  private readonly reasoningSanitizer: ReasoningSanitizerService;
-  private readonly tokenBudget: TokenBudgetService;
-  private readonly contextAssembler: ContextAssemblerService;
-  private readonly contextCompactor: ContextCompactorService;
+  private readonly contextServices: ReturnType<typeof createContextServices>;
   private readonly toolPolicy: ToolPolicyService;
   private readonly toolOrchestrator = new ToolOrchestratorService();
   private readonly mcpSessionManager: McpSessionManagerService;
@@ -232,66 +188,10 @@ export class SessionService implements AgentApplication {
       });
     this.deliveryRegistry =
       options.deliveryRegistry ?? new DeliveryRegistryService();
-    this.reasoningPolicy =
-      options.reasoningPolicy ?? new ReasoningPolicyService();
-    this.reasoningSanitizer =
-      options.reasoningSanitizer ?? new ReasoningSanitizerService();
-    this.tokenBudget = new TokenBudgetService();
-    this.contextAssembler =
-      options.contextAssembler ??
-      new ContextAssemblerService(this.tokenBudget, this.reasoningSanitizer);
-    this.contextCompactor = new ContextCompactorService(this.tokenBudget);
+    this.contextServices = createContextServices(options);
     this.toolPolicy = options.toolPolicy ?? new ToolPolicyService();
     this.mcpSessionManager =
       options.mcpSessionManager ?? new McpSessionManagerService();
-  }
-
-  private async pinBusinessToolSchemas(
-    domain: DomainSnapshot,
-    input: StartRunInput,
-    runId: string,
-  ) {
-    const internal = domain.contract.tools.filter(
-      tool => !tool.server || tool.server === 'glowloom',
-    );
-    if (!internal.length) return;
-    const identity = {
-      actorId: input.identity.actorId,
-      orgId: input.identity.orgId ?? input.identity.actorId,
-      scopeId: input.identity.scopeId ?? input.identity.projectId,
-      projectId: input.identity.projectId,
-      runId,
-    };
-    const session = await this.mcpSessionManager
-      .openGoSession(this.options.mcpConfig, identity)
-      .catch((error: unknown) => {
-        if (domain.allowPartial && internal.every(tool => tool.optional))
-          return undefined;
-        throw error;
-      });
-    try {
-      for (const tool of internal) {
-        const advertised =
-          session?.tools[tool.name] ?? session?.tools['glowloom_' + tool.name];
-        if (advertised) {
-          tool.inputSchema = domainToolInputSchema.parse(
-            await advertised.inputSchema.jsonSchema,
-          );
-          const advertisedEffect = resolveToolEffect(advertised);
-          if (
-            advertisedEffect === 'write' &&
-            !domain.contract.studioPhrases?.length &&
-            (!tool.server || tool.server === 'glowloom') &&
-            !isBillableTool(tool.name) &&
-            !domainApprovalTools.has(tool.name)
-          ) {
-            tool.effect = 'write';
-          }
-        }
-      }
-    } finally {
-      await session?.close();
-    }
   }
 
   private async reauthorizeDynamicSkill(
@@ -415,17 +315,7 @@ export class SessionService implements AgentApplication {
             loadPrivate: () =>
               loadPrivateSkills(
                 this.options.mcpConfig,
-                {
-                  actorId: input.identity.actorId,
-                  orgId: input.identity.orgId ?? input.identity.actorId,
-                  scopeId: input.identity.scopeId ?? input.identity.projectId,
-                  projectId: input.identity.projectId,
-                  sessionId: input.sessionId,
-                  runId,
-                  ...(input.traceparent
-                    ? {traceparent: input.traceparent}
-                    : {}),
-                },
+                {...runIdentity(input, runId), sessionId: input.sessionId},
                 runId,
                 submissionId,
                 this.options.leaseMs,
@@ -433,18 +323,13 @@ export class SessionService implements AgentApplication {
               ),
           });
           if (domain) {
-            await this.pinBusinessToolSchemas(domain, input, runId);
-            const mcpBindings = await this.mcpServices.pin(
-              domain.contract,
-              input.identity.projectId,
-              domain.allowPartial,
+            const mcpBindings = await pinRunTools(
+              domain,
+              runIdentity(input, runId),
+              this.options.mcpConfig,
+              this.mcpSessionManager,
+              this.mcpServices,
             );
-            if (mcpBindings)
-              await this.mcpServices.pinExternalSchemas(
-                {...domain, mcpBindings},
-                input.identity.projectId,
-                this.options.mcpConfig.timeoutMs ?? 15_000,
-              );
             return {
               skills,
               domain: {
@@ -517,88 +402,21 @@ export class SessionService implements AgentApplication {
     return this.options.store.listRuns(identity, sessionId, limit);
   }
 
-  private toPreferenceView(record: UserPreferenceRecord): UserPreferenceView {
-    return {
-      id: record.id,
-      scope: record.scope,
-      ...(record.projectId ? {project_id: record.projectId} : {}),
-      pref_key: record.key,
-      pref_value: record.value,
-      ...(record.sourceRunId ? {source_run_id: record.sourceRunId} : {}),
-      updated_at: record.updatedAt.toISOString(),
-    };
-  }
-
-  async listUserPreferences(identity: Identity): Promise<{
-    actor_preferences: UserPreferenceView[];
-    project_preferences: UserPreferenceView[];
-  }> {
-    if (!this.contextMemory) {
-      return {actor_preferences: [], project_preferences: []};
-    }
-    const orgId = identity.orgId ?? identity.actorId;
-    const records = await this.contextMemory.listActivePreferences({
-      actorId: identity.actorId,
-      orgId,
-      projectId: identity.projectId,
-    });
-    return {
-      actor_preferences: records
-        .filter(r => r.scope === 'actor')
-        .map(r => this.toPreferenceView(r)),
-      project_preferences: records
-        .filter(r => r.scope === 'project')
-        .map(r => this.toPreferenceView(r)),
-    };
-  }
-
-  async upsertUserPreference(
-    identity: Identity,
-    input: UpsertUserPreferenceInput,
-  ): Promise<{preference: UserPreferenceView}> {
-    if (!this.contextMemory) {
-      throw new AgentError(
-        'internal_error',
-        'Context memory repository is unavailable',
-        503,
-      );
-    }
-    const orgId = identity.orgId ?? identity.actorId;
-    const sanitizedValue = this.reasoningSanitizer.redactForUi(
-      input.pref_value.trim(),
+  private get preferences() {
+    return new UserPreferencesService(
+      this.contextMemory,
+      this.contextServices.sanitizer,
     );
-    const saved = await this.contextMemory.upsertPreference({
-      actorId: identity.actorId,
-      orgId,
-      ...(input.scope === 'project' ? {projectId: identity.projectId} : {}),
-      scope: input.scope,
-      key: input.pref_key,
-      value: sanitizedValue,
-      ...(input.source_run_id ? {sourceRunId: input.source_run_id} : {}),
-    });
-    return {preference: this.toPreferenceView(saved)};
   }
-
-  async deleteUserPreference(
-    identity: Identity,
-    preferenceId: string,
-  ): Promise<{deleted: boolean; id: string}> {
-    if (!this.contextMemory) {
-      throw new AgentError(
-        'internal_error',
-        'Context memory repository is unavailable',
-        503,
-      );
-    }
-    const orgId = identity.orgId ?? identity.actorId;
-    const result = await this.contextMemory.softDeletePreference({
-      id: preferenceId,
-      actorId: identity.actorId,
-      orgId,
-    });
-    return result;
+  listUserPreferences(identity: Identity) {
+    return this.preferences.listUserPreferences(identity);
   }
-
+  upsertUserPreference(identity: Identity, input: UpsertUserPreferenceInput) {
+    return this.preferences.upsertUserPreference(identity, input);
+  }
+  deleteUserPreference(identity: Identity, preferenceId: string) {
+    return this.preferences.deleteUserPreference(identity, preferenceId);
+  }
   async purgeActorMemory(input: {
     actorId: string;
     orgId: string;
@@ -1155,10 +973,9 @@ export class SessionService implements AgentApplication {
     domain?: DomainSnapshot,
     resumedPlan?: TaskPlanSnapshot,
   ): Promise<void> {
-    let lastTaskPlan: TaskPlanSnapshot | undefined;
+    let agent: RootAgent | undefined;
+    let runTools: RunTools | undefined;
     let phase = 'prepare';
-    let failedPlan = false;
-    let failedDomainTool: DomainError | undefined;
     let unconfirmedDraft: string | undefined;
     const controller = new AbortController();
     this.activeControllers.set(runId, controller);
@@ -1177,33 +994,19 @@ export class SessionService implements AgentApplication {
     );
     leaseTimer.unref();
 
-    const externalClients: MCPClient[] = [];
-    let goMcpSession: ActiveMcpSession | undefined;
-    const mcpIdentity = {
-      actorId: input.identity.actorId,
-      orgId: input.identity.orgId ?? input.identity.actorId,
-      scopeId: input.identity.scopeId ?? input.identity.projectId,
-      projectId: input.identity.projectId,
-      runId,
-      ...(input.traceparent ? {traceparent: input.traceparent} : {}),
-    };
+    const mcpIdentity = runIdentity(input, runId);
 
     try {
       const [packages, prompts] = await Promise.all([
         this.options.store.skillsForRun(runId),
         this.options.store.promptsForRun(runId),
       ]);
-      let workspace: ReturnType<typeof skillWorkspace> | undefined;
       const explicitlySelected =
         domain !== undefined ||
         input.manifest.skill_names !== undefined ||
         input.manifest.builtin_skills !== undefined ||
         (Array.isArray(input.manifest.skills) &&
           input.manifest.skills.length > 0);
-      const skillInstructions = explicitlySelected
-        ? packages.map(pkg => pkg.instructions).join('\n\n')
-        : undefined;
-
       const graph = canvasWorkflowSchema
         .optional()
         .parse(input.manifest.workflow);
@@ -1231,29 +1034,87 @@ export class SessionService implements AgentApplication {
         typeof input.manifest.model_protocol === 'string'
           ? (input.manifest.model_protocol as GatewayProtocol)
           : undefined;
-      const identity = {
-        actorId: input.identity.actorId,
-        orgId: input.identity.orgId ?? input.identity.actorId,
-        scopeId: input.identity.scopeId ?? input.identity.projectId,
-        projectId: input.identity.projectId,
-        sessionId: input.sessionId,
-        runId,
-        ...(input.traceparent ? {traceparent: input.traceparent} : {}),
-      };
-      const authorize = async () => {
-        if (failedDomainTool) throw failedDomainTool;
-        if (domain?.mcpBindings)
-          await this.mcpServices.authorize(
-            domain.mcpBindings,
-            input.identity.projectId,
-          );
-        return (
-          domain &&
-          this.reauthorizeDynamicSkill(domain, input.identity.projectId)
+
+      const identity = {...mcpIdentity, sessionId: input.sessionId};
+      const {signal} = controller;
+      const emit = (name: string, data: Record<string, unknown>) =>
+        this.emitDurableEvent(runId, name, data);
+      let approvalHandedOff = false;
+      const {
+        publish: publishEphemeralEvent,
+        onEvent: handlePiRuntimeEvent,
+        reasoning: reasoningProgress,
+      } = createRunProgress(runId, this.options.eventBus);
+      const selectionRequired = domain?.contract.scope === 'canvas-selection';
+      if (!!input.manifest.canvas_selection !== selectionRequired)
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '选区审阅需要明确的节点与画布修订。',
         );
-      };
-      phase = 'authorize';
-      const current = await authorize();
+      const hasCanvasReferences =
+        input.manifest.canvas_references !== undefined;
+      phase = 'mcp.discovery';
+
+      const reserveTool = () =>
+        this.options.store.reserveToolStep(runId, this.ownerId);
+      const memoryUpdates: Array<{
+        action: 'saved' | 'deleted';
+        preference: UserPreferenceView;
+      }> = [];
+
+      const tools = await openRunTools({
+        preferenceTools: this.preferences.tools(identity, runId, update => {
+          memoryUpdates.push(update);
+          publishEphemeralEvent('memory.preference.updated', update);
+        }),
+        identity: mcpIdentity,
+        config: this.options.mcpConfig,
+        manager: this.mcpSessionManager,
+        registry: this.mcpServices,
+        logger: this.options.logger,
+        policy: this.toolPolicy,
+        supervisor: this.toolOrchestrator,
+        signal,
+        domain,
+        packages,
+        explicitlySelected,
+        hasCanvasReferences,
+        reauthorize: pin =>
+          this.reauthorizeDynamicSkill(pin, identity.projectId),
+        reserve: reserveTool,
+        journal: (operation, receiptId) =>
+          this.options.store.checkpoints.recordRunOperation(
+            runId,
+            this.ownerId,
+            operation,
+            receiptId,
+          ),
+        handOff:
+          this.options.temporal && this.options.approval
+            ? async (target, expected_canvas_revision) => {
+                const events = await this.options.store.handOffApproval(
+                  runId,
+                  this.ownerId,
+                  target,
+                  expected_canvas_revision,
+                );
+                approvalHandedOff = true;
+                controller.abort();
+                await this.publishEvents(events);
+                await this.dispatchTemporal({
+                  kind: 'run',
+                  subject_id: runId,
+                  root_run_id: runId,
+                });
+              }
+            : undefined,
+        emit,
+        publish: publishEphemeralEvent,
+      });
+      runTools = tools;
+      const {discoveredTools, missing, evidence, authorize, hasCanvasMcpTools} =
+        tools;
+      phase = 'tools.prepare';
       const modelOptions = {
         ...(modelKey ? {modelKey} : {}),
         ...(modelProtocol ? {protocol: modelProtocol} : {}),
@@ -1264,577 +1125,12 @@ export class SessionService implements AgentApplication {
       };
       const stepTimeoutMs = this.options.stepTimeoutMs ?? 120_000;
       const chunkTimeoutMs = this.options.chunkTimeoutMs ?? 45_000;
-      const selectionRequired = domain?.contract.scope === 'canvas-selection';
-      if (!!input.manifest.canvas_selection !== selectionRequired)
-        throw new DomainError(
-          'domain_contract_mismatch',
-          '选区审阅需要明确的节点与画布修订。',
-        );
-      const hasCanvasReferences =
-        input.manifest.canvas_references !== undefined;
-      phase = 'mcp.discovery';
-      const internalTools =
-        domain &&
-        !cardOutput &&
-        !selectionRequired &&
-        !hasCanvasReferences &&
-        !domain.contract.tools.some(
-          tool =>
-            !tool.server ||
-            tool.server === 'glowloom' ||
-            tool.server === 'canvas',
-        )
-          ? {}
-          : await this.mcpSessionManager
-              .openGoSession(this.options.mcpConfig, mcpIdentity)
-              .then(session => {
-                goMcpSession = session;
-                return session.tools;
-              })
-              .catch(error => {
-                this.options.logger.warn(
-                  {
-                    runId,
-                    err: error instanceof Error ? error.message : String(error),
-                  },
-                  'Go MCP tool discovery unavailable',
-                );
-                return {};
-              });
-      const discoveredTools = {
-        ...internalTools,
-        ...(domain?.mcpBindings
-          ? await this.mcpServices.discover(
-              domain,
-              input.identity.projectId,
-              externalClients,
-              this.options.mcpConfig.timeoutMs ?? 15_000,
-            )
-          : {}),
-      };
-      if (
-        cardOutput &&
-        !Object.keys(discoveredTools).some(
-          name => name.replace(/^glowloom_/, '') === 'canvas_append_drafts',
-        )
-      )
-        throw new DomainError(
-          'domain_dependency_unavailable',
-          '画布写回工具尚未就绪。',
-        );
-      let scopedTools = discoveredTools;
-      let missing: string[] = [];
-      if (domain && current) {
-        const declaredSkillTools = packages.some(
-          pkg => pkg.runtime || pkg.explicitToolList || pkg.allowedTools.length,
-        )
-          ? packages.flatMap(
-              pkg => skillToolScope(pkg)?.tools ?? pkg.allowedTools,
-            )
-          : undefined;
-        const producerAllowed = this.toolPolicy.filterTools(discoveredTools, {
-          role: 'producer',
-          ...(declaredSkillTools !== undefined
-            ? {declaredTools: declaredSkillTools}
-            : {}),
-        });
-        const expertAllowed = domain.contract.experts.reduce<
-          Record<string, (typeof discoveredTools)[string]>
-        >(
-          (acc, expert) => ({
-            ...acc,
-            ...this.toolPolicy.filterTools(discoveredTools, {
-              role: expert.role,
-              ...(declaredSkillTools !== undefined
-                ? {declaredTools: declaredSkillTools}
-                : {}),
-            }),
-          }),
-          {},
-        );
-        const available = {...producerAllowed, ...expertAllowed};
-        const scoped = await domainTools(domain, current, available);
-        scopedTools = scoped.tools;
-        missing = scoped.missing;
-        if (missing.length)
-          await this.emitDurableEvent(runId, 'domain.partial', {
-            missing_tools: missing,
-          });
-      }
-      phase = 'tools.prepare';
-      const evidence = new RunEvidence();
-      let streamEventCounter = 0;
-      let persistedCanvasScene: Record<string, unknown> | undefined;
-      const publishEphemeralEvent = (
-        event: string,
-        data: Record<string, unknown>,
-      ) => {
-        streamEventCounter += 1;
-        void this.options.eventBus
-          .publish({
-            id: `ephemeral:${runId}:${streamEventCounter}`,
-            seq: 0,
-            runId,
-            event,
-            data: {root_run_id: runId, ...data},
-          })
-          .catch(() => undefined);
-      };
-      const harnessOptions: CanvasBridgeOptions = {
-        runId,
-        ...(domain
-          ? {
-              onToolFailure: async (name: string) => {
-                const dependency = domain.contract.tools.find(
-                  tool => domainToolName(tool) === name,
-                );
-                if (
-                  !dependency?.optional ||
-                  dependency.effect !== 'read' ||
-                  !domain.allowPartial
-                ) {
-                  failedDomainTool = new DomainError(
-                    'domain_dependency_unavailable',
-                    `The domain tool did not return a completed receipt: ${name}`,
-                  );
-                  throw failedDomainTool;
-                }
-                if (!missing.includes(name)) {
-                  missing.push(name);
-                  await this.emitDurableEvent(runId, 'domain.partial', {
-                    missing_tools: [...missing],
-                    reason: 'tool_failed',
-                  });
-                }
-              },
-            }
-          : {}),
-        reserveToolStep: async toolName => {
-          const latest = await authorize();
-          if (domain && latest && toolName) {
-            if (missing.includes(toolName))
-              throw new DomainError(
-                'domain_dependency_unavailable',
-                'Domain tool unavailable for this run',
-              );
-            const required = domain.contract.tools.find(
-              item => domainToolName(item) === toolName,
-            );
-            if (!required || !grantsDomainTool(latest, required))
-              throw new DomainError(
-                'domain_access_revoked',
-                'Domain tool grant changed',
-              );
-          }
-          return this.options.store.reserveToolStep(runId, this.ownerId);
-        },
-        signal: controller.signal,
-        onTaskProgress: async progress => {
-          await this.emitDurableEvent(runId, 'task.progress', {
-            root_run_id: runId,
-            ...progress,
-          });
-        },
-        onCanvasSceneApplied: sceneEvent => {
-          const payload: Record<string, unknown> = {
-            canvas_id: sceneEvent.canvasId,
-            ...(sceneEvent.focusNodeId
-              ? {focus_node_id: sceneEvent.focusNodeId}
-              : {}),
-            created_node_ids: sceneEvent.createdNodeIds,
-            created_count: sceneEvent.createdCount,
-            ...(sceneEvent.revision !== undefined
-              ? {revision: sceneEvent.revision}
-              : {}),
-            ...(sceneEvent.bounds ? {bounds: sceneEvent.bounds} : {}),
-          };
-          persistedCanvasScene = payload;
-          publishEphemeralEvent('canvas.scene.applied', payload);
-        },
-      };
-      const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
-        ...harnessOptions,
-        observeResult: (name, result) => evidence.observe(name, result),
-      });
-      let approvalHandedOff = false;
-      const toolsFor = (allowlist?: string[]) => {
-        const allowed =
-          allowlist !== undefined
-            ? filterToolsByAllowlist(rawTools, allowlist)
-            : rawTools;
-        return Object.fromEntries(
-          Object.entries(allowed).flatMap(([name, tool]) => {
-            const canonical = name.replace(/^glowloom_/, '');
-            if (
-              canonical === 'operation_confirm' ||
-              canonical === 'operation_batch_confirm' ||
-              canonical === 'shot_delivery_propose' ||
-              canonical === 'shot_delivery_create'
-            )
-              return [];
-            if (
-              canonical !== 'operation_propose' &&
-              canonical !== 'operation_batch_propose'
-            )
-              return [[name, tool]];
-            if (
-              !tool ||
-              typeof tool !== 'object' ||
-              !('execute' in tool) ||
-              typeof tool.execute !== 'function'
-            )
-              return [];
-            return [
-              [
-                name,
-                {
-                  ...tool,
-                  execute: async (args: unknown) => {
-                    if (!this.options.temporal || !this.options.approval)
-                      throw new AgentError(
-                        'internal_error',
-                        'Temporal is unavailable for approval workflows',
-                        503,
-                      );
-                    controller.signal.throwIfAborted();
-                    const {expected_canvas_revision, ...target} =
-                      proposalToolInputs[canonical].parse(args);
-                    const budget = await this.options.store.reserveToolStep(
-                      runId,
-                      this.ownerId,
-                    );
-                    if (!budget.allowed)
-                      throw new Error('Tool step budget exhausted');
-                    const events = await this.options.store.handOffApproval(
-                      runId,
-                      this.ownerId,
-                      target,
-                      expected_canvas_revision,
-                    );
-                    approvalHandedOff = true;
-                    controller.abort();
-                    await this.publishEvents(events);
-                    await this.dispatchTemporal({
-                      kind: 'run',
-                      subject_id: runId,
-                      root_run_id: runId,
-                    });
-                    return {
-                      status: 'queued',
-                      ...target,
-                    };
-                  },
-                },
-              ],
-            ];
-          }),
-        );
-      };
-      const source =
-        input.manifest.script_excerpt === undefined
-          ? undefined
-          : scriptExcerptPin.parse(input.manifest.script_excerpt);
-      if (source && !cardOutput)
-        throw new DomainError(
-          'domain_contract_mismatch',
-          '选段需要支持画布草稿的制作能力。',
-        );
-      const excerpt = source
-        ? await readScriptExcerpt(
-            discoveredTools,
-            runId,
-            source,
-            controller.signal,
-          )
-        : undefined;
-      const selected = selectionRequired
-        ? await readCanvasSelection(
-            discoveredTools,
-            runId,
-            input.manifest.canvas_selection,
-            controller.signal,
-          ).catch(() => {
-            throw new DomainError(
-              'domain_dependency_unavailable',
-              '画布选区已变化或当前无权读取，请重新选择节点。',
-            );
-          })
-        : undefined;
-      const field =
-        domain?.contract.output.type === 'shot-field'
-          ? shotFieldName.parse(input.manifest.shot_field)
-          : undefined;
-      if (!field && input.manifest.shot_field !== undefined)
-        throw new DomainError(
-          'domain_contract_mismatch',
-          '此运行未选择单镜字段。',
-        );
-      const shot = selected?.length === 1 ? selected[0] : undefined;
-      const before = field && shot?.fields?.[field];
-      if (field && (!before || !shot?.shot_id))
-        throw new DomainError(
-          'domain_contract_mismatch',
-          '请选择一张含对应字段的正式分镜草稿。',
-        );
-      const storyboardTargets = input.input?.storyboard_targets;
-      let userGoal =
-        !domain && Array.isArray(storyboardTargets) && storyboardTargets.length
-          ? `${input.goal}\n\n<storyboard_targets>${JSON.stringify(storyboardTargets)}</storyboard_targets>`
-          : excerpt && source
-            ? `${input.goal}\n\n以下是正式版本 ${source.version_id} 中选定的剧本文字。\n<source>\n${excerpt}\n</source>`
-            : selected
-              ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}${field ? '\n只返回新' + (field === 'framing' ? '景别' : '对白') + '的单行文字，等待创作者采用。' : ''}`
-              : input.goal;
-      if (hasCanvasReferences) {
-        const referenced = await readCanvasSelection(
-          internalTools,
-          runId,
-          input.manifest.canvas_references,
-          controller.signal,
-          'references',
-        ).catch(() => {
-          throw new DomainError(
-            'domain_dependency_unavailable',
-            '引用的画布节点已变化或无权读取，请重新选择。',
-          );
-        });
-        userGoal +=
-          '\n\n作者引用的画布节点（参考资料）：\n' + JSON.stringify(referenced);
-      }
-      const studio = domain?.studioContext;
-      if (
-        input.manifest.studio_context &&
-        !domain &&
-        !graph &&
-        !field &&
-        !cardOutput &&
-        !(Array.isArray(storyboardTargets) && storyboardTargets.length)
-      ) {
-        userGoal +=
-          '\n\n短剧助手回答要求：优先直接回答本轮问题，遵循用户指定的格式和篇幅。需要项目事实时先读取有权限的剧本或素材，无法读取就说明缺少什么，不编造原文、引用或任务结果。建议与已完成的操作要分开，只有收到成功回执才能声称已写入或生成。多段回复使用简短 Markdown 标题、列表和加粗，简短问题直接作答。不要暴露内部 ID 或工具参数。';
-      }
-      if (domain?.contract.studioPhrases && studio?.episode_id)
-        userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
-      const modelTools: Record<string, unknown> = toolsFor(
-        explicitlySelected && !domain
-          ? packages.flatMap(pkg => pkg.allowedTools)
-          : undefined,
-      );
-      const hasCanvasMcpTools = Object.keys(modelTools).some(name => {
-        const canon = name.replace(/^glowloom_/, '');
-        return (
-          canon === 'canvas_get' ||
-          canon === 'canvas_inspect' ||
-          canon === 'canvas_create_scene'
-        );
-      });
       const currentCanvasId = hasCanvasMcpTools
         ? await this.options.store.canvasIdForRun(runId)
         : undefined;
-      const memoryUpdates: Array<{
-        action: 'saved' | 'deleted';
-        preference: UserPreferenceView;
-      }> = [];
-      if (this.contextMemory && !domain) {
-        modelTools.remember_user_preference = {
-          description:
-            '仅在创作者明确表达长期持久偏好（例如“以后都按……”“记住我喜欢……”“后续回复统一……”）时调用，用于保存个人偏好（不会修改团队项目约定）。一次性临时要求请勿调用。',
-          inputSchema: z.object({
-            scope: z
-              .enum(['project', 'actor'])
-              .default('project')
-              .describe(
-                'project 表示仅对当前项目生效的个人偏好；actor 表示跨项目全局偏好',
-              ),
-            pref_key: z
-              .string()
-              .trim()
-              .min(1)
-              .max(64)
-              .describe('简短偏好主题键，例如 分镜比例、输出风格、对白节奏'),
-            pref_value: z
-              .string()
-              .trim()
-              .min(1)
-              .max(500)
-              .describe('偏好具体内容，禁止包含大段剧本原文或敏感凭据'),
-          }),
-          mcp: {
-            _meta: {
-              roles: ['producer'],
-              effect: 'write' as const,
-            },
-          },
-          execute: async (rawArgs: unknown) => {
-            const parsed = z
-              .object({
-                scope: z.enum(['project', 'actor']).default('project'),
-                pref_key: z.string().trim().min(1).max(64),
-                pref_value: z.string().trim().min(1).max(500),
-              })
-              .parse(rawArgs);
-            const {preference} = await this.upsertUserPreference(
-              input.identity,
-              {
-                scope: parsed.scope,
-                pref_key: parsed.pref_key,
-                pref_value: parsed.pref_value,
-                source_run_id: runId,
-              },
-            );
-            const update = {action: 'saved' as const, preference};
-            memoryUpdates.push(update);
-            publishEphemeralEvent('memory.preference.updated', update);
-            return {status: 'saved', preference};
-          },
-        };
-        modelTools.forget_user_preference = {
-          description:
-            '当创作者明确要求忘掉或删除之前保存的某条个人偏好时调用。',
-          inputSchema: z.object({
-            pref_key: z
-              .string()
-              .trim()
-              .min(1)
-              .max(64)
-              .describe('要删除的偏好主题键'),
-            scope: z
-              .enum(['project', 'actor'])
-              .optional()
-              .describe('可选，限定删除全局或当前项目偏好；省略则匹配全部'),
-          }),
-          mcp: {
-            _meta: {
-              roles: ['producer'],
-              effect: 'write' as const,
-            },
-          },
-          execute: async (rawArgs: unknown) => {
-            const parsed = z
-              .object({
-                pref_key: z.string().trim().min(1).max(64),
-                scope: z.enum(['project', 'actor']).optional(),
-              })
-              .parse(rawArgs);
-            const listed = await this.listUserPreferences(input.identity);
-            const candidates = [
-              ...(parsed.scope !== 'actor' ? listed.project_preferences : []),
-              ...(parsed.scope !== 'project' ? listed.actor_preferences : []),
-            ].filter(
-              item =>
-                item.pref_key.toLowerCase() === parsed.pref_key.toLowerCase(),
-            );
-            const deletedItems: UserPreferenceView[] = [];
-            for (const candidate of candidates) {
-              const res = await this.deleteUserPreference(
-                input.identity,
-                candidate.id,
-              );
-              if (res.deleted) {
-                deletedItems.push(candidate);
-                const update = {
-                  action: 'deleted' as const,
-                  preference: candidate,
-                };
-                memoryUpdates.push(update);
-                publishEphemeralEvent('memory.preference.updated', update);
-              }
-            }
-            return {
-              status: deletedItems.length > 0 ? 'deleted' : 'not_found',
-              deleted: deletedItems,
-            };
-          },
-        };
-      }
-      const mediaPlanning = mediaPlanningContext(
-        input.manifest.media_preferences,
-        Object.keys(modelTools),
-      );
-      if (mediaPlanning) userGoal += '\n\n' + mediaPlanning;
-      if (input.manifest.project_evidence !== undefined) {
-        if (graph || cardOutput || selectionRequired)
-          throw new DomainError(
-            'domain_contract_mismatch',
-            '请在项目问答或项目审稿中使用原文引用。',
-          );
-        try {
-          const original = await openPinnedEvidence(
-            modelTools,
-            input.manifest.project_evidence,
-            runIdentifier(runId, 'project:read-citation'),
-            controller.signal,
-          );
-          userGoal += '\n\n作者选定的项目来源（证据原文）：\n' + original;
-        } catch (err) {
-          throw new DomainError(
-            'domain_dependency_unavailable',
-            err instanceof Error ? err.message : '项目原文不可读取。',
-          );
-        }
-      }
-      // Keep the existing analytics keys. A method, an activation and a resource read
-      // are different facts. None is an owner receipt for a delivered artifact.
-      const skillUsage = {
-        onSkillActivated: async (name: string) => {
-          const skill = packages.find(item => item.name === name);
-          if (skill)
-            await this.emitDurableEvent(runId, 'skill.activated', {
-              skill_digest: skill.digest,
-            });
-        },
-        onSkillReferenceRead: async (name: string, path: string) => {
-          const skill = packages.find(item => item.name === name);
-          if (skill)
-            await this.emitDurableEvent(runId, 'skill.reference_read', {
-              skill_digest: skill.digest,
-              resource_path: path,
-            });
-        },
-      };
-      let recordedAppliedSkills = false;
-      const reasoningProgress = new ReasoningProgress();
-      const handlePiRuntimeEvent = (event: PiRuntimeEvent) => {
-        if (event.type === 'reasoning.start') {
-          const delta = reasoningProgress.next(event.role);
-          if (!delta) return;
-          const source = {
-            role: event.role,
-            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
-          };
-          publishEphemeralEvent('assistant.reasoning.start', source);
-          publishEphemeralEvent('assistant.reasoning.delta', {
-            ...source,
-            delta,
-          });
-          publishEphemeralEvent('assistant.reasoning.end', source);
-        } else if (event.type === 'text.delta') {
-          if (event.role === 'producer') {
-            publishEphemeralEvent('assistant.text.delta', {
-              delta: event.delta,
-            });
-          }
-        } else if (event.type === 'tool.start') {
-          publishEphemeralEvent('tool.started', {
-            role: event.role,
-            tool_call_id: event.toolCallId,
-            tool_name: event.toolName,
-            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
-          });
-        } else if (event.type === 'tool.end') {
-          publishEphemeralEvent('tool.completed', {
-            role: event.role,
-            tool_call_id: event.toolCallId,
-            tool_name: event.toolName,
-            is_error: event.isError,
-            ...(event.durationMs !== undefined
-              ? {duration_ms: event.durationMs}
-              : {}),
-            ...(event.delegationId ? {delegation_id: event.delegationId} : {}),
-          });
-        }
-      };
-
+      phase = 'context.input';
+      const {userGoal, source, field, shot, before, hasSelection} =
+        await prepareRunInput(input, runId, domain, tools, signal);
       const recordDelegation = createDelegationRecorder(
         runId,
         this.options.store,
@@ -1843,10 +1139,6 @@ export class SessionService implements AgentApplication {
         this.ownerId,
       );
 
-      const projectMemorySnapshot = this.extractProjectMemorySnapshot(
-        input.input,
-        input.manifest,
-      );
       const runTracer = this.options.prompts?.startRunTrace({
         runId,
         sessionId: input.sessionId,
@@ -1856,653 +1148,89 @@ export class SessionService implements AgentApplication {
         goal: input.goal,
         ...(modelKey ? {modelKey} : {}),
       });
-      let lastCompactionRecommended = false;
-      let lastIncludedEvidenceCitations: string[] = [];
-      let lastIntentClassification: IntentClassification | undefined;
 
-      let lastCriticAdjusted = false;
-      const orchestratorMode = resolveOrchestratorMode();
-      const memorySnapshots = new ContextMemorySnapshotService(
-        this.contextMemory,
-        this.options.logger,
-      );
-      const runJournal: OperationJournal = (operation, receiptId) =>
-        this.options.store.checkpoints.recordRunOperation(
-          runId,
-          this.ownerId,
-          operation,
-          receiptId,
-        );
-      const withRunReceipts = (
-        tools: Record<string, unknown>,
-        stepId: string,
-      ) =>
-        observeStepToolExecution(tools, {
-          planId: 'pi:run',
-          version: 1,
-          stepId,
-          journal: runJournal,
-        }).tools;
-      const runBudget = new RunLoopBudget(
-        this.options.maxModelRequests ?? 24,
-        this.options.maxToolSteps ?? 32,
-      );
-      const gateway = this.gatewayOrchestrator;
-      const planningGateway: GatewayTextGenerator | undefined = gateway && {
-        generateText: request => {
-          controller.signal.throwIfAborted();
-          if (!runBudget.takeTurn())
-            throw new Error('agent_turn_budget_exhausted');
-          return gateway.generateText({
-            ...request,
-            reserveModelRequest: modelOptions.reserveModelRequest,
-          });
-        },
-      };
-      const domainExpert =
-        domain?.contract.experts.length === 1
-          ? domain.contract.experts[0]
-          : undefined;
-
-      const generateText = async (
-        goal: string,
-        delegated?: PiSubAgentAssignment,
-      ) => {
-        phase = 'context.load';
-        const rawHistory = domain
-          ? []
-          : await this.options.store.conversationHistory(runId);
-        const recentHistory = rawHistory.map(turn => ({
-          role: turn.role,
-          kind: turn.role,
-          content: turn.content,
-        }));
-        const question = input.goal.trim() || goal;
-        const isEvidenceReview =
-          domain?.contract.output.type === 'evidence-review';
-
-        const discoveredSkills = !explicitlySelected
-          ? await this.dynamicSkills
-              .discover(input.identity.projectId)
-              .catch(() => [])
-          : [];
-        const pinnedNames = new Set(packages.map(pkg => pkg.name));
-        const routerSkillCandidates =
-          discoveredSkills.length > 0
-            ? discoveredSkills
-                .filter(pkg => pinnedNames.has(pkg.name))
-                .map(pkg => ({
-                  skillId: pkg.name,
-                  name: pkg.name,
-                  title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
-                  description: pkg.description,
-                  version: pkg.runtime.version,
-                  deliveryKind: pkg.runtime.deliveryKind,
-                  ...(pkg.runtime.studioPhrases.length > 0
-                    ? {triggers: pkg.runtime.studioPhrases}
-                    : {}),
-                }))
-            : packages.map(pkg => ({
-                skillId: pkg.name,
-                name: pkg.name,
-                title: pkg.catalogTitle ?? pkg.name,
-                description: pkg.description,
-                version: pkg.digest.slice(0, 12),
-              }));
-
-        // L1 Two-tier Intent Recognition & Complexity Routing (Design 56 §4.1).
-        phase = 'intent';
-        const intentRouter = new IntentRouterService(planningGateway);
-        const intentClassification =
-          resumedPlan || orchestratorMode === 'off'
-            ? undefined
-            : await intentRouter.classify({
-                goal: question,
-                mode: orchestratorMode,
-                ...(explicitlySelected
-                  ? {explicitSkillNames: packages.map(p => p.name)}
-                  : {}),
-                hasDomainContract: Boolean(domain),
-                hasSelectionContext: Boolean(
-                  selected || hasCanvasReferences || source,
-                ),
-                hasMediaPins:
-                  Array.isArray(input.input?.media_pins) &&
-                  input.input.media_pins.length > 0,
-                hasRecentHistory: rawHistory.length > 0,
-                recentHistory: rawHistory.slice(-4).map(t => ({
-                  role: t.role,
-                  content: t.content,
-                })),
-                availableSkills: routerSkillCandidates,
-                identity: mcpIdentity,
-                ...(modelKey ? {modelKey} : {}),
-                signal: controller.signal,
-              });
-        if (intentClassification) {
-          lastIntentClassification = intentClassification;
-          publishEphemeralEvent('intent.classified', {
-            primary_domain: intentClassification.primaryDomain,
-            secondary_domains: intentClassification.secondaryDomains,
-            complexity: intentClassification.complexity,
-            confidence: intentClassification.confidence,
-            source: intentClassification.source,
-            recommended_skills: intentClassification.recommendedSkills,
-          });
-          if (
-            intentClassification.needsClarification &&
-            intentClassification.clarificationQuestion &&
-            !domain &&
-            !draftTarget &&
-            !field
-          ) {
-            return intentClassification.clarificationQuestion;
-          }
-        }
-
-        phase = 'context.assemble';
-        const preRetrieveStart = new Date();
-        const memoryContext = await memorySnapshots.read(
-          input.sessionId,
-          mcpIdentity,
-          question,
-          controller.signal,
-          projectMemorySnapshot,
-        );
-        const preRetrieveEnd = new Date();
-        runTracer?.recordSpan('context.memory', {
-          startTime: preRetrieveStart,
-          endTime: preRetrieveEnd,
-          output: {
-            l1Summaries: memoryContext.summaries.length,
-            l2Preferences: memoryContext.preferences.length,
-            l2CrossSession: memoryContext.crossSessionMemories.length,
-          },
-        });
-
-        const baseInstructions = draftTarget
+      const context = new RunContext({
+        identity: mcpIdentity,
+        sessionId: input.sessionId,
+        signal,
+        modelKey,
+        modelProtocol,
+        promptDigest: prompts.producer.digest,
+        packages,
+        domain,
+        explicitlySelected,
+        draftInstructions: draftTarget
           ? draftInstructions(draftKinds)
-          : domain
-            ? [
-                isEvidenceReview ? evidenceReviewInstructions : undefined,
-                `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
-                missing.length
-                  ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
-                  : '',
-              ]
-                .filter(Boolean)
-                .join('\n\n')
-            : '';
-        const recommendedSkillHint =
-          intentClassification?.recommendedSkills.length && !explicitlySelected
-            ? `意图路由推荐参考技能：${intentClassification.recommendedSkills.join('、')}`
-            : '';
-        const reasoningEffort =
-          domain?.reasoningEffort ??
-          (isEvidenceReview
-            ? 'high'
-            : domain?.contract.output.type === 'canvas-cards'
-              ? 'medium'
-              : 'low');
-        const resolvedReasoning = this.reasoningPolicy.resolve({
-          protocol: modelProtocol ?? 'openai-compatible',
-          effort: reasoningEffort,
-        });
-        const budgetedSkillInventoryText =
-          !explicitlySelected &&
-          intentClassification?.complexity !== 'direct' &&
-          routerSkillCandidates.length > 0
-            ? (() => {
-                const recommendedSet = new Set(
-                  intentClassification?.recommendedSkills ?? [],
-                );
-                const ordered = [
-                  ...routerSkillCandidates.filter(s =>
-                    recommendedSet.has(s.name),
-                  ),
-                  ...routerSkillCandidates.filter(
-                    s => !recommendedSet.has(s.name),
-                  ),
-                ].slice(0, 16);
-                return [
-                  '可用的固定版本 Skill（需要详细方法时按需调用 skill_activate / skill_read）：',
-                  ...ordered.map(
-                    s =>
-                      `- ${s.name}: ${s.description.replace(/\s+/g, ' ').slice(0, 120)}`,
-                  ),
-                ].join('\n');
-              })()
-            : undefined;
-        const sharedContext = this.contextAssembler.assemble({
-          runId,
-          modelKey: modelKey ?? 'default',
-          budget: {
-            contextWindow: this.tokenBudget.resolveContextWindow(modelKey),
-            reservedOutputTokens: 8_192,
-            reasoningBudgetTokens: resolvedReasoning.budgetTokens,
-          },
-          systemInstructions: recommendedSkillHint,
-          ...(skillInstructions
-            ? {activeSkillInstructions: skillInstructions}
-            : {}),
-          ...(budgetedSkillInventoryText
-            ? {skillInventoryText: budgetedSkillInventoryText}
-            : {}),
-          currentGoal: goal,
-          ...(projectMemorySnapshot.constraints.length > 0
-            ? {confirmedConstraints: projectMemorySnapshot.constraints}
-            : {}),
-          ...(projectMemorySnapshot.version
-            ? {projectMemoryVersion: projectMemorySnapshot.version}
-            : {}),
-          ...(projectMemorySnapshot.evidenceVersion
-            ? {projectEvidenceVersion: projectMemorySnapshot.evidenceVersion}
-            : {}),
-          ...(memoryContext.preferences.length > 0
-            ? {
-                preferences: memoryContext.preferences,
-                preferenceKeys: memoryContext.preferenceKeys,
-              }
-            : {}),
-          ...(memoryContext.summaries.length > 0
-            ? {summaries: memoryContext.summaries}
-            : {}),
-          ...(memoryContext.crossSessionMemories.length > 0
-            ? {crossSessionMemories: memoryContext.crossSessionMemories}
-            : {}),
-          recentHistory,
-        });
-        const context = this.contextAssembler.assemble({
-          runId,
-          modelKey: modelKey ?? 'default',
-          budget: {
-            contextWindow: this.tokenBudget.resolveContextWindow(modelKey),
-            reservedOutputTokens: 8_192,
-            reasoningBudgetTokens: resolvedReasoning.budgetTokens,
-          },
-          systemInstructions: [baseInstructions, recommendedSkillHint]
-            .filter(Boolean)
-            .join('\n\n'),
-          ...(skillInstructions
-            ? {activeSkillInstructions: skillInstructions}
-            : {}),
-          ...(budgetedSkillInventoryText
-            ? {skillInventoryText: budgetedSkillInventoryText}
-            : {}),
-          currentGoal: goal,
-          ...(projectMemorySnapshot.constraints.length > 0
-            ? {confirmedConstraints: projectMemorySnapshot.constraints}
-            : {}),
-          ...(projectMemorySnapshot.version
-            ? {projectMemoryVersion: projectMemorySnapshot.version}
-            : {}),
-          ...(projectMemorySnapshot.evidenceVersion
-            ? {projectEvidenceVersion: projectMemorySnapshot.evidenceVersion}
-            : {}),
-          ...(memoryContext.preferences.length > 0
-            ? {
-                preferences: memoryContext.preferences,
-                preferenceKeys: memoryContext.preferenceKeys,
-              }
-            : {}),
-          ...(memoryContext.summaries.length > 0
-            ? {summaries: memoryContext.summaries}
-            : {}),
-          ...(memoryContext.crossSessionMemories.length > 0
-            ? {crossSessionMemories: memoryContext.crossSessionMemories}
-            : {}),
-          recentHistory,
-        });
-        lastCompactionRecommended = context.manifest.compactionRecommended;
-        lastIncludedEvidenceCitations =
-          context.manifest.includedEvidenceCitations;
-        // L2 Intent-Scoped Tool Pruning & Supervised Execution (Design 56 §4.2).
-        const prunedToolset = intentClassification
-          ? this.toolOrchestrator.pruneToolsForIntent(
-              modelTools,
-              intentClassification,
-            )
-          : {
-              tools: modelTools,
-              totalBefore: Object.keys(modelTools).length,
-              totalAfter: Object.keys(modelTools).length,
-              prunedCount: 0,
-            };
-        const supervisedTools = (tools: Record<string, unknown> = modelTools) =>
-          this.toolOrchestrator.superviseToolset(tools, {
-            onTelemetry: telemetry => {
-              runTracer?.recordSpan(`tool.${telemetry.toolName}`, {
-                metadata: {
-                  effect: telemetry.effect,
-                  durationMs: telemetry.durationMs,
-                  retryCount: telemetry.retryCount,
-                  ok: telemetry.ok,
-                  ...(telemetry.errorCategory
-                    ? {errorCategory: telemetry.errorCategory}
-                    : {}),
-                },
-              });
-            },
-          });
-        const orchestrationAudit: OrchestrationAuditSummary | undefined =
-          intentClassification
-            ? {
-                intent: {
-                  primaryDomain: intentClassification.primaryDomain,
-                  secondaryDomains: intentClassification.secondaryDomains,
-                  complexity: intentClassification.complexity,
-                  confidence: intentClassification.confidence,
-                  source: intentClassification.source,
-                  recommendedSkills: intentClassification.recommendedSkills,
-                  needsClarification: intentClassification.needsClarification,
-                },
-                prunedToolCount: prunedToolset.prunedCount,
-                exposedToolCount: prunedToolset.totalAfter,
-              }
-            : undefined;
-        if (orchestrationAudit) {
-          context.manifest.orchestration = orchestrationAudit;
-        }
-        const persistContextAudit = () => {
-          if (!this.contextMemory) return;
-          void this.contextMemory
-            .recordContextManifest(
-              input.sessionId,
-              reasoningEffort,
-              context.manifest,
-            )
-            .catch(() => undefined);
-        };
-        if (this.contextMemory) {
-          if (
-            context.manifest.compactionRecommended &&
-            rawHistory.length >= 6
-          ) {
-            const summarize = this.buildSessionSummarizer(
-              mcpIdentity,
-              modelKey ?? 'default',
-            );
-            void this.contextCompactor
-              .compactSessionIfNeeded({
-                sessionId: input.sessionId,
-                actorId: mcpIdentity.actorId,
-                projectId: mcpIdentity.projectId,
-                modelKey: modelKey ?? 'default',
-                promptDigest: ensureSha256Hex(prompts.producer.digest),
-                history: rawHistory,
-                evidenceRefs: context.manifest.includedEvidenceCitations,
-                compactionRecommended: true,
-                repository: this.contextMemory,
-                ...(summarize ? {summarize} : {}),
-              })
-              .catch(() => undefined);
-          }
-        }
-        const createProducer = (
-          scope: Awaited<ReturnType<typeof skillWorkspace>>,
-        ) =>
-          this.options.agentTeam.createScopedProducer(
-            identity,
-            prompts,
-            modelOptions,
-            context.systemPrompt,
-            scope,
-            false,
-            domain?.contract.experts ?? [],
-            {
-              producerInstructions: baseInstructions,
-              sharedInstructions: sharedContext.systemPrompt,
-              reasoningEffort,
-              reasoningBudgetTokens: resolvedReasoning.budgetTokens,
-            },
-          );
-        let defaultProducer: ReturnType<typeof createProducer> | undefined;
-        const producerFor = async (skill?: PinnedSkill) => {
-          if (skill) return createProducer(await skillWorkspace([skill]));
-          workspace ??= skillWorkspace(packages);
-          return (defaultProducer ??= workspace.then(createProducer));
-        };
-        if (explicitlySelected && !recordedAppliedSkills) {
-          recordedAppliedSkills = true;
-          for (const skill of packages)
-            await this.emitDurableEvent(runId, 'skill.applied', {
-              skill_digest: skill.digest,
-              phase: 'instructions',
-            });
-        }
-
-        phase = 'plan.select';
-        const staticPipelineId =
+          : undefined,
+        memory: this.contextMemory,
+        dynamicSkills: this.dynamicSkills,
+        loadHistory: () => this.options.store.conversationHistory(runId),
+        ...this.contextServices,
+        summarizer: this.sessionSummarizer,
+        trace: runTracer,
+        logger: this.options.logger,
+        project: extractProjectMemorySnapshot(input.input, input.manifest),
+      });
+      const progress = new SessionPlanService({
+        repository: this.options.store.checkpoints,
+        start: this.options.startSessionPlan,
+        runId,
+        owner: this.ownerId,
+        projectId: identity.projectId,
+        signal,
+        publish: events => this.publishEvents(events),
+        emit,
+      });
+      const root = new RootAgent({
+        identity: mcpIdentity,
+        sessionId: input.sessionId,
+        goal: input.goal,
+        hasDeliveryTarget: Boolean(draftTarget || field),
+        hasSelection,
+        hasMediaPins:
+          Array.isArray(input.input?.media_pins) &&
+          input.input.media_pins.length > 0,
+        pipelineId:
           typeof input.manifest.pipeline_id === 'string'
             ? input.manifest.pipeline_id.trim()
-            : '';
-        const staticPipeline = staticPipelineId
-          ? this.options.pipelines?.get(staticPipelineId)
-          : undefined;
-
-        if (!resumedPlan && staticPipelineId && !staticPipeline)
-          throw new DomainError(
-            'domain_dependency_unavailable',
-            '指定的工作流不可用。',
-          );
-        // L3 Plan-and-Execute DAG Orchestration for composite multi-domain tasks or static pipelines (Design 56 §4.3 / Design 57 §4.3).
-        if (
-          !delegated &&
-          (resumedPlan ||
-            intentClassification?.complexity === 'planned_dag' ||
-            Boolean(staticPipeline)) &&
-          !domain &&
-          !draftTarget &&
-          !field
-        ) {
-          const effectiveIntent: IntentClassification =
-            intentClassification ?? {
-              primaryDomain: 'composite_workflow',
-              secondaryDomains: [],
-              complexity: 'planned_dag',
-              confidence: 1,
-              source: 'explicit',
-              recommendedSkills: [],
-              needsClarification: false,
-              missingSlots: [],
-              rationale: `static_pipeline:${staticPipelineId}`,
-            };
-          const taskPlanner = new TaskPlannerService(planningGateway);
-          const plan =
-            resumedPlan ??
-            (await taskPlanner.buildPlan({
-              goal: question,
-              intent: effectiveIntent,
-              availableToolNames: Object.keys(modelTools),
-              confirmedConstraints: projectMemorySnapshot.constraints,
-              mode: orchestratorMode,
-              ...(staticPipeline ? {staticPipeline} : {}),
-              identity: mcpIdentity,
-              ...(modelKey ? {modelKey} : {}),
-              signal: controller.signal,
-            }));
-          if (plan) {
-            lastTaskPlan = plan;
-            phase = 'plan.execute';
-            const progress = new SessionPlanService({
-              repository: this.options.store.checkpoints,
-              start: this.options.startSessionPlan,
-              runId,
-              owner: this.ownerId,
-              projectId: input.identity.projectId,
-              signal: controller.signal,
-              publish: events => this.publishEvents(events),
-              emit: (name, data) => this.emitDurableEvent(runId, name, data),
-            });
-            const runStep = createPlanDelegation({
-              identity: mcpIdentity,
-              evidence,
-              runBudget,
-              recordDelegation,
-              producer: producerFor,
-              waitingApproval: () => approvalHandedOff,
-              journal: progress.journal.bind(progress),
-              onSkillApplied: (stepId, digest) =>
-                this.emitDurableEvent(runId, 'skill.applied', {
-                  phase: 'instructions',
-                  step_id: stepId,
-                  skill_digest: digest,
-                }),
-              generation: {
-                ...skillUsage,
-                onEvent: handlePiRuntimeEvent,
-                ...(currentCanvasId ? {currentCanvasId} : {}),
-                maxInputTokens: context.manifest.budget.availableInputTokens,
-                modelSettings: {
-                  timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
-                  ...resolvedReasoning.providerOptions,
-                },
-              },
-              ...(progress.durable && this.options.reviewRegistryFile
-                ? {
-                    remote: {
-                      client: new ReviewAgentClient(
-                        this.options.reviewRegistryFile,
-                      ),
-                      checkpoint: progress.review.bind(progress),
-                      reserveTool: () =>
-                        this.options.store.reserveToolStep(runId, this.ownerId),
-                    },
-                  }
-                : {}),
-            });
-            const dagResult = await executeTaskPlan({
-              plan,
-              planner: taskPlanner,
-              goal: question,
-              signal: controller.signal,
-              progress,
-              trace: runTracer,
-              runStep,
-              capabilities: new PlanCapabilities(
-                this.toolPolicy,
-                packages,
-                supervisedTools(),
-              ),
-            }).catch((error: unknown) => {
-              lastTaskPlan = progress.current ?? plan;
-              throw error;
-            });
-            lastTaskPlan = dagResult.plan;
-            if (orchestrationAudit) {
-              orchestrationAudit.taskPlanId = dagResult.plan.planId;
-              orchestrationAudit.planStepCount = dagResult.plan.steps.length;
-              orchestrationAudit.replanCount = dagResult.plan.replanCount;
-            }
-            if (dagResult.status === 'waiting_approval' || approvalHandedOff) {
-              await progress.settle();
-              persistContextAudit();
-              return '';
-            }
-            if (
-              dagResult.status === 'failed' ||
-              dagResult.plan.steps.some(
-                step =>
-                  !step.optional &&
-                  (step.status === 'failed' ||
-                    step.status === 'pending' ||
-                    step.status === 'running' ||
-                    step.status === 'skipped'),
-              )
-            ) {
-              await progress.settle();
-              failedPlan = true;
-              persistContextAudit();
-              throw new Error('Required plan step incomplete');
-            }
-            await progress.finish();
-            phase = 'plan.review';
-            const combinedDraft = dagResult.stepOutputs
-              .map(o => `### ${o.title}\n\n${o.text.trim()}`)
-              .join('\n\n');
-            const critic = new CriticGateService(planningGateway);
-            const checked = await critic.verify({
-              draftReply: combinedDraft || '本次没有可确认完成的步骤。',
-              goal: question,
-              plan: dagResult.plan,
-              gaps: dagResult.gaps,
-              confirmedConstraints: projectMemorySnapshot.constraints,
-              allowedCitations: evidence.sources.map(src => src.key),
-              identity: mcpIdentity,
-              ...(modelKey ? {modelKey} : {}),
-              signal: controller.signal,
-            });
-            lastCriticAdjusted = checked.adjusted;
-            if (orchestrationAudit) {
-              orchestrationAudit.criticAdjusted = checked.adjusted;
-            }
-            persistContextAudit();
-            return checked.text;
-          }
-        }
-
-        const assignment =
-          delegated ??
-          (domainExpert
+            : '',
+        resumedPlan,
+        domain,
+        packages,
+        explicitlySelected,
+        prompts,
+        team: this.options.agentTeam,
+        model: modelOptions,
+        gateway: this.gatewayOrchestrator,
+        pipelines: this.options.pipelines,
+        timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
+        budget: new RunLoopBudget(
+          this.options.maxModelRequests ?? 24,
+          this.options.maxToolSteps ?? 32,
+        ),
+        context,
+        tools,
+        policy: this.toolPolicy,
+        signal,
+        trace: runTracer,
+        progress,
+        remote:
+          progress.durable && this.options.reviewRegistryFile
             ? {
-                id: domainExpert.id,
-                role: domainExpert.role,
-                delegationId: runIdentifier(runId, 'domain:primary'),
-                instructions: domainExpert.instructions,
+                client: new ReviewAgentClient(this.options.reviewRegistryFile),
+                checkpoint: progress.review.bind(progress),
+                reserveTool,
               }
-            : undefined);
-        phase = 'pi.generate';
-        const producer = await producerFor();
-        const generated = await producer.generate(context.userPrompt, {
-          runBudget,
-          ...(assignment
-            ? {
-                delegation: {
-                  ...assignment,
-                  instructions: [assignment.instructions, baseInstructions]
-                    .filter(Boolean)
-                    .join('\n\n'),
-                },
-              }
-            : {}),
-          includeToolOperator: Boolean(
-            !assignment &&
-            !explicitlySelected &&
-            intentClassification?.complexity === 'tool_loop' &&
-            prunedToolset.totalAfter > 1,
-          ),
-          ...skillUsage,
-          recordDelegation,
-          onEvent: handlePiRuntimeEvent,
-          ...(currentCanvasId ? {currentCanvasId} : {}),
-          includeSkillInventory: false,
-          maxSteps: 8,
-          maxTotalTurns: 20,
-          maxExpertSteps: 6,
-          maxToolSteps: 32,
-          maxInputTokens: context.manifest.budget.availableInputTokens,
-          streaming:
-            process.env.GLOWLOOM_PI_STREAMING === 'true' ||
-            (Boolean(this.gatewayOrchestrator) &&
-              process.env.GLOWLOOM_PI_STREAMING !== 'false'),
-          history: context.history,
-          abortSignal: controller.signal,
-          modelSettings: {
-            timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
-            ...resolvedReasoning.providerOptions,
-          } as Record<string, unknown>,
-          toolsets: {
-            glowloom: withRunReceipts(
-              supervisedTools(prunedToolset.tools),
-              assignment?.delegationId ?? 'producer',
-            ),
-          },
-        });
-        persistContextAudit();
-        if (generated.truncated && !approvalHandedOff)
-          throw new Error('agent_output_truncated');
-        return generated.text ?? '';
-      };
+            : undefined,
+        waitingApproval: () => approvalHandedOff,
+        recordDelegation,
+        onEvent: handlePiRuntimeEvent,
+        currentCanvasId,
+        emit,
+        publish: publishEphemeralEvent,
+      });
+      agent = root;
+      phase = 'agent';
       if (input.manifest.script_episode !== undefined) {
         phase = 'storyboard';
         const supportsShotCards =
@@ -2526,19 +1254,15 @@ export class SessionService implements AgentApplication {
           draftTarget.canvas_id,
           input.manifest.script_episode,
           controller.signal,
-          (scene, sequence) =>
-            generateText(userGoal + '\n\n' + scene, {
-              id: domainExpert?.id ?? 'storyboard_worker',
-              role: domainExpert?.role ?? 'workflow_worker',
-              stepId: `scene:${sequence}`,
-              delegationId: runIdentifier(
-                runId,
-                `storyboard:scene:${sequence}`,
-              ),
-              ...(domainExpert?.instructions
-                ? {instructions: domainExpert.instructions}
-                : {}),
-            }),
+          async (scene, sequence) => {
+            phase = 'agent';
+            const text = await root.generateScene(
+              userGoal + '\n\n' + scene,
+              sequence,
+            );
+            phase = 'storyboard';
+            return text;
+          },
           (episode, scene, total, title, shots) =>
             this.emitDurableEvent(runId, 'episode.scene.completed', {
               episode_id: episode,
@@ -2571,96 +1295,16 @@ export class SessionService implements AgentApplication {
         );
         return;
       }
-      if (graph) phase = 'workflow';
-      let assistantText = graph
-        ? await this.options.agentTeam.runCanvasWorkflow(
-            runId,
-            graph,
-            async (node, upstream, signal) => {
-              const skill = packages.find(
-                candidate => candidate.name === node.skill,
-              );
-              if (!skill)
-                throw new Error(`Pinned Skill unavailable: ${node.skill}`);
-              const stage = await this.options.agentTeam.createScopedProducer(
-                identity,
-                prompts,
-                modelOptions,
-                `按以下技能完成当前画布步骤。输出该步骤的实际创作成果。以工具回执确认的状态描述真实执行结果。\n\n${skill.instructions}`,
-                await skillWorkspace([skill]),
-              );
-              const toolsets = this.toolPolicy.restrictSkill(
-                toolsFor(),
-                skillToolScope(skill) ?? {
-                  tools: skill.allowedTools,
-                  readOnly: false,
-                },
-                'producer',
-              );
-              const context = upstream.map(result => ({
-                node: result.title,
-                content: result.text,
-              }));
-              const result = await stage.generate(
-                JSON.stringify({
-                  goal: userGoal,
-                  task: node.task,
-                  inputs: context,
-                }),
-                {
-                  maxSteps: 8,
-                  maxExpertSteps: 8,
-                  runBudget,
-                  delegation: {
-                    id: skill.name,
-                    role: 'workflow_worker',
-                    stepId: node.id,
-                    delegationId: runIdentifier(
-                      runId,
-                      `canvas:node:${node.id}`,
-                    ),
-                  },
-                  ...skillUsage,
-                  recordDelegation,
-                  onEvent: handlePiRuntimeEvent,
-                  abortSignal: AbortSignal.any([controller.signal, signal]),
-                  modelSettings: {
-                    timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
-                  } as Record<string, unknown>,
-                  ...(Object.keys(toolsets).length > 0
-                    ? {
-                        toolsets: {
-                          glowloom: withRunReceipts(
-                            toolsets,
-                            'canvas:' + node.id,
-                          ),
-                        },
-                      }
-                    : {}),
-                },
-              );
-              if (result.truncated)
-                throw new Error('workflow_node_output_truncated');
-              if (!result.text.trim())
-                throw new Error(
-                  `Workflow node produced no artifact: ${node.id}`,
-                );
-              await this.emitDurableEvent(runId, 'workflow.node.completed', {
-                root_run_id: runId,
-                node_id: node.id,
-                skill_digest: skill.digest,
-              });
-              return {
-                nodeId: node.id,
-                title: node.title,
-                skillDigest: skill.digest,
-                text: result.text,
-              };
-            },
-            controller.signal,
-          )
-        : await generateText(userGoal);
 
+      let assistantText = graph
+        ? await root.runCanvas(graph, userGoal)
+        : await root.generate(userGoal);
+      const {
+        plan: lastTaskPlan,
+        intent: lastIntentClassification,
+        criticAdjusted: lastCriticAdjusted,
+      } = root;
+      const persistedCanvasScene = tools.scene;
       if (approvalHandedOff) {
         return;
       }
@@ -2838,18 +1482,9 @@ export class SessionService implements AgentApplication {
             : {}),
           ...(persistedCanvasScene ? {canvas_scene: persistedCanvasScene} : {}),
           ...(memoryUpdates.length > 0 ? {memory_updates: memoryUpdates} : {}),
+
           ...(lastIntentClassification
-            ? {
-                intent: {
-                  primary_domain: lastIntentClassification.primaryDomain,
-                  secondary_domains: lastIntentClassification.secondaryDomains,
-                  complexity: lastIntentClassification.complexity,
-                  confidence: lastIntentClassification.confidence,
-                  source: lastIntentClassification.source,
-                  recommended_skills:
-                    lastIntentClassification.recommendedSkills,
-                },
-              }
+            ? {intent: publicIntent(lastIntentClassification)}
             : {}),
           ...(lastTaskPlan ? {task_plan: planProgress(lastTaskPlan)} : {}),
           ...(proposal
@@ -2870,24 +1505,17 @@ export class SessionService implements AgentApplication {
       );
       if (!completedEvents.length) return;
       await this.publishEvents(completedEvents);
-      void this.persistPostRunMemory({
-        runId,
-        sessionId: input.sessionId,
-        identity: {
-          actorId: input.identity.actorId,
-          orgId: input.identity.orgId ?? input.identity.actorId,
-          scopeId: input.identity.scopeId ?? input.identity.projectId,
-          projectId: input.identity.projectId,
-        },
-        goal: input.goal,
+
+      void context.persistPostRunMemory(
+        input.goal,
         assistantText,
-        evidenceSources: evidence.sources,
-        evidenceCitations: lastIncludedEvidenceCitations,
-        compactionRecommended: lastCompactionRecommended,
-        promptDigest: ensureSha256Hex(prompts.producer.digest),
-        modelKey: modelKey ?? 'default',
-      });
+        evidence.sources,
+      );
     } catch (cause: unknown) {
+      const failedDomainTool = runTools?.failure;
+      const lastTaskPlan = agent?.plan;
+      const failedPlan = agent?.failedPlan;
+      if (phase === 'agent' && agent) phase = agent.phase;
       const error = failedDomainTool ?? cause;
       const code =
         lastTaskPlan?.steps.some(
@@ -2967,186 +1595,7 @@ export class SessionService implements AgentApplication {
     } finally {
       clearInterval(leaseTimer);
       this.activeControllers.delete(runId);
-      await Promise.allSettled([
-        ...(goMcpSession ? [goMcpSession.close()] : []),
-        ...externalClients.map(client => client.disconnect()),
-      ]);
-    }
-  }
-
-  private buildSessionSummarizer(
-    identity: {
-      actorId: string;
-      orgId: string;
-      scopeId: string;
-      projectId: string;
-    },
-    modelKey: string,
-  ): ((transcript: string) => Promise<string>) | undefined {
-    const provider = this.sessionSummarizer;
-    if (!provider || !modelKey || modelKey === 'default') return undefined;
-    return transcript =>
-      provider.summarizeSessionTranscript({
-        identity,
-        modelKey,
-        transcript,
-      });
-  }
-
-  private extractProjectMemorySnapshot(
-    rawInput: Record<string, unknown> | undefined,
-    rawManifest: Record<string, unknown>,
-  ): {
-    constraints: string[];
-    version?: string;
-    evidenceVersion?: string;
-    invalidationRequested: boolean;
-  } {
-    const sourceMemory = rawInput?.project_memory ?? rawManifest.project_memory;
-    const rawVersion =
-      rawInput?.project_memory_version ?? rawManifest.project_memory_version;
-    const version =
-      typeof rawVersion === 'string' && rawVersion.trim().length > 0
-        ? rawVersion.trim()
-        : undefined;
-    const rawEvidenceVersion =
-      rawInput?.project_evidence_version ??
-      rawManifest.project_evidence_version;
-    const evidenceVersion =
-      typeof rawEvidenceVersion === 'string' &&
-      rawEvidenceVersion.trim().length > 0
-        ? rawEvidenceVersion.trim()
-        : undefined;
-    const invalidationRequested =
-      rawInput?.project_evidence_changed === true ||
-      rawInput?.project_memory_changed === true ||
-      rawManifest.project_evidence_changed === true ||
-      rawManifest.project_memory_changed === true;
-
-    const constraints: string[] = [];
-    if (Array.isArray(sourceMemory)) {
-      for (const item of sourceMemory) {
-        if (typeof item === 'string' && item.trim()) {
-          constraints.push(item.trim());
-        } else if (item && typeof item === 'object' && !Array.isArray(item)) {
-          const obj = item as Record<string, unknown>;
-          const key = typeof obj.key === 'string' ? obj.key.trim() : '';
-          const statement =
-            typeof obj.statement === 'string' ? obj.statement.trim() : '';
-          if (statement) {
-            const shotPrefix =
-              typeof obj.shot_id === 'string' && obj.shot_id.trim()
-                ? '镜头约定'
-                : '项目约定';
-            constraints.push(
-              key
-                ? `${shotPrefix} [${key}]：${statement}`
-                : `${shotPrefix}：${statement}`,
-            );
-          }
-        }
-      }
-    }
-    return {
-      constraints,
-      ...(version ? {version} : {}),
-      ...(evidenceVersion ? {evidenceVersion} : {}),
-      invalidationRequested,
-    };
-  }
-
-  private async persistPostRunMemory(params: {
-    runId: string;
-    sessionId: string;
-    identity: {
-      actorId: string;
-      orgId: string;
-      scopeId: string;
-      projectId: string;
-    };
-    goal: string;
-    assistantText: string;
-    evidenceSources: unknown[];
-    evidenceCitations?: readonly string[];
-    compactionRecommended?: boolean;
-    promptDigest: string;
-    modelKey: string;
-  }): Promise<void> {
-    if (!this.contextMemory) return;
-    try {
-      const cleanGoal = this.reasoningSanitizer
-        .redactForUi(params.goal.trim())
-        .slice(0, 240);
-      const cleanReply = this.reasoningSanitizer
-        .redactForUi(params.assistantText.trim())
-        .slice(0, 600);
-      if (cleanGoal && cleanReply) {
-        const history = await this.options.store
-          .conversationHistory(params.runId)
-          .catch(() => []);
-        if (history.length >= 6 || params.compactionRecommended) {
-          const summarize = this.buildSessionSummarizer(
-            params.identity,
-            params.modelKey,
-          );
-          await this.contextCompactor.compactSessionIfNeeded({
-            sessionId: params.sessionId,
-            actorId: params.identity.actorId,
-            projectId: params.identity.projectId,
-            modelKey: params.modelKey,
-            promptDigest: ensureSha256Hex(params.promptDigest),
-            history,
-            ...(params.evidenceCitations?.length
-              ? {evidenceRefs: params.evidenceCitations}
-              : {}),
-            ...(params.compactionRecommended
-              ? {compactionRecommended: true}
-              : {}),
-            repository: this.contextMemory,
-            ...(summarize ? {summarize} : {}),
-          });
-        } else if (history.length >= 2) {
-          // Maintain a single compact snapshot for short sessions (2..5 turns) so
-          // cross-session L2-B recall works immediately in new sessions without
-          // duplicating recent turns inside the active session's L1 prompt.
-          const existing = await this.contextMemory
-            .listActiveSummaries(params.sessionId, 8)
-            .catch(() => []);
-          const priorSnapshots = existing.filter(s => s.shortSessionSnapshot);
-          const structured =
-            this.contextCompactor.deterministicExtractStructuredSummary(
-              history,
-              params.evidenceCitations,
-            );
-          structured.shortSessionSnapshot = true;
-          const summaryText =
-            structured.text ||
-            `用户诉求：${cleanGoal}\n助手结论：${cleanReply}`;
-          structured.text = summaryText;
-          const inputDigest = ensureSha256Hex(
-            `${params.sessionId}:${params.runId}:${summaryText}`,
-          );
-          const promptDigest = ensureSha256Hex(params.promptDigest);
-          await this.contextMemory.saveContextSummary({
-            sessionId: params.sessionId,
-            actorId: params.identity.actorId,
-            projectId: params.identity.projectId,
-            fromSeq: 1,
-            throughSeq: history.length,
-            inputDigest,
-            summaryJson: structured as unknown as Record<string, unknown>,
-            evidenceRefs: params.evidenceSources,
-            modelKey: params.modelKey,
-            promptDigest,
-          });
-          if (priorSnapshots.length)
-            await this.contextMemory.invalidateSummaryIds(
-              priorSnapshots.map(s => s.id),
-            );
-        }
-      }
-    } catch {
-      // Best-effort session compaction must never affect run completion.
+      await runTools?.close();
     }
   }
 

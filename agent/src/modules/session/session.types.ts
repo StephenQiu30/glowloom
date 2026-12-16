@@ -1,3 +1,8 @@
+import type {
+  UserPreferenceView,
+  UpsertUserPreferenceInput,
+} from '../context/user-preferences.service.js';
+export type {UserPreferenceView, UpsertUserPreferenceInput};
 import type {RunStatus} from './run-status.types.js';
 import type {BuiltinSkill} from '../skill/skill-catalog.service.js';
 
@@ -107,23 +112,6 @@ export interface ApplyDecisionInput {
   authorizationRevision: number;
   action: string;
   payload: Record<string, unknown>;
-}
-
-export interface UserPreferenceView {
-  id: string;
-  scope: 'actor' | 'project';
-  project_id?: string;
-  pref_key: string;
-  pref_value: string;
-  source_run_id?: string;
-  updated_at: string;
-}
-
-export interface UpsertUserPreferenceInput {
-  scope: 'actor' | 'project';
-  pref_key: string;
-  pref_value: string;
-  source_run_id?: string;
 }
 
 export interface AgentApplication {

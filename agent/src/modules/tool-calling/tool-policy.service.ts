@@ -37,6 +37,10 @@ const mediaConfirmationTools = new Set([
   'shot_delivery_create',
 ]);
 
+export function isConfirmationTool(name: string) {
+  return mediaConfirmationTools.has(name.replace(/^glowloom_/, ''));
+}
+
 export function resolveToolEffect(resource: unknown): ToolEffect | undefined {
   const parsed = toolPolicySchema.safeParse(resource);
   return parsed.success ? parsed.data.mcp._meta.effect : undefined;
@@ -50,9 +54,8 @@ export function allowsRole(
   const parsed = toolPolicySchema.safeParse(resource);
   if (!parsed.success) return false;
   const {roles, effect} = parsed.data.mcp._meta;
-  const canonical = name.replace(/^glowloom_/, '');
   // Temporal owns paid submission. Preparation skills scope their own tools.
-  if (effect === 'billable' || mediaConfirmationTools.has(canonical)) {
+  if (effect === 'billable' || isConfirmationTool(name)) {
     return false;
   }
   // Go also exposes role-less read-only harness helpers to the supervising producer.

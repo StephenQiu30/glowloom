@@ -254,26 +254,32 @@ flowchart LR
 
 ### 4.8 Agent 服务目录结构与运行资源隔离
 
-[模块边界测试](../../../agent/tests/module-boundaries.test.ts)同时检查文件与功能目录的依赖环，包含类型引用。调度器只依赖执行和进度接口。会话模块在调用处装配步骤执行器、事件和持久化适配器。图中箭头表示一次计划的调用方向。
+[SessionService](../../../agent/src/modules/session/session.service.ts) 管理 Run 的租约、取消、审批交接、检查点和状态写入。每个 Run 创建一个 [RootAgent](../../../agent/src/modules/agent/root-agent.service.ts)，共享该 Run 的模型和工具预算。主智能体通过传入的进度与回执接口更新计划。[模块边界测试](../../../agent/tests/module-boundaries.test.ts)检查文件与功能目录之间的依赖环，包括类型引用。
+
+下图展示请求从准入到交付的执行顺序。显式画布图直接执行指定节点，整集分镜按场交给主智能体，恢复中的计划沿用已保存的版本。
 
 ```mermaid
-flowchart LR
-    A[会话准入] --> B[Skill 选择与版本固定]
-    B --> C[路由与计划]
-    C --> D[按计划版本准备步骤能力]
-    D --> E[DAG 调度]
-    E --> F[步骤委派]
-    F --> G[本地 Pi 与受权工具]
-    F --> H[远端只读审稿]
-    E --> I[进度与检查点]
-    G --> J[回执与证据核验]
-    H --> J
-    J --> K[会话汇总交付]
+flowchart TD
+    A[会话准入与固定 Skill 版本] --> B[MCP 授权与发现]
+    B --> C[读取选区、引用与版本]
+    C --> D[主智能体]
+    D --> E[读取历史与候选技能、判断意图]
+    E -->|缺少必要信息| F[澄清]
+    E -->|可以执行| G[装配上下文与选择计划]
+    G -->|直接回答或工具调用| H[Pi 主角色或指定专家]
+    G -->|多步计划| I[DAG 调度与步骤委派]
+    I --> J[本地 Pi 或远端只读审稿]
+    J --> K[计划结果核验]
+    D -->|显式画布图| L[按节点限制技能与工具]
+    F --> M[会话校验交付与写入状态]
+    H --> M
+    K --> M
+    L --> M
 ```
 
-普通直答和单次工具调用无需经过 DAG。准入只在本次选择中复用目录。计划内复用角色、步骤和 Skill 限制的交集，重规划时重新计算。实际调用的授权、取消、预算和回执仍逐次核验。排障先从 `runId` 和 `phase` 定位阶段，再按计划标识、版本和步骤查看 `plan.step` 与委派事件，业务写入以原操作回执为准。
+[运行上下文](../../../agent/src/modules/context/run-context.service.ts)并行读取允许使用的历史和候选 Skill。普通问答复用同一份系统指令。有主角色专属交付要求时，单独装配主角色指令，避免专家继承交付格式。[运行工具](../../../agent/src/modules/mcp/run-tools.service.ts)在准入时记录工具参数约束，执行时重新发现并校验。计划内复用角色、步骤和 Skill 的权限交集，重规划时重新计算。工具执行前复核授权、取消和预算，审批提案由会话交给 Temporal，确认工具对模型隐藏。
 
-下表给出模块职责。当前 [SessionService](../../../agent/src/modules/session/session.service.ts) 仍直接协调分镜执行、恢复扫描和记忆写入。调整时保持 Run 条件写入与事件顺序，按[计划48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)核对取消、重放及结果未知的处理。
+排障先查 `runId` 和 `phase`。工具发现看 `mcp.discovery`，输入和上下文看 `context.input`、`context.load` 与 `context.assemble`，决策和生成看 `intent`、`plan.select` 与 `pi.generate`。计划失败再按计划标识、版本和步骤查 `plan.execute`、`plan.review` 及委派回执。交付或状态写入异常查 `delivery` 和 `persist`。业务操作以原回执为准，取消、重放和结果未知的处理见[计划48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)。
 
 | 目录 / 模块 | NestJS 12 + Pi 权威职责 |
 | --- | --- |
@@ -283,10 +289,11 @@ flowchart LR
 | `src/config/`、`src/common/` | 配置解析与校验，角色映射与兜底指令由 `agent-prompts.config.ts` 维护。跨模块共享的意图与预算类型、守卫、异常、管道与追踪拦截器归 common。 |
 | `src/infrastructure/` | 连接工厂、客户端、协议转换与观测。具体目录见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。仅依赖本层、配置与生成合同。 |
 | `src/modules/transport/`、`session/` | HTTP 和 gRPC 入站、会话与 Run 生命周期、事件和恢复。会话状态由 session 定义。 |
+| `agent/` | 主智能体决策、任务路径选择、主角色与专家调用、结果核验。 |
 | `orchestration/` | 规划、步骤能力范围、DAG 调度与 Temporal 工作流。工作流只做确定性决策，外部访问由 Activity 执行。 |
 | `delegation/`、`pi/` | 计划步骤由委派模块选择本地 Pi 或远程只读审稿。Pi 驱动主角色和本地专家的模型与工具循环，委派模块校验步骤交付。 |
 | `skill/`、`mcp/`、`tool-calling/`、`hitl/` | Skill 发现与装配、MCP 会话管理、工具授权和执行、人工确认。画布冲突处理归工具执行。 |
-| 上下文装配 | 组装记忆与受权工具结果，登记本轮引用，不维护独立项目索引 |
+| `context/` | 装配提示、历史和记忆，管理偏好、上下文预算与证据引用，不维护独立项目索引。 |
 | `gateway/`、`reasoning/` | 模型选路、派发状态、用量、Go 结算衔接和推理策略。配额脚本归 gateway。 |
 | `delivery/`、`evals/`、`governance/` | 交付策略、运行评测和管理入口。 |
 | `agent/tests/` | `module-boundaries.test.ts` 检查分层、驱动归属、循环依赖和文件名，运行测试覆盖恢复与交付。 |
