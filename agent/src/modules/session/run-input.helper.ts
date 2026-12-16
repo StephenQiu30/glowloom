@@ -10,7 +10,7 @@ import {
   readScriptExcerpt,
   readCanvasSelection,
   shotFieldName,
-} from './canvas-drafts.helper.js';
+} from '../delivery/canvas-drafts.helper.js';
 import {mediaPlanningContext} from './media-planning.helper.js';
 import type {StartRunInput} from './session.types.js';
 
@@ -134,9 +134,10 @@ export async function prepareRunInput(
   return {
     userGoal,
     source,
-    field,
-    shot,
-    before,
+    shotChange:
+      field && shot?.shot_id && before
+        ? {node_id: shot.node_id, shot_id: shot.shot_id, field, before}
+        : undefined,
     hasSelection: Boolean(selected || hasCanvasReferences || source),
   };
 }

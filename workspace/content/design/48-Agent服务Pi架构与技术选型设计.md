@@ -254,7 +254,7 @@ flowchart LR
 
 ### 4.8 Agent 服务目录结构与运行资源隔离
 
-[SessionService](../../../agent/src/modules/session/session.service.ts) 管理 Run 的租约、取消、审批交接、检查点和状态写入。每个 Run 创建一个 [RootAgent](../../../agent/src/modules/agent/root-agent.service.ts)，共享该 Run 的模型和工具预算。主智能体通过传入的进度与回执接口更新计划。[模块边界测试](../../../agent/tests/module-boundaries.test.ts)检查文件与功能目录之间的依赖环，包括类型引用。
+[SessionService](../../../agent/src/modules/session/session.service.ts) 负责 Run 的资源装配、租约、取消和结果持久化。每个 Run 创建一个 [RootAgent](../../../agent/src/modules/agent/root-agent.service.ts)，共享该 Run 的模型和工具预算。主智能体通过传入的进度与回执接口更新计划。[模块边界测试](../../../agent/tests/module-boundaries.test.ts)检查文件与功能目录之间的依赖环，包括类型引用。
 
 下图展示请求从准入到交付的执行顺序。显式画布图直接执行指定节点，整集分镜按场交给主智能体，恢复中的计划沿用已保存的版本。
 
@@ -271,15 +271,25 @@ flowchart TD
     I --> J[本地 Pi 或远端只读审稿]
     J --> K[计划结果核验]
     D -->|显式画布图| L[按节点限制技能与工具]
-    F --> M[会话校验交付与写入状态]
+    F --> M[交付校验与画布回执]
     H --> M
     K --> M
     L --> M
+    M --> N[会话按租约写入结果并发布事件]
+    H -->|需审批| O[持久化提案并交接 Temporal]
+    J -->|需审批| O
+    O --> P[按有效决定处理并核对 Go 回执]
 ```
 
 [运行上下文](../../../agent/src/modules/context/run-context.service.ts)并行读取允许使用的历史和候选 Skill。普通问答复用同一份系统指令。有主角色专属交付要求时，单独装配主角色指令，避免专家继承交付格式。[运行工具](../../../agent/src/modules/mcp/run-tools.service.ts)在准入时记录工具参数约束，执行时重新发现并校验。计划内复用角色、步骤和 Skill 的权限交集，重规划时重新计算。工具执行前复核授权、取消和预算，审批提案由会话交给 Temporal，确认工具对模型隐藏。
 
-排障先查 `runId` 和 `phase`。工具发现看 `mcp.discovery`，输入和上下文看 `context.input`、`context.load` 与 `context.assemble`，决策和生成看 `intent`、`plan.select` 与 `pi.generate`。计划失败再按计划标识、版本和步骤查 `plan.execute`、`plan.review` 及委派回执。交付或状态写入异常查 `delivery` 和 `persist`。业务操作以原回执为准，取消、重放和结果未知的处理见[计划48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)。
+**交付、审批与恢复**
+
+- [交付](../../../agent/src/modules/delivery/run-delivery.service.ts)负责输出校验、引用核验、分镜建议和画布写回。整集分镜逐场生成，写入前复核授权，取得场次回执后再推进。会话仓储按租约写入最终状态，写入成功后才发布完成事件。
+- [审批](../../../agent/src/modules/session/session-approval.service.ts)先持久化提案，再中止本地生成并派发 Temporal 工作流。收到决定后复核其有效性。结果未知时按原决定查 Go 回执，禁止重新提交。读取时的迟到回执核验必须在会话权限校验通过后执行。
+- [恢复](../../../agent/src/modules/session/session-recovery.service.ts)使用同一个定时器分别触发审批派发重试和非 Temporal 过期租约扫描。两项各自防止重叠，单条任务异常只影响该任务。仅在仓储成功接管可恢复的检查点后才重新进入执行入口。停机时停止调度、取消回执查询并等待在途扫描结束。
+
+排障先查 `runId` 和 `phase`。工具发现看 `mcp.discovery`，输入和上下文看 `context.input`、`context.load` 与 `context.assemble`，决策和生成看 `intent`、`plan.select` 与 `pi.generate`。计划失败再按计划标识、版本和步骤查 `plan.execute`、`plan.review` 及委派回执。整集分镜查 `storyboard`，其余交付查 `delivery`，状态写入查 `persist`。业务操作以原回执为准，取消、重放和结果未知的处理见[计划48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)。
 
 | 目录 / 模块 | NestJS 12 + Pi 权威职责 |
 | --- | --- |

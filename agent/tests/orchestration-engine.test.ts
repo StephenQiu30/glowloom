@@ -14,7 +14,7 @@ import {
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 import {observeStepToolExecution} from '../src/modules/tool-calling/step-execution.service.js';
 import {mediaPlanningContext} from '../src/modules/session/media-planning.helper.js';
-import {selectedDraftKinds} from '../src/modules/session/canvas-drafts.helper.js';
+import {selectedDraftKinds} from '../src/modules/delivery/canvas-drafts.helper.js';
 import type {
   GatewayTextGenerator,
   IntentClassification,

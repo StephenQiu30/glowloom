@@ -9,17 +9,20 @@ import type {
   SkillRuntimeMetadata,
 } from '../skill/skill.types.js';
 
+type DeliveryMetadata = Pick<
+  SkillRuntimeMetadata,
+  'deliveryKind' | 'deliveryKinds' | 'deliveryCount'
+>;
+
 export interface DeliveryValidationResult {
+  draft?: NonNullable<ReturnType<typeof parseDraftResult>>;
   valid: boolean;
   reason?: string;
 }
 
 export interface DeliveryStrategy {
   readonly kind: SkillDeliveryKind;
-  validate(
-    output: string,
-    meta: SkillRuntimeMetadata,
-  ): DeliveryValidationResult;
+  validate(output: string, meta: DeliveryMetadata): DeliveryValidationResult;
 }
 
 /**
@@ -95,7 +98,7 @@ export class DeliveryRegistryService {
             reason: `Expected exactly ${meta.deliveryCount} canvas cards, got ${parsed.cards.length}`,
           };
         }
-        return {valid: true};
+        return {valid: true, draft: parsed};
       },
     });
     this.register({
@@ -141,10 +144,7 @@ export class DeliveryRegistryService {
     return strategy;
   }
 
-  validate(
-    output: string,
-    meta: SkillRuntimeMetadata,
-  ): DeliveryValidationResult {
+  validate(output: string, meta: DeliveryMetadata): DeliveryValidationResult {
     return this.get(meta.deliveryKind).validate(output, meta);
   }
 }

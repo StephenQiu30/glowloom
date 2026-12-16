@@ -106,7 +106,7 @@ flowchart TB
 | 层级 | 涉及模块与文件 | 职责边界 |
 | --- | --- | --- |
 | **Go 控制面与 MCP 工具层** | `backend/internal/app/agent/{creation.go,gateway_tools.go,goal_completion.go}` | 维护 `quoteInput.MediaInputs` Schema 与网关透传、Agent 渠道分镜确认鉴权与画布快照兼容，保持 Go 唯一业务事实权威。 |
-| **Agent Skill 运行时层** | `agent/src/main.ts`、`agent/src/modules/skill/{skill-contract.adapter.ts,skill-parser.service.ts,skill-domains.loader.ts}`、`agent/src/modules/session/canvas-drafts.helper.ts`、`agent/resources/skills/short-drama-produce/SKILL.md` | 负责 Skill 目录兜底发现、工具名称/效应契约解析、方法型 Skill 工具保留、预算化技能清单与平台原生生产指令。 |
+| **Agent Skill 运行时层** | `agent/src/main.ts`、`agent/src/modules/skill/{skill-contract.adapter.ts,skill-parser.service.ts,skill-domains.loader.ts}`、`agent/src/modules/delivery/canvas-drafts.helper.ts`、`agent/resources/skills/short-drama-produce/SKILL.md` | 负责 Skill 目录兜底发现、工具名称/效应契约解析、方法型 Skill 工具保留、预算化技能清单与平台原生生产指令。 |
 | **Agent 编排与记忆审计层** | `agent/src/modules/orchestration/{intent-router.service.ts,task-planner.service.ts,task-orchestrator.service.ts}`、`agent/src/modules/tool-calling/{tool-orchestrator.service.ts,tool-policy.service.ts}`、`agent/src/modules/session/{session.service.ts,media-planning.helper.ts}`、`agent/src/modules/pi/pi-producer.service.ts` | 负责自然语言视频意图识别、全量 MCP 工具域白名单对齐、`shot_delivery` 门禁、DAG 审批挂起同步、静态 `PipelineRegistry` 桥接、授权 Skill 目录匹配与完整 `ContextManifest` 审计落库。 |
 | **前端对话与生成展示层** | `frontend/src/components/conversations/{conversation-state.ts,conversation-thread.tsx,conversation-result.tsx,use-conversation.ts}`、`frontend/src/components/generation/task-detail.tsx` | 负责审批态报价清晰展示、审批后单条/批量视频任务内嵌轮询与播放、画布采用回调、视频 `ratio` 比例还原与可选 Skill 放开。 |
 

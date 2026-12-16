@@ -66,6 +66,7 @@ export const scriptExcerptPin = z
       (!pin.version_span || Boolean(pin.episode_id)) &&
       Boolean(pin.episode_id) === Boolean(pin.continuity),
   );
+export type ScriptExcerptPin = z.infer<typeof scriptExcerptPin>;
 const receipt = z.object({
   status: z.literal('completed'),
   result: z.object({
@@ -201,6 +202,10 @@ const fieldChange = z.object({
   before: z.string(),
   after: z.string(),
 });
+export type ShotChange = Omit<
+  z.infer<typeof fieldChange>,
+  'canvas_id' | 'after'
+>;
 export async function proposeShotField(
   tools: Record<string, unknown>,
   runId: string,

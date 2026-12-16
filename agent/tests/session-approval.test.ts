@@ -237,6 +237,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     let service: SessionService;
     let store: SessionStore;
     let team: ReturnType<typeof createAgentTeam>;
+    let createCoordinator: () => SessionService;
     const temporal = {
       start: jest
         .fn<(id: string) => Promise<void>>()
@@ -273,22 +274,137 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         pipelines: new PipelineRegistry(),
       });
       store = new SessionStore(db.db);
-      service = new SessionService({
-        store,
-        agentTeam: team,
-        eventBus: new InMemoryEventBus(),
-        temporal,
-        approval,
-        skills,
-        logger,
-        mcpConfig: config,
-        leaseMs: 30_000,
-        recoveryPollMs: 5_000,
-      });
+      createCoordinator = () =>
+        new SessionService({
+          store,
+          agentTeam: team,
+          eventBus: new InMemoryEventBus(),
+          temporal,
+          approval,
+          skills,
+          logger,
+          mcpConfig: config,
+          leaseMs: 30_000,
+          recoveryPollMs: 5_000,
+        });
+      service = createCoordinator();
     });
     afterAll(async () => {
       await service?.stopRecovery();
       await db?.close();
+    });
+    it('continues the same recovery sweep after an individual transition fails', async () => {
+      const coordinator = createCoordinator();
+      const expired = ['first', 'second'].map(id => ({
+        id,
+        session_id: randomUUID(),
+        status: 'running' as const,
+        workflow_run_id: 'legacy-' + id,
+      }));
+      const pending = jest
+        .spyOn(store, 'pendingTemporalDispatches')
+        .mockResolvedValue([]);
+      const claim = jest
+        .spyOn(store, 'claimExpiredRuns')
+        .mockResolvedValue(expired);
+      const transition = jest
+        .spyOn(store, 'transitionRun')
+        .mockRejectedValueOnce(new Error('storage failure'))
+        .mockResolvedValue([]);
+      try {
+        coordinator.startRecovery();
+        await retryAssertion(
+          async () => expect(transition).toHaveBeenCalledTimes(2),
+          {timeout: 600},
+        );
+        expect(transition.mock.calls[1]?.[0]).toBe('second');
+        expect(claim).toHaveBeenCalledTimes(1);
+      } finally {
+        await coordinator.stopRecovery();
+        pending.mockRestore();
+        claim.mockRestore();
+        transition.mockRestore();
+      }
+    });
+    it('scans expired leases while a Temporal retry is still pending', async () => {
+      const coordinator = createCoordinator();
+      const waiting = Promise.withResolvers<void>();
+      const runId = randomUUID();
+      const pending = jest
+        .spyOn(store, 'pendingTemporalDispatches')
+        .mockResolvedValue([
+          {kind: 'run', subject_id: runId, root_run_id: runId},
+        ]);
+      const acquire = jest
+        .spyOn(store, 'claimTemporalDispatch')
+        .mockResolvedValue(1);
+      const settle = jest
+        .spyOn(store, 'recordTemporalDispatch')
+        .mockResolvedValue(undefined);
+      const leases = jest
+        .spyOn(store, 'claimExpiredRuns')
+        .mockResolvedValue([]);
+      temporal.start.mockReturnValueOnce(waiting.promise);
+      try {
+        coordinator.startRecovery();
+        coordinator.startRecovery();
+        await retryAssertion(
+          async () => expect(temporal.start).toHaveBeenCalledWith(runId),
+          {timeout: 600},
+        );
+        expect(leases).toHaveBeenCalledTimes(1);
+        expect(acquire).toHaveBeenCalledTimes(1);
+        expect(settle).not.toHaveBeenCalled();
+      } finally {
+        waiting.resolve();
+        await coordinator.stopRecovery();
+        pending.mockRestore();
+        acquire.mockRestore();
+        settle.mockRestore();
+        leases.mockRestore();
+        temporal.start.mockClear();
+      }
+    });
+    it('does not process a late lease scan after shutdown', async () => {
+      const coordinator = createCoordinator();
+      const pending = jest
+        .spyOn(store, 'pendingTemporalDispatches')
+        .mockResolvedValue([]);
+      const scan =
+        Promise.withResolvers<
+          Awaited<ReturnType<SessionStore['claimExpiredRuns']>>
+        >();
+      const claim = jest
+        .spyOn(store, 'claimExpiredRuns')
+        .mockReturnValue(scan.promise);
+      const transition = jest
+        .spyOn(store, 'transitionRun')
+        .mockResolvedValue([]);
+      try {
+        coordinator.startRecovery();
+        await retryAssertion(
+          async () => expect(claim).toHaveBeenCalledTimes(1),
+          {timeout: 600},
+        );
+        const stopped = coordinator.stopRecovery();
+        scan.resolve([
+          {
+            id: 'late',
+            session_id: randomUUID(),
+            status: 'running',
+            workflow_run_id: 'legacy',
+          },
+        ]);
+        await stopped;
+        await new Promise(resolve => setImmediate(resolve));
+        expect(transition).not.toHaveBeenCalled();
+      } finally {
+        scan.resolve([]);
+        await coordinator.stopRecovery();
+        pending.mockRestore();
+        claim.mockRestore();
+        transition.mockRestore();
+      }
     });
     async function draft(canvasId?: string) {
       const identity = {
