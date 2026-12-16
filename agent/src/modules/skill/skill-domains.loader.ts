@@ -1,7 +1,8 @@
+import {reasoningEffortSchema} from '../reasoning/reasoning.types.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {asSchema} from 'ai';
-import {isBillableTool} from '../tool-calling/canvas-tool-harness.adapter.js';
+import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import {draftCardKind, parseDraftResult} from './skill-draft-result.parser.js';
 
 const name = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
@@ -148,7 +149,7 @@ export const domainSnapshotSchema = z.strictObject({
   contract: contractSchema,
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   allowPartial: z.boolean(),
-  reasoningEffort: z.enum(['none', 'low', 'medium', 'high']).optional(),
+  reasoningEffort: reasoningEffortSchema.optional(),
   studioContext: studioContext.optional(),
   mcpBindings: z
     .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/))

@@ -118,6 +118,7 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
     files.map(file => [file, []]),
   );
   const violations: string[] = [];
+  const featureImports = new Map<string, Set<string>>();
 
   for (const [file, imports] of importsByFile) {
     const owner = moduleOf(file);
@@ -214,6 +215,16 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
         );
       }
       imports.push(target);
+      // Separate files can still create a feature cycle, including through type-only imports.
+      if (owner === 'modules' && moduleOf(target) === 'modules') {
+        const from = file.split(path.sep)[1]!;
+        const to = target.split(path.sep)[1]!;
+        if (from !== to) {
+          const edges = featureImports.get(from) ?? new Set<string>();
+          edges.add(to);
+          featureImports.set(from, edges);
+        }
+      }
       const dependency = moduleOf(target);
       if (owner !== dependency && !allowed.includes(dependency)) {
         violations.push(`${file} -> ${target}: disallowed module dependency`);
@@ -223,4 +234,8 @@ it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal san
 
   expect(violations).toEqual([]);
   expect(findCycles(importsByFile)).toEqual([]);
+  const features = new Map(
+    [...featureImports].map(([key, edges]) => [key, [...edges]]),
+  );
+  expect(findCycles(features)).toEqual([]);
 });

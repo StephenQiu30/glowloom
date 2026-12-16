@@ -1,31 +1,14 @@
-import type {BudgetReservation} from './run-budget.types.js';
+import type {IntentDomain} from '../../common/intent.types.js';
+export type {
+  IntentDomain,
+  IntentClassification,
+  ExecutionComplexity,
+  OrchestrationAuditSummary,
+} from '../../common/intent.types.js';
+import type {BudgetReservation} from '../../common/run-budget.types.js';
 import type {GatewayDispatchIdentity} from '../gateway/gateway.types.js';
 
 export type OrchestratorMode = 'auto' | 'rule_only' | 'off';
-
-export type IntentDomain =
-  | 'qa_chat'
-  | 'knowledge_research'
-  | 'canvas_design'
-  | 'script_creation'
-  | 'media_generation'
-  | 'memory_preference'
-  | 'composite_workflow';
-
-export type ExecutionComplexity = 'direct' | 'tool_loop' | 'planned_dag';
-
-export interface IntentClassification {
-  primaryDomain: IntentDomain;
-  secondaryDomains: IntentDomain[];
-  complexity: ExecutionComplexity;
-  confidence: number;
-  source: 'explicit' | 'rule' | 'llm';
-  recommendedSkills: string[];
-  needsClarification: boolean;
-  clarificationQuestion?: string;
-  missingSlots: string[];
-  rationale: string;
-}
 
 export type PlanStepKind =
   'retrieve' | 'reason' | 'tool' | 'delegate' | 'review' | 'approval';
@@ -74,24 +57,6 @@ export interface TaskPlanSnapshot {
   version: number;
   replanCount: number;
   steps: TaskPlanStep[];
-}
-
-export interface OrchestrationAuditSummary {
-  intent: {
-    primaryDomain: IntentDomain;
-    secondaryDomains: IntentDomain[];
-    complexity: ExecutionComplexity;
-    confidence: number;
-    source: IntentClassification['source'];
-    recommendedSkills: string[];
-    needsClarification: boolean;
-  };
-  taskPlanId?: string;
-  planStepCount?: number;
-  replanCount?: number;
-  prunedToolCount?: number;
-  exposedToolCount?: number;
-  criticAdjusted?: boolean;
 }
 
 export interface GatewayTextGenerator {

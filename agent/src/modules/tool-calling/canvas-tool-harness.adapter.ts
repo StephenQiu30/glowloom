@@ -1,5 +1,6 @@
+import {isBillableTool} from './billable-tool.policy.js';
 import {createHash} from 'node:crypto';
-import type {BudgetReservation} from '../orchestration/run-budget.types.js';
+import type {BudgetReservation} from '../../common/run-budget.types.js';
 
 export const MAX_CANVAS_VIEW_BYTES = 39_000;
 const MAX_INLINE_FIELD_BYTES = 1_500;
@@ -28,19 +29,6 @@ const IDEMPOTENT_CANVAS_MCP_WRITES = new Set([
   'canvas_patch_nodes',
   'canvas_delete_elements',
 ]);
-
-const BILLABLE_TOOLS = new Set([
-  'media_submit_image',
-  'media_submit_video_i2v',
-  'media_submit_tts',
-  'media_submit_lipsync',
-  'canvas_split_grid_2x2',
-  'timeline_export_render',
-]);
-
-export function isBillableTool(name: string): boolean {
-  return BILLABLE_TOOLS.has(name);
-}
 
 export class ToolBudgetExhaustedError extends Error {
   readonly code = 'tool_step_budget_exhausted';

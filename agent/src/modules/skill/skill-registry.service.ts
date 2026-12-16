@@ -122,31 +122,37 @@ export class DynamicSkillRegistryService {
     utterance: string,
     projectId: string,
   ): Promise<{matched?: StudioPhraseMatch; ambiguous?: StudioPhraseMatch[]}> {
-    const normalized = utterance.trim().toLowerCase();
-    if (!normalized) return {};
-    const packages = await this.discover(projectId);
-    const candidates: StudioPhraseMatch[] = [];
-    for (const pkg of packages) {
-      if (pkg.runtime.scope === 'canvas-selection') continue;
-      if (
-        !['text', 'json-string-list', 'evidence-review'].includes(
-          pkg.runtime.deliveryKind,
-        )
-      ) {
-        continue;
-      }
-      const best = pkg.runtime.studioPhrases
-        .filter(phrase => normalized.includes(phrase.toLowerCase()))
-        .sort((a, b) => b.length - a.length)[0];
-      if (best) {
-        candidates.push({skill: pkg, phrase: best});
-      }
-    }
-    if (candidates.length === 0) return {};
-    candidates.sort((a, b) => b.phrase.length - a.phrase.length);
-    const topLen = candidates[0]!.phrase.length;
-    const tied = candidates.filter(c => c.phrase.length === topLen);
-    if (tied.length > 1) return {ambiguous: tied};
-    return {matched: tied[0]!};
+    if (!utterance.trim()) return {};
+    return matchStudioSkill(utterance, await this.discover(projectId));
   }
+}
+
+export function matchStudioSkill(
+  utterance: string,
+  packages: readonly DynamicSkillPackage[],
+): {matched?: StudioPhraseMatch; ambiguous?: StudioPhraseMatch[]} {
+  const normalized = utterance.trim().toLowerCase();
+  const candidates: StudioPhraseMatch[] = [];
+  for (const pkg of packages) {
+    if (pkg.runtime.scope === 'canvas-selection') continue;
+    if (
+      !['text', 'json-string-list', 'evidence-review'].includes(
+        pkg.runtime.deliveryKind,
+      )
+    ) {
+      continue;
+    }
+    const best = pkg.runtime.studioPhrases
+      .filter(phrase => normalized.includes(phrase.toLowerCase()))
+      .sort((a, b) => b.length - a.length)[0];
+    if (best) {
+      candidates.push({skill: pkg, phrase: best});
+    }
+  }
+  if (candidates.length === 0) return {};
+  candidates.sort((a, b) => b.phrase.length - a.phrase.length);
+  const topLen = candidates[0]!.phrase.length;
+  const tied = candidates.filter(c => c.phrase.length === topLen);
+  if (tied.length > 1) return {ambiguous: tied};
+  return {matched: tied[0]!};
 }

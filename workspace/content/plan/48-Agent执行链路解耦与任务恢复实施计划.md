@@ -168,9 +168,15 @@ Agent 本地 lint、格式、类型、构建通过。隔离 PostgreSQL、Tempora
 - 依赖以 [Agent 锁文件](../../../agent/pnpm-lock.yaml) 为准。NestJS 12.6.3、Pi 1.10.0、AI SDK 7.1.5、Temporal 1.28.0 完成构建与本地回归。保留 Node 24 类型、TypeScript 6.0.3 和 Prisma 7.10.1。
 - 隔离 PostgreSQL、Temporal 下 41 个 Jest 套件通过，238 项通过，1 项独立画布用例在隔离 Redis 和画布夹具下由 Go 的 TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor 联验通过。TestBusinessMCPAgentInterop 启用竞态检查通过。外部 MCP 使用本地模拟服务，模型使用夹具，未做真实收费调用、线上 A2A 或生产验收。
 
+### 2026-12-16 执行链路解耦
+
+- [准入](../../../agent/src/modules/skill/skill-admission.service.ts)统一选择显式、工作室和普通 Skill。短语未匹配时沿用本次目录，下一次受理和执行时重新核验。[准入测试](../../../agent/tests/studio-skills.test.ts)覆盖不同项目隔离。
+- [计划执行](../../../agent/src/modules/orchestration/plan-execution.service.ts)连接调度、[委派](../../../agent/src/modules/delegation/plan-delegation.service.ts)和[会话进度](../../../agent/src/modules/session/session-plan.service.ts)。[步骤测试](../../../agent/tests/plan-execution.test.ts)覆盖能力缺失、重规划、观测故障和已执行写入的进度保存失败。[远端审稿测试](../../../agent/tests/remote-review.test.ts)用模拟客户端验证调用前后复核原文，版本变化时禁止交付。
+- 本地对照 `8458abc5b`。六个只读步骤从 48 个候选工具中各选一个，模拟冻结、并发判定、执行与缺失检查。工具范围筛选从 42 次降至 6 次，工具集合、只读判定与用于冻结的能力信息一致。该对照未测线上模型和网络耗时。
+
 ## 5. 交付检查与遗留事项
 
-- 现有 Requirement、Design、PRD 与 Plan 已补齐四模块和委派的追溯关系；接口、执行路径与验收尚未实现或验证。
+- 会话模块仍直接协调普通生成、画布图和整集分镜。三入口统一主角色、远程真实服务和产品交付仍需分别验收。
 - 实施状态、优先级、估算、负责人和阻塞归 BACKLOG；本计划不填入未确认的排期或承诺。
 - 先评审 T-ORCH-01 的差距清单和 T-ORCH-02 的 capability contract，再按边界/写入风险拆分可合并工作；T-ORCH-03/04 可在合同冻结后并行。T-ORCH-06 依赖首条委派路径通过及 owner operation receipt。模块内失败在对应模块计划记录，跨模块问题在 Plan48 记录。
 - 如果 Temporal History 无法在当前保留周期内满足单 Run 恢复，或 Activity payload 必须保存大体量数据，应先更新需求/设计再决定存储扩展；不在执行阶段自行绕开零 DDL 约束。

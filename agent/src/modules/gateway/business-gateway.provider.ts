@@ -1,14 +1,14 @@
+import type {AgentConfig} from '../../config/agent.config.js';
 import {createAnthropic} from '@ai-sdk/anthropic';
 import {createGoogleGenerativeAI} from '@ai-sdk/google';
 import {createOpenAI} from '@ai-sdk/openai';
 import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
 import {wrapLanguageModel} from 'ai';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
-import type {BudgetReservation} from '../orchestration/run-budget.types.js';
+import type {BudgetReservation} from '../../common/run-budget.types.js';
 import {createHarnessModelMiddleware} from './gateway.middleware.js';
 
-export type GatewayProtocol =
-  'openai-compatible' | 'openai' | 'openai-responses' | 'anthropic' | 'google';
+export type GatewayProtocol = AgentConfig['gatewayProtocol'];
 
 export interface GatewayProviderConfig {
   businessOrigin: string;

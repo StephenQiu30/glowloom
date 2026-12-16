@@ -1,0 +1,152 @@
+import {expect, it, jest} from '@jest/globals';
+import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
+import {executeTaskPlan} from '../src/modules/orchestration/plan-execution.service.js';
+import {TaskPlannerService} from '../src/modules/orchestration/task-planner.service.js';
+import type {
+  TaskPlanSnapshot,
+  TaskPlanStep,
+} from '../src/modules/orchestration/orchestration.types.js';
+
+function task(extra: Partial<TaskPlanStep> = {}): TaskPlanStep {
+  return {
+    stepId: 'one',
+    title: 'Read',
+    kind: 'retrieve',
+    role: 'producer',
+    domain: 'knowledge_research',
+    dependsOn: [],
+    allowedTools: ['read'],
+    optional: false,
+    goal: 'Read',
+    status: 'pending',
+    ...extra,
+  };
+}
+const tools = {
+  read: {mcp: {_meta: {roles: ['producer'], effect: 'read'}}},
+  save: {mcp: {_meta: {roles: ['producer'], effect: 'write'}}},
+};
+const snapshot = (steps: TaskPlanStep[]): TaskPlanSnapshot => ({
+  planId: 'p',
+  version: 1,
+  replanCount: 0,
+  steps,
+});
+it('resolves tool scope once per plan version and rechecks changed grants on replan', () => {
+  const policy = new ToolPolicyService();
+  const calls = jest.spyOn(policy, 'filterStepTools');
+  const a = task();
+  const b = task({kind: 'tool', allowedTools: ['save'], requiresWrite: true});
+  const caps = new PlanCapabilities(policy, [], tools);
+  caps.prepare(snapshot([a]));
+  expect(caps.get(a).readOnly).toBe(true);
+  expect(Object.keys(caps.get({...a, status: 'running'}).tools)).toEqual([
+    'read',
+  ]);
+  expect(caps.get(a).fingerprint).toEqual([
+    undefined,
+    [['read', 'read', tools.read.mcp]],
+  ]);
+  expect(calls).toHaveBeenCalledTimes(1);
+  caps.prepare({...snapshot([b]), version: 2});
+  expect(caps.get(b).readOnly).toBe(false);
+  expect(Object.keys(caps.get(b).tools)).toEqual(['save']);
+  expect(calls).toHaveBeenCalledTimes(2);
+});
+it('does not start an executor or replan when the previously required grant is missing', async () => {
+  const step = task({allowedTools: ['removed']});
+  const execute = jest.fn(async () => ({text: 'should not run'}));
+  const events: string[] = [];
+  const recordSpan = jest.fn();
+  const outcome = await executeTaskPlan({
+    trace: {recordSpan},
+    plan: snapshot([step]),
+    planner: new TaskPlannerService(),
+    goal: 'read',
+    signal: new AbortController().signal,
+    capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),
+    progress: {
+      activate: async () => {
+        events.push('created');
+      },
+      update: async (_, s) => {
+        events.push(s.status);
+      },
+    },
+    runStep: execute,
+  });
+  expect(recordSpan).toHaveBeenCalledTimes(1);
+  expect(recordSpan).toHaveBeenCalledWith(
+    'plan.step',
+    expect.objectContaining({
+      metadata: expect.objectContaining({
+        planId: 'p',
+        version: 1,
+        stepId: 'one',
+        status: 'failed',
+        errorCode: 'plan_step_capability_unavailable',
+      }),
+    }),
+  );
+  expect(JSON.stringify(recordSpan.mock.calls)).not.toContain('removed');
+  expect(execute).not.toHaveBeenCalled();
+  expect(outcome.status).toBe('failed');
+  expect(outcome.plan.steps[0]?.errorCode).toBe(
+    'plan_step_capability_unavailable',
+  );
+  expect(events).toEqual(['created', 'running', 'failed']);
+});
+
+it('rebuilds scopes when a failed read is replaced and ignores trace failures', async () => {
+  const versions: number[] = [];
+  const calls: string[][] = [];
+  const result = await executeTaskPlan({
+    plan: snapshot([task()]),
+    planner: new TaskPlannerService(),
+    goal: 'check',
+    signal: new AbortController().signal,
+    capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),
+    progress: {
+      activate: async plan => {
+        versions.push(plan.version);
+      },
+      update: async () => {},
+    },
+    trace: {
+      recordSpan() {
+        throw new Error('trace unavailable');
+      },
+    },
+    runStep: async input => {
+      calls.push(Object.keys(input.tools));
+      if (input.version === 1) throw new Error('read failed');
+      return {text: 'evidence incomplete'};
+    },
+  });
+  expect(versions).toEqual([1, 2]);
+  expect(calls).toEqual([['read'], []]);
+  expect(result.status).toBe('partial');
+});
+
+it('does not duplicate a completed action after a progress store failure', async () => {
+  const runStep = jest.fn(async () => ({text: 'written'}));
+  const promise = executeTaskPlan({
+    plan: snapshot([
+      task({kind: 'tool', allowedTools: ['save'], requiresWrite: true}),
+    ]),
+    planner: new TaskPlannerService(),
+    goal: 'save',
+    signal: new AbortController().signal,
+    capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),
+    progress: {
+      activate: async () => {},
+      update: async (_, step) => {
+        if (step.status === 'completed') throw new Error('storage failed');
+      },
+    },
+    runStep,
+  });
+  await expect(promise).rejects.toThrow('storage failed');
+  expect(runStep).toHaveBeenCalledTimes(1);
+});

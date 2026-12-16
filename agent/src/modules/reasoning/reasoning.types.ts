@@ -1,10 +1,11 @@
-import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
-import type {SkillReasoningEffort} from '../skill/skill.types.js';
+import type {AgentConfig} from '../../config/agent.config.js';
+import {z} from 'zod';
 
-export type ReasoningEffort = SkillReasoningEffort;
+export const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high']);
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>;
 
 export interface ReasoningPolicyInput {
-  protocol: GatewayProtocol;
+  protocol: AgentConfig['gatewayProtocol'];
   effort: ReasoningEffort;
   budgetTokens?: number;
   exposeSummary?: boolean;

@@ -185,12 +185,7 @@ export interface AgentConfig {
   leaseMs: number;
   recoveryPollMs: number;
   defaultModel: string;
-  gatewayProtocol:
-    | 'openai-compatible'
-    | 'openai'
-    | 'openai-responses'
-    | 'anthropic'
-    | 'google';
+  gatewayProtocol: z.infer<typeof envSchema>['GLOWLOOM_AGENT_GATEWAY_PROTOCOL'];
   stepTimeoutMs: number;
   chunkTimeoutMs: number;
   maxModelRequests: number;

@@ -2,16 +2,16 @@ import {
   lookupOperation,
   type OperationJournal,
 } from '../../infrastructure/go-business/operation-receipt.client.js';
-import {
-  ReviewAgentClient,
-  type ReviewCheckpoint,
-} from '../delegation/review-agent.client.js';
+import {ReviewAgentClient} from '../delegation/review-agent.client.js';
+import {createPlanDelegation} from '../delegation/plan-delegation.service.js';
+import {executeTaskPlan} from '../orchestration/plan-execution.service.js';
+import {PlanCapabilities} from '../orchestration/plan-capabilities.service.js';
 import {SessionPlanService} from './session-plan.service.js';
 import type {
   StepDispatch,
   StartSessionPlan,
 } from '../orchestration/temporal/temporal.contracts.js';
-import {planProgress, planStepProgress} from './plan-progress.helper.js';
+import {planProgress} from './plan-progress.helper.js';
 import {createDelegationRecorder} from './delegation-recorder.helper.js';
 import {mediaPlanningContext} from './media-planning.helper.js';
 import {ContextAssemblerService} from '../context/context-assembler.service.js';
@@ -40,9 +40,7 @@ import {
   type OrchestrationAuditSummary,
   type TaskPlanSnapshot,
 } from '../orchestration/orchestration.types.js';
-import {TaskOrchestratorService} from '../orchestration/task-orchestrator.service.js';
 import {TaskPlannerService} from '../orchestration/task-planner.service.js';
-import type {TaskPlanStep} from '../orchestration/orchestration.types.js';
 import type {
   PiRuntimeEvent,
   PiSubAgentAssignment,
@@ -54,10 +52,7 @@ import {
   ReasoningSanitizerService,
 } from '../reasoning/reasoning-sanitizer.service.js';
 import {FsSkillProvider} from '../skill/providers/fs-skill.provider.js';
-import {
-  dynamicSkillToDomainSnapshot,
-  hasRuntimeContract,
-} from '../skill/skill-contract.adapter.js';
+import {resolveAdmissionSkills} from '../skill/skill-admission.service.js';
 import {SkillParserService} from '../skill/skill-parser.service.js';
 import {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
 import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
@@ -84,7 +79,6 @@ import {z} from 'zod';
 import {
   checkDomainSelection,
   domainApprovalTools,
-  domainSelectionSchema,
   domainToolInputSchema,
   domainToolName,
   studioContext,
@@ -95,12 +89,11 @@ import {
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
 import {loadPrivateSkills} from '../skill/providers/run-skills.resolver.js';
-import {resolveBuiltinSkills} from '../skill/skill-catalog.service.js';
 import {
   type CanvasBridgeOptions,
-  isBillableTool,
   wrapMcpToolsetWithHarness,
 } from '../tool-calling/canvas-tool-harness.adapter.js';
+import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
 import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
 import {
@@ -251,93 +244,6 @@ export class SessionService implements AgentApplication {
     this.toolPolicy = options.toolPolicy ?? new ToolPolicyService();
     this.mcpSessionManager =
       options.mcpSessionManager ?? new McpSessionManagerService();
-  }
-
-  private async selectDynamicSkillContract(
-    manifest: Record<string, unknown>,
-    projectId: string,
-    goal: string,
-    allowStudioMatch: boolean,
-  ): Promise<
-    | {
-        domain: DomainSnapshot;
-        skills: [PinnedSkill];
-      }
-    | undefined
-  > {
-    if (manifest.domain_package !== undefined) {
-      const ref = domainSelectionSchema.safeParse(manifest.domain_package);
-      if (!ref.success) {
-        throw new DomainError(
-          'domain_contract_mismatch',
-          'Invalid Skill package reference',
-        );
-      }
-      const packages = await this.dynamicSkills.discover(projectId);
-      const found = packages.find(
-        pkg =>
-          pkg.name === ref.data.id && pkg.runtime.version === ref.data.version,
-      );
-      if (!found) {
-        throw new DomainError(
-          'domain_contract_mismatch',
-          `Unknown Skill version: ${ref.data.id}@${ref.data.version}`,
-        );
-      }
-      const domain = {
-        ...dynamicSkillToDomainSnapshot(found),
-        allowPartial: ref.data.allow_partial,
-      };
-      validateDomainValue(goal, domain.contract.input);
-      return {domain, skills: [found]};
-    }
-
-    if (
-      Array.isArray(manifest.builtin_skills) &&
-      manifest.builtin_skills.length === 1
-    ) {
-      const pin = z
-        .object({
-          name: z.string().min(1),
-          digest: z.string().regex(/^[a-f0-9]{64}$/),
-        })
-        .safeParse(manifest.builtin_skills[0]);
-      if (pin.success) {
-        const packages = await this.dynamicSkills.discover(projectId);
-        const found = packages.find(pkg => pkg.name === pin.data.name);
-        if (found && hasRuntimeContract(found)) {
-          if (found.digest !== pin.data.digest) {
-            throw new DomainError(
-              'domain_contract_mismatch',
-              'Selected Skill changed or is unavailable',
-            );
-          }
-          const domain = {
-            ...dynamicSkillToDomainSnapshot(found),
-            catalogDigest: found.digest,
-          };
-          validateDomainValue(goal, domain.contract.input);
-          return {domain, skills: [found]};
-        }
-      }
-    }
-
-    if (allowStudioMatch) {
-      const match = await this.dynamicSkills.matchStudioPhrase(goal, projectId);
-      if (match.ambiguous && match.ambiguous.length > 1) {
-        throw new DomainError(
-          'domain_contract_mismatch',
-          `匹配到多个审稿技能（${match.ambiguous.map(m => m.skill.runtime.title ?? m.skill.name).join('、')}），请显式选择。`,
-        );
-      }
-      if (match.matched) {
-        const domain = dynamicSkillToDomainSnapshot(match.matched.skill);
-        validateDomainValue(goal, domain.contract.input);
-        return {domain, skills: [match.matched.skill]};
-      }
-    }
-
-    return undefined;
   }
 
   private async pinBusinessToolSchemas(
@@ -498,119 +404,59 @@ export class SessionService implements AgentApplication {
         this.ownerId,
         this.options.leaseMs,
         async (runId, submissionId) => {
-          checkDomainSelection(input.manifest);
-          const allowStudioMatch = Boolean(
-            studio.data &&
-            !graph &&
-            !input.manifest.requires_approval &&
-            [
-              'domain_package',
-              'builtin_skills',
-              'skill_names',
-              'script_episode',
-              'script_excerpt',
-              'canvas_selection',
-              'shot_field',
-              'project_evidence',
-              'approval_operation_id',
-              'approval_batch_id',
-            ].every(key => input.manifest[key] === undefined) &&
-            (input.manifest.skills === undefined ||
-              (Array.isArray(input.manifest.skills) &&
-                input.manifest.skills.length === 0)),
-          );
-          const selectedDomain = await this.selectDynamicSkillContract(
-            input.manifest,
-            input.identity.projectId,
-            input.goal,
-            allowStudioMatch,
-          );
-          if (selectedDomain) {
-            checkDomainSelection(input.manifest, selectedDomain.domain);
-            await this.pinBusinessToolSchemas(
-              selectedDomain.domain,
-              input,
-              runId,
-            );
+          const {domain, skills} = await resolveAdmissionSkills({
+            registry: this.dynamicSkills,
+            projectId: input.identity.projectId,
+            goal: input.goal,
+            manifest: input.manifest,
+            ...(graph
+              ? {workflowSkills: graph.nodes.map(node => node.skill)}
+              : {}),
+            loadPrivate: () =>
+              loadPrivateSkills(
+                this.options.mcpConfig,
+                {
+                  actorId: input.identity.actorId,
+                  orgId: input.identity.orgId ?? input.identity.actorId,
+                  scopeId: input.identity.scopeId ?? input.identity.projectId,
+                  projectId: input.identity.projectId,
+                  sessionId: input.sessionId,
+                  runId,
+                  ...(input.traceparent
+                    ? {traceparent: input.traceparent}
+                    : {}),
+                },
+                runId,
+                submissionId,
+                this.options.leaseMs,
+                input.manifest.skills,
+              ),
+          });
+          if (domain) {
+            await this.pinBusinessToolSchemas(domain, input, runId);
             const mcpBindings = await this.mcpServices.pin(
-              selectedDomain.domain.contract,
+              domain.contract,
               input.identity.projectId,
-              selectedDomain.domain.allowPartial,
+              domain.allowPartial,
             );
             if (mcpBindings)
               await this.mcpServices.pinExternalSchemas(
-                {...selectedDomain.domain, mcpBindings},
+                {...domain, mcpBindings},
                 input.identity.projectId,
                 this.options.mcpConfig.timeoutMs ?? 15_000,
               );
             return {
-              ...selectedDomain,
+              skills,
               domain: {
-                ...selectedDomain.domain,
+                ...domain,
                 ...(studio.data ? {studioContext: studio.data} : {}),
                 ...(mcpBindings ? {mcpBindings} : {}),
               },
               prompts: await this.options.agentTeam.snapshotPrompts(),
             };
           }
-          const names = graph
-            ? [...new Set(graph.nodes.map(node => node.skill))]
-            : z
-                .array(z.string())
-                .max(32)
-                .optional()
-                .parse(input.manifest.skill_names);
-          const [all, privateSkills] = await Promise.all([
-            this.dynamicSkills.discover(input.identity.projectId),
-            loadPrivateSkills(
-              this.options.mcpConfig,
-              {
-                actorId: input.identity.actorId,
-                orgId: input.identity.orgId ?? input.identity.actorId,
-                scopeId: input.identity.scopeId ?? input.identity.projectId,
-                projectId: input.identity.projectId,
-                sessionId: input.sessionId,
-                runId,
-                ...(input.traceparent ? {traceparent: input.traceparent} : {}),
-              },
-              runId,
-              submissionId,
-              this.options.leaseMs,
-              input.manifest.skills,
-            ),
-          ]);
-          const explicitBuiltin = resolveBuiltinSkills(
-            all,
-            input.manifest.builtin_skills,
-          );
-          if ('error' in explicitBuiltin) {
-            throw new AgentError('invalid_request', explicitBuiltin.error);
-          }
-          const selected =
-            names === undefined
-              ? privateSkills.length === 0 &&
-                input.manifest.builtin_skills === undefined
-                ? all
-                : explicitBuiltin.skills
-              : [...new Set(names)].map(name => {
-                  const skill =
-                    privateSkills.find(pkg => pkg.name === name) ??
-                    all.find(pkg => pkg.name === name);
-                  if (!skill)
-                    throw new AgentError(
-                      'invalid_request',
-                      `Unknown Skill: ${name}`,
-                    );
-                  return skill;
-                });
-          const packages = [
-            ...selected,
-            ...privateSkills.filter(pkg => !selected.includes(pkg)),
-          ];
-          if (new Set(packages.map(pkg => pkg.name)).size !== packages.length)
-            throw new AgentError('invalid_request', 'Duplicate Skill in run');
           return {
-            skills: packages,
+            skills,
             prompts: await this.options.agentTeam.snapshotPrompts(),
           };
         },
@@ -1310,6 +1156,7 @@ export class SessionService implements AgentApplication {
     resumedPlan?: TaskPlanSnapshot,
   ): Promise<void> {
     let lastTaskPlan: TaskPlanSnapshot | undefined;
+    let phase = 'prepare';
     let failedPlan = false;
     let failedDomainTool: DomainError | undefined;
     let unconfirmedDraft: string | undefined;
@@ -1346,7 +1193,7 @@ export class SessionService implements AgentApplication {
         this.options.store.skillsForRun(runId),
         this.options.store.promptsForRun(runId),
       ]);
-      const workspace = await skillWorkspace(packages);
+      let workspace: ReturnType<typeof skillWorkspace> | undefined;
       const explicitlySelected =
         domain !== undefined ||
         input.manifest.skill_names !== undefined ||
@@ -1405,6 +1252,7 @@ export class SessionService implements AgentApplication {
           this.reauthorizeDynamicSkill(domain, input.identity.projectId)
         );
       };
+      phase = 'authorize';
       const current = await authorize();
       const modelOptions = {
         ...(modelKey ? {modelKey} : {}),
@@ -1424,6 +1272,7 @@ export class SessionService implements AgentApplication {
         );
       const hasCanvasReferences =
         input.manifest.canvas_references !== undefined;
+      phase = 'mcp.discovery';
       const internalTools =
         domain &&
         !cardOutput &&
@@ -1512,6 +1361,7 @@ export class SessionService implements AgentApplication {
             missing_tools: missing,
           });
       }
+      phase = 'tools.prepare';
       const evidence = new RunEvidence();
       let streamEventCounter = 0;
       let persistedCanvasScene: Record<string, unknown> | undefined;
@@ -2058,6 +1908,7 @@ export class SessionService implements AgentApplication {
         goal: string,
         delegated?: PiSubAgentAssignment,
       ) => {
+        phase = 'context.load';
         const rawHistory = domain
           ? []
           : await this.options.store.conversationHistory(runId);
@@ -2069,7 +1920,6 @@ export class SessionService implements AgentApplication {
         const question = input.goal.trim() || goal;
         const isEvidenceReview =
           domain?.contract.output.type === 'evidence-review';
-        const preRetrieveStart = new Date();
 
         const discoveredSkills = !explicitlySelected
           ? await this.dynamicSkills
@@ -2101,6 +1951,7 @@ export class SessionService implements AgentApplication {
               }));
 
         // L1 Two-tier Intent Recognition & Complexity Routing (Design 56 §4.1).
+        phase = 'intent';
         const intentRouter = new IntentRouterService(planningGateway);
         const intentClassification =
           resumedPlan || orchestratorMode === 'off'
@@ -2149,6 +2000,8 @@ export class SessionService implements AgentApplication {
           }
         }
 
+        phase = 'context.assemble';
+        const preRetrieveStart = new Date();
         const memoryContext = await memorySnapshots.read(
           input.sessionId,
           mcpIdentity,
@@ -2315,9 +2168,8 @@ export class SessionService implements AgentApplication {
               totalAfter: Object.keys(modelTools).length,
               prunedCount: 0,
             };
-        const supervisedTools = this.toolOrchestrator.superviseToolset(
-          prunedToolset.tools,
-          {
+        const supervisedTools = (tools: Record<string, unknown> = modelTools) =>
+          this.toolOrchestrator.superviseToolset(tools, {
             onTelemetry: telemetry => {
               runTracer?.recordSpan(`tool.${telemetry.toolName}`, {
                 metadata: {
@@ -2331,8 +2183,7 @@ export class SessionService implements AgentApplication {
                 },
               });
             },
-          },
-        );
+          });
         const orchestrationAudit: OrchestrationAuditSummary | undefined =
           intentClassification
             ? {
@@ -2387,7 +2238,9 @@ export class SessionService implements AgentApplication {
               .catch(() => undefined);
           }
         }
-        const createProducer = (scope: typeof workspace) =>
+        const createProducer = (
+          scope: Awaited<ReturnType<typeof skillWorkspace>>,
+        ) =>
           this.options.agentTeam.createScopedProducer(
             identity,
             prompts,
@@ -2403,7 +2256,12 @@ export class SessionService implements AgentApplication {
               reasoningBudgetTokens: resolvedReasoning.budgetTokens,
             },
           );
-        const producer = await createProducer(workspace);
+        let defaultProducer: ReturnType<typeof createProducer> | undefined;
+        const producerFor = async (skill?: PinnedSkill) => {
+          if (skill) return createProducer(await skillWorkspace([skill]));
+          workspace ??= skillWorkspace(packages);
+          return (defaultProducer ??= workspace.then(createProducer));
+        };
         if (explicitlySelected && !recordedAppliedSkills) {
           recordedAppliedSkills = true;
           for (const skill of packages)
@@ -2413,6 +2271,7 @@ export class SessionService implements AgentApplication {
             });
         }
 
+        phase = 'plan.select';
         const staticPipelineId =
           typeof input.manifest.pipeline_id === 'string'
             ? input.manifest.pipeline_id.trim()
@@ -2449,7 +2308,6 @@ export class SessionService implements AgentApplication {
               rationale: `static_pipeline:${staticPipelineId}`,
             };
           const taskPlanner = new TaskPlannerService(planningGateway);
-          const taskOrchestrator = new TaskOrchestratorService(taskPlanner);
           const plan =
             resumedPlan ??
             (await taskPlanner.buildPlan({
@@ -2465,358 +2323,71 @@ export class SessionService implements AgentApplication {
             }));
           if (plan) {
             lastTaskPlan = plan;
-            const durable = this.options.startSessionPlan
-              ? new SessionPlanService(
-                  this.options.store.checkpoints,
-                  this.options.startSessionPlan,
-                  runId,
-                  this.ownerId,
-                  input.identity.projectId,
-                  controller.signal,
-                  events => this.publishEvents(events),
-                )
-              : undefined;
-            if (!durable)
-              await this.emitDurableEvent(
-                runId,
-                'plan.created',
-                planProgress(plan),
-              );
-
-            const fullSupervisedTools =
-              this.toolOrchestrator.superviseToolset(modelTools);
-            const stageSkill = (step: TaskPlanStep) =>
-              packages.find(pkg => pkg.name === step.skillName);
-            const stepTools = (step: TaskPlanStep) => {
-              const scoped = this.toolPolicy.filterStepTools(
-                fullSupervisedTools,
-                step,
-              );
-              if (!step.skillName) return scoped;
-              const skill = stageSkill(step);
-              if (!skill) return {};
-              return this.toolPolicy.restrictSkill(
-                scoped,
-                skillToolScope(skill) ?? {
-                  tools: skill.allowedTools,
-                  readOnly: false,
-                },
-                step.role,
-              );
-            };
-            const missingCapability = (step: TaskPlanStep) =>
-              (step.requiresCapability ||
-                step.allowedTools.length > 0 ||
-                ['retrieve', 'tool', 'approval'].includes(step.kind)) &&
-              (Object.keys(stepTools(step)).length === 0 ||
-                (step.requiresWrite === true &&
-                  !Object.values(stepTools(step)).some(
-                    tool => resolveToolEffect(tool) === 'write',
-                  )));
-            const isReadOnlyStep = (step: TaskPlanStep) =>
-              !missingCapability(step) &&
-              step.kind !== 'approval' &&
-              Object.values(stepTools(step)).every(
-                tool => resolveToolEffect(tool) === 'read',
-              );
-            const activate = (snapshot: TaskPlanSnapshot) =>
-              durable?.activate(snapshot, isReadOnlyStep, step => [
-                stageSkill(step)?.digest,
-                Object.entries(stepTools(step))
-                  .sort(([a], [b]) => a.localeCompare(b))
-                  .map(([name, resource]) => [
-                    name,
-                    resolveToolEffect(resource),
-                    resource &&
-                    typeof resource === 'object' &&
-                    'mcp' in resource
-                      ? resource.mcp
-                      : null,
-                  ]),
-              ]);
-            await activate(plan);
-            const dagResult = await taskOrchestrator.executePlan({
-              ...(durable
-                ? {loadConfirmedOutput: durable.load.bind(durable)}
-                : {}),
-              isReadOnlyStep,
-              mayRecoverStep: step => !step.skillName && isReadOnlyStep(step),
-              plan,
-              goal: question,
-              availableToolNames: Object.keys(modelTools),
+            phase = 'plan.execute';
+            const progress = new SessionPlanService({
+              repository: this.options.store.checkpoints,
+              start: this.options.startSessionPlan,
+              runId,
+              owner: this.ownerId,
+              projectId: input.identity.projectId,
               signal: controller.signal,
-              onPlanUpdated: async updatedPlan => {
-                lastTaskPlan = updatedPlan;
-                if (durable) return activate(updatedPlan);
-                await this.emitDurableEvent(
-                  runId,
-                  'plan.created',
-                  planProgress(updatedPlan),
-                );
-              },
-              onStepUpdated: async (activePlan, step, output) => {
-                lastTaskPlan = activePlan;
-                if (durable) return durable.update(activePlan, step, output);
-                await this.emitDurableEvent(runId, 'plan.step.updated', {
-                  plan_id: activePlan.planId,
-                  version: activePlan.version,
-                  ...planStepProgress(step),
-                });
-              },
-              runStep: async ({
-                planId,
-                version,
-                step,
-                upstreamSummaries,
-                signal,
-              }) => {
-                const available = stepTools(step);
-                const stepExecution = observeStepToolExecution(available, {
-                  ...(durable
-                    ? {
-                        journal: (operation, receiptId) =>
-                          this.options.store.checkpoints.recordOperation(
-                            runId,
-                            this.ownerId,
-                            planId,
-                            version,
-                            step.stepId,
-                            operation,
-                            receiptId,
-                          ),
-                      }
-                    : {journal: runJournal}),
-                  planId,
-                  version,
-                  stepId: step.stepId,
-                });
-                const upstreamText = upstreamSummaries.length
-                  ? `\n\n上游已完成步骤结论（供衔接参考）：\n${upstreamSummaries.map(u => `- [${u.stepId} ${u.title}] ${u.summary}`).join('\n')}`
-                  : '';
-                const stepPrompt = `当前执行计划步骤 [${step.stepId}] ${step.title}。\n步骤目标：${step.goal}${upstreamText}`;
-                const role =
-                  step.role === 'producer' ? 'tool_operator' : step.role;
-                try {
-                  if (missingCapability(step)) {
-                    throw new Error('plan_step_capability_unavailable');
-                  }
-                  const pinned = stageSkill(step);
-                  if (step.skillName && !pinned)
-                    throw new Error('plan_step_skill_unavailable');
-                  if (step.remoteReview) {
-                    if (
-                      !durable ||
-                      !this.options.reviewRegistryFile ||
-                      !pinned ||
-                      role !== 'continuity_reviewer'
-                    )
-                      throw new Error('plan_step_remote_review_unavailable');
-                    const delegationId = runIdentifier(
-                      runId,
-                      `plan:${planId}:v${version}:step:${step.stepId}`,
-                    );
-                    const checkpoint = (next?: ReviewCheckpoint) =>
-                      this.options.store.checkpoints.review(
-                        runId,
-                        this.ownerId,
-                        planId,
-                        version,
-                        step.stepId,
-                        next,
-                      );
-                    const prior = await checkpoint();
-                    const sources =
-                      prior?.sources ??
-                      evidence.sources.map(
-                        ({key, kind, id, part, version}) => ({
-                          key,
-                          kind,
-                          id,
-                          part,
-                          version,
-                        }),
-                      );
-                    if (!sources.length)
-                      throw new Error('plan_step_remote_review_unavailable');
-                    const verify = async () => {
-                      for (const {key, ...pin} of sources) {
-                        signal.throwIfAborted();
-                        if (!runBudget.takeToolCall())
-                          throw new Error('plan_step_budget_exhausted');
-                        await openPinnedEvidence(
-                          available,
-                          pin,
-                          runIdentifier(delegationId, key),
-                          signal,
-                        );
-                        if (
-                          !evidence.sources.some(
-                            s =>
-                              s.key === key &&
-                              s.kind === pin.kind &&
-                              s.id === pin.id &&
-                              s.version === pin.version &&
-                              s.part === pin.part,
-                          )
-                        )
-                          throw new Error('plan_step_evidence_changed');
-                      }
-                    };
-                    if (
-                      !runBudget.takeToolCall() ||
-                      (!prior &&
-                        !(
-                          await this.options.store.reserveToolStep(
-                            runId,
-                            this.ownerId,
-                          )
-                        ).allowed)
-                    )
-                      throw new Error('plan_step_budget_exhausted');
-                    const event = {
-                      expertId: 'continuity_reviewer',
-                      role,
-                      stepId: step.stepId,
-                      delegationId,
-                      configurationDigest: pinned.digest,
-                      toolNames: Object.keys(available),
-                    } as const;
-                    const started = Date.now();
-                    await recordDelegation({
-                      ...event,
-                      type: 'delegation.start',
-                      remainingBudget: runBudget.remaining(),
-                    });
-                    let completed = false;
-                    try {
-                      await verify();
-                      const review = await new ReviewAgentClient(
-                        this.options.reviewRegistryFile,
-                      ).run(
-                        {
-                          runId,
-                          projectId: identity.projectId,
-                          actorId: identity.actorId,
-                          scopeId: identity.scopeId,
-                          orgId: identity.orgId,
-                          stepId: step.stepId,
-                          delegationId,
-                          skill: pinned.name,
-                          skillDigest: pinned.digest,
-                          sources,
-                        },
-                        signal,
-                        async next => {
-                          await checkpoint(next);
-                        },
-                        prior,
-                      );
-                      await verify();
-                      const text = evidence.review(JSON.stringify(review));
-                      completed = true;
-                      return {text};
-                    } finally {
-                      await recordDelegation({
-                        ...event,
-                        type: 'delegation.end',
-                        remainingBudget: runBudget.remaining(),
-                        isError: !completed,
-                        status: completed
-                          ? 'completed'
-                          : signal.aborted
-                            ? 'cancelled'
-                            : 'failed',
-                        durationMs: Date.now() - started,
-                      });
-                    }
-                  }
-                  const worker = pinned
-                    ? await createProducer(await skillWorkspace([pinned]))
-                    : producer;
-                  if (pinned)
-                    await this.emitDurableEvent(runId, 'skill.applied', {
-                      phase: 'instructions',
-                      step_id: step.stepId,
-                      skill_digest: pinned.digest,
-                    });
-                  const validateAssignedResult = () => {
-                    if (approvalHandedOff) return;
-                    stepExecution.requireConfirmedWrites(step.kind === 'tool');
-                    if (
-                      step.kind === 'retrieve' &&
-                      step.domain === 'knowledge_research'
-                    )
-                      stepExecution.requireEvidence(
-                        evidence.sources.map(source => source.key),
-                      );
-                    else if (step.kind === 'retrieve')
-                      stepExecution.requireToolResult();
-                    if (step.kind === 'tool') stepExecution.requireToolResult();
-                    if (step.kind === 'approval') {
-                      throw new Error('plan_step_approval_missing');
-                    }
-                  };
-                  const stepGen = await worker.generate(stepPrompt, {
-                    validateAssignedResult,
-                    runBudget,
-                    delegation: {
-                      id: role,
-                      role,
-                      ...(pinned ? {instructions: pinned.instructions} : {}),
-                      stepId: step.stepId,
-                      delegationId: runIdentifier(
-                        runId,
-                        `plan:${planId}:v${version}:step:${step.stepId}`,
-                      ),
-                    },
-                    ...skillUsage,
-                    recordDelegation,
-                    onEvent: handlePiRuntimeEvent,
-                    ...(currentCanvasId ? {currentCanvasId} : {}),
-                    includeSkillInventory: false,
-                    maxSteps: 4,
-                    maxTotalTurns: 8,
-                    maxExpertSteps: 4,
-                    maxToolSteps: 12,
-                    maxInputTokens:
-                      context.manifest.budget.availableInputTokens,
-                    streaming: false,
-                    history: context.history.slice(-4),
-                    abortSignal: signal,
-                    modelSettings: {
-                      timeout: {
-                        stepMs: stepTimeoutMs,
-                        chunkMs: chunkTimeoutMs,
-                      },
-                      ...resolvedReasoning.providerOptions,
-                    } as Record<string, unknown>,
-                    toolsets: {
-                      glowloom: stepExecution.tools,
-                    },
-                  });
-                  if (approvalHandedOff) {
-                    return {
-                      text: '已提交生成报价提案，等待创作者确认。',
-                      waitingApproval: true,
-                    };
-                  }
-                  if (!stepGen.truncated) validateAssignedResult();
-                  return {
-                    text: stepGen.text ?? '',
-                    truncated: !!stepGen.truncated,
-                  };
-                } catch (stepError: unknown) {
-                  if (approvalHandedOff) {
-                    return {
-                      text: '已提交生成报价提案，等待创作者确认。',
-                      waitingApproval: true,
-                    };
-                  }
-                  throw stepError;
-                }
-              },
+              publish: events => this.publishEvents(events),
+              emit: (name, data) => this.emitDurableEvent(runId, name, data),
             });
-
+            const runStep = createPlanDelegation({
+              identity: mcpIdentity,
+              evidence,
+              runBudget,
+              recordDelegation,
+              producer: producerFor,
+              waitingApproval: () => approvalHandedOff,
+              journal: progress.journal.bind(progress),
+              onSkillApplied: (stepId, digest) =>
+                this.emitDurableEvent(runId, 'skill.applied', {
+                  phase: 'instructions',
+                  step_id: stepId,
+                  skill_digest: digest,
+                }),
+              generation: {
+                ...skillUsage,
+                onEvent: handlePiRuntimeEvent,
+                ...(currentCanvasId ? {currentCanvasId} : {}),
+                maxInputTokens: context.manifest.budget.availableInputTokens,
+                modelSettings: {
+                  timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
+                  ...resolvedReasoning.providerOptions,
+                },
+              },
+              ...(progress.durable && this.options.reviewRegistryFile
+                ? {
+                    remote: {
+                      client: new ReviewAgentClient(
+                        this.options.reviewRegistryFile,
+                      ),
+                      checkpoint: progress.review.bind(progress),
+                      reserveTool: () =>
+                        this.options.store.reserveToolStep(runId, this.ownerId),
+                    },
+                  }
+                : {}),
+            });
+            const dagResult = await executeTaskPlan({
+              plan,
+              planner: taskPlanner,
+              goal: question,
+              signal: controller.signal,
+              progress,
+              trace: runTracer,
+              runStep,
+              capabilities: new PlanCapabilities(
+                this.toolPolicy,
+                packages,
+                supervisedTools(),
+              ),
+            }).catch((error: unknown) => {
+              lastTaskPlan = progress.current ?? plan;
+              throw error;
+            });
             lastTaskPlan = dagResult.plan;
             if (orchestrationAudit) {
               orchestrationAudit.taskPlanId = dagResult.plan.planId;
@@ -2824,7 +2395,7 @@ export class SessionService implements AgentApplication {
               orchestrationAudit.replanCount = dagResult.plan.replanCount;
             }
             if (dagResult.status === 'waiting_approval' || approvalHandedOff) {
-              await durable?.settle();
+              await progress.settle();
               persistContextAudit();
               return '';
             }
@@ -2839,12 +2410,13 @@ export class SessionService implements AgentApplication {
                     step.status === 'skipped'),
               )
             ) {
-              await durable?.settle();
+              await progress.settle();
               failedPlan = true;
               persistContextAudit();
               throw new Error('Required plan step incomplete');
             }
-            await durable?.finish();
+            await progress.finish();
+            phase = 'plan.review';
             const combinedDraft = dagResult.stepOutputs
               .map(o => `### ${o.title}\n\n${o.text.trim()}`)
               .join('\n\n');
@@ -2879,6 +2451,8 @@ export class SessionService implements AgentApplication {
                 instructions: domainExpert.instructions,
               }
             : undefined);
+        phase = 'pi.generate';
+        const producer = await producerFor();
         const generated = await producer.generate(context.userPrompt, {
           runBudget,
           ...(assignment
@@ -2895,7 +2469,7 @@ export class SessionService implements AgentApplication {
             !assignment &&
             !explicitlySelected &&
             intentClassification?.complexity === 'tool_loop' &&
-            Object.keys(supervisedTools).length > 1,
+            prunedToolset.totalAfter > 1,
           ),
           ...skillUsage,
           recordDelegation,
@@ -2919,7 +2493,7 @@ export class SessionService implements AgentApplication {
           } as Record<string, unknown>,
           toolsets: {
             glowloom: withRunReceipts(
-              supervisedTools,
+              supervisedTools(prunedToolset.tools),
               assignment?.delegationId ?? 'producer',
             ),
           },
@@ -2930,6 +2504,7 @@ export class SessionService implements AgentApplication {
         return generated.text ?? '';
       };
       if (input.manifest.script_episode !== undefined) {
+        phase = 'storyboard';
         const supportsShotCards =
           domain?.contract.output.type === 'canvas-cards' &&
           domain.contract.output.kinds.includes('shot');
@@ -2996,6 +2571,7 @@ export class SessionService implements AgentApplication {
         );
         return;
       }
+      if (graph) phase = 'workflow';
       let assistantText = graph
         ? await this.options.agentTeam.runCanvasWorkflow(
             runId,
@@ -3089,6 +2665,7 @@ export class SessionService implements AgentApplication {
         return;
       }
 
+      phase = 'delivery';
       if (domain) {
         await authorize();
         if (domain.contract.output.type === 'evidence-review') {
@@ -3249,6 +2826,7 @@ export class SessionService implements AgentApplication {
             }
           : {}),
       });
+      phase = 'persist';
       const completedEvents = await this.options.store.transitionRun(
         runId,
         ['running'],
@@ -3336,6 +2914,29 @@ export class SessionService implements AgentApplication {
       this.options.logger.error(
         {
           runId,
+          phase,
+          code,
+          ...(lastTaskPlan
+            ? {
+                planId: lastTaskPlan.planId,
+                planVersion: lastTaskPlan.version,
+                failedSteps: lastTaskPlan.steps
+                  .filter(
+                    step =>
+                      step.status === 'failed' ||
+                      step.status === 'running' ||
+                      step.errorCode,
+                  )
+                  .map(({stepId, status, errorCode}) => ({
+                    stepId,
+                    status,
+                    errorCode,
+                  })),
+              }
+            : {}),
+          ...(error instanceof CanvasNodeExecutionError
+            ? {nodeId: error.nodeId}
+            : {}),
           err: error instanceof Error ? error.message : String(error),
         },
         'Agent run execution failed',

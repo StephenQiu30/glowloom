@@ -1,12 +1,18 @@
-import type {skillToolScope} from '../skill/skill-definition.loader.js';
 import {Injectable} from '@nestjs/common';
 import {z} from 'zod';
-import type {SkillRole} from '../skill/skill.types.js';
+import type {promptByRole} from '../../config/agent-prompts.config.js';
+
+type ToolRole = keyof typeof promptByRole;
+interface ToolScope {
+  role?: ToolRole | undefined;
+  tools: readonly string[];
+  readOnly: boolean;
+}
 
 export type ToolEffect = 'read' | 'write' | 'billable';
 
 // Go publishes both department roles and the named short-drama roles in MCP tool metadata.
-const goRoles: Record<SkillRole, readonly string[]> = {
+const goRoles: Record<ToolRole, readonly string[]> = {
   producer: ['producer'],
   scriptwriter: ['scriptwriter', 'script'],
   asset_director: ['asset_director', 'art'],
@@ -39,7 +45,7 @@ export function resolveToolEffect(resource: unknown): ToolEffect | undefined {
 export function allowsRole(
   name: string,
   resource: unknown,
-  role: SkillRole,
+  role: ToolRole,
 ): boolean {
   const parsed = toolPolicySchema.safeParse(resource);
   if (!parsed.success) return false;
@@ -56,7 +62,7 @@ export function allowsRole(
 }
 
 export interface ToolAccessContext {
-  role: SkillRole;
+  role: ToolRole;
   declaredTools?: readonly string[];
   stageAllowedTools?: readonly string[];
   allowUnlistedReadTools?: boolean;
@@ -70,12 +76,12 @@ export interface ToolAccessContext {
 export class ToolPolicyService {
   restrictSkill<T>(
     tools: Record<string, T>,
-    scope: ReturnType<typeof skillToolScope>,
-    role: SkillRole,
+    scope: ToolScope | undefined,
+    role: ToolRole,
   ) {
     if (!scope) return tools;
     const selected = this.filterTools(tools, {
-      role: ('role' in scope && scope.role) || role,
+      role: scope.role ?? role,
       declaredTools: scope.tools,
     });
     return scope.readOnly
@@ -89,7 +95,7 @@ export class ToolPolicyService {
 
   filterStepTools<T>(
     tools: Record<string, T>,
-    step: {role: SkillRole; kind: string; allowedTools: readonly string[]},
+    step: {role: ToolRole; kind: string; allowedTools: readonly string[]},
     declaredTools?: readonly string[],
   ) {
     const scoped = this.filterTools(tools, {

@@ -1,3 +1,4 @@
+import {resolveAdmissionSkills} from '../src/modules/skill/skill-admission.service.js';
 import {describe, expect, it} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
 import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -71,4 +72,29 @@ describe('short-drama studio dynamic Skill discovery', () => {
       await rm(dir, {recursive: true, force: true});
     }
   });
+});
+
+it('discovers once for a studio miss, without sharing the catalog with another admission', async () => {
+  const projects: string[] = [];
+  const registry = new DynamicSkillRegistryService({
+    localOverride: false,
+    dbProvider: {
+      providerName: 'test',
+      async list(project) {
+        projects.push(project!);
+        return [];
+      },
+    },
+  });
+  for (const projectId of ['first', 'second']) {
+    const result = await resolveAdmissionSkills({
+      registry,
+      projectId,
+      goal: '你好',
+      manifest: {studio_context: {}},
+      loadPrivate: async () => [],
+    });
+    expect(result.skills).toEqual([]);
+  }
+  expect(projects).toEqual(['first', 'second']);
 });

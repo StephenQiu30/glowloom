@@ -1,3 +1,8 @@
+import type {OperationJournal} from '../../infrastructure/go-business/operation-receipt.client.js';
+import type {ReviewCheckpoint} from '../delegation/review-agent.client.js';
+import type {PlanProgress} from '../orchestration/plan-execution.service.js';
+import type {PlanCapabilities} from '../orchestration/plan-capabilities.service.js';
+import {planProgress, planStepProgress} from './plan-progress.helper.js';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {
@@ -8,28 +13,73 @@ import type {StartSessionPlan} from '../orchestration/temporal/temporal.contract
 import type {PlanCheckpointRepository} from './plan-checkpoint.repository.js';
 import type {RunEvent} from './session.types.js';
 
-export class SessionPlanService {
-  private finished?: Promise<string>;
-  constructor(
-    private readonly repository: PlanCheckpointRepository,
-    private readonly start: StartSessionPlan,
-    private readonly runId: string,
-    private readonly owner: string,
-    private readonly projectId: string,
-    private readonly signal: AbortSignal,
-    private readonly publish: (events: RunEvent[]) => Promise<void>,
-  ) {}
+interface SessionPlanOptions {
+  repository: PlanCheckpointRepository;
+  start: StartSessionPlan | undefined;
+  runId: string;
+  owner: string;
+  projectId: string;
+  signal: AbortSignal;
+  publish: (events: RunEvent[]) => Promise<void>;
+  emit: (name: string, data: Record<string, unknown>) => Promise<void>;
+}
 
-  async activate(
-    plan: TaskPlanSnapshot,
-    readOnly: (step: TaskPlanStep) => boolean,
-    capabilities: (step: TaskPlanStep) => unknown,
+export class SessionPlanService implements PlanProgress {
+  private finished?: Promise<string>;
+  constructor(private readonly options: SessionPlanOptions) {}
+
+  current: TaskPlanSnapshot | undefined;
+  get durable() {
+    return Boolean(this.options.start);
+  }
+
+  journal(planId: string, version: number, stepId: string): OperationJournal {
+    return (operation, receiptId) =>
+      this.options.start
+        ? this.options.repository.recordOperation(
+            this.options.runId,
+            this.options.owner,
+            planId,
+            version,
+            stepId,
+            operation,
+            receiptId,
+          )
+        : this.options.repository.recordRunOperation(
+            this.options.runId,
+            this.options.owner,
+            operation,
+            receiptId,
+          );
+  }
+
+  review(
+    planId: string,
+    version: number,
+    stepId: string,
+    next?: ReviewCheckpoint,
   ) {
-    this.signal.throwIfAborted();
+    if (!this.options.start)
+      throw new Error('plan_step_remote_review_unavailable');
+    return this.options.repository.review(
+      this.options.runId,
+      this.options.owner,
+      planId,
+      version,
+      stepId,
+      next,
+    );
+  }
+
+  async activate(plan: TaskPlanSnapshot, capabilities: PlanCapabilities) {
+    this.options.signal.throwIfAborted();
+    this.current = plan;
+    if (!this.options.start)
+      return this.options.emit('plan.created', planProgress(plan));
     const nodes = plan.steps.map(step => ({
       id: step.stepId,
       after: step.dependsOn,
-      readOnly: readOnly(step),
+      readOnly: capabilities.get(step).readOnly,
       digest: createHash('sha256')
         .update(
           JSON.stringify([
@@ -43,32 +93,39 @@ export class SessionPlanService {
             step.requiresWrite,
             step.requiresCapability,
             step.allowedTools,
-            capabilities(step),
+            capabilities.get(step).fingerprint,
           ]),
         )
         .digest('hex'),
     }));
     const dispatch = {
-      runId: this.runId,
-      projectId: this.projectId,
+      runId: this.options.runId,
+      projectId: this.options.projectId,
       planId: plan.planId,
       version: plan.version,
       nodes,
     };
-    await this.publish(
-      await this.repository.freeze(this.owner, plan, dispatch),
+    await this.options.publish(
+      await this.options.repository.freeze(this.options.owner, plan, dispatch),
     );
-    const current = await this.start(dispatch);
+    const current = await this.options.start(dispatch);
     this.finished = current.result().catch(() => 'unavailable');
   }
 
   async update(plan: TaskPlanSnapshot, step: TaskPlanStep, output?: string) {
+    this.current = plan;
+    if (!this.options.start)
+      return this.options.emit('plan.step.updated', {
+        plan_id: plan.planId,
+        version: plan.version,
+        ...planStepProgress(step),
+      });
     if (step.status === 'waiting_approval') return;
     if (step.status === 'running') {
       for (;;) {
-        this.signal.throwIfAborted();
-        const row = await this.repository.state(
-          this.runId,
+        this.options.signal.throwIfAborted();
+        const row = await this.options.repository.state(
+          this.options.runId,
           plan.planId,
           plan.version,
           step.stepId,
@@ -78,16 +135,16 @@ export class SessionPlanService {
           row.state !== 'pending' ||
           (await Promise.race([
             this.finished!,
-            delay(100, false, {signal: this.signal}),
+            delay(100, false, {signal: this.options.signal}),
           ]))
         )
           throw new Error('plan_dispatch_stopped');
       }
     }
-    await this.publish(
-      await this.repository.transition(
-        this.runId,
-        this.owner,
+    await this.options.publish(
+      await this.options.repository.transition(
+        this.options.runId,
+        this.options.owner,
         plan,
         step,
         output,
@@ -96,8 +153,9 @@ export class SessionPlanService {
   }
 
   async load(planId: string, version: number, stepId: string) {
-    const row = await this.repository.state(
-      this.runId,
+    if (!this.options.start) return undefined;
+    const row = await this.options.repository.state(
+      this.options.runId,
       planId,
       version,
       stepId,
@@ -108,10 +166,11 @@ export class SessionPlanService {
   }
 
   async settle() {
-    await Promise.race([this.finished, delay(2500)]);
+    if (this.finished) await Promise.race([this.finished, delay(2500)]);
   }
 
   async finish() {
+    if (!this.options.start) return;
     if ((await this.finished) !== 'completed')
       throw new Error('plan_dispatch_incomplete');
   }

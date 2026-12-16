@@ -3,7 +3,7 @@ import {ZodError} from 'zod';
 import type {
   IntentClassification,
   IntentDomain,
-} from '../orchestration/orchestration.types.js';
+} from '../../common/intent.types.js';
 import {resolveToolEffect, type ToolEffect} from './tool-policy.service.js';
 
 export type ToolErrorCategory =
