@@ -2,7 +2,7 @@
 // source: glowloom/canvas/runtime.proto
 
 /* eslint-disable */
-import type { Metadata } from "@grpc/grpc-js";
+import type { Metadata, ServerUnaryCall } from "@grpc/grpc-js";
 import { GrpcMethod, GrpcStreamMethod } from "@nestjs/microservices";
 import { Observable } from "rxjs";
 
@@ -50,26 +50,31 @@ export interface CanvasRuntimeController {
   initialize(
     request: ComputeRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ComputeRequest, ComputeResponse>,
   ): Promise<ComputeResponse> | Observable<ComputeResponse> | ComputeResponse;
 
   prepare(
     request: ComputeRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ComputeRequest, ComputeResponse>,
   ): Promise<ComputeResponse> | Observable<ComputeResponse> | ComputeResponse;
 
   rename(
     request: ComputeRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ComputeRequest, ComputeResponse>,
   ): Promise<ComputeResponse> | Observable<ComputeResponse> | ComputeResponse;
 
   commands(
     request: ComputeRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<ComputeRequest, ComputeResponse>,
   ): Promise<ComputeResponse> | Observable<ComputeResponse> | ComputeResponse;
 
   checkHealth(
     request: HealthRequest,
     metadata?: Metadata,
+    call?: ServerUnaryCall<HealthRequest, HealthResponse>,
   ): Promise<HealthResponse> | Observable<HealthResponse> | HealthResponse;
 }
 
