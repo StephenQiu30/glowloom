@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -65,6 +66,11 @@ func (c *Client) runtimeClient() (canvaspb.CanvasRuntimeClient, error) {
 	conn, err := grpc.NewClient(
 		c.target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                30 * time.Second,
+			Timeout:             10 * time.Second,
+			PermitWithoutStream: true,
+		}),
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallRecvMsgSize(maxRuntimeMessageBytes),
 			grpc.MaxCallSendMsgSize(maxRuntimeMessageBytes),

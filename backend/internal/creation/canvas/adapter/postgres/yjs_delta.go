@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	maxYjsDeltas     = 16
-	maxYjsDeltaBytes = 512 << 10
+	maxYjsDeltas     = 64
+	maxYjsDeltaBytes = 1 << 20
 )
 
 // ReadYjsDeltas returns only the authorized range for the observed head.

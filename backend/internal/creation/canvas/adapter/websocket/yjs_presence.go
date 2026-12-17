@@ -43,7 +43,9 @@ type Cursor struct {
 }
 type presenceEntry struct {
 	Presence
-	waiting bool
+	waiting    bool
+	wake       chan struct{}
+	superseded chan struct{}
 }
 type projectPresence struct {
 	editors map[uuid.UUID]int
@@ -56,7 +58,7 @@ type presenceRoom struct {
 	watchers map[chan struct{}]struct{}
 }
 
-func (h *Handler) joinPresence(id, projectID, actor, client uuid.UUID) (chan struct{}, func(), bool) {
+func (h *Handler) joinPresence(id, projectID, actor, client uuid.UUID) (chan struct{}, <-chan struct{}, func(), bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.presence == nil {
@@ -66,7 +68,7 @@ func (h *Handler) joinPresence(id, projectID, actor, client uuid.UUID) (chan str
 	room := h.presence[id]
 	if room == nil {
 		if len(h.presence) >= 1000 {
-			return nil, func() {}, false
+			return nil, nil, func() {}, false
 		}
 		project := h.projectPresence[projectID]
 		if project == nil {
@@ -77,18 +79,34 @@ func (h *Handler) joinPresence(id, projectID, actor, client uuid.UUID) (chan str
 		h.presence[id] = room
 		project.rooms[id] = room
 	}
-	if len(room.watchers) >= 128 {
-		return nil, func() {}, false
+	if existing, exists := room.peers[client]; exists {
+		// Reject cross-actor client ID collision, but allow the same authenticated
+		// actor/client reconnecting after a half-open drop to cleanly supersede its
+		// stale socket instead of failing with 429 presence_capacity.
+		if existing.ActorID != actor {
+			return nil, nil, func() {}, false
+		}
+		delete(room.watchers, existing.wake)
+		room.setWritable(client, false)
+		delete(room.peers, client)
+		if existing.superseded != nil {
+			close(existing.superseded)
+		}
 	}
-	if _, exists := room.peers[client]; exists {
-		return nil, func() {}, false
+	if len(room.watchers) >= 128 {
+		return nil, nil, func() {}, false
 	}
 	wake := make(chan struct{}, 1)
+	superseded := make(chan struct{})
 	room.watchers[wake] = struct{}{}
 	now := time.Now()
-	room.peers[client] = presenceEntry{Presence: Presence{ActorID: actor, ClientID: client, JoinedAt: now, UpdatedAt: now}}
+	room.peers[client] = presenceEntry{
+		Presence:   Presence{ActorID: actor, ClientID: client, JoinedAt: now, UpdatedAt: now},
+		wake:       wake,
+		superseded: superseded,
+	}
 	notifyPresence(room)
-	return wake, func() {
+	return wake, superseded, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if _, active := room.watchers[wake]; !active {

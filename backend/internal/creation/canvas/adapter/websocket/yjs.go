@@ -34,6 +34,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 	var graphWritable bool
 	var accessWritable, seatWritable bool
 	var presenceWake chan struct{}
+	var presenceSuperseded <-chan struct{}
 	var leavePresence func()
 	defer func() {
 		if leavePresence != nil {
@@ -164,7 +165,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		}
 		if presenceWake == nil {
 			var ok bool
-			presenceWake, leavePresence, ok = h.joinPresence(id, state.Document.ProjectID, actorID, join.ClientID)
+			presenceWake, presenceSuperseded, leavePresence, ok = h.joinPresence(id, state.Document.ProjectID, actorID, join.ClientID)
 			if !ok {
 				send(packet{Type: "error", Status: 429, Code: "presence_capacity"})
 				return false
@@ -221,6 +222,9 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 	for {
 		select {
 		case <-ctx.Done():
+			return
+		case <-presenceSuperseded:
+			finish("superseded", 0)
 			return
 		case <-presenceWake:
 			if !sendPresence() {

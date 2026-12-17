@@ -1809,13 +1809,12 @@ export class CanvasYjsLiveSession {
         this.emit({
           message: cause instanceof Error ? cause.message : "请重新登录",
         });
-        if (
-          cause instanceof RequestError &&
-          (cause.status === 0 ||
-            cause.status >= 500 ||
-            [408, 429].includes(cause.status))
-        )
-          this.scheduleReconnect();
+        const retryable =
+          !(cause instanceof RequestError) ||
+          cause.status === 0 ||
+          cause.status >= 500 ||
+          [408, 429].includes(cause.status);
+        if (retryable) this.scheduleReconnect();
         return;
       } finally {
         this.renewal = null;
@@ -1967,7 +1966,7 @@ export class CanvasYjsLiveSession {
         !revisionString(batch.fromSeq) ||
         !Array.isArray(batch.updates) ||
         batch.updates.length === 0 ||
-        batch.updates.length > 16
+        batch.updates.length > 64
       )
         throw problem("画布协作增量无效");
       for (const delta of batch.updates) {

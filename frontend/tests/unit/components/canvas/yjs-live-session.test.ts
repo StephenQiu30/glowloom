@@ -5112,3 +5112,22 @@ it("paces hidden-tab reconnects gently and reconnects promptly when tab becomes 
     jest.useRealTimers();
   }
 });
+
+it("retries non-RequestError network failures during renewal instead of wedging offline", async () => {
+  jest.useFakeTimers();
+  try {
+    const renew = mockFn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(undefined);
+    const { sockets } = setup(false, renew);
+    await jest.advanceTimersByTimeAsync(0);
+    sockets[0].close();
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(renew).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(4000);
+    expect(renew).toHaveBeenCalledTimes(2);
+    expect(sockets).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});

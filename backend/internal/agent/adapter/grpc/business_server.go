@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	gogrpc "google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -83,6 +84,10 @@ func NewServer(skills SkillCatalogStore, businessToken string, opts ...ServerOpt
 	srv := gogrpc.NewServer(
 		gogrpc.MaxRecvMsgSize(maxBusinessGRPCBytes),
 		gogrpc.MaxSendMsgSize(maxBusinessGRPCBytes),
+		gogrpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime:             10 * time.Second,
+			PermitWithoutStream: true,
+		}),
 		gogrpc.UnaryInterceptor(func(ctx context.Context, req any, info *gogrpc.UnaryServerInfo, handler gogrpc.UnaryHandler) (any, error) {
 			if business.canvasAuthority != nil && strings.HasPrefix(info.FullMethod, "/glowloom.canvas.CanvasAuthority/") {
 				return handler(ctx, req) // CanvasAuthority authenticates its separate caller credential.

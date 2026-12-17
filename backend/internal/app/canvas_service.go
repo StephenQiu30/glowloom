@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/keepalive"
 	"gorm.io/gorm"
 
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
@@ -62,10 +63,10 @@ func canvasHTTPRouter(database *gorm.DB, origin string) *gin.Engine {
 	return router
 }
 
-// RunCanvas starts the local standalone Canvas service and manages its shutdown.
+// RunCanvas starts the standalone Canvas service and manages its shutdown.
 func RunCanvas(ctx context.Context, cfg config.Config, logger *zap.Logger) error {
 	if cfg.Env != "local" {
-		return fmt.Errorf("canvas preview is restricted to local environments")
+		gin.SetMode(gin.ReleaseMode)
 	}
 	if cfg.CanvasRuntimeURL == "" || len(cfg.CanvasRuntimeToken) < 32 || cfg.CanvasRuntimeToken == cfg.CanvasAuthorityToken {
 		return fmt.Errorf("canvas requires an independently authenticated Yjs runtime")
@@ -131,7 +132,14 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 		return fmt.Errorf("listen Canvas lifecycle: %w", err)
 	}
 	defer closeResource("lifecycle listener", links.Close)
-	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(16<<20), grpc.MaxSendMsgSize(36<<20))
+	grpcServer := grpc.NewServer(
+		grpc.MaxRecvMsgSize(16<<20),
+		grpc.MaxSendMsgSize(36<<20),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime:             10 * time.Second,
+			PermitWithoutStream: true,
+		}),
+	)
 	runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
 	defer closeResource("collaboration runtime connection", runtime.Close)
 	router, notify, notifyAll := independentRouter(ctx, connection.DB, cfg.PublicOrigin, authority, runtime)

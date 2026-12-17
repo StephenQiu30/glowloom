@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -196,7 +197,15 @@ func newInternalCanvasConn(origin, token string) (*grpc.ClientConn, error) {
 	default:
 		return nil, fmt.Errorf("invalid Canvas authority transport")
 	}
-	return grpc.NewClient(u.Host, grpc.WithTransportCredentials(transport))
+	return grpc.NewClient(
+		u.Host,
+		grpc.WithTransportCredentials(transport),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                30 * time.Second,
+			Timeout:             10 * time.Second,
+			PermitWithoutStream: true,
+		}),
+	)
 }
 
 // Close releases the authority client connection.

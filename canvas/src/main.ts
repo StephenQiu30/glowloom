@@ -63,6 +63,10 @@ export async function startCanvasHybridServer(
         url: config.grpcAddress,
         maxReceiveMessageLength: MAX_RUNTIME_MESSAGE_BYTES,
         maxSendMessageLength: MAX_RUNTIME_MESSAGE_BYTES,
+        channelOptions: {
+          'grpc.keepalive_permit_without_calls': 1,
+          'grpc.http2.min_ping_interval_without_data_ms': 10_000,
+        },
         gracefulShutdown: true,
         loader: {
           keepCase: true,

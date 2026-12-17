@@ -23,7 +23,7 @@ func TestProjectEditorSeatsAcrossCanvasRooms(t *testing.T) {
 		group.Go(func() {
 			c := &clients[i]
 			c.room, c.actor, c.client = rooms[i%2], uuid.New(), uuid.New()
-			_, leave, ok := h.joinPresence(c.room, project, c.actor, c.client)
+			_, _, leave, ok := h.joinPresence(c.room, project, c.actor, c.client)
 			if !ok {
 				t.Error("read access should remain available at capacity")
 				return
@@ -48,7 +48,7 @@ func TestProjectEditorSeatsAcrossCanvasRooms(t *testing.T) {
 		}
 	}
 	siblingRoom, siblingClient := uuid.New(), uuid.New()
-	_, closeSibling, ok := h.joinPresence(siblingRoom, project, winner.actor, siblingClient)
+	_, _, closeSibling, ok := h.joinPresence(siblingRoom, project, winner.actor, siblingClient)
 	if !ok || !h.setPresenceWritable(siblingRoom, siblingClient, true) {
 		t.Fatal("same account should share its project seat")
 	}
@@ -64,5 +64,54 @@ func TestProjectEditorSeatsAcrossCanvasRooms(t *testing.T) {
 	_, capacity := h.presenceSnapshot(waiting.room, waiting.client)
 	if capacity.Count != projectEditorLimit-1 || capacity.Waiting {
 		t.Fatalf("revocation should release the seat: %+v", capacity)
+	}
+}
+
+func TestSameActorReconnectSupersedesStalePresenceAndBlocksCrossActor(t *testing.T) {
+	h := &Handler{}
+	room, project, actor, other, client := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+
+	_, superseded1, leave1, ok := h.joinPresence(room, project, actor, client)
+	if !ok {
+		t.Fatal("initial joinPresence should succeed")
+	}
+	if !h.setPresenceWritable(room, client, true) {
+		t.Fatal("initial editor seat should be admitted")
+	}
+
+	// Cross-actor collision using the same client ID must be rejected.
+	if _, _, _, ok := h.joinPresence(room, project, other, client); ok {
+		t.Fatal("different actor must not supersede another actor's active client")
+	}
+
+	// Same actor reconnecting with the same client ID supersedes the stale socket cleanly.
+	_, superseded2, leave2, ok := h.joinPresence(room, project, actor, client)
+	if !ok {
+		t.Fatal("same actor reconnect should supersede stale presence instead of failing")
+	}
+	select {
+	case <-superseded1:
+	default:
+		t.Fatal("stale presence superseded channel must be closed immediately")
+	}
+	select {
+	case <-superseded2:
+		t.Fatal("fresh presence must not be marked superseded")
+	default:
+	}
+
+	// Calling the stale socket's deferred leave must not remove the fresh socket.
+	leave1()
+	if !h.setPresenceWritable(room, client, true) {
+		t.Fatal("fresh socket should acquire editor seat cleanly after stale leave")
+	}
+	peers, capacity := h.presenceSnapshot(room, client)
+	if len(peers) != 1 || capacity.Count != 1 {
+		t.Fatalf("expected 1 active peer and 1 editor seat, got peers=%d cap=%+v", len(peers), capacity)
+	}
+	leave2()
+	peers, capacity = h.presenceSnapshot(room, client)
+	if len(peers) != 0 || capacity.Count != 0 {
+		t.Fatalf("expected clean room teardown after leave2, got peers=%d cap=%+v", len(peers), capacity)
 	}
 }
