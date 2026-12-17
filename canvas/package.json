@@ -61,14 +61,6 @@
       "types": "./types/session.d.ts",
       "default": "./dist/collaboration/session.js"
     },
-    "./journal": {
-      "types": "./types/journal.d.ts",
-      "default": "./dist/collaboration/journal.js"
-    },
-    "./wire": {
-      "types": "./types/wire.d.ts",
-      "default": "./dist/protocol/wire.js"
-    },
     "./model": {
       "types": "./types/model.d.ts",
       "default": "./dist/document/model.js"

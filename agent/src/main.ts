@@ -400,11 +400,6 @@ export async function bootstrapAgentProcess(
           ? {businessBridge: gatewayBusinessBridge}
           : {}),
       },
-      skills: {
-        builtinDirs: config.skillDirectories,
-        ...(dbProvider ? {dbProvider} : {}),
-        localOverride: config.skillLocalOverride,
-      },
       configureApplication: nestApp => {
         if (typeof nestApp.get !== 'function') return;
         if (businessGrpc) {

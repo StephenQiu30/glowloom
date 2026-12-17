@@ -12,9 +12,11 @@ import {
   Post,
   Put,
   Query,
+  UseFilters,
 } from '@nestjs/common';
 import {z} from 'zod';
 import {AgentError} from '../../common/errors/agent.errors.js';
+import {AgentHttpExceptionFilter} from '../../common/errors/http-exception.filter.js';
 import {AGENT_SERVICE_TOKEN} from '../../common/tokens.js';
 import {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {
@@ -48,7 +50,13 @@ const triggerEvalRunSchema = z.object({
 });
 
 function verifyBearerToken(header: string | undefined, expected: string): void {
-  if (!expected) return;
+  if (!expected) {
+    throw new AgentError(
+      'unauthorized',
+      'Governance service token is not configured',
+      401,
+    );
+  }
   const prefix = 'Bearer ';
   if (!header || !header.startsWith(prefix)) {
     throw new AgentError(
@@ -74,6 +82,7 @@ function verifyBearerToken(header: string | undefined, expected: string): void {
  * and dynamic CI CLI (`eval.cli.ts`).
  */
 @Controller('/internal/admin/governance')
+@UseFilters(AgentHttpExceptionFilter)
 export class AdminGovernanceController {
   constructor(
     @Inject(AGENT_SERVICE_TOKEN)

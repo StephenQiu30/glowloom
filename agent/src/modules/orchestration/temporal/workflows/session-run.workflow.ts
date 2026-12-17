@@ -3,7 +3,6 @@ import {
   CancellationScope,
   condition,
   defineSignal,
-  patched,
   proxyActivities,
   setHandler,
   sleep,
@@ -14,7 +13,6 @@ import {
 } from '../session-workflow.contracts.js';
 
 export {sessionPlanWorkflow, stageDagWorkflow} from './stage-dag.workflow.js';
-export {interruptibleRunWorkflow} from './interruptible-run.workflow.js';
 
 const decisionRecorded = defineSignal<[string]>(decisionSignalName);
 const store = proxyActivities<
@@ -110,8 +108,7 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
         action !== 'ignore' &&
         (!active || action === 'cancel' || action === 'stop')
       ) {
-        // Preserve the command order when replaying older Workflow histories.
-        if (!active && patched('decline-settled-before-closing')) {
+        if (!active) {
           const settled = await store.finishDeclinedRun(runId, next, action);
           if (!settled) {
             approval = undefined;
@@ -128,7 +125,7 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
         // Read the original receipt before reporting a cancellation.
         if (active && approval) await reconcileConfirmation(runId, approval);
         const settled = await store.finishDeclinedRun(runId, next, action);
-        if (!settled && patched('wait-after-superseded-active-stop')) {
+        if (!settled) {
           // Another control may have committed while cancellation reconciled.
           // Never resend the old approval, even if its Go outcome was unknown.
           clearApproval();

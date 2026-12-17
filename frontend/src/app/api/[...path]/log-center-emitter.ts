@@ -66,9 +66,11 @@ async function flush(token: string) {
           redirect: "error",
         },
       );
-      if (!response.ok && response.status !== 409 && response.status !== 422)
-        break;
-      if (response.status === 422) dropped = Math.min(2147483647, dropped + 1);
+      const status = response.status;
+      const ok = response.ok;
+      await response.body?.cancel().catch(() => {});
+      if (!ok && status !== 409 && status !== 422) break;
+      if (status === 422) dropped = Math.min(2147483647, dropped + 1);
       queue.shift();
     }
   } catch {

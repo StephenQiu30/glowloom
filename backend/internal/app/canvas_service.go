@@ -205,6 +205,17 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 	case <-ctx.Done():
 		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
-		return server.Shutdown(stop)
+		grpcDone := make(chan struct{})
+		go func() {
+			defer close(grpcDone)
+			grpcServer.GracefulStop()
+		}()
+		httpErr := server.Shutdown(stop)
+		select {
+		case <-grpcDone:
+		case <-stop.Done():
+			grpcServer.Stop()
+		}
+		return httpErr
 	}
 }

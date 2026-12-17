@@ -92,6 +92,7 @@ const PRE_SEND_ERROR_CODES = new Set([
   'EHOSTUNREACH',
   'ENETUNREACH',
   'UND_ERR_CONNECT_TIMEOUT',
+  'provider_connect_failed',
 ]);
 
 function isPreSendNetworkError(error: unknown): boolean {
@@ -148,6 +149,13 @@ function classifyFailure(error: unknown): {
   retryAfterMs?: number;
   definitelyPreSend: boolean;
 } {
+  if (error instanceof Error && error.name === 'ModelBudgetExhaustedError') {
+    return {
+      category: 'cancelled',
+      errorCode: 'model_budget_exhausted',
+      definitelyPreSend: true,
+    };
+  }
   if (error instanceof Error && error.name === 'AbortError') {
     return {
       category: 'cancelled',
@@ -296,7 +304,10 @@ export class GatewayOrchestratorService {
         dispatch.id,
         attemptNo,
         candidate,
-      );
+      ).catch(async (error: unknown) => {
+        await lease.release();
+        throw error;
+      });
 
       const deadlineSignal = AbortSignal.timeout(remainingMs);
       let dispatchedToNetwork = false;
@@ -530,7 +541,14 @@ export class GatewayOrchestratorService {
     }
 
     const candidate = lease.candidate;
-    const attemptId = await this.prepareAttempt(dispatch.id, 1, candidate);
+    const attemptId = await this.prepareAttempt(
+      dispatch.id,
+      1,
+      candidate,
+    ).catch(async (error: unknown) => {
+      await lease.release();
+      throw error;
+    });
     let emittedAnyChunk = false;
 
     try {
@@ -748,6 +766,17 @@ export class GatewayOrchestratorService {
       deadlineMs,
     );
     if (!lease) {
+      await this.closeUnroutedText(
+        {
+          identity: input.identity,
+          modelKey: input.modelKey,
+          ...(input.preResolvedPlan
+            ? {preResolvedPlan: input.preResolvedPlan}
+            : {}),
+        } as GatewayTextInput,
+        dispatch.id,
+        plan,
+      );
       throw new AgentError(
         'no_healthy_channel',
         `No eligible embedding channel available for ${input.modelKey}`,

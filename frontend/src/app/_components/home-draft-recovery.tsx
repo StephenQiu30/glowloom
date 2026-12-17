@@ -32,7 +32,6 @@ function hasText(branch: LocalBranch) {
 export function useHomeDraftRecovery(
   contextKey: string | null,
   onChange: (draft: PromptDraft) => void,
-  recoverCanvasDraft = false,
 ) {
   const [replicaId] = useState(() => crypto.randomUUID());
   const revision = useRef(0);
@@ -47,30 +46,15 @@ export function useHomeDraftRecovery(
     const token = {};
     owner.current = token;
     if (contextKey) {
-      const keys = [contextKey];
-      // A legacy shared entry must never appear under several creation types.
-      if (contextKey.endsWith("/home-input:image"))
-        keys.push(contextKey.replace(/:image$/, ""));
       const recover = (branches: LocalBranch[]) =>
         branches.find(
           (branch) => branch.replicaId !== replicaId && hasText(branch),
         );
-      void Promise.all(keys.map((key) => branchJournal.list(key)))
-        .then(async (groups) => {
+      void branchJournal
+        .list(contextKey)
+        .then((branches) => {
           if (owner.current !== token || edited.current.has(contextKey)) return;
-          let candidate = recover(groups.flat());
-          if (
-            !candidate &&
-            recoverCanvasDraft &&
-            contextKey.endsWith("/home-input:agent")
-          ) {
-            candidate = recover(
-              await branchJournal.list(
-                contextKey.replace(/:agent$/, ":canvas"),
-              ),
-            );
-          }
-          if (owner.current !== token || edited.current.has(contextKey)) return;
+          const candidate = recover(branches);
           setRecovery(
             candidate ? { key: contextKey, branch: candidate } : null,
           );
@@ -82,7 +66,7 @@ export function useHomeDraftRecovery(
     return () => {
       owner.current = null;
     };
-  }, [contextKey, replicaId, recoverCanvasDraft]);
+  }, [contextKey, replicaId]);
 
   async function persist(draft: PromptDraft) {
     if (!contextKey || getCreationScope() !== contextKey.split("/")[1])

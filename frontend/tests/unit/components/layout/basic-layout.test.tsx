@@ -381,7 +381,6 @@ it("创作、探索、画布与资产共用导航和账号节点，分组状态�
     ["/explore", "探索", "compass"],
     ["/canvas-home", "画布", "frame"],
     ["/assets", "资产和主体", "folder-closed"],
-    ["/subjects", "资产和主体", "folder-closed"],
   ]) {
     mocks.pathname = pathname;
     view.rerender(
@@ -550,7 +549,7 @@ it("手机顶栏使用共享账号组，主题归入账号菜单且不虚构会�
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <NotificationProvider>
-        <BasicLayout screen="subjects">
+        <BasicLayout screen="assets">
           <h1>主体内容</h1>
         </BasicLayout>
       </NotificationProvider>
@@ -596,7 +595,7 @@ it("空间读取期间保留顶栏和侧栏，只阻止正文私有内容", asyn
     url === "/api/me/spaces" ? pending : original(url, options),
   );
   render(
-    <BasicLayout screen="subjects">
+    <BasicLayout screen="assets">
       <p>private subject content</p>
     </BasicLayout>,
   );
@@ -827,7 +826,7 @@ it("批量模式关闭页面搜索和快捷键，保留全局操作并在离开�
     onSearch: mockFn(),
   };
   const view = render(
-    <BasicLayout screen="subjects" search={search}>
+    <BasicLayout screen="assets" search={search}>
       <BatchHeaderPage batch={false} />
     </BasicLayout>,
   );
@@ -842,7 +841,7 @@ it("批量模式关闭页面搜索和快捷键，保留全局操作并在离开�
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   expect(await screen.findByRole("combobox")).toBeTruthy();
   view.rerender(
-    <BasicLayout screen="subjects" search={search}>
+    <BasicLayout screen="assets" search={search}>
       <BatchHeaderPage batch />
     </BasicLayout>,
   );
@@ -856,7 +855,7 @@ it("批量模式关闭页面搜索和快捷键，保留全局操作并在离开�
   fireEvent.keyDown(document, { key: "k", metaKey: true });
   expect(screen.queryByRole("combobox")).toBeNull();
   view.rerender(
-    <BasicLayout screen="subjects" search={search}>
+    <BasicLayout screen="assets" search={search}>
       <h1>Next page</h1>
     </BasicLayout>,
   );
@@ -902,13 +901,7 @@ it("普通页面与资产复用同一账号组，切换路由保留账号菜单�
       .getByRole("menuitem", { name: "积分与账单" })
       .getAttribute("href"),
   ).toBe("/billing");
-  for (const page of [
-    "assets",
-    "subjects",
-    "explore",
-    "account",
-    "users",
-  ] as const) {
+  for (const page of ["assets", "explore", "account", "users"] as const) {
     view.rerender(
       <BasicLayout screen={page}>
         <p>{page}</p>
@@ -920,7 +913,7 @@ it("普通页面与资产复用同一账号组，切换路由保留账号菜单�
   }
 });
 
-it.each(["platform/logs", "platform/analytics", "health", "account"] as const)(
+it.each(["platform/logs", "platform/analytics", "account"] as const)(
   "%s 的页面导航与账号共用同一行顶栏",
   async (page) => {
     render(

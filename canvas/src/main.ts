@@ -127,6 +127,8 @@ export async function bootstrap(
     await startup;
     if (closing) {
       await closing;
+      process.off('SIGTERM', onSignal);
+      process.off('SIGINT', onSignal);
     }
   } catch (error) {
     process.off('SIGTERM', onSignal);

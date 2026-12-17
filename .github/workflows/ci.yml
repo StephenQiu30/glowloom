@@ -124,7 +124,6 @@ jobs:
           baseline="$RUNNER_TEMP/proto-baseline"
           mkdir -p "$baseline"
           git -C .. archive "$base" -- backend/buf.yaml backend/api/proto | tar -x -C "$baseline"
-          bash ../.github/verify-agent-retirement.sh "$baseline/backend"
           buf breaking --against "$baseline/backend"
           generated="$RUNNER_TEMP/proto-generated"
           buf generate --output "$generated"
@@ -422,7 +421,7 @@ jobs:
             pnpm test
           else
             pnpm build
-            node --test --test-concurrency=1 tests/{architecture,admission,grpc-runtime,journal,service-runtime,wire}.test.mjs
+            node --test --test-concurrency=1 tests/{architecture,admission,grpc-runtime,service-runtime}.test.mjs
           fi
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Lint frontend source and architecture boundaries

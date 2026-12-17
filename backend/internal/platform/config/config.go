@@ -35,9 +35,6 @@ type Config struct {
 	CanvasGRPCAddr                 string
 	CanvasServiceToken             string
 	CanvasLifecycleOrigin          string
-	CodexBinary                    string
-	CodexHome                      string
-	CodexWorkRoot                  string
 	Env                            string
 	LogMode                        string
 	MetricsToken                   string `json:"-" yaml:"-"`
@@ -144,9 +141,6 @@ func Load() (Config, error) {
 		CanvasGRPCAddr:                 strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_GRPC_ADDR")),
 		CanvasServiceToken:             strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_SERVICE_TOKEN")),
 		CanvasLifecycleOrigin:          strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN")),
-		CodexBinary:                    strings.TrimSpace(v.GetString("GLOWLOOM_CODEX_BINARY")),
-		CodexHome:                      strings.TrimSpace(v.GetString("GLOWLOOM_CODEX_HOME")),
-		CodexWorkRoot:                  strings.TrimSpace(v.GetString("GLOWLOOM_CODEX_WORK_ROOT")),
 		Env:                            strings.TrimSpace(v.GetString("GLOWLOOM_ENV")),
 		HTTPAddr:                       strings.TrimSpace(v.GetString("GLOWLOOM_HTTP_ADDR")),
 		PublicOrigin:                   strings.TrimSpace(v.GetString("GLOWLOOM_PUBLIC_ORIGIN")),

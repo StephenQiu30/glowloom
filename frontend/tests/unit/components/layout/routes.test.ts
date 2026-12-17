@@ -20,8 +20,6 @@ it("首页和所有设计页面使用正式产品地址", () => {
 
 it("日志与审计共用管理布局，个人分析不会获得管理外壳", () => {
   expect(resolveAdminSection("platform/logs")).toBe("log-center");
-  expect(resolveAdminSection("health")).toBe("log-center");
-  expect(resolveAdminSection("audit")).toBe("log-center");
   expect(resolveAdminSection("analytics")).toBeUndefined();
   expect(resolveAdminSection("platform/analytics")).toBe("analytics");
 });
@@ -43,8 +41,6 @@ it("管理入口统一要求平台管理员，个人分析和普通创作入口�
     "users",
     "providers",
     "models",
-    "audit",
-    "health",
     "platform/agent-governance",
   ]);
   expect(requiresPlatformAdmin("platform/logs")).toBe(false);
@@ -53,19 +49,18 @@ it("管理入口统一要求平台管理员，个人分析和普通创作入口�
   expect(requiresPlatformAdmin("canvas")).toBe(false);
 });
 
-it("兼容旧管理深链并区分个人入口", () => {
-  expect(adminRedirects).toContainEqual({
-    source: "/platform/logs/:path*",
-    destination: "/admin/logs/:path*",
-    permanent: true,
-  });
+it("管理入口重定向并区分个人入口", () => {
+  expect(adminRedirects).toEqual([
+    {
+      source: "/admin",
+      destination: "/admin/users",
+      permanent: true,
+    },
+  ]);
   expect(resolveScreen("/admin/models/suppliers")?.id).toBe("models");
   expect(resolveScreen("/admin/notifications/123/edit")?.id).toBe(
     "platform/notifications",
   );
   expect(resolveScreen("/teams")?.id).toBe("teams");
-  expect(
-    adminRedirects.some(({ source }) => source.startsWith("/platform/teams")),
-  ).toBe(false);
   expect(resolveScreen("/admin/teams")?.id).toBe("platform/teams");
 });

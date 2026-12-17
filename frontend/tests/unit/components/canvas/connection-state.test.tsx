@@ -31,7 +31,7 @@ it("reports an incompatible connection once and keeps the retry accessible", () 
   expect(screen.queryByText("unsupported_protocol_version")).toBeNull();
   expect(
     screen.getByRole("link", { name: "返回画布列表" }).getAttribute("href"),
-  ).toBe("/projects");
+  ).toBe("/assets?view=canvas");
   fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
   expect(retry).toHaveBeenCalledTimes(1);
 });

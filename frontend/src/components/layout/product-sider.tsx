@@ -217,11 +217,7 @@ export function ProductSider({
         id="product-sidebar-navigation"
         className="product-sidebar-content"
       >
-        <PrimaryNavigation
-          screen={
-            screen === "projects" || screen === "subjects" ? "assets" : screen
-          }
-        />
+        <PrimaryNavigation screen={screen} />
         <SidebarSeparator className={compact ? "mx-3 my-1" : "mx-5 my-1"} />
         <SidebarGroup
           role="navigation"

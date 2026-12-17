@@ -198,7 +198,9 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	var copyOwner pgcanvas.CopyOwner
 	var projection pgcanvas.ProductionReader
 	var creator canvasapp.AssetCreationStore
-	commands := pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)))
+	assetRuntime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+	context.AfterFunc(socketLifetime, func() { _ = assetRuntime.Close() })
+	commands := pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(assetRuntime))
 	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
 	if fixture == nil {
 		lifecycle, err := canvaswire.NewLifecycleClient(cfg.CanvasLifecycleOrigin, cfg.CanvasServiceToken)
@@ -361,12 +363,14 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	workspacehttp.NewModelDefaultsHandler(workspaceapp.NewModelDefaultsService(aigateway.Defaults{Runtime: gatewayRuntime}, time.Now)).Register(protected)
 	prompthttp.NewHandler(promptapp.NewPreferences(promptwire.ProvidePreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
 	prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(database, promptSources), resolveLegacyPromptActor).Register(protected)
-	agentModel, agentRecover, err := ConfigureAgentBoundaryModel(database, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("configure agent model gateway: %w", err)
-	}
 	documentExtractor := scriptwire.NewSourceExtractor()
-	agentOptions := AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: notifyCanvas, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
+	agentCanvasRuntime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+	context.AfterFunc(socketLifetime, func() { _ = agentCanvasRuntime.Close() })
+	agentOptions := AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
+	if gatewayRuntime.Provider != nil {
+		agentOptions.Model = gatewayRuntime.AgentModel
+		agentOptions.ModelRecover = gatewayRuntime.AgentRecover
+	}
 	if cfg.CanvasAuthorityToken != "" {
 		if cfg.CanvasAuthorityToken == cfg.CanvasRuntimeToken {
 			return nil, fmt.Errorf("canvas authority and runtime credentials must be independent")

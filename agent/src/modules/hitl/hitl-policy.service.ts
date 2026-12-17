@@ -15,6 +15,7 @@ interface PolicyCacheEntry {
 }
 
 const POLICY_CACHE_TTL_MS = 30_000;
+const POLICY_CACHE_MAX_ENTRIES = 512;
 
 /**
  * Data-driven HITL 3-Tier Policy Engine (Design 58 §4.2):
@@ -40,7 +41,17 @@ export class HitlPolicyEngineService {
     if (cached && cached.expiresAt > now) {
       return cached.policy;
     }
+    if (cached) this.cache.delete(key);
     const policy = await this.repository.resolveEffectivePolicy(input);
+    if (this.cache.size >= POLICY_CACHE_MAX_ENTRIES) {
+      for (const [entryKey, entry] of this.cache) {
+        if (entry.expiresAt <= now) this.cache.delete(entryKey);
+      }
+      if (this.cache.size >= POLICY_CACHE_MAX_ENTRIES) {
+        const oldest = this.cache.keys().next().value;
+        if (oldest !== undefined) this.cache.delete(oldest);
+      }
+    }
     this.cache.set(key, {policy, expiresAt: now + POLICY_CACHE_TTL_MS});
     return policy;
   }

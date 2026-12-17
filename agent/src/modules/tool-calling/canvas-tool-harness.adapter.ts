@@ -533,7 +533,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         if (requiresVerification && canon === 'canvas_create_scene') {
           if (
             !inspectedCanvas ||
-            !knownRevision ||
+            knownRevision === undefined ||
             (input.canvas_id !== undefined &&
               input.canvas_id !== inspectedCanvas)
           )
@@ -638,7 +638,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           inspectedCanvas =
             parsedReceipt?.writable === true &&
             typeof parsedReceipt.canvas_id === 'string' &&
-            nextRevision
+            nextRevision !== undefined
               ? parsedReceipt.canvas_id
               : undefined;
 

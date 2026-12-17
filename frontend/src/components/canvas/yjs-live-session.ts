@@ -462,6 +462,7 @@ export class CanvasYjsLiveSession {
         );
     }, 100);
   }
+  private deltaResyncTimer?: ReturnType<typeof setTimeout>;
   private versionReads = new Map<
     string,
     {
@@ -1603,7 +1604,11 @@ export class CanvasYjsLiveSession {
     this.connect();
   }
   private resume = () => {
-    if (!this.online && !this.disposed) {
+    if (
+      !this.online &&
+      !this.disposed &&
+      this.socket?.readyState !== WebSocket.CONNECTING
+    ) {
       this.failures = 0;
       void this.reconnect(true);
     }
@@ -1739,10 +1744,16 @@ export class CanvasYjsLiveSession {
       if (this.socket !== socket || this.disposed) return;
       this.noteInterruption();
       this.online = false;
-      this.deltaResyncRequested = false;
+      this.clearDeltaResync();
       this.setPeers([]);
       clearTimeout(this.deadline);
-      this.rejectRPC(problem("连接中断，原提交等待查证"));
+      const cause = problem("连接中断，原提交等待查证");
+      this.rejectRPC(cause);
+      this.incoming = this.incoming.finally(() => {
+        if (!this.online && this.socket === socket) {
+          this.rejectVersionReads(cause);
+        }
+      });
       this.emit(
         !this.view.document && !this.view.message
           ? {
@@ -1786,11 +1797,19 @@ export class CanvasYjsLiveSession {
   private async reconnect(renew: boolean) {
     if (this.disposed || this.renewal) return;
     clearTimeout(this.reconnectTimer);
+    clearTimeout(this.deadline);
+    this.clearDeltaResync();
     const old = this.socket;
     this.socket = null;
     old?.close();
     this.online = false;
-    this.rejectRPC(problem("正在重新确认原提交"));
+    const cause = problem("正在重新确认原提交");
+    this.rejectRPC(cause);
+    this.incoming = this.incoming.finally(() => {
+      if (!this.online) {
+        this.rejectVersionReads(cause);
+      }
+    });
     if (renew) {
       const abort = new AbortController();
       this.renewal = abort;
@@ -1798,6 +1817,12 @@ export class CanvasYjsLiveSession {
         await this.config.renew(abort.signal);
       } catch (cause) {
         if (this.disposed || abort.signal.aborted) return;
+        const canceled =
+          cause instanceof Error &&
+          (cause.name === "CanceledError" ||
+            cause.name === "AbortError" ||
+            (cause as { code?: unknown }).code === "ERR_CANCELED");
+        if (canceled) return;
         if (
           cause instanceof RequestError &&
           [403, 404].includes(cause.status)
@@ -2058,7 +2083,7 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "yjs_snapshot") {
-      this.deltaResyncRequested = false;
+      this.clearDeltaResync();
       const state = packet.yjs_state!;
       this.dto = state.document;
       this.online = true;
@@ -2138,10 +2163,24 @@ export class CanvasYjsLiveSession {
       else pending.resolve(receipt ?? null);
     }
   }
+  private clearDeltaResync() {
+    this.deltaResyncRequested = false;
+    clearTimeout(this.deltaResyncTimer);
+    this.deltaResyncTimer = undefined;
+  }
   private requestDeltaResync() {
     if (this.deltaResyncRequested) return;
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.deltaResyncRequested = true;
+      this.deltaResyncTimer = setTimeout(() => {
+        this.deltaResyncTimer = undefined;
+        if (this.deltaResyncRequested && !this.disposed) {
+          this.deltaResyncRequested = false;
+          if (this.socket?.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ type: "sync" }));
+          }
+        }
+      }, 5000);
       this.socket.send(JSON.stringify({ type: "sync" }));
     }
   }
@@ -2282,9 +2321,17 @@ export class CanvasYjsLiveSession {
         this.rejectRPC(problem("回执超时，等待心跳查证"));
       }, 12000);
       this.pendingRPC = { id: update.updateId, resolve, reject, timer };
-      this.socket!.send(
-        JSON.stringify({ type, op_id: update.updateId, body: update }),
-      );
+      try {
+        this.socket!.send(
+          JSON.stringify({ type, op_id: update.updateId, body: update }),
+        );
+      } catch (cause) {
+        clearTimeout(timer);
+        this.pendingRPC = undefined;
+        reject(
+          cause instanceof Error ? cause : problem("画布离线，修改保留在本页"),
+        );
+      }
     });
   }
   private rejectRPC(cause: Error) {
@@ -2293,6 +2340,14 @@ export class CanvasYjsLiveSession {
     clearTimeout(pending.timer);
     this.pendingRPC = undefined;
     pending.reject(cause);
+  }
+  private rejectVersionReads(cause: Error) {
+    if (!this.versionReads.size) return;
+    for (const [, entry] of this.versionReads) {
+      clearTimeout(entry.timer);
+      entry.reject(cause);
+    }
+    this.versionReads.clear();
   }
   private schedule() {
     if (this.scheduled || this.disposed) return;
@@ -2332,7 +2387,8 @@ export class CanvasYjsLiveSession {
         this.emit({ message: "" });
         // Accepted bytes can still lose a single-value intent. Request the
         // recovery baseline immediately, even if no peer makes another edit.
-        if (session.sealed) this.socket?.send(JSON.stringify({ type: "sync" }));
+        if (session.sealed && this.socket?.readyState === WebSocket.OPEN)
+          this.socket.send(JSON.stringify({ type: "sync" }));
       }
     } catch (cause) {
       if (!this.disposed && this.session === session) {
@@ -2354,7 +2410,8 @@ export class CanvasYjsLiveSession {
           !this.online ||
           (cause instanceof Error &&
             cause.message === "回执超时，等待心跳查证");
-        if (session.sealed) this.socket?.send(JSON.stringify({ type: "sync" }));
+        if (session.sealed && this.socket?.readyState === WebSocket.OPEN)
+          this.socket.send(JSON.stringify({ type: "sync" }));
         else if (!retrying)
           this.emit({
             message: cause instanceof Error ? cause.message : "保存尚未确认",
@@ -3156,7 +3213,16 @@ export class CanvasYjsLiveSession {
         reject(problem("Request timed out"));
       }, 12000);
       this.versionReads.set(id, { resolve, reject, timer });
-      this.socket!.send(JSON.stringify({ ...request, op_id: id }));
+      try {
+        this.socket!.send(JSON.stringify({ ...request, op_id: id }));
+      } catch (cause) {
+        clearTimeout(timer);
+        this.versionReads.delete(id);
+        reject(
+          cause instanceof Error ? cause : problem("Canvas is disconnected"),
+        );
+        return;
+      }
       this.emit();
     });
   }

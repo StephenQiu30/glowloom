@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -157,20 +158,36 @@ export function CanvasSidePanel({
   const setWidth = useCanvasSidePanelStore((state) => state.setWidth);
   const [resizing, setResizing] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      resizeCleanupRef.current = null;
+    };
+  }, []);
 
   const startResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    resizeCleanupRef.current?.();
     const startX = event.clientX;
     const startWidth = width;
     const onMove = (moveEvent: PointerEvent) => {
       setWidth(startWidth + moveEvent.clientX - startX);
     };
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
+      if (resizeCleanupRef.current === cleanup) {
+        resizeCleanupRef.current = null;
+      }
+    };
+    const onUp = () => {
+      cleanup();
       setResizing(false);
     };
+    resizeCleanupRef.current = cleanup;
     setResizing(true);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);

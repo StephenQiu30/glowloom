@@ -85,22 +85,35 @@ func (g mediaReferenceOwners) HasMediaReferences(ctx context.Context, actor medi
 }
 
 func provideMediaReferenceOwners(tx *gorm.DB) mediaapp.LibraryReferences {
-	return provideMediaReferenceOwnersWithAccess(tx, scopewire.ProvideProjectContentAccess(tx), NewMediaLibraryProjectAccess, NewMediaScopeAccess)
+	return provideMediaReferenceOwnersWithAccess(tx, scopewire.ProvideProjectContentAccess(tx), NewMediaLibraryProjectAccess, NewMediaScopeAccess, true)
+}
+
+func provideIndependentCanvasMediaReferenceOwners(tx *gorm.DB) mediaapp.LibraryReferences {
+	return provideMediaReferenceOwnersWithAccess(tx, scopewire.ProvideProjectContentAccess(tx), NewMediaLibraryProjectAccess, NewMediaScopeAccess, false)
 }
 
 // The same installed reference owners use the transaction-bound authority of
 // their caller. Workers must not inherit request-session factories indirectly
 // through Bible, script, or unpublished package reference readers.
-func provideMediaReferenceOwnersWithAccess(tx *gorm.DB, access *pgworkspace.ProjectContentAccessStore, project pgmedia.LibraryProjectAccessFactory, scopes pgmedia.ScopeAccessFactory) mediaapp.LibraryReferences {
-	return mediaReferenceOwners{retained: []retainedMediaOwner{pgsubject.NewMediaGuard(tx), pgworkspace.NewStyleMediaGuard(tx), pgcatalog.NewProviderLogoReferences(tx)}, avatars: []avatarReferenceOwner{pgidentity.NewAvatarReferences(tx), pgworkspace.NewTeamAvatarReferences(tx)}, owners: []mediaapp.LibraryReferences{
+func provideMediaReferenceOwnersWithAccess(tx *gorm.DB, access *pgworkspace.ProjectContentAccessStore, project pgmedia.LibraryProjectAccessFactory, scopes pgmedia.ScopeAccessFactory, includeLocalCanvas bool) mediaapp.LibraryReferences {
+	owners := []mediaapp.LibraryReferences{
 		legacyMediaReference{owner: pgworkspace.NewScopedMediaReferenceGuard(tx, access)},
-		legacyMediaReference{owner: pgcanvas.NewScopedMediaReferenceGuard(tx, func(tx *gorm.DB) canvasapp.ProjectAccess { return canvasScopedAccess{ScopeAccess: scopes(tx), tx: tx} })},
+	}
+	if includeLocalCanvas {
+		owners = append(owners, legacyMediaReference{owner: pgcanvas.NewScopedMediaReferenceGuard(tx, func(tx *gorm.DB) canvasapp.ProjectAccess { return canvasScopedAccess{ScopeAccess: scopes(tx), tx: tx} })})
+	}
+	owners = append(owners,
 		legacyMediaReference{owner: pgoperation.NewScopedMediaReferenceGuard(tx, func(*gorm.DB) operationapp.ProjectAccess { return operationwire.ContentProjectAccess(access) })},
 		bibleReferenceOwner{owner: pgbible.NewMediaReferenceGuard(tx, bibleReferenceAccess{access: access})},
 		scriptMediaReference{owner: pgscript.NewMediaReferenceGuard(tx, scriptReferenceAccess{access: access})},
 		legacyMediaReference{owner: pgmediatool.NewRetainedMediaReader(tx, LegacyDerivedMedia(mediaapp.NewDerivedService(pgmedia.NewScopedStore(tx, scopes))))},
 		mediaPackageReferences{store: pgmedia.NewScopedPackageStore(tx, project, provideMediaLibraryWorkGuards, time.Now, scopes)},
-	}}
+	)
+	return mediaReferenceOwners{
+		retained: []retainedMediaOwner{pgsubject.NewMediaGuard(tx), pgworkspace.NewStyleMediaGuard(tx), pgcatalog.NewProviderLogoReferences(tx)},
+		avatars:  []avatarReferenceOwner{pgidentity.NewAvatarReferences(tx), pgworkspace.NewTeamAvatarReferences(tx)},
+		owners:   owners,
+	}
 }
 
 // ProvideMediaPurgeStore assembles the purge store and reference checks.
@@ -110,12 +123,16 @@ func ProvideMediaPurgeStore(database *gorm.DB) *pgmedia.PurgeStore {
 
 // ProvideIndependentCanvasMediaPurgeStore configures purge persistence for Canvas-owned references.
 func ProvideIndependentCanvasMediaPurgeStore(database *gorm.DB) *pgmedia.PurgeStore {
-	return ProvideMediaPurgeStore(database).WithCanvasFence()
+	return pgmedia.NewScopedPurgeStore(database, NewMediaLibraryProjectAccess, provideMediaLibraryWorkGuards, provideIndependentCanvasMediaReferenceOwners, time.Now, NewMediaScopeAccess).WithCanvasFence()
 }
 
 // NewMediaWorkerReferenceOwners composes retained owners without an initiating request session.
 func NewMediaWorkerReferenceOwners(tx *gorm.DB) mediaapp.LibraryReferences {
-	return provideMediaReferenceOwnersWithAccess(tx, scopewire.ProvideWorkerProjectContentAccess(tx), NewMediaLibraryWorkerProjectAccess, NewMediaWorkerScopeAccess)
+	return provideMediaReferenceOwnersWithAccess(tx, scopewire.ProvideWorkerProjectContentAccess(tx), NewMediaLibraryWorkerProjectAccess, NewMediaWorkerScopeAccess, true)
+}
+
+func newIndependentCanvasMediaWorkerReferenceOwners(tx *gorm.DB) mediaapp.LibraryReferences {
+	return provideMediaReferenceOwnersWithAccess(tx, scopewire.ProvideWorkerProjectContentAccess(tx), NewMediaLibraryWorkerProjectAccess, NewMediaWorkerScopeAccess, false)
 }
 
 // ProvideMediaPurgeWorkerStore assembles worker-authorized purge storage.
@@ -131,7 +148,7 @@ func NewRoutedMediaPurgeWorker(database *gorm.DB, registry *objectstorage.Regist
 
 // NewIndependentCanvasMediaPurgeWorker coordinates Media removal with Canvas purge receipts.
 func NewIndependentCanvasMediaPurgeWorker(database *gorm.DB, registry *objectstorage.Registry, canvas mediaapp.PurgeCanvasBoundary) (*mediaapp.PurgeWorker, *pgmedia.PurgeStore) {
-	store := ProvideMediaPurgeWorkerStore(database).WithCanvasFence()
+	store := pgmedia.NewScopedPurgeStore(database, NewMediaLibraryWorkerProjectAccess, provideMediaLibraryWorkGuards, newIndependentCanvasMediaWorkerReferenceOwners, time.Now, NewMediaWorkerScopeAccess).WithCanvasFence()
 	worker := mediaapp.NewPurgeWorker(store, mediaobjects.NewRoutedPurgeObjects(registry)).WithCanvasFence(store, canvas)
 	return worker, store
 }

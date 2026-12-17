@@ -78,7 +78,6 @@ import {
 
 import { useRouter } from "next/navigation";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { workspaceRoutes } from "@/components/canvas/runtime/components/layout/lib/workspace-routes";
 import type {
   Dispatch,
   SetStateAction,
@@ -199,7 +198,6 @@ import {
 } from "./infinite-canvas.tsx";
 import { registerBuiltinNodes } from "../nodes/builtin-nodes.tsx";
 import { useAppFeedback } from "@/components/canvas/runtime/components/feedback/app-feedback-provider";
-import { useProjectActionActive } from "@/components/canvas/project/project-action-provider";
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "../constants/canvas.ts";
 import {
   canvasThemes,
@@ -434,7 +432,6 @@ function InfiniteCanvasPage({
       | "viewport"
     >;
   });
-  const projectActionActive = useProjectActionActive();
   const { message, modal } = useAppFeedback();
   const warn = message.warning;
 
@@ -2670,10 +2667,6 @@ function InfiniteCanvasPage({
       else message.error("请先保存画布或处理待确认的命令");
       return;
     }
-    if (projectActionActive) {
-      message.error("请先查询当前项目操作结果");
-      return;
-    }
     if (draftChanged)
       modal.confirm({
         title: "离开画布预览？",
@@ -2683,8 +2676,7 @@ function InfiniteCanvasPage({
       });
     else router.push(href);
   };
-  const createAndOpenProject = () =>
-    navigate(`${workspaceRoutes.projects.href}?mode=new`);
+  const createAndOpenProject = () => navigate("/assets?view=canvas");
   const deleteCurrentProject = () => {
     message.info("请从项目空间打开已保存的画布");
   };
@@ -5572,7 +5564,7 @@ function InfiniteCanvasPage({
                 canRedo:
                   documentIntegration.undo?.canRedo ?? historyState.canRedo,
                 onHome: () => navigate("/"),
-                onProjects: () => navigate(workspaceRoutes.projects.href),
+                onProjects: () => navigate("/assets?view=canvas"),
                 onCreateProject: createAndOpenProject,
                 onExportProject: exportCurrentProject,
                 onImportImage: () => handleUploadRequest(),
@@ -5593,7 +5585,7 @@ function InfiniteCanvasPage({
                 canUndo={historyState.canUndo}
                 canRedo={historyState.canRedo}
                 onHome={() => navigate("/")}
-                onProjects={() => navigate(workspaceRoutes.projects.href)}
+                onProjects={() => navigate("/assets?view=canvas")}
                 onCreateProject={createAndOpenProject}
                 onDeleteProject={deleteCurrentProject}
                 onExportProject={exportCurrentProject}

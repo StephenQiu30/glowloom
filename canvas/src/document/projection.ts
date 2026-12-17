@@ -82,7 +82,9 @@ export function serviceSnapshot(
     !Array.isArray(dto.nodes) ||
     !Array.isArray(dto.edges)
   ) {
-    throw new Error('UNSUPPORTED_SERVICE_DOCUMENT');
+    throw Object.assign(new Error('UNSUPPORTED_SERVICE_DOCUMENT'), {
+      code: 'UNSUPPORTED_SERVICE_DOCUMENT',
+    });
   }
   const nodes: ServiceGraphNode[] = dto.nodes.map(source => {
     const native = cloneJson(source);
@@ -245,7 +247,9 @@ export function serviceProjection<T extends ServiceDocument>(
     snapshot.graph.documentId !== base.id ||
     snapshot.graph.projectId !== base.project_id
   ) {
-    throw new Error('DOCUMENT_IDENTITY_MISMATCH');
+    throw Object.assign(new Error('DOCUMENT_IDENTITY_MISMATCH'), {
+      code: 'DOCUMENT_IDENTITY_MISMATCH',
+    });
   }
   const previous = new Map<string, JsonRecord>(
     base.nodes.map(node => [String(node.id), node]),

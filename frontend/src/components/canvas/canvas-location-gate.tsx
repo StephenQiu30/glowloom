@@ -176,7 +176,7 @@ export function CanvasLocationGate({
         actions={
           inaccessible ? (
             <Button asChild>
-              <Link href="/projects">返回画布列表</Link>
+              <Link href="/assets?view=canvas">返回画布列表</Link>
             </Button>
           ) : (
             <Button

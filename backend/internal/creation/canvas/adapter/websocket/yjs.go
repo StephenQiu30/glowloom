@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -42,7 +43,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		}
 	}()
 	admitWrite := func(eligible bool) bool {
-		seatWritable = h.setPresenceWritable(id, join.ClientID, eligible && accessWritable)
+		seatWritable = h.setPresenceWritable(id, join.ClientID, presenceWake, eligible && accessWritable)
 		return seatWritable
 	}
 	operationCtx := ctx
@@ -79,6 +80,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		return actor, nil
 	}
 	const wakeAuthCacheTTL = 2 * time.Second
+	const wakeAuthExpiryMargin = 500 * time.Millisecond
 	canReuseWakeAuth := func() bool {
 		if actorID == uuid.Nil || h.authEpoch.Load() != lastAuthEpoch {
 			return false
@@ -87,7 +89,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		if now.Sub(lastAuthAt) >= wakeAuthCacheTTL {
 			return false
 		}
-		if !lastAuthExpiry.IsZero() && !lastAuthExpiry.After(now) {
+		if !lastAuthExpiry.IsZero() && !lastAuthExpiry.After(now.Add(wakeAuthExpiryMargin)) {
 			return false
 		}
 		return true
@@ -195,6 +197,8 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		lastRevision = state.Document.Revision
 		return send(packet{Type: "heartbeat", Permissions: &state.Document.Permissions, Revision: int64(state.Document.Revision), ActorID: actor.ID})
 	}
+	wake, unsubscribe := h.subscribe(id)
+	defer unsubscribe()
 	if !syncHead(true, true) {
 		return
 	}
@@ -215,8 +219,6 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		peers, capacity := h.presenceSnapshot(id, join.ClientID)
 		return send(packet{Type: "yjs_presence", Presence: peers, EditorCapacity: &capacity})
 	}
-	wake, unsubscribe := h.subscribe(id)
-	defer unsubscribe()
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -416,5 +418,8 @@ func decodeYjsBody(body []byte, target any) bool {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	return decoder.Decode(target) == nil
+	if err := decoder.Decode(target); err != nil {
+		return false
+	}
+	return decoder.Decode(new(any)) == io.EOF
 }

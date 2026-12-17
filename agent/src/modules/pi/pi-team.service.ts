@@ -29,10 +29,7 @@ import type {
   SkillRegistry,
   SkillWorkspace,
 } from '../skill/skill-definition.loader.js';
-import type {
-  PipelineRegistry,
-  DynamicStageExecutor,
-} from '../orchestration/pipelines/pipeline-engine.service.js';
+import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
 import type {ContextCompactorService} from '../context/context-compactor.service.js';
 import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
@@ -41,7 +38,6 @@ export interface AgentTeamOptions {
   prompts: PromptRegistry;
   skills: SkillRegistry;
   pipelines: PipelineRegistry;
-  pipelineStageExecutor?: DynamicStageExecutor;
   toolPolicy?: ToolPolicyService;
   contextCompactor?: ContextCompactorService;
   defaultModelFactory?: (

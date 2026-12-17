@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  canonicalJson,
-  canonicalGraphJson,
-  parseStoredGraph,
-} from '../dist/document/canonical.js';
+import {canonicalJson, canonicalGraphJson} from '../dist/document/canonical.js';
 
 test('business hashes use Unicode code points, decimal expansion and lexicographic numeric keys', () => {
   assert.equal(
@@ -18,21 +14,18 @@ test('business hashes use Unicode code points, decimal expansion and lexicograph
   assert.throws(() => canonicalJson({value: Infinity}), /INVALID_JSON_NUMBER/);
 });
 
-test('Java long model identities remain exact strings in Yjs and exact integers in business hashes', () => {
-  const raw =
-    '{"connections":[],"nodes":[{"id":"n","parameters":{"modelSelection":{"connectionId":9223372036854775806,"modelId":"m"}}}],"schemaVersion":2}';
-  const graph = parseStoredGraph(raw);
+test('model identities require non-zero UUID strings in business hashes', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const graph = {
+    connections: [],
+    nodes: [
+      {id: 'n', parameters: {modelSelection: {connectionId: id, modelId: 'm'}}},
+    ],
+    schemaVersion: 2,
+  };
   assert.equal(
-    graph.nodes[0].parameters.modelSelection.connectionId,
-    '9223372036854775806',
-  );
-  assert.equal(canonicalGraphJson(graph), raw);
-  assert.throws(
-    () =>
-      parseStoredGraph(
-        '{"nodes":[],"connections":[],"schemaVersion":2,"other":9007199254740993}',
-      ),
-    /UNREPRESENTABLE_NUMBER/,
+    canonicalGraphJson(graph),
+    `{"connections":[],"nodes":[{"id":"n","parameters":{"modelSelection":{"connectionId":"${id}","modelId":"m"}}}],"schemaVersion":2}`,
   );
   assert.throws(
     () =>
@@ -40,7 +33,7 @@ test('Java long model identities remain exact strings in Yjs and exact integers 
         nodes: [
           {
             parameters: {
-              modelSelection: {connectionId: 9223372036854775806},
+              modelSelection: {connectionId: '9223372036854775806'},
             },
           },
         ],

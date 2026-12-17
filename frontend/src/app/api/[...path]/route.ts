@@ -1634,9 +1634,18 @@ async function forward(request: Request, resource: string, requestID?: string) {
                       `^projects/${identityUUID}/media/${identityUUID}/original$`,
                       "i",
                     ).test(resource) ||
-                    matches(`media-exports/${identityUUID}/download`)
+                    matches(`media-exports/${identityUUID}/download`) ||
+                    matches(`media/library/items/${identityUUID}/download`) ||
+                    matches(`platform/user-exports/${identityUUID}/download`) ||
+                    matches(
+                      `teams/${identityUUID}/member-exports/${identityUUID}/download`,
+                    ) ||
+                    resource === "platform/log-center/export"
                   ? 120000
-                  : 10000,
+                  : resource === "session/refresh" ||
+                      resource === "session/upgrade"
+                    ? 35000
+                    : 10000,
             ),
           ]),
     });

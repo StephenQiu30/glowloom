@@ -68,7 +68,6 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protect
 	}
 	if options.CanvasRuntime != nil {
 		boundary.WithCanvasRuntime(options.CanvasRuntime).WithCanvasNotification(options.CanvasNotify)
-		boundary.RetireStoryboardTools()
 	}
 	var runtime *runtimeclient.RuntimeClient
 	if options.Origin != "" && options.ServiceToken != "" {

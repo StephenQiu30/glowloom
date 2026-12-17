@@ -104,9 +104,6 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 
 // AtomicTool executes a business tool in the transaction that owns its receipt.
 func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
-	if b.canvasBindings != nil && (name == storyboardWriteTool || name == storyboardReadTool) {
-		return domain.CallReceipt{}, domain.ErrNotFound
-	}
 	if name == episodePlanTool {
 		return b.readEpisodePlan(ctx, in)
 	}
@@ -131,16 +128,13 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 	if name == appendCanvasDraftsTool {
 		return b.appendCanvasDrafts(ctx, in)
 	}
-	if name == storyboardWriteTool {
-		return b.executeStoryboardWrite(ctx, in)
-	}
 	for _, binding := range b.bindings {
 		if binding.descriptor.Name != name {
 			continue
 		}
 		return b.Store.ExecuteAtomicTool(ctx, name, in, func(tx *gorm.DB, s domain.Scope, key uuid.UUID) (domain.CallResult, error) {
 			switch name {
-			case "canvas_get", "canvas_snapshot", "canvas_selection_read", "canvas_shot_field_propose", "canvas_rename", storyboardReadTool:
+			case "canvas_get", "canvas_snapshot", "canvas_selection_read", "canvas_shot_field_propose", "canvas_rename":
 				target, err := b.canvasTargetScope(ctx, tx, s)
 				if err != nil {
 					return domain.CallResult{}, err

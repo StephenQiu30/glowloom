@@ -68,14 +68,11 @@ func ListPersonalHistory(ctx context.Context, tx, projects *gorm.DB, actor, scop
 	if filter.CreatedBefore != nil {
 		q = q.Where("c.created_at < ?", *filter.CreatedBefore)
 	}
-	for _, parameter := range []struct {
-		name   string
-		values []string
-	}{{"resolution", filter.Resolutions}, {"ratio", filter.Ratios}} {
-		if len(parameter.values) != 0 {
-			q = q.Where("COALESCE(q.contract->'Raw'->'params'->>?,q.contract->'Raw'->'params'->>'aspect_ratio','') IN ?",
-				parameter.name, parameter.values)
-		}
+	if len(filter.Resolutions) != 0 {
+		q = q.Where("COALESCE(q.contract->'Raw'->'params'->>'resolution','') IN ?", filter.Resolutions)
+	}
+	if len(filter.Ratios) != 0 {
+		q = q.Where("COALESCE(q.contract->'Raw'->'params'->>'ratio',q.contract->'Raw'->'params'->>'aspect_ratio','') IN ?", filter.Ratios)
 	}
 	if len(filter.GenerationModes) != 0 {
 		q = q.Where("COALESCE(q.contract->'Raw'->>'mode','text_to_text') IN ?", filter.GenerationModes)

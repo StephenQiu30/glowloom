@@ -79,18 +79,12 @@ function Harness({
   contextKey,
   onChange,
   draft = textDraft("当前新输入"),
-  recoverCanvasDraft = false,
 }: {
   contextKey: string | null;
   onChange: (draft: PromptDraft) => void;
   draft?: PromptDraft;
-  recoverCanvasDraft?: boolean;
 }) {
-  const recovery = useHomeDraftRecovery(
-    contextKey,
-    onChange,
-    recoverCanvasDraft,
-  );
+  const recovery = useHomeDraftRecovery(contextKey, onChange);
   return (
     <>
       {recovery.notice}
@@ -120,34 +114,9 @@ describe("首页文字恢复的类型与作用域", () => {
     },
   );
 
-  it("首页画布模式可以恢复原画布输入，并保存到当前对话草稿", async () => {
-    const canvasKey = "actor/space-a/home-input:canvas";
-    const saved = branch(canvasKey, textDraft("原画布输入"));
-    const onChange = mockFn();
-    mocks.list.mockImplementation(async (key) =>
-      key === canvasKey ? [saved] : [],
-    );
-    render(
-      <Harness contextKey={agentKey} onChange={onChange} recoverCanvasDraft />,
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "恢复上次文字" }),
-    );
-    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith(saved));
-    expect(onChange).toHaveBeenCalledWith(textDraft("原画布输入"));
-    expect(mocks.list.mock.calls.slice(0, 2)).toEqual([
-      [agentKey],
-      [canvasKey],
-    ]);
-    expect(mocks.write.mock.calls[0]?.[0].contextKey).toBe(agentKey);
-  });
-
-  it("只有图片读取旧 home-input，并优先恢复图片自己的分支", async () => {
+  it("每种类型只读取自己的分支，不再回退旧共享草稿", async () => {
     const typed = branch(imageKey, textDraft("图片分支"));
-    const legacy = branch(legacyKey, textDraft("旧共享分支"));
-    mocks.list.mockImplementation(async (key) =>
-      key === imageKey ? [typed] : [legacy],
-    );
+    mocks.list.mockResolvedValue([typed]);
     const onChange = mockFn();
     render(<Harness contextKey={imageKey} onChange={onChange} />);
     fireEvent.click(
@@ -156,12 +125,9 @@ describe("首页文字恢复的类型与作用域", () => {
     await waitFor(() =>
       expect(onChange).toHaveBeenCalledWith(textDraft("图片分支")),
     );
-    expect(mocks.list.mock.calls.slice(0, 2)).toEqual([
-      [imageKey],
-      [legacyKey],
-    ]);
+    expect(mocks.list).toHaveBeenCalledWith(imageKey);
+    expect(mocks.list).not.toHaveBeenCalledWith(legacyKey);
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith(typed));
-    expect(mocks.remove).not.toHaveBeenCalledWith(legacy);
   });
 
   it("页面内候选恢复旧文字和换行，但不复制引用、模型、参数或标签分配", async () => {
@@ -191,9 +157,9 @@ describe("首页文字恢复的类型与作用域", () => {
     source.labelState.highWater.image = 1;
     source.labelState.allocations["ref-1"] = { labelKind: "image", ordinal: 1 };
     const original = structuredClone(source);
-    const saved = branch(legacyKey, source);
+    const saved = branch(imageKey, source);
     mocks.list.mockImplementation(async (key) =>
-      key === legacyKey ? [saved] : [],
+      key === imageKey ? [saved] : [],
     );
     const onChange = mockFn();
     const first = render(<Harness contextKey={imageKey} onChange={onChange} />);

@@ -107,7 +107,7 @@ describe("Canvas 编辑器归属与运行时边界", () => {
           }
           if (specifier.startsWith("@glowloom/canvas/")) {
             expect(specifier).toMatch(
-              /\/(?:model|rich-text|service-document|session|wire|journal|recovery)$/,
+              /\/(?:model|rich-text|service-document|session|recovery)$/,
             );
           }
         }

@@ -13,7 +13,6 @@ import { createPortal } from "react-dom";
 import { CloudOff, Forward } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import dynamic from "next/dynamic";
-import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
 import { createCanvasDomainConnector } from "./lib/canvas-domain-connection";
 import { createCanvasAudioConnector } from "./lib/canvas-audio-connection";
 import { previewCanvasAudioConnection } from "@/components/canvas-editor/lib/canvas-audio-connection-preview.ts";
@@ -40,7 +39,6 @@ import {
 import type { Task } from "@/components/generation/contracts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { CanvasPending } from "@/components/canvas-editor/editor/canvas-refresh-shell";
-import "@/components/canvas-editor/assistant/assistant.css";
 import "./assistant/canvas-conversation.css";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasParticipants } from "@/components/canvas-editor/canvas-participants.tsx";
@@ -57,7 +55,6 @@ import { CanvasShareDialog } from "@/components/canvas-editor/controls/canvas-sh
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { canvasViewKey } from "@/components/canvas-editor/view-state.ts";
 import { isShotVideo } from "./lib/shot-video";
-import { canvasSubjectSources } from "./lib/canvas-subject-source";
 import { getCSRFToken } from "@/lib/request";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useOptionalSession } from "@/components/auth/session";
@@ -160,20 +157,6 @@ const CanvasDirectorWorkspace = dynamic(
   {
     loading: () => (
       <CanvasPending className="size-full" message="正在打开导演台…" />
-    ),
-  },
-);
-const CanvasAssistantPanel = dynamic(
-  () =>
-    import("@/components/canvas-editor/assistant/canvas-assistant-panel.tsx").then(
-      (module) => module.CanvasAssistantPanel,
-    ),
-  {
-    loading: () => (
-      <CanvasPending
-        className="canvas-assistant-panel justify-center"
-        message="正在打开助手…"
-      />
     ),
   },
 );
@@ -294,10 +277,6 @@ function CollaborativeEditor({
     },
     [client, registerTask],
   );
-  const adoption = useMemo(
-    () => createCanvasAssistantAdoption(client, projectID),
-    [client, projectID],
-  );
   const domainConnector = useMemo(
     () => createCanvasDomainConnector(client, projectID, scopeID),
     [client, projectID, scopeID],
@@ -346,7 +325,6 @@ function CollaborativeEditor({
     ],
   );
   const isMobile = useIsMobile();
-  const [legacyOpen, setLegacyOpen] = useState(false);
   const [conversation, setConversation] = useState<
     "unopened" | "open" | "closed"
   >(initialAgentSession || sourceConversationHref ? "open" : "unopened");
@@ -371,7 +349,6 @@ function CollaborativeEditor({
     setSelection(selected);
     if (document.activeElement instanceof HTMLElement)
       conversationTrigger.current = document.activeElement;
-    setLegacyOpen(false);
     setConversation("open");
   }
   function closeConversation() {
@@ -983,38 +960,6 @@ function CollaborativeEditor({
                 });
               }
             }}
-            onOpenLegacy={() => {
-              setConversation("closed");
-              setLegacyOpen(true);
-            }}
-          />
-        )}
-        {legacyOpen && (
-          <CanvasAssistantPanel
-            canvasID={canvasID}
-            projectID={projectID}
-            onClose={() => {
-              setLegacyOpen(false);
-              if (conversation !== "unopened") setConversation("open");
-            }}
-            onAdopt={adoption.adoptMedia}
-            onAdoptText={adoption.adoptText}
-            referenceSources={graph.nodes.flatMap((node) => {
-              const assetID = node.documentData?.fileReferences?.find(
-                (ref) => ref.purpose === "CONTENT",
-              )?.fileId;
-              return assetID && ["image", "video", "audio"].includes(node.type)
-                ? [
-                    {
-                      nodeID: node.id,
-                      title: node.title,
-                      kind: node.type as "image" | "video" | "audio",
-                      assetID,
-                    },
-                  ]
-                : [];
-            })}
-            subjectSources={canvasSubjectSources(graph.nodes, canvasID)}
           />
         )}
         <FeedbackToast

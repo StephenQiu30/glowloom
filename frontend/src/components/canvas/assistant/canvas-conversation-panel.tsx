@@ -50,7 +50,6 @@ export function CanvasConversationPanel({
   width,
   onWidthChange,
   onClose,
-  onOpenLegacy,
   onCanvasSceneApplied,
 }: CanvasConversationScope & {
   initialSession?: string;
@@ -64,7 +63,6 @@ export function CanvasConversationPanel({
   width: number;
   onWidthChange: (width: number) => void;
   onClose: () => void;
-  onOpenLegacy: () => void;
   onCanvasSceneApplied?: (
     scene: import("@/components/conversations/conversation-state").ConversationCanvasSceneSync,
   ) => void;
@@ -224,7 +222,6 @@ export function CanvasConversationPanel({
             sessionID={session}
             locked={locked || (session === undefined && !sessionError)}
             onChoose={setSession}
-            onOpenLegacy={onOpenLegacy}
           />
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <Button

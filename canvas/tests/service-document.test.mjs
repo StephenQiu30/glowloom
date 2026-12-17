@@ -7,11 +7,11 @@ import {
 } from '../dist/document/projection.js';
 import {
   createCanvasDocument,
-  canvasGraphHash,
   readCanvasDocument,
   nodeTextBinding,
   applyCanvasChanges,
 } from '../dist/document/model.js';
+import {canonicalGraphJson} from '../dist/document/canonical.js';
 const source = () => ({
   id: '00000000-0000-4000-8000-000000000001',
   project_id: '00000000-0000-4000-8000-000000000002',
@@ -143,7 +143,7 @@ test('editor optional parameter fields never enter shared canonical JSON as unde
   });
   const snapshot = serviceSnapshot(dto);
   const doc = createCanvasDocument(snapshot);
-  assert.doesNotThrow(() => canvasGraphHash(readCanvasDocument(doc).graph));
+  assert.doesNotThrow(() => canonicalGraphJson(readCanvasDocument(doc).graph));
   assert.equal(
     Object.hasOwn(snapshot.graph.nodes[0].parameters, 'modelSelection'),
     false,

@@ -14,6 +14,7 @@ func TestProjectEditorSeatsAcrossCanvasRooms(t *testing.T) {
 	rooms := []uuid.UUID{uuid.New(), uuid.New()}
 	type connection struct {
 		room, actor, client uuid.UUID
+		wake                chan struct{}
 		leave               func()
 	}
 	clients := make([]connection, projectEditorLimit+8)
@@ -23,13 +24,14 @@ func TestProjectEditorSeatsAcrossCanvasRooms(t *testing.T) {
 		group.Go(func() {
 			c := &clients[i]
 			c.room, c.actor, c.client = rooms[i%2], uuid.New(), uuid.New()
-			_, _, leave, ok := h.joinPresence(c.room, project, c.actor, c.client)
+			wake, _, leave, ok := h.joinPresence(c.room, project, c.actor, c.client)
 			if !ok {
 				t.Error("read access should remain available at capacity")
 				return
 			}
+			c.wake = wake
 			c.leave = leave
-			if h.setPresenceWritable(c.room, c.client, true) {
+			if h.setPresenceWritable(c.room, c.client, c.wake, true) {
 				admitted.Add(1)
 			}
 		})
@@ -48,19 +50,19 @@ func TestProjectEditorSeatsAcrossCanvasRooms(t *testing.T) {
 		}
 	}
 	siblingRoom, siblingClient := uuid.New(), uuid.New()
-	_, _, closeSibling, ok := h.joinPresence(siblingRoom, project, winner.actor, siblingClient)
-	if !ok || !h.setPresenceWritable(siblingRoom, siblingClient, true) {
+	siblingWake, _, closeSibling, ok := h.joinPresence(siblingRoom, project, winner.actor, siblingClient)
+	if !ok || !h.setPresenceWritable(siblingRoom, siblingClient, siblingWake, true) {
 		t.Fatal("same account should share its project seat")
 	}
 	winner.leave()
-	if h.setPresenceWritable(waiting.room, waiting.client, true) {
+	if h.setPresenceWritable(waiting.room, waiting.client, waiting.wake, true) {
 		t.Fatal("a sibling tab still owns the seat")
 	}
 	closeSibling()
-	if !h.setPresenceWritable(waiting.room, waiting.client, true) {
+	if !h.setPresenceWritable(waiting.room, waiting.client, waiting.wake, true) {
 		t.Fatal("disconnect should release the seat for a waiting editor")
 	}
-	h.setPresenceWritable(waiting.room, waiting.client, false)
+	h.setPresenceWritable(waiting.room, waiting.client, waiting.wake, false)
 	_, capacity := h.presenceSnapshot(waiting.room, waiting.client)
 	if capacity.Count != projectEditorLimit-1 || capacity.Waiting {
 		t.Fatalf("revocation should release the seat: %+v", capacity)
@@ -71,11 +73,11 @@ func TestSameActorReconnectSupersedesStalePresenceAndBlocksCrossActor(t *testing
 	h := &Handler{}
 	room, project, actor, other, client := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 
-	_, superseded1, leave1, ok := h.joinPresence(room, project, actor, client)
+	wake1, superseded1, leave1, ok := h.joinPresence(room, project, actor, client)
 	if !ok {
 		t.Fatal("initial joinPresence should succeed")
 	}
-	if !h.setPresenceWritable(room, client, true) {
+	if !h.setPresenceWritable(room, client, wake1, true) {
 		t.Fatal("initial editor seat should be admitted")
 	}
 
@@ -85,7 +87,7 @@ func TestSameActorReconnectSupersedesStalePresenceAndBlocksCrossActor(t *testing
 	}
 
 	// Same actor reconnecting with the same client ID supersedes the stale socket cleanly.
-	_, superseded2, leave2, ok := h.joinPresence(room, project, actor, client)
+	wake2, superseded2, leave2, ok := h.joinPresence(room, project, actor, client)
 	if !ok {
 		t.Fatal("same actor reconnect should supersede stale presence instead of failing")
 	}
@@ -102,14 +104,22 @@ func TestSameActorReconnectSupersedesStalePresenceAndBlocksCrossActor(t *testing
 
 	// Calling the stale socket's deferred leave must not remove the fresh socket.
 	leave1()
-	if !h.setPresenceWritable(room, client, true) {
+	if !h.setPresenceWritable(room, client, wake2, true) {
 		t.Fatal("fresh socket should acquire editor seat cleanly after stale leave")
+	}
+	// A stale socket finishing an in-flight authorize() must not revoke its successor's seat.
+	if h.setPresenceWritable(room, client, wake1, false) {
+		t.Fatal("superseded socket must not gain or mutate write state")
 	}
 	peers, capacity := h.presenceSnapshot(room, client)
 	if len(peers) != 1 || capacity.Count != 1 {
 		t.Fatalf("expected 1 active peer and 1 editor seat, got peers=%d cap=%+v", len(peers), capacity)
 	}
 	leave2()
+	// Calling setPresenceWritable after room teardown must not panic.
+	if h.setPresenceWritable(room, client, wake1, false) {
+		t.Fatal("torn-down room must reject write updates safely")
+	}
 	peers, capacity = h.presenceSnapshot(room, client)
 	if len(peers) != 0 || capacity.Count != 0 {
 		t.Fatalf("expected clean room teardown after leave2, got peers=%d cap=%+v", len(peers), capacity)

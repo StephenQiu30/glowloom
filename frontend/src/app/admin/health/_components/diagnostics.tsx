@@ -478,7 +478,7 @@ export function DiagnosticsPanel({
 }
 function DiagnosticsContent() {
   return (
-    <PageLayout screen="health" hideSearch>
+    <PageLayout screen="platform/logs" hideSearch>
       <section className="admin-page">
         <h1 className="sr-only">运行诊断</h1>
         <DiagnosticsPanel showHeaderNavigation />

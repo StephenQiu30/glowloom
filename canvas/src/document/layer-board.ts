@@ -40,12 +40,30 @@ function rows(name: Collection, board: Row, data: Row): Row[] {
   return asRowArray(board[name]);
 }
 
+const fail = (code: string): Error => Object.assign(new Error(code), {code});
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const FORBIDDEN_BOARD_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'version',
+  'images',
+  'annotations',
+]);
+
+function isSafeKey(
+  value: unknown,
+  forbidden = FORBIDDEN_KEYS,
+): value is string {
+  return typeof value === 'string' && value.length > 0 && !forbidden.has(value);
+}
+
 function indexed(items: Row[], id: string): Map<string, IndexedRow> {
   const index = new Map<string, IndexedRow>();
   items.forEach((value, order) => {
     const itemId = value[id];
     if (typeof itemId !== 'string' || index.has(itemId)) {
-      throw new Error('INVALID_LAYER_IDENTITY');
+      throw fail('INVALID_LAYER_IDENTITY');
     }
     index.set(itemId, {value, order});
   });
@@ -176,7 +194,21 @@ export function projectLayerGroup(node: Row): Row {
   const records = Object.keys(node).filter(field => field.startsWith(PREFIX));
   if (!records.length) return node;
   const edits = records.map(field => {
-    const parts = JSON.parse(field.slice(PREFIX.length)) as
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(field.slice(PREFIX.length));
+    } catch {
+      throw fail('INVALID_LAYER_EDIT');
+    }
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length < 2 ||
+      parsed.length > 4 ||
+      !parsed.every(part => typeof part === 'string')
+    ) {
+      throw fail('INVALID_LAYER_EDIT');
+    }
+    const parts = parsed as
       | [name: string, id: string, slot?: 'order']
       | [name: string, id: string, slot: 'field', field: string];
     const value = node[field];
@@ -195,6 +227,9 @@ export function projectLayerGroup(node: Row): Row {
     value,
   } of edits) {
     if (name === 'board') {
+      if (!isSafeKey(id, FORBIDDEN_BOARD_KEYS)) {
+        throw fail('INVALID_LAYER_EDIT');
+      }
       board[id] = value;
     } else if (!slot && Object.hasOwn(groups, name)) {
       const group = groups[name as Collection];
@@ -216,6 +251,7 @@ export function projectLayerGroup(node: Row): Row {
     if (!row) continue;
     if (slot === 'order' && typeof value === 'number') row.order = value;
     if (slot === 'field' && field !== undefined && Array.isArray(value)) {
+      if (!isSafeKey(field)) throw fail('INVALID_LAYER_EDIT');
       if (value.length) row.value[field] = value[0];
       else delete row.value[field];
     }

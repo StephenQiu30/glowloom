@@ -230,7 +230,13 @@ export class AdmissionGate {
             previousGraph: JSON.parse(previousGraph) as unknown,
           });
         } catch (error) {
-          if (error && typeof error === 'object') {
+          if (
+            error &&
+            typeof error === 'object' &&
+            'code' in error &&
+            typeof error.code === 'string' &&
+            error.code.length > 0
+          ) {
             Object.assign(error, {definitive: true});
           }
           throw error;

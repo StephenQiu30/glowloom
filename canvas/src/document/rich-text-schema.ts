@@ -42,6 +42,8 @@ const ALLOWED_ATTRS: Record<string, string[]> = {
   link: ['href', 'target', 'rel', 'class'],
 };
 
+const fail = (code: string): Error => Object.assign(new Error(code), {code});
+
 function isRichTextRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object';
 }
@@ -51,7 +53,7 @@ export function persistentRichText(value: unknown): JSONContent {
   const node = structuredClone(value);
   const walk = (item: unknown, depth = 0): void => {
     if (depth > 32 || !isRichTextRecord(item)) {
-      throw new Error('INVALID_RICH_TEXT');
+      throw fail('INVALID_RICH_TEXT');
     }
     const itemType = typeof item.type === 'string' ? item.type : '';
     const itemAttrs = isRichTextRecord(item.attrs) ? item.attrs : undefined;
@@ -61,7 +63,7 @@ export function persistentRichText(value: unknown): JSONContent {
         !itemAttrs.referenceId.length ||
         itemAttrs.referenceId.length > 128)
     ) {
-      throw new Error('INVALID_REFERENCE_IDENTITY');
+      throw fail('INVALID_REFERENCE_IDENTITY');
     }
     if (itemAttrs) {
       if (itemType === 'mention') delete itemAttrs.mentionSuggestionChar;
@@ -78,7 +80,7 @@ export function persistentRichText(value: unknown): JSONContent {
             typeof itemAttrs.textAlign !== 'string' ||
             !['left', 'center', 'right'].includes(itemAttrs.textAlign)
           ) {
-            throw new Error('INVALID_TEXT_ALIGNMENT');
+            throw fail('INVALID_TEXT_ALIGNMENT');
           }
           continue;
         }
@@ -87,11 +89,11 @@ export function persistentRichText(value: unknown): JSONContent {
           (itemType === 'link' && field === 'title')
         ) {
           if (itemAttrs[field] !== null) {
-            throw new Error('UNREGISTERED_TEXT_ATTRIBUTE');
+            throw fail('UNREGISTERED_TEXT_ATTRIBUTE');
           }
           delete itemAttrs[field];
         } else if (!(ALLOWED_ATTRS[itemType] ?? []).includes(field)) {
-          throw new Error('UNREGISTERED_TEXT_ATTRIBUTE');
+          throw fail('UNREGISTERED_TEXT_ATTRIBUTE');
         }
       }
       if (!Object.keys(itemAttrs).length) delete item.attrs;

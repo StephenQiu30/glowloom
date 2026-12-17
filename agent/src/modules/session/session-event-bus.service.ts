@@ -60,8 +60,20 @@ export class RedisEventBus implements RunEventBus {
       if (!listeners || listeners.size === 0) return;
       try {
         const parsed = JSON.parse(message) as RunEvent;
-        for (const fn of listeners) {
-          fn(parsed);
+        for (const fn of [...listeners]) {
+          try {
+            fn(parsed);
+          } catch (listenerError: unknown) {
+            this.logger.warn(
+              {
+                err:
+                  listenerError instanceof Error
+                    ? listenerError.message
+                    : String(listenerError),
+              },
+              'Run event listener failed',
+            );
+          }
         }
       } catch (error: unknown) {
         this.logger.warn(
@@ -85,6 +97,9 @@ export class RedisEventBus implements RunEventBus {
       listeners = new Set();
       this.handlers.set(runId, listeners);
       void this.sub.subscribe(`${channelPrefix}${runId}`).catch(() => {
+        if (this.handlers.get(runId) === listeners) {
+          this.handlers.delete(runId);
+        }
         this.logger.warn(
           {runId},
           'Live event subscription failed; events remain available for replay',

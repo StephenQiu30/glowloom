@@ -24,7 +24,7 @@ const snapshot = () => ({
         parameters: {
           mode: 'GENERATE',
           modelSelection: {
-            connectionId: '9007199254740993',
+            connectionId: '11111111-1111-4111-8111-111111111111',
             modelId: 'model',
           },
         },
@@ -50,7 +50,7 @@ test('semantic recovery keeps coupled placement/configuration atomic and preserv
   assert.equal(readable.graph.nodes[0].title, 'accepted remote title');
   assert.equal(
     readable.graph.nodes[0].parameters.modelSelection.connectionId,
-    '9007199254740993',
+    '11111111-1111-4111-8111-111111111111',
   );
   assert.deepEqual(readIntent(readable, intents[0]), intents[0].after);
 });

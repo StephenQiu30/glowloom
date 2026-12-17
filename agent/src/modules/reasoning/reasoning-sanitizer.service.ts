@@ -54,6 +54,13 @@ export class InlineThinkingFilter {
       this.buffer = this.buffer.slice(index + delimiter.length);
     }
   }
+
+  flush(): string {
+    const tail = this.hidden ? '' : this.buffer;
+    this.buffer = '';
+    this.hidden = false;
+    return tail;
+  }
 }
 
 const SENSITIVE_PATTERNS: readonly RegExp[] = [

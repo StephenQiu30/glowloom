@@ -140,43 +140,54 @@ export class CollaborationSession<
     this.generation = recovery?.generation ?? 0;
     this.persistence = Promise.resolve();
     this.committed = new Y.Doc();
-    Y.applyUpdate(this.committed, decode(initial.update));
+    try {
+      Y.applyUpdate(this.committed, decode(initial.update));
+    } catch (error) {
+      this.committed.destroy();
+      throw error;
+    }
     this.doc = this.freshDocument();
-    if (recovery) {
-      if (
-        recovery.version !== 2 ||
-        SCOPE_KEYS.some(key => recovery.scope[key] !== this.scope[key]) ||
-        recovery.confirmed.epoch !== initial.epoch
-      ) {
-        throw problem('RECOVERY_SCOPE_CHANGED');
+    try {
+      if (recovery) {
+        if (
+          recovery.version !== 2 ||
+          SCOPE_KEYS.some(key => recovery.scope[key] !== this.scope[key]) ||
+          recovery.confirmed.epoch !== initial.epoch
+        ) {
+          throw problem('RECOVERY_SCOPE_CHANGED');
+        }
+        this.inFlight = recovery.inFlight;
+        this.pending = recovery.pending.map(decode);
+        if (this.pending.length) {
+          this.pendingBaseSeq =
+            recovery.pendingBaseSeq ?? recovery.confirmed.commitSeq;
+        }
+        this.lastAcceptedUpdate = this.acceptedReceipt?.updateId;
+        this.sealed = recovery.sealed;
+        if (this.recoverySelection && !this.inFlight && !this.pending.length) {
+          this.recoverySelection = null;
+        }
+        if (this.sealed?.originalRejected) this.inFlight = null;
+        if (this.inFlight && !this.sealed) {
+          Y.applyUpdate(this.doc, decode(this.inFlight.update));
+        }
+        if (!this.sealed) {
+          for (const update of this.pending) Y.applyUpdate(this.doc, update);
+        }
+        this.status = this.sealed
+          ? this.inFlight
+            ? 'UNKNOWN'
+            : 'REJECTED'
+          : this.inFlight
+            ? 'UNKNOWN'
+            : this.pending.length || Object.keys(this.textDrafts).length
+              ? 'DIRTY'
+              : 'CLEAN';
       }
-      this.inFlight = recovery.inFlight;
-      this.pending = recovery.pending.map(decode);
-      if (this.pending.length) {
-        this.pendingBaseSeq =
-          recovery.pendingBaseSeq ?? recovery.confirmed.commitSeq;
-      }
-      this.lastAcceptedUpdate = this.acceptedReceipt?.updateId;
-      this.sealed = recovery.sealed;
-      if (this.recoverySelection && !this.inFlight && !this.pending.length) {
-        this.recoverySelection = null;
-      }
-      if (this.sealed?.originalRejected) this.inFlight = null;
-      if (this.inFlight && !this.sealed) {
-        Y.applyUpdate(this.doc, decode(this.inFlight.update));
-      }
-      if (!this.sealed) {
-        for (const update of this.pending) Y.applyUpdate(this.doc, update);
-      }
-      this.status = this.sealed
-        ? this.inFlight
-          ? 'UNKNOWN'
-          : 'REJECTED'
-        : this.inFlight
-          ? 'UNKNOWN'
-          : this.pending.length || Object.keys(this.textDrafts).length
-            ? 'DIRTY'
-            : 'CLEAN';
+    } catch (error) {
+      this.doc.destroy();
+      this.committed.destroy();
+      throw error;
     }
     this.observedSnapshot = this.snapshot;
     this.watch();
@@ -756,6 +767,7 @@ export class CollaborationSession<
       }
       this.inFlight.payloadHash = await hash(update);
     }
+    if (this.closed) return null;
     const request = this.inFlight;
     const parallel =
       this.allowParallelDraftWrite &&

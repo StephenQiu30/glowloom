@@ -415,7 +415,12 @@ export class RunContext {
         .redactForUi(params.assistantText.trim())
         .slice(0, 600);
       if (cleanGoal && cleanReply) {
-        const history = await this.options.loadHistory().catch(() => []);
+        const priorHistory = await this.options.loadHistory().catch(() => []);
+        const history = [
+          ...priorHistory,
+          {role: 'user' as const, content: cleanGoal},
+          {role: 'assistant' as const, content: cleanReply},
+        ];
         if (history.length >= 6 || params.compactionRecommended) {
           const summarize = this.buildSessionSummarizer(
             params.identity,

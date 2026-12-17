@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, History } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -19,7 +19,6 @@ export function CanvasConversationMenu({
   sessionID,
   locked,
   onChoose,
-  onOpenLegacy,
   actorID,
   scopeID,
   projectID,
@@ -29,7 +28,6 @@ export function CanvasConversationMenu({
   sessionID?: string | null;
   locked: boolean;
   onChoose: (id: string) => void;
-  onOpenLegacy: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<API.SessionView[]>([]);
@@ -126,18 +124,6 @@ export function CanvasConversationMenu({
             重新读取
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="sm"
-          className="justify-start font-normal"
-          onClick={() => {
-            setOpen(false);
-            onOpenLegacy();
-          }}
-        >
-          <History />
-          旧助手历史
-        </Button>
       </PopoverContent>
     </Popover>
   );

@@ -595,17 +595,15 @@ if (page === "business")
     }
   }).observe(document.body, { subtree: true, childList: true });
 const screen =
-  page === "logs"
+  page === "logs" || page === "audit"
     ? "platform/logs"
-    : page === "audit"
-      ? "audit"
-      : page === "data-center"
-        ? "platform/analytics"
-        : page === "creation" || page === "business"
-          ? role === "admin"
-            ? "platform/analytics"
-            : "analytics"
-          : "health";
+    : page === "data-center"
+      ? "platform/analytics"
+      : page === "creation" || page === "business"
+        ? role === "admin"
+          ? "platform/analytics"
+          : "analytics"
+        : "platform/logs";
 createRoot(document.getElementById("root")!).render(
   <ThemeProvider attribute="class" defaultTheme="dark">
     <TooltipProvider>

@@ -142,12 +142,12 @@ export function ProjectActionsDialog({
               <div className="flex flex-wrap gap-2">
                 {projects.some((p) => p.status === "active") && (
                   <Button variant="link" size="sm" asChild>
-                    <Link href="/projects?state=active">查看画布</Link>
+                    <Link href="/assets?view=canvas">查看画布</Link>
                   </Button>
                 )}
                 {projects.some((p) => p.status === "archived") && (
                   <Button variant="link" size="sm" asChild>
-                    <Link href="/projects?state=archived">查看已归档</Link>
+                    <Link href="/assets?view=canvas">查看已归档</Link>
                   </Button>
                 )}
               </div>

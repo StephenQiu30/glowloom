@@ -23,10 +23,9 @@ const FIELDS = [
   'placement',
   'size',
   'zIndex',
-  'collapsed',
   'parameters',
+  'references',
   'textDocument',
-  'fileReferences',
   // The formal Go DTO stores fixed media/configuration in one shared native
   // value. Keep its semantic intent at the same atomic boundary for recovery.
   'native',

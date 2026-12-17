@@ -13,10 +13,8 @@ export const screens = [
   { id: "explore", name: "探索", node: "4186:142460", group: "创作" },
   { id: "canvas-home", name: "画布", group: "创作" },
   { id: "ai-tools", name: "AI工具", node: "4186:142356", group: "创作" },
-  { id: "projects", name: "我的画布", node: "3713:110684", group: "创作" },
   { id: "canvas", name: "画布", node: "4170:141815", group: "创作" },
   { id: "assets", name: "资产和主体", node: "4186:142399", group: "创作" },
-  { id: "subjects", name: "主体", node: "3713:110935", group: "创作" },
   {
     id: "motion-studio",
     name: "动效工作室",
@@ -72,26 +70,11 @@ export const screens = [
     adminSection: true,
   },
   {
-    id: "audit",
-    name: "审计日志",
-    node: "4108:129597",
-    group: "管理",
-    adminAliasFor: "log-center",
-  },
-  {
     id: "platform/logs",
     name: "日志与诊断",
     group: "管理",
     adminSection: "log-center",
   },
-  {
-    id: "health",
-    name: "运行诊断",
-    node: "4108:129086",
-    group: "管理",
-    adminAliasFor: "log-center",
-  },
-  { id: "bible", name: "主体", node: "3713:110935", group: "创作" },
   {
     id: "platform/analytics",
     name: "数据分析中心",
@@ -123,18 +106,6 @@ export function screenHref(screen: Screen) {
 
 export const adminRedirects = [
   { source: "/admin", destination: screenHref("users"), permanent: true },
-  ...screens
-    .filter(
-      (screen) =>
-        screen.group === "管理" &&
-        screen.id !== "platform/analytics" &&
-        screen.id !== "platform/teams",
-    )
-    .map(({ id }) => ({
-      source: `/${id}/:path*`,
-      destination: `${screenHref(id)}/:path*`,
-      permanent: true,
-    })),
 ];
 
 /** Match exact routes before nested routes; never treat / as a prefix of every page. */

@@ -49,7 +49,7 @@ export function CanvasConnectionState({
             ? scopeControl
             : null}
           <Button asChild variant="outline" size="sm" data-size="feedback">
-            <Link href="/projects">返回画布列表</Link>
+            <Link href="/assets?view=canvas">返回画布列表</Link>
           </Button>
           {message !== "画布访问权限已失效" && (
             <Button size="sm" data-size="feedback" onClick={onRetry}>

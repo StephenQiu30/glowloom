@@ -167,7 +167,6 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   const inputRecovery = useHomeDraftRecovery(
     canRecover ? inputKey : null,
     (draft) => setInputs((current) => ({ ...current, [type]: draft })),
-    mode === "canvas",
   );
   const currentEditor =
     homeEditor?.key === inputKey ? homeEditor.session : null;

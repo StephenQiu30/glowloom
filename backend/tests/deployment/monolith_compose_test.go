@@ -35,7 +35,7 @@ func TestComposeUsesModularMonolithTopologyWithGRPC(t *testing.T) {
 			t.Errorf("expected service %q in docker-compose.yml", expected)
 		}
 	}
-	for _, retired := range []string{"gateway", "creation", "media", "worker", "relay", "canvas-runtime"} {
+	for _, retired := range []string{"creation", "media", "worker", "relay", "canvas-runtime"} {
 		if _, ok := services[retired]; ok {
 			t.Errorf("retired microservice container %q must not remain in docker-compose.yml", retired)
 		}

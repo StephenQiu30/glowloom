@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"time"
 
@@ -62,6 +63,9 @@ func RegisterAdminGovernance(group *gin.RouterGroup, agentOrigin, serviceToken s
 		serviceToken: strings.TrimSpace(serviceToken),
 		client: &http.Client{
 			Timeout: 60 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 	}
 	routes := group.Group("/platform/agent-governance")
@@ -87,11 +91,19 @@ func (p *AdminGovernanceProxy) handle(c *gin.Context) {
 	}
 
 	rawPath := c.Param("path")
-	if rawPath == "" || rawPath == "/" || strings.Contains(rawPath, "..") {
+	decodedPath, unescapeErr := url.PathUnescape(rawPath)
+	if unescapeErr != nil || rawPath == "" || rawPath == "/" ||
+		strings.Contains(rawPath, "..") || strings.Contains(decodedPath, "..") ||
+		strings.ContainsAny(rawPath, "\\#\x00") || strings.ContainsAny(decodedPath, "\\#\x00") {
 		httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
 		return
 	}
-	targetURL, err := url.Parse(p.agentOrigin + "/internal/admin/governance" + rawPath)
+	cleaned := path.Clean("/internal/admin/governance" + decodedPath)
+	if !strings.HasPrefix(cleaned, "/internal/admin/governance/") {
+		httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
+		return
+	}
+	targetURL, err := url.Parse(p.agentOrigin + cleaned)
 	if err != nil {
 		httpapi.WriteProblem(c, http.StatusBadRequest, "invalid_request", nil)
 		return
@@ -135,8 +147,9 @@ func (p *AdminGovernanceProxy) handle(c *gin.Context) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
+	const maxGovernanceResponseBytes = 8 << 20
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxGovernanceResponseBytes+1))
+	if err != nil || len(respBytes) > maxGovernanceResponseBytes {
 		httpapi.WriteProblem(c, http.StatusBadGateway, "agent_unavailable", nil)
 		return
 	}

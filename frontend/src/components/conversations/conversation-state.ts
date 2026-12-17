@@ -826,7 +826,9 @@ export function mergeRun(
     !current || resetHistory || (fresh && gap)
       ? page.next_cursor
         ? { before: page.next_cursor, through: page.through }
-        : current?.older
+        : resetHistory
+          ? undefined
+          : current?.older
       : current.older;
   const state =
     current &&

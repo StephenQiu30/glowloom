@@ -128,46 +128,7 @@ test('Canvas public exports stay inside the browser-compatible kernel', async ()
   }
 });
 
-test('the wire boundary uses unknown types without asserting untrusted input', () => {
-  const file = join(sourceRoot, 'protocol', 'wire.ts');
-  const program = ts.createProgram([file], {
-    strict: true,
-    target: ts.ScriptTarget.ESNext,
-    module: ts.ModuleKind.NodeNext,
-  });
-  const source = program.getSourceFile(file);
-  assert.ok(source);
-  const checker = program.getTypeChecker();
-  const assembler = source.statements.find(
-    node => ts.isClassDeclaration(node) && node.name?.text === 'WireAssembler',
-  );
-  const accept = assembler?.members.find(
-    node => ts.isMethodDeclaration(node) && node.name.getText() === 'accept',
-  );
-  assert.ok(accept);
-  const signature = checker.getSignatureFromDeclaration(accept);
-  assert.ok(signature);
-  const [frame] = signature.parameters;
-  assert.ok(frame);
-  assert.equal(
-    checker.getTypeOfSymbolAtLocation(frame, accept).flags,
-    ts.TypeFlags.Unknown,
-  );
-  assert.equal(
-    checker.getAwaitedType(checker.getReturnTypeOfSignature(signature))?.flags,
-    ts.TypeFlags.Unknown,
-  );
-
-  function checkAssertions(node) {
-    if (ts.isTypeAssertionExpression(node) || ts.isAsExpression(node)) {
-      assert.equal(node.type.getText(source), 'const', node.getText(source));
-    }
-    ts.forEachChild(node, checkAssertions);
-  }
-  checkAssertions(source);
-});
-
-test('canvas config validation and shared HTTP/gRPC ConcurrencyGate enforce limits', () => {
+test('canvas config validation and ConcurrencyGate enforce limits', () => {
   assert.throws(() => loadConfig({}), /RUNTIME_TOKEN_REQUIRED/);
   assert.throws(
     () =>

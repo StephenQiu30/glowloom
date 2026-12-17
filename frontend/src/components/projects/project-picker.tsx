@@ -216,7 +216,7 @@ export function ProjectPicker({
           title="没有匹配的项目"
           actions={
             <Button variant="secondary" asChild>
-              <Link href="/projects">查看画布</Link>
+              <Link href="/assets?view=canvas">查看画布</Link>
             </Button>
           }
         />

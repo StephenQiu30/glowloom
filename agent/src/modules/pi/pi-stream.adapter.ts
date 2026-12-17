@@ -248,12 +248,10 @@ export function gatewayStream(
           chunkTimer.unref();
         };
 
+        let streamSignal: AbortSignal = signal;
         try {
           chunkController = new AbortController();
-          const streamSignal = AbortSignal.any([
-            signal,
-            chunkController.signal,
-          ]);
+          streamSignal = AbortSignal.any([signal, chunkController.signal]);
           const {stream: modelStream} = await model.doStream({
             ...requestPayload,
             abortSignal: streamSignal,
@@ -264,7 +262,7 @@ export function gatewayStream(
           const toolCallIds = new Set<string>();
           let textIndex = -1;
           let thinkingIndex = -1;
-          let finishReason: 'stop' | 'tool-calls' | 'length' = 'stop';
+          let finishReason: 'stop' | 'tool-calls' | 'length' | undefined;
 
           const reader = modelStream.getReader();
           resetChunkWatchdog();
@@ -383,6 +381,9 @@ export function gatewayStream(
             reader.releaseLock();
           }
 
+          if (!finishReason) {
+            throw new Error('missing_gateway_finish');
+          }
           if (finishReason === 'tool-calls' && !toolCallIds.size) {
             throw new Error('Gateway returned an empty tool turn');
           }
@@ -395,7 +396,7 @@ export function gatewayStream(
             message,
           });
         } catch (error: unknown) {
-          pushTerminalError(eventStream, descriptor, error, signal);
+          pushTerminalError(eventStream, descriptor, error, streamSignal);
         } finally {
           if (chunkTimer) clearTimeout(chunkTimer);
         }

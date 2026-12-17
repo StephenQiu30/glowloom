@@ -42,14 +42,7 @@ const nextConfig: NextConfig = {
   },
   allowedDevOrigins: ["127.0.0.1", "[::1]"],
   async redirects() {
-    return [
-      ...adminRedirects,
-      {
-        source: "/subjects",
-        destination: "/assets?view=subjects",
-        permanent: false,
-      },
-    ];
+    return [...adminRedirects];
   },
   async rewrites() {
     // Upgrade requests must reach Go before the fetch-only API catch-all.
@@ -70,7 +63,6 @@ const nextConfig: NextConfig = {
               "/api/projects/:pid/canvases",
               "/api/canvases/:id",
               "/api/canvases/:id/director-recovery/:nid",
-              "/api/canvases/:id/assistant-sessions/:path*",
             ].map((source) => ({
               source,
               destination: `${getCanvasLiveOrigin()}${source}`,

@@ -425,6 +425,14 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
       };
 
       const send = (event: RunEvent): boolean => {
+        if (event.seq === 0) {
+          subscriber.next({
+            id: event.id,
+            event: event.event,
+            data_json: Buffer.from(JSON.stringify(event.data), 'utf8'),
+          });
+          return false;
+        }
         if (event.seq > lastSentSeq) {
           lastSentSeq = event.seq;
           subscriber.next({
@@ -466,11 +474,18 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
           if (stopped) return;
 
           let terminal = snapshot.terminal;
-          const replay = [...snapshot.events, ...buffered].sort(
+          const durableBuffered = buffered.filter(event => event.seq > 0);
+          const ephemeralBuffered = buffered.filter(event => event.seq === 0);
+          const replay = [...snapshot.events, ...durableBuffered].sort(
             (a, b) => a.seq - b.seq,
           );
           for (const event of replay) {
             if (send(event)) terminal = true;
+          }
+          if (!terminal) {
+            for (const event of ephemeralBuffered) {
+              send(event);
+            }
           }
           buffered.length = 0;
           replaying = false;

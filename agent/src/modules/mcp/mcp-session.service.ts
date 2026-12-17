@@ -60,21 +60,4 @@ export class McpSessionManagerService {
       throw error;
     }
   }
-
-  async openCanvasSession(
-    config: BusinessMcpConfig,
-    identity: RunIdentityHeaders,
-  ): Promise<ActiveMcpSession> {
-    const client: OfficialMcpClient = createCanvasMcpClient(config, identity);
-    try {
-      const tools = await client.listTools();
-      return {
-        tools,
-        close: () => client.disconnect(),
-      };
-    } catch (error: unknown) {
-      await client.disconnect().catch(() => undefined);
-      throw error;
-    }
-  }
 }

@@ -7,10 +7,7 @@ import {
   nodeTextBinding,
   applyCanvasChanges,
 } from '../dist/document/model.js';
-import {
-  canonicalGraphJson,
-  parseStoredGraph,
-} from '../dist/document/canonical.js';
+import {canonicalGraphJson} from '../dist/document/canonical.js';
 
 const id = '10000000-0000-4000-8000-000000000001';
 const modelID = '20000000-0000-4000-8000-000000000001';
@@ -119,6 +116,6 @@ test('Glowloom model UUIDs retain their string identity in canonical storage', (
   const value = seed().graph;
   value.nodes[0].parameters = {modelSelection: {connectionId: modelID}};
   const stored = canonicalGraphJson(value);
-  assert.deepEqual(parseStoredGraph(stored), value);
+  assert.deepEqual(JSON.parse(stored), value);
   assert.match(stored, new RegExp('"connectionId":"' + modelID + '"'));
 });

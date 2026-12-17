@@ -129,13 +129,14 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
     error instanceof Error ? error.message : String(error ?? '')
   ).toLowerCase();
   if (
-    msg.includes('validation') ||
-    msg.includes('invalid_argument') ||
-    msg.includes('invalid input') ||
-    msg.includes('zod') ||
-    msg.includes('required')
+    msg.includes('forbidden') ||
+    msg.includes('unauthorized') ||
+    msg.includes('permission') ||
+    msg.includes('budget') ||
+    msg.includes('billable') ||
+    msg.includes('approval')
   ) {
-    return 'validation_error';
+    return 'permission_or_billing_error';
   }
   if (
     msg.includes('revision_conflict') ||
@@ -145,14 +146,13 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
     return 'conflict_error';
   }
   if (
-    msg.includes('forbidden') ||
-    msg.includes('unauthorized') ||
-    msg.includes('permission') ||
-    msg.includes('budget') ||
-    msg.includes('billable') ||
-    msg.includes('approval')
+    msg.includes('validation') ||
+    msg.includes('invalid_argument') ||
+    msg.includes('invalid input') ||
+    msg.includes('zod') ||
+    msg.includes('required')
   ) {
-    return 'permission_or_billing_error';
+    return 'validation_error';
   }
   if (
     msg.includes('timeout') ||

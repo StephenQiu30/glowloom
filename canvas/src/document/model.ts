@@ -10,8 +10,7 @@ import type {
   CanvasTextDraft,
   NodeTextBinding,
 } from '../../types/model.js';
-import {sha256} from '../protocol/binary.js';
-import {canonicalGraphJson, canonicalJson, modelIdentity} from './canonical.js';
+import {canonicalJson, modelIdentity} from './canonical.js';
 import {patchLayerGroup, projectLayerGroup} from './layer-board.js';
 import {normalizeRichText, richTextSchema} from './rich-text-schema.js';
 
@@ -23,10 +22,6 @@ interface CanvasInspection {
   restoration: unknown;
   nodes: Record<string, Record<string, unknown>>;
   connections: Record<string, Record<string, unknown>>;
-}
-
-export function canvasGraphHash(graph: CanvasGraphShape): Promise<string> {
-  return sha256(new TextEncoder().encode(canonicalGraphJson(graph)));
 }
 
 const copy = <T>(value: T): T => structuredClone(value);
@@ -224,7 +219,7 @@ export function validateCanvasTransition(
 
 // DTOs may omit optional fields with undefined; compare their JSON value, independent of key order.
 const jsonValue = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object' || JSON.isRawJSON(value)) {
+  if (!value || typeof value !== 'object') {
     return value;
   }
   if (Array.isArray(value)) {
@@ -336,10 +331,6 @@ function patchParameters(
   if (equal(beforeInput, afterInput)) return;
   let before = isRecord(beforeInput) ? beforeInput : undefined;
   if (!before) {
-    if (!node.get('parameters')) {
-      addParameters(node, isRecord(afterInput) ? afterInput : {});
-      return;
-    }
     before = {};
   }
   if (!isRecord(afterInput)) throw fail('INVALID_PARAMETERS');

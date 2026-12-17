@@ -7,7 +7,6 @@ export type CanvasGraphShape = {
   nodes: {id: string}[];
   connections: {id: string}[];
 };
-export function canvasGraphHash(graph: CanvasGraphShape): Promise<string>;
 export type CanvasSnapshot<G extends CanvasGraphShape = CanvasGraphShape> = {
   title: string;
   graph: G;

@@ -189,15 +189,23 @@ func (h *Handler) native(protocol string) gin.HandlerFunc {
 			if wrote {
 				_ = emit(json.RawMessage(`{"event":"error","data":"{\"type\":\"error\",\"error\":{\"type\":\"ai_result_unknown\",\"message\":\"query the original request\"}}"}`))
 			} else {
-				c.Header("X-Glowloom-Request-Id", record.ID.String())
+				if record.ID != uuid.Nil {
+					c.Header("X-Glowloom-Request-Id", record.ID.String())
+				}
 				problem(c, err)
 			}
 			return
 		}
 		call.ID = record.ID
-		c.Header("X-Glowloom-Request-Id", record.ID.String())
+		if !wrote && record.ID != uuid.Nil {
+			c.Header("X-Glowloom-Request-Id", record.ID.String())
+		}
 		if record.State != "settled" || record.Receipt == nil {
-			problem(c, domain.ErrUnknown)
+			if wrote {
+				_ = emit(json.RawMessage(`{"event":"error","data":"{\"type\":\"error\",\"error\":{\"type\":\"ai_result_unknown\",\"message\":\"query the original request\"}}"}`))
+			} else {
+				problem(c, domain.ErrUnknown)
+			}
 			return
 		}
 		if call.Stream {

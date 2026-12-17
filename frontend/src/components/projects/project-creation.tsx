@@ -182,8 +182,7 @@ export function ProjectCreationProvider({ children }: { children: ReactNode }) {
     const { phase } = controller.snapshot();
     const { pathname, searchParams } = new URL(originalPage);
     const hasInlineStatus =
-      pathname === "/projects" ||
-      (pathname === "/assets" && searchParams.get("view") === "canvas");
+      pathname === "/assets" && searchParams.get("view") === "canvas";
     if (
       !hasInlineStatus &&
       originalPage === window.location.href &&

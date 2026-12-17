@@ -12,7 +12,10 @@ import {HttpClientService} from '../../../infrastructure/http/http-client.servic
 import {runGatewayMedia} from '../../gateway/media-gateway.service.js';
 import {Observable} from 'rxjs';
 import {estimateVideoTokens} from '../../gateway/video-metering.service.js';
-import {AgentRpcExceptionFilter} from '../../../common/errors/rpc-exception.filter.js';
+import {
+  AgentRpcExceptionFilter,
+  mapAgentErrorToGrpcStatus,
+} from '../../../common/errors/rpc-exception.filter.js';
 import {ServiceAuthGuard} from '../../../common/guards/service-auth.guard.js';
 import {TraceContextInterceptor} from '../../../common/interceptors/trace-context.interceptor.js';
 import {
@@ -105,9 +108,12 @@ function toProtoUsage(usage: GatewayNormalizedUsage): ProtoUsage {
 }
 
 // The runtime proto loader decodes int64 as strings, even when generated types say number.
-export function gatewayTimeout(value: number | string): number {
+export function gatewayTimeout(
+  value: number | string,
+  defaultMs = 120_000,
+): number {
   const ms = Number(value);
-  return Number.isSafeInteger(ms) && ms > 0 ? Math.min(ms, 300_000) : 120_000;
+  return Number.isSafeInteger(ms) && ms > 0 ? Math.min(ms, 300_000) : defaultMs;
 }
 
 function parseJsonBytes<T>(raw: Uint8Array | undefined, fallback: T): T {
@@ -139,7 +145,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       }
       const abort = new AbortController();
       const controlled = this.http.createControlledFetch({
-        timeoutMs: Math.min(request.timeout_ms || 180000, 300000),
+        timeoutMs: gatewayTimeout(request.timeout_ms, 180_000),
       });
       void runGatewayMedia(request, controlled, abort.signal)
         .then(({receipt, requestId, status, contentType}) => {
@@ -361,7 +367,11 @@ export class AiGatewayController implements AiRuntimeGatewayController {
           }
           subscriber.complete();
         } catch (error: unknown) {
-          subscriber.error(error);
+          subscriber.error(
+            error instanceof RpcException
+              ? error
+              : new RpcException(mapAgentErrorToGrpcStatus(error)),
+          );
         }
       })();
       return () => {

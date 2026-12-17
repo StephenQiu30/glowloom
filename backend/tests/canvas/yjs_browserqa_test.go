@@ -112,33 +112,6 @@ func TestYjsBrowserFixture(t *testing.T) {
 	if err := database.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=?`, document.ID, project).Error; err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("GLOWLOOM_BROWSER_QA_LEGACY") == "true" {
-		live := canvas.NewYjsService(store, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken))
-		state, err := live.Initialize(t.Context(), actor, document.ID, 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload, _ := json.Marshal(map[string]any{"state": state.State, "legacy": true})
-		command := exec.CommandContext(t.Context(), "node", "../../../canvas/tests/legacy-fixture.mjs")
-		command.Stdin = bytes.NewReader(payload)
-		output, err := command.CombinedOutput()
-		if err != nil {
-			t.Fatalf("legacy fixture: %s %v", output, err)
-		}
-		var legacy struct {
-			State     []byte
-			GraphHash string
-		}
-		if err = json.Unmarshal(output, &legacy); err != nil {
-			t.Fatal(err)
-		}
-		if err = database.Exec(`WITH checkpoint AS (UPDATE canvas.collab_checkpoint SET state=? WHERE id=(SELECT state_id FROM canvas.collab_document WHERE document_id=?) RETURNING id) UPDATE canvas.collab_document SET graph_hash=? FROM checkpoint WHERE state_id=checkpoint.id`, legacy.State, document.ID, legacy.GraphHash).Error; err != nil {
-			t.Fatal(err)
-		}
-		if err = database.Exec(`UPDATE canvas.collab_version SET graph_hash=? WHERE document_id=?`, legacy.GraphHash, document.ID).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
 	life, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if os.Getenv("GLOWLOOM_BROWSER_QA_ADMIN_COPY") == "true" {

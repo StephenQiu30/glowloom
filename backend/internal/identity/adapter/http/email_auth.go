@@ -140,11 +140,6 @@ func NewEmailAuthHandler(auth *application.Auth, origin string, secure bool) *Em
 // Register installs email authentication and recovery endpoints.
 func (h *EmailAuthHandler) Register(api *gin.RouterGroup) { h.register(api, true) }
 
-// RegisterPreparedSessions exposes the completed registration/session owner slice.
-// Account and credential changes retain their existing owner until their source
-// qualification barriers and original-request recovery are ready for cutover.
-func (h *EmailAuthHandler) RegisterPreparedSessions(api *gin.RouterGroup) { h.register(api, false) }
-
 func (h *EmailAuthHandler) register(api *gin.RouterGroup, credentials bool) {
 	routes := api.Group("", func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() }, httpapi.Middleware(h.origin))
 	routes.POST("/registrations", h.start)

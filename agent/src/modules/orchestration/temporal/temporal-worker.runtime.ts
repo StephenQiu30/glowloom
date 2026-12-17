@@ -190,7 +190,8 @@ export async function connectTemporalRuns(
     },
     close(): Promise<void> {
       closing ??= (async () => {
-        if (worker?.getState() === 'RUNNING') worker.shutdown();
+        const state = worker?.getState();
+        if (state === 'RUNNING' || state === 'INITIALIZED') worker?.shutdown();
         try {
           await done;
         } finally {

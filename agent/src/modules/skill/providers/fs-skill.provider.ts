@@ -37,6 +37,7 @@ async function readDirectoryFiles(dir: string): Promise<Map<string, Buffer>> {
  */
 export class FsSkillProvider implements SkillProvider {
   readonly providerName: string;
+  private builtinCache: Promise<DynamicSkillPackage[]> | undefined;
 
   constructor(
     private readonly directories: readonly string[],
@@ -48,6 +49,17 @@ export class FsSkillProvider implements SkillProvider {
   }
 
   async list(): Promise<DynamicSkillPackage[]> {
+    if (this.sourceKind === 'builtin') {
+      this.builtinCache ??= this.scan().catch(error => {
+        this.builtinCache = undefined;
+        throw error;
+      });
+      return this.builtinCache;
+    }
+    return this.scan();
+  }
+
+  private async scan(): Promise<DynamicSkillPackage[]> {
     const packages = new Map<string, DynamicSkillPackage>();
     for (const root of new Set(this.directories)) {
       let entries;
@@ -67,7 +79,7 @@ export class FsSkillProvider implements SkillProvider {
       for (const entry of entries.sort((a, b) =>
         a.name.localeCompare(b.name),
       )) {
-        if (entry.name.startsWith('.') || !entry.isDirectory()) continue;
+        if (entry.name.startsWith('.')) continue;
         if (entry.isSymbolicLink()) {
           this.logger?.warn(
             {skill: entry.name, dir: root},
@@ -75,6 +87,7 @@ export class FsSkillProvider implements SkillProvider {
           );
           continue;
         }
+        if (!entry.isDirectory()) continue;
         const skillDir = path.join(root, entry.name);
         try {
           const files = await readDirectoryFiles(skillDir);

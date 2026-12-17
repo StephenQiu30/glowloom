@@ -63,7 +63,6 @@ export function PageLayout({
     >
       {children}
       {screen !== "assets" &&
-        screen !== "subjects" &&
         screen !== "conversations" &&
         screen !== "motion-studio" &&
         screen !== "marketing-studio" && <ProductFooter />}

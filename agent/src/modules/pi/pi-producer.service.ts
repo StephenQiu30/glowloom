@@ -338,11 +338,13 @@ async function piTools(
 function collectAssistantText(messages: readonly Message[]): string {
   const last = messages.findLast(message => message.role === 'assistant');
   if (!last) return '';
-  return new InlineThinkingFilter().push(
+  const filter = new InlineThinkingFilter();
+  const visible = filter.push(
     last.content
       .flatMap(part => (part.type === 'text' ? [part.text] : []))
       .join(''),
   );
+  return visible + filter.flush();
 }
 
 function collectReasoning(messages: readonly Message[]): string {
@@ -676,6 +678,14 @@ export function createScopedPiProducer(
             }
           } else if (event.type === 'message_end') {
             if (event.message.role === 'assistant') {
+              const tail = visibleText.flush();
+              if (tail)
+                emitRuntimeEvent({
+                  type: 'text.delta',
+                  role,
+                  delta: tail,
+                  ...(delegationId ? {delegationId} : {}),
+                });
               visibleText = new InlineThinkingFilter();
               const msg = event.message as AssistantMessage;
               // Emit non-streaming reasoning once at message end so UI receives it even when streaming=false.
@@ -1066,7 +1076,11 @@ export function createScopedPiProducer(
             isError: status !== 'completed',
             status,
           };
-          await options.recordDelegation?.(end);
+          try {
+            await options.recordDelegation?.(end);
+          } catch {
+            // Preserve the primary error when delegation telemetry cannot be persisted.
+          }
           emitRuntimeEvent(end);
         }
       }

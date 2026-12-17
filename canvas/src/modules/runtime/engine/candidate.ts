@@ -4,10 +4,7 @@ import type {
   ServiceDocument,
   ServiceGraph,
 } from '../../../../types/service-document.js';
-import {
-  canonicalGraphJson,
-  canonicalJson,
-} from '../../../document/canonical.js';
+import {canonicalJson} from '../../../document/canonical.js';
 import {validateCanvasRoots} from '../../../document/canvas-roots.js';
 import {
   createCanvasDocument,
@@ -27,7 +24,6 @@ import {
   observeConflictGroups,
   type ConflictObservation,
 } from './conflicts.js';
-import {prepareTitle} from './metadata.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const DECIMAL_PATTERN = /^(0|[1-9][0-9]{0,18})$/;
@@ -80,16 +76,34 @@ export type CandidateResult =
   InitializeCandidateResult | PrepareCandidateResult | CommandsCandidateResult;
 
 // The transport carries the binary as base64 together with its public projection.
-// Reserve 1 MiB for bindings, the accepted delta and control envelopes.
-function requireSnapshotCapacity(state: Uint8Array, projection: unknown): void {
+// Reserve 1 MiB for bindings and control envelopes.
+function requireSnapshotCapacity(
+  state: Uint8Array,
+  projection: unknown,
+  extraBase64Bytes = 0,
+): void {
   if (
     state.byteLength > 8 * 1024 * 1024 ||
     Math.ceil(state.byteLength / 3) * 4 +
-      Buffer.byteLength(JSON.stringify(projection)) >
+      Buffer.byteLength(JSON.stringify(projection)) +
+      extraBase64Bytes >
       15 * 1024 * 1024
   ) {
     throw fail('STATE_TOO_LARGE');
   }
+}
+
+function allocateServerClientId(
+  seed: string,
+  knownClients: ReadonlyMap<number, number>,
+): number {
+  const limit = 2n ** 53n - 1n;
+  let id = (BigInt('0x' + digest(seed).slice(0, 14)) % limit) + 1n;
+  for (let attempt = 0; knownClients.has(Number(id)); attempt++) {
+    if (attempt >= 64) throw fail('CLIENT_IDENTITY_BUDGET');
+    id = (id % limit) + 1n;
+  }
+  return Number(id);
 }
 
 export function decodeBinary(value: unknown, limit: number): Buffer {
@@ -186,7 +200,12 @@ function decodeBaselineIndex(state: Uint8Array): DecodedBaselineIndex {
     baselineIndexCache.set(key, cached);
     return cached;
   }
-  const baseline = Y.decodeUpdate(state);
+  let baseline: ReturnType<typeof Y.decodeUpdate>;
+  try {
+    baseline = Y.decodeUpdate(state);
+  } catch {
+    throw fail('INVALID_UPDATE');
+  }
   const garbage = new Map<number, [number, number][]>();
   const removedParents = new Set<string>();
   for (const item of baseline.structs) {
@@ -316,6 +335,11 @@ export async function computeCandidate(
       ...request,
       ...prepared,
     })) as PrepareCandidateResult;
+    requireSnapshotCapacity(
+      Buffer.from(preparedResult.state, 'base64'),
+      preparedResult.projection,
+      preparedResult.appliedUpdate.length + prepared.update.length,
+    );
     return {
       ...preparedResult,
       commandUpdate: prepared.update,
@@ -332,6 +356,8 @@ export async function computeCandidate(
       throw fail('INVALID_RENAME');
     }
     const state = decodeBinary(request.state, 8 * 1024 * 1024);
+    let update: string;
+    let payloadHash: string;
     const doc = new Y.Doc();
     try {
       Y.applyUpdate(doc, state);
@@ -342,29 +368,26 @@ export async function computeCandidate(
       ) {
         throw fail('PROJECTION_DRIFT');
       }
-      const prepared = prepareTitle({
-        title: request.name,
-        commandId: request.updateId,
-        state: {
-          epoch: request.epoch,
-          modelVersion: 1,
-          lifecycle: 'ACTIVE',
-          commitSeq: request.commitSeq,
-          checkpointSeq: request.commitSeq,
-          checkpoint: String(request.state),
-          checkpointHash: digest(state),
-          graphHash: digest(canonicalGraphJson(before.graph)),
-          tail: [],
-        },
+      const vector = Y.encodeStateVector(doc);
+      doc.clientID = allocateServerClientId(
+        `canvas-title:${request.epoch}:${request.updateId}`,
+        Y.decodeStateVector(vector),
+      );
+      doc.transact(() => {
+        doc.getMap('canvas').set('title', request.name);
       });
-      return await computeCandidate('prepare', {
-        ...request,
-        update: prepared.update,
-        payloadHash: prepared.payloadHash,
-      });
+      const bytes = Y.encodeStateAsUpdate(doc, vector);
+      if (bytes.byteLength > MAX_UPDATE_BYTES) throw fail('UPDATE_TOO_LARGE');
+      update = Buffer.from(bytes).toString('base64');
+      payloadHash = digest(bytes);
     } finally {
       doc.destroy();
     }
+    return await computeCandidate('prepare', {
+      ...request,
+      update,
+      payloadHash,
+    });
   }
   if (action !== 'prepare') throw fail('UNKNOWN_ACTION');
   const state = decodeBinary(request.state, 8 * 1024 * 1024);
@@ -427,8 +450,14 @@ export async function computeCandidate(
           ],
         };
       }
-      normalizeReferenceLabels(doc, projectionBase, transition);
-      normalizeNodeReferenceLabels(doc, projectionBase, transition);
+      doc.clientID = allocateServerClientId(
+        `canvas-normalize:${request.epoch}:${updateId}`,
+        Y.decodeStateVector(Y.encodeStateVector(doc)),
+      );
+      doc.transact(() => {
+        normalizeReferenceLabels(doc, projectionBase, transition);
+        normalizeNodeReferenceLabels(doc, projectionBase, transition);
+      });
       return transition;
     },
     project: readCanvasDocument,
@@ -544,12 +573,20 @@ function normalizeReferenceLabels(
         throw fail('INVALID_REFERENCE');
       }
       const refId = String(reference.id);
-      const old = labels.allocations[refId];
+      const old = Object.hasOwn(labels.allocations, refId)
+        ? labels.allocations[refId]
+        : undefined;
       if (old && old.labelKind !== kind) {
         throw fail('REFERENCE_IDENTITY_CHANGED');
       }
       if (!old) {
-        const ordinal = labels.highWater[kind]!;
+        const currentHigh = Object.hasOwn(labels.highWater, kind)
+          ? labels.highWater[kind]
+          : 0;
+        const ordinal =
+          typeof currentHigh === 'number' && Number.isSafeInteger(currentHigh)
+            ? currentHigh
+            : 0;
         if (ordinal >= Number.MAX_SAFE_INTEGER) {
           throw fail('REFERENCE_LABEL_LIMIT');
         }
@@ -581,12 +618,26 @@ function normalizeNodeReferenceLabels(
   const graphNodes: ServiceGraph['nodes'][number][] = graph.nodes;
   const graphEdges: ServiceGraph['connections'][number][] = graph.connections;
   const byId = new Map(graphNodes.map(node => [node.id, node]));
+  const baseById = new Map(base.nodes.map(node => [node.id, node]));
+  const incomingByTarget = new Map<string, string[]>();
+  for (const edge of graphEdges) {
+    const list = incomingByTarget.get(edge.toNodeId);
+    if (list) list.push(edge.fromNodeId);
+    else incomingByTarget.set(edge.toNodeId, [edge.fromNodeId]);
+  }
+  const childrenByParent = new Map<string, string[]>();
+  for (const node of graphNodes) {
+    if (typeof node.parentId !== 'string') continue;
+    const list = childrenByParent.get(node.parentId);
+    if (list) list.push(node.id);
+    else childrenByParent.set(node.parentId, [node.id]);
+  }
   const nodesMap = doc.getMap('canvas').get('nodes') as Y.Map<Y.Map<unknown>>;
   for (const target of graphNodes) {
     // The trusted inverse owns every restored field, including legacy nodes
     // whose pre-deletion version did not yet allocate display labels.
     if (transition?.nodes.includes(target.id)) continue;
-    const baseNode = base.nodes.find(node => node.id === target.id);
+    const baseNode = baseById.get(target.id);
     const baseConfig = isRecord(baseNode?.config) ? baseNode.config : undefined;
     const baseEditor = isRecord(baseConfig?.editor)
       ? baseConfig.editor
@@ -607,14 +658,11 @@ function normalizeNodeReferenceLabels(
     for (const value of Object.values(labels)) {
       high[value.kind] = Math.max(high[value.kind] ?? 0, value.ordinal);
     }
-    const sourceIds = graphEdges
-      .filter(edge => edge.toNodeId === target.id)
-      .flatMap(edge =>
-        byId.get(edge.fromNodeId)?.type === 'group'
-          ? graphNodes
-              .filter(node => node.parentId === edge.fromNodeId)
-              .map(node => node.id)
-          : [edge.fromNodeId],
+    const sourceIds = (incomingByTarget.get(target.id) ?? [])
+      .flatMap(fromNodeId =>
+        byId.get(fromNodeId)?.type === 'group'
+          ? (childrenByParent.get(fromNodeId) ?? [])
+          : [fromNodeId],
       )
       .sort();
     for (const id of sourceIds) {
@@ -642,7 +690,10 @@ function normalizeNodeReferenceLabels(
     const walk = (element: unknown): void => {
       if (element instanceof Y.XmlElement && element.nodeName === 'mention') {
         const id = element.getAttribute('id');
-        const allocation = typeof id === 'string' ? labels[id] : undefined;
+        const allocation =
+          typeof id === 'string' && Object.hasOwn(labels, id)
+            ? labels[id]
+            : undefined;
         if (allocation) {
           const label = labelPrefix[allocation.kind]! + allocation.ordinal;
           if (element.getAttribute('label') !== label) {

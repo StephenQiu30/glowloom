@@ -120,6 +120,7 @@ export function observeConflictGroups(
       const cache = new Map<Y.Item, string | undefined>();
       const findGroup = (start: Y.Item): string | undefined => {
         const seen: Y.Item[] = [];
+        const active = new Set<Y.Item>();
         let item: Y.Item | undefined = start;
         let group: string | undefined;
         while (item) {
@@ -127,6 +128,8 @@ export function observeConflictGroups(
             group = cache.get(item);
             break;
           }
+          if (active.has(item)) break;
+          active.add(item);
           seen.push(item);
           if (typeof item.parentSub === 'string') {
             const parent: unknown = item.parent;

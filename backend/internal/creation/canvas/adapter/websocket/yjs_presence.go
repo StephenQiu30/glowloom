@@ -128,14 +128,27 @@ func (h *Handler) joinPresence(id, projectID, actor, client uuid.UUID) (chan str
 
 // setPresenceWritable admits a distinct account atomically across the project's
 // live canvas rooms. Other tabs of an admitted account share the same seat.
-func (h *Handler) setPresenceWritable(id, client uuid.UUID, eligible bool) bool {
+// The caller's wake channel identifies the socket instance so a superseded
+// connection can never panic on a torn-down room or corrupt its successor's seat.
+func (h *Handler) setPresenceWritable(id, client uuid.UUID, wake chan struct{}, eligible bool) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.presence[id].setWritable(client, eligible)
+	room := h.presence[id]
+	if room == nil {
+		return false
+	}
+	entry, ok := room.peers[client]
+	if !ok || (wake != nil && entry.wake != wake) {
+		return false
+	}
+	return room.setWritable(client, eligible)
 }
 
 func (room *presenceRoom) setWritable(client uuid.UUID, eligible bool) bool {
-	entry := room.peers[client]
+	entry, ok := room.peers[client]
+	if !ok {
+		return false
+	}
 	editors := room.project.editors
 	writable := eligible && (editors[entry.ActorID] > 0 || len(editors) < projectEditorLimit)
 	waiting := eligible && !writable
