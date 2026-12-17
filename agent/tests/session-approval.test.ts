@@ -1074,6 +1074,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         m => m.kind === 'assistant',
       )!.content;
       expect(msg).toContain('检查连续性');
+      expect(msg).toContain('第三镜服装与前镜一致');
       expect(msg).toContain('修改第三镜');
       expect(msg).toContain('提交生成');
       expect(JSON.stringify(view)).not.toContain('private-');

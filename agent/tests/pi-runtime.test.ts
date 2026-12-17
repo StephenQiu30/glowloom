@@ -12,6 +12,7 @@ import {createCanvasMcpClient} from '../src/infrastructure/go-business/business-
 import {wrapMcpToolsetWithHarness} from '../src/modules/tool-calling/canvas-tool-harness.adapter.js';
 import {
   filterToolsByAllowlist,
+  pinnedSkillSchema,
   SkillRegistry,
   skillWorkspace,
 } from '../src/modules/skill/skill-definition.loader.js';
@@ -554,6 +555,121 @@ describe('Pi creative runtime with the Vercel gateway', () => {
 });
 
 describe('assigned Pi sub-agents', () => {
+  it.each(['none', 'read', 'invalid'] as const)(
+    'requires current tool evidence for an automatic operator (%s)',
+    async mode => {
+      const runtime = createScopedPiProducer({
+        model: model(),
+        prompts,
+        stageOnly: false,
+        experts: [],
+        workspace: undefined,
+        extraInstructions: undefined,
+      });
+      const events: PiRuntimeEvent[] = [];
+      const requests = gateway((_body, turn) => {
+        if (turn === 1)
+          return {name: 'delegate_tool_operator', args: {task: '核对画布内容'}};
+        if (turn === 2 && mode !== 'none')
+          return {name: 'canvas_inspect', args: {}};
+        return '已核对';
+      });
+      await runtime.generate('核对画布', {
+        ...defaultOptions,
+        includeToolOperator: true,
+        onEvent: event => {
+          events.push(event);
+        },
+        toolsets: {
+          glowloom: {
+            canvas_inspect: {
+              inputSchema: z.object({}),
+              mcp: {_meta: {roles: ['producer'], effect: 'read'}},
+              execute: async () =>
+                mode === 'read' ? {revision: 2, nodes: []} : {isError: true},
+            },
+          },
+        },
+      });
+      expect(requests[1]?.tools?.map(t => t.function.name)).toEqual([
+        'canvas_inspect',
+      ]);
+      expect(
+        events.find(event => event.type === 'delegation.end'),
+      ).toMatchObject({
+        role: 'tool_operator',
+        status: mode === 'read' ? 'completed' : 'failed',
+      });
+    },
+  );
+  it.each(['skill_activate', 'canvas_create_scene'])(
+    'requires a verified scene after %s without replaying a write',
+    async entry => {
+      const skill = (
+        await new SkillRegistry([
+          resourceDirectory('tests/fixtures/skills'),
+        ]).discover()
+      ).find(s => s.name === 'fixture-review')!;
+      const pinned = pinnedSkillSchema.parse({
+        ...skill,
+        allowedTools: ['canvas_inspect', 'canvas_create_scene'],
+        runtime: {
+          deliveryKind: 'canvas-scene',
+          tools: ['canvas_inspect', 'canvas_create_scene'],
+          mcpServers: [],
+          studioPhrases: [],
+        },
+      });
+      const runtime = createScopedPiProducer({
+        model: model(),
+        prompts,
+        stageOnly: false,
+        experts: [],
+        workspace: await skillWorkspace([pinned]),
+        extraInstructions: undefined,
+      });
+      const requests = gateway((_body, turn) =>
+        turn === 1
+          ? {
+              name: entry,
+              args: entry === 'skill_activate' ? {name: skill.name} : {},
+            }
+          : '画布已创建',
+      );
+      const tool = (effect: string) => ({
+        inputSchema: z.object({}),
+        execute: async () => ({}),
+        mcp: {_meta: {effect, roles: ['producer']}},
+      });
+      const activated = mockFn(async () => {});
+      const dispatch = mockFn(async () => ({}));
+      await expect(
+        runtime.generate('创建画布', {
+          ...defaultOptions,
+          onSkillActivated: activated,
+          toolsets: {
+            glowloom: {
+              canvas_inspect: tool('read'),
+              canvas_create_scene: {...tool('write'), execute: dispatch},
+              project_read: tool('read'),
+            },
+          },
+        }),
+      ).rejects.toThrow('canvas_scene_unconfirmed');
+      const visible = requests.map(request =>
+        request.tools?.map(tool => tool.function.name),
+      );
+      expect(dispatch).toHaveBeenCalledTimes(
+        entry === 'skill_activate' ? 0 : 1,
+      );
+      expect(activated.mock.calls).toEqual([[skill.name]]);
+      expect(visible[0]).toContain('canvas_inspect');
+      expect(visible[0]).toContain('canvas_create_scene');
+      expect(visible[1]).toContain('canvas_create_scene');
+      expect(visible[1]).not.toContain('project_read');
+    },
+  );
+
   it('records a failed delegation when a specialist claims completion without evidence', async () => {
     gateway(() => '核对完成');
     const runtime = createScopedPiProducer({

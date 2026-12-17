@@ -20,6 +20,7 @@ import {
   type Model,
 } from '@earendil-works/pi-ai';
 import {asSchema} from 'ai';
+import {observeStepToolExecution} from '../tool-calling/step-execution.service.js';
 import {z} from 'zod';
 import {type PromptSnapshot} from '../../infrastructure/observability/prompt-registry.service.js';
 import {ContextCompactorService} from '../context/context-compactor.service.js';
@@ -146,6 +147,7 @@ export interface GenerateOptions {
   includeSkillInventory?: boolean;
   runBudget?: RunLoopBudget;
   includeToolOperator?: boolean;
+  requireCanvasScene?: boolean;
   delegation?: PiSubAgentAssignment;
   /** Validate the assigned step before publishing a successful expert event. */
   validateAssignedResult?: () => void;
@@ -214,7 +216,11 @@ interface ExecutableTool {
   requireApproval?: boolean;
   execute(
     input: unknown,
-    context: {toolCallId: string; abortSignal?: AbortSignal},
+    context: {
+      toolCallId: string;
+      abortSignal?: AbortSignal;
+      confirmScene?: () => void;
+    },
   ): Promise<unknown>;
 }
 
@@ -251,6 +257,7 @@ function extractProviderOptions(
 async function piTools(
   toolset: Record<string, unknown>,
   onWriteUnknown?: () => void,
+  scene?: {required: boolean; confirmed: boolean},
 ): Promise<AgentTool[]> {
   const tools: AgentTool[] = [];
   for (const [name, resource] of Object.entries(toolset)) {
@@ -286,6 +293,14 @@ async function piTools(
         const result = await tool
           .execute(input, {
             toolCallId: id,
+            ...(scene?.required &&
+            /^(?:glowloom_)?canvas_create_scene$/.test(name)
+              ? {
+                  confirmScene: () => {
+                    scene.confirmed = true;
+                  },
+                }
+              : {}),
             ...(signal ? {abortSignal: signal} : {}),
           })
           .catch((error: unknown) => {
@@ -439,13 +454,54 @@ export function createScopedPiProducer(
         });
       }
 
-      async function toolsForRole(role: AgentRole) {
-        return [
-          ...(await piTools(businessToolsForRole(role), () => {
+      async function toolsForRole(role: AgentRole, experts: AgentTool[] = []) {
+        const business = businessToolsForRole(role);
+        const observed =
+          role === 'tool_operator' && !options.delegation
+            ? observeStepToolExecution(business)
+            : undefined;
+        // Only this loop's verified write may satisfy its delivery contract.
+        const scene = {
+          required:
+            !!options.requireCanvasScene &&
+            (role === 'producer' || !!options.delegation),
+          confirmed: false,
+        };
+        const tools = await piTools(
+          observed?.tools ?? business,
+          () => {
             writeUnknown = true;
-          })),
-          ...resources,
-        ];
+          },
+          scene,
+        );
+        const sceneSkills = scene.required
+          ? []
+          : skillList.filter(skill => {
+              if (skill.deliveryKind !== 'canvas-scene' || !skill.toolScope)
+                return false;
+              const allowed = toolPolicy.restrictSkill(
+                business,
+                skill.toolScope,
+                toolPolicyRole(role),
+              );
+              return (
+                Object.hasOwn(allowed, 'canvas_create_scene') &&
+                Object.hasOwn(allowed, 'canvas_inspect')
+              );
+            });
+        // A single compatible Skill can describe the tool before the model supplies arguments.
+        const create = tools.find(tool => tool.name === 'canvas_create_scene');
+        if (create && sceneSkills.length === 1) {
+          const skill = sceneSkills[0]!;
+          create.description +=
+            '\n' + truncateToolText(skill.instructions, 'skill_activate');
+        }
+        return {
+          available: [...tools, ...resources, ...experts],
+          sceneSkills,
+          scene,
+          observed,
+        };
       }
 
       const toPiHistory = (
@@ -482,6 +538,8 @@ export function createScopedPiProducer(
         instructions: string;
         task: string;
         available: AgentTool[];
+        scene: {required: boolean; confirmed: boolean};
+        sceneSkills: typeof skillList;
         signal: AbortSignal;
         previous: Message[];
         localMaxSteps: number;
@@ -497,6 +555,7 @@ export function createScopedPiProducer(
           instructions,
           task,
           available,
+          sceneSkills,
           signal,
           previous,
           localMaxSteps,
@@ -526,7 +585,11 @@ export function createScopedPiProducer(
                   options.currentCanvasId
                     ? `当前会话画布 canvas_id=${options.currentCanvasId}。`
                     : '当前项目已接入画布 MCP（省略 canvas_id 时自动定位当前会话或项目主画布）。',
-                  '当创作者要求在画布上创建、整理或展示内容时，先按需调用 canvas_read_guide 与 canvas_inspect，再调用 canvas_create_scene / canvas_patch_nodes 直接落画布（写入后自动实时同步前端，无需等待人工确认）；若返回校验 errors 请立即修正重调；涉及图片/视频/音频节点必须先调 media_list 获取项目正式 media_asset_id。',
+                  sceneSkills.length > 1
+                    ? '新建画布内容时先调用 skill_activate，选择以下编排技能之一，激活后才可使用创建工具。' +
+                      sceneSkills.map(skill => skill.name).join('、')
+                    : '',
+                  '创建场景前必须先调用 canvas_inspect 核对当前内容和修订，按需读取 canvas_read_guide。使用 canvas_create_scene 新建或 canvas_patch_nodes 修改节点。收到明确的参数校验错误后可修正参数。写入结果未知时不要重提。媒体节点须先通过 media_list 获取项目正式 media_asset_id。',
                 ].join('')
               : options.currentCanvasId &&
                   available.some(
@@ -549,6 +612,20 @@ export function createScopedPiProducer(
         );
 
         let activeTools: AgentTool[] | undefined;
+        function applySkill(skill: (typeof skillList)[number]) {
+          if (skill.deliveryKind === 'canvas-scene')
+            params.scene.required = true;
+          if (!skill.toolScope) return;
+          const restricted = toolPolicy.restrictSkill(
+            businessToolsForRole(role),
+            skill.toolScope,
+            toolPolicyRole(role),
+          );
+          activeTools = (activeTools ?? available).filter(
+            tool =>
+              resources.includes(tool) || Object.hasOwn(restricted, tool.name),
+          );
+        }
         let lastRead = '';
         let repeatedReads = 0;
         const readNames = new Set(
@@ -667,12 +744,12 @@ export function createScopedPiProducer(
         const runOnePass = async (
           promptsForPass: Message[],
           seedMessages: Message[],
-        ) =>
-          runAgentLoop(
+        ) => {
+          const messages = await runAgentLoop(
             promptsForPass,
             {
               messages: seedMessages,
-              tools: available,
+              tools: activeTools ?? available,
             },
             {
               model: descriptor,
@@ -750,6 +827,20 @@ export function createScopedPiProducer(
                   };
                 }
                 totalToolCalls += 1;
+                if (
+                  ctx.toolCall.name === 'canvas_create_scene' &&
+                  sceneSkills.length &&
+                  !params.scene.required
+                ) {
+                  if (sceneSkills.length > 1 || activeTools)
+                    return {
+                      block: true,
+                      reason: '先调用 skill_activate 选择匹配的画布编排技能。',
+                    };
+                  const skill = sceneSkills[0]!;
+                  await options.onSkillActivated?.(skill.name);
+                  applySkill(skill);
+                }
                 return undefined;
               },
               async afterToolCall(ctx) {
@@ -762,21 +853,10 @@ export function createScopedPiProducer(
                   const selected = z
                     .object({name: z.string().trim()})
                     .parse(ctx.args);
-                  const scope = skillList.find(
+                  const skill = skillList.find(
                     item => item.name === selected.name,
-                  )?.toolScope;
-                  if (scope) {
-                    const restricted = toolPolicy.restrictSkill(
-                      businessToolsForRole(role),
-                      scope,
-                      toolPolicyRole(role),
-                    );
-                    activeTools = (activeTools ?? available).filter(
-                      tool =>
-                        resources.includes(tool) ||
-                        Object.hasOwn(restricted, tool.name),
-                    );
-                  }
+                  );
+                  if (skill) applySkill(skill);
                 }
                 if (
                   readNames.has(name) &&
@@ -811,16 +891,19 @@ export function createScopedPiProducer(
             signal,
             scopedStream,
           );
+          signal.throwIfAborted();
+          if (writeUnknown)
+            throw new Error('plan_step_write_receipt_unconfirmed');
+          if (params.scene.required && !params.scene.confirmed)
+            throw new Error('canvas_scene_unconfirmed');
+          return messages;
+        };
 
         const initialMessages = system ? [system, ...previous] : previous;
         const firstPass = await runOnePass(
           [{role: 'user', content: task, timestamp: Date.now()}],
           initialMessages,
         );
-        signal.throwIfAborted();
-
-        if (writeUnknown)
-          throw new Error('plan_step_write_receipt_unconfirmed');
         const firstReasoning = collectReasoning(firstPass);
         if (firstReasoning) reasoningSegments.push(firstReasoning);
 
@@ -861,9 +944,6 @@ export function createScopedPiProducer(
               ],
               [...initialMessages, ...firstPass],
             );
-            signal.throwIfAborted();
-            if (writeUnknown)
-              throw new Error('plan_step_write_receipt_unconfirmed');
             const contReasoning = collectReasoning(continuation);
             if (contReasoning) reasoningSegments.push(contReasoning);
             const contLast = continuation.findLast(
@@ -914,7 +994,8 @@ export function createScopedPiProducer(
         const instructions = [roleInstructions, assignment.instructions]
           .filter(Boolean)
           .join('\n\n');
-        const available = await toolsForRole(role);
+        const {available, scene, sceneSkills, observed} =
+          await toolsForRole(role);
         signal.throwIfAborted();
         const contracts = available
           .map(({name, parameters, executionMode, description}) => ({
@@ -956,6 +1037,8 @@ export function createScopedPiProducer(
             instructions,
             task,
             available,
+            scene,
+            sceneSkills,
             signal,
             previous,
             localMaxSteps: maxExpertSteps,
@@ -963,6 +1046,10 @@ export function createScopedPiProducer(
             allowLengthContinuation: false,
           });
           signal.throwIfAborted();
+          if (observed && !result.truncated) {
+            observed.requireConfirmedWrites(false);
+            observed.requireToolResult();
+          }
           if (options.delegation && !result.truncated) {
             if (!result.text.trim()) throw new Error('plan_step_output_empty');
             options.validateAssignedResult?.();
@@ -994,7 +1081,7 @@ export function createScopedPiProducer(
       ];
       if (
         options.includeToolOperator &&
-        Object.keys(mergedBusinessTools).length &&
+        Object.keys(businessToolsForRole('tool_operator')).length &&
         !roster.some(({id}) => id === 'tool_operator')
       ) {
         roster.push({
@@ -1058,7 +1145,7 @@ export function createScopedPiProducer(
               ? ''
               : runtime.prompts.producer.text,
             task: goal,
-            available: [...(await toolsForRole('producer')), ...experts],
+            ...(await toolsForRole('producer', experts)),
             signal: options.abortSignal,
             previous: fullHistory,
             localMaxSteps: maxProducerSteps,

@@ -188,8 +188,19 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 	live.Register(ctx, legacy.Group("/api"))
 	writer := agentwire.NewBoundary(db, nil).WithCanvasRuntime(privateRuntime).WithCanvasNotification(live.Notify)
 	writer.Store = writer.Store.ForCanvasGrants()
-	legacy.Any("/internal/canvas-mcp", gin.WrapH(agenthttp.NewCanvasServiceMCP(writer.CanvasMCPTools(), authority.ResolveCanvasGrant, writer.AtomicCanvasTool,
+	var creates, inspections, lookups atomic.Int32
+	execute := func(ctx context.Context, name string, input domain.CallInput) (domain.CallReceipt, error) {
+		switch name {
+		case "create_scene":
+			creates.Add(1)
+		case "inspect":
+			inspections.Add(1)
+		}
+		return writer.AtomicCanvasTool(ctx, name, input)
+	}
+	legacy.Any("/internal/canvas-mcp", gin.WrapH(agenthttp.NewCanvasServiceMCP(writer.CanvasMCPTools(), authority.ResolveCanvasGrant, execute,
 		func(ctx context.Context, grant domain.Grant, call domain.CallIdentity) (domain.CallReceipt, error) {
+			lookups.Add(1)
 			return writer.Store.ReadCall(ctx, grant.RootRunID, grant.SubmissionID, call)
 		})))
 	var dropAck atomic.Bool
@@ -305,6 +316,9 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 	require.Equal(t, "独立服务创建", lateJoin.State.Document.Nodes[0].Title)
 	require.Equal(t, joined.State.CommitSeq+1, lateJoin.State.CommitSeq)
 	if localModel {
+		creates.Store(0)
+		inspections.Store(0)
+		lookups.Store(0)
 		dropAck.Store(true)
 		const goal = "先读取当前画布，保留已有节点。为一场雨夜的告别新增两张文字分镜卡，必须一次批量写入画布。第一张标题为候车亭，第二张标题为末班车。分别写原创的画面、景别与人物动作，两镜都必须原样写出原卡指定的连戏道具，包括颜色。只做文字，不生成媒体。写入后简短汇报。"
 		runCtx, stop := context.WithTimeout(ctx, 3*time.Minute)
@@ -320,6 +334,7 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 			"GLOWLOOM_TEST_ORG=" + actor.OrgID.String(),
 			"GLOWLOOM_TEST_PROJECT=" + admission.Scope.ProjectID.String(),
 			"GLOWLOOM_TEST_CANVAS_GOAL=" + goal,
+			"GLOWLOOM_TEST_CANVAS_AUTO_SKILL=" + os.Getenv("GLOWLOOM_TEST_CANVAS_AUTO_SKILL"),
 			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_ORIGIN=" + server.URL,
 			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_BUSINESS=" + backendHTTP.URL,
 			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_RUN=" + admission.RootRunID.String(),
@@ -342,9 +357,12 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 		t.Logf("local agent\n%s", output)
 		doc, readErr := canvasapp.NewService(canvasStore(db)).Get(ctx, actor, canvasID)
 		require.NoError(t, readErr)
-		t.Logf("dropped_write_ack=%v", lostAck.Load())
+		t.Logf("dropped_write_ack=%v creates=%d inspections=%d receipt_lookups=%d", lostAck.Load(), creates.Load(), inspections.Load(), lookups.Load())
 		commit := checkAgentCanvas(t, db, admission.RootRunID, operationID, stored.Nodes[0], doc, err)
 		require.True(t, lostAck.Load())
+		require.EqualValues(t, 1, creates.Load())
+		require.GreaterOrEqual(t, inspections.Load(), int32(2))
+		require.GreaterOrEqual(t, lookups.Load(), int32(2))
 		select {
 		case <-readDone:
 			require.NoError(t, readDeltaErr)

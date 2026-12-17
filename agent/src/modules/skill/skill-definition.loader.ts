@@ -35,7 +35,16 @@ export const skillRoleSchema = z.enum([
   'production',
   'continuity_reviewer',
 ]);
+export const skillDeliveryKindSchema = z.enum([
+  'text',
+  'json-string-list',
+  'evidence-review',
+  'shot-field',
+  'canvas-cards',
+  'canvas-scene',
+]);
 const toolScopeSchema = z.object({
+  deliveryKind: skillDeliveryKindSchema.optional(),
   role: skillRoleSchema.optional(),
   tools: z.array(z.string()),
   mcpServers: z.array(z.string()),
@@ -101,6 +110,7 @@ export function skillToolScope(pkg: PinnedSkill) {
 }
 
 export interface SkillSummary {
+  deliveryKind?: z.infer<typeof skillDeliveryKindSchema>;
   toolScope?: ReturnType<typeof skillToolScope>;
   name: string;
   description: string;
@@ -326,6 +336,9 @@ export async function skillWorkspace(
           instructions: pkg.instructions,
           files: Object.keys(pkg.tree.entries).sort(),
           toolScope: skillToolScope(pkg),
+          ...(pkg.runtime?.deliveryKind
+            ? {deliveryKind: pkg.runtime.deliveryKind}
+            : {}),
         }));
       },
       async getInstructions(skillName: string): Promise<string | undefined> {

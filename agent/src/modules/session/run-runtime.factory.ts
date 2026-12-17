@@ -220,7 +220,6 @@ export class RunRuntimeFactory {
             })
         : undefined,
       emit,
-      publish: publishEphemeralEvent,
     });
     try {
       signal.throwIfAborted();

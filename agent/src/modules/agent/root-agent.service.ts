@@ -94,7 +94,6 @@ export class RootAgent {
   private readonly mode = resolveOrchestratorMode();
   private readonly planningGateway: GatewayTextGenerator | undefined;
   private readonly planner: TaskPlannerService;
-  private workspace: ReturnType<typeof skillWorkspace> | undefined;
   private recordedAppliedSkills = false;
   private readonly skillUsage: Pick<
     GenerateOptions,
@@ -229,10 +228,8 @@ export class RootAgent {
   }
 
   private async createProducer(turn: TurnContext, skill?: PinnedSkill) {
-    const {team, identity, model, prompts, domain, packages} = this.options;
-    const scope = skill
-      ? await skillWorkspace([skill])
-      : await (this.workspace ??= skillWorkspace(packages));
+    const {team, identity, model, prompts, domain} = this.options;
+    const scope = await skillWorkspace(skill ? [skill] : turn.packages);
     return team.createScopedProducer(
       {...identity, sessionId: this.options.sessionId},
       prompts,
@@ -279,7 +276,6 @@ export class RootAgent {
       remote,
       waitingApproval,
       emit,
-      packages,
       trace,
     } = this.options;
     const {evidence} = tools;
@@ -315,7 +311,11 @@ export class RootAgent {
       progress,
       trace,
       runStep,
-      capabilities: new PlanCapabilities(policy, packages, scoped.forPlan()),
+      capabilities: new PlanCapabilities(
+        policy,
+        turn.packages,
+        scoped.forPlan(),
+      ),
     }).catch((error: unknown) => {
       this.plan = progress.current ?? plan;
       throw error;
@@ -403,6 +403,11 @@ export class RootAgent {
     const producer = await this.createProducer(turn);
     const generated = await producer.generate(context.userPrompt, {
       runBudget: budget,
+      requireCanvasScene:
+        explicitlySelected &&
+        this.options.packages.some(
+          skill => skill.runtime?.deliveryKind === 'canvas-scene',
+        ),
       ...(assignment
         ? {
             delegation: {
@@ -569,6 +574,7 @@ export class RootAgent {
           {
             maxSteps: 8,
             maxExpertSteps: 8,
+            requireCanvasScene: skill.runtime?.deliveryKind === 'canvas-scene',
             runBudget,
             delegation: {
               id: skill.name,

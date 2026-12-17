@@ -1,4 +1,7 @@
 import {describe, expect, it, jest} from '@jest/globals';
+import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
+import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
+import type {DynamicSkillPackage} from '../src/modules/skill/skill.types.js';
 import {createAgentLogger} from '../src/infrastructure/observability/agent-logger.factory.js';
 import {
   createContextServices,
@@ -10,39 +13,68 @@ import {ReasoningPolicyService} from '../src/modules/reasoning/reasoning-policy.
 import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 
+function createContext(
+  discover: () => Promise<DynamicSkillPackage[]>,
+  packages: DynamicSkillPackage[],
+  explicitlySelected: boolean,
+) {
+  const services = createContextServices({});
+  return new RunContext({
+    ...services,
+    identity: {
+      actorId: 'actor',
+      orgId: 'org',
+      scopeId: 'scope',
+      projectId: 'project',
+      runId: 'run',
+    },
+    sessionId: 'session',
+    signal: new AbortController().signal,
+    modelKey: undefined,
+    modelProtocol: undefined,
+    promptDigest: 'a'.repeat(64),
+    domain: undefined,
+    packages,
+    explicitlySelected,
+    draftInstructions: 'ONLY_PRODUCER_DELIVERY',
+    memory: undefined,
+    dynamicSkills: {discover},
+    loadHistory: async () => [],
+    summarizer: undefined,
+    trace: undefined,
+    logger: createAgentLogger('error'),
+    project: {
+      constraints: ['SHARED_PROJECT_RULE'],
+      invalidationRequested: false,
+    },
+  });
+}
+
 describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
+  it('keeps the router and executable inventory on the same authorized digest', async () => {
+    const [pin] = await new FsSkillProvider(
+      ['resources/skills'],
+      'builtin',
+      new SkillParserService(),
+    ).list();
+    expect(pin).toBeDefined();
+    const discover = jest.fn(async () => [pin!]);
+    const context = createContext(discover, [pin!], false);
+    expect((await context.load()).packages).toEqual([pin]);
+    discover
+      .mockResolvedValueOnce([{...pin!, digest: '0'.repeat(64)}])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('offline'));
+    for (let i = 0; i < 3; i++) {
+      expect(await context.load()).toMatchObject({
+        packages: [],
+        routerSkillCandidates: [],
+      });
+    }
+  });
   it('keeps the producer delivery contract out of the shared expert context', async () => {
-    const services = createContextServices({});
     const discover = jest.fn(async () => []);
-    const context = new RunContext({
-      ...services,
-      identity: {
-        actorId: 'actor',
-        orgId: 'org',
-        scopeId: 'scope',
-        projectId: 'project',
-        runId: 'run',
-      },
-      sessionId: 'session',
-      signal: new AbortController().signal,
-      modelKey: undefined,
-      modelProtocol: undefined,
-      promptDigest: 'a'.repeat(64),
-      domain: undefined,
-      packages: [],
-      explicitlySelected: true,
-      draftInstructions: 'ONLY_PRODUCER_DELIVERY',
-      memory: undefined,
-      dynamicSkills: {discover},
-      loadHistory: async () => [],
-      summarizer: undefined,
-      trace: undefined,
-      logger: createAgentLogger('error'),
-      project: {
-        constraints: ['SHARED_PROJECT_RULE'],
-        invalidationRequested: false,
-      },
-    });
+    const context = createContext(discover, [], true);
     const snapshot = await context.load();
     const turn = await context.assemble(
       'goal',

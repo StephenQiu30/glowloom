@@ -835,14 +835,18 @@ export function mergeRun(
       ? current.snapshot.state
       : incoming.state;
   let taskPlan = current?.taskPlan;
+  let lastCanvasScene = current?.lastCanvasScene;
   if (fresh) {
     for (const { event_type, payload } of incoming.events ?? []) {
-      if (event_type === "plan.step.updated") {
+      if (event_type === "canvas.scene.applied") {
+        lastCanvasScene = readCanvasSceneApplied(payload) ?? lastCanvasScene;
+      } else if (event_type === "plan.step.updated") {
         taskPlan = applyPlanStepUpdate(taskPlan, payload);
       } else if (
         event_type === "plan.created" ||
         event_type === "run.completed" ||
-        event_type === "run.failed"
+        event_type === "run.failed" ||
+        event_type === "run.cancelled"
       ) {
         const snapshot = readTaskPlan(
           event_type === "plan.created" ? payload : payload.task_plan,
@@ -869,9 +873,7 @@ export function mergeRun(
     messages: mergeMessages(current?.messages ?? [], page.items),
     ...(older ? { older } : {}),
     ...(keepStreaming ? { streaming: keepStreaming } : {}),
-    ...(current?.lastCanvasScene
-      ? { lastCanvasScene: current.lastCanvasScene }
-      : {}),
+    ...(lastCanvasScene ? { lastCanvasScene } : {}),
     ...(current?.memoryUpdates?.length
       ? { memoryUpdates: current.memoryUpdates }
       : {}),

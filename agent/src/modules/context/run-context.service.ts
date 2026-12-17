@@ -150,31 +150,30 @@ export class RunContext {
         ? []
         : dynamicSkills.discover(identity.projectId).catch(() => []),
     ]);
-    const pinnedNames = new Set(packages.map(pkg => pkg.name));
-    const routerSkillCandidates =
-      discoveredSkills.length > 0
-        ? discoveredSkills
-            .filter(pkg => pinnedNames.has(pkg.name))
-            .map(pkg => ({
-              skillId: pkg.name,
-              name: pkg.name,
-              title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
-              description: pkg.description,
-              version: pkg.runtime.version,
-              deliveryKind: pkg.runtime.deliveryKind,
-              ...(pkg.runtime.studioPhrases.length > 0
-                ? {triggers: pkg.runtime.studioPhrases}
-                : {}),
-            }))
-        : packages.map(pkg => ({
-            skillId: pkg.name,
-            name: pkg.name,
-            title: pkg.catalogTitle ?? pkg.name,
-            description: pkg.description,
-            version: pkg.digest.slice(0, 12),
-          }));
+    const pins = new Map(packages.map(pkg => [pkg.name, pkg.digest]));
+    const available = discoveredSkills.filter(
+      pkg => pins.get(pkg.name) === pkg.digest,
+    );
+    const eligibleNames = new Set(available.map(pkg => pkg.name));
+    const routerSkillCandidates = available.map(pkg => ({
+      skillId: pkg.name,
+      name: pkg.name,
+      title: pkg.runtime.title ?? pkg.catalogTitle ?? pkg.name,
+      description: pkg.description,
+      version: pkg.runtime.version,
+      deliveryKind: pkg.runtime.deliveryKind,
+      ...(pkg.runtime.studioPhrases.length > 0
+        ? {triggers: pkg.runtime.studioPhrases}
+        : {}),
+    }));
 
-    return {rawHistory, routerSkillCandidates};
+    return {
+      rawHistory,
+      routerSkillCandidates,
+      packages: explicitlySelected
+        ? packages
+        : packages.filter(pkg => eligibleNames.has(pkg.name)),
+    };
   }
 
   async assemble(
@@ -357,6 +356,7 @@ export class RunContext {
 
     return {
       context,
+      packages: snapshot.packages,
       sharedInstructions: shared.systemPrompt,
       baseInstructions,
       reasoningEffort,

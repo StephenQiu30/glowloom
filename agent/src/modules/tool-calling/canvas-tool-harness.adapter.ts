@@ -527,7 +527,10 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
 
         let effectiveInput = {...input};
 
-        if (options.verifyScene && canon === 'canvas_create_scene') {
+        const confirmScene = asRecord(context)?.confirmScene;
+        const requiresVerification =
+          options.verifyScene || typeof confirmScene === 'function';
+        if (requiresVerification && canon === 'canvas_create_scene') {
           if (
             !inspectedCanvas ||
             !knownRevision ||
@@ -654,7 +657,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           parsedReceipt &&
           typeof parsedReceipt.canvas_id === 'string'
         ) {
-          if (options.verifyScene) {
+          if (requiresVerification) {
             const read = inspect?.execute?.bind(inspect);
             if (!read || parsedReceipt.canvas_id !== inspectedCanvas)
               throw new Error('canvas_scene_unconfirmed');
@@ -700,6 +703,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
             ...(nextRevision !== undefined ? {revision: nextRevision} : {}),
             ...(bounds ? {bounds} : {}),
           });
+          if (typeof confirmScene === 'function') confirmScene();
         }
 
         if (isBillable) {

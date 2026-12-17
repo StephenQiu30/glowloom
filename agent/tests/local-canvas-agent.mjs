@@ -1,11 +1,16 @@
 // Invoked by TestLocalCanvasAgent with an isolated Go admission and real local inference.
 import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+import {skillWorkspace} from '../dist/src/modules/skill/skill-definition.loader.js';
 import {createOpenAICompatible} from '@ai-sdk/openai-compatible';
 import {z} from 'zod';
 import {createAgentLogger} from '../dist/src/infrastructure/observability/agent-logger.factory.js';
 import {PromptRegistry} from '../dist/src/infrastructure/observability/prompt-registry.service.js';
 import {HttpClientService} from '../dist/src/infrastructure/http/http-client.service.js';
 import {createCanvasMcpClient} from '../dist/src/infrastructure/go-business/business-mcp.client.js';
+import {IntentRouterService} from '../dist/src/modules/orchestration/intent-router.service.js';
 import {createScopedPiProducer} from '../dist/src/modules/pi/pi-producer.service.js';
 import {FsSkillProvider} from '../dist/src/modules/skill/providers/fs-skill.provider.js';
 import {SkillParserService} from '../dist/src/modules/skill/skill-parser.service.js';
@@ -43,144 +48,198 @@ const identity = {
 };
 const canvasId = z.uuid().parse(env.GLOWLOOM_TEST_INDEPENDENT_CANVAS_ID);
 const {runId} = identity;
-const logger = createAgentLogger('error');
-const signal = AbortSignal.timeout(150000);
-const manager = new McpSessionManagerService();
-const registry = new McpServiceRegistry();
-const provider = new FsSkillProvider(
-  ['resources/skills'],
-  'builtin',
-  new SkillParserService(),
-);
-const skill = (await provider.list()).find(
-  item => item.name === 'canvas-scene-builder',
-);
-assert.ok(skill);
-const domain = dynamicSkillToDomainSnapshot(skill);
-await pinRunTools(domain, identity, config, manager, registry);
-const delivery = await prepareDelivery(
-  {},
-  [skill],
-  domain,
-  async () => undefined,
-);
-const operations = [];
-const calls = [];
-const events = [];
-let used = 0;
-const tools = await openRunTools({
-  identity,
-  config,
-  manager,
-  registry,
-  signal,
-  logger,
-  domain,
-  packages: [skill],
-  policy: new ToolPolicyService(),
-  supervisor: new ToolOrchestratorService(),
-  explicitlySelected: true,
-  hasCanvasReferences: false,
-  reauthorize: async pin => pin.contract,
-  reserve: async () => ({
-    allowed: ++used <= 12,
-    used,
-    max: 12,
-  }),
-  journal: async (op, receiptId) => operations.push({op, receiptId}),
-  publish: (name, data) => events.push({name, data}),
-  emit: async (name, data) => events.push({name, data}),
-});
-let modelCalls = 0;
-try {
-  const modelFetch = new HttpClientService().createControlledFetch({
-    allowPrivateNetwork: true,
-    timeoutMs: 120000,
-  });
-  const local = createOpenAICompatible({
-    name: 'local',
-    apiKey: 'local-only',
-    baseURL: origin.parse(env.GLOWLOOM_TEST_LOCAL_MODEL_ORIGIN) + '/v1',
-    fetch: async (...args) => {
-      modelCalls++;
-      return modelFetch(...args);
-    },
-  });
-  const producer = createScopedPiProducer({
-    model: local.chatModel(
-      z.string().min(1).parse(env.GLOWLOOM_TEST_LOCAL_MODEL),
-    ),
-    prompts: await new PromptRegistry(undefined, logger).snapshot(),
-    experts: [],
-    stageOnly: false,
-    currentCanvasId: canvasId,
-    extraInstructions: skill.instructions,
-  });
-  const exposed = tools.forTurn(undefined).forProducer('producer');
-  const result = await producer.generate(env.GLOWLOOM_TEST_CANVAS_GOAL, {
-    maxSteps: 8,
-    maxToolSteps: 8,
-    abortSignal: signal,
-    toolsets: {glowloom: exposed},
-    onEvent: event => {
-      if (event.type === 'tool.start') calls.push(event.toolName);
-    },
-  });
-  const reply = await deliverReply(result.text, delivery, {
-    tools,
-    runId,
-    logger,
-    signal,
-    registry: new DeliveryRegistryService(),
-    loadCanvasId: async () => canvasId,
-  });
-  assert.ok(reply.assistantText);
-  assert.equal(tools.scene?.created_count, 2);
-  assert.equal(tools.scene.canvas_id, canvasId);
-  assert.equal(operations.length, 2);
-  const [{op}, confirmed] = operations;
-  assert.equal(op.owner, 'canvas');
-  assert.equal(op.name, 'create_scene');
-  assert.deepEqual(op, confirmed.op);
-  assert.ok(confirmed.receiptId);
-  await tools.close();
-  // Reopen with no model and only the checkpoint recorded before dispatch.
-  const fresh = createCanvasMcpClient(config, identity);
+if (process.argv[2] === 'recover') {
+  const client = createCanvasMcpClient(config, identity);
+  const op = JSON.parse(process.argv[3]);
   try {
-    const receipt = await fresh.readCanvasReceipt(op, signal);
-    assert.equal(receipt.receipt_id, confirmed.receiptId);
-    assert.deepEqual(
-      receipt.result.created_nodes.map(n => n.node_id),
-      tools.scene.created_node_ids,
-    );
+    const receipt = await client.readCanvasReceipt(op);
     await assert.rejects(
-      fresh.readCanvasReceipt({...op, inputHash: '0'.repeat(64)}, signal),
+      client.readCanvasReceipt({...op, inputHash: '0'.repeat(64)}),
     );
+    console.log(
+      JSON.stringify({
+        receipt: receipt.receipt_id,
+        ids: receipt.result.created_nodes.map(node => node.node_id),
+      }),
+    );
+  } finally {
+    await client.disconnect();
+  }
+} else await run();
+
+async function run() {
+  const automatic = env.GLOWLOOM_TEST_CANVAS_AUTO_SKILL === '1';
+  const logger = createAgentLogger('error');
+  const signal = AbortSignal.timeout(150000);
+  const manager = new McpSessionManagerService();
+  const registry = new McpServiceRegistry();
+  const provider = new FsSkillProvider(
+    ['resources/skills'],
+    'builtin',
+    new SkillParserService(),
+  );
+  const skills = await provider.list();
+  const skill = skills.find(item => item.name === 'canvas-scene-builder');
+  assert.ok(skill);
+  const packages = automatic
+    ? skills.filter(item => item.name.startsWith('canvas-'))
+    : [skill];
+  const domain = automatic ? undefined : dynamicSkillToDomainSnapshot(skill);
+  if (domain) await pinRunTools(domain, identity, config, manager, registry);
+  const delivery = await prepareDelivery(
+    {},
+    [skill],
+    domain,
+    async () => undefined,
+  );
+  const operations = [];
+  const calls = [];
+  const events = [];
+  let used = 0;
+  const tools = await openRunTools({
+    identity,
+    config,
+    manager,
+    registry,
+    signal,
+    logger,
+    domain,
+    packages,
+    policy: new ToolPolicyService(),
+    supervisor: new ToolOrchestratorService(),
+    explicitlySelected: !automatic,
+    hasCanvasReferences: false,
+    reauthorize: async pin => pin.contract,
+    reserve: async () => ({
+      allowed: ++used <= 12,
+      used,
+      max: 12,
+    }),
+    journal: async (op, receiptId) => operations.push({op, receiptId}),
+    emit: async (name, data) => events.push({name, data}),
+  });
+  let modelCalls = 0;
+  try {
+    const modelFetch = new HttpClientService().createControlledFetch({
+      allowPrivateNetwork: true,
+      timeoutMs: 120000,
+    });
+    const local = createOpenAICompatible({
+      name: 'local',
+      apiKey: 'local-only',
+      baseURL: origin.parse(env.GLOWLOOM_TEST_LOCAL_MODEL_ORIGIN) + '/v1',
+      fetch: async (...args) => {
+        modelCalls++;
+        return modelFetch(...args);
+      },
+    });
+    const producer = createScopedPiProducer({
+      model: local.chatModel(
+        z.string().min(1).parse(env.GLOWLOOM_TEST_LOCAL_MODEL),
+      ),
+      prompts: await new PromptRegistry(undefined, logger).snapshot(),
+      experts: [],
+      stageOnly: false,
+      extraInstructions: automatic ? undefined : skill.instructions,
+      workspace: automatic ? await skillWorkspace(packages) : undefined,
+    });
+    const goal = env.GLOWLOOM_TEST_CANVAS_GOAL;
+    const intent = automatic
+      ? await new IntentRouterService().classify({
+          goal,
+          identity,
+          availableSkills: packages.map(pkg => ({
+            skillId: pkg.name,
+            name: pkg.name,
+            title: pkg.runtime.title,
+            description: pkg.description,
+            version: pkg.runtime.version,
+            deliveryKind: pkg.runtime.deliveryKind,
+          })),
+        })
+      : undefined;
+    const exposed = tools.forTurn(intent).forProducer('producer');
+    const activated = [];
+    const result = await producer.generate(goal, {
+      currentCanvasId: canvasId,
+      onSkillActivated: async name => activated.push(name),
+      maxSteps: 8,
+      maxToolSteps: 8,
+      abortSignal: signal,
+      toolsets: {glowloom: exposed},
+      onEvent: event => {
+        if (event.type === 'tool.start') calls.push(event.toolName);
+      },
+    });
+    const reply = await deliverReply(result.text, delivery, {
+      tools,
+      runId,
+      logger,
+      signal,
+      registry: new DeliveryRegistryService(),
+      loadCanvasId: async () => canvasId,
+    });
+    assert.ok(reply.assistantText);
+    if (automatic) assert.deepEqual(activated, [skill.name]);
+    assert.deepEqual(
+      events.filter(e => e.name === 'canvas.scene.applied').map(e => e.data),
+      [tools.scene],
+    );
+    assert.equal(tools.scene?.created_count, 2);
+    assert.equal(tools.scene.canvas_id, canvasId);
+    assert.equal(operations.length, 2);
+    const [{op}, confirmed] = operations;
+    assert.equal(op.owner, 'canvas');
+    assert.equal(op.name, 'create_scene');
+    assert.deepEqual(op, confirmed.op);
+    assert.ok(confirmed.receiptId);
+    await tools.close();
+    // A new process knows the pre-dispatch operation and admission, never the outcome.
+    const {stdout} = await promisify(execFile)(
+      process.execPath,
+      [fileURLToPath(import.meta.url), 'recover', JSON.stringify(op)],
+      {
+        timeout: 20000,
+        env: Object.fromEntries(
+          Object.entries(env).filter(
+            ([key]) =>
+              key.startsWith('GLOWLOOM_TEST_') &&
+              !key.includes('MODEL') &&
+              !key.endsWith('_GOAL'),
+          ),
+        ),
+      },
+    );
+    const recovered = JSON.parse(stdout);
+    assert.deepEqual(recovered, {
+      receipt: confirmed.receiptId,
+      ids: tools.scene.created_node_ids,
+    });
     console.log(
       JSON.stringify({
         runId,
         skill: skill.digest,
+        activated,
+        domain: intent?.primaryDomain,
         modelCalls,
         calls,
         operation: op.callId,
-        receipt: receipt.receipt_id,
+        recovered,
         scene: tools.scene,
       }),
     );
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        runId,
+        modelCalls,
+        calls,
+        events: events.map(e => e.name),
+        operations: operations.map(e => e.op.name),
+      }),
+    );
+    throw error;
   } finally {
-    await fresh.disconnect();
+    await tools.close();
   }
-} catch (error) {
-  console.error(
-    JSON.stringify({
-      runId,
-      modelCalls,
-      calls,
-      events: events.map(e => e.name),
-      operations: operations.map(e => e.op.name),
-    }),
-  );
-  throw error;
-} finally {
-  await tools.close();
 }

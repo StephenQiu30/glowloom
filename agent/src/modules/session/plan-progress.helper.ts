@@ -44,7 +44,7 @@ export function partialDelivery(rows: ProgressRow[], livePlan: unknown) {
     for (const [key, value] of Object.entries(asRecord(row.operations))) {
       if (key === 'review') continue;
       const op = asRecord(value);
-      const id = String(op.callId ?? key);
+      const id = [op.owner ?? 'business', op.callId ?? key].join('/');
       if (op.receiptId) confirmed.add(id);
       else pending.add(id);
     }
@@ -65,7 +65,7 @@ export function partialDelivery(rows: ProgressRow[], livePlan: unknown) {
           const prior = current.find(
             item => item.step_id === row.stepId && item.status === row.state,
           );
-          const summary = prior?.output_summary ?? step.outputSummary;
+          const summary = prior?.output_summary;
           return {
             step_id: row.stepId,
             title: step.title,
@@ -108,7 +108,11 @@ export function partialDelivery(rows: ProgressRow[], livePlan: unknown) {
           : step.status === 'skipped'
             ? '已跳过'
             : '未完成';
-    lines.push(`「${label}」${state}。`);
+    const summary =
+      step.status === 'completed' && typeof step.output_summary === 'string'
+        ? step.output_summary.trim().slice(0, 240)
+        : '';
+    lines.push('「' + label + '」' + state + '。' + summary);
   }
   return {
     text: lines.join(' '),

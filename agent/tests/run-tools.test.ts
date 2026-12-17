@@ -77,7 +77,6 @@ function setup() {
     reserve,
     handOff,
     journal: async () => {},
-    publish: () => {},
     emit: async () => {},
   };
   return {options, close, execute, reserve, handOff, controller};

@@ -2,6 +2,7 @@ import {reasoningEffortSchema as skillReasoningEffortSchema} from '../reasoning/
 import {z} from 'zod';
 import {
   skillRoleSchema,
+  skillDeliveryKindSchema,
   pinnedSkillSchema,
   type PinnedSkill,
 } from './skill-definition.loader.js';
@@ -13,14 +14,7 @@ export const skillScopeSchema = z.enum([
 ]);
 export type SkillScope = z.infer<typeof skillScopeSchema>;
 
-export const skillDeliveryKindSchema = z.enum([
-  'text',
-  'json-string-list',
-  'evidence-review',
-  'shot-field',
-  'canvas-cards',
-  'canvas-scene',
-]);
+export {skillDeliveryKindSchema} from './skill-definition.loader.js';
 export type SkillDeliveryKind = z.infer<typeof skillDeliveryKindSchema>;
 
 export {skillRoleSchema} from './skill-definition.loader.js';

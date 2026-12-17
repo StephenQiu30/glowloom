@@ -119,6 +119,7 @@ export function createPlanDelegation(options: PlanDelegationOptions) {
       const result = await worker.generate(prompt, {
         ...options.generation,
         validateAssignedResult,
+        requireCanvasScene: skill?.runtime?.deliveryKind === 'canvas-scene',
         runBudget,
         delegation: {
           id: role,

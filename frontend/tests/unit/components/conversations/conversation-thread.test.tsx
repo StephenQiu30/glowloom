@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { mergeRun } from "@/components/conversations/conversation-state";
 import type { ConversationController } from "@/components/conversations/use-conversation";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -632,6 +633,65 @@ it("uses the step status and public output summary in the short-drama thread", (
   expect(screen.getByText(/已整理三场分镜，等待确认。/)).toBeTruthy();
   expect(screen.queryByText("内部推理片段")).toBeNull();
 });
+
+it.each(["run.failed", "run.cancelled"])(
+  "restores committed work from %s after reload",
+  (event_type) => {
+    const c = controller();
+    const original = c.runMap.old!.snapshot;
+    const run = mergeRun(undefined, {
+      ...original,
+      state: {
+        ...original.state,
+        status: event_type === "run.failed" ? "failed" : "stopped",
+      },
+      events: [
+        {
+          event_type: "canvas.scene.applied",
+          payload: {
+            canvas_id: "canvas",
+            created_node_ids: ["a", "b"],
+            created_count: 2,
+          },
+        },
+        {
+          event_type,
+          payload: {
+            task_plan: {
+              plan_id: "story",
+              steps: [
+                {
+                  step_id: "s1",
+                  title: "核对分镜",
+                  status: "completed",
+                  output_summary: "保留原分镜。",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    expect(run.taskPlan?.steps[0]?.output_summary).toBe("保留原分镜。");
+    c.runMap.old = run;
+    const open = mockFn();
+    render(
+      <ConversationThread
+        conversation={c}
+        projectID="project"
+        writable
+        onOpenCanvasScene={open}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "在画布中查看" }));
+    expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        canvasId: "canvas",
+        createdNodeIds: ["a", "b"],
+      }),
+    );
+  },
+);
 
 it("displays automatic canvas sync summary from persisted run.completed and opens canvas on click", () => {
   const c = controller();

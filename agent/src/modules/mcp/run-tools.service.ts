@@ -67,7 +67,6 @@ interface RunToolOptions {
   journal: OperationJournal;
   handOff:
     ((target: ApprovalTarget, revision?: number) => Promise<void>) | undefined;
-  publish: (name: string, data: Record<string, unknown>) => void;
   emit: (name: string, data: Record<string, unknown>) => Promise<void>;
 }
 
@@ -300,7 +299,8 @@ export async function openRunTools(options: RunToolOptions) {
     const evidence = new RunEvidence();
     let persistedCanvasScene: Record<string, unknown> | undefined;
     const harnessOptions: CanvasBridgeOptions = {
-      verifyScene: domain?.contract.output.type === 'canvas-scene',
+      // The model may call the tool directly without activating a Skill.
+      verifyScene: true,
       runId,
       ...(domain
         ? {
@@ -358,7 +358,7 @@ export async function openRunTools(options: RunToolOptions) {
           ...progress,
         });
       },
-      onCanvasSceneApplied: sceneEvent => {
+      onCanvasSceneApplied: async sceneEvent => {
         const payload: Record<string, unknown> = {
           canvas_id: sceneEvent.canvasId,
           ...(sceneEvent.focusNodeId
@@ -371,8 +371,8 @@ export async function openRunTools(options: RunToolOptions) {
             : {}),
           ...(sceneEvent.bounds ? {bounds: sceneEvent.bounds} : {}),
         };
+        await options.emit('canvas.scene.applied', payload);
         persistedCanvasScene = payload;
-        options.publish('canvas.scene.applied', payload);
       },
     };
     // Retry only transport calls. Domain failure and evidence are evaluated once.

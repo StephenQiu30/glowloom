@@ -1,4 +1,5 @@
 import {expect, it, jest} from '@jest/globals';
+import {partialDelivery} from '../src/modules/session/plan-progress.helper.js';
 import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
 import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
 import {executeTaskPlan} from '../src/modules/orchestration/plan-execution.service.js';
@@ -7,6 +8,30 @@ import type {
   TaskPlanSnapshot,
   TaskPlanStep,
 } from '../src/modules/orchestration/orchestration.types.js';
+
+it('keeps receipt owners separate and never restores private step output', () => {
+  const delivery = partialDelivery(
+    [
+      {
+        planId: 'plan',
+        stepId: 'step',
+        version: 1,
+        state: 'completed',
+        definition: {title: '读取', outputSummary: 'private'},
+        operations: {
+          one: {owner: 'canvas', callId: 'same', receiptId: 'confirmed'},
+          two: {callId: 'same'},
+        },
+      },
+    ],
+    undefined,
+  );
+  expect(delivery?.details.partial_delivery).toMatchObject({
+    confirmed_writes: 1,
+    unconfirmed_writes: 1,
+  });
+  expect(JSON.stringify(delivery)).not.toContain('private');
+});
 
 function task(extra: Partial<TaskPlanStep> = {}): TaskPlanStep {
   return {
