@@ -1,3 +1,4 @@
+import {isBillableTool} from './billable-tool.policy.js';
 import {Injectable} from '@nestjs/common';
 import {z} from 'zod';
 import type {promptByRole} from '../../config/agent-prompts.config.js';
@@ -44,6 +45,38 @@ export function isConfirmationTool(name: string) {
 export function resolveToolEffect(resource: unknown): ToolEffect | undefined {
   const parsed = toolPolicySchema.safeParse(resource);
   return parsed.success ? parsed.data.mcp._meta.effect : undefined;
+}
+
+const replay = z.enum(['safe', 'idempotent', 'unsafe']);
+const readPolicy = z.object({
+  mcp: z.object({
+    _meta: z.object({
+      effect: z.literal('read'),
+      replay: replay.optional(),
+      'glowloom.dev/capability': z
+        .object({effect: z.literal('read'), replay})
+        .optional(),
+    }),
+  }),
+});
+
+// Only the local registry can opt an external read into automatic retries.
+// A legacy internal read may omit replay. An explicit veto always wins.
+export function canReplayRead(name: string, resource: unknown): boolean {
+  if (
+    isConfirmationTool(name) ||
+    isBillableTool(name.replace(/^glowloom_/, ''))
+  )
+    return false;
+  const parsed = readPolicy.safeParse(resource);
+  if (!parsed.success) return false;
+  const meta = parsed.data.mcp._meta;
+  if (
+    meta.replay === 'unsafe' ||
+    meta['glowloom.dev/capability']?.replay === 'unsafe'
+  )
+    return false;
+  return !name.startsWith('mcp__') || meta.replay !== undefined;
 }
 
 export function allowsRole(

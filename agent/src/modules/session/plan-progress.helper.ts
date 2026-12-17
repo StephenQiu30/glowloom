@@ -1,3 +1,4 @@
+import {asRecord} from './session-data.helper.js';
 import type {
   TaskPlanSnapshot,
   TaskPlanStep,
@@ -23,5 +24,110 @@ export function planProgress(plan: TaskPlanSnapshot) {
     version: plan.version,
     replan_count: plan.replanCount,
     steps: plan.steps.map(planStepProgress),
+  };
+}
+
+type ProgressRow = {
+  planId: string;
+  version: number;
+  stepId: string;
+  state: string;
+  definition: unknown;
+  operations: unknown;
+};
+
+// A receipt proves one operation, never the rest of a step or a media delivery.
+export function partialDelivery(rows: ProgressRow[], livePlan: unknown) {
+  const confirmed = new Set<string>();
+  const pending = new Set<string>();
+  for (const row of rows) {
+    for (const [key, value] of Object.entries(asRecord(row.operations))) {
+      if (key === 'review') continue;
+      const op = asRecord(value);
+      const id = String(op.callId ?? key);
+      if (op.receiptId) confirmed.add(id);
+      else pending.add(id);
+    }
+  }
+  for (const id of confirmed) pending.delete(id);
+
+  const latest = rows[0];
+  const live = asRecord(livePlan);
+  const current = Array.isArray(live.steps) ? live.steps.map(asRecord) : [];
+  const durable = latest && latest.planId !== 'pi:run';
+  const steps = durable
+    ? rows
+        .filter(
+          row => row.version === latest.version && row.planId === latest.planId,
+        )
+        .map(row => {
+          const step = asRecord(row.definition);
+          const prior = current.find(
+            item => item.step_id === row.stepId && item.status === row.state,
+          );
+          const summary = prior?.output_summary ?? step.outputSummary;
+          return {
+            step_id: row.stepId,
+            title: step.title,
+            kind: step.kind,
+            role: step.role,
+            depends_on: step.dependsOn,
+            status:
+              row.state === 'ready'
+                ? 'pending'
+                : row.state === 'running' || row.state === 'waiting_approval'
+                  ? 'failed'
+                  : row.state,
+            ...(row.state === 'completed' && typeof summary === 'string'
+              ? {output_summary: summary.slice(0, 240)}
+              : {}),
+            ...(typeof prior?.error_code === 'string'
+              ? {error_code: prior.error_code}
+              : {}),
+            ...(typeof prior?.duration_ms === 'number'
+              ? {duration_ms: prior.duration_ms}
+              : {}),
+          };
+        })
+    : current;
+  const completed = steps.filter(step => step.status === 'completed');
+  if (!confirmed.size && !pending.size && !completed.length) return;
+  const lines: string[] = [];
+  if (confirmed.size) lines.push(`已确认 ${confirmed.size} 项写入。`);
+  if (pending.size) lines.push(`${pending.size} 项写入待核实，请勿重复提交。`);
+  for (const [i, step] of steps.entries()) {
+    const label =
+      typeof step.title === 'string'
+        ? step.title.slice(0, 60)
+        : `第 ${i + 1} 步`;
+    const state =
+      step.status === 'completed'
+        ? '已完成'
+        : step.status === 'pending'
+          ? '未执行'
+          : step.status === 'skipped'
+            ? '已跳过'
+            : '未完成';
+    lines.push(`「${label}」${state}。`);
+  }
+  return {
+    text: lines.join(' '),
+    details: {
+      partial_delivery: {
+        confirmed_writes: confirmed.size,
+        unconfirmed_writes: pending.size,
+        completed_steps: completed.map(step => step.step_id),
+      },
+      ...(durable
+        ? {
+            task_plan: {
+              plan_id: latest.planId,
+              version: latest.version,
+              replan_count: latest.version - 1,
+              steps,
+            },
+          }
+        : {}),
+    },
   };
 }

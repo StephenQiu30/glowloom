@@ -1,4 +1,5 @@
 import {isBillableTool} from './billable-tool.policy.js';
+import {canvasRevision, verifyScene} from './canvas-receipt.helper.js';
 import {createHash} from 'node:crypto';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
 
@@ -78,10 +79,11 @@ export interface CanvasSceneAppliedEvent {
 }
 
 export interface CanvasBridgeOptions {
+  verifyScene?: boolean;
   runId: string;
   reserveToolStep?: (toolName: string) => Promise<BudgetReservation>;
   observeResult?: (toolName: string, result: unknown) => unknown;
-  onToolFailure?: (name: string) => Promise<void>;
+  onToolFailure?: (name: string, error?: unknown) => Promise<void>;
   onTaskProgress?: (update: TaskProgressUpdate) => Promise<void> | void;
   onCanvasSceneApplied?: (
     event: CanvasSceneAppliedEvent,
@@ -121,6 +123,17 @@ function canvasReadData(value: unknown): UnknownRecord | undefined {
 
 function canonicalToolName(name: string): string {
   return name.replace(/^glowloom_/, '');
+}
+
+export async function reserveToolStep(
+  options: CanvasBridgeOptions,
+  name: string,
+) {
+  options.signal?.throwIfAborted();
+  const reservation = await options.reserveToolStep?.(canonicalToolName(name));
+  options.signal?.throwIfAborted();
+  if (reservation && !reservation.allowed)
+    throw new ToolBudgetExhaustedError(reservation.used, reservation.max);
 }
 
 export function deterministicOperationId(
@@ -191,12 +204,7 @@ export function projectCanvasReadView(
     return {complete: true, data: rawCanvas};
   }
 
-  const revision =
-    typeof record.revision === 'number'
-      ? record.revision
-      : typeof record.version === 'number'
-        ? record.version
-        : 0;
+  const revision = extractRevision(record) ?? 0;
   const document = {
     ...(typeof record.id === 'string' ? {id: record.id.slice(0, 128)} : {}),
     ...(typeof record.name === 'string'
@@ -309,10 +317,9 @@ function isCanvasConflictError(error: unknown): boolean {
 function extractRevision(payload: unknown): number | undefined {
   const record = asRecord(payload);
   if (!record) return undefined;
-  if (typeof record.revision === 'number') return record.revision;
-  if (typeof record.newRevision === 'number') return record.newRevision;
-  if (typeof record.version === 'number') return record.version;
-  return undefined;
+  return canvasRevision(
+    record.revision ?? record.newRevision ?? record.version,
+  );
 }
 
 function extractPendingTaskIds(payload: unknown): string[] {
@@ -364,10 +371,14 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
   options: CanvasBridgeOptions,
 ): T {
   let knownRevision: number | undefined;
+  let inspectedCanvas: string | undefined;
   let externalConflict = false;
 
   const entries = Object.entries(rawTools) as Array<[string, McpToolLike]>;
 
+  const inspect = entries.find(
+    ([name]) => canonicalToolName(name) === 'canvas_inspect',
+  )?.[1];
   const taskWaitTool = entries.find(([name]) => {
     const canon = canonicalToolName(name);
     return canon === 'task_wait' || canon === 'media_wait_tasks';
@@ -508,15 +519,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
     wrapped[toolName] = {
       ...tool,
       execute: async (input: Record<string, unknown>, context?: unknown) => {
-        if (options.reserveToolStep) {
-          const reservation = await options.reserveToolStep(canon);
-          if (!reservation.allowed) {
-            throw new ToolBudgetExhaustedError(
-              reservation.used,
-              reservation.max,
-            );
-          }
-        }
+        await reserveToolStep(options, toolName);
 
         if (isCanvasWrite && externalConflict) {
           throw new CanvasConflictCircuitOpenError();
@@ -524,6 +527,22 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
 
         let effectiveInput = {...input};
 
+        if (options.verifyScene && canon === 'canvas_create_scene') {
+          if (
+            !inspectedCanvas ||
+            !knownRevision ||
+            (input.canvas_id !== undefined &&
+              input.canvas_id !== inspectedCanvas)
+          )
+            throw new Error('canvas_inspect_required');
+          effectiveInput.canvas_id = inspectedCanvas;
+          if (
+            input.expected_revision !== undefined &&
+            input.expected_revision !== knownRevision
+          )
+            throw new CanvasConflictCircuitOpenError();
+          effectiveInput.expected_revision = knownRevision;
+        }
         if (REBASABLE_CANVAS_WRITES.has(canon) && knownRevision !== undefined) {
           if (
             typeof effectiveInput.expectedRevision === 'number' &&
@@ -561,7 +580,13 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         try {
           result = await originalExecute(effectiveInput, context);
         } catch (error: unknown) {
-          await options.onToolFailure?.(canon);
+          if (
+            options.signal?.aborted ||
+            error instanceof ToolBudgetExhaustedError ||
+            (error instanceof Error && error.name === 'AbortError')
+          )
+            throw error;
+          await options.onToolFailure?.(canon, error);
           if (isCanvasWrite && isCanvasConflictError(error)) {
             externalConflict = true;
           }
@@ -600,7 +625,19 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           };
         const nextRevision =
           extractRevision(parsedReceipt) ?? extractRevision(data);
-        if (nextRevision !== undefined) knownRevision = nextRevision;
+        if (
+          (isCanvasRead || isCanvasInspect || isCanvasWrite) &&
+          nextRevision !== undefined &&
+          !isResultError
+        )
+          knownRevision = nextRevision;
+        if (isCanvasInspect)
+          inspectedCanvas =
+            parsedReceipt?.writable === true &&
+            typeof parsedReceipt.canvas_id === 'string' &&
+            nextRevision
+              ? parsedReceipt.canvas_id
+              : undefined;
 
         if (isCanvasInspect && parsedReceipt) {
           externalConflict = false;
@@ -617,6 +654,28 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           parsedReceipt &&
           typeof parsedReceipt.canvas_id === 'string'
         ) {
+          if (options.verifyScene) {
+            const read = inspect?.execute?.bind(inspect);
+            if (!read || parsedReceipt.canvas_id !== inspectedCanvas)
+              throw new Error('canvas_scene_unconfirmed');
+            await verifyScene(
+              parsedReceipt,
+              effectiveInput.nodes,
+              async ids => {
+                await reserveToolStep(options, 'canvas_inspect');
+                return canvasReadData(
+                  await read(
+                    {
+                      canvas_id: parsedReceipt.canvas_id,
+                      node_ids: ids,
+                      include_edges: false,
+                    },
+                    {abortSignal: options.signal},
+                  ),
+                );
+              },
+            );
+          }
           const createdNodes = Array.isArray(parsedReceipt.created_nodes)
             ? parsedReceipt.created_nodes
                 .map(item => asRecord(item)?.node_id)

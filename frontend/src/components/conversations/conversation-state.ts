@@ -225,7 +225,28 @@ export function canRegenerateConversationRun(run: API.RunSnapshot) {
   const { state } = run;
   if (!terminalStatuses.has(state.status) || isApprovalOutcomeUnknown(state))
     return false;
-  if (state.status !== "completed") return true;
+  if (state.status !== "completed") {
+    if (
+      state.failure?.code === "plan_step_write_receipt_unconfirmed" ||
+      ("error_code" in state &&
+        state.error_code === "plan_step_write_receipt_unconfirmed")
+    )
+      return false;
+    return !run.events?.some(({ event_type, payload }) => {
+      if (
+        (event_type !== "run.failed" && event_type !== "run.cancelled") ||
+        !record(payload)
+      )
+        return false;
+      const delivery = payload.partial_delivery;
+      return (
+        record(delivery) &&
+        [delivery.confirmed_writes, delivery.unconfirmed_writes].some(
+          (count) => nonNegativeInteger(count) && count > 0,
+        )
+      );
+    });
+  }
   if (
     "workflow_run_id" in state &&
     state.workflow_run_id === `temporal:${run.root_run_id}`

@@ -18,12 +18,24 @@ import (
 
 type canvasGrantKey struct{}
 
+type canvasReceiptReader func(context.Context, domain.Grant, domain.CallIdentity) (domain.CallReceipt, error)
+
 // NewCanvasServiceMCP serves the Canvas audience with structured tool results.
-// The executor shares the existing canvas transaction and does not call Go MCP.
-func NewCanvasServiceMCP(tools []app.Tool, resolve func(context.Context, uuid.UUID) (domain.Grant, error), execute func(context.Context, string, domain.CallInput) (domain.CallReceipt, error)) http.Handler {
+func NewCanvasServiceMCP(
+	tools []app.Tool,
+	resolve func(context.Context, uuid.UUID) (domain.Grant, error),
+	execute func(context.Context, string, domain.CallInput) (domain.CallReceipt, error),
+	read canvasReceiptReader,
+) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "glowloom-canvas", Version: "1.0.0"}, nil)
+	writes := make(map[string]bool)
 	for _, tool := range tools {
 		desc := tool.Descriptor
+		writes[desc.Name] = desc.Effect == "write"
+		meta := mcp.Meta{"effect": desc.Effect, "roles": desc.Roles, "billable": false}
+		if desc.Replay != "" && desc.ContractVersion != "" {
+			meta[capabilityMeta] = capabilityContract(desc)
+		}
 		annotations := annotationsForTool(desc)
 		if desc.Name == "delete_elements" {
 			annotations.DestructiveHint = boolPtr(true)
@@ -31,7 +43,7 @@ func NewCanvasServiceMCP(tools []app.Tool, resolve func(context.Context, uuid.UU
 		server.AddTool(&mcp.Tool{
 			Name: desc.Name, Description: desc.Description, InputSchema: desc.Parameters,
 			Annotations: annotations,
-			Meta:        mcp.Meta{"effect": desc.Effect, "roles": desc.Roles, "billable": false},
+			Meta:        meta,
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			grant, ok := ctx.Value(canvasGrantKey{}).(domain.Grant)
 			if !ok || grant.Scope.CanvasID == nil {
@@ -47,10 +59,14 @@ func NewCanvasServiceMCP(tools []app.Tool, resolve func(context.Context, uuid.UU
 			if err := json.Unmarshal(args, &identity); err != nil || (desc.Effect == "write" && strings.TrimSpace(identity.OperationID) == "") {
 				return canvasToolError("invalid_canvas_input", nil), nil
 			}
-			callID := resolveMCPCallID(args)
+			callID, contractErr := resolveVersionedCall(grant.RootRunID, desc, req.Params, args)
+			if contractErr != nil {
+				return canvasToolError("capability_contract_mismatch", nil), nil
+			}
+			inputHash := domain.Hash(args)
 			result, err := execute(ctx, desc.Name, domain.CallInput{
 				Grant: grant, Input: args,
-				Call: domain.CallIdentity{TaskID: grant.RootRunID.String(), CallID: callID.String(), CheckpointID: grant.SubmissionID.String(), Attempt: 1, ContractVersion: desc.ContractVersion, InputHash: domain.Hash(args)},
+				Call: domain.CallIdentity{TaskID: grant.RootRunID.String(), CallID: callID.String(), CheckpointID: grant.SubmissionID.String(), Attempt: 1, ContractVersion: desc.ContractVersion, InputHash: inputHash},
 			})
 			if err != nil {
 				switch {
@@ -67,8 +83,18 @@ func NewCanvasServiceMCP(tools []app.Tool, resolve func(context.Context, uuid.UU
 			if result.Status != domain.CallStatusCompleted {
 				return canvasToolError("invalid_canvas_input", result.Result), nil
 			}
-			return &mcp.CallToolResult{Content: []mcp.Content{}, StructuredContent: result.Result}, nil
+			out := &mcp.CallToolResult{Content: []mcp.Content{}, StructuredContent: result.Result}
+			if desc.Effect == "write" {
+				out.Meta = verifiedToolReceipt(result, grant, desc.Name, callID, inputHash)
+				if out.Meta == nil {
+					return nil, errors.New("canvas_receipt_unconfirmed")
+				}
+			}
+			return out, nil
 		})
+	}
+	if read != nil {
+		registerCanvasReceipts(server, read, writes)
 	}
 	stream := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
 	concurrency := make(chan struct{}, 64)
@@ -107,6 +133,36 @@ func NewCanvasServiceMCP(tools []app.Tool, resolve func(context.Context, uuid.UU
 		w.Header().Set("Cache-Control", "no-store")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		stream.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), canvasGrantKey{}, grant)))
+	})
+}
+
+// A receipt is a resource for recovery, not an executable tool for the model.
+func registerCanvasReceipts(server *mcp.Server, read canvasReceiptReader, writes map[string]bool) {
+	const prefix = "glowloom://canvas/receipts/"
+	server.AddResourceTemplate(&mcp.ResourceTemplate{Name: "canvas_receipt", URITemplate: prefix + "{call_id}/{input_hash}", MIMEType: "application/json"}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		grant, ok := ctx.Value(canvasGrantKey{}).(domain.Grant)
+		uri := req.Params.URI
+		id, digest, found := strings.Cut(strings.TrimPrefix(uri, prefix), "/")
+		parsed, err := uuid.Parse(id)
+		if !ok || grant.Scope.CanvasID == nil || !found || err != nil || parsed == uuid.Nil || parsed.String() != id || len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+			return nil, mcp.ResourceNotFoundError(uri)
+		}
+		call := domain.CallIdentity{TaskID: grant.RootRunID.String(), CallID: id, CheckpointID: grant.SubmissionID.String(), Attempt: 1, ContractVersion: "v1", InputHash: digest}
+		receipt, err := read(ctx, grant, call)
+		if err != nil || receipt.Kind != "tool" || !writes[receipt.Name] || receipt.Status != domain.CallStatusCompleted || receipt.Call != call || receipt.RootRunID != grant.RootRunID || receipt.SubmissionID != grant.SubmissionID || receipt.ReceiptID == uuid.Nil {
+			return nil, mcp.ResourceNotFoundError(uri)
+		}
+		var target struct {
+			CanvasID uuid.UUID `json:"canvas_id"`
+		}
+		if json.Unmarshal(receipt.Result, &target) != nil || target.CanvasID != *grant.Scope.CanvasID {
+			return nil, mcp.ResourceNotFoundError(uri)
+		}
+		body, err := json.Marshal(receipt)
+		if err != nil {
+			return nil, err
+		}
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "application/json", Text: string(body)}}}, nil
 	})
 }
 

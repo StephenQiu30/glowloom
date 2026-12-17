@@ -55,6 +55,8 @@ const {
   ApprovalConfirmationDeclined,
   ApprovalReceiptError,
 } = await import('../src/infrastructure/go-business/approval.client.js');
+const {reconcileInterrupted} =
+  await import('../src/modules/session/session-recovery.service.js');
 const {HitlRepository} = await import('../src/modules/hitl/hitl.repository.js');
 const {HitlCheckpointService} =
   await import('../src/modules/hitl/hitl-checkpoint.service.js');
@@ -849,7 +851,8 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       ).toBeUndefined();
       let reads = 0;
       for (let i = 0; i < 2; i++) {
-        await store.checkpoints.reconcileInterrupted(
+        await reconcileInterrupted(
+          store.checkpoints,
           runId,
           async checkpoint => {
             reads++;
@@ -861,6 +864,284 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       expect(reads).toBe(1);
     });
 
+    it('keeps confirmed writes when a different receipt is missing, without exposing private checkpoints', async () => {
+      const input = await draft(),
+        owner = randomUUID();
+      const resources = async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      });
+      const {runId, acceptedRevision} = await store.admitRun(
+        input,
+        owner,
+        30000,
+        resources,
+      );
+      const ops: import('../src/infrastructure/go-business/operation-receipt.client.js').OperationCheckpoint[] =
+        ['a', 'b', 'c'].map(c => ({
+          key: c.repeat(64),
+          inputHash: c.repeat(64),
+          callId: randomUUID(),
+          name: 'script_save',
+          contractVersion: 'v1' as const,
+        }));
+      for (const op of ops)
+        await store.checkpoints.recordRunOperation(runId, owner, op);
+      const known = randomUUID(),
+        found = randomUUID();
+      await store.checkpoints.recordRunOperation(runId, owner, ops[2]!, known);
+      await store.checkpoints.recordRunOperation(runId, owner, ops[2]!, known);
+      await expect(
+        store.checkpoints.recordRunOperation(
+          runId,
+          owner,
+          ops[2]!,
+          randomUUID(),
+        ),
+      ).rejects.toThrow('receipt_conflict');
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      const lookup = jest.fn(async (op: (typeof ops)[number]) => {
+        if (op.key === ops[0]!.key) throw new Error('unconfirmed');
+        return found;
+      });
+      const code = await reconcileInterrupted(store.checkpoints, runId, lookup);
+      expect(code).toBe('plan_step_write_receipt_unconfirmed');
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(lookup).toHaveBeenCalledWith(ops[1]!);
+      expect(await db.db.planStep.findFirst({where: {runId}})).toMatchObject({
+        operations: {[ops[1]!.key]: {receiptId: found}},
+      });
+      const finish = () =>
+        store.transitionRun(
+          runId,
+          ['running'],
+          'failed',
+          'run.failed',
+          {code},
+          {errorCode: code, expired: true},
+        );
+      const events = (await Promise.all([finish(), finish()])).flat();
+      expect(events.map(e => e.event)).toEqual([
+        'message.completed',
+        'run.failed',
+      ]);
+      expect(events[1]?.data.partial_delivery).toMatchObject({
+        confirmed_writes: 2,
+        unconfirmed_writes: 1,
+      });
+      const view = await service.getRun(input.identity, runId);
+      const messages = view.messages_page.items.filter(
+        m => m.kind === 'assistant',
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0]?.content).toContain('已确认 2 项写入');
+      expect(messages[0]?.content).toContain('1 项写入待核实');
+      for (const secret of [found, known, ops[0]!.callId, ops[1]!.inputHash])
+        expect(JSON.stringify(view)).not.toContain(secret);
+      await expect(
+        store.admitRun(
+          {
+            ...input,
+            requestId: randomUUID(),
+            retryOfRunId: runId,
+            expectedExecutionRevision: acceptedRevision,
+          },
+          owner,
+          30000,
+          resources,
+        ),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+    });
+
+    it('delivers completed steps and confirmed effects on expiry without replaying an incomplete step', async () => {
+      const input = await draft(),
+        owner = randomUUID(),
+        planId = randomUUID();
+      const resources = async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      });
+      const {runId, acceptedRevision} = await store.admitRun(
+        input,
+        owner,
+        30000,
+        resources,
+      );
+      for (const [ordinal, state] of [
+        'completed',
+        'running',
+        'pending',
+      ].entries()) {
+        const stepId = 'S' + (ordinal + 1);
+        await db.db.planStep.create({
+          data: {
+            runId,
+            planId,
+            version: 1,
+            ordinal,
+            state,
+            stepId,
+            definition: {
+              stepId,
+              title: ['检查连续性', '修改第三镜', '提交生成'][ordinal]!,
+              kind: 'tool',
+              role: 'producer',
+              dependsOn: [],
+              goal: 'private-instruction',
+            },
+            capabilityDigest: 'b'.repeat(64),
+            outputText: ordinal === 0 ? 'private-output' : null,
+          },
+        });
+      }
+      const op = {
+        key: 'b'.repeat(64),
+        inputHash: 'c'.repeat(64),
+        name: 'script_save',
+        callId: randomUUID(),
+        contractVersion: 'v1' as const,
+      };
+      await store.checkpoints.recordOperation(
+        runId,
+        owner,
+        planId,
+        1,
+        'S2',
+        op,
+      );
+      await store.checkpoints.recordOperation(
+        runId,
+        owner,
+        planId,
+        1,
+        'S2',
+        op,
+        randomUUID(),
+      );
+      await store.appendEvent(
+        runId,
+        'plan.step.updated',
+        {
+          plan_id: planId,
+          version: 1,
+          step_id: 'S1',
+          status: 'completed',
+          output_summary: '第三镜服装与前镜一致',
+        },
+        owner,
+      );
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      const coordinator = createCoordinator();
+      try {
+        coordinator.startRecovery();
+        await retryAssertion(
+          async () =>
+            expect(
+              (await service.getRun(input.identity, runId)).state.status,
+            ).toBe('failed'),
+          {timeout: 2000},
+        );
+      } finally {
+        await coordinator.stopRecovery();
+      }
+      const view = await service.getRun(input.identity, runId);
+      const failed = view.events.find(
+        e => e.event_type === 'run.failed',
+      )!.payload;
+      expect(failed).toMatchObject({
+        code: 'plan_step_interrupted',
+        partial_delivery: {confirmed_writes: 1, unconfirmed_writes: 0},
+        task_plan: {
+          plan_id: planId,
+          steps: [
+            {
+              step_id: 'S1',
+              status: 'completed',
+              output_summary: '第三镜服装与前镜一致',
+            },
+            {step_id: 'S2', status: 'failed'},
+            {step_id: 'S3', status: 'pending'},
+          ],
+        },
+      });
+      const msg = view.messages_page.items.find(
+        m => m.kind === 'assistant',
+      )!.content;
+      expect(msg).toContain('检查连续性');
+      expect(msg).toContain('修改第三镜');
+      expect(msg).toContain('提交生成');
+      expect(JSON.stringify(view)).not.toContain('private-');
+      await expect(
+        store.admitRun(
+          {
+            ...input,
+            requestId: randomUUID(),
+            retryOfRunId: runId,
+            expectedExecutionRevision: acceptedRevision,
+          },
+          owner,
+          30000,
+          resources,
+        ),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+    });
+
+    it('preserves one partial delivery on stop and fences receipts arriving after cancellation', async () => {
+      const input = await draft(),
+        owner = randomUUID();
+      const {runId} = await store.admitRun(input, owner, 30000, async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      }));
+      const op = {
+        key: 'f'.repeat(64),
+        inputHash: 'd'.repeat(64),
+        name: 'canvas_create',
+        callId: randomUUID(),
+        contractVersion: 'v1' as const,
+      };
+      await store.checkpoints.recordRunOperation(runId, owner, op);
+      await db.db.serviceRun.update({
+        where: {id: runId},
+        data: {leaseUntil: new Date(0)},
+      });
+      const late = randomUUID();
+      await reconcileInterrupted(store.checkpoints, runId, async () => {
+        // The owner lookup must not hold a database lock.
+        const events = await store.transitionRun(
+          runId,
+          ['running'],
+          'cancelled',
+          'run.cancelled',
+        );
+        expect(events.at(-1)?.data.partial_delivery).toMatchObject({
+          confirmed_writes: 0,
+          unconfirmed_writes: 1,
+        });
+        return late;
+      });
+      const row = await db.db.planStep.findFirstOrThrow({where: {runId}});
+      expect(JSON.stringify(row.operations)).not.toContain(late);
+      expect((await service.getRun(input.identity, runId)).state.status).toBe(
+        'cancelled',
+      );
+      expect(
+        await store.transitionRun(
+          runId,
+          ['running'],
+          'failed',
+          'run.failed',
+          {},
+          {expired: true},
+        ),
+      ).toEqual([]);
+    });
     it('refuses a new submission when the previous write receipt is unknown', async () => {
       const input = await draft(),
         owner = randomUUID();
@@ -941,7 +1222,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         await store.checkpoints.reclaim(runId, randomUUID(), 30000),
       ).toBeUndefined();
       expect(
-        await store.checkpoints.reconcileInterrupted(runId, async () => {
+        await reconcileInterrupted(store.checkpoints, runId, async () => {
           throw new Error('unknown');
         }),
       ).toBe('plan_step_write_receipt_unconfirmed');
@@ -954,7 +1235,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
       for (let i = 0; i < 2; i++)
         expect(
-          await store.checkpoints.reconcileInterrupted(runId, lookup),
+          await reconcileInterrupted(store.checkpoints, runId, lookup),
         ).toBe('plan_step_interrupted');
       expect(reads).toBe(1);
       expect(await db.db.planStep.findUniqueOrThrow({where})).toMatchObject({

@@ -37,6 +37,7 @@ import (
 	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
 	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
@@ -112,6 +113,18 @@ func canvasAccessFixture(t *testing.T, db *gorm.DB, origin string) (*identity.Au
 }
 
 func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
+	runCanvasMCP(t, false)
+}
+
+// Runs the actual Pi producer against local inference and the Canvas service.
+func TestLocalCanvasAgent(t *testing.T) {
+	if os.Getenv("GLOWLOOM_TEST_LOCAL_MODEL_ORIGIN") == "" {
+		t.Skip("requires a local inference server")
+	}
+	runCanvasMCP(t, true)
+}
+
+func runCanvasMCP(t *testing.T, localModel bool) {
 	ctx := t.Context()
 	db := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
 	auth, login, actor := canvasAccessFixture(t, db, liveOrigin)
@@ -175,8 +188,31 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	live.Register(ctx, legacy.Group("/api"))
 	writer := agentwire.NewBoundary(db, nil).WithCanvasRuntime(privateRuntime).WithCanvasNotification(live.Notify)
 	writer.Store = writer.Store.ForCanvasGrants()
-	legacy.Any("/internal/canvas-mcp", gin.WrapH(agenthttp.NewCanvasServiceMCP(writer.CanvasMCPTools(), authority.ResolveCanvasGrant, writer.AtomicCanvasTool)))
-	server := httptest.NewServer(legacy)
+	legacy.Any("/internal/canvas-mcp", gin.WrapH(agenthttp.NewCanvasServiceMCP(writer.CanvasMCPTools(), authority.ResolveCanvasGrant, writer.AtomicCanvasTool,
+		func(ctx context.Context, grant domain.Grant, call domain.CallIdentity) (domain.CallReceipt, error) {
+			return writer.Store.ReadCall(ctx, grant.RootRunID, grant.SubmissionID, call)
+		})))
+	var dropAck atomic.Bool
+	var lostAck atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !dropAck.Load() || r.Method != http.MethodPost || r.URL.Path != "/internal/canvas-mcp" {
+			legacy.ServeHTTP(w, r)
+			return
+		}
+		// The actual transaction and notification finish. Only its HTTP response is lost.
+		response := httptest.NewRecorder()
+		legacy.ServeHTTP(response, r)
+		if bytes.Contains(response.Body.Bytes(), []byte("glowloom.dev/receipt")) && dropAck.CompareAndSwap(true, false) {
+			lostAck.Store(true)
+			http.Error(w, "upstream response lost", http.StatusBadGateway)
+			return
+		}
+		for key, values := range response.Header() {
+			w.Header()[key] = values
+		}
+		w.WriteHeader(response.Code)
+		_, _ = w.Write(response.Body.Bytes())
+	}))
 	t.Cleanup(server.Close)
 	cookies := &http.Request{Header: make(http.Header)}
 	cookies.Header.Set("Origin", liveOrigin)
@@ -211,13 +247,32 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	}
 	require.Equal(t, "create_scene", tool)
 	operationID := uuid.NewString()
-	params := &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation_id": operationID, "nodes": []map[string]any{{"ref": "card-1", "kind": "text", "title": "独立服务创建", "text": "可持久化节点"}}}}
+	seed := "可持久化节点"
+	if localModel {
+		seed = "连戏道具：蓝伞。两张卡都要原样写出这两个字。"
+	}
+	params := &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"operation_id": operationID, "nodes": []map[string]any{{"ref": "card-1", "kind": "text", "title": "独立服务创建", "text": seed}}}}
 	result, err := toolSession.CallTool(ctx, params)
 	require.NoError(t, err)
 	require.False(t, result.IsError, "%+v", result)
 	payload, err := json.Marshal(result.StructuredContent)
 	require.NoError(t, err)
 	require.Contains(t, string(payload), "created_nodes")
+	// Query only the original receipt, fenced by the current grant and input digest.
+	rawInput, err := json.Marshal(params.Arguments)
+	require.NoError(t, err)
+	uri := "glowloom://canvas/receipts/" + operationID + "/" + domain.Hash(rawInput)
+	original, err := toolSession.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+	require.NoError(t, err)
+	require.Len(t, original.Contents, 1)
+	var recovered domain.CallReceipt
+	require.NoError(t, json.Unmarshal([]byte(original.Contents[0].Text), &recovered))
+	require.Equal(t, operationID, recovered.Call.CallID)
+	require.Equal(t, admission.RootRunID, recovered.RootRunID)
+	require.NotEqual(t, uuid.Nil, recovered.ReceiptID)
+	require.JSONEq(t, string(payload), string(recovered.Result))
+	_, err = toolSession.ReadResource(ctx, &mcp.ReadResourceParams{URI: "glowloom://canvas/receipts/" + operationID + "/" + strings.Repeat("0", 64)})
+	require.Error(t, err)
 	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	update, _, _, err := readPerformancePacket(readCtx, socket, "yjs_delta")
@@ -249,6 +304,64 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	require.Len(t, lateJoin.State.Document.Nodes, 1)
 	require.Equal(t, "独立服务创建", lateJoin.State.Document.Nodes[0].Title)
 	require.Equal(t, joined.State.CommitSeq+1, lateJoin.State.CommitSeq)
+	if localModel {
+		dropAck.Store(true)
+		const goal = "先读取当前画布，保留已有节点。为一场雨夜的告别新增两张文字分镜卡，必须一次批量写入画布。第一张标题为候车亭，第二张标题为末班车。分别写原创的画面、景别与人物动作，两镜都必须原样写出原卡指定的连戏道具，包括颜色。只做文字，不生成媒体。写入后简短汇报。"
+		runCtx, stop := context.WithTimeout(ctx, 3*time.Minute)
+		defer stop()
+		command := exec.CommandContext(runCtx, "node", "tests/local-canvas-agent.mjs")
+		command.Dir = "../../../agent"
+		command.Env = []string{
+			"PATH=" + os.Getenv("PATH"),
+			"GLOWLOOM_TEST_LOCAL_MODEL_ORIGIN=" + os.Getenv("GLOWLOOM_TEST_LOCAL_MODEL_ORIGIN"),
+			"GLOWLOOM_TEST_LOCAL_MODEL=" + os.Getenv("GLOWLOOM_TEST_LOCAL_MODEL"),
+			"GLOWLOOM_TEST_ACTOR=" + actor.ID.String(),
+			"GLOWLOOM_TEST_SCOPE=" + actor.ScopeID.String(),
+			"GLOWLOOM_TEST_ORG=" + actor.OrgID.String(),
+			"GLOWLOOM_TEST_PROJECT=" + admission.Scope.ProjectID.String(),
+			"GLOWLOOM_TEST_CANVAS_GOAL=" + goal,
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_ORIGIN=" + server.URL,
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_BUSINESS=" + backendHTTP.URL,
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_RUN=" + admission.RootRunID.String(),
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_ID=" + canvasID.String(),
+			"GLOWLOOM_TEST_INDEPENDENT_CANVAS_TOKEN=" + businessToken,
+		}
+		// A real editor keeps reading while the model is working, including ping frames.
+		require.NoError(t, lateSocket.CloseNow())
+		var notification performancePacket
+		var readDeltaErr error
+		readDone := make(chan struct{})
+		go func() {
+			defer close(readDone)
+			notification, _, _, readDeltaErr = readPerformancePacket(runCtx, socket, "yjs_delta")
+			if readDeltaErr == nil {
+				_ = socket.CloseNow()
+			}
+		}()
+		output, err := command.CombinedOutput()
+		t.Logf("local agent\n%s", output)
+		doc, readErr := canvasapp.NewService(canvasStore(db)).Get(ctx, actor, canvasID)
+		require.NoError(t, readErr)
+		t.Logf("dropped_write_ack=%v", lostAck.Load())
+		commit := checkAgentCanvas(t, db, admission.RootRunID, operationID, stored.Nodes[0], doc, err)
+		require.True(t, lostAck.Load())
+		select {
+		case <-readDone:
+			require.NoError(t, readDeltaErr)
+		case <-time.After(5 * time.Second):
+			t.Fatal("editor did not receive the committed batch")
+		}
+		require.NotNil(t, notification.Delta)
+		require.Len(t, notification.Delta.Updates, 1)
+		change := notification.Delta.Updates[0]
+		t.Logf("editor commit=%v", change.CommitSeq)
+		require.Equal(t, commit, int64(change.CommitSeq))
+		require.Equal(t, lateJoin.State.CommitSeq+1, change.CommitSeq)
+		for _, title := range []string{"候车亭", "末班车"} {
+			assert.Contains(t, string(change.Document), title)
+		}
+		return
+	}
 	if os.Getenv("GLOWLOOM_TEST_CANVAS_AGENT_LOOP") == "1" {
 		runCtx, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
@@ -324,4 +437,51 @@ func TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor(t *testing.T) {
 	rejected := readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "error" })
 	require.Equal(t, http.StatusUnauthorized, rejected.Status)
 	require.Equal(t, "session_invalid", rejected.Code)
+}
+
+func checkAgentCanvas(t *testing.T, db *gorm.DB, runID uuid.UUID, operationID string, original canvasdomain.Node, doc canvasdomain.Document, commandErr error) int64 {
+	t.Helper()
+	var receipts []struct {
+		CallID     string
+		ReceiptID  uuid.UUID
+		Status     string
+		Created    int
+		CommitSeq  int64
+		CostMicros int64
+	}
+	require.NoError(t, db.WithContext(t.Context()).Raw(`SELECT call_id, receipt_id, status, (result->>'created_count')::int AS created,
+			(result->>'commit_seq')::bigint AS commit_seq, cost_micros
+			FROM agent_business.call_receipt WHERE root_run_id=? AND name='create_scene' AND call_id<>?`, runID, operationID).Scan(&receipts).Error)
+	t.Logf("run=%s canvas=%s persisted_nodes=%d receipts=%+v", runID, doc.ID, len(doc.Nodes), receipts)
+	got := make(map[string]string)
+	originalFound := false
+	for _, node := range doc.Nodes {
+		if node.ID == original.ID {
+			originalFound = true
+			require.Equal(t, original.Title, node.Title)
+			require.Equal(t, original.Config, node.Config)
+			continue
+		}
+		require.NotNil(t, node.Config.Composer)
+		var body strings.Builder
+		for _, paragraph := range node.Config.Composer.Document.Content {
+			for _, span := range paragraph.Content {
+				body.WriteString(span.Text)
+			}
+			body.WriteByte('\n')
+		}
+		got[node.Title] = strings.TrimSpace(body.String())
+		t.Logf("node=%s title=%s text=%q", node.ID, node.Title, got[node.Title])
+	}
+	require.NoError(t, commandErr)
+	require.Len(t, receipts, 1)
+	require.Equal(t, "completed", receipts[0].Status)
+	require.Equal(t, 2, receipts[0].Created)
+	require.Zero(t, receipts[0].CostMicros)
+	require.Len(t, doc.Nodes, 3)
+	require.True(t, originalFound)
+	for _, title := range []string{"候车亭", "末班车"} {
+		assert.Contains(t, got[title], "蓝伞")
+	}
+	return receipts[0].CommitSeq
 }

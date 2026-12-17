@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
 
 func emptyCanvasDocument() canvasdomain.Document {
@@ -20,6 +21,21 @@ func emptyCanvasDocument() canvasdomain.Document {
 		Revision:         1,
 		Nodes:            []canvasdomain.Node{},
 		Edges:            []canvasdomain.Edge{},
+	}
+}
+
+func TestCanvasMCPComposerPreview(t *testing.T) {
+	draft := prompt.NewTextDraft("蓝伞\n站台")
+	node := canvasdomain.Node{NodeType: canvasdomain.NodeTypeText, Config: canvasdomain.NodeConfig{Composer: &draft}}
+	if got := extractNodeTextPreview(node, 2); got != "蓝伞…" {
+		t.Fatalf("preview = %q", got)
+	}
+	if got := extractNodeTextPreview(node, 0); got != "蓝伞\n站台" {
+		t.Fatalf("detail = %q", got)
+	}
+	node.NodeType = canvasdomain.NodeTypeImage
+	if got := extractNodeTextPreview(node, 0); got != "" {
+		t.Fatalf("unexpected media prompt = %q", got)
 	}
 }
 

@@ -443,6 +443,31 @@ it.each([
     expect(c.retry).not.toHaveBeenCalled();
   },
 );
+it.each([
+  { confirmed_writes: 1, unconfirmed_writes: 0 },
+  { confirmed_writes: 0, unconfirmed_writes: 1 },
+])(
+  "shows partial delivery without offering a repeat of the entire run",
+  (partial) => {
+    const c = controller();
+    const run = c.runMap.old!;
+    run.snapshot = {
+      ...run.snapshot,
+      events: [
+        { event_type: "run.failed", payload: { partial_delivery: partial } },
+      ],
+    };
+    const text = partial.confirmed_writes
+      ? "已确认 1 项写入。"
+      : "1 项写入待核实，请勿重复提交。";
+    run.messages[0]!.content = text;
+    render(
+      <ConversationThread conversation={c} projectID="project" writable />,
+    );
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
+  },
+);
 it("keeps an ordinary failed reply retryable without showing reconciliation", () => {
   const c = controller();
   c.runMap.old!.messages = [];

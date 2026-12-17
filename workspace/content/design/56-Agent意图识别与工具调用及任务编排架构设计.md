@@ -178,12 +178,16 @@ export interface IntentClassification {
 
 1. **错误分类**：
    - `validation_error`（Zod/参数错误或 Canvas MCP 返回 `{ errors: [...] }`）：返回结构化修复提示（列出缺失/非法字段与规范样例），引导模型下一步自修复，不计入网络故障熔断。
-   - `transient_error`（网络超时、`429`/`502`/`503`）：仅当 `effect === 'read'` 时执行最多 `2` 次指数退避重试（`300ms` → `900ms`）；`effect === 'write'` **严禁自动重试**，防止非幂等重复副作用。
+   - `transient_error`（网络超时、`429`/`502`/`503`）：仅对获准重放的只读工具执行有界退避。默认最多重发两次，间隔 300 ms、900 ms。写入、收费、审批确认及读写属性未知的工具均不得自动重发。
    - `conflict_error`（如 `revision_conflict` / `canvas_context_changed`）：交由既有 `canvas-bridge` 修订自动重基与熔断保护，超过阈值引导先 `canvas_inspect`。
    - `permission_or_billing_error`：立即透传不可恢复错误或转交 Temporal HITL 审批。
 2. **观测回传**：每次工具执行记录 `{ toolName, effect, durationMs, retryCount, errorCategory }` 并同步上报 Langfuse Span 与 `tool.completed` SSE 载荷。
 
 ---
+
+**工具回放合同**。沿用 [MCP 与 Pi 基线](../../PROJECT.md#agent-protocol-standards) 和 Go 的 v1 能力描述。工具获准调用后，[工具策略](../../../agent/src/modules/tool-calling/tool-policy.service.ts)再检查 `effect` 与 `replay`。内部旧版只读工具未声明回放属性时沿用原策略。外部 MCP 的 `readOnlyHint` 只参与只读准入，默认串行、单次调用。仅受信注册文件中对应项目的 `servers[].tools[].replay` 为 `safe` 或 `idempotent` 时才可开启安全读重试。显式 `unsafe` 优先。修改配置会改变绑定摘要，已受理的任务须复核绑定。旧版本严格校验注册文件，回退时先移除新增的可选字段。
+
+[运行装配](../../../agent/src/modules/mcp/run-tools.service.ts)按 Run 包装一次 MCP 调用。Pi、专家委派和会话计划共用可重放读的判据。工具重发前复核取消、实时授权和持久预算，失败后停止派发。领域降级及证据处理只接收最终结果，观测故障不触发重发。Temporal 的计划调度仍只放行冻结的步骤。
 
 ### 4.3 动态任务规划与 DAG 拓扑编排引擎（覆盖 `FR-ORCH-05`、`FR-ORCH-06`）
 
@@ -369,6 +373,10 @@ sequenceDiagram
 ```
 
 私有表 `agent.plan_steps` 保留定义、顺序、能力摘要、完整步骤输出和操作标识。上线前按 [Agent schema](../../../backend/db/schema/18-agent-runtime.sql) 由数据库管理员为存量库补表及角色权限。恢复须核对会话版本、取消指令、能力和租约。已完成步骤从私有记录回读，展示摘要不能作为执行输入。审批移交与等待事件同事务提交，后续由原审批工作流处理。普通执行中断后只查询原回执，单个工具完成不足以证明整个步骤完成。未知结果停止自动执行。
+
+**原操作核对与部分交付**。[会话恢复](../../../agent/src/modules/session/session-recovery.service.ts)先尝试从可恢复的步骤边界继续。无法续跑时，在事务外每批并发查询最多四条原回执，单条缺失仍保存同批其他已确认结果。[检查点仓储](../../../agent/src/modules/session/plan-checkpoint.repository.ts)在过期租约和运行状态保护下核对操作键、调用身份、输入摘要、工具名和合同版本。检查点只追加已核实的回执引用。普通 Pi 写入缺少完整步骤输出时，即使查到回执也不能直接重放或将整步判为成功。
+
+失败或取消且已有成果或待核实写入时，原终态事务同时保存助手消息、计划进度与 `partial_delivery`。该可选字段含已确认写入数 `confirmed_writes`、待核实数 `unconfirmed_writes` 和已完成步骤 ID 列表 `completed_steps`。恢复时只复用已公开的步骤摘要。原始输出、输入摘要和回执标识留在私有检查点。存在写入记录的失败或取消任务禁止通过 `retry_of_run_id` 整轮重发。普通只读失败仍允许重试。该扩展沿用现有终态、消息与事件协议，旧客户端可继续读取助手消息。
 
 **会话与委派约束**。会话在执行前按步骤、专家角色、Skill 和已发现能力求交集。检索、审阅和推理仅允许读取。项目取证须在当前步骤打开原文或取得经核验的检索结果，并匹配当前 Run 登记的引用。专家完成事件在结果核验后发出。活跃 Worker 续租、预留模型或工具额度、记录执行进度、移交审批和提交终态时，数据库同时检查持有者、运行状态和租约有效期。已移交的等待事件改以原审批工作流和等待状态校验。
 

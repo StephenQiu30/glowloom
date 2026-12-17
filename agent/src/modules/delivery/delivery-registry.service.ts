@@ -43,6 +43,7 @@ export class DeliveryRegistryService {
           : {valid: false, reason: 'Expected non-empty text output'};
       },
     });
+    this.register({...this.get('text'), kind: 'canvas-scene'});
     this.register({
       kind: 'json-string-list',
       validate(output) {

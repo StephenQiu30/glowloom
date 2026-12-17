@@ -154,6 +154,44 @@ it('rechecks the domain grant at execution even after tool selection', async () 
     await run.close();
   }
 });
+it('revalidates reads before a retry and reports domain failure only after exhaustion', async () => {
+  const {options, reserve, execute} = setup();
+  const reauthorize = jest.fn(async () => domain.contract);
+  execute.mockRejectedValueOnce(new Error('timeout'));
+  const run = await openRunTools({...options, domain, reauthorize});
+  try {
+    const tools = run.forTurn(undefined).forProducer('p');
+    await expect(invoke(tools.lookup)).resolves.toMatchObject({status: 'ok'});
+    expect(run.failure).toBeUndefined();
+    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(reauthorize).toHaveBeenCalledTimes(3);
+    execute.mockRejectedValueOnce(new Error('forbidden'));
+    await expect(invoke(tools.lookup)).rejects.toMatchObject({
+      code: 'domain_dependency_unavailable',
+    });
+    expect(run.failure?.code).toBe('domain_dependency_unavailable');
+  } finally {
+    await run.close();
+  }
+});
+it('does not retry after revocation during backoff', async () => {
+  const {options, execute, reserve} = setup();
+  const reauthorize = jest
+    .fn(async () => ({...domain.contract, tools: []}) as typeof domain.contract)
+    .mockResolvedValueOnce(domain.contract)
+    .mockResolvedValueOnce(domain.contract);
+  execute.mockRejectedValueOnce(new Error('timeout'));
+  const run = await openRunTools({...options, domain, reauthorize});
+  try {
+    await expect(
+      invoke(run.forTurn(undefined).forPlan().lookup),
+    ).rejects.toMatchObject({code: 'domain_access_revoked'});
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(reserve).toHaveBeenCalledTimes(1);
+  } finally {
+    await run.close();
+  }
+});
 it('closes an acquired Go session when external discovery fails', async () => {
   const {options, close} = setup();
   options.registry.discover = async () => {

@@ -42,24 +42,16 @@ export function dynamicSkillToDomainSnapshot(
             ? {minEpisodes: runtime.deliveryMinEpisodes}
             : {}),
         }
-      : runtime.deliveryKind === 'shot-field'
-        ? {type: 'shot-field', description: pkg.description}
-        : runtime.deliveryKind === 'canvas-cards'
-          ? {
-              type: 'canvas-cards',
-              description: pkg.description,
-              kinds: parsedCardKinds.length > 0 ? parsedCardKinds : ['shot'],
-              ...(runtime.deliveryCount !== undefined
-                ? {count: runtime.deliveryCount}
-                : {}),
-            }
-          : {
-              type:
-                runtime.deliveryKind === 'json-string-list'
-                  ? 'json-string-list'
-                  : 'text',
-              description: pkg.description,
-            };
+      : runtime.deliveryKind === 'canvas-cards'
+        ? {
+            type: 'canvas-cards',
+            description: pkg.description,
+            kinds: parsedCardKinds.length > 0 ? parsedCardKinds : ['shot'],
+            ...(runtime.deliveryCount !== undefined
+              ? {count: runtime.deliveryCount}
+              : {}),
+          }
+        : {type: runtime.deliveryKind, description: pkg.description};
 
   const optionalTools = new Set(runtime.optionalTools);
   const servers = runtime.mcpServers;

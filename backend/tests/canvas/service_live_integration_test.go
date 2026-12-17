@@ -2,6 +2,7 @@ package canvas_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -283,8 +284,9 @@ func verifyIndependentMCPUpdateAndDelete(t *testing.T, origin string, business *
 	require.NoError(t, err)
 	require.Contains(t, string(delta.Delta.Updates[0].Document), "MCP 更新后的节点")
 
+	deleteID := uuid.NewString()
 	deleteParams := &mcp.CallToolParams{Name: "delete_elements", Arguments: map[string]any{
-		"operation_id": uuid.NewString(), "expected_revision": head.Revision + 1, "node_ids": []string{node.String()},
+		"operation_id": deleteID, "expected_revision": head.Revision + 1, "node_ids": []string{node.String()},
 	}}
 	deleted, err := client.CallTool(ctx, deleteParams)
 	require.NoError(t, err)
@@ -295,6 +297,17 @@ func verifyIndependentMCPUpdateAndDelete(t *testing.T, origin string, business *
 	replayed, err := client.CallTool(ctx, deleteParams)
 	require.NoError(t, err)
 	require.Equal(t, deleted.StructuredContent, replayed.StructuredContent)
+	body, err := json.Marshal(deleteParams.Arguments)
+	require.NoError(t, err)
+	recovered, err := client.ReadResource(ctx, &mcp.ReadResourceParams{URI: "glowloom://canvas/receipts/" + deleteID + "/" + agentdomain.Hash(body)})
+	require.NoError(t, err)
+	require.Len(t, recovered.Contents, 1)
+	var receipt agentdomain.CallReceipt
+	require.NoError(t, json.Unmarshal([]byte(recovered.Contents[0].Text), &receipt))
+	require.Equal(t, run, receipt.RootRunID)
+	require.Equal(t, deleteID, receipt.Call.CallID)
+	require.Equal(t, "delete_elements", receipt.Name)
+	require.NotEqual(t, uuid.Nil, receipt.ReceiptID)
 }
 
 func verifyIndependentMediaReference(t *testing.T, backendDB, canvasDB *gorm.DB, store *pgcanvas.Store, authority *canvaswire.AuthorityClient, lifecycle *canvaswire.LifecycleClient, runtime canvasapp.YjsCommandRuntime, business *agentwire.Boundary, run uuid.UUID, admission canvasapp.AccessAdmission) {

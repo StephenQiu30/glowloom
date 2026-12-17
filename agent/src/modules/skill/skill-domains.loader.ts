@@ -31,6 +31,7 @@ const outputType = z.union([
     minEpisodes: z.int().min(1).max(8).optional(),
   }),
   z.strictObject({type: z.literal('shot-field'), description}),
+  z.strictObject({type: z.literal('canvas-scene'), description}),
   z.strictObject({
     type: z.literal('canvas-cards'),
     description,
@@ -116,7 +117,8 @@ const contractSchema = z
   )
   .refine(
     item =>
-      item.output.type !== 'canvas-cards' || item.scope === 'current-project',
+      !['canvas-cards', 'canvas-scene'].includes(item.output.type) ||
+      item.scope === 'current-project',
     'Canvas delivery requires project scope',
   )
   .refine(
@@ -207,7 +209,8 @@ export function validateDomainValue(
     !value.includes('\0')
   )
     return;
-  if (spec.type === 'text' && value.trim()) return;
+  if ((spec.type === 'text' || spec.type === 'canvas-scene') && value.trim())
+    return;
   if (spec.type === 'json-string-list') {
     try {
       if (

@@ -5,6 +5,7 @@ import {runIdentifier} from '../identity/run-identifier.helper.js';
 import type {BusinessClientConfig} from './business-client.config.js';
 
 export type OperationCheckpoint = {
+  owner?: 'canvas';
   key: string;
   name: string;
   callId: string;

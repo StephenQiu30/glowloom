@@ -54,6 +54,29 @@ it('resolves tool scope once per plan version and rechecks changed grants on rep
   expect(Object.keys(caps.get(b).tools)).toEqual(['save']);
   expect(calls).toHaveBeenCalledTimes(2);
 });
+it('keeps a non-replayable read out of parallel dispatch and automatic replan', async () => {
+  const step = task();
+  const caps = new PlanCapabilities(new ToolPolicyService(), [], {
+    read: {
+      mcp: {_meta: {roles: ['producer'], effect: 'read', replay: 'unsafe'}},
+    },
+  });
+  const runStep = jest.fn(async () => {
+    throw new Error('timeout');
+  });
+  const result = await executeTaskPlan({
+    plan: snapshot([step]),
+    planner: new TaskPlannerService(),
+    capabilities: caps,
+    signal: new AbortController().signal,
+    goal: 'read once',
+    progress: {activate: async () => {}, update: async () => {}},
+    runStep,
+  });
+  expect(caps.get(step).readOnly).toBe(false);
+  expect(result.status).toBe('failed');
+  expect(runStep).toHaveBeenCalledTimes(1);
+});
 it('does not start an executor or replan when the previously required grant is missing', async () => {
   const step = task({allowedTools: ['removed']});
   const execute = jest.fn(async () => ({text: 'should not run'}));

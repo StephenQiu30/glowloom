@@ -37,7 +37,7 @@ func TestInternalCanvasMCPEndpointBelongsToCanvas(t *testing.T) {
 			Status: domain.CallStatusFailed,
 			Result: json.RawMessage(`{"code":"scene_validation_failed","errors":[{"path":"edges[0]","code":"sticky_note_cannot_connect"}]}`),
 		}}, nil
-	})
+	}, nil)
 	backend := gin.New()
 	agenthttp.
 		NewBusinessHandler(nil, app.Capabilities{}, strings.Repeat("b", 32)).Register(backend)

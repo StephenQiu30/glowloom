@@ -19,6 +19,7 @@ export const skillDeliveryKindSchema = z.enum([
   'evidence-review',
   'shot-field',
   'canvas-cards',
+  'canvas-scene',
 ]);
 export type SkillDeliveryKind = z.infer<typeof skillDeliveryKindSchema>;
 

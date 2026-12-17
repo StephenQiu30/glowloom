@@ -27,6 +27,7 @@ import {TokenBudgetService} from '../context/token-budget.service.js';
 import {
   ToolPolicyService,
   allowsRole,
+  canReplayRead,
   resolveToolEffect,
 } from '../tool-calling/tool-policy.service.js';
 import {
@@ -267,7 +268,9 @@ async function piTools(
     const tool = resource as ExecutableTool;
     const parameters = await asSchema(tool.inputSchema).jsonSchema;
     const effect = resolveToolEffect(resource);
-    const executionMode = effect === 'read' ? 'parallel' : 'sequential';
+    const executionMode = canReplayRead(name, resource)
+      ? 'parallel'
+      : 'sequential';
 
     tools.push({
       name,
@@ -1010,8 +1013,8 @@ export function createScopedPiProducer(
             parameters: z.toJSONSchema(delegationSchema),
             executionMode:
               resources.length === 0 &&
-              Object.values(businessToolsForRole(role)).every(
-                tool => resolveToolEffect(tool) === 'read',
+              Object.entries(businessToolsForRole(role)).every(([name, tool]) =>
+                canReplayRead(name, tool),
               )
                 ? 'parallel'
                 : 'sequential',

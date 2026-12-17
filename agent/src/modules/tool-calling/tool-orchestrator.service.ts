@@ -4,7 +4,12 @@ import type {
   IntentClassification,
   IntentDomain,
 } from '../../common/intent.types.js';
-import {resolveToolEffect, type ToolEffect} from './tool-policy.service.js';
+import {setTimeout as delay} from 'node:timers/promises';
+import {
+  canReplayRead,
+  resolveToolEffect,
+  type ToolEffect,
+} from './tool-policy.service.js';
 
 export type ToolErrorCategory =
   | 'validation_error'
@@ -167,10 +172,6 @@ export function classifyToolError(error: unknown): ToolErrorCategory {
   return 'execution_error';
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
 /**
  * Intent-Scoped Tool Pruning & Supervised Execution Layer (Design 56 §4.2):
  *
@@ -268,6 +269,8 @@ export class ToolOrchestratorService {
     options: {
       maxReadRetries?: number;
       baseRetryDelayMs?: number;
+      signal?: AbortSignal;
+      beforeRetry?: (name: string) => Promise<void>;
       onTelemetry?: (event: ToolTelemetryEvent) => void;
     } = {},
   ): T {
@@ -277,6 +280,13 @@ export class ToolOrchestratorService {
     );
     const baseDelayMs = Math.max(0, options.baseRetryDelayMs ?? 300);
 
+    const report = (event: ToolTelemetryEvent) => {
+      try {
+        options.onTelemetry?.(event);
+      } catch {
+        // A tracing outage must never turn a successful call into another attempt.
+      }
+    };
     const wrapped: Record<string, unknown> = {};
     for (const [name, resource] of Object.entries(toolset)) {
       if (
@@ -289,20 +299,36 @@ export class ToolOrchestratorService {
         continue;
       }
       const effect = resolveToolEffect(resource);
+      const retries = canReplayRead(name, resource) ? maxReadRetries : 0;
       const originalExecute = (
         resource as {
           execute: (input: unknown, context?: unknown) => Promise<unknown>;
         }
-      ).execute;
+      ).execute.bind(resource);
 
       wrapped[name] = {
         ...(resource as Record<string, unknown>),
         execute: async (input: unknown, context?: unknown) => {
           const startedAt = Date.now();
           let retryCount = 0;
-          const allowedRetries = effect === 'read' ? maxReadRetries : 0;
+          const caller =
+            context &&
+            typeof context === 'object' &&
+            'abortSignal' in context &&
+            context.abortSignal instanceof AbortSignal
+              ? context.abortSignal
+              : undefined;
+          const signal =
+            caller && options.signal && caller !== options.signal
+              ? AbortSignal.any([caller, options.signal])
+              : (caller ?? options.signal);
 
           while (true) {
+            signal?.throwIfAborted();
+            if (retryCount) {
+              await options.beforeRetry?.(name);
+              signal?.throwIfAborted();
+            }
             try {
               const result = await originalExecute(input, context);
               const failed =
@@ -310,7 +336,7 @@ export class ToolOrchestratorService {
                 typeof result === 'object' &&
                 'isError' in result &&
                 result.isError === true;
-              options.onTelemetry?.({
+              report({
                 toolName: name,
                 effect: effect ?? 'unknown',
                 durationMs: Date.now() - startedAt,
@@ -323,15 +349,20 @@ export class ToolOrchestratorService {
               const category = classifyToolError(error);
               if (
                 category === 'transient_error' &&
-                retryCount < allowedRetries
+                retryCount < retries &&
+                !signal?.aborted
               ) {
                 retryCount += 1;
                 if (baseDelayMs > 0) {
-                  await sleep(baseDelayMs * Math.pow(3, retryCount - 1));
+                  await delay(
+                    baseDelayMs * Math.pow(3, retryCount - 1),
+                    undefined,
+                    {signal},
+                  );
                 }
                 continue;
               }
-              options.onTelemetry?.({
+              report({
                 toolName: name,
                 effect: effect ?? 'unknown',
                 durationMs: Date.now() - startedAt,

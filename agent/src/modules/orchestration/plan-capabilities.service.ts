@@ -3,6 +3,7 @@ import {
   type PinnedSkill,
 } from '../skill/skill-definition.loader.js';
 import {
+  canReplayRead,
   resolveToolEffect,
   type ToolPolicyService,
 } from '../tool-calling/tool-policy.service.js';
@@ -86,7 +87,7 @@ export class PlanCapabilities {
       readOnly:
         !missing &&
         step.kind !== 'approval' &&
-        entries.every(([, effect]) => effect === 'read'),
+        entries.every(([name]) => canReplayRead(name, tools[name])),
       fingerprint: [skill?.digest, entries],
     };
   }

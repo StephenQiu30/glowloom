@@ -30,6 +30,7 @@ import {
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
 import {
+  reserveToolStep,
   wrapMcpToolsetWithHarness,
   type CanvasBridgeOptions,
 } from '../tool-calling/canvas-tool-harness.adapter.js';
@@ -54,6 +55,7 @@ interface RunToolOptions {
   logger: Logger;
   policy: ToolPolicyService;
   supervisor: ToolOrchestratorService;
+  trace?: AgentRunTracer | undefined;
   signal: AbortSignal;
   domain: DomainSnapshot | undefined;
   packages: readonly PinnedSkill[];
@@ -298,10 +300,12 @@ export async function openRunTools(options: RunToolOptions) {
     const evidence = new RunEvidence();
     let persistedCanvasScene: Record<string, unknown> | undefined;
     const harnessOptions: CanvasBridgeOptions = {
+      verifyScene: domain?.contract.output.type === 'canvas-scene',
       runId,
       ...(domain
         ? {
-            onToolFailure: async (name: string) => {
+            onToolFailure: async (name: string, error?: unknown) => {
+              if (error instanceof DomainError) throw error;
               const dependency = domain.contract.tools.find(
                 tool => domainToolName(tool) === name,
               );
@@ -371,7 +375,25 @@ export async function openRunTools(options: RunToolOptions) {
         options.publish('canvas.scene.applied', payload);
       },
     };
-    const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
+    // Retry only transport calls. Domain failure and evidence are evaluated once.
+    const supervised = options.supervisor.superviseToolset(scopedTools, {
+      signal,
+      beforeRetry: name => reserveToolStep(harnessOptions, name),
+      onTelemetry: telemetry => {
+        options.trace?.recordSpan(`tool.${telemetry.toolName}`, {
+          metadata: {
+            effect: telemetry.effect,
+            durationMs: telemetry.durationMs,
+            retryCount: telemetry.retryCount,
+            ok: telemetry.ok,
+            ...(telemetry.errorCategory
+              ? {errorCategory: telemetry.errorCategory}
+              : {}),
+          },
+        });
+      },
+    });
+    const rawTools = wrapMcpToolsetWithHarness(supervised, {
       ...harnessOptions,
       observeResult: (name, result) => evidence.observe(name, result),
     });
@@ -411,10 +433,7 @@ export async function openRunTools(options: RunToolOptions) {
       );
       return withReceipts(tools, 'canvas:' + nodeId);
     }
-    function forTurn(
-      intentClassification: IntentClassification | undefined,
-      runTracer?: AgentRunTracer,
-    ) {
+    function forTurn(intentClassification: IntentClassification | undefined) {
       const prunedToolset = intentClassification
         ? options.supervisor.pruneToolsForIntent(
             modelTools,
@@ -426,29 +445,12 @@ export async function openRunTools(options: RunToolOptions) {
             totalAfter: Object.keys(modelTools).length,
             prunedCount: 0,
           };
-      const supervisedTools = (tools: Record<string, unknown>) =>
-        options.supervisor.superviseToolset(tools, {
-          onTelemetry: telemetry => {
-            runTracer?.recordSpan(`tool.${telemetry.toolName}`, {
-              metadata: {
-                effect: telemetry.effect,
-                durationMs: telemetry.durationMs,
-                retryCount: telemetry.retryCount,
-                ok: telemetry.ok,
-                ...(telemetry.errorCategory
-                  ? {errorCategory: telemetry.errorCategory}
-                  : {}),
-              },
-            });
-          },
-        });
-
       return {
         exposedCount: prunedToolset.totalAfter,
         prunedCount: prunedToolset.prunedCount,
         forProducer: (stepId: string) =>
-          withReceipts(supervisedTools(prunedToolset.tools), stepId),
-        forPlan: () => supervisedTools(modelTools),
+          withReceipts(prunedToolset.tools, stepId),
+        forPlan: () => modelTools,
       };
     }
     return {

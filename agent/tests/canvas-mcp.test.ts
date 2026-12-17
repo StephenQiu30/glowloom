@@ -207,3 +207,62 @@ describe('Canvas MCP Harness & ToolPolicy Integration', () => {
     ]);
   });
 });
+it('checks the scoped revision and reads the actual cards before publishing a scene', async () => {
+  const canvas_id = '11111111-1111-4111-8111-111111111111';
+  const node_id = '22222222-2222-4222-8222-222222222222';
+  const node = {ref: 'a', kind: 'text', title: '候车亭', text: '蓝伞'};
+  const published = jest.fn<(event: CanvasSceneAppliedEvent) => void>();
+  let text = '已被他人修改';
+  const inspect = jest.fn(async (args: Record<string, unknown>) => ({
+    structuredContent: {
+      canvas_id,
+      writable: true,
+      revision: args.node_ids ? '3' : '2',
+      details: [{id: node_id, title: node.title, text}],
+    },
+  }));
+  const write = jest.fn<
+    (input: Record<string, unknown>, context?: unknown) => Promise<unknown>
+  >(async () => ({
+    structuredContent: {
+      canvas_id,
+      status: 'written',
+      revision: '3',
+      commit_seq: '2',
+      created_count: 1,
+      created_nodes: [{ref: 'a', node_id}],
+    },
+  }));
+  const create = () =>
+    wrapMcpToolsetWithHarness(
+      {
+        canvas_inspect: {execute: inspect},
+        canvas_create_scene: {execute: write},
+      },
+      {runId: 'run', verifyScene: true, onCanvasSceneApplied: published},
+    );
+  const first = create();
+  await expect(
+    first.canvas_create_scene.execute({nodes: [node]}),
+  ).rejects.toThrow('canvas_inspect_required');
+  expect(write).not.toHaveBeenCalled();
+  await first.canvas_inspect.execute({});
+  await expect(
+    first.canvas_create_scene.execute({nodes: [node]}),
+  ).rejects.toThrow('canvas_scene_unconfirmed');
+  expect(published).not.toHaveBeenCalled();
+  text = node.text;
+  const second = create();
+  await second.canvas_inspect.execute({});
+  await second.canvas_create_scene.execute({nodes: [node]});
+  expect(write).toHaveBeenLastCalledWith(
+    expect.objectContaining({expected_revision: 2}),
+    undefined,
+  );
+  expect(published).toHaveBeenCalledWith(
+    expect.objectContaining({revision: 3, createdNodeIds: [node_id]}),
+  );
+  expect(projectCanvasReadView({revision: '9007199254740992'}).revision).toBe(
+    0,
+  );
+});

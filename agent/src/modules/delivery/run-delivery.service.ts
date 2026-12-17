@@ -124,7 +124,8 @@ export async function deliverEpisode(
 }
 
 interface ReplyOptions extends DeliveryOptions {
-  tools: DeliveryOptions['tools'] & Pick<RunTools, 'evidence' | 'missing'>;
+  tools: DeliveryOptions['tools'] &
+    Pick<RunTools, 'evidence' | 'missing' | 'scene'>;
   source: ScriptExcerptPin | undefined;
   shotChange: ShotChange | undefined;
   loadCanvasId: () => Promise<string | undefined>;
@@ -150,6 +151,11 @@ export async function deliverReply(
   let checkedDraft: ReturnType<typeof parseDraftResult>;
   if (output) {
     await tools.authorize();
+    if (output.type === 'canvas-scene' && !tools.scene)
+      throw new DomainError(
+        'domain_dependency_unavailable',
+        '尚未核实画布新增节点，请先检查原任务的写入结果。',
+      );
     if (output.type === 'evidence-review') {
       try {
         assistantText = evidence.review(assistantText, output.minEpisodes);

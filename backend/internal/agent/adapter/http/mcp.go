@@ -102,6 +102,13 @@ func resolveVersionedCall(runID uuid.UUID, desc app.ToolDescriptor, params *mcp.
 	return uuid.NewSHA1(runID, []byte("mcp:"+desc.Name+":"+desc.ContractVersion+":"+operation)), nil
 }
 
+func verifiedToolReceipt(receipt domain.CallReceipt, grant domain.Grant, name string, callID uuid.UUID, inputHash string) mcp.Meta {
+	if receipt.Status != domain.CallStatusCompleted || receipt.ReceiptID == uuid.Nil || receipt.Call.CallID != callID.String() || receipt.Call.InputHash != inputHash || receipt.RootRunID != grant.RootRunID || receipt.Name != name || receipt.SubmissionID != grant.SubmissionID {
+		return nil
+	}
+	return mcp.Meta{"glowloom.dev/receipt": map[string]any{"receipt_id": receipt.ReceiptID.String(), "call_id": receipt.Call.CallID, "input_hash": receipt.Call.InputHash, "run_id": grant.RootRunID.String()}}
+}
+
 func isTerminalMCPTaskStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "completed", "succeeded", "ready", "failed", "cancelled", "canceled":
@@ -181,8 +188,8 @@ func (h *BusinessHandler) newOfficialMCPServer() *mcp.Server {
 					Call: domain.CallIdentity{TaskID: caller.runID.String(), CallID: callID.String(), CheckpointID: grant.SubmissionID.String(), Attempt: 1, ContractVersion: tool.Descriptor.ContractVersion, InputHash: domain.Hash(args)}}
 				receipt, err := h.atomicTool(ctx, tool.Descriptor.Name, in)
 				result, execErr = receipt.CallResult, err
-				if err == nil && receipt.Status == domain.CallStatusCompleted && receipt.ReceiptID != uuid.Nil && receipt.Call.CallID == in.Call.CallID && receipt.Call.InputHash == in.Call.InputHash && receipt.RootRunID == caller.runID && receipt.Name == tool.Descriptor.Name && receipt.SubmissionID == grant.SubmissionID {
-					verified = mcp.Meta{"glowloom.dev/receipt": map[string]any{"receipt_id": receipt.ReceiptID.String(), "call_id": receipt.Call.CallID, "input_hash": receipt.Call.InputHash, "run_id": caller.runID.String()}}
+				if err == nil {
+					verified = verifiedToolReceipt(receipt, grant, tool.Descriptor.Name, callID, in.Call.InputHash)
 				}
 			case h.store == nil && tool.Execute != nil:
 				result, execErr = tool.Execute(ctx, caller.scope, callID, args)

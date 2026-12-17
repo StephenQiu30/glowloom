@@ -25,6 +25,7 @@ const endpoint = z.url().refine(value => {
         ['127.0.0.1', '[::1]'].includes(url.hostname)))
   );
 });
+const replay = z.enum(['safe', 'idempotent', 'unsafe']);
 const server = z.strictObject({
   id: z
     .string()
@@ -40,6 +41,7 @@ const server = z.strictObject({
     .array(
       z.strictObject({
         name: z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/),
+        replay: replay.optional(),
         roles: z
           .array(
             z.enum([
@@ -202,7 +204,13 @@ export class McpServiceRegistry {
                   destructiveHint: z.boolean().optional(),
                 })
                 .optional(),
-              _meta: z.object({effect: z.string().optional()}).optional(),
+              _meta: z
+                .object({
+                  effect: z.string().optional(),
+                  replay: replay.optional(),
+                  'glowloom.dev/capability': z.object({replay}).optional(),
+                })
+                .optional(),
             })
             .safeParse(tool.mcp ?? {});
           if (
@@ -217,7 +225,18 @@ export class McpServiceRegistry {
             continue;
           available[domainToolName(dependency)] = {
             ...tool,
-            mcp: {_meta: {effect: 'read', roles: grant.roles}},
+            mcp: {
+              _meta: {
+                effect: 'read',
+                roles: grant.roles,
+                replay:
+                  metadata.data._meta?.replay === 'unsafe' ||
+                  metadata.data._meta?.['glowloom.dev/capability']?.replay ===
+                    'unsafe'
+                    ? 'unsafe'
+                    : (grant.replay ?? 'unsafe'),
+              },
+            },
           };
         }
       }),

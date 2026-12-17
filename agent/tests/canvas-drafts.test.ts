@@ -247,6 +247,7 @@ it('validates required card counts before writing and only reports completed Can
       discoveredTools: {canvas_append_drafts: {...toolSchema, execute}},
       authorize: async () => domain.contract,
       missing: [],
+      scene: undefined,
       evidence: new RunEvidence(),
     },
     registry: new DeliveryRegistryService(),
@@ -254,6 +255,21 @@ it('validates required card counts before writing and only reports completed Can
     shotChange: undefined,
     loadCanvasId: async () => undefined,
   };
+  const scene = await prepareDelivery(
+    {},
+    [],
+    {
+      ...domain,
+      contract: {
+        ...domain.contract,
+        output: {type: 'canvas-scene', description: 'scene'},
+      },
+    },
+    async () => undefined,
+  );
+  await expect(
+    deliverReply('已新增两张卡片', scene, options),
+  ).rejects.toMatchObject({code: 'domain_dependency_unavailable'});
   const reply = (cards: (typeof card)[]) =>
     deliverReply(JSON.stringify({reply: 'done', cards}), delivery, options);
   await expect(reply([card, card])).rejects.toMatchObject({

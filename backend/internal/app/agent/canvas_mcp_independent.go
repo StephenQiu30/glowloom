@@ -53,6 +53,12 @@ func NewIndependentCanvasMCP(db *gorm.DB, authority CanvasGrantProjectClient, ru
 				return domain.CallReceipt{}, mapCanvasGrantError(err)
 			}
 			return runner.execute(current, name, in)
+		}, func(ctx context.Context, grant domain.Grant, call domain.CallIdentity) (domain.CallReceipt, error) {
+			current, err := receipts.admit(ctx, grant)
+			if err != nil {
+				return domain.CallReceipt{}, mapCanvasGrantError(err)
+			}
+			return receipts.ReadCall(current, grant.RootRunID, grant.SubmissionID, call)
 		})
 }
 

@@ -9,6 +9,7 @@ it('uses fresh Canvas grants and rejects redirects without forwarding them', asy
   const used = new Set<string>();
   let redirect = false;
   let redirected = 0;
+  let initialized = 0;
   const server = createServer(async (request, response) => {
     if (request.url === '/internal/agent-business/canvas-grants') {
       if (request.headers.authorization !== 'Bearer fixture-business') {
@@ -45,6 +46,7 @@ it('uses fresh Canvas grants and rejects redirects without forwarding them', asy
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const message = JSON.parse(Buffer.concat(chunks).toString());
+    if (message.method === 'initialize') initialized++;
     if (message.id === undefined) {
       response.writeHead(202).end();
       return;
@@ -80,7 +82,13 @@ it('uses fresh Canvas grants and rejects redirects without forwarding them', asy
     };
     const client = createCanvasMcpClient(config, identity);
     try {
-      expect(Object.keys(await client.listTools())).toEqual(['canvas_inspect']);
+      const [first, second] = await Promise.all([
+        client.listTools(),
+        client.listTools(),
+      ]);
+      expect(Object.keys(first)).toEqual(['canvas_inspect']);
+      expect(Object.keys(second)).toEqual(['canvas_inspect']);
+      expect(initialized).toBe(1);
       expect(used.size).toBeGreaterThanOrEqual(3);
     } finally {
       await client.disconnect();

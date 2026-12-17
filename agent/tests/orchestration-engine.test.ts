@@ -340,6 +340,72 @@ describe('ToolOrchestratorService (Design 56 §4.2)', () => {
     );
   });
 
+  it.each([
+    ['mcp__film__lookup', 'read', {}, 1],
+    ['mcp__film__lookup', 'read', {replay: 'safe'}, 3],
+    ['lookup', 'read', {replay: 'unsafe'}, 1],
+    [
+      'lookup',
+      'read',
+      {'glowloom.dev/capability': {effect: 'read', replay: 'unsafe'}},
+      1,
+    ],
+    [
+      'lookup',
+      'read',
+      {'glowloom.dev/capability': {effect: 'read', replay: 'idempotent'}},
+      3,
+    ],
+    ['unknown', undefined, {}, 1],
+    ['operation_confirm', 'read', {}, 1],
+    ['save', 'write', {replay: 'safe'}, 1],
+    ['submit', 'billable', {replay: 'safe'}, 1],
+  ] as const)(
+    'bounds %s (%s, %j) to %i attempts',
+    async (name, effect, meta, count) => {
+      const execute = jest.fn(async () => {
+        throw new Error('timeout');
+      });
+      const tools = orchestrator.superviseToolset(
+        {[name]: {mcp: {_meta: {effect, ...meta}}, execute}},
+        {baseRetryDelayMs: 0},
+      );
+      await expect(tools[name]!.execute()).rejects.toThrow('timeout');
+      expect(execute).toHaveBeenCalledTimes(count);
+    },
+  );
+  it('never repeats a successful call if telemetry fails', async () => {
+    const execute = jest.fn(async () => ({items: ['ok']}));
+    const {read} = orchestrator.superviseToolset(
+      {read: {mcp: {_meta: {effect: 'read'}}, execute}},
+      {
+        baseRetryDelayMs: 0,
+        onTelemetry: () => {
+          throw new Error('telemetry timeout');
+        },
+      },
+    );
+    await expect(read.execute()).resolves.toEqual({items: ['ok']});
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+  it('cancels retry backoff without issuing the next read', async () => {
+    const controller = new AbortController();
+    const execute = jest.fn<
+      (input: unknown, context: unknown) => Promise<never>
+    >(async () => {
+      setTimeout(() => controller.abort(), 5);
+      throw new Error('timeout');
+    });
+    const {read} = orchestrator.superviseToolset(
+      {read: {mcp: {_meta: {effect: 'read'}}, execute}},
+      {baseRetryDelayMs: 30},
+    );
+    await expect(
+      read.execute({}, {abortSignal: controller.signal}),
+    ).rejects.toMatchObject({name: 'AbortError'});
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('converts Zod validation errors into structured self-repair feedback instead of crashing', async () => {
     const schema = z.object({episode_id: z.string().uuid()});
     const supervised = orchestrator.superviseToolset({

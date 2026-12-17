@@ -1,3 +1,4 @@
+import {canvasRevision} from './canvas-receipt.helper.js';
 import type {OperationJournal} from '../../infrastructure/go-business/operation-receipt.client.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
@@ -37,9 +38,7 @@ function hasReceipt(toolName: string, result: unknown): boolean {
     return (
       typeof canvas_id === 'string' &&
       canvas_id.trim().length > 0 &&
-      ((typeof revision === 'number' &&
-        Number.isSafeInteger(revision) &&
-        revision >= 0) ||
+      (canvasRevision(revision) !== undefined ||
         (typeof operation_id === 'string' && operation_id.trim().length > 0))
     );
   }

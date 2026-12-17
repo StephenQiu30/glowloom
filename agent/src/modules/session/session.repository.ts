@@ -483,6 +483,18 @@ export class SessionStore {
               );
             }
 
+            if (
+              (original.status === 'failed' ||
+                original.status === 'cancelled') &&
+              (await this.checkpoints.hasWrites(trx, input.retryOfRunId))
+            ) {
+              throw new AgentError(
+                'revision_conflict',
+                '原任务已有写入记录，请核对已完成项后只提交剩余任务。',
+                409,
+              );
+            }
+
             const accepted = await trx.serviceRunEvent.findFirst({
               where: {
                 runId: input.retryOfRunId,
@@ -1352,15 +1364,22 @@ export class SessionStore {
     }
 
     const events: RunEvent[] = [];
+    const delivery =
+      status === 'failed' || status === 'cancelled'
+        ? await this.checkpoints.delivery(trx, runId, details.task_plan)
+        : undefined;
     const messageParts: PublicMessageView[] = [];
     if (options.reasoningText && options.reasoningText.trim().length > 0) {
       messageParts.push(
         await insertMessage(trx, runId, 'reasoning', options.reasoningText),
       );
     }
-    if (options.assistantText !== undefined) {
+    const assistantText = delivery
+      ? [options.assistantText, delivery.text].filter(Boolean).join('\n\n')
+      : options.assistantText;
+    if (assistantText !== undefined) {
       messageParts.push(
-        await insertMessage(trx, runId, 'assistant', options.assistantText),
+        await insertMessage(trx, runId, 'assistant', assistantText),
       );
     }
     if (messageParts.length > 0) {
@@ -1375,6 +1394,7 @@ export class SessionStore {
       await insertEvent(trx, runId, event, {
         root_run_id: runId,
         ...details,
+        ...delivery?.details,
       }),
     );
 

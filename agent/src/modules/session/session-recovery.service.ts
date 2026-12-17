@@ -1,6 +1,12 @@
 import type {Logger} from 'pino';
-import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
-import {lookupOperation} from '../../infrastructure/go-business/operation-receipt.client.js';
+import {
+  createCanvasMcpClient,
+  type BusinessMcpConfig,
+} from '../../infrastructure/go-business/business-mcp.client.js';
+import {
+  lookupOperation,
+  type OperationCheckpoint,
+} from '../../infrastructure/go-business/operation-receipt.client.js';
 import type {TaskPlanSnapshot} from '../orchestration/orchestration.types.js';
 import type {SessionStore} from './session.repository.js';
 import type {RunEvent, StartRunInput} from './session.types.js';
@@ -18,6 +24,36 @@ interface RecoveryOptions {
     | ((runId: string, input: StartRunInput, plan: TaskPlanSnapshot) => void)
     | undefined;
   publish: (events: RunEvent[]) => Promise<void>;
+}
+
+// This is a read of the original Go receipt. No tool execution or model replay.
+export async function reconcileInterrupted(
+  checkpoints: RecoveryOptions['store']['checkpoints'],
+  runId: string,
+  lookup: (operation: OperationCheckpoint) => Promise<string>,
+) {
+  const steps = await checkpoints.interruptedSteps(runId);
+  if (!steps.length) return 'lease_expired_recovered';
+  let unconfirmed = false;
+  for (const step of steps) {
+    // Bound simultaneous reads and preserve progress when another lookup fails.
+    const pending = step.pending;
+    for (let i = 0; i < pending.length; i += 4) {
+      const batch = pending.slice(i, i + 4);
+      const results = await Promise.allSettled(
+        batch.map(async op => ({op, receiptId: await lookup(op)})),
+      );
+      const receipts = results.flatMap(result =>
+        result.status === 'fulfilled' ? [result.value] : [],
+      );
+      if (receipts.length !== batch.length) unconfirmed = true;
+      if (receipts.length)
+        await checkpoints.recoverReceipts(runId, step, receipts);
+    }
+  }
+  return unconfirmed
+    ? 'plan_step_write_receipt_unconfirmed'
+    : 'plan_step_interrupted';
 }
 
 export class SessionRecoveryService {
@@ -95,7 +131,6 @@ export class SessionRecoveryService {
       return;
     }
 
-    let code = 'lease_expired_recovered';
     if (!isActive(runId)) {
       const recovered =
         resume && (await store.checkpoints.reclaim(runId, owner, leaseMs));
@@ -104,18 +139,27 @@ export class SessionRecoveryService {
         resume(runId, recovered.input, recovered.plan);
         return;
       }
-      // A write without a resumable checkpoint can only be reconciled by its original receipt.
-      const signal = AbortSignal.any([
-        this.shutdown.signal,
-        AbortSignal.timeout(5000),
-      ]);
-      code = await store.checkpoints.reconcileInterrupted(
-        runId,
-        async op =>
-          (await lookupOperation(mcpConfig, runId, op, signal)).receipt_id,
-      );
-      if (this.stopped) return;
     }
+    const signal = AbortSignal.any([
+      this.shutdown.signal,
+      AbortSignal.timeout(5000),
+    ]);
+    const canvas =
+      mcpConfig.canvasMcpOrigin && mcpConfig.enableCanvasMcp !== false
+        ? createCanvasMcpClient(mcpConfig, {runId})
+        : undefined;
+    const code = await reconcileInterrupted(
+      store.checkpoints,
+      runId,
+      async op => {
+        if (op.owner === 'canvas') {
+          if (!canvas) throw new Error('canvas_receipt_unavailable');
+          return (await canvas.readCanvasReceipt(op, signal)).receipt_id;
+        }
+        return (await lookupOperation(mcpConfig, runId, op, signal)).receipt_id;
+      },
+    ).finally(() => canvas?.disconnect());
+    if (this.stopped) return;
     await publish(
       await store.transitionRun(
         runId,

@@ -451,7 +451,6 @@ export class RootAgent {
       explicitlySelected,
       hasDeliveryTarget,
       emit,
-      trace,
     } = this.options;
     this.phase = 'context.load';
     const snapshot = await runContext.load();
@@ -474,7 +473,7 @@ export class RootAgent {
       intentClassification,
       tools.missing,
     );
-    const scoped = tools.forTurn(intentClassification, trace);
+    const scoped = tools.forTurn(intentClassification);
     const {context} = turn;
     const orchestrationAudit: OrchestrationAuditSummary | undefined =
       intentClassification

@@ -2,6 +2,7 @@ import {
   operationCheckpoint,
   lookupOperation,
   type OperationJournal,
+  type OperationCheckpoint,
 } from './operation-receipt.client.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -72,7 +73,7 @@ export interface McpClientOptions {
 export class OfficialMcpClient {
   private readonly connections = new Map<
     string,
-    {client: Client; transport: StreamableHTTPClientTransport}
+    {ready: Promise<Client>; transport: StreamableHTTPClientTransport}
   >();
   private readonly timeoutMs: number;
 
@@ -80,9 +81,13 @@ export class OfficialMcpClient {
     this.timeoutMs = options.timeout ?? 15_000;
   }
 
-  private async connectServer(serverId: string, target: McpServerTarget) {
+  private connectServer(
+    serverId: string,
+    target: McpServerTarget,
+    signal?: AbortSignal,
+  ) {
     const existing = this.connections.get(serverId);
-    if (existing) return existing.client;
+    if (existing) return existing.ready;
 
     const client = new Client(
       {name: this.options.id, version: '2.0.0'},
@@ -92,9 +97,69 @@ export class OfficialMcpClient {
       ...(target.requestInit ? {requestInit: target.requestInit} : {}),
       ...(target.fetch ? {fetch: target.fetch} : {}),
     });
-    await client.connect(transport);
-    this.connections.set(serverId, {client, transport});
-    return client;
+    // Concurrent receipt lookups for a Run share one initialized transport.
+    const ready = client
+      .connect(transport, {
+        timeout: this.timeoutMs,
+        ...(signal ? {signal} : {}),
+      })
+      .then(
+        () => client,
+        async error => {
+          if (this.connections.get(serverId)?.transport === transport)
+            this.connections.delete(serverId);
+          await transport.close().catch(() => undefined);
+          throw error;
+        },
+      );
+    this.connections.set(serverId, {ready, transport});
+    return ready;
+  }
+
+  // Canvas owns its receipts even when project authority lives in the business service.
+  async readCanvasReceipt(op: OperationCheckpoint, signal?: AbortSignal) {
+    const target = this.options.servers.canvas;
+    const runId = this.options.business?.runId;
+    if (!target || !runId || op.owner !== 'canvas')
+      throw new Error('invalid_canvas_operation');
+    const uri =
+      'glowloom://canvas/receipts/' +
+      z.uuid().parse(op.callId) +
+      '/' +
+      z
+        .string()
+        .regex(/^[0-9a-f]{64}$/)
+        .parse(op.inputHash);
+    const client = await this.connectServer('canvas', target, signal);
+    const result = await client.readResource(
+      {uri},
+      {timeout: this.timeoutMs, ...(signal ? {signal} : {})},
+    );
+    const content = result.contents[0];
+    if (!content || content.uri !== uri || !('text' in content))
+      throw new Error('canvas_receipt_invalid');
+    const receipt = z
+      .object({
+        root_run_id: z.literal(runId),
+        submission_id: z.uuid(),
+        receipt_id: z.uuid(),
+        kind: z.literal('tool'),
+        name: z.literal(op.name),
+        status: z.literal('completed'),
+        call: z.object({
+          call_id: z.literal(op.callId),
+          task_id: z.literal(runId),
+          checkpoint_id: z.uuid(),
+          attempt: z.literal(1),
+          contract_version: z.literal(op.contractVersion),
+          input_hash: z.literal(op.inputHash),
+        }),
+        result: z.record(z.string(), z.unknown()),
+      })
+      .parse(JSON.parse(content.text));
+    if (receipt.submission_id !== receipt.call.checkpoint_id)
+      throw new Error('canvas_receipt_invalid');
+    return receipt;
   }
 
   async listTools(): Promise<Record<string, McpExecutableTool>> {
@@ -180,6 +245,7 @@ export class OfficialMcpClient {
                   context.operationKey,
                   args,
                 );
+                if (serverId === 'canvas') op.owner = 'canvas';
                 await context.journal(op);
                 context.abortSignal?.throwIfAborted();
                 const result = await send().catch(() => undefined);
@@ -197,15 +263,21 @@ export class OfficialMcpClient {
                   return result;
                 }
                 context.abortSignal?.throwIfAborted();
-                const stored = await lookupOperation(
-                  business.config,
-                  business.runId,
-                  op,
-                  context.abortSignal,
+                const stored = await (
+                  op.owner === 'canvas'
+                    ? this.readCanvasReceipt(op, context.abortSignal)
+                    : lookupOperation(
+                        business.config,
+                        business.runId,
+                        op,
+                        context.abortSignal,
+                      )
                 ).catch(() => undefined);
                 if (!stored)
                   throw new Error('plan_step_write_receipt_unconfirmed');
                 await context.journal(op, stored.receipt_id);
+                if (op.owner === 'canvas')
+                  return {structuredContent: stored.result, content: []};
                 return {
                   content: [
                     {
@@ -232,7 +304,8 @@ export class OfficialMcpClient {
     const entries = [...this.connections.values()];
     this.connections.clear();
     await Promise.allSettled(
-      entries.map(async ({client, transport}) => {
+      entries.map(async ({ready, transport}) => {
+        const client = await ready;
         await client.close().catch(() => undefined);
         await transport.close().catch(() => undefined);
       }),
@@ -263,7 +336,9 @@ export function createBusinessMcpClient(
 
 export function createCanvasMcpClient(
   config: BusinessMcpConfig,
-  identity: RunIdentityHeaders,
+  identity:
+    | RunIdentityHeaders
+    | {runId: string; projectId?: never; traceparent?: string},
 ): OfficialMcpClient {
   if (!config.canvasMcpOrigin) {
     throw new Error('Canvas MCP origin is required');
@@ -301,6 +376,7 @@ export function createCanvasMcpClient(
     return fetchCanvas(input, {...init, headers});
   };
   return new OfficialMcpClient({
+    ...(identity.runId ? {business: {config, runId: identity.runId}} : {}),
     id: `glowloom-canvas-mcp-${identity.runId ?? identity.projectId}`,
     timeout: config.timeoutMs ?? 15_000,
     servers: {canvas: {url, fetch: fetchWithGrant}},

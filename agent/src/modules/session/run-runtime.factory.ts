@@ -175,7 +175,18 @@ export class RunRuntimeFactory {
       preference: UserPreferenceView;
     }> = [];
 
+    const runTracer = this.options.prompts?.startRunTrace({
+      runId,
+      sessionId: input.sessionId,
+      actorId: input.identity.actorId,
+      ...(input.identity.orgId ? {orgId: input.identity.orgId} : {}),
+      projectId: input.identity.projectId,
+      goal: input.goal,
+      ...(modelKey ? {modelKey} : {}),
+    });
+
     const tools = await openRunTools({
+      trace: runTracer,
       preferenceTools: preferences.tools(identity, runId, update => {
         memoryUpdates.push(update);
         publishEphemeralEvent('memory.preference.updated', update);
@@ -237,16 +248,6 @@ export class RunRuntimeFactory {
         () => approvalHandedOff,
         ownerId,
       );
-
-      const runTracer = this.options.prompts?.startRunTrace({
-        runId,
-        sessionId: input.sessionId,
-        actorId: input.identity.actorId,
-        ...(input.identity.orgId ? {orgId: input.identity.orgId} : {}),
-        projectId: input.identity.projectId,
-        goal: input.goal,
-        ...(modelKey ? {modelKey} : {}),
-      });
 
       const context = new RunContext({
         identity: mcpIdentity,

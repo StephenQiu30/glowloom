@@ -13,7 +13,12 @@ import type {
   SessionPlanDispatch,
   StepDispatch,
 } from '../orchestration/temporal/temporal.contracts.js';
-import {planProgress, planStepProgress} from './plan-progress.helper.js';
+import {asRecord} from './session-data.helper.js';
+import {
+  planProgress,
+  planStepProgress,
+  partialDelivery,
+} from './plan-progress.helper.js';
 import type {RunEvent, StartRunInput} from './session.types.js';
 
 type Append = (
@@ -22,6 +27,20 @@ type Append = (
   event: string,
   payload: Record<string, unknown>,
 ) => Promise<RunEvent>;
+
+function sameOperation(
+  current: Record<string, unknown>,
+  op: OperationCheckpoint,
+) {
+  return (
+    current.owner === op.owner &&
+    current.key === op.key &&
+    current.callId === op.callId &&
+    current.name === op.name &&
+    current.inputHash === op.inputHash &&
+    current.contractVersion === op.contractVersion
+  );
+}
 
 export class PlanCheckpointRepository {
   constructor(
@@ -88,6 +107,9 @@ export class PlanCheckpointRepository {
             capabilityDigest: nodes[ordinal]!.digest,
             state: step.status,
             outputText: prior?.outputText ?? null,
+            ...(prior
+              ? {operations: prior.operations as Prisma.InputJsonObject}
+              : {}),
           },
         });
       }
@@ -243,19 +265,16 @@ export class PlanCheckpointRepository {
       });
       if (row.state !== 'running') throw new Error('plan_step_not_active');
       const operations = row.operations as Prisma.JsonObject;
-      const current = operations[operation.key];
+      const current = asRecord(operations[operation.key]);
       if (receiptId) {
         if (
-          !current ||
-          typeof current !== 'object' ||
-          Array.isArray(current) ||
-          current.inputHash !== operation.inputHash ||
-          current.callId !== operation.callId ||
-          current.name !== operation.name ||
-          current.receiptId
+          !sameOperation(current, operation) ||
+          (current.receiptId && current.receiptId !== receiptId)
         )
           throw new Error('plan_step_receipt_conflict');
-      } else if (current) throw new Error('plan_step_operation_conflict');
+        if (current.receiptId === receiptId) return;
+      } else if (operations[operation.key])
+        throw new Error('plan_step_operation_conflict');
       await tx.planStep.update({
         where,
         data: {
@@ -311,60 +330,103 @@ export class PlanCheckpointRepository {
     });
   }
 
-  // Only a checkpoint boundary may change owners. An in-flight action is uncertain.
-  // Never retry a Pi step from a tool receipt. Only reconcile the original call.
-  async reconcileInterrupted(
+  // The terminal transition holds the Run lock. Project only progress, never private outputs.
+  async delivery(
+    tx: Prisma.TransactionClient,
     runId: string,
-    lookup: (operation: OperationCheckpoint) => Promise<string>,
+    livePlan: unknown,
   ) {
+    const rows = await tx.planStep.findMany({
+      where: {runId},
+      orderBy: [{version: 'desc'}, {ordinal: 'asc'}],
+      select: {
+        planId: true,
+        version: true,
+        stepId: true,
+        state: true,
+        definition: true,
+        operations: true,
+      },
+    });
+    const latest = rows[0];
+    if (
+      !livePlan &&
+      latest &&
+      latest.planId !== 'pi:run' &&
+      rows.some(row => row.state === 'completed')
+    ) {
+      // Restore only previously published summaries, never the private step output.
+      const events = await tx.serviceRunEvent.findMany({
+        where: {runId, eventType: 'plan.step.updated'},
+        select: {payload: true},
+        orderBy: {seq: 'desc'},
+      });
+      const steps = events
+        .map(e => asRecord(e.payload))
+        .filter(
+          e =>
+            e.plan_id === latest.planId &&
+            e.version === latest.version &&
+            e.status === 'completed',
+        );
+      return partialDelivery(rows, {steps});
+    }
+    return partialDelivery(rows, livePlan);
+  }
+
+  async hasWrites(tx: Prisma.TransactionClient, runId: string) {
+    const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM agent.plan_steps
+      WHERE run_id=${runId}::uuid AND operations - 'review' <> '{}'::jsonb LIMIT 1`;
+    return rows.length > 0;
+  }
+
+  async interruptedSteps(runId: string) {
     const rows = await this.db.planStep.findMany({
-      where: {runId, state: 'running'},
+      where: {runId, state: {in: ['running', 'failed']}},
       select: {planId: true, version: true, stepId: true, operations: true},
     });
-    if (!rows.length) return 'lease_expired_recovered';
-    for (const {planId, version, stepId, operations} of rows) {
-      for (const [key, value] of Object.entries(
-        operations as Prisma.JsonObject,
-      )) {
-        if (key === 'review') continue;
-        const op = value as unknown as OperationCheckpoint & {
-          receiptId?: string;
-        };
-        if (op.receiptId) continue;
-        const receipt = await lookup(op).catch(() => undefined);
-        if (!receipt) return 'plan_step_write_receipt_unconfirmed';
-        await this.db.$transaction(async tx => {
-          const locked = await tx.$queryRaw<
-            unknown[]
-          >`SELECT id FROM agent.service_runs WHERE id=${runId}::uuid
-            AND status='running' AND workflow_run_id IS NULL AND lease_until<clock_timestamp() FOR UPDATE`;
-          if (!locked.length) return;
-          const where = {
-            runId_planId_version_stepId: {runId, planId, version, stepId},
-          };
-          const row = await tx.planStep.findUniqueOrThrow({where});
-          const entries = row.operations as Prisma.JsonObject;
-          const current = entries[key] as unknown as OperationCheckpoint & {
-            receiptId?: string;
-          };
-          if (
-            row.state !== 'running' ||
-            current?.receiptId ||
-            current?.callId !== op.callId ||
-            current.inputHash !== op.inputHash
-          )
-            return;
-          await tx.planStep.update({
-            where,
-            data: {
-              operations: {...entries, [key]: {...op, receiptId: receipt}},
-              updatedAt: new Date(),
-            },
-          });
-        });
+    return rows.map(({operations, ...step}) => ({
+      ...step,
+      pending: Object.entries(asRecord(operations)).flatMap(([key, value]) => {
+        const op = asRecord(value);
+        return key !== 'review' && op.key === key && !op.receiptId
+          ? [value as OperationCheckpoint]
+          : [];
+      }),
+    }));
+  }
+
+  async recoverReceipts(
+    runId: string,
+    step: {planId: string; version: number; stepId: string},
+    receipts: Array<{op: OperationCheckpoint; receiptId: string}>,
+  ) {
+    const {planId, version, stepId} = step;
+    return this.db.$transaction(async tx => {
+      const locked = await tx.$queryRaw<
+        unknown[]
+      >`SELECT id FROM agent.service_runs WHERE id=${runId}::uuid
+        AND status='running' AND workflow_run_id IS NULL AND lease_until<clock_timestamp() FOR UPDATE`;
+      if (!locked.length) return;
+      const where = {
+        runId_planId_version_stepId: {runId, planId, version, stepId},
+      };
+      const row = await tx.planStep.findUniqueOrThrow({where});
+      if (row.state !== 'running' && row.state !== 'failed') return;
+      const entries = {...(row.operations as Prisma.JsonObject)};
+      let changed = false;
+      for (const {op, receiptId} of receipts) {
+        const current = asRecord(entries[op.key]);
+        if (current.receiptId || !sameOperation(current, op)) continue;
+        entries[op.key] = {...op, receiptId};
+        changed = true;
       }
-    }
-    return 'plan_step_interrupted';
+      if (changed)
+        await tx.planStep.update({
+          where,
+          data: {operations: entries, updatedAt: new Date()},
+        });
+    });
   }
 
   async reclaim(

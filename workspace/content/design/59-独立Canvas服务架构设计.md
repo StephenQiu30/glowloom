@@ -165,6 +165,14 @@ Canvas 以受信内部 Streamable HTTP 提供 MCP。Agent 注册一个 `canvas` 
 
 工具调用使用 §4.3.1 的 Canvas 执行 Grant 和稳定操作 ID。唯一业务结果为可校验的结构化回执，含画布 ID、操作 ID、已提交修订和受影响节点。删除 JSON 文本回执解析和双格式适配。超时按原 ID 取结果，当前修订变化时重读后由 Agent 决定下一步。用户看到的是已持久内容及其定位入口。
 
+#### 4.6.1 写入回执和场景交付
+
+[Canvas MCP](../../../backend/internal/agent/adapter/http/canvas_service_mcp.go) 通过现有 `glowloom.dev/capability` 声明版本、效果和重放语义。写入前，Agent 在原步骤的操作检查点保存 `owner=canvas`、调用 ID、输入摘要与版本。Go 校验授权、提交成功后通过 `glowloom.dev/receipt` 返回回执身份。未指定 owner 的旧检查点沿用原业务回查路径。
+
+当写入响应丢失或租约中断时，Agent 使用新的 Canvas Grant，按 MCP `resources/read` 读取 `glowloom://canvas/receipts/{call_id}/{input_hash}`。这是内部 v1 查询资源，不出现在模型工具列表。服务按当前 Run、提交、画布和项目权限查原记录，核对操作类型、合同版本及输入摘要。失败时保留未确认状态，禁止自动重放写入。旧调用方仍可按原方式传入 `operation_id`。旧服务不支持回查时应先升级 Canvas，丢失响应后不得退回 Backend 查画布库。
+
+画布编排 Skill 1.1.0 声明 `canvas-scene`。模型先调用 `canvas_inspect` 取得可写范围与修订号，创建操作绑定本次观察。工具执行层按回执的节点 ID 分批读回，每批至多 32 个，并消耗工具预算。核对画布、修订、节点数、引用、标题和文字卡正文后才发出 `canvas.scene.applied`。正文来自 Go 对授权文档的投影，包含 Composer 文字。缺少核验结果时交付失败，已确认的业务写入仍保留在部分成果中。原 `canvas-cards` 草稿和普通文本交付继续使用各自合同。
+
 ## 5. 异常、风险与恢复
 
 1. **先在隔离环境完成终态。** 迁移现有 Go 与 Yjs 实现，改所有消费者、Skill 和业务读模型，补齐新 schema。使用真实规模的备份演练一次全量转换，测量维护窗口。

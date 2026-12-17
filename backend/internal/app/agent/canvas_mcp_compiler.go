@@ -277,6 +277,8 @@ func extractNodeTextPreview(node canvasdomain.Node, maxRunes int) string {
 	switch {
 	case node.Config.Text != nil:
 		raw = *node.Config.Text
+	case node.NodeType == canvasdomain.NodeTypeText && node.Config.Composer != nil:
+		raw = promptText(node.Config.Composer.Document)
 	case node.NodeType == canvasdomain.NodeTypeStickyNote && node.Config.Editor != nil && len(node.Config.Editor.Document) > 0:
 		var doc struct {
 			Content struct {

@@ -51,6 +51,7 @@ it('loads two project-approved MCP services with the same tool name, intersects 
           name,
           description: '查询术语',
           inputSchema: schema,
+          _meta: {replay: 'safe'},
           annotations: {readOnlyHint: name !== 'mutate'},
         })),
       };
@@ -85,6 +86,7 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       tools: ['lookup', 'mutate'].map(name => ({
         name,
         roles: ['continuity_reviewer'],
+        ...(id === 'story' ? {replay: 'safe'} : {}),
       })),
       ...(id === 'film' ? {bearerEnv: tokenName} : {}),
     }));
@@ -143,6 +145,8 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       schema,
     ]);
     const live = await registry.discover(domain, project, clients, 2000);
+    expect(live.mcp__film__lookup?.mcp._meta).toMatchObject({replay: 'unsafe'});
+    expect(live.mcp__story__lookup?.mcp._meta).toMatchObject({replay: 'safe'});
     const shadowed: Record<string, unknown> = {
       ...live,
       glowloom_mcp__film__lookup: live.mcp__film__lookup,
