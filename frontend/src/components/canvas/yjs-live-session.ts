@@ -193,12 +193,17 @@ function canReapplyInBackground(field: RecoveryField) {
       parent(field.current) === parent(field.after)
     );
   }
-  // Preserve compatible private text edits in a rejected mixed batch only
-  // when replaying the document cannot erase another person's contribution.
-  return (
-    field.field === "textDocument" &&
+  // Preserve compatible private edits in a rejected mixed batch only
+  // when replaying the field cannot erase another person's contribution.
+  const untouched =
     canvasGraphFingerprint(field.current) ===
-      canvasGraphFingerprint(field.before)
+    canvasGraphFingerprint(field.before);
+  if (field.field === "textDocument") return untouched;
+  return (
+    untouched &&
+    (field.field === "zIndex" ||
+      field.field === "collapsed" ||
+      field.field.startsWith("value:"))
   );
 }
 
@@ -1558,6 +1563,9 @@ export class CanvasYjsLiveSession {
     this.closingDraftProtection = undefined;
     window.addEventListener("online", this.resume);
     window.addEventListener("pageshow", this.restored);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.handleVisibility);
+    }
     this.journalReady = this.config.recoveryJournal === false;
     if (this.journalReady) this.connect();
     else void this.prepareJournal();
@@ -1598,6 +1606,14 @@ export class CanvasYjsLiveSession {
     if (!this.online && !this.disposed) {
       this.failures = 0;
       void this.reconnect(true);
+    }
+  };
+  private handleVisibility = () => {
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "visible"
+    ) {
+      this.resume();
     }
   };
   private restored = (event: PageTransitionEvent) => {
@@ -1758,11 +1774,14 @@ export class CanvasYjsLiveSession {
     clearTimeout(this.reconnectTimer);
     // A server-only outage does not dispatch the browser's online event.
     // Retry the connection without replacing any pending business transaction.
+    // Pace hidden tabs gently (Excalidraw-style) to avoid reconnect storms.
     this.failures = Math.min(this.failures + 1, 5);
-    this.reconnectTimer = setTimeout(
-      () => void this.reconnect(true),
-      Math.min(1000 * 2 ** this.failures, 30000),
-    );
+    const hidden =
+      typeof document !== "undefined" && document.visibilityState === "hidden";
+    const delay = hidden
+      ? Math.min(10000 * 2 ** this.failures, 120000)
+      : Math.min(1000 * 2 ** this.failures, 30000);
+    this.reconnectTimer = setTimeout(() => void this.reconnect(true), delay);
   }
   private async reconnect(renew: boolean) {
     if (this.disposed || this.renewal) return;
@@ -3265,6 +3284,9 @@ export class CanvasYjsLiveSession {
     this.renewal?.abort();
     window.removeEventListener("online", this.resume);
     window.removeEventListener("pageshow", this.restored);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.handleVisibility);
+    }
     const socket = this.socket;
     this.socket = null;
     socket?.close();

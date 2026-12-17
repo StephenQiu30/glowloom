@@ -198,3 +198,34 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 		t.Fatalf("expected socket to close after 401, got %+v", afterClose)
 	}
 }
+
+func TestOriginAllowedAndNotifyAll(t *testing.T) {
+	if !originAllowed("http://localhost:1122", "http://localhost:1122") {
+		t.Fatal("exact single origin should be allowed")
+	}
+	if !originAllowed("http://127.0.0.1:1122", "http://localhost:1122, http://127.0.0.1:1122") {
+		t.Fatal("comma-separated allowlist origin should be allowed")
+	}
+	if originAllowed("https://evil.example", "http://localhost:1122,http://127.0.0.1:1122") {
+		t.Fatal("unlisted origin must be rejected")
+	}
+	if originAllowed("", "http://localhost:1122") {
+		t.Fatal("empty origin must be rejected")
+	}
+
+	h := NewHandler(nil, "http://localhost:1122")
+	docA, docB := uuid.New(), uuid.New()
+	chA, unsubA := h.subscribe(docA)
+	defer unsubA()
+	chB, unsubB := h.subscribe(docB)
+	defer unsubB()
+
+	h.NotifyAll()
+	for name, ch := range map[string]<-chan struct{}{"docA": chA, "docB": chB} {
+		select {
+		case <-ch:
+		case <-time.After(time.Second):
+			t.Fatalf("NotifyAll did not wake watcher %s", name)
+		}
+	}
+}

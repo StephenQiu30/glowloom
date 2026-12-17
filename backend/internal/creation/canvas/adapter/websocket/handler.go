@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,6 +67,22 @@ func (h *Handler) Notify(id uuid.UUID) {
 		select {
 		case ch <- struct{}{}:
 		default:
+		}
+	}
+}
+
+// NotifyAll wakes every active canvas subscriber on this replica so urgent
+// authority invalidations take effect immediately instead of waiting for the
+// next periodic heartbeat tick.
+func (h *Handler) NotifyAll() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, set := range h.watchers {
+		for ch := range set {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -131,8 +148,20 @@ type packet struct {
 	Document          *application.DocumentDTO      `json:"document,omitempty"`
 }
 
+func originAllowed(origin, configured string) bool {
+	if origin == "" || configured == "" {
+		return false
+	}
+	for _, candidate := range strings.Split(configured, ",") {
+		if strings.TrimSpace(candidate) == origin {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
-	if c.GetHeader("Origin") != h.origin || h.origin == "" {
+	if !originAllowed(c.GetHeader("Origin"), h.origin) {
 		httpapi.WriteProblem(c, 403, "origin_forbidden", nil)
 		return
 	}

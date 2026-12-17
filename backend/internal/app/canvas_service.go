@@ -33,10 +33,10 @@ import (
 
 // NewIndependentCanvasRouter registers independent Canvas HTTP, live editing, and MCP routes.
 func NewIndependentCanvasRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) *gin.Engine {
-	router, _ := independentRouter(ctx, database, origin, authority, runtime)
+	router, _, _ := independentRouter(ctx, database, origin, authority, runtime)
 	return router
 }
-func independentRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) (*gin.Engine, func(uuid.UUID)) {
+func independentRouter(ctx context.Context, database *gorm.DB, origin string, authority *canvaswire.AuthorityClient, runtime canvasapp.YjsCommandRuntime) (*gin.Engine, func(uuid.UUID), func()) {
 	router := canvasHTTPRouter(database, origin)
 	store := pgcanvas.NewIndependentStore(database, nil)
 	live := canvaswire.NewIndependentLive(origin, store, runtime, authority)
@@ -45,7 +45,7 @@ func independentRouter(ctx context.Context, database *gorm.DB, origin string, au
 	canvaswire.RegisterIndependentLocation(api, origin, store, authority)
 	canvaswire.RegisterIndependentDocuments(api, database, origin, store, authority, live.Notify)
 	router.Any("/internal/canvas-mcp", gin.WrapH(agentwire.NewIndependentCanvasMCP(database, authority, runtime, live.Notify)))
-	return router, live.Notify
+	return router, live.Notify, live.NotifyAll
 }
 
 func canvasHTTPRouter(database *gorm.DB, origin string) *gin.Engine {
@@ -134,8 +134,8 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(16<<20), grpc.MaxSendMsgSize(36<<20))
 	runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
 	defer closeResource("collaboration runtime connection", runtime.Close)
-	router, notify := independentRouter(ctx, connection.DB, cfg.PublicOrigin, authority, runtime)
-	canvaspb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(connection.DB), cfg.CanvasServiceToken).WithMutations(connection.DB, runtime).WithNotifications(notify))
+	router, notify, notifyAll := independentRouter(ctx, connection.DB, cfg.PublicOrigin, authority, runtime)
+	canvaspb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(connection.DB), cfg.CanvasServiceToken).WithMutations(connection.DB, runtime).WithNotifications(notify).WithAuthorityInvalidationNotify(notifyAll))
 	defer grpcServer.Stop()
 	// WebSocket and Streamable HTTP MCP endpoints manage per-operation timeouts
 	// explicitly; avoid global ReadTimeout/WriteTimeout deadlines killing active
@@ -150,17 +150,23 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 		}
 		defer broker.Close()
 		relayCtx, cancelRelay := context.WithCancel(ctx)
-		finished := make(chan struct{})
+		outboxFinished := make(chan struct{})
+		liveRelayFinished := make(chan struct{})
 		defer func() {
 			cancelRelay()
-			<-finished
+			<-outboxFinished
+			<-liveRelayFinished
 		}()
 		relay := outbox.NewRelay(pgoutbox.NewStore(connection.DB), kafkaoutbox.NewPublisher(broker.Client))
 		go func() {
-			defer close(finished)
+			defer close(outboxFinished)
 			if err := relay.Run(relayCtx); err != nil {
 				result <- fmt.Errorf("publish Canvas outbox: %w", err)
 			}
+		}()
+		go func() {
+			defer close(liveRelayFinished)
+			canvaswire.RunCollaborationRelay(relayCtx, cfg.KafkaBrokers, notify, logger)
 		}()
 	}
 	go func() { result <- grpcServer.Serve(links) }()

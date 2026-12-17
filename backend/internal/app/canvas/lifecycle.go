@@ -32,10 +32,18 @@ type LifecycleStore interface {
 
 // LifecycleServer serves the authenticated Canvas lifecycle RPCs.
 type LifecycleServer struct {
-	mutations *mutationService
+	mutations    *mutationService
+	onInvalidate func()
 	pb.UnimplementedCanvasLifecycleServer
 	store LifecycleStore
 	token string
+}
+
+// WithAuthorityInvalidationNotify wakes active live sockets immediately when
+// Backend propagates an authority revocation watermark.
+func (s *LifecycleServer) WithAuthorityInvalidationNotify(notify func()) *LifecycleServer {
+	s.onInvalidate = notify
+	return s
 }
 
 // NewLifecycleServer binds the lifecycle store and service credential to the gRPC adapter.
@@ -135,6 +143,9 @@ func (s *LifecycleServer) InvalidateAuthority(ctx context.Context, req *pb.Autho
 	}
 	if err := s.store.InvalidateAuthority(ctx, eventID, versions); err != nil {
 		return nil, lifecycleError(err)
+	}
+	if s.onInvalidate != nil {
+		s.onInvalidate()
 	}
 	return &pb.AuthorityInvalidationReceipt{EventId: eventID.String()}, nil
 }

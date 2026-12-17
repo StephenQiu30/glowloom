@@ -5075,3 +5075,40 @@ it("断开视频素材时同步清除边绑定和标签，继续编辑不恢复�
   expect(current().connections).toEqual([]);
   expect(read()).toEqual(edited);
 });
+
+it("paces hidden-tab reconnects gently and reconnects promptly when tab becomes visible", async () => {
+  jest.useFakeTimers();
+  let visibilityState: DocumentVisibilityState = "hidden";
+  const descriptor = Object.getOwnPropertyDescriptor(
+    document,
+    "visibilityState",
+  );
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibilityState,
+  });
+  try {
+    const renew = mockFn().mockResolvedValue(undefined);
+    const { sockets } = setup(false, renew);
+    await jest.advanceTimersByTimeAsync(0);
+    sockets[0].close();
+    // Hidden tab uses a longer 20s initial backoff instead of 2s.
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(renew).toHaveBeenCalledTimes(0);
+    expect(sockets).toHaveLength(1);
+    // Returning to foreground triggers an immediate reconnect.
+    visibilityState = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(renew).toHaveBeenCalledTimes(1);
+    expect(sockets).toHaveLength(2);
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(document, "visibilityState", descriptor);
+    } else {
+      delete (document as { visibilityState?: DocumentVisibilityState })
+        .visibilityState;
+    }
+    jest.useRealTimers();
+  }
+});
