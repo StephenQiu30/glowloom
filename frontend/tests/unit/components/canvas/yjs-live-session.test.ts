@@ -4949,7 +4949,7 @@ it("a durable rejection after reopening retains review and permits an explicitly
   ).not.toBe(original.op_id);
 });
 
-it("applies contiguous deltas with authoritative metadata and reconnects on a gap", async () => {
+it("applies contiguous deltas with authoritative metadata and requests in-place sync on a gap", async () => {
   const { client, sockets, actorID, state, nodeID } = setup(true);
   await retryAssertion(() =>
     expect(client.getSnapshot().dto?.revision).toBe("1"),
@@ -5005,8 +5005,9 @@ it("applies contiguous deltas with authoritative metadata and reconnects on a ga
     },
   });
   await retryAssertion(() => {
-    expect(client.getSnapshot().connected).toBe(false);
+    expect(client.getSnapshot().connected).toBe(true);
     expect(client.getSnapshot().dto?.revision).toBe("2");
+    expect(sockets[0].sent.some((p) => p.type === "sync")).toBe(true);
   });
 });
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,6 +24,10 @@ const maxRuntimeMessageBytes = 16 << 20
 // Client has no credentials or addresses supplied by canvas clients.
 type Client struct {
 	target, token string
+	mu            sync.Mutex
+	conn          *grpc.ClientConn
+	client        canvaspb.CanvasRuntimeClient
+	closed        bool
 }
 
 // New constructs a private runtime client with bounded requests.
@@ -32,6 +37,45 @@ func New(base, token string) *Client {
 		target = ""
 	}
 	return &Client{target: target, token: token}
+}
+
+// Close releases the pooled gRPC connection to the private runtime.
+func (c *Client) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	if c.conn == nil {
+		return nil
+	}
+	conn := c.conn
+	c.conn = nil
+	c.client = nil
+	return conn.Close()
+}
+
+func (c *Client) runtimeClient() (canvaspb.CanvasRuntimeClient, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, fmt.Errorf("collaboration runtime client closed")
+	}
+	if c.client != nil {
+		return c.client, nil
+	}
+	conn, err := grpc.NewClient(
+		c.target,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(maxRuntimeMessageBytes),
+			grpc.MaxCallSendMsgSize(maxRuntimeMessageBytes),
+		),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("connect collaboration runtime: %w", err)
+	}
+	c.conn = conn
+	c.client = canvaspb.NewCanvasRuntimeClient(conn)
+	return c.client, nil
 }
 
 // Initialize converts an authorized durable snapshot without committing it.
@@ -85,20 +129,10 @@ func (c *Client) call(ctx context.Context, action string, input any, updateBytes
 	defer cancel()
 	callCtx = metadata.NewOutgoingContext(callCtx, metadata.Pairs("authorization", "Bearer "+c.token))
 
-	conn, err := grpc.NewClient(
-		c.target,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(
-			grpc.MaxCallRecvMsgSize(maxRuntimeMessageBytes),
-			grpc.MaxCallSendMsgSize(maxRuntimeMessageBytes),
-		),
-	)
+	client, err := c.runtimeClient()
 	if err != nil {
-		return result, fmt.Errorf("connect collaboration runtime: %w", err)
+		return result, err
 	}
-	defer func() { _ = conn.Close() }()
-
-	client := canvaspb.NewCanvasRuntimeClient(conn)
 	req := &canvaspb.ComputeRequest{PayloadJson: body, UpdateBytes: updateBytes}
 
 	var resp *canvaspb.ComputeResponse

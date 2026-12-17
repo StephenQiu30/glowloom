@@ -109,6 +109,13 @@ test('Canvas gRPC enforces Bearer auth, bounded payloads, and one admission gate
       release();
     }
 
+    // A short burst queued behind an active slot succeeds once the slot releases.
+    const held = app.get(RuntimeService).tryAcquire();
+    assert.ok(held);
+    setTimeout(held, 40);
+    const queuedInitial = await send('Initialize', input);
+    assert.ok(JSON.parse(queuedInitial.payload_json).state);
+
     const initial = await send('Initialize', input);
     const {state} = JSON.parse(initial.payload_json);
     const delta = Buffer.from([0, 0]);

@@ -133,10 +133,14 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 	defer closeResource("lifecycle listener", links.Close)
 	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(16<<20), grpc.MaxSendMsgSize(36<<20))
 	runtime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+	defer closeResource("collaboration runtime connection", runtime.Close)
 	router, notify := independentRouter(ctx, connection.DB, cfg.PublicOrigin, authority, runtime)
 	canvaspb.RegisterCanvasLifecycleServer(grpcServer, canvaswire.NewLifecycleServer(pgcanvas.NewServiceLifecycle(connection.DB), cfg.CanvasServiceToken).WithMutations(connection.DB, runtime).WithNotifications(notify))
 	defer grpcServer.Stop()
-	server := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
+	// WebSocket and Streamable HTTP MCP endpoints manage per-operation timeouts
+	// explicitly; avoid global ReadTimeout/WriteTimeout deadlines killing active
+	// sockets or large snapshot transfers.
+	server := &http.Server{Addr: addr, Handler: router, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute}
 	defer closeResource("HTTP server", server.Close)
 	result := make(chan error, 3)
 	if cfg.KafkaBrokers != "" {

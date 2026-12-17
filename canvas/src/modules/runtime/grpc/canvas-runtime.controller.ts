@@ -51,7 +51,7 @@ export class CanvasRuntimeController implements GeneratedCanvasRuntimeController
     action: RuntimeAction,
     request: ComputeRequest,
   ): Promise<ComputeResponse> {
-    const release = this.runtime.tryAcquire();
+    const release = await this.runtime.acquire();
     if (!release) {
       throw new RpcException({
         code: status.RESOURCE_EXHAUSTED,

@@ -19,6 +19,10 @@ export class RuntimeService {
     return this.gate.tryAcquire();
   }
 
+  acquire(timeoutMs?: number): Promise<(() => void) | null> {
+    return this.gate.acquire(timeoutMs);
+  }
+
   compute(
     action: RuntimeAction,
     input: unknown,

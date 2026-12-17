@@ -24,6 +24,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 	}
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
 	var actorID uuid.UUID
+	var lastActor identity.Principal
 	var lastEpoch uuid.UUID
 	var lastSeq application.Revision = -1
 	var lastRevision application.Revision
@@ -62,6 +63,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			return actor, identity.ErrForbidden
 		}
 		actorID = actor.ID
+		lastActor = actor
 		accessWritable = write
 		if !write && presenceWake != nil && seatWritable {
 			admitWrite(false)
@@ -72,18 +74,28 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		status, code := problem(err)
 		return send(packet{Type: "error", OpID: op, Status: status, Code: code, Retryable: status == 503}) && status != 401 && status != 403 && status != 404
 	}
-	syncHead := func(force bool) bool {
-		actor, err := authorize()
-		if err != nil {
-			_, reason := problem(err)
-			finish(reason, 0)
-			fail("", err)
-			return false
+	syncHead := func(force, reauth bool) bool {
+		actor := lastActor
+		if reauth || actorID == uuid.Nil {
+			var err error
+			actor, err = authorize()
+			if err != nil {
+				status, reason := problem(err)
+				if lastSeq >= 0 && status == 503 {
+					return fail("", err)
+				}
+				finish(reason, 0)
+				fail("", err)
+				return false
+			}
 		}
 		if !force && lastSeq >= 0 {
 			head, err := h.yjs.Head(operationCtx, actor, id)
 			if err != nil {
-				_, reason := problem(err)
+				status, reason := problem(err)
+				if status == 503 {
+					return fail("", err)
+				}
 				finish(reason, 0)
 				fail("", err)
 				return false
@@ -95,7 +107,10 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			if incremental && head.Epoch == lastEpoch && head.CommitSeq > lastSeq {
 				deltas, err := h.yjs.Deltas(operationCtx, actor, id, lastEpoch, lastSeq, lastRevision, head)
 				if err != nil {
-					_, reason := problem(err)
+					status, reason := problem(err)
+					if status == 503 {
+						return fail("", err)
+					}
 					finish(reason, 0)
 					fail("", err)
 					return false
@@ -118,7 +133,10 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		}
 		state, err := h.yjs.Load(operationCtx, actor, id)
 		if err != nil {
-			_, reason := problem(err)
+			status, reason := problem(err)
+			if lastSeq >= 0 && status == 503 {
+				return fail("", err)
+			}
 			finish(reason, 0)
 			fail("", err)
 			return false
@@ -155,7 +173,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		lastRevision = state.Document.Revision
 		return send(packet{Type: "heartbeat", Permissions: &state.Document.Permissions, Revision: int64(state.Document.Revision), ActorID: actor.ID})
 	}
-	if !syncHead(true) {
+	if !syncHead(true, true) {
 		return
 	}
 	if r := join.Recovery; r != nil {
@@ -168,13 +186,10 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 	}
 	log.Info("canvas.socket.join", "client_id", join.ClientID.String(), "commit_seq", int64(lastSeq))
 	var lastCursor time.Time
+	// Presence snapshots are volatile room hints; avoid per-broadcast authority
+	// RPC storms (O(N^2) under active cursors). Revocation is enforced on every
+	// heartbeat, sync request, wake, and write command.
 	sendPresence := func() bool {
-		if _, err := authorize(); err != nil {
-			_, reason := problem(err)
-			finish(reason, 0)
-			fail("", err)
-			return false
-		}
 		peers, capacity := h.presenceSnapshot(id, join.ClientID)
 		return send(packet{Type: "yjs_presence", Presence: peers, EditorCapacity: &capacity})
 	}
@@ -191,11 +206,11 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				return
 			}
 		case <-wake:
-			if !syncHead(false) {
+			if !syncHead(false, true) {
 				return
 			}
 		case <-syncRequests:
-			if !syncHead(true) {
+			if !syncHead(true, true) {
 				return
 			}
 		case <-ticker.C:
@@ -206,17 +221,13 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				finish("ping_failed", int(websocket.CloseStatus(err)))
 				return
 			}
-			if !syncHead(false) {
+			if !syncHead(false, true) {
 				return
 			}
 			h.updatePresence(id, actorID, join.ClientID, nil)
 		case msg := <-cursors:
 			if time.Since(lastCursor) < 80*time.Millisecond {
 				continue
-			}
-			if _, err := authorize(); err != nil {
-				fail("", err)
-				return
 			}
 			var input presenceInput
 			if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actorID, join.ClientID, &input) {
@@ -294,7 +305,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					continue
 				}
 				h.Notify(id)
-				if !syncHead(true) || !send(packet{Type: "yjs_restore_ack", OpID: msg.OpID, YjsRestore: &result}) {
+				if !syncHead(true, false) || !send(packet{Type: "yjs_restore_ack", OpID: msg.OpID, YjsRestore: &result}) {
 					return
 				}
 
@@ -320,7 +331,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					continue
 				}
 				h.Notify(id)
-				if !syncHead(true) {
+				if !syncHead(true, false) {
 					return
 				}
 			case "yjs_submit", "yjs_resolve":
@@ -349,7 +360,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					continue
 				}
 				// Synchronize the authorized head before returning the original receipt.
-				if !syncHead(!incremental) {
+				if !syncHead(!incremental, false) {
 					return
 				}
 				if receipt == nil {

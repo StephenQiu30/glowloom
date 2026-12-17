@@ -393,6 +393,7 @@ export class CanvasYjsLiveSession {
   private renderedWriteBase?: CanvasWriteBaseline;
   private draftWriteBase?: CanvasWriteBaseline;
   private guardedResize = false;
+  private deltaResyncRequested = false;
   private draftArchivePending = false;
   private backgroundRecoveryAttempts = new Map<string, number>();
   private preparingBackgroundRecovery = false;
@@ -1722,6 +1723,7 @@ export class CanvasYjsLiveSession {
       if (this.socket !== socket || this.disposed) return;
       this.noteInterruption();
       this.online = false;
+      this.deltaResyncRequested = false;
       this.setPeers([]);
       clearTimeout(this.deadline);
       this.rejectRPC(problem("连接中断，原提交等待查证"));
@@ -2038,6 +2040,7 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "yjs_snapshot") {
+      this.deltaResyncRequested = false;
       const state = packet.yjs_state!;
       this.dto = state.document;
       this.online = true;
@@ -2117,6 +2120,13 @@ export class CanvasYjsLiveSession {
       else pending.resolve(receipt ?? null);
     }
   }
+  private requestDeltaResync() {
+    if (this.deltaResyncRequested) return;
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.deltaResyncRequested = true;
+      this.socket.send(JSON.stringify({ type: "sync" }));
+    }
+  }
   private async receiveDeltas(batch: YjsDeltaBatch, writePermission: boolean) {
     const session = this.session;
     const previous = this.dto;
@@ -2126,15 +2136,22 @@ export class CanvasYjsLiveSession {
       session.confirmed.epoch !== batch.epoch ||
       session.confirmed.commitSeq !== batch.fromSeq ||
       session.confirmed.contentRevision !== previous.revision
-    )
-      throw problem("画布协作增量缺失，正在重新连接");
+    ) {
+      this.requestDeltaResync();
+      return;
+    }
 
     let seq = BigInt(batch.fromSeq);
     let revision = previous.revision;
     for (const update of batch.updates) {
       seq += BigInt(1);
-      if (BigInt(update.commitSeq) !== seq || update.fromRevision !== revision)
-        throw problem("画布协作增量缺失，正在重新连接");
+      if (
+        BigInt(update.commitSeq) !== seq ||
+        update.fromRevision !== revision
+      ) {
+        this.requestDeltaResync();
+        return;
+      }
       revision = update.document.revision;
     }
 

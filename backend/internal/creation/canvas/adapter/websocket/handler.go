@@ -158,12 +158,35 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 	defer cancel()
 	conn.SetReadLimit(2 << 20) // bounded base64 Yjs update plus its immutable envelope
 	// Keep the control reader moving while a database command runs. Sync hints
-	// coalesce; a second queued business request closes the overloaded connection
-	// rather than blocking Pong processing or allocating an unbounded queue.
-	messages := make(chan incoming, 1)
+	// coalesce; bounded command buffering avoids dropping active sockets during
+	// short bursts while still protecting against unbounded memory growth.
+	messages := make(chan incoming, 32)
 	cursors := make(chan incoming, 1)
 	syncRequests := make(chan struct{}, 1)
 	readerDone := make(chan struct{})
+	var sendMu sync.Mutex
+	send := func(p packet) bool {
+		body, err := json.Marshal(p)
+		if err != nil {
+			return false
+		}
+		sendMu.Lock()
+		defer sendMu.Unlock()
+		if len(body) > 16<<20 {
+			body = []byte(`{"type":"error","status":413,"code":"canvas_capacity_exceeded","retryable":false}`)
+			writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+			defer stop()
+			_ = conn.Write(writeCtx, websocket.MessageText, body)
+			return false
+		}
+		writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		if err := conn.Write(writeCtx, websocket.MessageText, body); err != nil {
+			finish("write_failed", int(websocket.CloseStatus(err)))
+			return false
+		}
+		return true
+	}
 	go func() {
 		defer close(readerDone)
 		defer cancel()
@@ -202,8 +225,10 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 			case <-ctx.Done():
 				return
 			default:
-				finish("command_queue_full", 0)
-				return
+				if !send(packet{Type: "error", OpID: msg.OpID, Status: 429, Code: "command_queue_full", Retryable: true}) {
+					finish("command_queue_full", 0)
+					return
+				}
 			}
 		}
 	}()
@@ -217,26 +242,6 @@ func (h *Handler) serve(lifetime context.Context, c *gin.Context) {
 		_ = conn.CloseNow()
 		<-readerDone
 	}()
-	send := func(p packet) bool {
-		body, err := json.Marshal(p)
-		if err != nil {
-			return false
-		}
-		if len(body) > 16<<20 {
-			body = []byte(`{"type":"error","status":413,"code":"canvas_capacity_exceeded","retryable":false}`)
-			writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-			defer stop()
-			_ = conn.Write(writeCtx, websocket.MessageText, body)
-			return false
-		}
-		writeCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-		defer stop()
-		if err := conn.Write(writeCtx, websocket.MessageText, body); err != nil {
-			finish("write_failed", int(websocket.CloseStatus(err)))
-			return false
-		}
-		return true
-	}
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
 	var join incoming
