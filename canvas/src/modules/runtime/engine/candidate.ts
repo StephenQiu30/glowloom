@@ -166,24 +166,27 @@ function isPositionRef(
   );
 }
 
-// Garbage-collected subtrees identify deleted container lifetimes in the public
-// update encoding. Deleted characters within a live XmlText remain Items and
-// continue to support concurrent insertion/deletion; never inspect doc.store.
-function rejectDeletedTargets(state: Uint8Array, update: Uint8Array): void {
+interface DecodedBaselineIndex {
+  readonly structs: ReturnType<typeof Y.decodeUpdate>['structs'];
+  readonly garbage: Map<number, [number, number][]>;
+  readonly removedParents: Set<string>;
+  readonly stateVector: Uint8Array;
+  readonly known: Map<number, number>;
+}
+
+const BASELINE_CACHE_MAX = 16;
+const baselineIndexCache = new Map<string, DecodedBaselineIndex>();
+
+function decodeBaselineIndex(state: Uint8Array): DecodedBaselineIndex {
+  const key = digest(state);
+  const cached = baselineIndexCache.get(key);
+  if (cached) {
+    // Refresh LRU order.
+    baselineIndexCache.delete(key);
+    baselineIndexCache.set(key, cached);
+    return cached;
+  }
   const baseline = Y.decodeUpdate(state);
-  let incoming: ReturnType<typeof Y.decodeUpdate>;
-  try {
-    incoming = Y.decodeUpdate(update);
-  } catch {
-    throw fail('INVALID_UPDATE');
-  }
-  const rangeCount = [...incoming.ds.clients.values()].reduce(
-    (sum, ranges) => sum + ranges.length,
-    0,
-  );
-  if (incoming.structs.length + rangeCount > 20000) {
-    throw fail('UPDATE_TOO_COMPLEX');
-  }
   const garbage = new Map<number, [number, number][]>();
   const removedParents = new Set<string>();
   for (const item of baseline.structs) {
@@ -198,6 +201,38 @@ function rejectDeletedTargets(state: Uint8Array, update: Uint8Array): void {
       removedParents.add(`${item.id.client}:${item.id.clock}`);
     }
   }
+  const stateVector = Y.encodeStateVectorFromUpdate(state);
+  const known = Y.decodeStateVector(stateVector);
+  const entry: DecodedBaselineIndex = {
+    structs: baseline.structs,
+    garbage,
+    removedParents,
+    stateVector,
+    known,
+  };
+  baselineIndexCache.set(key, entry);
+  if (baselineIndexCache.size > BASELINE_CACHE_MAX) {
+    const oldest = baselineIndexCache.keys().next().value;
+    if (oldest !== undefined) baselineIndexCache.delete(oldest);
+  }
+  return entry;
+}
+
+// Garbage-collected subtrees identify deleted container lifetimes in the public
+// update encoding. Deleted characters within a live XmlText remain Items and
+// continue to support concurrent insertion/deletion; never inspect doc.store.
+function rejectDeletedTargets(
+  baseline: DecodedBaselineIndex,
+  incoming: ReturnType<typeof Y.decodeUpdate>,
+): void {
+  const rangeCount = [...incoming.ds.clients.values()].reduce(
+    (sum, ranges) => sum + ranges.length,
+    0,
+  );
+  if (incoming.structs.length + rangeCount > 20000) {
+    throw fail('UPDATE_TOO_COMPLEX');
+  }
+  const {garbage, removedParents, known} = baseline;
   const overlaps = (client: number, start: number, end: number): boolean => {
     const ranges = garbage.get(client) ?? [];
     let low = 0;
@@ -214,7 +249,6 @@ function rejectDeletedTargets(state: Uint8Array, update: Uint8Array): void {
   };
   const deleted = (id: unknown): boolean =>
     isPositionRef(id) && overlaps(id.client, id.clock, id.clock + 1);
-  const known = Y.decodeStateVector(Y.encodeStateVectorFromUpdate(state));
   for (const struct of incoming.structs) {
     if (!(struct instanceof Y.Item)) continue;
     const parent: unknown = struct.parent;
@@ -345,7 +379,14 @@ export async function computeCandidate(
   const payloadHash = String(request.payloadHash);
   const restorationNodes = request.restorationNodes ?? [];
   if (!isDocumentList(restorationNodes)) throw fail('INVALID_RESTORATION');
-  rejectDeletedTargets(state, update);
+  let incomingDecoded: ReturnType<typeof Y.decodeUpdate>;
+  try {
+    incomingDecoded = Y.decodeUpdate(update);
+  } catch {
+    throw fail('INVALID_UPDATE');
+  }
+  const baselineIndex = decodeBaselineIndex(state);
+  rejectDeletedTargets(baselineIndex, incomingDecoded);
   const baseSeq = request.guardBaseSeq;
   if (baseSeq !== undefined && !isDecimal(baseSeq)) {
     throw fail('INVALID_WRITE_BASE');
@@ -364,6 +405,10 @@ export async function computeCandidate(
         state,
         update,
         typeof baseSeq === 'string' && BigInt(baseSeq) < BigInt(commitSeq),
+        {
+          baselineStructs: baselineIndex.structs,
+          incomingDeleteClients: incomingDecoded.ds.clients,
+        },
       );
       return inspectCanvasDocument(doc);
     },
@@ -405,13 +450,11 @@ export async function computeCandidate(
         const graphSnapshot = candidate.graph as ReturnType<
           typeof readCanvasDocument<ServiceGraph>
         >;
-        requireSnapshotCapacity(
-          candidate.state,
-          serviceProjection(graphSnapshot, projectionBase),
-        );
+        const projection = serviceProjection(graphSnapshot, projectionBase);
+        requireSnapshotCapacity(candidate.state, projection);
         const appliedUpdate = Y.diffUpdate(
           candidate.state,
-          Y.encodeStateVectorFromUpdate(state),
+          baselineIndex.stateVector,
         );
         if (appliedUpdate.byteLength > MAX_UPDATE_BYTES) {
           throw fail('UPDATE_TOO_LARGE');
@@ -431,7 +474,7 @@ export async function computeCandidate(
             graphSnapshot,
           ),
           appliedUpdate: Buffer.from(appliedUpdate).toString('base64'),
-          projection: serviceProjection(graphSnapshot, projectionBase),
+          projection,
         };
         return {committed: true, receipt: result};
       },

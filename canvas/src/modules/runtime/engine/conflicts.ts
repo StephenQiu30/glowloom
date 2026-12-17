@@ -48,6 +48,10 @@ export function observeConflictGroups(
   oldState: Uint8Array,
   incoming: Uint8Array,
   stale: boolean,
+  decoded?: {
+    baselineStructs?: ReturnType<typeof Y.decodeUpdate>['structs'];
+    incomingDeleteClients?: ReturnType<typeof Y.decodeUpdate>['ds']['clients'];
+  },
 ): ConflictObservation {
   const root = doc.getMap('canvas');
   const nodes = root.get('nodes') as Y.Map<Y.Map<unknown>>;
@@ -101,9 +105,11 @@ export function observeConflictGroups(
   // A cumulative diff may repeat tombstones. Old map entries still carry their
   // structural address even when their content has already been collected.
   if (stale) {
-    const deleted = Y.decodeUpdate(incoming).ds.clients;
+    const deleted =
+      decoded?.incomingDeleteClients ?? Y.decodeUpdate(incoming).ds.clients;
     if (deleted.size) {
-      const {structs} = Y.decodeUpdate(oldState);
+      const structs =
+        decoded?.baselineStructs ?? Y.decodeUpdate(oldState).structs;
       const mapItems = new Map<string, Y.Item>();
       for (const item of structs) {
         if (item instanceof Y.Item && item.length === 1) {

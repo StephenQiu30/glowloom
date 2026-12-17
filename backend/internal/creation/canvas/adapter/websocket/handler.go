@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -40,6 +41,7 @@ type Handler struct {
 	origin          string
 	mu              sync.Mutex
 	watchers        map[uuid.UUID]map[chan struct{}]struct{}
+	authEpoch       atomic.Uint64
 }
 
 // NewHandler injects the existing application and current session authority.
@@ -75,6 +77,7 @@ func (h *Handler) Notify(id uuid.UUID) {
 // authority invalidations take effect immediately instead of waiting for the
 // next periodic heartbeat tick.
 func (h *Handler) NotifyAll() {
+	h.authEpoch.Add(1)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, set := range h.watchers {

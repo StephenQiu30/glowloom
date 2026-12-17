@@ -231,6 +231,21 @@ services:
       retries: 3
       start_period: 90s
 
+  gateway:
+    profiles: ["gateway"]
+    container_name: glowloom-gateway
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+      canvas:
+        condition: service_healthy
+    volumes:
+      - ./deploy/nginx/canvas-gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${GLOWLOOM_GATEWAY_PORT:-127.0.0.1:1123}:80"
+
 networks:
   default:
     name: ${GLOWLOOM_DOCKER_NETWORK:-glowloom-services}

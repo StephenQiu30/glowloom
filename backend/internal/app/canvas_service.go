@@ -160,8 +160,24 @@ AND to_regclass('canvas.mcp_call_receipt') IS NOT NULL AND NOT EXISTS (
 		relay := outbox.NewRelay(pgoutbox.NewStore(connection.DB), kafkaoutbox.NewPublisher(broker.Client))
 		go func() {
 			defer close(outboxFinished)
-			if err := relay.Run(relayCtx); err != nil {
-				result <- fmt.Errorf("publish Canvas outbox: %w", err)
+			backoff := time.Second
+			for relayCtx.Err() == nil {
+				if err := relay.Run(relayCtx); err != nil {
+					if relayCtx.Err() != nil {
+						return
+					}
+					logger.Warn("Canvas outbox relay interrupted; retrying without closing live sockets", zap.Error(err), zap.Duration("retry_in", backoff))
+					timer := time.NewTimer(backoff)
+					select {
+					case <-relayCtx.Done():
+						timer.Stop()
+						return
+					case <-timer.C:
+					}
+					backoff = min(backoff*2, 30*time.Second)
+					continue
+				}
+				return
 			}
 		}()
 		go func() {

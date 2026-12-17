@@ -168,10 +168,20 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 		}
 	}
 
-	// Transient 503 during wake must NOT close the WebSocket.
+	// Rapid remote wakes within the 2s burst window reuse cached auth.
+	callsBeforeBurst := authCalls.Load()
+	handler.Notify(docID)
+	readType("heartbeat")
+	handler.Notify(docID)
+	readType("heartbeat")
+	if got := authCalls.Load(); got != callsBeforeBurst {
+		t.Fatalf("wake burst triggered %d extra authorize calls within cache window, want 0", got-callsBeforeBurst)
+	}
+
+	// NotifyAll invalidates the burst auth cache immediately; transient 503 must NOT close the WebSocket.
 	transient := errors.New("temporary backend hiccup")
 	authErr.Store(&transient)
-	handler.Notify(docID)
+	handler.NotifyAll()
 	errPkt := readType("error")
 	if errPkt.Status != 503 || !errPkt.Retryable {
 		t.Fatalf("expected retryable 503 packet, got %+v", errPkt)
@@ -180,13 +190,14 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 	// Clear transient error and verify the same socket recovers cleanly.
 	var noErr error
 	authErr.Store(&noErr)
-	handler.Notify(docID)
+	handler.NotifyAll()
 	readType("heartbeat")
 
-	// Definitive 401 revocation MUST close the socket.
+	// Definitive 401 revocation after NotifyAll MUST immediately close the socket
+	// even within the 2s wake auth cache window.
 	revoked := identity.ErrSessionInvalid
 	authErr.Store(&revoked)
-	handler.Notify(docID)
+	handler.NotifyAll()
 	revokedPkt := readType("error")
 	if revokedPkt.Status != 401 {
 		t.Fatalf("expected 401 packet on revocation, got %+v", revokedPkt)

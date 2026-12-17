@@ -25,6 +25,9 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
 	var actorID uuid.UUID
 	var lastActor identity.Principal
+	var lastAuthAt time.Time
+	var lastAuthExpiry time.Time
+	var lastAuthEpoch uint64
 	var lastEpoch uuid.UUID
 	var lastSeq application.Revision = -1
 	var lastRevision application.Revision
@@ -45,13 +48,14 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 	authorize := func() (identity.Principal, error) {
 		var actor identity.Principal
 		var write bool
+		var expiresAt time.Time
 		var err error
 		if h.admit != nil {
 			recheck := func(callCtx context.Context) (application.AccessAdmission, error) {
 				return h.admit(callCtx, request, id, join.ScopeID, join.CSRFToken)
 			}
 			admission, admissionErr := recheck(ctx)
-			actor, write, err = admission.Actor, admission.Writable, admissionErr
+			actor, write, expiresAt, err = admission.Actor, admission.Writable, admission.ExpiresAt, admissionErr
 			operationCtx = application.WithCommitAdmission(application.WithAccessAdmission(ctx, admission), recheck)
 		} else {
 			actor, write, err = h.authorize(ctx, request, id, join.ScopeID, join.CSRFToken)
@@ -64,11 +68,28 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		}
 		actorID = actor.ID
 		lastActor = actor
+		lastAuthAt = time.Now()
+		lastAuthExpiry = expiresAt
+		lastAuthEpoch = h.authEpoch.Load()
 		accessWritable = write
 		if !write && presenceWake != nil && seatWritable {
 			admitWrite(false)
 		}
 		return actor, nil
+	}
+	const wakeAuthCacheTTL = 2 * time.Second
+	canReuseWakeAuth := func() bool {
+		if actorID == uuid.Nil || h.authEpoch.Load() != lastAuthEpoch {
+			return false
+		}
+		now := time.Now()
+		if now.Sub(lastAuthAt) >= wakeAuthCacheTTL {
+			return false
+		}
+		if !lastAuthExpiry.IsZero() && !lastAuthExpiry.After(now) {
+			return false
+		}
+		return true
 	}
 	fail := func(op string, err error) bool {
 		status, code := problem(err)
@@ -206,7 +227,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				return
 			}
 		case <-wake:
-			if !syncHead(false, true) {
+			if !syncHead(false, !canReuseWakeAuth()) {
 				return
 			}
 		case <-syncRequests:
