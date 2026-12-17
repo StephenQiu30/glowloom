@@ -286,7 +286,7 @@ export function ConversationWorkspace({
       data-conversation-welcome={welcome || undefined}
       className={cn(
         "flex min-h-0 min-w-0 flex-col",
-        !embedded && !panel && "[--conversation-column:63rem]",
+        !embedded && !panel && "[--conversation-column:63.25rem]",
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >

@@ -104,6 +104,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const updateVersion = useRef(0);
   const guestCleaned = useRef(false);
   const [publicUnavailable, setPublicUnavailable] = useState(false);
+  const hasConfirmedSession = useEffectEvent(() => session !== null);
   const staleSession = useEffectEvent((next: API.EmailSessionView) =>
     isOlderSession(next, session),
   );
@@ -124,6 +125,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     const version = ++updateVersion.current;
+    const background = hasConfirmedSession();
+    const readSession = () =>
+      getSession({ signal: controller.signal, sessionRecovery: "never" });
+    let cancelRetry: (() => void) | undefined;
     let journalCheckpoint: string | null | undefined;
     branchJournal
       .checkpoint()
@@ -131,9 +136,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         journalCheckpoint = value;
       })
       .catch(() => {})
-      .then(() =>
-        getSession({ signal: controller.signal, sessionRecovery: "never" }),
-      )
+      .then(readSession)
+      .catch(async (reason: unknown) => {
+        if (
+          !background ||
+          controller.signal.aborted ||
+          !(reason instanceof RequestError) ||
+          !(
+            reason.status >= 500 ||
+            (reason.status === 0 && reason.code === "request_unconfirmed")
+          )
+        )
+          throw reason;
+        // Retry the read once before interrupting an already signed-in user.
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, 750);
+          cancelRetry = () => {
+            window.clearTimeout(timer);
+            resolve();
+          };
+        });
+        cancelRetry = undefined;
+        if (controller.signal.aborted || updateVersion.current !== version)
+          throw reason;
+        return readSession();
+      })
       .catch(async (reason: unknown) => {
         if (
           reason instanceof RequestError &&
@@ -148,10 +175,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           )
             throw reason;
           await ensureSessionFresh(controller.signal, true);
-          return getSession({
-            signal: controller.signal,
-            sessionRecovery: "never",
-          });
+          return readSession();
         }
         throw reason;
       })
@@ -209,6 +233,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       controller.abort();
+      cancelRetry?.();
     };
   }, [pathname, retry]);
   useEffect(

@@ -413,6 +413,15 @@
   min-width: 0;
   align-items: center;
 }
+[data-product-navigation="conversations"] .product-header-toolbar {
+  justify-content: flex-end;
+}
+[data-product-navigation="conversations"]
+  .product-header-toolbar
+  [data-size="toolbar-icon"] {
+  inline-size: var(--toolbar-control-size);
+  block-size: var(--toolbar-control-size);
+}
 .product-header-actions {
   grid-area: 1 / 2;
   justify-self: end;

@@ -3,7 +3,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { History, SquarePen } from "lucide-react";
+import { FolderOpen, History, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import {
@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/dialog";
 
 import { cn } from "cn";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolbar } from "@/components/layout/page-toolbar";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
@@ -165,54 +166,72 @@ function ScopedConversationPage({
       className={cn(styles.page, "flex h-full min-h-[22rem] min-w-0 flex-col")}
     >
       {sessionID && <h1 className="sr-only">对话</h1>}
-      <PageActionToolbar label="对话操作" local>
-        {sessionID && (
-          <Button
-            asChild
-            variant="outline"
-            size="icon-lg"
-            className="max-md:size-11"
-            aria-label="新建对话"
-            title="新建对话"
-          >
-            <Link
-              href={
-                projectID
-                  ? `/conversations?projectId=${projectID}`
-                  : "/conversations"
-              }
-            >
-              <SquarePen aria-hidden="true" />
-            </Link>
-          </Button>
-        )}
-        {session && !sessionID && (
-          <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-            <DialogTrigger asChild>
+      <PageToolbar portal>
+        <Toolbar density="navigation" aria-label="对话操作" role="group">
+          <ToolbarGroup separated>
+            {sessionID && (
               <Button
-                variant="outline"
-                size="icon-lg"
-                className="max-md:size-11"
-                aria-label="查看项目对话"
-                title="查看项目对话"
+                asChild
+                variant="ghost"
+                size="icon"
+                data-size="toolbar-icon"
               >
-                <History aria-hidden="true" />
+                <Link
+                  aria-label="新建对话"
+                  title="新建对话"
+                  href={
+                    projectID
+                      ? `/conversations?projectId=${projectID}`
+                      : "/conversations"
+                  }
+                >
+                  <SquarePen aria-hidden="true" />
+                </Link>
               </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogTitle>项目对话</DialogTitle>
-              <DialogDescription>选择项目查看已有对话。</DialogDescription>
-              <ProjectPicker
-                value={projectID ? (selectedProject ?? null) : null}
-                onChange={(next) => {
-                  setHistoryOpen(false);
-                  router.push(`/conversations?projectId=${next.id}`);
-                }}
-              />
-            </DialogContent>
-          </Dialog>
-        )}
-      </PageActionToolbar>
+            )}
+            {session && !sessionID && (
+              <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+                <DialogTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    data-size="toolbar-icon"
+                    aria-label="查看项目对话"
+                    title="查看项目对话"
+                  >
+                    <History aria-hidden="true" />
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogTitle>项目对话</DialogTitle>
+                  <DialogDescription>选择项目查看已有对话。</DialogDescription>
+                  <ProjectPicker
+                    value={projectID ? (selectedProject ?? null) : null}
+                    onChange={(next) => {
+                      setHistoryOpen(false);
+                      router.push(`/conversations?projectId=${next.id}`);
+                    }}
+                  />
+                </DialogContent>
+              </Dialog>
+            )}
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              data-size="toolbar-icon"
+            >
+              <Link
+                href="/assets?view=reference"
+                aria-label="资产库"
+                title="资产库"
+              >
+                <FolderOpen aria-hidden="true" />
+              </Link>
+            </Button>
+          </ToolbarGroup>
+        </Toolbar>
+      </PageToolbar>
       {scope.error && (
         <div
           role="alert"

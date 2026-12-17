@@ -513,6 +513,55 @@ it("background route check keeps confirmed content until a current 401 revokes i
   ).toHaveLength(1);
 });
 
+it.each([200, 503, 401])(
+  "a confirmed session retries a transient 503 and handles a %i response",
+  async (status) => {
+    let sessionReads = 0;
+    mockedFunction(request).mockImplementation(async (url) => {
+      if (url !== "/api/session") return { theme: "light" };
+      sessionReads += 1;
+      if (sessionReads === 1) return validSession;
+      if (sessionReads === 2 || status === 503)
+        throw new RequestError("dependency_unavailable", 503);
+      if (status === 401) throw new RequestError("unauthenticated", 401);
+      return validSession;
+    });
+    const page = (
+      <SessionProvider>
+        <SessionGate>
+          <p>private content</p>
+        </SessionGate>
+      </SessionProvider>
+    );
+    const view = render(page);
+    await screen.findByText("private content");
+    navigation.pathname = "/conversations";
+    view.rerender(
+      <SessionProvider>
+        <SessionGate>
+          <p>next private page</p>
+        </SessionGate>
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(sessionReads).toBe(2));
+    expect(notifications.show).not.toHaveBeenCalled();
+    expect(screen.getByText("next private page")).toBeTruthy();
+    await waitFor(() => expect(sessionReads).toBe(3), { timeout: 2000 });
+    if (status === 503) {
+      await waitFor(() => expect(notifications.show).toHaveBeenCalledTimes(1));
+      expect(router.replace).not.toHaveBeenCalled();
+    } else if (status === 401) {
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenCalledWith("/login"),
+      );
+      expect(screen.queryByText("next private page")).toBeNull();
+    } else {
+      expect(notifications.show).not.toHaveBeenCalled();
+      expect(router.replace).not.toHaveBeenCalled();
+    }
+  },
+);
+
 it("a saved local light theme remains visible while account preferences are pending", async () => {
   localStorage.setItem("theme", "light");
   stubGlobal("matchMedia", (media: string) => ({
