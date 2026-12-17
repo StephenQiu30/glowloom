@@ -104,7 +104,10 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/canvases/" + docID.String() + "/live?yjs_delta=1"
 	headers := http.Header{"Origin": []string{origin}}
-	conn, _, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: headers})
+	conn, resp, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{HTTPHeader: headers})
+	if resp != nil && resp.Body != nil {
+		defer func() { _ = resp.Body.Close() }()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
