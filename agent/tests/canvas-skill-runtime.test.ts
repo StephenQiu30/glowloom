@@ -1,3 +1,4 @@
+import {McpSessionManagerService} from '../src/modules/mcp/mcp-session.service.js';
 import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
 import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
@@ -47,7 +48,7 @@ afterAll(async () => {
     new ReasoningSanitizerService(),
   );
   const assemble = jest.spyOn(contextAssembler, 'assemble');
-  let replaceSession: () => SessionService;
+  let replaceSession: (manager?: McpSessionManagerService) => SessionService;
   const firstOutput = `已完成审查并读取固定版本的阶段契约。审查编号 ${randomUUID()}`;
   const secondOutput = '复核了上游审查意见。';
   const emptyTask = '空白输出样例';
@@ -232,8 +233,9 @@ afterAll(async () => {
       skills,
       pipelines,
     });
-    replaceSession = () =>
+    replaceSession = mcpSessionManager =>
       new SessionService({
+        ...(mcpSessionManager ? {mcpSessionManager} : {}),
         store,
         ...(temporal ? {startSessionPlan: temporal.startSessionPlan} : {}),
         eventBus,
@@ -264,6 +266,45 @@ afterAll(async () => {
     });
     return {identity, session};
   }
+
+  it('closes an acquired MCP session exactly once when Run input assembly fails', async () => {
+    const manager = new McpSessionManagerService();
+    const close = jest.fn(async () => {});
+    const open = jest
+      .spyOn(manager, 'openGoSession')
+      .mockResolvedValue({tools: {}, close});
+    const coordinator = replaceSession(manager);
+    try {
+      const {identity, session} = await createSession();
+      const accepted = await coordinator.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal: '检查引用',
+        manifest: {model_key: 'test-model', canvas_references: {}},
+      });
+      await retryAssertion(
+        async () => {
+          const view = await coordinator.getRun(
+            identity,
+            String(accepted.root_run_id),
+          );
+          expect(view.state).toMatchObject({
+            status: 'failed',
+            error_code: 'domain_dependency_unavailable',
+          });
+          expect(close).toHaveBeenCalledTimes(1);
+        },
+        {timeout: 4000},
+      );
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(requests).toHaveLength(0);
+    } finally {
+      await coordinator.stopRecovery();
+      open.mockRestore();
+    }
+  });
 
   it.each([
     {goal: '帮我改写', calls: 0},
@@ -369,7 +410,14 @@ afterAll(async () => {
       off();
       await db.db.serviceRun.update({
         where: {id: runId},
-        data: {leaseUntil: new Date(0)},
+        // Simulate a prior worker that already reserved requests and tool calls.
+        data: {
+          leaseUntil: new Date(0),
+          maxModelRequests: 7,
+          usedModelRequests: 2,
+          maxToolSteps: 9,
+          usedToolSteps: 3,
+        },
       });
       const replacement = replaceSession();
       replacement.startRecovery();
@@ -397,6 +445,14 @@ afterAll(async () => {
         ]);
         expect(requests).toHaveLength(2);
         expect(JSON.stringify(requests[1])).toContain(firstOutput);
+        const resumed = snapshot.events.find(
+          e =>
+            e.event_type === 'delegation.started' && e.payload.step_id === 'S2',
+        );
+        expect(resumed?.payload).toMatchObject({
+          remaining_turns: 5,
+          remaining_tool_calls: 6,
+        });
       } finally {
         await replacement.stopRecovery();
       }
@@ -501,7 +557,10 @@ afterAll(async () => {
       skill_digest: skill.digest,
       resource_path: 'references/candidate-review.md',
     });
-    const pinned = await new SessionStore(db.db).skillsForRun(runId);
+    const {packages: pinned} = await new SessionStore(db.db).runtime.snapshot(
+      runId,
+      'replay',
+    );
     expect(pinned.map(({name}) => name)).toEqual([extractionSkill]);
     expect(pinned[0]?.tree.entries).toHaveProperty([
       'references/candidate-review.md',
@@ -611,8 +670,9 @@ afterAll(async () => {
     );
     const beforeReplay = await service.getRun(identity, runId);
     expect((await service.startRun(start)).root_run_id).toBe(runId);
-    const persisted = await new SessionStore(db.db).skillsForRun(runId);
-    const prompts = await store.promptsForRun(runId);
+    const {packages: persisted, prompts} = await new SessionStore(
+      db.db,
+    ).runtime.snapshot(runId, 'replay');
     expect(prompts.producer.text).toContain('Glowloom');
     expect(prompts.producer.digest).toMatch(/^[a-f0-9]{64}$/);
     expect(persisted.map(skill => skill.name)).toEqual(['fixture-review']);

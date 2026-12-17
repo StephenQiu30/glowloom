@@ -28,7 +28,7 @@ export type ApprovalClient = Pick<
 interface ApprovalOptions {
   store: Pick<
     SessionStore,
-    | 'getRun'
+    | 'views'
     | 'temporalApproval'
     | 'recordDecision'
     | 'decisionReceipt'
@@ -95,7 +95,7 @@ export class SessionApprovalService implements TemporalRunActivities {
       return view;
     const run = await this.options.store.temporalApproval(runId);
     if (run.status !== 'failed')
-      return this.options.store.getRun(identity, runId);
+      return this.options.store.views.getRun(identity, runId);
     const decisionId = run.uncertainDecisionId;
     if (
       !decisionId ||
@@ -108,7 +108,7 @@ export class SessionApprovalService implements TemporalRunActivities {
     )
       return view;
     if (await this.reconcileConfirmation(runId, decisionId, run, true))
-      return this.options.store.getRun(identity, runId);
+      return this.options.store.views.getRun(identity, runId);
     return view;
   }
 

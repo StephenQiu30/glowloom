@@ -1,3 +1,9 @@
+import {asRecord, sessionScope} from './session-data.helper.js';
+import {
+  SessionViewRepository,
+  toSessionView,
+} from './session-view.repository.js';
+import {activeLease, RunRuntimeRepository} from './run-runtime.repository.js';
 import {planStepProgress} from './plan-progress.helper.js';
 import type {TaskPlanStep} from '../orchestration/orchestration.types.js';
 import {PlanCheckpointRepository} from './plan-checkpoint.repository.js';
@@ -10,17 +16,11 @@ import {
 import {promptByRole} from '../../config/agent-prompts.config.js';
 import {z} from 'zod';
 import {
-  approvalProposalSchema,
   approvalTargetSchema,
   type ApprovalTarget,
 } from '../../infrastructure/go-business/approval.client.js';
 import {createHash, randomUUID} from 'node:crypto';
-import {
-  Prisma,
-  type PrismaClient,
-  type ServiceRun,
-  type ServiceSession,
-} from '../../generated/prisma/client.js';
+import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
 import {
   temporalWorkflowId,
   type DeclinedAction,
@@ -35,18 +35,13 @@ import {
   domainSnapshotSchema,
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
-import {
-  pinnedSkillSchema,
-  type PinnedSkill,
-} from '../skill/skill-definition.loader.js';
+import type {PinnedSkill} from '../skill/skill-definition.loader.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import type {
   ApplyDecisionInput,
   CreateSessionInput,
-  Identity,
   PublicMessageView,
   RunEvent,
-  RunView,
   SessionView,
   StartRunInput,
   UpdateSessionInput,
@@ -56,31 +51,12 @@ export function hashContent(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return {};
-}
-
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === 'string');
 }
 
-function cursorSequence(cursor: string): bigint {
-  const sequence = /^(0|[1-9]\d{0,18}):0$/.exec(cursor)?.[1];
-  if (sequence === undefined || BigInt(sequence) > 9223372036854775807n) {
-    throw new AgentError('invalid_cursor', 'Invalid run cursor');
-  }
-  return BigInt(sequence);
-}
-
 type StoreClient = PrismaClient | Prisma.TransactionClient;
-
-function activeLease(ownerId: string) {
-  return Prisma.sql`status = 'running' AND lease_owner = ${ownerId} AND lease_until > clock_timestamp()`;
-}
 
 interface RunTransitionOptions {
   leaseOwner?: string;
@@ -189,24 +165,9 @@ async function insertMessage(
   };
 }
 
-// Only fresh runs need remote resource discovery. Release the session lock for
-// I/O and repeat the admission checks before committing the pinned resources.
-async function admitWithResources<T, R>(
-  db: PrismaClient,
-  prepare: () => Promise<T>,
-  admit: (trx: Prisma.TransactionClient, resources?: T) => Promise<R | null>,
-): Promise<R> {
-  const attempt = (resources?: T) =>
-    db.$transaction(trx => admit(trx, resources), {timeout: 15000});
-  const existing = await attempt();
-  if (existing !== null) return existing;
-  const accepted = await attempt(await prepare());
-  if (accepted === null)
-    throw new Error('Run resources missing after preparation');
-  return accepted;
-}
-
 export class SessionStore {
+  readonly views: SessionViewRepository;
+  readonly runtime: RunRuntimeRepository;
   readonly checkpoints: PlanCheckpointRepository;
   constructor(
     private readonly db: PrismaClient,
@@ -215,6 +176,8 @@ export class SessionStore {
       maxToolSteps: number;
     },
   ) {
+    this.views = new SessionViewRepository(db);
+    this.runtime = new RunRuntimeRepository(db);
     this.checkpoints = new PlanCheckpointRepository(db, insertEvent);
   }
 
@@ -232,18 +195,14 @@ export class SessionStore {
       title: input.title,
       canvasId: input.canvasId ?? null,
     });
-    const orgId = input.identity.orgId ?? input.identity.actorId;
-    const scopeId = input.identity.scopeId ?? input.identity.projectId;
+    const scope = sessionScope(input.identity);
     const newId = randomUUID();
 
     const created = await this.db.serviceSession.createMany({
       data: [
         {
           id: newId,
-          actorId: input.identity.actorId,
-          orgId,
-          scopeId,
-          projectId: input.identity.projectId,
+          ...scope,
           canvasId: input.canvasId ?? null,
           title: input.title,
           requestId: input.requestId,
@@ -258,15 +217,12 @@ export class SessionStore {
       const inserted = await this.db.serviceSession.findUniqueOrThrow({
         where: {id: newId},
       });
-      return this.toSessionView(inserted);
+      return toSessionView(inserted);
     }
 
     const existing = await this.db.serviceSession.findFirst({
       where: {
-        actorId: input.identity.actorId,
-        orgId,
-        scopeId,
-        projectId: input.identity.projectId,
+        ...scope,
         requestId: input.requestId,
       },
     });
@@ -277,56 +233,7 @@ export class SessionStore {
         'Session request_id reused with different content',
       );
     }
-    return this.toSessionView(existing);
-  }
-
-  async listSessions(
-    identity: Identity,
-    limit = 20,
-  ): Promise<{items: SessionView[]; next_cursor?: string}> {
-    const safeLimit = Math.min(Math.max(limit, 1), 50);
-    const rows = await this.db.serviceSession.findMany({
-      where: {
-        actorId: identity.actorId,
-        orgId: identity.orgId ?? identity.actorId,
-        scopeId: identity.scopeId ?? identity.projectId,
-        projectId: identity.projectId,
-      },
-      orderBy: [{createdAt: 'desc'}, {id: 'desc'}],
-      take: safeLimit,
-    });
-
-    return {items: rows.map(row => this.toSessionView(row))};
-  }
-
-  async getSession(
-    identity: Identity,
-    sessionId: string,
-  ): Promise<SessionView> {
-    const row = await this.db.serviceSession.findFirst({
-      where: {
-        id: sessionId,
-        actorId: identity.actorId,
-        orgId: identity.orgId ?? identity.actorId,
-        scopeId: identity.scopeId ?? identity.projectId,
-        projectId: identity.projectId,
-      },
-    });
-
-    if (!row) {
-      throw new AgentError('session_not_found', 'Session not found');
-    }
-
-    const latestRun = await this.db.serviceRun.findFirst({
-      where: {sessionId},
-      orderBy: {acceptedRevision: 'desc'},
-    });
-
-    const view = this.toSessionView(row);
-    if (latestRun) {
-      view.run = await this.buildRunView(latestRun);
-    }
-    return view;
+    return toSessionView(existing);
   }
 
   async updateSession(input: UpdateSessionInput): Promise<SessionView> {
@@ -337,16 +244,10 @@ export class SessionStore {
       data.archivedAt = input.archived ? new Date() : null;
     }
 
-    const orgId = input.identity.orgId ?? input.identity.actorId;
-    const scopeId = input.identity.scopeId ?? input.identity.projectId;
-
     const updated = await this.db.serviceSession.updateMany({
       where: {
         id: input.sessionId,
-        actorId: input.identity.actorId,
-        orgId,
-        scopeId,
-        projectId: input.identity.projectId,
+        ...sessionScope(input.identity),
       },
       data,
     });
@@ -358,7 +259,7 @@ export class SessionStore {
     const row = await this.db.serviceSession.findUniqueOrThrow({
       where: {id: input.sessionId},
     });
-    return this.toSessionView(row);
+    return toSessionView(row);
   }
 
   async admitRun(
@@ -393,25 +294,28 @@ export class SessionStore {
         input: input.input ?? null,
       });
 
-    const orgId = input.identity.orgId ?? input.identity.actorId;
-    const scopeId = input.identity.scopeId ?? input.identity.projectId;
+    const {orgId, scopeId} = sessionScope(input.identity);
 
     const runId = runIdentifier(
       input.sessionId,
       `run:${input.requestId.toLowerCase()}`,
     );
     const submissionId = runIdentifier(runId, 'submission:initial');
-    return admitWithResources(
-      this.db,
-      () => prepareResources(runId, submissionId),
-      async (trx, resources) => {
-        const lockedSessions = await trx.$queryRaw<
-          Array<{
-            id: string;
-            canvas_id: string | null;
-            execution_revision: bigint;
-          }>
-        >`
+    // Only IDs and immutable snapshots leave the first transaction. Both attempts
+    // check ownership, idempotency, revision and active runs under the session lock.
+    const attempt = (
+      resources?:
+        Awaited<ReturnType<typeof prepareResources>> | {verifiedRetry: string},
+    ) =>
+      this.db.$transaction(
+        async trx => {
+          const lockedSessions = await trx.$queryRaw<
+            Array<{
+              id: string;
+              canvas_id: string | null;
+              execution_revision: bigint;
+            }>
+          >`
           SELECT id, canvas_id, execution_revision
           FROM agent.service_sessions
           WHERE id = ${input.sessionId}::uuid
@@ -421,355 +325,319 @@ export class SessionStore {
             AND project_id = ${input.identity.projectId}::uuid
           FOR UPDATE
         `;
-        const session = lockedSessions[0];
-        if (!session) {
-          throw new AgentError('session_not_found', 'Session not found');
-        }
+          const session = lockedSessions[0];
+          if (!session) {
+            throw new AgentError('session_not_found', 'Session not found');
+          }
 
-        const workflow = input.manifest.workflow;
-        const source =
-          workflow && typeof workflow === 'object' && 'source' in workflow
-            ? workflow.source
-            : undefined;
-        if (
-          source &&
-          typeof source === 'object' &&
-          'canvasId' in source &&
-          source.canvasId !== session.canvas_id
-        ) {
-          throw new AgentError(
-            'invalid_request',
-            'Skill workflow canvas does not match the session',
-          );
-        }
-        if (workflow && !session.canvas_id) {
-          throw new AgentError(
-            'invalid_request',
-            'A Skill workflow requires a canvas session',
-          );
-        }
-
-        const existing = await trx.serviceRun.findUnique({
-          where: {
-            sessionId_requestId: {
-              sessionId: input.sessionId,
-              requestId: input.requestId,
-            },
-          },
-        });
-
-        if (existing) {
-          if (existing.contentHash !== contentHash) {
+          const workflow = input.manifest.workflow;
+          const source =
+            workflow && typeof workflow === 'object' && 'source' in workflow
+              ? workflow.source
+              : undefined;
+          if (
+            source &&
+            typeof source === 'object' &&
+            'canvasId' in source &&
+            source.canvasId !== session.canvas_id
+          ) {
             throw new AgentError(
-              'idempotency_conflict',
-              'Run request_id reused with different payload',
+              'invalid_request',
+              'Skill workflow canvas does not match the session',
             );
           }
-          return {
-            runId: existing.id,
-            workflowRunId: existing.workflowRunId,
-            status: asRunStatus(existing.status),
-            submissionId: existing.submissionId,
-            acceptedRevision: Number(existing.acceptedRevision),
-            deduplicated: true,
-          };
-        }
+          if (workflow && !session.canvas_id) {
+            throw new AgentError(
+              'invalid_request',
+              'A Skill workflow requires a canvas session',
+            );
+          }
 
-        const approval = z
-          .object({
-            requires_approval: z.boolean().optional(),
-            approval_operation_id: z.uuid().optional(),
-            approval_batch_id: z.uuid().optional(),
-            expected_canvas_revision: z.int().nonnegative().optional(),
-          })
-          .safeParse(input.manifest);
-        if (
-          !approval.success ||
-          (approval.data.approval_operation_id &&
-            approval.data.approval_batch_id) ||
-          (approval.data.requires_approval &&
-            !approval.data.approval_operation_id &&
-            !approval.data.approval_batch_id)
-        ) {
-          throw new AgentError(
-            'invalid_request',
-            'An approval workflow requires exactly one operation or batch ID and a valid optional canvas revision',
-          );
-        }
-        const requiresApproval = approval.data.requires_approval === true;
-        if (requiresApproval && !temporalAvailable) {
-          throw new AgentError(
-            'internal_error',
-            'Temporal is unavailable for approval workflows',
-            503,
-          );
-        }
-
-        const currentRev = Number(session.execution_revision);
-        if (
-          input.expectedExecutionRevision >= 0 &&
-          input.expectedExecutionRevision !== currentRev
-        ) {
-          throw new AgentError(
-            'revision_conflict',
-            `Expected revision ${input.expectedExecutionRevision}, current ${currentRev}`,
-          );
-        }
-
-        const active = await trx.serviceRun.findFirst({
-          where: {
-            sessionId: input.sessionId,
-            status: {in: ['queued', 'running', 'waiting_approval']},
-          },
-          select: {id: true},
-        });
-        if (active) {
-          throw new AgentError(
-            'run_already_active',
-            'Another run is currently active in this session',
-          );
-        }
-
-        const nextRev = currentRev + 1;
-        const workflowRunId = requiresApproval
-          ? temporalWorkflowId(runId)
-          : null;
-        const status: RunStatus = requiresApproval ? 'queued' : 'running';
-        let domain: DomainSnapshot | undefined;
-        let domainResources: unknown;
-        let manifest = input.manifest;
-        let skillRevisions: string[];
-        let promptRevisions: PromptSnapshot;
-
-        if (input.retryOfRunId) {
-          const original = await trx.serviceRun.findFirst({
+          const existing = await trx.serviceRun.findUnique({
             where: {
-              id: input.retryOfRunId,
-              sessionId: input.sessionId,
-            },
-            select: {
-              manifest: true,
-              skillRevisions: true,
-              promptRevisions: true,
-              status: true,
-              errorCode: true,
-              workflowRunId: true,
+              sessionId_requestId: {
+                sessionId: input.sessionId,
+                requestId: input.requestId,
+              },
             },
           });
-          if (!original) {
-            throw new AgentError('run_not_found', 'Original run not found');
+
+          if (existing) {
+            if (existing.contentHash !== contentHash) {
+              throw new AgentError(
+                'idempotency_conflict',
+                'Run request_id reused with different payload',
+              );
+            }
+            return {
+              runId: existing.id,
+              workflowRunId: existing.workflowRunId,
+              status: asRunStatus(existing.status),
+              submissionId: existing.submissionId,
+              acceptedRevision: Number(existing.acceptedRevision),
+              deduplicated: true,
+            };
           }
-          if (original.errorCode === 'plan_step_write_receipt_unconfirmed') {
+
+          const approval = z
+            .object({
+              requires_approval: z.boolean().optional(),
+              approval_operation_id: z.uuid().optional(),
+              approval_batch_id: z.uuid().optional(),
+              expected_canvas_revision: z.int().nonnegative().optional(),
+            })
+            .safeParse(input.manifest);
+          if (
+            !approval.success ||
+            (approval.data.approval_operation_id &&
+              approval.data.approval_batch_id) ||
+            (approval.data.requires_approval &&
+              !approval.data.approval_operation_id &&
+              !approval.data.approval_batch_id)
+          ) {
             throw new AgentError(
-              'revision_conflict',
-              '原操作回执尚未核实，不能重新执行。',
-              409,
+              'invalid_request',
+              'An approval workflow requires exactly one operation or batch ID and a valid optional canvas revision',
             );
           }
+          const requiresApproval = approval.data.requires_approval === true;
+          if (requiresApproval && !temporalAvailable) {
+            throw new AgentError(
+              'internal_error',
+              'Temporal is unavailable for approval workflows',
+              503,
+            );
+          }
+
+          const currentRev = Number(session.execution_revision);
           if (
-            original.errorCode === 'execution_outcome_unknown' ||
-            (original.workflowRunId ===
-              temporalWorkflowId(input.retryOfRunId) &&
-              original.status !== 'failed' &&
-              original.status !== 'cancelled')
+            input.expectedExecutionRevision >= 0 &&
+            input.expectedExecutionRevision !== currentRev
           ) {
             throw new AgentError(
               'revision_conflict',
-              'The original paid run cannot be retried',
+              `Expected revision ${input.expectedExecutionRevision}, current ${currentRev}`,
             );
           }
 
-          const accepted = await trx.serviceRunEvent.findFirst({
+          const active = await trx.serviceRun.findFirst({
             where: {
-              runId: input.retryOfRunId,
-              eventType: 'run.accepted',
+              sessionId: input.sessionId,
+              status: {in: ['queued', 'running', 'waiting_approval']},
             },
-            select: {payload: true},
-            orderBy: {seq: 'asc'},
+            select: {id: true},
           });
-          const acceptedPayload = asRecord(accepted?.payload);
-          domain = domainSnapshotSchema
-            .optional()
-            .parse(acceptedPayload.domain_snapshot);
-          domainResources = acceptedPayload.domain_resources;
-          await verifyDomainRetry?.(domain);
+          if (active) {
+            throw new AgentError(
+              'run_already_active',
+              'Another run is currently active in this session',
+            );
+          }
 
-          const originalManifest = asRecord(original.manifest);
-          if (domain) {
-            manifest = {
-              ...manifest,
-              ...(originalManifest.domain_package !== undefined
-                ? {domain_package: originalManifest.domain_package}
-                : {builtin_skills: originalManifest.builtin_skills}),
-            };
-          }
-          skillRevisions = asStringArray(original.skillRevisions);
-          promptRevisions = promptSnapshotSchema.parse(
-            original.promptRevisions,
-          );
-        } else {
-          if (!resources) return null;
-          const {skills, prompts} = resources;
-          domain = resources.domain;
-          if (domain) {
-            domainResources = {
-              skills: skills.map(({name, digest}) => ({name, digest})),
-              experts: domain.contract.experts.map(({id, role}) => ({
-                id,
-                role,
-                prompt_digest: prompts[promptByRole[role]].digest,
-              })),
-            };
-          }
-          promptRevisions = prompts;
-          skillRevisions = skills.map(skill => skill.digest);
-          if (skills.length > 0) {
-            await trx.skillRevision.createMany({
-              data: skills.map(skill => ({
-                digest: skill.digest,
-                bundle: skill as unknown as Prisma.InputJsonValue,
-              })),
-              skipDuplicates: true,
+          const nextRev = currentRev + 1;
+          const workflowRunId = requiresApproval
+            ? temporalWorkflowId(runId)
+            : null;
+          const status: RunStatus = requiresApproval ? 'queued' : 'running';
+          let domain: DomainSnapshot | undefined;
+          let domainResources: unknown;
+          let manifest = input.manifest;
+          let skillRevisions: string[];
+          let promptRevisions: PromptSnapshot;
+
+          if (input.retryOfRunId) {
+            const original = await trx.serviceRun.findFirst({
+              where: {
+                id: input.retryOfRunId,
+                sessionId: input.sessionId,
+              },
+              select: {
+                manifest: true,
+                skillRevisions: true,
+                promptRevisions: true,
+                status: true,
+                errorCode: true,
+                workflowRunId: true,
+              },
             });
-          }
-        }
+            if (!original) {
+              throw new AgentError('run_not_found', 'Original run not found');
+            }
+            if (original.errorCode === 'plan_step_write_receipt_unconfirmed') {
+              throw new AgentError(
+                'revision_conflict',
+                '原操作回执尚未核实，不能重新执行。',
+                409,
+              );
+            }
+            if (
+              original.errorCode === 'execution_outcome_unknown' ||
+              (original.workflowRunId ===
+                temporalWorkflowId(input.retryOfRunId) &&
+                original.status !== 'failed' &&
+                original.status !== 'cancelled')
+            ) {
+              throw new AgentError(
+                'revision_conflict',
+                'The original paid run cannot be retried',
+              );
+            }
 
-        await trx.$executeRaw`
+            const accepted = await trx.serviceRunEvent.findFirst({
+              where: {
+                runId: input.retryOfRunId,
+                eventType: 'run.accepted',
+              },
+              select: {payload: true},
+              orderBy: {seq: 'asc'},
+            });
+            const acceptedPayload = asRecord(accepted?.payload);
+            domain = domainSnapshotSchema
+              .optional()
+              .parse(acceptedPayload.domain_snapshot);
+            domainResources = acceptedPayload.domain_resources;
+            if (verifyDomainRetry) {
+              const digest = hashContent({runId: input.retryOfRunId, domain});
+              if (!resources)
+                return {prepare: 'retry' as const, domain, digest};
+              if (
+                !('verifiedRetry' in resources) ||
+                resources.verifiedRetry !== digest
+              )
+                throw new AgentError(
+                  'revision_conflict',
+                  'Retry authorization snapshot changed',
+                );
+            }
+
+            const originalManifest = asRecord(original.manifest);
+            if (domain) {
+              manifest = {
+                ...manifest,
+                ...(originalManifest.domain_package !== undefined
+                  ? {domain_package: originalManifest.domain_package}
+                  : {builtin_skills: originalManifest.builtin_skills}),
+              };
+            }
+            skillRevisions = asStringArray(original.skillRevisions);
+            promptRevisions = promptSnapshotSchema.parse(
+              original.promptRevisions,
+            );
+          } else {
+            if (!resources) return {prepare: 'fresh' as const};
+            if ('verifiedRetry' in resources)
+              throw new AgentError(
+                'revision_conflict',
+                'Retry request changed',
+              );
+            const {skills, prompts} = resources;
+            domain = resources.domain;
+            if (domain) {
+              domainResources = {
+                skills: skills.map(({name, digest}) => ({name, digest})),
+                experts: domain.contract.experts.map(({id, role}) => ({
+                  id,
+                  role,
+                  prompt_digest: prompts[promptByRole[role]].digest,
+                })),
+              };
+            }
+            promptRevisions = prompts;
+            skillRevisions = skills.map(skill => skill.digest);
+            if (skills.length > 0) {
+              await trx.skillRevision.createMany({
+                data: skills.map(skill => ({
+                  digest: skill.digest,
+                  bundle: skill as unknown as Prisma.InputJsonValue,
+                })),
+                skipDuplicates: true,
+              });
+            }
+          }
+
+          await trx.$executeRaw`
           UPDATE agent.service_sessions
           SET execution_revision = ${BigInt(nextRev)},
               last_input_at = clock_timestamp()
           WHERE id = ${input.sessionId}::uuid
         `;
 
-        await trx.serviceRun.create({
-          data: {
-            id: runId,
-            sessionId: input.sessionId,
-            requestId: input.requestId,
-            contentHash,
-            goal: input.goal,
-            manifest: manifest as Prisma.InputJsonValue,
-            promptRevisions:
-              promptRevisions as unknown as Prisma.InputJsonValue,
-            skillRevisions: skillRevisions as Prisma.InputJsonValue,
-            submissionId,
-            acceptedRevision: BigInt(nextRev),
-            status,
-            leaseOwner: requiresApproval ? null : ownerId,
-            leaseUntil: requiresApproval
-              ? null
-              : new Date(Date.now() + leaseMs),
-            workflowRunId,
-            ...(this.runBudget
-              ? {
-                  maxModelRequests: this.runBudget.maxModelRequests,
-                  maxToolSteps: this.runBudget.maxToolSteps,
-                }
-              : {}),
-            errorCode: null,
-            input:
-              input.input !== undefined && input.input !== null
-                ? (input.input as Prisma.InputJsonValue)
-                : Prisma.DbNull,
-            retryOfRunId: input.retryOfRunId ?? null,
-          },
-        });
-
-        if (workflowRunId) {
-          await enqueueTemporal(trx, {
-            kind: 'run',
-            subject_id: runId,
-            root_run_id: runId,
+          await trx.serviceRun.create({
+            data: {
+              id: runId,
+              sessionId: input.sessionId,
+              requestId: input.requestId,
+              contentHash,
+              goal: input.goal,
+              manifest: manifest as Prisma.InputJsonValue,
+              promptRevisions:
+                promptRevisions as unknown as Prisma.InputJsonValue,
+              skillRevisions: skillRevisions as Prisma.InputJsonValue,
+              submissionId,
+              acceptedRevision: BigInt(nextRev),
+              status,
+              leaseOwner: requiresApproval ? null : ownerId,
+              leaseUntil: requiresApproval
+                ? null
+                : new Date(Date.now() + leaseMs),
+              workflowRunId,
+              ...(this.runBudget
+                ? {
+                    maxModelRequests: this.runBudget.maxModelRequests,
+                    maxToolSteps: this.runBudget.maxToolSteps,
+                  }
+                : {}),
+              errorCode: null,
+              input:
+                input.input !== undefined && input.input !== null
+                  ? (input.input as Prisma.InputJsonValue)
+                  : Prisma.DbNull,
+              retryOfRunId: input.retryOfRunId ?? null,
+            },
           });
-        }
-        const acceptedEvent = await insertEvent(trx, runId, 'run.accepted', {
-          root_run_id: runId,
-          main_agent_role: 'producer',
-          session_id: input.sessionId,
-          accepted_revision: nextRev,
-          ...(domain
-            ? {domain_snapshot: domain, domain_resources: domainResources}
-            : {}),
-        });
-        return {
-          ...(domain ? {domain} : {}),
-          runId,
-          status,
-          workflowRunId,
-          acceptedEvent,
-          submissionId,
-          acceptedRevision: nextRev,
-          deduplicated: false,
-        };
-      },
+
+          if (workflowRunId) {
+            await enqueueTemporal(trx, {
+              kind: 'run',
+              subject_id: runId,
+              root_run_id: runId,
+            });
+          }
+          const acceptedEvent = await insertEvent(trx, runId, 'run.accepted', {
+            root_run_id: runId,
+            main_agent_role: 'producer',
+            session_id: input.sessionId,
+            accepted_revision: nextRev,
+            ...(domain
+              ? {domain_snapshot: domain, domain_resources: domainResources}
+              : {}),
+          });
+          return {
+            ...(domain ? {domain} : {}),
+            runId,
+            status,
+            workflowRunId,
+            acceptedEvent,
+            submissionId,
+            acceptedRevision: nextRev,
+            deduplicated: false,
+          };
+        },
+        {timeout: 15000},
+      );
+
+    const first = await attempt();
+    if (!('prepare' in first)) return first;
+    // Skill discovery and retry authorization may call remote services.
+    if (first.prepare === 'retry') await verifyDomainRetry?.(first.domain);
+    const accepted = await attempt(
+      first.prepare === 'retry'
+        ? {verifiedRetry: first.digest}
+        : await prepareResources(runId, submissionId),
     );
-  }
-
-  async skillsForRun(runId: string): Promise<PinnedSkill[]> {
-    const run = await this.db.serviceRun.findUniqueOrThrow({
-      where: {id: runId},
-      select: {skillRevisions: true},
-    });
-    const digests = asStringArray(run.skillRevisions);
-    if (digests.length === 0) return [];
-    const rows = await this.db.skillRevision.findMany({
-      where: {digest: {in: digests}},
-    });
-    const byDigest = new Map(
-      rows.map(row => [row.digest, pinnedSkillSchema.parse(row.bundle)]),
-    );
-    return digests.map(digest => {
-      const skill = byDigest.get(digest);
-      if (!skill || skill.digest !== digest) {
-        throw new Error('Pinned Skill revision unavailable');
-      }
-      return skill;
-    });
-  }
-
-  async canvasIdForRun(runId: string): Promise<string | undefined> {
-    const run = await this.db.serviceRun.findUniqueOrThrow({
-      where: {id: runId},
-      select: {session: {select: {canvasId: true}}},
-    });
-    return run.session.canvasId ?? undefined;
-  }
-
-  async canvasDraftTarget(
-    runId: string,
-  ): Promise<{canvas_id: string; source_run_id: string} | undefined> {
-    const rows = await this.db.$queryRaw<
-      Array<{canvas_id: string; source_run_id: string}>
-    >`
-      WITH RECURSIVE lineage AS (
-        SELECT id, session_id, retry_of_run_id, accepted_revision
-        FROM agent.service_runs
-        WHERE id = ${runId}::uuid
-        UNION ALL
-        SELECT older.id, older.session_id, older.retry_of_run_id, older.accepted_revision
-        FROM agent.service_runs AS older
-        INNER JOIN lineage AS newer
-          ON newer.retry_of_run_id = older.id
-         AND newer.session_id = older.session_id
-         AND older.accepted_revision < newer.accepted_revision
-      )
-      SELECT session.canvas_id, lineage.id AS source_run_id
-      FROM lineage
-      INNER JOIN agent.service_sessions AS session
-        ON session.id = lineage.session_id
-      WHERE lineage.retry_of_run_id IS NULL
-        AND session.canvas_id IS NOT NULL
-      LIMIT 1
-    `;
-    return rows[0];
-  }
-
-  async promptsForRun(runId: string): Promise<PromptSnapshot> {
-    const run = await this.db.serviceRun.findUniqueOrThrow({
-      where: {id: runId},
-      select: {promptRevisions: true},
-    });
-    return promptSnapshotSchema.parse(run.promptRevisions);
+    if ('prepare' in accepted)
+      throw new Error('Run resources missing after preparation');
+    return accepted;
   }
 
   async appendEvent(
@@ -813,51 +681,6 @@ export class SessionStore {
       }
       return insertMessage(trx, runId, kind, content);
     });
-  }
-
-  async renewLease(
-    runId: string,
-    ownerId: string,
-    leaseMs: number,
-  ): Promise<boolean> {
-    const changed = await this.db.$executeRaw`
-      UPDATE agent.service_runs
-      SET lease_until = clock_timestamp() + (${leaseMs} || ' milliseconds')::interval,
-          updated_at = clock_timestamp()
-      WHERE id = ${runId}::uuid
-        AND ${activeLease(ownerId)}
-    `;
-    return changed === 1;
-  }
-
-  async claimExpiredRuns(limit = 10): Promise<
-    Array<{
-      id: string;
-      session_id: string;
-      workflow_run_id: string | null;
-      status: RunStatus;
-    }>
-  > {
-    const rows = await this.db.$queryRaw<
-      Array<{
-        id: string;
-        session_id: string;
-        workflow_run_id: string | null;
-        status: string;
-      }>
-    >`
-      SELECT id, session_id, workflow_run_id, status
-      FROM agent.service_runs
-      WHERE status IN ('queued', 'running')
-        AND (workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')
-        AND lease_until < clock_timestamp()
-      ORDER BY lease_until, id
-      LIMIT ${limit}
-    `;
-    return rows.map(row => ({
-      ...row,
-      status: asRunStatus(row.status),
-    }));
   }
 
   async recordDecision(input: ApplyDecisionInput): Promise<{
@@ -1565,418 +1388,5 @@ export class SessionStore {
       `;
     }
     return events;
-  }
-
-  async conversationHistory(
-    runId: string,
-  ): Promise<Array<{role: 'user' | 'assistant'; content: string}>> {
-    const rows = await this.db.$queryRaw<
-      Array<{goal: string; content: string}>
-    >`
-      SELECT previous.goal, reply.content
-      FROM agent.service_runs AS current
-      INNER JOIN agent.service_runs AS previous
-        ON previous.session_id = current.session_id
-      INNER JOIN agent.service_public_messages AS reply
-        ON reply.run_id = previous.id
-      WHERE current.id = ${runId}::uuid
-        AND previous.accepted_revision < current.accepted_revision
-        AND previous.status = 'completed'
-        AND reply.kind = 'assistant'
-      ORDER BY previous.accepted_revision DESC, reply.seq DESC
-      LIMIT 8
-    `;
-    return rows.reverse().flatMap(row => [
-      {role: 'user' as const, content: row.goal.slice(0, 2048)},
-      {role: 'assistant' as const, content: row.content.slice(0, 4096)},
-    ]);
-  }
-
-  async getRun(identity: Identity, runId: string): Promise<RunView> {
-    const run = await this.db.serviceRun.findFirst({
-      where: {
-        id: runId,
-        session: {
-          actorId: identity.actorId,
-          orgId: identity.orgId ?? identity.actorId,
-          scopeId: identity.scopeId ?? identity.projectId,
-          projectId: identity.projectId,
-        },
-      },
-    });
-    if (!run) {
-      throw new AgentError('run_not_found', 'Run not found');
-    }
-    return this.buildRunView(run);
-  }
-
-  async listRuns(
-    identity: Identity,
-    sessionId: string,
-    limit = 20,
-  ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}> {
-    const safeLimit = Math.min(Math.max(limit, 1), 50);
-    const rows = await this.db.serviceRun.findMany({
-      where: {
-        sessionId,
-        session: {
-          actorId: identity.actorId,
-          orgId: identity.orgId ?? identity.actorId,
-          scopeId: identity.scopeId ?? identity.projectId,
-          projectId: identity.projectId,
-        },
-      },
-      orderBy: {acceptedRevision: 'desc'},
-      take: safeLimit,
-    });
-
-    return {
-      items: rows.map(r => ({
-        root_run_id: r.id,
-        session_id: r.sessionId,
-        submission_id: r.submissionId,
-        accepted_revision: Number(r.acceptedRevision),
-        status: r.status,
-        goal: r.goal,
-        created_at: r.createdAt.toISOString(),
-        ...(r.errorCode
-          ? {error_code: r.errorCode, failure: {code: r.errorCode}}
-          : {}),
-        ...(r.retryOfRunId ? {retry_of_run_id: r.retryOfRunId} : {}),
-      })),
-    };
-  }
-
-  async getSubmission(
-    identity: Identity,
-    sessionId: string,
-    requestId: string,
-  ): Promise<Record<string, unknown>> {
-    const row = await this.db.serviceRun.findFirst({
-      where: {
-        sessionId,
-        requestId,
-        session: {
-          actorId: identity.actorId,
-          orgId: identity.orgId ?? identity.actorId,
-          scopeId: identity.scopeId ?? identity.projectId,
-          projectId: identity.projectId,
-        },
-      },
-    });
-
-    if (!row) {
-      throw new AgentError('submission_not_found', 'Submission not found');
-    }
-    return {
-      root_run_id: row.id,
-      session_id: row.sessionId,
-      submission_id: row.submissionId,
-      accepted_revision: Number(row.acceptedRevision),
-      status: row.status,
-      ...(row.errorCode
-        ? {error_code: row.errorCode, failure: {code: row.errorCode}}
-        : {}),
-    };
-  }
-
-  async getCurrentSubmission(
-    identity: Identity,
-    sessionId: string,
-  ): Promise<Record<string, unknown>> {
-    const latest = await this.db.serviceRun.findFirst({
-      where: {
-        sessionId,
-        session: {
-          actorId: identity.actorId,
-          orgId: identity.orgId ?? identity.actorId,
-          scopeId: identity.scopeId ?? identity.projectId,
-          projectId: identity.projectId,
-        },
-      },
-      orderBy: {acceptedRevision: 'desc'},
-    });
-
-    if (!latest) {
-      return {
-        active_run: null,
-        latest_accepted: null,
-        unresolved_run_ids: [],
-      };
-    }
-
-    const unresolvedRows = await this.db.serviceRun.findMany({
-      where: {
-        sessionId: latest.sessionId,
-        OR: [
-          {status: {in: ['queued', 'running', 'waiting_approval']}},
-          {status: 'failed', errorCode: 'execution_outcome_unknown'},
-        ],
-      },
-      select: {id: true},
-      orderBy: {acceptedRevision: 'desc'},
-    });
-
-    const summary = {
-      root_run_id: latest.id,
-      session_id: latest.sessionId,
-      submission_id: latest.submissionId,
-      accepted_revision: Number(latest.acceptedRevision),
-      status: latest.status,
-      ...(latest.errorCode
-        ? {
-            error_code: latest.errorCode,
-            failure: {code: latest.errorCode},
-          }
-        : {}),
-    };
-
-    return {
-      active_run: isTerminalStatus(asRunStatus(latest.status)) ? null : summary,
-      latest_accepted: summary,
-      unresolved_run_ids: unresolvedRows.map(row => row.id),
-    };
-  }
-
-  async listMessages(
-    identity: Identity,
-    runId: string,
-    limit = 20,
-    before?: string,
-    through?: string,
-  ): Promise<{
-    items: PublicMessageView[];
-    next_cursor?: string;
-    through: string;
-  }> {
-    await this.getRun(identity, runId);
-    const safeLimit = Math.min(Math.max(limit, 1), 100);
-
-    const seqFilter: Prisma.BigIntFilter = {};
-    if (before) seqFilter.lt = cursorSequence(before);
-    if (through) seqFilter.lte = cursorSequence(through);
-
-    const rows = await this.db.servicePublicMessage.findMany({
-      where: {
-        runId,
-        ...(before || through ? {seq: seqFilter} : {}),
-      },
-      orderBy: [{seq: 'desc'}, {partIndex: 'desc'}],
-      take: safeLimit,
-    });
-
-    const items = rows.reverse().map(row => ({
-      message_id: row.messageId,
-      run_id: row.runId,
-      conversation_id: 1,
-      sequence: `${row.seq}:0`,
-      part_index: row.partIndex,
-      kind: row.kind,
-      content: row.content,
-    }));
-
-    const watermark = through ?? items.at(-1)?.sequence ?? '0:0';
-    return {items, through: watermark};
-  }
-
-  async getMessage(
-    identity: Identity,
-    runId: string,
-    messageId: string,
-  ): Promise<PublicMessageView> {
-    await this.getRun(identity, runId);
-    const row = await this.db.servicePublicMessage.findFirst({
-      where: {runId, messageId},
-    });
-
-    if (!row) {
-      throw new AgentError('message_not_found', 'Message not found');
-    }
-    return {
-      message_id: row.messageId,
-      run_id: row.runId,
-      conversation_id: 1,
-      sequence: `${row.seq}:0`,
-      part_index: row.partIndex,
-      kind: row.kind,
-      content: row.content,
-    };
-  }
-
-  async listRunEventsAfter(
-    identity: Identity,
-    runId: string,
-    lastEventId?: string,
-  ): Promise<{events: RunEvent[]; terminal: boolean}> {
-    const run = await this.getRun(identity, runId);
-    const rows = await this.db.serviceRunEvent.findMany({
-      where: {
-        runId,
-        ...(lastEventId ? {seq: {gt: cursorSequence(lastEventId)}} : {}),
-      },
-      orderBy: {seq: 'asc'},
-    });
-    return {
-      events: rows.map(row => ({
-        id: `${row.seq}:0`,
-        seq: Number(row.seq),
-        runId: row.runId,
-        event: row.eventType,
-        data: asRecord(row.payload),
-      })),
-      terminal: isTerminalStatus(run.state.status),
-    };
-  }
-
-  private toSessionView(row: ServiceSession): SessionView {
-    return {
-      id: row.id,
-      actor_id: row.actorId,
-      org_id: row.orgId,
-      scope_id: row.scopeId,
-      project_id: row.projectId,
-      ...(row.canvasId ? {canvas_id: row.canvasId} : {}),
-      title: row.title,
-      execution_revision: Number(row.executionRevision),
-      pinned: row.pinned,
-      ...(row.archivedAt ? {archived_at: row.archivedAt.toISOString()} : {}),
-      created_at: row.createdAt.toISOString(),
-      ...(row.lastInputAt
-        ? {last_input_at: row.lastInputAt.toISOString()}
-        : {}),
-    };
-  }
-
-  reserveModelRequest(runId: string, ownerId: string) {
-    return this.reserveBudget(runId, ownerId, 'model');
-  }
-
-  reserveToolStep(runId: string, ownerId: string) {
-    return this.reserveBudget(runId, ownerId, 'tool');
-  }
-
-  private async reserveBudget(
-    runId: string,
-    ownerId: string,
-    kind: 'model' | 'tool',
-  ): Promise<{allowed: boolean; used: number; max: number}> {
-    const updated =
-      kind === 'model'
-        ? await this.db.$queryRaw<Array<{used: number; max: number}>>`
-            UPDATE agent.service_runs
-            SET used_model_requests = used_model_requests + 1,
-                updated_at = clock_timestamp()
-            WHERE id = ${runId}::uuid
-              AND ${activeLease(ownerId)}
-              AND used_model_requests < max_model_requests
-            RETURNING used_model_requests AS used, max_model_requests AS max
-          `
-        : await this.db.$queryRaw<Array<{used: number; max: number}>>`
-            UPDATE agent.service_runs
-            SET used_tool_steps = used_tool_steps + 1,
-                updated_at = clock_timestamp()
-            WHERE id = ${runId}::uuid
-              AND ${activeLease(ownerId)}
-              AND used_tool_steps < max_tool_steps
-            RETURNING used_tool_steps AS used, max_tool_steps AS max
-          `;
-    if (updated[0]) {
-      return {allowed: true, used: updated[0].used, max: updated[0].max};
-    }
-
-    const current = await this.db.serviceRun.findUnique({
-      where: {id: runId},
-      select: {
-        usedModelRequests: true,
-        maxModelRequests: true,
-        usedToolSteps: true,
-        maxToolSteps: true,
-      },
-    });
-    if (!current) return {allowed: false, used: 0, max: 0};
-    return kind === 'model'
-      ? {
-          allowed: false,
-          used: current.usedModelRequests,
-          max: current.maxModelRequests,
-        }
-      : {
-          allowed: false,
-          used: current.usedToolSteps,
-          max: current.maxToolSteps,
-        };
-  }
-
-  private async buildRunView(row: ServiceRun): Promise<RunView> {
-    const [events, messages] = await Promise.all([
-      this.db.serviceRunEvent.findMany({
-        where: {runId: row.id},
-        orderBy: {seq: 'asc'},
-        take: 100,
-      }),
-      this.db.servicePublicMessage.findMany({
-        where: {runId: row.id},
-        orderBy: {seq: 'asc'},
-        take: 50,
-      }),
-    ]);
-
-    const pending =
-      row.status === 'waiting_approval' &&
-      row.workflowRunId === temporalWorkflowId(row.id)
-        ? await this.db.serviceRunEvent.findFirst({
-            where: {runId: row.id, eventType: 'approval.required'},
-            select: {payload: true},
-            orderBy: {seq: 'desc'},
-          })
-        : null;
-    const proposal = pending
-      ? approvalProposalSchema.parse(pending.payload)
-      : undefined;
-
-    const lastSeq =
-      events.length > 0 ? String(events[events.length - 1]!.seq) : '0';
-
-    return {
-      root_run_id: row.id,
-      session_id: row.sessionId,
-      submission_id: row.submissionId,
-      goal: row.goal,
-      ...(row.input ? {input: asRecord(row.input)} : {}),
-      ...(row.retryOfRunId ? {retry_of_run_id: row.retryOfRunId} : {}),
-      manifest: asRecord(row.manifest),
-      execution_available: true,
-      state: {
-        status: asRunStatus(row.status),
-        ...(proposal
-          ? {
-              proposal,
-              authorization_revision: proposal.authorization_revision,
-            }
-          : {}),
-        execution_revision: Number(row.acceptedRevision),
-        ...(row.workflowRunId ? {workflow_run_id: row.workflowRunId} : {}),
-        ...(row.errorCode
-          ? {error_code: row.errorCode, failure: {code: row.errorCode}}
-          : {}),
-      },
-      snapshot_cursor: `${lastSeq}:0`,
-      messages_page: {
-        items: messages.map(m => ({
-          message_id: m.messageId,
-          run_id: m.runId,
-          conversation_id: 1,
-          sequence: `${m.seq}:0`,
-          part_index: m.partIndex,
-          kind: m.kind,
-          content: m.content,
-        })),
-        through: `${messages.at(-1)?.seq ?? '0'}:0`,
-      },
-      events: events.map(e => ({
-        event_type: e.eventType,
-        payload: asRecord(e.payload),
-      })),
-    };
   }
 }

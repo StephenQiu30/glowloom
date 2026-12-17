@@ -1,25 +1,16 @@
-import {RootAgent, publicIntent} from '../agent/root-agent.service.js';
+import {publicIntent} from '../agent/root-agent.service.js';
 import {
-  RunContext,
-  createContextServices,
-  extractProjectMemorySnapshot,
-} from '../context/run-context.service.js';
+  RunRuntimeFactory,
+  runIdentity,
+  type RunRuntimeOptions,
+  type RunRuntime,
+} from './run-runtime.factory.js';
+import {createContextServices} from '../context/run-context.service.js';
 import {UserPreferencesService} from '../context/user-preferences.service.js';
-import {
-  openRunTools,
-  pinRunTools,
-  type RunTools,
-} from '../mcp/run-tools.service.js';
+import {pinRunTools} from '../mcp/run-tools.service.js';
 import {SessionRecoveryService} from './session-recovery.service.js';
-import {ReviewAgentClient} from '../delegation/review-agent.client.js';
-import {SessionPlanService} from './session-plan.service.js';
-import type {
-  StepDispatch,
-  StartSessionPlan,
-} from '../orchestration/temporal/temporal.contracts.js';
+import type {StepDispatch} from '../orchestration/temporal/temporal.contracts.js';
 import {planProgress} from './plan-progress.helper.js';
-import {createDelegationRecorder} from './delegation-recorder.helper.js';
-import {prepareRunInput} from './run-input.helper.js';
 import type {ContextAssemblerService} from '../context/context-assembler.service.js';
 import type {ContextMemoryRepository} from '../context/context-memory.repository.js';
 import {DeliveryRegistryService} from '../delivery/delivery-registry.service.js';
@@ -29,22 +20,15 @@ import {
   type GatewayTextGenerator,
   type TaskPlanSnapshot,
 } from '../orchestration/orchestration.types.js';
-import {createRunProgress} from './run-progress.helper.js';
-import {RunLoopBudget} from '../pi/run-loop-budget.service.js';
 import type {ReasoningPolicyService} from '../reasoning/reasoning-policy.service.js';
 import type {ReasoningSanitizerService} from '../reasoning/reasoning-sanitizer.service.js';
 import {FsSkillProvider} from '../skill/providers/fs-skill.provider.js';
 import {resolveAdmissionSkills} from '../skill/skill-admission.service.js';
 import {SkillParserService} from '../skill/skill-parser.service.js';
 import {DynamicSkillRegistryService} from '../skill/skill-registry.service.js';
-import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
-import {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
-import type {PipelineRegistry} from '../orchestration/pipelines/pipeline-engine.service.js';
 import {McpServiceRegistry} from '../mcp/mcp-registry.loader.js';
 import type {SessionSummarizerService} from '../context/session-summarizer.service.js';
-import type {PromptRegistry} from '../../infrastructure/observability/prompt-registry.service.js';
 import {randomUUID} from 'node:crypto';
-import type {Logger} from 'pino';
 import {
   checkDomainSelection,
   studioContext,
@@ -53,8 +37,6 @@ import {
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
 import {loadPrivateSkills} from '../skill/providers/run-skills.resolver.js';
-import type {BusinessMcpConfig} from '../../infrastructure/go-business/business-mcp.client.js';
-import type {GatewayProtocol} from '../gateway/business-gateway.provider.js';
 import {
   SessionApprovalService,
   type ApprovalClient,
@@ -66,16 +48,11 @@ import {
 } from '../orchestration/temporal/session-workflow.contracts.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {
-  prepareDelivery,
   deliverReply,
   deliverEpisode,
 } from '../delivery/run-delivery.service.js';
-import {
-  CanvasNodeExecutionError,
-  type AgentTeam,
-} from '../pi/pi-team.service.js';
+import {CanvasNodeExecutionError} from '../pi/pi-team.service.js';
 import type {SkillRegistry} from '../skill/skill-definition.loader.js';
-import type {RunEventBus} from './session-event-bus.service.js';
 import type {SessionStore} from './session.repository.js';
 import type {
   AgentApplication,
@@ -89,47 +66,22 @@ import type {
   StartRunInput,
   UpdateSessionInput,
   UpsertUserPreferenceInput,
-  UserPreferenceView,
 } from './session.types.js';
 
-function runIdentity(input: StartRunInput, runId: string) {
-  return {
-    actorId: input.identity.actorId,
-    orgId: input.identity.orgId ?? input.identity.actorId,
-    scopeId: input.identity.scopeId ?? input.identity.projectId,
-    projectId: input.identity.projectId,
-    runId,
-    ...(input.traceparent ? {traceparent: input.traceparent} : {}),
-  };
-}
-
-export interface SessionServiceOptions {
+export interface SessionServiceOptions extends RunRuntimeOptions {
   store: SessionStore;
-  eventBus: RunEventBus;
   temporal?: TemporalRunGateway;
-  startSessionPlan?: StartSessionPlan;
   approval?: ApprovalClient;
-  agentTeam: AgentTeam;
-  mcpConfig: BusinessMcpConfig;
   mcpRegistryFile?: string;
-  reviewRegistryFile?: string;
   skills: SkillRegistry;
   dynamicSkills?: DynamicSkillRegistryService;
-  pipelines?: PipelineRegistry;
-  prompts?: PromptRegistry;
   deliveryRegistry?: DeliveryRegistryService;
   reasoningPolicy?: ReasoningPolicyService;
   reasoningSanitizer?: ReasoningSanitizerService;
   contextAssembler?: ContextAssemblerService;
-  toolPolicy?: ToolPolicyService;
   mcpSessionManager?: McpSessionManagerService;
-  logger: Logger;
   leaseMs: number;
   recoveryPollMs: number;
-  stepTimeoutMs?: number;
-  chunkTimeoutMs?: number;
-  maxModelRequests?: number;
-  maxToolSteps?: number;
 }
 
 export class SessionService implements AgentApplication {
@@ -141,8 +93,7 @@ export class SessionService implements AgentApplication {
   private readonly dynamicSkills: DynamicSkillRegistryService;
   private readonly deliveryRegistry: DeliveryRegistryService;
   private readonly contextServices: ReturnType<typeof createContextServices>;
-  private readonly toolPolicy: ToolPolicyService;
-  private readonly toolOrchestrator = new ToolOrchestratorService();
+  private readonly runtimeFactory: RunRuntimeFactory;
   private readonly mcpSessionManager: McpSessionManagerService;
   private readonly mcpServices: McpServiceRegistry;
   private sessionSummarizer: SessionSummarizerService | undefined;
@@ -201,9 +152,20 @@ export class SessionService implements AgentApplication {
     this.deliveryRegistry =
       options.deliveryRegistry ?? new DeliveryRegistryService();
     this.contextServices = createContextServices(options);
-    this.toolPolicy = options.toolPolicy ?? new ToolPolicyService();
     this.mcpSessionManager =
       options.mcpSessionManager ?? new McpSessionManagerService();
+    this.runtimeFactory = new RunRuntimeFactory(options, {
+      store: options.store,
+      ownerId: this.ownerId,
+      approvals: this.approvals,
+      manager: this.mcpSessionManager,
+      registry: this.mcpServices,
+      dynamicSkills: this.dynamicSkills,
+      contextServices: this.contextServices,
+      reauthorize: (pin, projectId) =>
+        this.reauthorizeDynamicSkill(pin, projectId),
+      publishEvents: events => this.publishEvents(events),
+    });
   }
 
   private async reauthorizeDynamicSkill(
@@ -260,14 +222,17 @@ export class SessionService implements AgentApplication {
     identity: Identity,
     limit?: number,
   ): Promise<{items: SessionView[]; next_cursor?: string}> {
-    return this.options.store.listSessions(identity, limit);
+    return this.options.store.views.listSessions(identity, limit);
   }
 
   async getSession(
     identity: Identity,
     sessionId: string,
   ): Promise<SessionView> {
-    const session = await this.options.store.getSession(identity, sessionId);
+    const session = await this.options.store.views.getSession(
+      identity,
+      sessionId,
+    );
     if (session.run)
       session.run = await this.approvals.reconcileRunView(
         identity,
@@ -410,7 +375,7 @@ export class SessionService implements AgentApplication {
     sessionId: string,
     limit?: number,
   ): Promise<{items: Array<Record<string, unknown>>; next_cursor?: string}> {
-    return this.options.store.listRuns(identity, sessionId, limit);
+    return this.options.store.views.listRuns(identity, sessionId, limit);
   }
 
   private get preferences() {
@@ -455,7 +420,7 @@ export class SessionService implements AgentApplication {
   async getRun(identity: Identity, runId: string): Promise<RunView> {
     return this.approvals.reconcileRunView(
       identity,
-      await this.options.store.getRun(identity, runId),
+      await this.options.store.views.getRun(identity, runId),
     );
   }
 
@@ -463,7 +428,7 @@ export class SessionService implements AgentApplication {
     identity: Identity,
     sessionId: string,
   ): Promise<Record<string, unknown>> {
-    return this.options.store.getCurrentSubmission(identity, sessionId);
+    return this.options.store.views.getCurrentSubmission(identity, sessionId);
   }
 
   getSubmission(
@@ -471,7 +436,11 @@ export class SessionService implements AgentApplication {
     sessionId: string,
     requestId: string,
   ): Promise<Record<string, unknown>> {
-    return this.options.store.getSubmission(identity, sessionId, requestId);
+    return this.options.store.views.getSubmission(
+      identity,
+      sessionId,
+      requestId,
+    );
   }
 
   listMessages(
@@ -485,7 +454,7 @@ export class SessionService implements AgentApplication {
     next_cursor?: string;
     through: string;
   }> {
-    return this.options.store.listMessages(
+    return this.options.store.views.listMessages(
       identity,
       runId,
       limit,
@@ -499,7 +468,7 @@ export class SessionService implements AgentApplication {
     runId: string,
     messageId: string,
   ): Promise<PublicMessageView> {
-    return this.options.store.getMessage(identity, runId, messageId);
+    return this.options.store.views.getMessage(identity, runId, messageId);
   }
 
   applyDecision(input: ApplyDecisionInput) {
@@ -511,7 +480,11 @@ export class SessionService implements AgentApplication {
     runId: string,
     lastEventId?: string,
   ): Promise<{events: RunEvent[]; terminal: boolean}> {
-    return this.options.store.listRunEventsAfter(identity, runId, lastEventId);
+    return this.options.store.views.listRunEventsAfter(
+      identity,
+      runId,
+      lastEventId,
+    );
   }
 
   subscribeRunEvents(
@@ -584,15 +557,14 @@ export class SessionService implements AgentApplication {
     domain?: DomainSnapshot,
     resumedPlan?: TaskPlanSnapshot,
   ): Promise<void> {
-    let agent: RootAgent | undefined;
-    let runTools: RunTools | undefined;
+    let runtime: RunRuntime | undefined;
     let phase = 'prepare';
     let unconfirmedDraft: string | undefined;
     const controller = new AbortController();
     this.activeControllers.set(runId, controller);
     const leaseTimer = setInterval(
       () => {
-        void this.options.store
+        void this.options.store.runtime
           .renewLease(runId, this.ownerId, this.options.leaseMs)
           .then(
             renewed => {
@@ -605,217 +577,37 @@ export class SessionService implements AgentApplication {
     );
     leaseTimer.unref();
 
-    const mcpIdentity = runIdentity(input, runId);
-
+    const {signal} = controller;
     try {
-      const [packages, prompts] = await Promise.all([
-        this.options.store.skillsForRun(runId),
-        this.options.store.promptsForRun(runId),
-      ]);
-      const explicitlySelected =
-        domain !== undefined ||
-        input.manifest.skill_names !== undefined ||
-        input.manifest.builtin_skills !== undefined ||
-        (Array.isArray(input.manifest.skills) &&
-          input.manifest.skills.length > 0);
-      const graph = canvasWorkflowSchema
-        .optional()
-        .parse(input.manifest.workflow);
-      const delivery = await prepareDelivery(
-        input.manifest,
-        packages,
-        domain,
-        () => this.options.store.canvasDraftTarget(runId),
-      );
-      const modelKey =
-        typeof input.manifest.model_key === 'string'
-          ? input.manifest.model_key
-          : undefined;
-      const modelProtocol =
-        typeof input.manifest.model_protocol === 'string'
-          ? (input.manifest.model_protocol as GatewayProtocol)
-          : undefined;
-
-      const identity = {...mcpIdentity, sessionId: input.sessionId};
-      const {signal} = controller;
-      const emit = (name: string, data: Record<string, unknown>) =>
-        this.emitDurableEvent(runId, name, data);
-      let approvalHandedOff = false;
-      const {
-        publish: publishEphemeralEvent,
-        onEvent: handlePiRuntimeEvent,
-        reasoning: reasoningProgress,
-      } = createRunProgress(runId, this.options.eventBus);
-      const hasCanvasReferences =
-        input.manifest.canvas_references !== undefined;
-      phase = 'mcp.discovery';
-
-      const reserveTool = () =>
-        this.options.store.reserveToolStep(runId, this.ownerId);
-      const memoryUpdates: Array<{
-        action: 'saved' | 'deleted';
-        preference: UserPreferenceView;
-      }> = [];
-
-      const tools = await openRunTools({
-        preferenceTools: this.preferences.tools(identity, runId, update => {
-          memoryUpdates.push(update);
-          publishEphemeralEvent('memory.preference.updated', update);
-        }),
-        identity: mcpIdentity,
-        config: this.options.mcpConfig,
-        manager: this.mcpSessionManager,
-        registry: this.mcpServices,
-        logger: this.options.logger,
-        policy: this.toolPolicy,
-        supervisor: this.toolOrchestrator,
-        signal,
-        domain,
-        packages,
-        explicitlySelected,
-        hasCanvasReferences,
-        reauthorize: pin =>
-          this.reauthorizeDynamicSkill(pin, identity.projectId),
-        reserve: reserveTool,
-        journal: (operation, receiptId) =>
-          this.options.store.checkpoints.recordRunOperation(
-            runId,
-            this.ownerId,
-            operation,
-            receiptId,
-          ),
-        handOff: this.approvals.enabled
-          ? (target, revision) =>
-              this.approvals.handOff(
-                runId,
-                this.ownerId,
-                target,
-                revision,
-                () => {
-                  approvalHandedOff = true;
-                  controller.abort();
-                },
-              )
-          : undefined,
-        emit,
-        publish: publishEphemeralEvent,
-      });
-      runTools = tools;
-      const {evidence, authorize, hasCanvasMcpTools} = tools;
-      phase = 'tools.prepare';
-      const modelOptions = {
-        ...(modelKey ? {modelKey} : {}),
-        ...(modelProtocol ? {protocol: modelProtocol} : {}),
-        reserveModelRequest: async () => {
-          await authorize();
-          return this.options.store.reserveModelRequest(runId, this.ownerId);
-        },
-      };
-      const stepTimeoutMs = this.options.stepTimeoutMs ?? 120_000;
-      const chunkTimeoutMs = this.options.chunkTimeoutMs ?? 45_000;
-      const currentCanvasId = hasCanvasMcpTools
-        ? await this.options.store.canvasIdForRun(runId)
-        : undefined;
-      phase = 'context.input';
-      const {userGoal, source, shotChange, hasSelection} =
-        await prepareRunInput(input, runId, domain, tools, signal);
-      const recordDelegation = createDelegationRecorder(
+      runtime = await this.runtimeFactory.open({
         runId,
-        this.options.store,
-        this.options.eventBus,
-        () => approvalHandedOff,
-        this.ownerId,
-      );
-
-      const runTracer = this.options.prompts?.startRunTrace({
-        runId,
-        sessionId: input.sessionId,
-        actorId: input.identity.actorId,
-        ...(input.identity.orgId ? {orgId: input.identity.orgId} : {}),
-        projectId: input.identity.projectId,
-        goal: input.goal,
-        ...(modelKey ? {modelKey} : {}),
-      });
-
-      const context = new RunContext({
-        identity: mcpIdentity,
-        sessionId: input.sessionId,
-        signal,
-        modelKey,
-        modelProtocol,
-        promptDigest: prompts.producer.digest,
-        packages,
+        input,
         domain,
-        explicitlySelected,
-        draftInstructions: delivery.instructions,
-        memory: this.contextMemory,
-        dynamicSkills: this.dynamicSkills,
-        loadHistory: () => this.options.store.conversationHistory(runId),
-        ...this.contextServices,
-        summarizer: this.sessionSummarizer,
-        trace: runTracer,
-        logger: this.options.logger,
-        project: extractProjectMemorySnapshot(input.input, input.manifest),
-      });
-      const progress = new SessionPlanService({
-        repository: this.options.store.checkpoints,
-        start: this.options.startSessionPlan,
-        runId,
-        owner: this.ownerId,
-        projectId: identity.projectId,
-        signal,
-        publish: events => this.publishEvents(events),
-        emit,
-      });
-      const root = new RootAgent({
-        identity: mcpIdentity,
-        sessionId: input.sessionId,
-        goal: input.goal,
-        hasDeliveryTarget: Boolean(delivery.draftTarget || shotChange),
-        hasSelection,
-        hasMediaPins:
-          Array.isArray(input.input?.media_pins) &&
-          input.input.media_pins.length > 0,
-        pipelineId:
-          typeof input.manifest.pipeline_id === 'string'
-            ? input.manifest.pipeline_id.trim()
-            : '',
         resumedPlan,
-        domain,
-        packages,
-        explicitlySelected,
-        prompts,
-        team: this.options.agentTeam,
-        model: modelOptions,
+        controller,
+        memory: this.contextMemory,
+        preferences: this.preferences,
         gateway: this.gatewayOrchestrator,
-        pipelines: this.options.pipelines,
-        timeout: {stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs},
-        budget: new RunLoopBudget(
-          this.options.maxModelRequests ?? 24,
-          this.options.maxToolSteps ?? 32,
-        ),
-        context,
-        tools,
-        policy: this.toolPolicy,
-        signal,
-        trace: runTracer,
-        progress,
-        remote:
-          progress.durable && this.options.reviewRegistryFile
-            ? {
-                client: new ReviewAgentClient(this.options.reviewRegistryFile),
-                checkpoint: progress.review.bind(progress),
-                reserveTool,
-              }
-            : undefined,
-        waitingApproval: () => approvalHandedOff,
-        recordDelegation,
-        onEvent: handlePiRuntimeEvent,
-        currentCanvasId,
-        emit,
-        publish: publishEphemeralEvent,
+        summarizer: this.sessionSummarizer,
+        onPhase: current => {
+          phase = current;
+        },
       });
-      agent = root;
+      const {
+        root,
+        tools,
+        context,
+        delivery,
+        graph,
+        userGoal,
+        source,
+        shotChange,
+        emit,
+        runTracer,
+        memoryUpdates,
+        reasoningProgress,
+      } = runtime;
+      const {evidence} = tools;
       phase = 'agent';
       const deliveryOptions = {
         runId,
@@ -864,9 +656,7 @@ export class SessionService implements AgentApplication {
         criticAdjusted: lastCriticAdjusted,
       } = root;
       const persistedCanvasScene = tools.scene;
-      if (approvalHandedOff) {
-        return;
-      }
+      if (signal.aborted) return;
 
       phase = 'delivery';
       const {assistantText, details, fabricatedCitationCount} =
@@ -875,7 +665,7 @@ export class SessionService implements AgentApplication {
           registry: this.deliveryRegistry,
           source,
           shotChange,
-          loadCanvasId: () => this.options.store.canvasIdForRun(runId),
+          loadCanvasId: () => this.options.store.runtime.canvasIdForRun(runId),
         });
       runTracer?.recordScore?.('fabricated_citations', fabricatedCitationCount);
       runTracer?.recordScore?.('evidence_hit_count', evidence.sources.length);
@@ -939,7 +729,8 @@ export class SessionService implements AgentApplication {
         evidence.sources,
       );
     } catch (cause: unknown) {
-      const failedDomainTool = runTools?.failure;
+      const agent = runtime?.root;
+      const failedDomainTool = runtime?.tools.failure;
       const lastTaskPlan = agent?.plan;
       const failedPlan = agent?.failedPlan;
       if (phase === 'agent' && agent) phase = agent.phase;
@@ -1022,26 +813,7 @@ export class SessionService implements AgentApplication {
     } finally {
       clearInterval(leaseTimer);
       this.activeControllers.delete(runId);
-      await runTools?.close();
+      await runtime?.tools.close();
     }
-  }
-
-  private async emitDurableEvent(
-    runId: string,
-    eventType: string,
-    payload: Record<string, unknown>,
-  ): Promise<void> {
-    const event = await this.options.store.appendEvent(
-      runId,
-      eventType,
-      {
-        ...payload,
-        root_run_id: runId,
-      },
-      eventType === 'plan.step.updated' && payload.status === 'waiting_approval'
-        ? {approvalHandoff: true}
-        : this.ownerId,
-    );
-    await this.publishEvents([event]);
   }
 }

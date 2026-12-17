@@ -254,13 +254,14 @@ flowchart LR
 
 ### 4.8 Agent 服务目录结构与运行资源隔离
 
-[SessionService](../../../agent/src/modules/session/session.service.ts) 负责 Run 的资源装配、租约、取消和结果持久化。每个 Run 创建一个 [RootAgent](../../../agent/src/modules/agent/root-agent.service.ts)，共享该 Run 的模型和工具预算。主智能体通过传入的进度与回执接口更新计划。[模块边界测试](../../../agent/tests/module-boundaries.test.ts)检查文件与功能目录之间的依赖环，包括类型引用。
+[SessionService](../../../agent/src/modules/session/session.service.ts) 管理 Run 的租约、取消、执行和结果持久化。[运行装配](../../../agent/src/modules/session/run-runtime.factory.ts)为每个 Run 创建一个 [RootAgent](../../../agent/src/modules/agent/root-agent.service.ts)，共享该 Run 的模型和工具预算。主智能体通过传入的进度与回执接口更新计划。[模块边界测试](../../../agent/tests/module-boundaries.test.ts)检查文件与功能目录之间的依赖环，包括类型引用。
 
 下图展示请求从准入到交付的执行顺序。显式画布图直接执行指定节点，整集分镜按场交给主智能体，恢复中的计划沿用已保存的版本。
 
 ```mermaid
 flowchart TD
-    A[会话准入与固定 Skill 版本] --> B[MCP 授权与发现]
+    A[会话准入与固定 Skill 版本] --> S[核对租约并读取运行快照]
+    S --> B[MCP 授权与发现]
     B --> C[读取选区、引用与版本]
     C --> D[主智能体]
     D --> E[读取历史与候选技能、判断意图]
@@ -282,6 +283,12 @@ flowchart TD
 ```
 
 [运行上下文](../../../agent/src/modules/context/run-context.service.ts)并行读取允许使用的历史和候选 Skill。普通问答复用同一份系统指令。有主角色专属交付要求时，单独装配主角色指令，避免专家继承交付格式。[运行工具](../../../agent/src/modules/mcp/run-tools.service.ts)在准入时记录工具参数约束，执行时重新发现并校验。计划内复用角色、步骤和 Skill 的权限交集，重规划时重新计算。工具执行前复核授权、取消和预算，审批提案由会话交给 Temporal，确认工具对模型隐藏。
+
+**运行装配与持久化**
+
+- [会话仓储](../../../agent/src/modules/session/session.repository.ts)在事务内校验会话归属、请求幂等、执行版本和活动任务。首次准入的资源发现、重试的授权复核都在事务外执行。提交前重新加锁校验，重试还要核对原 Run 与领域快照。已受理的相同请求直接返回原结果。
+- [运行仓储](../../../agent/src/modules/session/run-runtime.repository.ts)在执行入口核对租约，一次读取固定的 Skill 版本列表、角色提示词、画布 ID 和剩余额度，再按需读取 Skill 包。首次执行与接管使用相同路径。主智能体与子任务共享剩余额度，实际预留仍需通过数据库的租约与额度检查。只读重放显式使用 `replay`。
+- [会话查询](../../../agent/src/modules/session/session-view.repository.ts)按用户、组织、作用域和项目过滤。消息分页、单条消息与事件回放先核验 Run 归属和状态，再按请求读取对应数据。完整 Run 详情单独组装消息、事件及待确认提案。
 
 **交付、审批与恢复**
 

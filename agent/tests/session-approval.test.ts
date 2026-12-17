@@ -305,7 +305,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         .spyOn(store, 'pendingTemporalDispatches')
         .mockResolvedValue([]);
       const claim = jest
-        .spyOn(store, 'claimExpiredRuns')
+        .spyOn(store.runtime, 'claimExpiredRuns')
         .mockResolvedValue(expired);
       const transition = jest
         .spyOn(store, 'transitionRun')
@@ -342,7 +342,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         .spyOn(store, 'recordTemporalDispatch')
         .mockResolvedValue(undefined);
       const leases = jest
-        .spyOn(store, 'claimExpiredRuns')
+        .spyOn(store.runtime, 'claimExpiredRuns')
         .mockResolvedValue([]);
       temporal.start.mockReturnValueOnce(waiting.promise);
       try {
@@ -372,10 +372,10 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         .mockResolvedValue([]);
       const scan =
         Promise.withResolvers<
-          Awaited<ReturnType<SessionStore['claimExpiredRuns']>>
+          Awaited<ReturnType<SessionStore['runtime']['claimExpiredRuns']>>
         >();
       const claim = jest
-        .spyOn(store, 'claimExpiredRuns')
+        .spyOn(store.runtime, 'claimExpiredRuns')
         .mockReturnValue(scan.promise);
       const transition = jest
         .spyOn(store, 'transitionRun')
@@ -707,6 +707,62 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       ).toEqual(acceptedInput);
     });
 
+    it('reads scoped message pages and replay events without building an entire Run view', async () => {
+      const input = await draft();
+      const {runId} = await store.admitRun(
+        input,
+        randomUUID(),
+        30_000,
+        async () => ({skills: [], prompts: await team.snapshotPrompts()}),
+      );
+      const message = await store.appendPublicMessage(
+        runId,
+        'assistant',
+        'visible',
+      );
+      const query = jest.fn(() => {});
+      db.pool.on('acquire', query);
+      try {
+        const messages = await service.listMessages(input.identity, runId);
+        const pageReads = query.mock.calls.length;
+        query.mockClear();
+        const single = await service.getMessage(
+          input.identity,
+          runId,
+          message.message_id,
+        );
+        const singleReads = query.mock.calls.length;
+        query.mockClear();
+        const tail = await service.listRunEventsAfter(
+          input.identity,
+          runId,
+          '0:0',
+        );
+        expect([pageReads, singleReads, query.mock.calls.length]).toEqual([
+          2, 2, 2,
+        ]);
+        expect(messages.items).toEqual([message]);
+        expect(single).toEqual(message);
+        expect(tail.events.map(e => e.event)).toEqual(['run.accepted']);
+        expect(tail.terminal).toBe(false);
+      } finally {
+        db.pool.off('acquire', query);
+      }
+      for (const key of ['actorId', 'orgId', 'scopeId', 'projectId']) {
+        const other = {...input.identity, [key]: randomUUID()};
+        for (const read of [
+          () => service.getRun(other, runId),
+          () => service.getMessage(other, runId, message.message_id),
+          () => service.listMessages(other, runId),
+          () => service.listRunEventsAfter(other, runId, 'invalid-cursor'),
+        ])
+          await expect(read()).rejects.toMatchObject({code: 'run_not_found'});
+      }
+      await expect(
+        service.listRunEventsAfter(input.identity, runId, 'invalid-cursor'),
+      ).rejects.toMatchObject({code: 'invalid_cursor'});
+    });
+
     it('persists configured request and tool limits at admission', async () => {
       const input = await draft();
       const configured = new SessionStore(db.db, {
@@ -720,10 +776,19 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         30_000,
         async () => ({skills: [], prompts: await team.snapshotPrompts()}),
       );
+      await expect(
+        store.runtime.snapshot(runId, {ownerId: randomUUID()}),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      expect(
+        (await store.runtime.snapshot(runId, {ownerId: owner})).remaining,
+      ).toEqual({
+        turns: 1,
+        toolCalls: 2,
+      });
       // Concurrent reservations for the active owner still use the admitted limits.
       const model = await Promise.all([
-        store.reserveModelRequest(runId, owner),
-        store.reserveModelRequest(runId, owner),
+        store.runtime.reserveModelRequest(runId, owner),
+        store.runtime.reserveModelRequest(runId, owner),
       ]);
       expect(model).toHaveLength(2);
       expect(model).toEqual(
@@ -733,11 +798,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         ]),
       );
       const tools = await Promise.all([
-        store.reserveToolStep(runId, owner),
-        store.reserveToolStep(runId, owner),
-        store.reserveToolStep(runId, owner),
+        store.runtime.reserveToolStep(runId, owner),
+        store.runtime.reserveToolStep(runId, owner),
+        store.runtime.reserveToolStep(runId, owner),
       ]);
       expect(tools).toHaveLength(3);
+      expect(
+        (await store.runtime.snapshot(runId, {ownerId: owner})).remaining,
+      ).toEqual({
+        turns: 0,
+        toolCalls: 0,
+      });
       expect(tools).toEqual(
         expect.arrayContaining([
           {allowed: true, used: 1, max: 2},
@@ -983,15 +1054,17 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         skills: [],
         prompts: await team.snapshotPrompts(),
       }));
-      expect(await store.renewLease(runId, owner, 30000)).toBe(true);
+      expect(await store.runtime.renewLease(runId, owner, 30000)).toBe(true);
       async function denied(worker: string) {
         await expect(
           store.appendEvent(runId, 'plan.step.updated', {}, worker),
         ).rejects.toMatchObject({code: 'revision_conflict'});
-        expect(await store.renewLease(runId, worker, 30000)).toBe(false);
+        expect(await store.runtime.renewLease(runId, worker, 30000)).toBe(
+          false,
+        );
         for (const result of await Promise.all([
-          store.reserveModelRequest(runId, worker),
-          store.reserveToolStep(runId, worker),
+          store.runtime.reserveModelRequest(runId, worker),
+          store.runtime.reserveToolStep(runId, worker),
         ])) {
           expect(result).toMatchObject({allowed: false, used: 0});
         }
@@ -1028,6 +1101,86 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       await denied(owner);
     });
 
+    it('only verifies a retry once and reuses the accepted resources on idempotent replay', async () => {
+      const input = await draft();
+      const owner = randomUUID();
+      const prepare = jest.fn(async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      }));
+      const prior = await store.admitRun(input, owner, 30000, prepare);
+      await store.transitionRun(
+        prior.runId,
+        [prior.status],
+        'failed',
+        'run.failed',
+      );
+      const retry = {
+        ...input,
+        requestId: randomUUID(),
+        retryOfRunId: prior.runId,
+        expectedExecutionRevision: prior.acceptedRevision,
+      };
+      const verify = jest.fn(async () => {});
+      const accepted = await store.admitRun(
+        retry,
+        owner,
+        30000,
+        prepare,
+        false,
+        verify,
+      );
+      expect(accepted.deduplicated).toBe(false);
+      expect(
+        await store.admitRun(retry, owner, 30000, prepare, false, verify),
+      ).toMatchObject({deduplicated: true, runId: accepted.runId});
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(
+        (await store.runtime.snapshot(accepted.runId, {ownerId: owner}))
+          .prompts,
+      ).toEqual((await store.runtime.snapshot(prior.runId, 'replay')).prompts);
+    });
+
+    it('releases the session lock for retry authorization and rechecks concurrent admission', async () => {
+      const input = await draft();
+      const owner = randomUUID();
+      const resources = async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      });
+      const original = await store.admitRun(input, owner, 30_000, resources);
+      await store.transitionRun(
+        original.runId,
+        [original.status],
+        'failed',
+        'run.failed',
+      );
+      const next = {
+        ...input,
+        expectedExecutionRevision: original.acceptedRevision,
+        requestId: randomUUID(),
+      };
+      const verify = jest.fn(async () => {
+        // A separate connection must be able to acquire the same session while we verify.
+        await db.db
+          .$queryRaw`SELECT id FROM agent.service_sessions WHERE id=${input.sessionId}::uuid FOR UPDATE NOWAIT`;
+        await store.admitRun(next, owner, 30_000, resources);
+      });
+      const retry = {
+        ...next,
+        requestId: randomUUID(),
+        retryOfRunId: original.runId,
+      };
+      await expect(
+        store.admitRun(retry, owner, 30_000, resources, false, verify),
+      ).rejects.toMatchObject({code: 'revision_conflict'});
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(
+        await db.db.serviceRun.count({where: {sessionId: input.sessionId}}),
+      ).toBe(2);
+    });
+
     it('finds the original canvas draft target across multiple retries', async () => {
       const canvasId = randomUUID();
       const input = await draft(canvasId);
@@ -1057,7 +1210,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           resources,
         );
       }
-      expect(await store.canvasDraftTarget(prior.runId)).toEqual({
+      expect(await store.runtime.canvasDraftTarget(prior.runId)).toEqual({
         canvas_id: canvasId,
         source_run_id: original.runId,
       });
@@ -1068,9 +1221,11 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         resources,
       );
       expect(
-        await store.canvasDraftTarget(withoutCanvas.runId),
+        await store.runtime.canvasDraftTarget(withoutCanvas.runId),
       ).toBeUndefined();
-      expect(await store.canvasDraftTarget(randomUUID())).toBeUndefined();
+      expect(
+        await store.runtime.canvasDraftTarget(randomUUID()),
+      ).toBeUndefined();
     });
 
     it.each(['new', 'pending', 'completed'] as const)(

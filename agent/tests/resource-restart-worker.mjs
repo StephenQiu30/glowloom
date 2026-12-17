@@ -66,10 +66,10 @@ try {
             text: 'ok',
           };
         }
-        const [packages, pinnedPrompts] = await Promise.all([
-          store.skillsForRun(runId),
-          store.promptsForRun(runId),
-        ]);
+        const {packages, prompts: pinnedPrompts} = await store.runtime.snapshot(
+          runId,
+          'replay',
+        );
         const workspace = await skillWorkspace(packages);
         const attachment = await workspace.skills.getAsset(
           node.skill,

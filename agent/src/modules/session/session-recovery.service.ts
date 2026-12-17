@@ -6,10 +6,7 @@ import type {SessionStore} from './session.repository.js';
 import type {RunEvent, StartRunInput} from './session.types.js';
 
 interface RecoveryOptions {
-  store: Pick<
-    SessionStore,
-    'claimExpiredRuns' | 'transitionRun' | 'checkpoints'
-  >;
+  store: Pick<SessionStore, 'runtime' | 'transitionRun' | 'checkpoints'>;
   owner: string;
   leaseMs: number;
   pollMs: number;
@@ -67,7 +64,7 @@ export class SessionRecoveryService {
   private async scanLeases() {
     const {store, logger} = this.options;
     try {
-      const expired = await store.claimExpiredRuns(10);
+      const expired = await store.runtime.claimExpiredRuns(10);
       for (const run of expired) {
         if (this.stopped) return;
         try {

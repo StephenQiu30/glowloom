@@ -1,0 +1,236 @@
+import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
+import {AgentError} from '../../common/errors/agent.errors.js';
+import {promptSnapshotSchema} from '../../infrastructure/observability/prompt-registry.service.js';
+import {pinnedSkillSchema} from '../skill/skill-definition.loader.js';
+import {asRunStatus} from './run-transition.policy.js';
+import type {RunStatus} from './run-status.types.js';
+import {z} from 'zod';
+
+export function activeLease(ownerId: string) {
+  return Prisma.sql`status = 'running' AND lease_owner = ${ownerId} AND lease_until > clock_timestamp()`;
+}
+
+const runtimeRow = z.object({
+  skill_revisions: z.array(z.string()),
+  prompt_revisions: promptSnapshotSchema,
+  canvas_id: z.uuid().nullable(),
+  turns: z.int(),
+  tool_calls: z.int(),
+});
+
+export class RunRuntimeRepository {
+  constructor(private readonly db: PrismaClient) {}
+
+  // Execution requires the current lease. Replay only reads resources and never reserves budget.
+  async snapshot(runId: string, access: {ownerId: string} | 'replay') {
+    const [result] = await this.db.$queryRaw<unknown[]>`
+      SELECT r.skill_revisions, r.prompt_revisions, s.canvas_id,
+             r.max_model_requests - r.used_model_requests AS turns,
+             r.max_tool_steps - r.used_tool_steps AS tool_calls
+      FROM agent.service_runs r
+      JOIN agent.service_sessions s ON s.id = r.session_id
+      WHERE r.id = ${runId}::uuid
+        ${access === 'replay' ? Prisma.empty : Prisma.sql`AND ${activeLease(access.ownerId)}`}
+    `;
+    if (!result)
+      throw new AgentError(
+        'revision_conflict',
+        'Run unavailable or lease lost',
+      );
+    const row = runtimeRow.parse(result);
+    const packages = await this.loadSkills(row.skill_revisions);
+    return {
+      packages,
+      prompts: row.prompt_revisions,
+      canvasId: row.canvas_id ?? undefined,
+      remaining: {
+        turns: Math.max(0, row.turns),
+        toolCalls: Math.max(0, row.tool_calls),
+      },
+    };
+  }
+
+  private async loadSkills(digests: string[]) {
+    if (digests.length === 0) return [];
+    const rows = await this.db.skillRevision.findMany({
+      where: {digest: {in: digests}},
+    });
+    const byDigest = new Map(
+      rows.map(row => [row.digest, pinnedSkillSchema.parse(row.bundle)]),
+    );
+    return digests.map(digest => {
+      const skill = byDigest.get(digest);
+      if (!skill || skill.digest !== digest) {
+        throw new Error('Pinned Skill revision unavailable');
+      }
+      return skill;
+    });
+  }
+
+  async canvasIdForRun(runId: string): Promise<string | undefined> {
+    const run = await this.db.serviceRun.findUniqueOrThrow({
+      where: {id: runId},
+      select: {session: {select: {canvasId: true}}},
+    });
+    return run.session.canvasId ?? undefined;
+  }
+
+  async canvasDraftTarget(
+    runId: string,
+  ): Promise<{canvas_id: string; source_run_id: string} | undefined> {
+    const rows = await this.db.$queryRaw<
+      Array<{canvas_id: string; source_run_id: string}>
+    >`
+      WITH RECURSIVE lineage AS (
+        SELECT id, session_id, retry_of_run_id, accepted_revision
+        FROM agent.service_runs
+        WHERE id = ${runId}::uuid
+        UNION ALL
+        SELECT older.id, older.session_id, older.retry_of_run_id, older.accepted_revision
+        FROM agent.service_runs AS older
+        INNER JOIN lineage AS newer
+          ON newer.retry_of_run_id = older.id
+         AND newer.session_id = older.session_id
+         AND older.accepted_revision < newer.accepted_revision
+      )
+      SELECT session.canvas_id, lineage.id AS source_run_id
+      FROM lineage
+      INNER JOIN agent.service_sessions AS session
+        ON session.id = lineage.session_id
+      WHERE lineage.retry_of_run_id IS NULL
+        AND session.canvas_id IS NOT NULL
+      LIMIT 1
+    `;
+    return rows[0];
+  }
+
+  async conversationHistory(
+    runId: string,
+  ): Promise<Array<{role: 'user' | 'assistant'; content: string}>> {
+    const rows = await this.db.$queryRaw<
+      Array<{goal: string; content: string}>
+    >`
+      SELECT previous.goal, reply.content
+      FROM agent.service_runs AS current
+      INNER JOIN agent.service_runs AS previous
+        ON previous.session_id = current.session_id
+      INNER JOIN agent.service_public_messages AS reply
+        ON reply.run_id = previous.id
+      WHERE current.id = ${runId}::uuid
+        AND previous.accepted_revision < current.accepted_revision
+        AND previous.status = 'completed'
+        AND reply.kind = 'assistant'
+      ORDER BY previous.accepted_revision DESC, reply.seq DESC
+      LIMIT 8
+    `;
+    return rows.reverse().flatMap(row => [
+      {role: 'user' as const, content: row.goal.slice(0, 2048)},
+      {role: 'assistant' as const, content: row.content.slice(0, 4096)},
+    ]);
+  }
+
+  async renewLease(
+    runId: string,
+    ownerId: string,
+    leaseMs: number,
+  ): Promise<boolean> {
+    const changed = await this.db.$executeRaw`
+      UPDATE agent.service_runs
+      SET lease_until = clock_timestamp() + (${leaseMs} || ' milliseconds')::interval,
+          updated_at = clock_timestamp()
+      WHERE id = ${runId}::uuid
+        AND ${activeLease(ownerId)}
+    `;
+    return changed === 1;
+  }
+
+  async claimExpiredRuns(limit = 10): Promise<
+    Array<{
+      id: string;
+      session_id: string;
+      workflow_run_id: string | null;
+      status: RunStatus;
+    }>
+  > {
+    const rows = await this.db.$queryRaw<
+      Array<{
+        id: string;
+        session_id: string;
+        workflow_run_id: string | null;
+        status: string;
+      }>
+    >`
+      SELECT id, session_id, workflow_run_id, status
+      FROM agent.service_runs
+      WHERE status IN ('queued', 'running')
+        AND (workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')
+        AND lease_until < clock_timestamp()
+      ORDER BY lease_until, id
+      LIMIT ${limit}
+    `;
+    return rows.map(row => ({
+      ...row,
+      status: asRunStatus(row.status),
+    }));
+  }
+
+  reserveModelRequest(runId: string, ownerId: string) {
+    return this.reserveBudget(runId, ownerId, 'model');
+  }
+
+  reserveToolStep(runId: string, ownerId: string) {
+    return this.reserveBudget(runId, ownerId, 'tool');
+  }
+
+  private async reserveBudget(
+    runId: string,
+    ownerId: string,
+    kind: 'model' | 'tool',
+  ): Promise<{allowed: boolean; used: number; max: number}> {
+    const updated =
+      kind === 'model'
+        ? await this.db.$queryRaw<Array<{used: number; max: number}>>`
+            UPDATE agent.service_runs
+            SET used_model_requests = used_model_requests + 1,
+                updated_at = clock_timestamp()
+            WHERE id = ${runId}::uuid
+              AND ${activeLease(ownerId)}
+              AND used_model_requests < max_model_requests
+            RETURNING used_model_requests AS used, max_model_requests AS max
+          `
+        : await this.db.$queryRaw<Array<{used: number; max: number}>>`
+            UPDATE agent.service_runs
+            SET used_tool_steps = used_tool_steps + 1,
+                updated_at = clock_timestamp()
+            WHERE id = ${runId}::uuid
+              AND ${activeLease(ownerId)}
+              AND used_tool_steps < max_tool_steps
+            RETURNING used_tool_steps AS used, max_tool_steps AS max
+          `;
+    if (updated[0]) {
+      return {allowed: true, used: updated[0].used, max: updated[0].max};
+    }
+
+    const current = await this.db.serviceRun.findUnique({
+      where: {id: runId},
+      select: {
+        usedModelRequests: true,
+        maxModelRequests: true,
+        usedToolSteps: true,
+        maxToolSteps: true,
+      },
+    });
+    if (!current) return {allowed: false, used: 0, max: 0};
+    return kind === 'model'
+      ? {
+          allowed: false,
+          used: current.usedModelRequests,
+          max: current.maxModelRequests,
+        }
+      : {
+          allowed: false,
+          used: current.usedToolSteps,
+          max: current.maxToolSteps,
+        };
+  }
+}
