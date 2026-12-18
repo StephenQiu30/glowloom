@@ -36,6 +36,7 @@ jobs:
       GLOWLOOM_TEST_AGENT_CANVAS_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_agent_canvas_test?sslmode=disable
       GLOWLOOM_TEST_AGENT_SHOT_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_agent_shot_ci_test?sslmode=disable
       GLOWLOOM_TEST_SHOT_PIPELINE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_shot_pipeline_ci_test?sslmode=disable
+      GLOWLOOM_TEST_GATEWAY_REDIS_URL: redis://127.0.0.1:6379/1
       GLOWLOOM_TEST_TEMPORAL_ADDRESS: 127.0.0.1:7233
       GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_agent_test?sslmode=disable
       GLOWLOOM_TEST_APPROVAL_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_approval_ci_test?sslmode=disable
@@ -150,7 +151,7 @@ jobs:
                 --topic "$topic" --partitions 1 --replication-factor 1
             done
           else
-            docker compose -f "$fixture" up -d --wait --wait-timeout 150 postgres temporal
+            docker compose -f "$fixture" up -d --wait --wait-timeout 150 postgres redis temporal
           fi
       - name: Initialize isolated test databases
         run: |

@@ -157,12 +157,11 @@ describe('AI Runtime Gateway (Design 54)', () => {
       await lease?.release();
       expect(await selector.acquireRoute([candidate])).toBeUndefined();
     });
-    (process.env.GLOWLOOM_TEST_GATEWAY_REDIS_SOCKET ? it : it.skip)(
+    const redisURL = process.env.GLOWLOOM_TEST_GATEWAY_REDIS_URL;
+    (redisURL ? it : it.skip)(
       'shares capacity and prevents late release from freeing a different lease',
       async () => {
-        const redis = new Redis({
-          path: process.env.GLOWLOOM_TEST_GATEWAY_REDIS_SOCKET!,
-        });
+        const redis = new Redis(redisURL!);
         try {
           const a = new RouteSelectorService(redis),
             b = new RouteSelectorService(redis);
