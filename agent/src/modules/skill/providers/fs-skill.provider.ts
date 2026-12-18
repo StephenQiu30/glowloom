@@ -37,7 +37,7 @@ async function readDirectoryFiles(dir: string): Promise<Map<string, Buffer>> {
  */
 export class FsSkillProvider implements SkillProvider {
   readonly providerName: string;
-  private builtinCache: Promise<DynamicSkillPackage[]> | undefined;
+  private scanInFlight: Promise<DynamicSkillPackage[]> | undefined;
 
   constructor(
     private readonly directories: readonly string[],
@@ -50,11 +50,10 @@ export class FsSkillProvider implements SkillProvider {
 
   async list(): Promise<DynamicSkillPackage[]> {
     if (this.sourceKind === 'builtin') {
-      this.builtinCache ??= this.scan().catch(error => {
-        this.builtinCache = undefined;
-        throw error;
+      this.scanInFlight ??= this.scan().finally(() => {
+        this.scanInFlight = undefined;
       });
-      return this.builtinCache;
+      return this.scanInFlight;
     }
     return this.scan();
   }

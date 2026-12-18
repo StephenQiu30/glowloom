@@ -1230,7 +1230,21 @@ it("草稿写入保留身份、空间、CSRF、冻结正文和幂等标识，错
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-it.each(["refresh", "upgrade"])(
+it("rejects the retired session upgrade without forwarding", async () => {
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
+  const result = await POST(
+    new Request("http://127.0.0.1:3200/api/session/upgrade", {
+      method: "POST",
+      headers: { Origin: "http://localhost:3200" },
+    }),
+    context("session/upgrade"),
+  );
+  expect(result.status).toBe(404);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it.each(["refresh"])(
   "session %s preserves protocol status, cookies and Origin",
   async (action) => {
     for (const status of [200, 401, 403, 409, 429, 503]) {

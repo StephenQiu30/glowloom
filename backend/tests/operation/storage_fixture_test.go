@@ -15,42 +15,15 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
-	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
 // businessStorageConfig uses only the explicitly selected isolated storage fixture.
 func businessStorageConfig(t *testing.T) config.ObjectStorageConfig {
 	t.Helper()
 	return storagefixture.Configured(t)
-}
-
-func businessStorageRegistry(t *testing.T) *objectstorage.Registry {
-	t.Helper()
-	return storagefixture.OpenConfigured(t)
-}
-
-func businessStorageEnvironment(t *testing.T, database *gorm.DB) {
-	t.Helper()
-	environment, err := storageoperator.Configuration(businessStorageConfig(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pgmedia.NewStorageRoutes(database).ApplyEnvironment(t.Context(), environment); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func businessPinOperation(t *testing.T, database *gorm.DB, identity operationapp.ProviderDispatchIdentity) {
-	t.Helper()
-	businessStorageEnvironment(t, database)
-	if _, err := pgmedia.NewStorageRoutes(database).PinStorageWork(t.Context(), mediaapp.StorageWorkOwner{Kind: mediaapp.StorageWorkKindOperation, OwnerID: identity.ProjectID, WorkID: identity.OperationID}); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // businessFixtureLocation creates metadata-only historical storage evidence. It

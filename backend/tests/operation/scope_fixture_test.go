@@ -3,7 +3,6 @@ package operation_test
 import (
 	"context"
 	"errors"
-	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,7 +19,6 @@ import (
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 type operationProjectAccess struct {
@@ -75,43 +73,6 @@ func operationBillingStore(database *gorm.DB) *pgbilling.Store {
 	return pgbilling.NewScopedStore(database, func(tx *gorm.DB) billingapp.ProjectAccess {
 		return operationProjectAccess{store: operationProjectContentAccess(tx)}
 	})
-}
-
-// operationReviewerSession gives a synthetic reviewer explicit team membership;
-// platform authority is supplied separately by the administrator fixture.
-func operationReviewerSession(t *testing.T, database *gorm.DB, operation, reviewer uuid.UUID) identityapp.Principal {
-	t.Helper()
-	var row struct {
-		ProjectID, OrgID, OwnerScopeID, ActorID uuid.UUID
-		TeamID                                  *uuid.UUID
-	}
-	if err := database.Raw(`SELECT o.project_id,p.org_id,p.owner_scope_id,o.confirmed_by AS actor_id,s.team_id
-		FROM operation.operation o JOIN workspace.project p ON p.id=o.project_id
-		JOIN workspace.creation_scope s ON s.id=p.owner_scope_id WHERE o.id=?`, operation).Scan(&row).Error; err != nil || row.ActorID == uuid.Nil {
-		t.Fatal("read reviewer project authority", err)
-	}
-	if row.TeamID == nil {
-		team, scope := uuid.New(), uuid.New()
-		if err := database.Exec(`INSERT INTO workspace.team(id,name,created_by) VALUES(?,'Operation reviewers',?)`, team, row.ActorID).Error; err != nil {
-			t.Fatal(err)
-		}
-		if err := database.Exec(`INSERT INTO workspace.creation_scope(id,kind,team_id,physical_scope_id) VALUES(?,'team',?,?)`, scope, team, row.OrgID).Error; err != nil {
-			t.Fatal(err)
-		}
-		if err := database.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'team_admin','active',now(),'created')`, team, row.ActorID).Error; err != nil {
-			t.Fatal(err)
-		}
-		if err := database.Exec(`UPDATE workspace.project SET owner_scope_id=? WHERE id=?`, scope, row.ProjectID).Error; err != nil {
-			t.Fatal(err)
-		}
-		row.TeamID, row.OwnerScopeID = &team, scope
-	}
-	if err := database.Exec(`INSERT INTO workspace.team_member(team_id,user_id,role,status,joined_at,source) VALUES(?,?,'member','active',now(),'invited') ON CONFLICT DO NOTHING`, *row.TeamID, reviewer).Error; err != nil {
-		t.Fatal(err)
-	}
-	actor := identityfixture.Session(t, database, identityapp.Principal{ID: reviewer, OrgID: row.OrgID})
-	actor.ScopeID = row.OwnerScopeID
-	return actor
 }
 
 // fixtureExecutionAvailability isolates historical transaction tests that use a

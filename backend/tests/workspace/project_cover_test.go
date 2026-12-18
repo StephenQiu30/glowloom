@@ -107,8 +107,8 @@ func TestProjectCoverFreezeMapAndPublicationClosedIdentities(t *testing.T) {
 	}
 }
 
-func TestProjectCoverLifecycleOldProductionJSONGolden(t *testing.T) {
-	raw, err := os.ReadFile("testdata/project_change_legacy_golden.json")
+func TestProjectCoverLifecycleJSONGolden(t *testing.T) {
+	raw, err := os.ReadFile("testdata/project_change_golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}

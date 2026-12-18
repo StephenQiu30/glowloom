@@ -23,7 +23,6 @@ import (
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"

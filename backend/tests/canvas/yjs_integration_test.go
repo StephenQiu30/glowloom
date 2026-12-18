@@ -612,5 +612,3 @@ func TestYjsRestorationCannotReplayAnotherActorsDeletion(t *testing.T) {
 		t.Fatal("history lost edge identity", err)
 	}
 }
-
-

@@ -297,7 +297,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     });
     it('continues the same recovery sweep after an individual transition fails', async () => {
       const coordinator = createCoordinator();
-      const expired = ['first', 'second'].map(id => ({
+      const expired = [randomUUID(), randomUUID()].map(id => ({
         id,
         session_id: randomUUID(),
         status: 'running' as const,
@@ -319,7 +319,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           async () => expect(transition).toHaveBeenCalledTimes(2),
           {timeout: 600},
         );
-        expect(transition.mock.calls[1]?.[0]).toBe('second');
+        expect(transition.mock.calls[1]?.[0]).toBe(expired[1]!.id);
         expect(claim).toHaveBeenCalledTimes(1);
       } finally {
         await coordinator.stopRecovery();

@@ -15,7 +15,6 @@ const api = (() => ({
   preview: mockFn(),
   upload: mockFn(),
   detail: mockFn(),
-  legacySubjectList: mockFn(),
 }))();
 
 jest.doMock("@/api/media", () => ({
@@ -32,13 +31,6 @@ jest.doMock("@/components/media/upload-dialog", () => ({
   UploadDialog: (props: unknown) => {
     api.upload(props);
     return <div data-testid="project-upload" />;
-  },
-}));
-
-jest.doMock("@/components/subjects/subject-list", () => ({
-  SubjectList: () => {
-    api.legacySubjectList();
-    return null;
   },
 }));
 
@@ -315,7 +307,7 @@ it("仅提供项目资产时，主体初始页回到可用的资产标签", asyn
     screen.getByRole("tab", { name: "资产" }).getAttribute("aria-selected"),
   ).toBe("true");
   await screen.findByRole("button", { name: "选择素材 海边香氛.png" });
-  expect(api.legacySubjectList).not.toHaveBeenCalled();
+  expect(screen.queryByRole("tab", { name: "主体" })).toBeNull();
 });
 
 it("搜索交给完整服务端分页，不遍历或客户端过滤，选中项保留", async () => {
