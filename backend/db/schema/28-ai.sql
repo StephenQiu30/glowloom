@@ -418,6 +418,144 @@ ALTER TABLE ai.money_event ADD CONSTRAINT ai_money_kind_conservation CHECK(
  OR (kind='release' AND request_id IS NOT NULL AND available_delta>=0 AND held_delta=-available_delta AND spent_delta=0)
 );
 ALTER TABLE ai.account ADD CONSTRAINT ai_account_micros_bound CHECK(available<=92233720368547-held);
+CREATE INDEX ai_request_recent ON ai.request(created_at DESC, id DESC);
+
+-- Unified BeefTV-aligned AI Gateway tables (single-responsibility channel, multi-key,
+-- logical model + revision + variant routing, and request/attempt telemetry).
+CREATE TABLE ai.channel (
+ id uuid PRIMARY KEY,
+ slug text NOT NULL UNIQUE CHECK(length(slug) BETWEEN 1 AND 120),
+ name text NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+ preset_id text NOT NULL DEFAULT 'compatible',
+ api_format text NOT NULL CHECK(api_format IN ('openai','anthropic','gemini','volcengine_ark','volcengine_speech','volcengine_music','volcengine_avatar','volcengine_motion')),
+ base_url text NOT NULL DEFAULT '',
+ logo_asset_id uuid,
+ enabled boolean NOT NULL DEFAULT true,
+ sort_order integer NOT NULL DEFAULT 0,
+ headers_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(headers_json)='object'),
+ retired_models_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(retired_models_json)='array'),
+ extra_config jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(extra_config)='object'),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ deleted_at timestamptz
+);
+CREATE INDEX ai_channel_enabled ON ai.channel(enabled, sort_order) WHERE deleted_at IS NULL;
+
+CREATE TABLE ai.channel_credential (
+ id uuid PRIMARY KEY,
+ channel_id uuid NOT NULL REFERENCES ai.channel(id) ON DELETE CASCADE,
+ name text NOT NULL DEFAULT '默认密钥' CHECK(length(name) BETWEEN 1 AND 120),
+ key_last4 text NOT NULL DEFAULT '',
+ key_fingerprint text NOT NULL CHECK(length(key_fingerprint)=64),
+ key_id text NOT NULL CHECK(length(key_id) BETWEEN 1 AND 128),
+ ciphertext bytea NOT NULL CHECK(octet_length(ciphertext) BETWEEN 1 AND 16384),
+ quota_group text NOT NULL DEFAULT '',
+ max_concurrency integer NOT NULL DEFAULT 16 CHECK(max_concurrency BETWEEN 1 AND 10000),
+ rpm_limit integer NOT NULL DEFAULT 600 CHECK(rpm_limit > 0),
+ weight integer NOT NULL DEFAULT 100 CHECK(weight BETWEEN 1 AND 10000),
+ state text NOT NULL DEFAULT 'active' CHECK(state IN ('active','draining','disabled')),
+ last_verified_at timestamptz,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX ai_channel_credential_channel ON ai.channel_credential(channel_id, state);
+
+CREATE TABLE ai.logical_model (
+ id uuid PRIMARY KEY,
+ code text NOT NULL UNIQUE CHECK(length(code) BETWEEN 1 AND 160),
+ name text NOT NULL CHECK(length(name) BETWEEN 1 AND 160),
+ icon text NOT NULL DEFAULT '',
+ description text NOT NULL DEFAULT '',
+ capability text NOT NULL CHECK(capability IN ('chat','embedding','image','video','audio')),
+ enabled boolean NOT NULL DEFAULT true,
+ sort_order integer NOT NULL DEFAULT 0,
+ active_revision_id uuid,
+ legacy_model_ids_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(legacy_model_ids_json)='array'),
+ pricing_mode text NOT NULL DEFAULT 'catalog_default' CHECK(pricing_mode IN ('catalog_default','passthrough','custom','free')),
+ sale_price_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(sale_price_json)='object'),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ archived_at timestamptz
+);
+CREATE INDEX ai_logical_model_active ON ai.logical_model(capability, enabled, sort_order) WHERE archived_at IS NULL;
+
+CREATE TABLE ai.logical_model_revision (
+ id uuid PRIMARY KEY,
+ logical_model_id uuid NOT NULL REFERENCES ai.logical_model(id) ON DELETE CASCADE,
+ version integer NOT NULL CHECK(version > 0),
+ capability_spec_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(capability_spec_json)='object'),
+ default_options_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(default_options_json)='object'),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(logical_model_id, version)
+);
+
+CREATE TABLE ai.logical_model_route (
+ id uuid PRIMARY KEY,
+ revision_id uuid NOT NULL REFERENCES ai.logical_model_revision(id) ON DELETE CASCADE,
+ channel_id uuid NOT NULL REFERENCES ai.channel(id) ON DELETE CASCADE,
+ upstream_model_id text NOT NULL CHECK(length(upstream_model_id) BETWEEN 1 AND 200),
+ protocol text NOT NULL CHECK(protocol IN ('openai_chat','openai_responses','anthropic','gemini','openai_embedding','ark_embedding','openai_image','openrouter_image','ark_image','vercel_image','byteplus_image','ark_video','openrouter_video','byteplus_video','volcengine_avatar','volcengine_motion','volcengine_speech','ark_audio','volcengine_music')),
+ variants_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(variants_json)='array'),
+ priority integer NOT NULL DEFAULT 0 CHECK(priority >= 0),
+ weight integer NOT NULL DEFAULT 100 CHECK(weight BETWEEN 1 AND 10000),
+ enabled boolean NOT NULL DEFAULT true,
+ upstream_delisted boolean NOT NULL DEFAULT false,
+ purchase_price_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK(jsonb_typeof(purchase_price_json)='object'),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(revision_id, channel_id, upstream_model_id)
+);
+CREATE INDEX ai_logical_model_route_rev ON ai.logical_model_route(revision_id, enabled, priority);
+
+CREATE TABLE ai.gateway_request (
+ id uuid PRIMARY KEY,
+ scope_id uuid,
+ actor_id uuid,
+ project_id uuid,
+ run_id uuid,
+ origin text NOT NULL DEFAULT 'sdk',
+ idempotency_key text NOT NULL DEFAULT '',
+ model_code text NOT NULL,
+ revision_id uuid REFERENCES ai.logical_model_revision(id),
+ capability text NOT NULL DEFAULT 'chat',
+ stream boolean NOT NULL DEFAULT false,
+ state text NOT NULL CHECK(state IN ('sending','pending','settled','released','failed','unknown')),
+ charged_credits bigint NOT NULL DEFAULT 0,
+ error_code text NOT NULL DEFAULT '',
+ error_message text NOT NULL DEFAULT '',
+ total_latency_ms integer NOT NULL DEFAULT 0,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX ai_gateway_request_recent ON ai.gateway_request(created_at DESC, id DESC);
+CREATE UNIQUE INDEX ai_gateway_request_idemp ON ai.gateway_request(scope_id, idempotency_key) WHERE scope_id IS NOT NULL AND idempotency_key <> '';
+
+CREATE TABLE ai.gateway_attempt (
+ id uuid PRIMARY KEY,
+ request_id uuid NOT NULL REFERENCES ai.gateway_request(id) ON DELETE CASCADE,
+ attempt_no integer NOT NULL CHECK(attempt_no BETWEEN 1 AND 4),
+ channel_id uuid REFERENCES ai.channel(id),
+ channel_name text NOT NULL DEFAULT '',
+ route_id uuid REFERENCES ai.logical_model_route(id),
+ credential_id uuid REFERENCES ai.channel_credential(id),
+ resolved_upstream_model text NOT NULL DEFAULT '',
+ protocol text NOT NULL DEFAULT '',
+ upstream_request_id text NOT NULL DEFAULT '',
+ upstream_task_id text NOT NULL DEFAULT '',
+ state text NOT NULL CHECK(state IN ('sending','pending','succeeded','failed_pre_send','failed','unknown')),
+ failure_code text NOT NULL DEFAULT '',
+ failure_message text NOT NULL DEFAULT '',
+ latency_ms integer NOT NULL DEFAULT 0,
+ ttft_ms integer NOT NULL DEFAULT 0,
+ usage_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+ purchase_micros bigint NOT NULL DEFAULT 0,
+ started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ finished_at timestamptz,
+ UNIQUE(request_id, attempt_no)
+);
+CREATE INDEX ai_gateway_attempt_request ON ai.gateway_attempt(request_id, attempt_no);
+
+GRANT SELECT,INSERT,UPDATE,DELETE ON ai.channel,ai.channel_credential,ai.logical_model,ai.logical_model_revision,ai.logical_model_route,ai.gateway_request,ai.gateway_attempt TO glowloom_app,glowloom_execution;
 CREATE TRIGGER ai_agent_intent_immutable BEFORE UPDATE OR DELETE ON ai.agent_intent FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
 CREATE TABLE ai.batch_decision (
  batch_id uuid PRIMARY KEY REFERENCES ai.batch(id),actor_id uuid NOT NULL REFERENCES identity."user"(id),

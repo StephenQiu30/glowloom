@@ -6,9 +6,12 @@ const labels: Record<string, string> = {
   volcengine_motion: "即梦动作模仿",
   openrouter: "OpenRouter",
   openai: "OpenAI",
+  anthropic: "Anthropic",
+  gemini: "Google Gemini",
   deepseek: "DeepSeek",
   byteplus: "BytePlus",
   vercel: "Vercel",
+  compatible: "第三方模型服务",
 };
 
 export function providerLabel(

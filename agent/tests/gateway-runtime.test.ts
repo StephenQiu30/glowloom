@@ -668,6 +668,13 @@ describe('AI Runtime Gateway (Design 54)', () => {
             frequencyPenalty: 0.2,
             stopSequences: ['END'],
           },
+          tools: [
+            {
+              name: 'ping',
+              description: 'ping tool',
+              inputSchema: {type: 'object', properties: {}},
+            },
+          ],
           parallelToolCalls: false,
           preResolvedPlan: {
             modelReleaseId: '00000000-0000-4000-8000-000000000099',

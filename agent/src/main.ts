@@ -216,7 +216,12 @@ export async function bootstrapAgentProcess(
     if (closing) return;
 
     dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
-    if (config.redisUrl) quotaRedis = createRedisClient(config.redisUrl);
+    if (config.redisUrl) {
+      quotaRedis = createRedisClient(config.redisUrl);
+      quotaRedis.on('error', err => {
+        logger.warn({err: err.message}, 'gateway quota redis error');
+      });
+    }
     eventBus = createEventBus(config.redisUrl, logger);
     const agentTeam = createAgentTeam({
       gatewayConfig: {
@@ -315,13 +320,29 @@ export async function bootstrapAgentProcess(
                 ...(resp.max_output_tokens > 0
                   ? {maxOutputTokens: resp.max_output_tokens}
                   : {}),
+                ...(resp.embedding_dimensions
+                  ? {embeddingDimensions: resp.embedding_dimensions}
+                  : {}),
+                ...(resp.max_input_tokens
+                  ? {maxInputTokens: resp.max_input_tokens}
+                  : {}),
+                ...(resp.embedding_instruction
+                  ? {embeddingInstruction: resp.embedding_instruction}
+                  : {}),
                 candidates: (resp.candidates ?? []).map(item => ({
                   channelId: item.channel_id,
                   providerId: item.provider_id,
-                  protocol: (item.protocol ||
-                    'openai-compatible') as GatewayProviderProtocol,
+                  protocol: (item.protocol === 'openai'
+                    ? 'openai-chat'
+                    : item.protocol === 'ark_embedding'
+                      ? 'ark-embedding'
+                      : item.protocol ||
+                        'openai-compatible') as GatewayProviderProtocol,
                   baseUrl: item.base_url,
                   upstreamModelId: item.upstream_model_id,
+                  ...(item.upstream_provider
+                    ? {upstreamProvider: item.upstream_provider}
+                    : {}),
                   apiKey: item.api_key,
                   credentialVersion: item.credential_version,
                   purchaseRevision: item.purchase_revision,

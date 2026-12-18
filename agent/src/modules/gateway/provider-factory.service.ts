@@ -123,13 +123,25 @@ export class ProviderFactoryService {
           gateway: {only: [candidate.upstreamProvider]},
         };
       }
-      if (candidate.protocol === 'anthropic') {
-        payload.tool_choice = {
-          ...((payload.tool_choice as object) ?? {type: 'auto'}),
-          disable_parallel_tool_use: !options.parallelToolCalls,
-        };
-      } else {
-        payload.parallel_tool_calls = options.parallelToolCalls;
+      if (options.parallelToolCalls !== undefined) {
+        const hasTools =
+          Array.isArray(payload.tools) && payload.tools.length > 0;
+        if (hasTools && candidate.protocol === 'anthropic') {
+          const existingChoice = payload.tool_choice as
+            | {type?: string}
+            | undefined;
+          if (existingChoice?.type !== 'none') {
+            payload.tool_choice = {
+              ...(existingChoice ?? {type: 'auto'}),
+              disable_parallel_tool_use: !options.parallelToolCalls,
+            };
+          }
+        } else if (hasTools && candidate.protocol !== 'google') {
+          const existingChoice = payload.tool_choice;
+          if (existingChoice !== 'none') {
+            payload.parallel_tool_calls = options.parallelToolCalls;
+          }
+        }
       }
       return controlledFetch(url, {...init, body: JSON.stringify(payload)});
     };
@@ -179,6 +191,7 @@ export class ProviderFactoryService {
           apiKey: candidate.apiKey,
           headers,
           fetch: fetchText,
+          includeUsage: true,
         }).chatModel(candidate.upstreamModelId);
         break;
     }

@@ -216,17 +216,21 @@ export class RouteSelectorService {
     if (this.redis) {
       const concKey = `${REDIS_PREFIX}leases:{${groupKey}}`;
       const rpmKey = `${REDIS_PREFIX}window:{${groupKey}}`;
-      const result = await this.redis.eval(
-        ACQUIRE_SLOT_LUA,
-        2,
-        concKey,
-        rpmKey,
-        String(Math.max(0, candidate.maxConcurrency)),
-        String(Math.max(0, candidate.rpmLimit)),
-        String(leaseTtlMs),
-        leaseId,
-      );
-      return Number(result) === 1;
+      try {
+        const result = await this.redis.eval(
+          ACQUIRE_SLOT_LUA,
+          2,
+          concKey,
+          rpmKey,
+          String(Math.max(0, candidate.maxConcurrency)),
+          String(Math.max(0, candidate.rpmLimit)),
+          String(leaseTtlMs),
+          leaseId,
+        );
+        return Number(result) === 1;
+      } catch {
+        // Fall through to process-local quota enforcement on transient Redis outage.
+      }
     }
 
     const current = this.localConcurrency.get(groupKey) ?? 0;

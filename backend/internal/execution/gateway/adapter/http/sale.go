@@ -21,13 +21,7 @@ type salePreview struct {
 	Credits int64 `json:"credits"`
 }
 
-// @Summary 预览模型单次销售积分
-// @ID previewAiModelSale
-// @Tags ai-gateway
-// @Param id path string true "模型"
-// @Param input body salePreviewInput true "拟发布售价和样例用量"
-// @Success 200 {object} salePreview
-// @Router /api/ai/admin/models/{id}/price/preview [post]
+// previewModelSale (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) previewModelSale(c *gin.Context) {
 	var in salePreviewInput
 	id, err := uuid.Parse(c.Param("id"))
@@ -55,13 +49,7 @@ func (h *Handler) previewModelSale(c *gin.Context) {
 	c.JSON(http.StatusOK, salePreview{Credits: points})
 }
 
-// @Summary 发布模型售价
-// @ID publishAiModelSale
-// @Tags ai-gateway
-// @Param id path string true "模型"
-// @Param input body pg.SaleChange true "售价与所见版本"
-// @Success 200 {object} domain.Model
-// @Router /api/ai/admin/models/{id}/price [put]
+// publishModelSale (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) publishModelSale(c *gin.Context) {
 	var in pg.SaleChange
 	id, err := uuid.Parse(c.Param("id"))
@@ -77,13 +65,7 @@ func (h *Handler) publishModelSale(c *gin.Context) {
 	c.JSON(http.StatusOK, model)
 }
 
-// @Summary 发布渠道采购价
-// @ID publishAiRoutePurchase
-// @Tags ai-gateway
-// @Param id path string true "渠道"
-// @Param input body pg.SaleChange true "采购价与所见版本"
-// @Success 200 {object} domain.Route
-// @Router /api/ai/admin/routes/{id}/price [put]
+// publishRoutePurchase (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) publishRoutePurchase(c *gin.Context) {
 	var in pg.SaleChange
 	id, err := uuid.Parse(c.Param("id"))

@@ -44,8 +44,17 @@ func (s *Store) RecoverStale(ctx context.Context, id uuid.UUID) (time.Time, erro
 			return q.Error
 		}
 		if q.RowsAffected == 0 {
-			return nil
-		} // A never-consumed ready claim belongs to ai.execute.
+			// Check whether an unconsumed queued claim ('ready') still belongs to ai.execute.
+			// If no attempt row exists at all (e.g., an abandoned external dispatch), transition
+			// ai.request to 'unknown' so held credits can never remain deadlocked forever.
+			var readyCount int64
+			if err := tx.Raw("SELECT count(*) FROM ai.attempt WHERE request_id=? AND state='ready'", id).Scan(&readyCount).Error; err != nil {
+				return err
+			}
+			if readyCount > 0 {
+				return nil
+			}
+		}
 		return tx.Exec("UPDATE ai.request SET state='unknown',updated_at=clock_timestamp() WHERE id=? AND state='sending'", id).Error
 	})
 	return next, err

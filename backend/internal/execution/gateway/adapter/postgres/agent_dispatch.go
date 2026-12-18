@@ -131,6 +131,10 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 				prior.ProjectID.UUID != in.Project || prior.RunID.UUID != in.Run {
 				return domain.ErrConflict
 			}
+			// Never re-dispatch against an already terminal (settled/released/unknown) request.
+			if prior.State != "sending" {
+				return domain.ErrConflict
+			}
 			var model domain.Model
 			if json.Unmarshal(prior.Contract, &model) != nil || model.Validate() != nil ||
 				(in.ModelRelease != uuid.Nil && model.ID != in.ModelRelease) {

@@ -553,12 +553,12 @@ export async function readAiRequest(
   });
 }
 
-/** OpenAI Chat 原生调用 POST /api/ai/v1/chat/completions */
+/** OpenAI Chat 原生调用 POST /api/ai/chat/completions */
 export async function createAiChatCompletion(
   body: Record<string, any>,
   options?: RequestOptions,
 ) {
-  return request<Record<string, any>>("/api/ai/v1/chat/completions", {
+  return request<Record<string, any>>("/api/ai/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -568,12 +568,12 @@ export async function createAiChatCompletion(
   });
 }
 
-/** Anthropic Messages 原生调用 POST /api/ai/v1/messages */
+/** Anthropic Messages 原生调用 POST /api/ai/messages */
 export async function createAiMessage(
   body: Record<string, any>,
   options?: RequestOptions,
 ) {
-  return request<Record<string, any>>("/api/ai/v1/messages", {
+  return request<Record<string, any>>("/api/ai/messages", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -583,20 +583,20 @@ export async function createAiMessage(
   });
 }
 
-/** 列出调用凭据允许的原生协议模型 GET /api/ai/v1/models */
+/** 列出调用凭据允许的原生协议模型 GET /api/ai/models */
 export async function listAiIntegrationModels(options?: RequestOptions) {
-  return request<Record<string, any>>("/api/ai/v1/models", {
+  return request<Record<string, any>>("/api/ai/models", {
     method: "GET",
     ...(options || {}),
   });
 }
 
-/** OpenAI Responses 原生调用 POST /api/ai/v1/responses */
+/** OpenAI Responses 原生调用 POST /api/ai/responses */
 export async function createAiResponse(
   body: Record<string, any>,
   options?: RequestOptions,
 ) {
-  return request<Record<string, any>>("/api/ai/v1/responses", {
+  return request<Record<string, any>>("/api/ai/responses", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

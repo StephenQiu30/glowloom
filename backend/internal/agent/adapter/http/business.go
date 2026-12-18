@@ -106,7 +106,6 @@ func (h *BusinessHandler) Register(router *gin.Engine) {
 	g.GET("/runs/:rid/calls/:call_id", h.call)
 	g.POST("/snapshot", h.getSnapshot)
 	h.registerMCP(router)
-	h.registerLLMGateway(router)
 }
 
 // @Summary listTools

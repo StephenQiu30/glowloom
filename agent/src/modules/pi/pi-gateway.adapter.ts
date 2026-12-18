@@ -334,8 +334,7 @@ export function createOrchestratorStreamFn(
               finishReason = mapFinishReason(frame.finishReason ?? 'stop');
               if (frame.usage) {
                 message.usage.input = frame.usage.inputTokens;
-                message.usage.output =
-                  frame.usage.outputTokens + frame.usage.reasoningTokens;
+                message.usage.output = frame.usage.outputTokens;
                 message.usage.cacheRead = frame.usage.cachedInputTokens;
                 message.usage.cacheWrite = frame.usage.cacheWriteTokens;
                 message.usage.totalTokens = frame.usage.totalTokens;
@@ -389,8 +388,7 @@ export function createOrchestratorStreamFn(
         });
       }
       message.usage.input = result.usage.inputTokens;
-      message.usage.output =
-        result.usage.outputTokens + result.usage.reasoningTokens;
+      message.usage.output = result.usage.outputTokens;
       message.usage.cacheRead = result.usage.cachedInputTokens;
       message.usage.cacheWrite = result.usage.cacheWriteTokens;
       message.usage.totalTokens = result.usage.totalTokens;

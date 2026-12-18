@@ -153,7 +153,7 @@ function classifyFailure(error: unknown): {
     return {
       category: 'cancelled',
       errorCode: 'model_budget_exhausted',
-      definitelyPreSend: true,
+      definitelyPreSend: false,
     };
   }
   if (error instanceof Error && error.name === 'AbortError') {

@@ -67,22 +67,41 @@ func (h *Handler) store(a identity.Principal) *pg.Store {
 	return pg.New(h.db, a, h.auth).WithPlanner(h.provider).WithHeatmapInvalidator(h.heatmapCache)
 }
 
-// Register installs SDK endpoints with scoped integration grants, plus session management.
-func (h *Handler) Register(api, session *gin.RouterGroup) {
-	sdk := api.Group("/ai/v1", h.integration)
-	sdk.GET("/models", h.models)
-	sdk.POST("/chat/completions", h.chat)
-	sdk.POST("/responses", h.responses)
-	sdk.POST("/messages", h.messages)
+// RegisterWalletAndBilling mounts only wallet, credit-grant, grant-issuance, and
+// reconciliation endpoints. All inference (/ai/*) and channel/model/request
+// gateway management routes are owned exclusively by internal/gateway/ingress.
+func (h *Handler) RegisterWalletAndBilling(session *gin.RouterGroup) {
 	session.POST("/ai/grants", h.grant)
 	session.DELETE("/ai/grants/:id", h.revokeGrant)
 	session.GET("/ai/wallet", h.wallet)
 	session.GET("/ai/bills", h.bills)
 	session.GET("/ai/requests/:id", h.read)
 	session.GET("/ai/admin/configuration", h.configuration)
-	session.GET("/ai/admin/requests", h.requestLog)
 	session.POST("/ai/admin/ark-video-estimate", h.arkVideoEstimate)
 	session.PUT("/ai/admin/budgets", h.budget)
+	session.GET("/ai/admin/credits/recipients", h.creditRecipients)
+	session.GET("/ai/admin/credits/flow", h.creditFlow)
+	session.GET("/ai/admin/credits/accounts", h.creditAccounts)
+	session.GET("/ai/admin/credits/accounts/movements", h.creditAccountMovements)
+	session.GET("/ai/admin/credits/heatmap", h.creditHeatmap)
+	session.GET("/ai/admin/credits/movements", h.creditMovements)
+	session.GET("/ai/admin/credits/orders", h.creditOrders)
+	session.POST("/ai/admin/credits/preview", h.previewCreditGrant)
+	session.POST("/ai/admin/credits/issue", h.credits)
+	session.POST("/ai/admin/credits/:id/issue", h.issuePendingCredits)
+	session.POST("/ai/admin/credits/:id/withdraw", h.withdrawCredits)
+	session.POST("/ai/admin/reconciliations", h.reconcile)
+}
+
+// Register installs full legacy routes (used only by isolated legacy gateway tests).
+func (h *Handler) Register(api, session *gin.RouterGroup) {
+	sdk := api.Group("/ai", h.integration)
+	sdk.GET("/models", h.models)
+	sdk.POST("/chat/completions", h.chat)
+	sdk.POST("/responses", h.responses)
+	sdk.POST("/messages", h.messages)
+	h.RegisterWalletAndBilling(session)
+	session.GET("/ai/admin/requests", h.requestLog)
 	session.POST("/ai/admin/models", h.model)
 	session.POST("/ai/admin/models/:id/price/preview", h.previewModelSale)
 	session.PUT("/ai/admin/models/:id/price", h.publishModelSale)
@@ -97,18 +116,6 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.GET("/ai/admin/onboarding/:id", h.onboarding)
 	session.POST("/ai/admin/onboarding/:id/verify", h.verifyOnboarding)
 	session.POST("/ai/admin/onboarding/:id/rollback", h.rollbackOnboarding)
-	session.GET("/ai/admin/credits/recipients", h.creditRecipients)
-	session.GET("/ai/admin/credits/flow", h.creditFlow)
-	session.GET("/ai/admin/credits/accounts", h.creditAccounts)
-	session.GET("/ai/admin/credits/accounts/movements", h.creditAccountMovements)
-	session.GET("/ai/admin/credits/heatmap", h.creditHeatmap)
-	session.GET("/ai/admin/credits/movements", h.creditMovements)
-	session.GET("/ai/admin/credits/orders", h.creditOrders)
-	session.POST("/ai/admin/credits/preview", h.previewCreditGrant)
-	session.POST("/ai/admin/credits/issue", h.credits)
-	session.POST("/ai/admin/credits/:id/issue", h.issuePendingCredits)
-	session.POST("/ai/admin/credits/:id/withdraw", h.withdrawCredits)
-	session.POST("/ai/admin/reconciliations", h.reconcile)
 	session.PUT("/ai/admin/credentials/:id", h.credential)
 }
 func (h *Handler) integration(c *gin.Context) {
@@ -443,16 +450,7 @@ func (h *Handler) withdrawCredits(c *gin.Context) {
 	c.JSON(http.StatusOK, order)
 }
 
-// credential 调整账号可用状态.
-// @Summary 调整账号可用状态
-// @ID changeAiCredentialState
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param id path string true "标识"
-// @Param input body object true "合同或协议原始 JSON；仅支持明确公布的字段"
-// @Success 204
-// @Router /api/ai/admin/credentials/{id} [put]
+// credential 调整账号可用状态 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) credential(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	var in struct {
@@ -500,14 +498,7 @@ func problem(c *gin.Context, err error) {
 	c.JSON(status, gin.H{"type": "error", "error": gin.H{"type": kind, "message": kind}})
 }
 
-// models 列出调用凭据允许的原生协议模型.
-// @Summary 列出调用凭据允许的原生协议模型
-// @ID listAiIntegrationModels
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Success 200 {object} object
-// @Router /api/ai/v1/models [get]
+// models 列出调用凭据允许的原生协议模型 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) models(c *gin.Context) {
 	grant := c.MustGet("ai_grant").(pg.Integration)
 	models, err := h.store(grant.Actor).WithGrant(grant.ID).GrantModels(c.Request.Context(), grant.Scope)
@@ -637,49 +628,16 @@ func (h *Handler) budget(c *gin.Context) {
 	c.Status(204)
 }
 
-// chat OpenAI Chat 原生调用.
-// @Summary OpenAI Chat 原生调用
-// @Param Idempotency-Key header string true "同一逻辑调用的稳定唯一键"
-// @ID createAiChatCompletion
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body object true "合同或协议原始 JSON；仅支持明确公布的字段"
-// @Success 200 {object} object
-// @Router /api/ai/v1/chat/completions [post]
+// chat OpenAI Chat 原生调用 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) chat(c *gin.Context) { h.native("chat")(c) }
 
-// responses OpenAI Responses 原生调用.
-// @Summary OpenAI Responses 原生调用
-// @Param Idempotency-Key header string true "同一逻辑调用的稳定唯一键"
-// @ID createAiResponse
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body object true "合同或协议原始 JSON；仅支持明确公布的字段"
-// @Success 200 {object} object
-// @Router /api/ai/v1/responses [post]
+// responses OpenAI Responses 原生调用 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) responses(c *gin.Context) { h.native("responses")(c) }
 
-// messages Anthropic Messages 原生调用.
-// @Summary Anthropic Messages 原生调用
-// @Param Idempotency-Key header string true "同一逻辑调用的稳定唯一键"
-// @ID createAiMessage
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body object true "合同或协议原始 JSON；仅支持明确公布的字段"
-// @Success 200 {object} object
-// @Router /api/ai/v1/messages [post]
+// messages Anthropic Messages 原生调用 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) messages(c *gin.Context) { h.native("messages")(c) }
 
-// @Summary 查看最近的网关请求或按请求编号查询
-// @ID listAiGatewayRequests
-// @Tags ai-gateway
-// @Produce json
-// @Param id query string false "请求编号"
-// @Success 200 {array} pg.RequestLogRow
-// @Router /api/ai/admin/requests [get]
+// requestLog 查看最近的网关请求 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) requestLog(c *gin.Context) {
 	var id uuid.UUID
 	if raw := c.Query("id"); raw != "" {

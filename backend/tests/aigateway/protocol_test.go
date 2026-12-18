@@ -123,7 +123,7 @@ func TestRebuiltThreeNativeProtocolsAndSSEUseActualLedger(t *testing.T) {
 				}
 				var outputs []string
 				for i := 0; i < 2; i++ {
-					req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/ai/v1/"+path, strings.NewReader(payload(protocol, m.Name, stream)))
+					req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/ai/"+path, strings.NewReader(payload(protocol, m.Name, stream)))
 					req.Header.Set("Authorization", "Bearer "+token)
 					req.Header.Set("Content-Type", "application/json")
 					req.Header.Set("Idempotency-Key", "logical-call")
@@ -136,7 +136,7 @@ func TestRebuiltThreeNativeProtocolsAndSSEUseActualLedger(t *testing.T) {
 				server := httptest.NewServer(router)
 				defer server.Close()
 				for n := 0; n < 2; n++ {
-					require.NoError(t, officialClient(t.Context(), t, protocol, stream, server.URL+"/api/ai/v1/", token, payload(protocol, m.Name, stream)))
+					require.NoError(t, officialClient(t.Context(), t, protocol, stream, server.URL+"/api/ai/", token, payload(protocol, m.Name, stream)))
 				}
 
 				require.Equal(t, 2, calls)
@@ -201,7 +201,15 @@ func officialClient(ctx context.Context, t *testing.T, protocol string, stream b
 		_, err := c.Responses.New(ctx, p, oo.WithHeader("Idempotency-Key", "sdk-call"))
 		return err
 	default:
-		c := anthropic.NewClient(ao.WithAPIKey(token), ao.WithBaseURL(strings.TrimSuffix(base, "v1/")), ao.WithMaxRetries(0))
+		c := anthropic.NewClient(
+			ao.WithAPIKey(token),
+			ao.WithBaseURL(base),
+			ao.WithMaxRetries(0),
+			ao.WithMiddleware(func(r *http.Request, next ao.MiddlewareNext) (*http.Response, error) {
+				r.URL.Path = strings.Replace(r.URL.Path, "/v1/messages", "/messages", 1)
+				return next(r)
+			}),
+		)
 		var p anthropic.MessageNewParams
 		if err := json.Unmarshal([]byte(body), &p); err != nil {
 			return err

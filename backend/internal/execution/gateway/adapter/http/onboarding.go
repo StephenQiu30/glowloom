@@ -25,14 +25,7 @@ func bindOnboarding(c *gin.Context, limit int64, out any) error {
 	return nil
 }
 
-// model 保存未启用的模型预设与销售价.
-// @Summary 保存未启用的模型预设与销售价
-// @ID prepareAiModel
-// @Tags ai-gateway
-// @Accept json
-// @Param input body object true "模型预设及销售合同，不含密钥"
-// @Success 201
-// @Router /api/ai/admin/models [post]
+// model 保存未启用的模型预设与销售价 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) model(c *gin.Context) {
 	var in domain.Model
 	if err := bindOnboarding(c, 64<<10, &in); err != nil {
@@ -108,15 +101,7 @@ func (h *Handler) onboardingScope(c *gin.Context) (uuid.UUID, error) {
 	return scope, err
 }
 
-// route 保存未启用的采购路由和验证计划.
-// @Summary 保存采购路由与验证计划
-// @ID prepareAiRoute
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body RoutePreparation true "渠道和验证选项"
-// @Success 201 {object} pg.OnboardingReview
-// @Router /api/ai/admin/routes [post]
+// route 保存未启用的采购路由和验证计划 (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) route(c *gin.Context) {
 	var data RoutePreparation
 	if err := bindOnboarding(c, 1<<20, &data); err != nil {
@@ -144,15 +129,7 @@ func (h *Handler) route(c *gin.Context) {
 	writeOnboardingReview(c, store, in.Route.ID, http.StatusCreated)
 }
 
-// prepareOnboarding freezes the model, effective prices and candidate in one transaction.
-// @Summary 按供应商或自定义费率一次准备模型及渠道
-// @ID prepareAiOnboarding
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body ModelPreparation true "模型、渠道、定价与验证范围，不含密钥"
-// @Success 201 {object} pg.OnboardingReview
-// @Router /api/ai/admin/onboarding [post]
+// prepareOnboarding freezes the model, effective prices and candidate in one transaction (legacy).
 func (h *Handler) prepareOnboarding(c *gin.Context) {
 	var input ModelPreparation
 	if err := bindOnboarding(c, 1<<20, &input); err != nil {
@@ -173,15 +150,7 @@ func (h *Handler) prepareOnboarding(c *gin.Context) {
 	c.JSON(http.StatusCreated, review)
 }
 
-// quickOnboarding 依审核预设准备无密钥验证候选.
-// @Summary 依审核预设准备无密钥验证候选
-// @ID prepareAiOnboardingPreset
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body PresetPreparation true "模型预设"
-// @Success 200 {object} pg.OnboardingReview
-// @Router /api/ai/admin/onboarding/preset [post]
+// quickOnboarding 依审核预设准备无密钥验证候选 (legacy).
 func (h *Handler) quickOnboarding(c *gin.Context) {
 	var in PresetPreparation
 	if err := bindOnboarding(c, 4096, &in); err != nil {
@@ -201,14 +170,7 @@ func (h *Handler) quickOnboarding(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// onboarding 读取候选的验证计划或回执.
-// @Summary 读取候选的验证计划或回执
-// @ID getAiOnboarding
-// @Tags ai-gateway
-// @Produce json
-// @Param id path string true "候选 ID"
-// @Success 200 {object} pg.OnboardingReview
-// @Router /api/ai/admin/onboarding/{id} [get]
+// onboarding 读取候选的验证计划或回执 (legacy).
 func (h *Handler) onboarding(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -218,17 +180,7 @@ func (h *Handler) onboarding(c *gin.Context) {
 	writeOnboardingReview(c, h.store(identityhttp.Principal(c)), id, http.StatusOK)
 }
 
-// verifyOnboarding 提交密钥和预算确认，排队验证并自动启用.
-// @Summary 确认预算并提交密钥验证
-// @ID verifyAiOnboarding
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param id path string true "候选 ID"
-// @Param input body object true "API Key、确认积分和采购费用上限"
-// @Success 200 {object} pg.OnboardingReview "只读鉴权成功"
-// @Success 202 {object} pg.OnboardingReview "付费验证已排队"
-// @Router /api/ai/admin/onboarding/{id}/verify [post]
+// verifyOnboarding 提交密钥和预算确认，排队验证并自动启用 (legacy).
 func (h *Handler) verifyOnboarding(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	var in struct {
@@ -291,13 +243,7 @@ func (h *Handler) verifyOnboarding(c *gin.Context) {
 	writeOnboardingReview(c, store, candidate, status)
 }
 
-// rollbackOnboarding 停止候选路线接新单并恢复仍合格的原版本.
-// @Summary 回退已启用候选
-// @ID rollbackAiOnboarding
-// @Tags ai-gateway
-// @Param id path string true "候选 ID"
-// @Success 204
-// @Router /api/ai/admin/onboarding/{id}/rollback [post]
+// rollbackOnboarding 停止候选路线接新单并恢复仍合格的原版本 (legacy).
 func (h *Handler) rollbackOnboarding(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -325,13 +271,7 @@ type DeleteRoutesInput struct {
 	IDs []uuid.UUID `json:"ids" binding:"required"`
 }
 
-// @Summary 删除选定的供应商渠道
-// @ID deleteAiRoutes
-// @Tags ai-gateway
-// @Accept json
-// @Param input body DeleteRoutesInput true "渠道或待验证候选 ID"
-// @Success 204
-// @Router /api/ai/admin/routes/delete [post]
+// deleteRoutes (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) deleteRoutes(c *gin.Context) {
 	var in DeleteRoutesInput
 	if err := bindOnboarding(c, 64<<10, &in); err != nil {
@@ -363,14 +303,7 @@ func (h *Handler) sealProviderKey(key string) func(uuid.UUID, uuid.UUID) ([]byte
 	}
 }
 
-// @Summary 只读验证账号并获取型号授权
-// @ID discoverAiSupplierAccount
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body pg.AccountDiscovery true "账号及预设"
-// @Success 200 {object} pg.DiscoveryResult
-// @Router /api/ai/admin/supplier-accounts/discover [post]
+// discoverAccount (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) discoverAccount(c *gin.Context) {
 	var in pg.AccountDiscovery
 	if bindOnboarding(c, 64<<10, &in) != nil {
@@ -390,14 +323,7 @@ func (h *Handler) discoverAccount(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// @Summary 一次接入供应商账号下的多个型号
-// @ID onboardAiSupplierAccount
-// @Tags ai-gateway
-// @Accept json
-// @Produce json
-// @Param input body pg.AccountOnboarding true "账号、发现凭证和所选型号"
-// @Success 200 {array} pg.AccountBinding
-// @Router /api/ai/admin/supplier-accounts/onboard [post]
+// onboardAccount (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) onboardAccount(c *gin.Context) {
 	var in pg.AccountOnboarding
 	if bindOnboarding(c, 64<<10, &in) != nil {
@@ -418,14 +344,7 @@ type RotateAccountInput struct {
 	Key                string    `json:"key"`
 }
 
-// @Summary 验证新 Key 的型号权限后轮换账号凭据
-// @ID rotateAiSupplierAccount
-// @Tags ai-gateway
-// @Accept json
-// @Param id path string true "供应商账号"
-// @Param input body RotateAccountInput true "原凭据 ID 和新 Key"
-// @Success 204
-// @Router /api/ai/admin/supplier-accounts/{id}/rotate [post]
+// rotateSupplierAccount (legacy; superseded by internal/gateway/ingress).
 func (h *Handler) rotateSupplierAccount(c *gin.Context) {
 	var in RotateAccountInput
 	id, err := uuid.Parse(c.Param("id"))

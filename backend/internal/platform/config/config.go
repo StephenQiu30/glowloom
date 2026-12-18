@@ -55,6 +55,8 @@ type Config struct {
 	CredentialKeyID                string
 	CredentialRequestMACKey        string
 	CredentialPrivateKeyFile       string
+	GatewayMasterKeys              string `json:"-" yaml:"-"`
+	GatewayAllowPrivateNetwork     bool
 	VideoDepthPythonPath           string
 	VideoDepthSourceDir            string
 	VideoDepthModelPath            string
@@ -156,6 +158,8 @@ func Load() (Config, error) {
 		CredentialKeyID:                strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_KEY_ID")),
 		CredentialRequestMACKey:        strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_REQUEST_MAC_KEY")),
 		CredentialPrivateKeyFile:       strings.TrimSpace(v.GetString("GLOWLOOM_CREDENTIAL_PRIVATE_KEY_FILE")),
+		GatewayMasterKeys:              strings.TrimSpace(v.GetString("GLOWLOOM_GATEWAY_MASTER_KEYS")),
+		GatewayAllowPrivateNetwork:     v.GetBool("GLOWLOOM_GATEWAY_ALLOW_PRIVATE_NETWORK"),
 		VideoDepthPythonPath:           strings.TrimSpace(v.GetString("GLOWLOOM_VIDEO_DEPTH_PYTHON_PATH")),
 		VideoDepthSourceDir:            strings.TrimSpace(v.GetString("GLOWLOOM_VIDEO_DEPTH_SOURCE_DIR")),
 		VideoDepthModelPath:            strings.TrimSpace(v.GetString("GLOWLOOM_VIDEO_DEPTH_MODEL_PATH")),

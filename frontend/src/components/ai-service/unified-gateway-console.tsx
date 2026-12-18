@@ -1,0 +1,861 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import useSWR from "swr";
+import {
+  KeyRound,
+  Layers,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  Trash2,
+} from "lucide-react";
+import { toast } from "@/components/feedback/notification";
+import { ProviderLogo } from "@/components/providers/provider-logo";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { getSessionGeneration } from "@/lib/request";
+import {
+  capabilityLabels,
+  deleteGatewayChannel,
+  getGatewayRequestDetail,
+  listGatewayChannels,
+  listGatewayModels,
+  listGatewayPresets,
+  listGatewayRequests,
+  pricingModeLabels,
+  saveGatewayChannel,
+  updateGatewayModel,
+  type GatewayCapability,
+  type GatewayChannel,
+  type GatewayLogicalModel,
+  type GatewayRequestLogRecord,
+} from "@/lib/unified-gateway";
+import { ChannelEditorDialog } from "./channel-editor-dialog";
+import { CredentialManagerDialog } from "./credential-manager-dialog";
+import { ModelRoutesSheet } from "./model-routes-sheet";
+
+const stateLabels: Record<string, string> = {
+  sending: "派发中",
+  pending: "处理中",
+  settled: "已完成",
+  succeeded: "成功",
+  released: "已释放",
+  failed_pre_send: "预发切换",
+  failed: "失败",
+  unknown: "待核对",
+};
+
+const originLabels: Record<string, string> = {
+  agent: "Agent",
+  studio: "创作工作台",
+  canvas: "画布",
+  sdk: "公开 SDK",
+};
+
+function formatTime(iso: string) {
+  try {
+    return new Date(iso).toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      hour12: false,
+    });
+  } catch {
+    return iso;
+  }
+}
+
+export function UnifiedGatewayConsole({
+  actorID,
+  entry,
+}: {
+  actorID: string;
+  entry: "models" | "providers" | "suppliers" | "requests";
+}) {
+  const gen = getSessionGeneration();
+  const presetsQuery = useSWR(
+    ["gw-presets", actorID, gen],
+    () => listGatewayPresets(),
+    { revalidateOnFocus: false },
+  );
+  const channelsQuery = useSWR(
+    entry === "providers" || entry === "suppliers" || entry === "models"
+      ? ["gw-channels", actorID, gen]
+      : null,
+    () => listGatewayChannels(),
+    { revalidateOnFocus: false },
+  );
+  const modelsQuery = useSWR(
+    entry === "models" ? ["gw-models", actorID, gen] : null,
+    () => listGatewayModels(),
+    { revalidateOnFocus: false },
+  );
+
+  // Editor dialogs & sheets
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingChannel, setEditingChannel] = useState<
+    GatewayChannel | undefined
+  >(undefined);
+  const [credChannel, setCredChannel] = useState<GatewayChannel | undefined>(
+    undefined,
+  );
+  const [deletingChannel, setDeletingChannel] = useState<
+    GatewayChannel | undefined
+  >(undefined);
+  const [editingModel, setEditingModel] = useState<
+    GatewayLogicalModel | undefined
+  >(undefined);
+
+  // Filters
+  const [search, setSearch] = useState("");
+  const [capFilter, setCapFilter] = useState<"all" | GatewayCapability>("all");
+
+  // Requests tab state
+  const [reqIDQuery, setReqIDQuery] = useState("");
+  const [reqStateFilter, setReqStateFilter] = useState("all");
+  const [reqModelFilter, setReqModelFilter] = useState("");
+  const [selectedRequest, setSelectedRequest] = useState<
+    GatewayRequestLogRecord | undefined
+  >(undefined);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const requestsQuery = useSWR(
+    entry === "requests"
+      ? ["gw-requests", actorID, gen, reqIDQuery, reqModelFilter, reqStateFilter]
+      : null,
+    () =>
+      listGatewayRequests({
+        id: reqIDQuery.trim() || undefined,
+        model: reqModelFilter.trim() || undefined,
+        state: reqStateFilter === "all" ? undefined : reqStateFilter,
+      }),
+    { revalidateOnFocus: false },
+  );
+
+  const presets = presetsQuery.data ?? [];
+  const channels = channelsQuery.data ?? [];
+  const models = modelsQuery.data ?? [];
+  const requests = requestsQuery.data ?? [];
+
+  const filteredChannels = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return channels;
+    return channels.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.preset_id.toLowerCase().includes(q) ||
+        c.base_url.toLowerCase().includes(q),
+    );
+  }, [channels, search]);
+
+  const filteredModels = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return models.filter((m) => {
+      if (capFilter !== "all" && m.capability !== capFilter) return false;
+      if (!q) return true;
+      return (
+        m.code.toLowerCase().includes(q) ||
+        m.name.toLowerCase().includes(q) ||
+        (m.routes ?? []).some(
+          (r) =>
+            (r.channel_name ?? "").toLowerCase().includes(q) ||
+            r.upstream_model_id.toLowerCase().includes(q),
+        )
+      );
+    });
+  }, [models, capFilter, search]);
+
+  async function refreshAll() {
+    await Promise.all([
+      channelsQuery.mutate(),
+      modelsQuery.mutate(),
+      requestsQuery.mutate(),
+    ]);
+  }
+
+  function openAddChannel() {
+    setEditingChannel(undefined);
+    setEditorOpen(true);
+  }
+
+  function openEditChannel(ch: GatewayChannel) {
+    setEditingChannel(ch);
+    setEditorOpen(true);
+  }
+
+  async function toggleChannelEnabled(ch: GatewayChannel, enabled: boolean) {
+    try {
+      await saveGatewayChannel(ch.id, {
+        name: ch.name,
+        preset_id: ch.preset_id,
+        api_format: ch.api_format,
+        base_url: ch.base_url,
+        enabled,
+        headers: ch.headers,
+        extra_config: ch.extra_config,
+      });
+      toast.success(enabled ? `已启用 ${ch.name}` : `已停用 ${ch.name}`);
+      await refreshAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "切换状态失败");
+    }
+  }
+
+  async function confirmDeleteChannel() {
+    if (!deletingChannel) return;
+    try {
+      await deleteGatewayChannel(deletingChannel.id);
+      toast.success(`已删除供应商 ${deletingChannel.name}`);
+      setDeletingChannel(undefined);
+      await refreshAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "删除失败");
+    }
+  }
+
+  async function toggleModelEnabled(m: GatewayLogicalModel, enabled: boolean) {
+    try {
+      await updateGatewayModel(m.id, { enabled });
+      toast.success(enabled ? `已启用 ${m.name}` : `已停用 ${m.name}`);
+      await modelsQuery.mutate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "切换模型状态失败");
+    }
+  }
+
+  async function openRequestDetail(id: string) {
+    setDetailLoading(true);
+    try {
+      const detail = await getGatewayRequestDetail(id);
+      setSelectedRequest(detail);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "读取请求详情失败");
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6">
+      <h1 className="sr-only">AI 网关</h1>
+
+      {/* TAB 1: PROVIDERS / CHANNELS */}
+      {(entry === "providers" || entry === "suppliers") && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative min-w-60 flex-1 sm:max-w-sm">
+              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜索供应商名称或接口地址…"
+                className="pl-9"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshAll()}
+              >
+                <RefreshCw className="mr-1.5 size-4" />
+                刷新
+              </Button>
+              <Button type="button" size="sm" onClick={openAddChannel}>
+                <Plus className="mr-1.5 size-4" />
+                添加供应商
+              </Button>
+            </div>
+          </div>
+
+          {channelsQuery.isLoading ? (
+            <div className="text-muted-foreground flex items-center justify-center py-16 text-sm">
+              <Loader2 className="mr-2 size-4 animate-spin" />
+              正在加载供应商配置…
+            </div>
+          ) : filteredChannels.length === 0 ? (
+            <Card>
+              <CardHeader className="items-center py-12 text-center">
+                <Layers className="text-muted-foreground mb-2 size-8" />
+                <CardTitle className="text-base">尚未接入任何供应商</CardTitle>
+                <CardDescription>
+                  支持 OpenRouter、OpenAI、Anthropic、Google Gemini、DeepSeek、火山方舟及任意 OpenAI 兼容中转，填 API Key 勾选模型即可使用。
+                </CardDescription>
+                <Button
+                  type="button"
+                  className="mt-4"
+                  onClick={openAddChannel}
+                >
+                  <Plus className="mr-1.5 size-4" />
+                  立即添加供应商
+                </Button>
+              </CardHeader>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {filteredChannels.map((ch) => {
+                const activeCreds = (ch.credentials ?? []).filter(
+                  (c) => c.state === "active",
+                );
+                return (
+                  <Card key={ch.id} className="flex flex-col justify-between">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <ProviderLogo
+                            adapterKey={ch.preset_id}
+                            iconOnly
+                            className="size-7 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <CardTitle className="truncate text-base">
+                              {ch.name}
+                            </CardTitle>
+                            <CardDescription className="truncate text-xs">
+                              {ch.base_url}
+                            </CardDescription>
+                          </div>
+                        </div>
+                        <Switch
+                          checked={ch.enabled}
+                          onCheckedChange={(v) =>
+                            void toggleChannelEnabled(ch, v)
+                          }
+                          aria-label={`切换 ${ch.name} 启停状态`}
+                        />
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-3 pt-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="secondary">
+                          已启用 {ch.model_count} 个模型
+                        </Badge>
+                        <Badge variant="outline">
+                          {activeCreds.length} 把可用 Key
+                        </Badge>
+                        {activeCreds.slice(0, 2).map((cr) => (
+                          <code
+                            key={cr.id}
+                            className="bg-muted rounded px-1.5 py-0.5 text-[11px]"
+                          >
+                            ••••{cr.key_last4 || "****"}
+                          </code>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openEditChannel(ch)}
+                        >
+                          <Settings2 className="mr-1.5 size-3.5" />
+                          配置模型
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setCredChannel(ch)}
+                        >
+                          <KeyRound className="mr-1.5 size-3.5" />
+                          管理密钥
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive ml-auto"
+                          onClick={() => setDeletingChannel(ch)}
+                        >
+                          <Trash2 className="mr-1 size-3.5" />
+                          删除
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* TAB 2: UNIFIED LOGICAL MODELS & ROUTING */}
+      {entry === "models" && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-56">
+                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="搜索模型名称、统一 ID 或供应商…"
+                  className="pl-9"
+                />
+              </div>
+              <Select
+                value={capFilter}
+                onValueChange={(v) =>
+                  setCapFilter(v as "all" | GatewayCapability)
+                }
+              >
+                <SelectTrigger className="w-28">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">全部能力</SelectItem>
+                  <SelectItem value="chat">对话</SelectItem>
+                  <SelectItem value="image">图片</SelectItem>
+                  <SelectItem value="video">视频</SelectItem>
+                  <SelectItem value="audio">音频</SelectItem>
+                  <SelectItem value="embedding">向量</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refreshAll()}
+              >
+                <RefreshCw className="mr-1.5 size-4" />
+                刷新
+              </Button>
+              <Button type="button" size="sm" onClick={openAddChannel}>
+                <Plus className="mr-1.5 size-4" />
+                添加供应商
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>模型</TableHead>
+                  <TableHead>能力</TableHead>
+                  <TableHead>路由渠道（按主备顺序）</TableHead>
+                  <TableHead>计费模式</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {modelsQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className="text-muted-foreground py-12 text-center"
+                    >
+                      正在加载统一模型列表…
+                    </TableCell>
+                  </TableRow>
+                ) : filteredModels.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className="text-muted-foreground py-12 text-center"
+                    >
+                      暂无已接入模型，请点击右上角「添加供应商」填写 API Key 并勾选模型。
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredModels.map((m, mIdx) => {
+                    const activeRoutes = (m.routes ?? []).filter(
+                      (r) => r.enabled && r.channel_enabled,
+                    );
+                    return (
+                      <TableRow key={m.id || m.code || mIdx}>
+                        <TableCell>
+                          <div className="min-w-0">
+                            <div className="font-medium">{m.name}</div>
+                            <code className="text-muted-foreground text-xs">
+                              {m.code}
+                            </code>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">
+                            {capabilityLabels[m.capability] ?? m.capability}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeRoutes.length === 0 ? (
+                              <span className="text-muted-foreground text-xs">
+                                无可用渠道
+                              </span>
+                            ) : (
+                              activeRoutes.map((rt, idx) => (
+                                <Badge
+                                  key={rt.id}
+                                  variant={idx === 0 ? "default" : "secondary"}
+                                  className="text-[11px]"
+                                >
+                                  {rt.channel_name || "渠道"} · P{rt.priority}
+                                </Badge>
+                              ))
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <span className="text-muted-foreground text-xs">
+                            {pricingModeLabels[m.pricing_mode] ??
+                              m.pricing_mode}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Switch
+                              checked={m.enabled}
+                              onCheckedChange={(v) =>
+                                void toggleModelEnabled(m, v)
+                              }
+                              aria-label={`启用模型 ${m.name}`}
+                            />
+                            <Badge
+                              variant={m.available ? "default" : "secondary"}
+                              className="text-[11px]"
+                            >
+                              {m.available ? "可用" : "不可用"}
+                            </Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setEditingModel(m)}
+                          >
+                            路由与定价
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </>
+      )}
+
+      {/* TAB 3: REQUEST LOG & ATTEMPT TRACE */}
+      {entry === "requests" && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={reqIDQuery}
+              onChange={(e) => setReqIDQuery(e.target.value)}
+              placeholder="按请求 ID 精确查询（支持自动去空格）"
+              className="max-w-xs"
+            />
+            <Input
+              value={reqModelFilter}
+              onChange={(e) => setReqModelFilter(e.target.value)}
+              placeholder="筛选模型 ID…"
+              className="max-w-48"
+            />
+            <Select value={reqStateFilter} onValueChange={setReqStateFilter}>
+              <SelectTrigger className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部状态</SelectItem>
+                <SelectItem value="settled">已完成</SelectItem>
+                <SelectItem value="pending">处理中</SelectItem>
+                <SelectItem value="failed">失败</SelectItem>
+                <SelectItem value="unknown">待核对</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void requestsQuery.mutate()}
+            >
+              <RefreshCw className="mr-1.5 size-4" />
+              刷新
+            </Button>
+          </div>
+
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>时间</TableHead>
+                  <TableHead>模型</TableHead>
+                  <TableHead>来源</TableHead>
+                  <TableHead>命中渠道</TableHead>
+                  <TableHead>尝试</TableHead>
+                  <TableHead>耗时</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead className="text-right">详情</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {requestsQuery.isLoading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={8}
+                      className="text-muted-foreground py-12 text-center"
+                    >
+                      正在加载请求记录…
+                    </TableCell>
+                  </TableRow>
+                ) : requests.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={8}
+                      className="text-muted-foreground py-12 text-center"
+                    >
+                      暂无调用记录
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  requests.map((row, rIdx) => (
+                    <TableRow key={row.id || rIdx}>
+                      <TableCell className="text-xs whitespace-nowrap">
+                        {formatTime(row.created_at)}
+                      </TableCell>
+                      <TableCell>
+                        <code className="text-xs">{row.model_code}</code>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {originLabels[row.origin] ?? row.origin}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {row.channels || "—"}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {row.attempt_count}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {row.total_latency_ms} ms
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            row.state === "settled"
+                              ? "default"
+                              : row.state === "failed" ||
+                                  row.state === "unknown"
+                                ? "destructive"
+                                : "secondary"
+                          }
+                          className="text-[11px]"
+                        >
+                          {stateLabels[row.state] ?? row.state}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={detailLoading}
+                          onClick={() => void openRequestDetail(row.id)}
+                        >
+                          查看链路
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </>
+      )}
+
+      {/* Dialogs & Sheets */}
+      {editorOpen && (
+        <ChannelEditorDialog
+          open={editorOpen}
+          presets={presets}
+          initialChannel={editingChannel}
+          onOpenChange={setEditorOpen}
+          onSaved={refreshAll}
+        />
+      )}
+
+      <CredentialManagerDialog
+        channel={credChannel}
+        open={Boolean(credChannel)}
+        onOpenChange={(v) => {
+          if (!v) setCredChannel(undefined);
+        }}
+        onChanged={async () => {
+          const next = await channelsQuery.mutate();
+          if (credChannel && next) {
+            setCredChannel(next.find((c) => c.id === credChannel.id));
+          }
+        }}
+      />
+
+      <ModelRoutesSheet
+        model={editingModel}
+        open={Boolean(editingModel)}
+        onOpenChange={(v) => {
+          if (!v) setEditingModel(undefined);
+        }}
+        onSaved={refreshAll}
+      />
+
+      <AlertDialog
+        open={Boolean(deletingChannel)}
+        onOpenChange={(v) => {
+          if (!v) setDeletingChannel(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              确认删除供应商「{deletingChannel?.name}」？
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              删除后会立即停用该供应商下的全部密钥与路由，不影响其他供应商的备用线路与历史账单。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmDeleteChannel()}>
+              确认删除
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Sheet
+        open={Boolean(selectedRequest)}
+        onOpenChange={(v) => {
+          if (!v) setSelectedRequest(undefined);
+        }}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+          <SheetHeader className="border-b pb-4">
+            <SheetTitle>请求链路详情</SheetTitle>
+            <SheetDescription>
+              <code className="text-xs">{selectedRequest?.id}</code>
+            </SheetDescription>
+          </SheetHeader>
+          {selectedRequest && (
+            <div className="space-y-4 py-4">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border p-3.5 text-xs">
+                <div>
+                  <span className="text-muted-foreground">模型：</span>
+                  <code>{selectedRequest.model_code}</code>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">状态：</span>
+                  {stateLabels[selectedRequest.state] ?? selectedRequest.state}
+                </div>
+                <div>
+                  <span className="text-muted-foreground">总耗时：</span>
+                  {selectedRequest.total_latency_ms} ms
+                </div>
+                <div>
+                  <span className="text-muted-foreground">实扣积分：</span>
+                  {selectedRequest.charged_credits}
+                </div>
+              </div>
+              {selectedRequest.error_message && (
+                <div className="border-destructive/40 bg-destructive/5 rounded-lg border p-3 text-xs">
+                  <div className="font-medium">
+                    错误：{selectedRequest.error_code}
+                  </div>
+                  <p className="text-muted-foreground mt-1 break-all">
+                    {selectedRequest.error_message}
+                  </p>
+                </div>
+              )}
+              <div className="space-y-2">
+                <div className="text-sm font-medium">上游尝试记录</div>
+                {(selectedRequest.attempts ?? []).map((att) => (
+                  <div
+                    key={att.id}
+                    className="space-y-1.5 rounded-lg border p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium">
+                        #{att.attempt_no} · {att.channel_name || "未知渠道"} (
+                        {att.protocol})
+                      </span>
+                      <Badge variant="outline" className="text-[11px]">
+                        {stateLabels[att.state] ?? att.state}
+                      </Badge>
+                    </div>
+                    <div className="text-muted-foreground">
+                      上游模型：<code>{att.resolved_upstream_model}</code> ·
+                      耗时 {att.latency_ms} ms
+                      {att.ttft_ms > 0 ? ` · 首字 ${att.ttft_ms} ms` : ""}
+                    </div>
+                    {att.usage && (
+                      <div className="text-muted-foreground">
+                        Token：输入 {att.usage.input_tokens} / 输出{" "}
+                        {att.usage.output_tokens} / 合计{" "}
+                        {att.usage.total_tokens}
+                      </div>
+                    )}
+                    {att.failure_message && (
+                      <div className="text-destructive break-all">
+                        {att.failure_code}: {att.failure_message}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}

@@ -1309,9 +1309,54 @@ async function forward(request: Request, resource: string, requestID?: string) {
     ...identityRoutes,
     ...editorCatalogRoutes,
     {
+      pattern: "ai/admin/presets",
+      methods: ["GET"],
+      query: [],
+    },
+    {
+      pattern: "ai/admin/channels",
+      methods: ["GET", "POST"],
+      query: [],
+    },
+    {
+      pattern: "ai/admin/channels/fetch-models",
+      methods: ["POST"],
+      query: [],
+    },
+    {
+      pattern: `ai/admin/channels/${identityUUID}`,
+      methods: ["PUT", "DELETE"],
+      query: [],
+    },
+    {
+      pattern: `ai/admin/channels/${identityUUID}/credentials`,
+      methods: ["POST"],
+      query: [],
+    },
+    {
+      pattern: `ai/admin/channels/${identityUUID}/credentials/${identityUUID}`,
+      methods: ["PUT"],
+      query: [],
+    },
+    {
+      pattern: "ai/admin/models",
+      methods: ["GET"],
+      query: [],
+    },
+    {
+      pattern: `ai/admin/models/${identityUUID}`,
+      methods: ["PUT"],
+      query: [],
+    },
+    {
       pattern: "ai/admin/requests",
       methods: ["GET"],
-      query: ["id"],
+      query: ["id", "model", "state"],
+    },
+    {
+      pattern: `ai/admin/requests/${identityUUID}`,
+      methods: ["GET"],
+      query: [],
     },
     { pattern: "ai/admin/configuration", methods: ["GET"], query: [] },
     {

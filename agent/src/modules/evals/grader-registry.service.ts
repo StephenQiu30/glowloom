@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {Injectable, Optional} from '@nestjs/common';
 import {HitlPolicyEngineService} from '../hitl/hitl-policy.service.js';
 import type {HitlPolicyRecord} from '../hitl/hitl.types.js';
@@ -359,7 +360,7 @@ export class GraderRegistryService {
 
         const response = await gateway.generateText({
           identity,
-          requestId: `eval-judge-${evalCase.id}`,
+          requestId: randomUUID(),
           idempotencyKey: `eval-judge-${evalCase.id}-${evalCase.version}`,
           modelKey: judgeConfig.modelKey,
           systemPrompt: '你是严格、客观的 AI 评测裁判，只输出合法 JSON。',

@@ -64,34 +64,35 @@ export function createGatewayModel(
   const protocol: GatewayProtocol =
     normalized.protocol ?? config.protocol ?? 'openai-compatible';
   const headers = buildGatewayHeaders(config.businessToken, identity);
-  const gatewayRoot = `${config.businessOrigin}/internal/agent-gateway`;
+  // Point directly at Glowloom's single unified OpenRouter-style AI Gateway (/api/ai).
+  const gatewayRoot = `${config.businessOrigin.replace(/\/$/, '')}/api/ai`;
 
   let baseModel;
   switch (protocol) {
     case 'openai':
       baseModel = createOpenAI({
-        baseURL: `${gatewayRoot}/openai`,
+        baseURL: gatewayRoot,
         apiKey: config.businessToken,
         headers,
       }).chat(modelId);
       break;
     case 'openai-responses':
       baseModel = createOpenAI({
-        baseURL: `${gatewayRoot}/openai`,
+        baseURL: gatewayRoot,
         apiKey: config.businessToken,
         headers,
       }).responses(modelId);
       break;
     case 'anthropic':
       baseModel = createAnthropic({
-        baseURL: `${gatewayRoot}/anthropic`,
+        baseURL: gatewayRoot,
         apiKey: config.businessToken,
         headers,
       })(modelId);
       break;
     case 'google':
       baseModel = createGoogleGenerativeAI({
-        baseURL: `${gatewayRoot}/google`,
+        baseURL: gatewayRoot,
         apiKey: config.businessToken,
         headers,
       })(modelId);
@@ -103,6 +104,7 @@ export function createGatewayModel(
         baseURL: gatewayRoot,
         apiKey: config.businessToken,
         headers,
+        includeUsage: true,
       }).chatModel(modelId);
       break;
   }

@@ -1431,6 +1431,8 @@ export function ReconciliationForm({
                       num(data, "audio_duration_ms") || undefined,
                     reference_images:
                       num(data, "reference_images") || undefined,
+                    provider_amount:
+                      text(data, "provider_amount") || undefined,
                     billing_started_at: evidenceTime,
                     billing_received_at: evidenceTime,
                   },

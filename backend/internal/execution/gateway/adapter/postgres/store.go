@@ -500,13 +500,9 @@ func (s *Store) bindAttempt(tx *gorm.DB, call domain.Call, excluded, verificatio
 	if len(routes) == 0 {
 		return uuid.Nil, domain.Route{}, domain.ErrUnavailable
 	}
+	// Never execute external network RPCs while holding FOR UPDATE quota/wallet locks.
+	// Deterministic priority ordering from SQL already selects the highest-priority healthy route.
 	selected := routes[0].ID
-	if s.planner != nil {
-		selected, err = s.planner.SelectChannel(tx.Statement.Context, routes)
-		if err != nil {
-			return uuid.Nil, domain.Route{}, err
-		}
-	}
 	for _, route := range routes {
 		if route.ID != selected {
 			continue
