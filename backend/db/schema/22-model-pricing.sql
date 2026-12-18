@@ -105,3 +105,17 @@ END $$;
 CREATE TRIGGER model_preset_immutable BEFORE UPDATE OR DELETE ON catalog.model_preset
 FOR EACH ROW EXECUTE FUNCTION catalog.guard_model_preset();
 GRANT SELECT,INSERT ON catalog.model_preset TO glowloom_app;
+
+-- An offline review binds exact upstream snapshots to one stable product.
+-- Matching a display name, a model family, or a provider prefix is insufficient.
+CREATE TABLE catalog.model_equivalence (
+    preset_version_id uuid NOT NULL,
+    model_key text NOT NULL,
+    logical_name text NOT NULL CHECK (logical_name=btrim(logical_name) AND length(logical_name) BETWEEN 1 AND 160),
+    evidence text NOT NULL CHECK (length(btrim(evidence))>0),
+    PRIMARY KEY (preset_version_id,model_key),
+    FOREIGN KEY (preset_version_id,model_key) REFERENCES catalog.model_preset(preset_version_id,model_key)
+);
+CREATE TRIGGER model_equivalence_immutable BEFORE UPDATE OR DELETE ON catalog.model_equivalence
+FOR EACH ROW EXECUTE FUNCTION catalog.guard_model_preset();
+GRANT SELECT ON catalog.model_equivalence TO glowloom_app,glowloom_execution;

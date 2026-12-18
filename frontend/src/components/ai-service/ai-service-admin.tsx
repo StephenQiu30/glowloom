@@ -9,6 +9,7 @@ import { getSessionGeneration, RequestError } from "@/lib/request";
 import useSWR from "swr";
 import { AiServiceAction } from "./admin-action";
 import { ArkVideoEstimate } from "./ark-video-estimate";
+import { GatewayRequests } from "./request-log";
 import { ChannelCatalog } from "./channel-catalog";
 import { ModelCatalog } from "./model-catalog";
 import { SupplierCatalog } from "./supplier-catalog";
@@ -67,11 +68,11 @@ import { modeLabel } from "./media-fields";
 
 import { mutationMessage } from "./mutation-message";
 import { CreditManagement } from "./credit-management";
-type Entry = "models" | "providers" | "suppliers" | "billing";
+type Entry = "models" | "providers" | "suppliers" | "requests" | "billing";
 const serviceLinks = [
-  ["models", "/admin/models", "已接入模型"],
-  ["providers", "/admin/providers", "接入渠道"],
-  ["suppliers", "/admin/models/suppliers", "供应商与服务"],
+  ["models", "/admin/models", "模型"],
+  ["providers", "/admin/providers", "供应商"],
+  ["requests", "/admin/models/requests", "请求记录"],
 ] as const;
 
 export function AiServiceAdmin({
@@ -99,14 +100,29 @@ export function AiServiceAdmin({
       <CreditManagement key={session.session_id} actorID={session.actor.id} />
     );
   return (
-    <AiServiceConfigurationPage
-      key={`${session.actor.id}:${entry}:${entityID ?? ""}:${initialProvider ?? ""}:${channelView ?? ""}`}
-      actorID={session.actor.id}
-      entry={entry}
-      entityID={entityID}
-      initialProvider={initialProvider}
-      channelView={channelView}
-    />
+    <>
+      <HeaderLinks
+        label="AI 网关"
+        active={entry === "suppliers" ? "providers" : entry}
+        links={serviceLinks.map(([id, href, label]) => ({
+          id,
+          href,
+          label,
+        }))}
+      />
+      {entry === "requests" ? (
+        <GatewayRequests actorID={session.actor.id} />
+      ) : (
+        <AiServiceConfigurationPage
+          key={`${session.actor.id}:${entry}:${entityID ?? ""}:${initialProvider ?? ""}:${channelView ?? ""}`}
+          actorID={session.actor.id}
+          entry={entry}
+          entityID={entityID}
+          initialProvider={initialProvider}
+          channelView={channelView}
+        />
+      )}{" "}
+    </>
   );
 }
 
@@ -118,7 +134,7 @@ function AiServiceConfigurationPage({
   channelView,
 }: {
   actorID: string;
-  entry: Exclude<Entry, "billing">;
+  entry: Exclude<Entry, "billing" | "requests">;
   entityID?: string;
   initialProvider?: string;
   channelView?: string;
@@ -266,18 +282,9 @@ function AiServiceConfigurationPage({
       <div
         ref={heading}
         tabIndex={-1}
-        aria-label="AI 服务"
+        aria-label="AI 网关"
         role="group"
         className="sr-only"
-      />
-      <HeaderLinks
-        label="AI 服务管理"
-        active={entry}
-        links={serviceLinks.map(([id, href, label]) => ({
-          id,
-          href,
-          label,
-        }))}
       />
       {readError && configuration && (
         <FeedbackToast message="AI 服务刷新失败" />
@@ -367,7 +374,7 @@ function AiServiceConfigurationPage({
         {inDetail ? (
           <AdminHeading title="供应商路由详情" />
         ) : (
-          <h1 className="sr-only">AI 服务</h1>
+          <h1 className="sr-only">AI 网关</h1>
         )}
         <div className="admin-page">{content}</div>
         {configuration && setup && (

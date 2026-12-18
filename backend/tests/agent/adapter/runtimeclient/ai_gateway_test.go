@@ -3,6 +3,7 @@ package runtimeclient_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -221,7 +222,28 @@ func TestGatewayClientErrorClassification(t *testing.T) {
 	})
 }
 
-func (s *aiGatewayStub) GenerateMedia(req *agentpb.GatewayMediaRequest, stream grpc.ServerStreamingServer[agentpb.GatewayMediaChunk]) error {
+func (s *aiGatewayStub) UploadMedia(stream grpc.BidiStreamingServer[agentpb.GatewayMediaRequest, agentpb.GatewayMediaChunk]) error {
+	req, err := stream.Recv()
+	if err != nil {
+		return err
+	}
+	size := len(req.Payload)
+	for {
+		part, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if part.ApiKey != "" || part.Channel != nil || len(part.Payload) > 512<<10 {
+			return status.Error(codes.InvalidArgument, "unexpected metadata")
+		}
+		size += len(part.Payload)
+	}
+	if size != 9<<20 {
+		return status.Error(codes.InvalidArgument, "truncated media")
+	}
 	if err := s.checkAuth(stream.Context()); err != nil {
 		return err
 	}
@@ -247,7 +269,7 @@ func TestGatewayMediaChunksAndAmbiguousFailure(t *testing.T) {
 			stub.streamErr = status.Error(codes.Unavailable, "interrupted")
 		}
 		client := startGatewayStubServer(t, stub)
-		reply, err := client.GenerateMedia(t.Context(), &agentpb.GatewayMediaRequest{Adapter: "openai", ApiKey: "fixture"})
+		reply, err := client.GenerateMedia(t.Context(), &agentpb.GatewayMediaRequest{Adapter: "openai", ApiKey: "fixture", Payload: make([]byte, 9<<20)})
 		data, id := reply.GetData(), reply.GetRequestId()
 		if fail {
 			require.ErrorIs(t, err, domain.ErrUnknown)

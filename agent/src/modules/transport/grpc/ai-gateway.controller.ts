@@ -9,8 +9,9 @@ import {RpcException} from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
 import type {ModelMessage} from 'ai';
 import {HttpClientService} from '../../../infrastructure/http/http-client.service.js';
+import {RouteSelectorService} from '../../gateway/route-selector.service.js';
 import {runGatewayMedia} from '../../gateway/media-gateway.service.js';
-import {Observable} from 'rxjs';
+import {Observable, reduce, mergeMap} from 'rxjs';
 import {estimateVideoTokens} from '../../gateway/video-metering.service.js';
 import {
   AgentRpcExceptionFilter,
@@ -25,6 +26,8 @@ import {
   type EstimateVideoTokensResponse,
   type GatewayCandidateChannel as ProtoCandidateChannel,
   type GatewayMediaRequest,
+  type GatewaySelectionRequest,
+  type GatewaySelectionResponse,
   type GatewayMediaChunk,
   type GatewayEmbeddingRequest,
   type GatewayEmbeddingResponse,
@@ -40,8 +43,48 @@ import type {
   GatewayNormalizedUsage,
   GatewayProviderProtocol,
   GatewayToolSpec,
+  GatewayTextInput,
 } from '../../gateway/gateway.types.js';
 import type {ReasoningEffort} from '../../reasoning/reasoning.types.js';
+
+function textOptions(
+  request: GatewayTextRequest,
+): Pick<GatewayTextInput, 'sampling' | 'parallelToolCalls'> {
+  const sampling: NonNullable<GatewayTextInput['sampling']> = {};
+  if (request.top_p !== undefined && request.top_p !== null)
+    sampling.topP = request.top_p;
+  if (request.seed !== undefined && request.seed !== null)
+    sampling.seed = Number(request.seed);
+  if (
+    request.presence_penalty !== undefined &&
+    request.presence_penalty !== null
+  )
+    sampling.presencePenalty = request.presence_penalty;
+  if (
+    request.frequency_penalty !== undefined &&
+    request.frequency_penalty !== null
+  )
+    sampling.frequencyPenalty = request.frequency_penalty;
+  if (request.stop_sequences?.length)
+    sampling.stopSequences = request.stop_sequences;
+  const choice = request.tool_choice;
+  if (choice === 'tool' && request.tool_name)
+    sampling.toolChoice = {type: 'tool', toolName: request.tool_name};
+  else if (choice === 'auto' || choice === 'none' || choice === 'required')
+    sampling.toolChoice = choice;
+  else if (choice)
+    throw new RpcException({
+      code: grpc.status.INVALID_ARGUMENT,
+      message: 'INVALID_TOOL_CHOICE',
+    });
+  return {
+    sampling,
+    ...(request.parallel_tool_calls !== undefined &&
+    request.parallel_tool_calls !== null
+      ? {parallelToolCalls: request.parallel_tool_calls}
+      : {}),
+  };
+}
 
 function normalizeProtocol(raw: string): GatewayProviderProtocol {
   switch (raw) {
@@ -85,10 +128,13 @@ function fromProtoCandidates(
     apiKey: item.api_key,
     credentialVersion: item.credential_version,
     purchaseRevision: item.purchase_revision,
-    priority: item.priority,
+    ...(item.upstream_provider
+      ? {upstreamProvider: item.upstream_provider}
+      : {}),
+    priority: item.priority ?? 0,
     quotaGroupId: item.quota_group_id,
-    maxConcurrency: item.max_concurrency,
-    rpmLimit: item.rpm_limit,
+    maxConcurrency: item.max_concurrency ?? 0,
+    rpmLimit: item.rpm_limit ?? 0,
     ...(item.extra_headers ? {extraHeaders: item.extra_headers} : {}),
     allowPrivateNetwork: item.allow_private_network,
     supportsStreaming: item.supports_streaming,
@@ -130,7 +176,79 @@ export class AiGatewayController implements AiRuntimeGatewayController {
   constructor(
     @Optional() private readonly orchestrator?: GatewayOrchestratorService,
     @Optional() private readonly http?: HttpClientService,
+    @Optional() private readonly selector?: RouteSelectorService,
   ) {}
+
+  async selectChannel(
+    request: GatewaySelectionRequest,
+  ): Promise<GatewaySelectionResponse> {
+    if (
+      !this.selector ||
+      !request.candidates?.length ||
+      request.candidates.some(item => item.api_key)
+    )
+      throw new RpcException({
+        code: grpc.status.INVALID_ARGUMENT,
+        message: 'INVALID_SELECTION',
+      });
+    const candidate = await this.selector.selectChannel(
+      fromProtoCandidates(request.candidates),
+    );
+    if (!candidate)
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'NO_HEALTHY_CHANNEL',
+      });
+    return {channel_id: candidate.channelId};
+  }
+
+  uploadMedia(
+    chunks: Observable<GatewayMediaRequest>,
+  ): Observable<GatewayMediaChunk> {
+    type Upload = {
+      first?: GatewayMediaRequest;
+      size: number;
+      parts: Uint8Array[];
+    };
+    return chunks.pipe(
+      reduce(
+        (upload: Upload, part: GatewayMediaRequest) => {
+          const bytes = part.payload ?? new Uint8Array();
+          if (
+            bytes.length > 512 * 1024 ||
+            upload.size + bytes.length > 64 * 1024 * 1024 ||
+            upload.parts.length >= 128 ||
+            (upload.first &&
+              (!bytes.length ||
+                part.api_key ||
+                part.adapter ||
+                part.channel ||
+                part.native_path))
+          )
+            throw new RpcException({
+              code: grpc.status.INVALID_ARGUMENT,
+              message: 'INVALID_MEDIA_UPLOAD',
+            });
+          upload.first ??= part;
+          upload.size += bytes.length;
+          upload.parts.push(bytes);
+          return upload;
+        },
+        {parts: [], size: 0} as Upload,
+      ),
+      mergeMap(upload => {
+        if (!upload.first)
+          throw new RpcException({
+            code: grpc.status.INVALID_ARGUMENT,
+            message: 'EMPTY_MEDIA_UPLOAD',
+          });
+        return this.generateMedia({
+          ...upload.first,
+          payload: Buffer.concat(upload.parts, upload.size),
+        });
+      }),
+    );
+  }
 
   generateMedia(request: GatewayMediaRequest): Observable<GatewayMediaChunk> {
     return new Observable(subscriber => {
@@ -147,7 +265,26 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       const controlled = this.http.createControlledFetch({
         timeoutMs: gatewayTimeout(request.timeout_ms, 180_000),
       });
-      void runGatewayMedia(request, controlled, abort.signal)
+      const execute = async () => {
+        const channel = request.channel;
+        if (!channel || !this.selector) throw new Error('Missing media route');
+        // A status read must stay on the original task even if new orders are cooling down.
+        if (request.task_id)
+          return runGatewayMedia(request, controlled, abort.signal);
+        const lease = await this.selector.acquireRoute(
+          fromProtoCandidates([channel]),
+          new Set(),
+          gatewayTimeout(request.timeout_ms, 180000),
+        );
+        if (!lease) throw new Error('Media capacity unavailable');
+        try {
+          abort.signal.throwIfAborted();
+          return await runGatewayMedia(request, controlled, abort.signal);
+        } finally {
+          await lease.release();
+        }
+      };
+      void execute()
         .then(({receipt, requestId, status, contentType}) => {
           const size = 512 * 1024;
           for (let i = 0; i < receipt.length && !subscriber.closed; i += size) {
@@ -239,6 +376,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       ...(request.temperature !== undefined
         ? {temperature: request.temperature}
         : {}),
+      ...textOptions(request),
       reasoningEffort: normalizeEffort(request.reasoning_effort),
       ...(request.reasoning_budget_tokens > 0
         ? {reasoningBudgetTokens: request.reasoning_budget_tokens}
@@ -326,6 +464,7 @@ export class AiGatewayController implements AiRuntimeGatewayController {
             ...(request.temperature !== undefined
               ? {temperature: request.temperature}
               : {}),
+            ...textOptions(request),
             reasoningEffort: normalizeEffort(request.reasoning_effort),
             ...(request.reasoning_budget_tokens > 0
               ? {reasoningBudgetTokens: request.reasoning_budget_tokens}
@@ -402,6 +541,16 @@ export class AiGatewayController implements AiRuntimeGatewayController {
           }
         : undefined;
 
+    if (
+      preResolvedPlan &&
+      request.embedding_instruction &&
+      request.max_input_tokens &&
+      request.embedding_dimensions
+    ) {
+      preResolvedPlan.embeddingInstruction = request.embedding_instruction;
+      preResolvedPlan.maxInputTokens = request.max_input_tokens;
+      preResolvedPlan.embeddingDimensions = request.embedding_dimensions;
+    }
     const result = await this.orchestrator.generateEmbedding({
       identity: {
         actorId: request.identity?.actor_id ?? '',

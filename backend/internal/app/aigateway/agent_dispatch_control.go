@@ -256,7 +256,11 @@ func unsealRouteAPIKey(keys interface {
 }
 
 func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, rpm int32, supportsStreaming bool) *agentpb.GatewayCandidateChannel {
-	return &agentpb.GatewayCandidateChannel{
+	var pinned *string
+	if tariff := route.Purchase.TextTariff; tariff != nil && tariff.VercelProvider != "" {
+		pinned = &tariff.VercelProvider
+	}
+	return &agentpb.GatewayCandidateChannel{UpstreamProvider: pinned,
 		ChannelId:           route.ID.String(),
 		ProviderId:          route.Supplier.String(),
 		Protocol:            mapRouteProtocolToGateway(route.Protocol, route.BaseURL),

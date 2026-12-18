@@ -1,3 +1,5 @@
+import {Redis} from 'ioredis';
+import {randomUUID} from 'node:crypto';
 import {status as grpcStatus} from '@grpc/grpc-js';
 import {GatewayDispatchRepository} from '../src/modules/gateway/gateway-dispatch.repository.js';
 import {describe, expect, it, jest} from '@jest/globals';
@@ -136,6 +138,56 @@ describe('AI Runtime Gateway (Design 54)', () => {
   });
 
   describe('RouteSelectorService priority tiers, shared quotas, and cooldowns', () => {
+    it('balances providers before credentials and does not consume quota when planning', async () => {
+      const selector = new RouteSelectorService();
+      const channels = ['a1', 'a2', 'b1'].map(id =>
+        makeCandidate({channelId: id, providerId: id[0]!, rpmLimit: 1}),
+      );
+      const ids: string[] = [];
+      for (let i = 0; i < 4; i++)
+        ids.push((await selector.selectChannel(channels))!.channelId);
+      expect(ids).toEqual(['a1', 'b1', 'a2', 'b1']);
+      expect(await selector.acquireRoute(channels)).toBeDefined();
+    });
+    it('keeps the local rolling RPM window after release', async () => {
+      const selector = new RouteSelectorService();
+      const candidate = makeCandidate({rpmLimit: 1});
+      const lease = await selector.acquireRoute([candidate]);
+      expect(lease).toBeDefined();
+      await lease?.release();
+      expect(await selector.acquireRoute([candidate])).toBeUndefined();
+    });
+    (process.env.GLOWLOOM_TEST_GATEWAY_REDIS_SOCKET ? it : it.skip)(
+      'shares capacity and prevents late release from freeing a different lease',
+      async () => {
+        const redis = new Redis({
+          path: process.env.GLOWLOOM_TEST_GATEWAY_REDIS_SOCKET!,
+        });
+        try {
+          const a = new RouteSelectorService(redis),
+            b = new RouteSelectorService(redis);
+          const candidate = makeCandidate({
+            quotaGroupId: randomUUID(),
+            maxConcurrency: 1,
+            rpmLimit: 2,
+          });
+          const expired = await a.acquireRoute([candidate], new Set(), 50);
+          expect(expired).toBeDefined();
+          expect(await b.acquireRoute([candidate])).toBeUndefined();
+          await new Promise(resolve => setTimeout(resolve, 80));
+          const live = await b.acquireRoute([candidate]);
+          expect(live).toBeDefined();
+          await expired?.release();
+          expect(
+            await a.acquireRoute([{...candidate, rpmLimit: 0}]),
+          ).toBeUndefined();
+          await live?.release();
+          expect(await a.acquireRoute([candidate])).toBeUndefined();
+        } finally {
+          redis.disconnect();
+        }
+      },
+    );
     it('enforces shared quota group concurrency across multiple keys and falls back across priority tiers', async () => {
       const selector = new RouteSelectorService();
       const key1 = makeCandidate({
@@ -556,7 +608,11 @@ describe('AI Runtime Gateway (Design 54)', () => {
     });
 
     it('skips Go bridge resolve/settle callbacks when Go supplies a preResolvedPlan', async () => {
-      const server = await startMockServer((_req, res) => {
+      let sent: Record<string, unknown> = {};
+      const server = await startMockServer(async (req, res) => {
+        let raw = '';
+        for await (const chunk of req) raw += String(chunk);
+        sent = JSON.parse(raw) as Record<string, unknown>;
         res.writeHead(200, {'Content-Type': 'application/json'});
         res.end(
           JSON.stringify({
@@ -607,11 +663,25 @@ describe('AI Runtime Gateway (Design 54)', () => {
           idempotencyKey: 'idem-preresolved-1',
           modelKey: 'test-model',
           messages: [{role: 'user', content: 'cutover'}],
+          sampling: {
+            topP: 0.7,
+            seed: 0,
+            frequencyPenalty: 0.2,
+            stopSequences: ['END'],
+          },
+          parallelToolCalls: false,
           preResolvedPlan: {
             modelReleaseId: '00000000-0000-4000-8000-000000000099',
             freezeId: '00000000-0000-4000-8000-000000000088',
             candidates: [makeCandidate({baseUrl: server.url})],
           },
+        });
+        expect(sent).toMatchObject({
+          top_p: 0.7,
+          seed: 0,
+          frequency_penalty: 0.2,
+          stop: ['END'],
+          parallel_tool_calls: false,
         });
         expect(result.text).toBe('cutover ok');
         expect(resolveMock).not.toHaveBeenCalled();

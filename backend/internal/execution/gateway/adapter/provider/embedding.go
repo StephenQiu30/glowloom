@@ -17,13 +17,9 @@ func (c *Client) sendEmbedding(ctx context.Context, d application.Dispatch, key 
 	if d.Route.BaseURL != domain.EmbeddingBaseURL || d.Route.UpstreamModel != domain.EmbeddingModel || json.Unmarshal(d.Call.Raw, &in) != nil {
 		return out, application.ErrNotSent
 	}
-	instruction := "Instruction:Compress the text into one word.\nQuery:"
-	switch in.Purpose {
-	case "query":
-		instruction = "Target_modality: text.\nInstruction:为这个句子生成表示以用于检索相关创作资料\nQuery:"
-	case "document":
-	default:
-		return out, application.ErrNotSent
+	instruction, err := application.EmbeddingInstruction(in.Purpose)
+	if err != nil {
+		return out, err
 	}
 	body, err := json.Marshal(map[string]any{"model": domain.EmbeddingModel, "instructions": instruction, "dimensions": domain.EmbeddingDimensions, "encoding_format": "float", "input": []map[string]string{{"type": "text", "text": in.Text}}})
 	if err != nil {

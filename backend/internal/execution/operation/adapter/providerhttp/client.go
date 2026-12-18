@@ -69,14 +69,26 @@ func (c *Client) SetDriver(adapterKey string, driver ProtocolDriver) {
 }
 
 func (c *Client) request(ctx context.Context, config catalogdomain.ProviderConfig, key, method, path string, payload any, limit int64) ([]byte, int, error) {
+	if method == http.MethodPost && (path == "/chat/completions" || path == "/responses" || path == "/messages") {
+		data, status, _, err := c.TextRequest(ctx, config, key, path, payload, limit)
+		return data, status, err
+	}
 	data, status, _, err := c.requestWithID(ctx, config, key, method, path, payload, limit)
 	return data, status, err
 }
 
-func (c *Client) requestWithID(ctx context.Context, config catalogdomain.ProviderConfig, key, method, path string, payload any, limit int64) ([]byte, int, string, error) {
-	if method == http.MethodPost && (path == "/chat/completions" || path == "/responses" || path == "/messages") {
-		return c.TextRequest(ctx, config, key, path, payload, limit, nil)
+// TextRequest validates protocol-specific parameters before using the shared transport.
+func (c *Client) TextRequest(ctx context.Context, config catalogdomain.ProviderConfig, key, path string, payload any, limit int64) ([]byte, int, string, error) {
+	if config.Validate() != nil || !validKey(key) || limit < 1 || (path != "/chat/completions" && path != "/responses" && path != "/messages") {
+		return nil, 0, "", errors.New("invalid text protocol request")
 	}
+	if (config.AdapterKey == "anthropic") != (path == "/messages") {
+		return nil, 0, "", errors.New("unsupported native protocol")
+	}
+	return c.requestWithID(ctx, config, key, http.MethodPost, path, payload, limit)
+}
+
+func (c *Client) requestWithID(ctx context.Context, config catalogdomain.ProviderConfig, key, method, path string, payload any, limit int64) ([]byte, int, string, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, 0, "", err

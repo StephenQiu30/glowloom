@@ -447,12 +447,12 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
     ),
   );
   expect(within(table).getAllByRole("row")).toHaveLength(2);
-  const nav = screen.getByRole("navigation", { name: "AI 服务管理" });
+  const nav = screen.getByRole("navigation", { name: "AI 网关" });
   expect(
     within(nav)
       .getAllByRole("link")
       .map((link) => link.textContent),
-  ).toEqual(["已接入模型", "接入渠道", "供应商与服务"]);
+  ).toEqual(["模型", "供应商", "请求记录"]);
   expect(screen.queryByRole("tab", { name: "对账" })).toBeNull();
   expect(screen.getAllByRole("table")).toHaveLength(1);
   const recordLink = within(
@@ -528,7 +528,7 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
   });
   expect(await screen.findByRole("table", { name: "积分赠送单" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "赠送单状态" })).toBeNull();
-  expect(screen.queryByRole("navigation", { name: "AI 服务管理" })).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "AI 网关" })).toBeNull();
   fireEvent.mouseDown(screen.getByRole("tab", { name: "对账" }), {
     button: 0,
     ctrlKey: false,
@@ -636,7 +636,7 @@ it("does not request gateway configuration for a non-admin account", () => {
 
 it("starts the provider entry on procurement and asks before discarding an edited form", async () => {
   render(<AiServiceAdmin entry="providers" />);
-  const procurement = await screen.findByRole("link", { name: "接入渠道" });
+  const procurement = await screen.findByRole("link", { name: "供应商" });
   expect(procurement.getAttribute("aria-current")).toBe("page");
   fireEvent.click(screen.getByRole("button", { name: "新增接入" }));
   fireEvent.click(screen.getByRole("button", { name: "使用已有模型" }));
@@ -2402,7 +2402,7 @@ it("shows provider logos in account onboarding and exposes presets without openi
   render(<AiServiceAdmin />);
   fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
   const dialog = within(screen.getByRole("dialog", { name: "新增接入" }));
-  for (const label of ["供应商", "接入渠道"]) {
+  for (const label of ["供应商", "供应商账号"]) {
     expect(
       dialog
         .getByRole("combobox", { name: label })
@@ -2411,7 +2411,17 @@ it("shows provider logos in account onboarding and exposes presets without openi
     ).toBe("/brand/providers/deepseek.svg");
   }
   expect(dialog.queryByLabelText("API Key")).toBeNull();
-  await chooseOption("接入渠道", "使用新 API Key");
+  await chooseOption("供应商账号", "使用新 API Key");
+  expect(dialog.queryByRole("checkbox", { name: "DeepSeek Flash" })).toBeNull();
+  send.mockResolvedValueOnce({
+    ticket: "preview",
+    granted: ["deepseek/flash"],
+  });
+  fireEvent.change(dialog.getByLabelText("API Key"), {
+    target: { value: "sample" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "获取模型" }));
+  await dialog.findByRole("checkbox", { name: "DeepSeek Flash" });
   expect(dialog.getByLabelText<HTMLInputElement>("API Key").type).toBe(
     "password",
   );
@@ -2427,6 +2437,7 @@ it("shows provider logos in account onboarding and exposes presets without openi
   ).toBeTruthy();
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     "/api/ai/admin/configuration",
+    "/api/ai/admin/supplier-accounts/discover",
   ]);
 });
 
@@ -2525,7 +2536,7 @@ it("复用同一管理员在 AI 服务页面间已读取的配置，仍支持手
   await waitFor(() => expect(reads()).toHaveLength(2));
 });
 
-it("从供应商目录接入时自动勾选对应型号，一次提交密钥和预设", async () => {
+it("从供应商目录接入时自动勾选对应型号，仅在发现阶段提交密钥", async () => {
   const base_url = "https://api.openai.com/v1";
   const preset = {
     key: "openai/sol",
@@ -2549,6 +2560,7 @@ it("从供应商目录接入时自动勾选对应型号，一次提交密钥和�
   };
   send
     .mockResolvedValueOnce(config)
+    .mockResolvedValueOnce({ ticket: "verified", granted: [preset.key] })
     .mockResolvedValueOnce([{ key: preset.key, state: "active" }])
     .mockResolvedValueOnce(config);
   render(<AiServiceAdmin entry="suppliers" />);
@@ -2557,15 +2569,25 @@ it("从供应商目录接入时自动勾选对应型号，一次提交密钥和�
   const dialog = within(
     await screen.findByRole("dialog", { name: "新增接入" }),
   );
+  expect(dialog.queryByLabelText("销售输入价")).toBeNull();
+  fireEvent.change(dialog.getByLabelText("API Key"), {
+    target: { value: " fixture " },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "获取模型" }));
+  await dialog.findByText(/已确认 1 个型号权限/);
+  expect(dialog.queryByText("单型号配置")).toBeNull();
+  expect(send).toHaveBeenCalledWith(
+    "/api/ai/admin/supplier-accounts/discover",
+    expect.objectContaining({
+      data: expect.objectContaining({ key: "fixture", preset: preset.key }),
+    }),
+  );
+  expect((dialog.getByLabelText("API Key") as HTMLInputElement).value).toBe("");
   expect(
     dialog
       .getByRole("checkbox", { name: "GPT Sol" })
       .getAttribute("aria-checked"),
   ).toBe("true");
-  expect(dialog.queryByLabelText("销售输入价")).toBeNull();
-  fireEvent.change(dialog.getByLabelText("API Key"), {
-    target: { value: " fixture " },
-  });
   fireEvent.click(dialog.getByRole("button", { name: "保存接入" }));
   await waitFor(() =>
     expect(send).toHaveBeenCalledWith(
@@ -2573,7 +2595,7 @@ it("从供应商目录接入时自动勾选对应型号，一次提交密钥和�
       expect.objectContaining({
         data: expect.objectContaining({
           provider: "openai",
-          key: "fixture",
+          ticket: "verified",
           presets: [{ key: preset.key, snapshot: preset.price_snapshot }],
         }),
       }),
@@ -2642,7 +2664,7 @@ it("keeps channel overview and account navigation beside the page controls", asy
     });
     const nav = await screen.findByRole("navigation", { name: "渠道视图" });
     const active = within(nav).getByRole("link", {
-      name: provider ? "模型路由" : "供应商",
+      name: provider ? "模型路由" : "账号",
       current: "page",
     });
     expect(active.classList.contains("workspace-tab")).toBe(true);

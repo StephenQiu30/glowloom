@@ -140,9 +140,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
       const modelKey =
         normalizedModelOptions.modelKey ?? options.gatewayConfig.defaultModel;
       const useOrchestrator = Boolean(
-        gatewayOrchestrator &&
-        !options.defaultModelFactory &&
-        process.env.GLOWLOOM_PI_USE_ORCHESTRATOR !== 'false',
+        gatewayOrchestrator && !options.defaultModelFactory,
       );
       const orchestrator = gatewayOrchestrator;
 

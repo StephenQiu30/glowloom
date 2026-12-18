@@ -28,7 +28,7 @@ func validateOptions(protocol string, f map[string]json.RawMessage, names map[st
 	}
 	if v, ok := f["seed"]; ok {
 		var value int64
-		if json.Unmarshal(v, &value) != nil {
+		if json.Unmarshal(v, &value) != nil || value < -9007199254740991 || value > 9007199254740991 {
 			return domain.ErrInvalid
 		}
 	}

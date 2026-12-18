@@ -23,6 +23,13 @@ declare namespace API {
     state: string;
   };
 
+  type AccountDiscovery = {
+    id: string;
+    key?: string;
+    preset: string;
+    provider: string;
+  };
+
   type AccountInvitationRequest = {
     email?: string;
   };
@@ -34,6 +41,14 @@ declare namespace API {
     limit?: number;
     /** Invitation status */
     status?: string;
+  };
+
+  type AccountOnboarding = {
+    id?: string;
+    name?: string;
+    presets?: AccountSelection[];
+    provider?: string;
+    ticket: string;
   };
 
   type AccountSelection = {
@@ -2267,6 +2282,11 @@ declare namespace API {
     status: string;
   };
 
+  type DiscoveryResult = {
+    granted: string[];
+    ticket: string;
+  };
+
   type DisplayAnnouncement = {
     action_path?: string;
     body?: string;
@@ -4041,6 +4061,11 @@ declare namespace API {
   type listAgentSkillsParams = {
     /** 项目UUID */
     pid: string;
+  };
+
+  type listAiGatewayRequestsParams = {
+    /** 请求编号 */
+    id?: string;
   };
 
   type listAssetCanvasesParams = {
@@ -6605,6 +6630,17 @@ declare namespace API {
     look: string;
   };
 
+  type RequestLogRow = {
+    attempts: number;
+    charged?: number;
+    created_at: string;
+    id: string;
+    model: string;
+    origin: string;
+    state: string;
+    suppliers: string;
+  };
+
   type resendAccountInvitationParams = {
     /** Invitation ID */
     id: string;
@@ -7795,14 +7831,6 @@ declare namespace API {
     content_sha256?: string;
     head?: Head;
     name?: string;
-  };
-
-  type SupplierAccountInput = {
-    id?: string;
-    key?: string;
-    name?: string;
-    presets?: AccountSelection[];
-    provider?: string;
   };
 
   type suspendPlatformTeamParams = {

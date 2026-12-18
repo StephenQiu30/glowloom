@@ -72,6 +72,7 @@ export async function runGatewayMedia(
   send: typeof fetch,
   signal: AbortSignal,
 ): Promise<Receipt> {
+  if (r.native_path) return nativeMedia(r, send, signal);
   if (!r.api_key || /[\r\n\0]/.test(r.api_key) || !r.model_id)
     throw new Error('Invalid media channel');
   if (r.operation === 'image.generate')
@@ -294,4 +295,92 @@ export async function runGatewayMedia(
   }
   if (!native) throw new Error('No provider receipt');
   return native;
+}
+
+// Native provider payloads are validated by the published driver. Only exact media
+// operations are accepted here. Neither absolute destinations nor caller headers
+// are copied from the request.
+async function nativeMedia(
+  r: GatewayMediaRequest,
+  send: typeof fetch,
+  signal: AbortSignal,
+): Promise<Receipt> {
+  const base = new URL(r.base_url);
+  if (
+    base.protocol !== 'https:' ||
+    base.username ||
+    base.password ||
+    base.search ||
+    base.hash ||
+    !r.model_id
+  )
+    throw new Error('Invalid media channel');
+  const path = r.native_path!;
+  const prefix = base.pathname.replace(/\/$/, '');
+  const taskId = r.task_id ? task.parse(r.task_id) : '';
+  const headers: Record<string, string> = {'content-type': 'application/json'};
+  let allowed = false;
+  if (r.adapter === 'volcengine_music') {
+    if (
+      base.origin !== 'https://open.volcengineapi.com' ||
+      !/^\/\?Action=[a-zA-Z0-9_]+&Version=[0-9-]+$/.test(path)
+    )
+      throw new Error('Invalid signed operation');
+    for (const name of ['Authorization', 'X-Date', 'X-Content-Sha256']) {
+      headers[name] = z.string().min(1).parse(r.channel?.extra_headers?.[name]);
+    }
+    allowed = true;
+  } else {
+    if (!r.api_key || /[\r\n\0]/.test(r.api_key))
+      throw new Error('Missing credential');
+    headers.Authorization = 'Bearer ' + r.api_key;
+    if (r.operation === 'image.generate' && !taskId) {
+      allowed =
+        path === prefix + '/images/generations' ||
+        (r.adapter === 'openrouter' && path === prefix + '/images');
+      if (
+        r.adapter === 'vercel' &&
+        base.origin === 'https://ai-gateway.vercel.sh' &&
+        path === '/v4/ai/image-model'
+      ) {
+        Object.assign(headers, {
+          'ai-gateway-protocol-version': '0.0.1',
+          'ai-gateway-auth-method': 'api-key',
+          'ai-image-model-specification-version': '4',
+          'ai-model-id': r.model_id,
+        });
+        allowed = true;
+      }
+    }
+    if (
+      r.adapter === 'volcengine_ark' &&
+      r.operation === 'audio.generate' &&
+      !taskId
+    )
+      allowed = path === prefix + '/contents/generations';
+    if (r.adapter === 'byteplus' && r.operation === 'video.generate')
+      allowed =
+        path ===
+        prefix + '/contents/generations/tasks' + (taskId ? '/' + taskId : '');
+    if (r.adapter === 'volcengine_ark' && r.request_id)
+      headers['X-Client-Request-Id'] = z.uuid().parse(r.request_id);
+  }
+  if (!allowed) throw new Error('Unsupported native media operation');
+  const get = Boolean(taskId) && r.adapter === 'byteplus';
+  const response = await send(base.origin + path, {
+    method: get ? 'GET' : 'POST',
+    headers,
+    signal,
+    ...(!get ? {body: new Uint8Array(r.payload)} : {}),
+  });
+  if (!response.body) throw new Error('Missing media receipt');
+  return {
+    receipt: await readReceipt(response.body, 64 << 20),
+    status: response.status,
+    contentType: response.headers.get('content-type') ?? 'application/json',
+    requestId:
+      response.headers.get('x-request-id') ??
+      response.headers.get('x-tt-logid') ??
+      '',
+  };
 }

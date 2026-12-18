@@ -363,22 +363,16 @@ func (h *Handler) sealProviderKey(key string) func(uuid.UUID, uuid.UUID) ([]byte
 	}
 }
 
-// SupplierAccountInput selects the models to enable for one supplier account.
-type SupplierAccountInput struct {
-	pg.AccountOnboarding
-	Key string `json:"key,omitempty"`
-}
-
-// @Summary 一次接入供应商账号下的多个型号
-// @ID onboardAiSupplierAccount
+// @Summary 只读验证账号并获取型号授权
+// @ID discoverAiSupplierAccount
 // @Tags ai-gateway
 // @Accept json
 // @Produce json
-// @Param input body SupplierAccountInput true "账号与型号，已有账号无需再次提交密钥"
-// @Success 200 {array} pg.AccountBinding
-// @Router /api/ai/admin/supplier-accounts/onboard [post]
-func (h *Handler) onboardAccount(c *gin.Context) {
-	var in SupplierAccountInput
+// @Param input body pg.AccountDiscovery true "账号及预设"
+// @Success 200 {object} pg.DiscoveryResult
+// @Router /api/ai/admin/supplier-accounts/discover [post]
+func (h *Handler) discoverAccount(c *gin.Context) {
+	var in pg.AccountDiscovery
 	if bindOnboarding(c, 64<<10, &in) != nil {
 		problem(c, domain.ErrInvalid)
 		return
@@ -387,7 +381,30 @@ func (h *Handler) onboardAccount(c *gin.Context) {
 		problem(c, domain.ErrUnavailable)
 		return
 	}
-	out, err := h.store(identityhttp.Principal(c)).OnboardAccount(c.Request.Context(), in.AccountOnboarding, in.Key, h.keyCheck.MACKey, h.keyCheck.Discover, h.sealProviderKey(in.Key), h.keyCheck.Stored)
+	out, err := h.store(identityhttp.Principal(c)).DiscoverAccount(c.Request.Context(), in, h.keyCheck.MACKey, h.keyCheck.Discover, h.sealProviderKey(in.Key), h.keyCheck.Stored)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, out)
+}
+
+// @Summary 一次接入供应商账号下的多个型号
+// @ID onboardAiSupplierAccount
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param input body pg.AccountOnboarding true "账号、发现凭证和所选型号"
+// @Success 200 {array} pg.AccountBinding
+// @Router /api/ai/admin/supplier-accounts/onboard [post]
+func (h *Handler) onboardAccount(c *gin.Context) {
+	var in pg.AccountOnboarding
+	if bindOnboarding(c, 64<<10, &in) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).OnboardAccount(c.Request.Context(), in, h.keyCheck.MACKey)
 	if err != nil {
 		problem(c, err)
 		return

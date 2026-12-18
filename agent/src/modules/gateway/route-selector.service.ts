@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {Inject, Injectable, Optional} from '@nestjs/common';
 import type {RedisQuotaClient} from '../../infrastructure/redis/redis-client.factory.js';
 import {
@@ -14,40 +15,23 @@ export interface RouteLease {
 const REDIS_PREFIX = 'glowloom:agent:gateway:';
 
 const ACQUIRE_SLOT_LUA = `
-local concKey = KEYS[1]
-local rpmKey = KEYS[2]
-local maxConc = tonumber(ARGV[1])
-local rpmLimit = tonumber(ARGV[2])
-local concTtlMs = tonumber(ARGV[3])
-local curConc = tonumber(redis.call('GET', concKey) or '0')
-if maxConc > 0 and curConc >= maxConc then
-  return 0
+local clock = redis.call('TIME')
+local now = clock[1]*1000 + math.floor(clock[2]/1000)
+local limit, rpm, ttl = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now)
+redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',now-60000)
+if limit > 0 and redis.call('ZCARD',KEYS[1]) >= limit then return 0 end
+if rpm > 0 and redis.call('ZCARD',KEYS[2]) >= rpm then return 0 end
+redis.call('ZADD',KEYS[1],now+ttl,ARGV[4])
+if redis.call('PTTL',KEYS[1]) < ttl then redis.call('PEXPIRE',KEYS[1],ttl) end
+if rpm > 0 then
+ redis.call('ZADD',KEYS[2],now,ARGV[4])
+ redis.call('PEXPIRE',KEYS[2],60000)
 end
-if rpmLimit > 0 then
-  local curRpm = tonumber(redis.call('GET', rpmKey) or '0')
-  if curRpm >= rpmLimit then
-    return 0
-  end
-  local nextRpm = redis.call('INCR', rpmKey)
-  if nextRpm == 1 then
-    redis.call('PEXPIRE', rpmKey, 60000)
-  end
-end
-local nextConc = redis.call('INCR', concKey)
-redis.call('PEXPIRE', concKey, concTtlMs)
 return 1
 `;
 
-const RELEASE_SLOT_LUA = `
-local concKey = KEYS[1]
-local cur = tonumber(redis.call('GET', concKey) or '0')
-if cur > 1 then
-  redis.call('DECR', concKey)
-else
-  redis.call('DEL', concKey)
-end
-return 1
-`;
+const RELEASE_SLOT_LUA = "return redis.call('ZREM',KEYS[1],ARGV[1])";
 
 /**
  * Pool route selector enforcing Design 40 / Design 54 invariants:
@@ -58,8 +42,9 @@ return 1
  */
 @Injectable()
 export class RouteSelectorService {
-  private readonly roundRobinCursor = new Map<number, number>();
+  private readonly roundRobinCursor = new Map<string, number>();
   private readonly localCooldowns = new Map<string, number>();
+  private readonly localWindow = new Map<string, number[]>();
   private readonly localConcurrency = new Map<string, number>();
 
   constructor(
@@ -73,43 +58,68 @@ export class RouteSelectorService {
     excludedChannelIds: ReadonlySet<string> = new Set(),
     leaseTtlMs = 120_000,
   ): Promise<RouteLease | undefined> {
-    const eligible = candidates.filter(
-      c => !excludedChannelIds.has(c.channelId),
+    const leaseId = randomUUID();
+    const candidate = await this.selectChannel(
+      candidates,
+      excludedChannelIds,
+      leaseId,
+      leaseTtlMs,
     );
-    if (eligible.length === 0) return undefined;
+    if (!candidate) return undefined;
+    let released = false;
+    return {
+      candidate,
+      release: async () => {
+        if (released) return;
+        released = true;
+        await this.releaseQuota(candidate, leaseId);
+      },
+    };
+  }
 
-    const tiers = new Map<number, GatewayCandidateChannel[]>();
-    for (const candidate of eligible) {
-      const list = tiers.get(candidate.priority) ?? [];
-      list.push(candidate);
-      tiers.set(candidate.priority, list);
+  // A planning call checks eligibility only. Capacity is consumed once at dispatch.
+  async selectChannel(
+    candidates: readonly GatewayCandidateChannel[],
+    excluded: ReadonlySet<string> = new Set(),
+    leaseId?: string,
+    ttl = 120000,
+  ): Promise<GatewayCandidateChannel | undefined> {
+    const tiers = new Map<number, Map<string, GatewayCandidateChannel[]>>();
+    for (const candidate of candidates) {
+      if (excluded.has(candidate.channelId)) continue;
+      const groups =
+        tiers.get(candidate.priority) ??
+        new Map<string, GatewayCandidateChannel[]>();
+      const provider = candidate.providerId || candidate.channelId;
+      const keys = groups.get(provider) ?? [];
+      keys.push(candidate);
+      groups.set(provider, keys);
+      tiers.set(candidate.priority, groups);
     }
-
-    const sortedPriorities = [...tiers.keys()].sort((a, b) => a - b);
-    for (const priority of sortedPriorities) {
-      const group = tiers.get(priority)!;
-      const offset = (this.roundRobinCursor.get(priority) ?? 0) % group.length;
-
-      for (let i = 0; i < group.length; i += 1) {
-        const idx = (offset + i) % group.length;
-        const candidate = group[idx]!;
-        if (await this.isCoolingDown(candidate)) continue;
-        const acquired = await this.tryAcquireQuota(candidate, leaseTtlMs);
-        if (!acquired) continue;
-
-        this.roundRobinCursor.set(priority, (idx + 1) % group.length);
-        let released = false;
-        return {
-          candidate,
-          release: async () => {
-            if (released) return;
-            released = true;
-            await this.releaseQuota(candidate);
-          },
-        };
+    for (const priority of [...tiers.keys()].sort((a, b) => a - b)) {
+      const providers = [...tiers.get(priority)!.entries()];
+      const pool = JSON.stringify([priority, providers.map(([id]) => id)]);
+      const start = this.roundRobinCursor.get(pool) ?? 0;
+      for (let i = 0; i < providers.length; i++) {
+        const index = (start + i) % providers.length;
+        const [provider, keys] = providers[index]!;
+        const cursor = JSON.stringify([provider, keys.map(k => k.channelId)]);
+        const offset = this.roundRobinCursor.get(cursor) ?? 0;
+        for (let j = 0; j < keys.length; j++) {
+          const at = (offset + j) % keys.length;
+          const candidate = keys[at]!;
+          if (await this.isCoolingDown(candidate)) continue;
+          if (leaseId && !(await this.tryAcquireQuota(candidate, ttl, leaseId)))
+            continue;
+          if (this.roundRobinCursor.size > 8192) this.roundRobinCursor.clear();
+          if (providers.length > 1)
+            this.roundRobinCursor.set(pool, (index + 1) % providers.length);
+          if (keys.length > 1)
+            this.roundRobinCursor.set(cursor, (at + 1) % keys.length);
+          return candidate;
+        }
       }
     }
-
     return undefined;
   }
 
@@ -200,11 +210,12 @@ export class RouteSelectorService {
   private async tryAcquireQuota(
     candidate: GatewayCandidateChannel,
     leaseTtlMs: number,
+    leaseId: string,
   ): Promise<boolean> {
     const groupKey = this.quotaGroupKey(candidate);
     if (this.redis) {
-      const concKey = `${REDIS_PREFIX}conc:${groupKey}`;
-      const rpmKey = `${REDIS_PREFIX}rpm:${groupKey}`;
+      const concKey = `${REDIS_PREFIX}leases:{${groupKey}}`;
+      const rpmKey = `${REDIS_PREFIX}window:{${groupKey}}`;
       const result = await this.redis.eval(
         ACQUIRE_SLOT_LUA,
         2,
@@ -213,6 +224,7 @@ export class RouteSelectorService {
         String(Math.max(0, candidate.maxConcurrency)),
         String(Math.max(0, candidate.rpmLimit)),
         String(leaseTtlMs),
+        leaseId,
       );
       return Number(result) === 1;
     }
@@ -221,18 +233,27 @@ export class RouteSelectorService {
     if (candidate.maxConcurrency > 0 && current >= candidate.maxConcurrency) {
       return false;
     }
+    if (candidate.rpmLimit > 0) {
+      const now = Date.now();
+      const window = (this.localWindow.get(groupKey) ?? []).filter(
+        time => time > now - 60000,
+      );
+      if (window.length >= candidate.rpmLimit) return false;
+      this.localWindow.set(groupKey, [...window, now]);
+    }
     this.localConcurrency.set(groupKey, current + 1);
     return true;
   }
 
   private async releaseQuota(
     candidate: GatewayCandidateChannel,
+    leaseId: string,
   ): Promise<void> {
     const groupKey = this.quotaGroupKey(candidate);
     if (this.redis) {
-      const concKey = `${REDIS_PREFIX}conc:${groupKey}`;
+      const concKey = `${REDIS_PREFIX}leases:{${groupKey}}`;
       await this.redis
-        .eval(RELEASE_SLOT_LUA, 1, concKey)
+        .eval(RELEASE_SLOT_LUA, 1, concKey, leaseId)
         .catch(() => undefined);
       return;
     }

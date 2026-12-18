@@ -29,6 +29,7 @@ type AccountOnboarding struct {
 	Name     string    `json:"name"`
 	Provider string    `json:"provider"`
 
+	Ticket  string             `json:"ticket" binding:"required"`
 	Presets []AccountSelection `json:"presets"`
 }
 
@@ -41,6 +42,7 @@ type AccountBinding struct {
 type accountPreset struct {
 	onboardingPreset
 	Name          string                     `json:"onboarding_name"`
+	LogicalName   string                     `json:"logical_name"`
 	Concurrency   int                        `json:"concurrency"`
 	RPM           int                        `json:"rpm"`
 	Driver        catalog.ProviderConfig     `json:"account_driver"`
@@ -55,13 +57,17 @@ type accountProbe func(context.Context, domain.Route, string) ([]string, error)
 type storedAccountProbe func(context.Context, domain.Route) ([]string, error)
 type accountSeal func(uuid.UUID, uuid.UUID) ([]byte, string, error)
 
-// OnboardAccount authenticates once, freezes model-specific evidence and publishes each qualified binding.
-func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, key string, macKey []byte, discover accountProbe, seal accountSeal, saved storedAccountProbe) ([]AccountBinding, error) {
-	if in.ID == uuid.Nil || in.Provider == "" || len(in.Presets) == 0 || len(in.Presets) > 100 || len(in.Name) > 120 || len(key) > 8192 || strings.ContainsAny(key, "\x00\r\n") || strings.TrimSpace(key) != key {
+// OnboardAccount publishes the selected subset without performing external I/O.
+func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, secret []byte) ([]AccountBinding, error) {
+	if in.ID == uuid.Nil || in.Provider == "" || len(in.Presets) == 0 || len(in.Presets) > 100 || len(in.Name) > 120 {
 		return nil, domain.ErrInvalid
 	}
+	proof, err := s.readDiscovery(in, secret)
+	if err != nil {
+		return nil, err
+	}
 	results := make([]AccountBinding, len(in.Presets))
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
@@ -83,7 +89,8 @@ func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, key st
 		seen := map[string]bool{}
 		for i, sel := range in.Presets {
 			p, ok := presets[sel.Key]
-			if !ok || seen[sel.Key] || p.BaseURL != presets[in.Presets[0].Key].BaseURL {
+			logical, known := proof.Presets[p.Key]
+			if !ok || seen[sel.Key] || p.BaseURL != proof.BaseURL || !known || logical != p.LogicalName {
 				return domain.ErrInvalid
 			}
 			seen[sel.Key] = true
@@ -96,7 +103,7 @@ func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, key st
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai/account/"+in.ID.String()).Error; err != nil {
 			return err
 		}
-		account, err := s.openSupplierAccount(ctx, tx, in, presets[in.Presets[0].Key], key, macKey, discover, seal, saved)
+		account, err := openSupplierAccount(tx, in, presets[in.Presets[0].Key], proof)
 		if err != nil {
 			return err
 		}
@@ -118,96 +125,31 @@ func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, key st
 	return results, err
 }
 
-func (s *Store) openSupplierAccount(ctx context.Context, tx *gorm.DB, in AccountOnboarding, p accountPreset, key string, macKey []byte, discover accountProbe, seal accountSeal, saved storedAccountProbe) (managedAccount, error) {
+func openSupplierAccount(tx *gorm.DB, in AccountOnboarding, p accountPreset, proof discoveryEvidence) (managedAccount, error) {
 	var a managedAccount
 	q := tx.Raw(`SELECT a.*,c.state FROM ai.supplier_account a JOIN ai.credential c ON c.id=a.credential_id WHERE a.id=? FOR UPDATE OF a FOR SHARE OF c`, in.ID).Scan(&a)
 	if q.Error != nil {
 		return a, q.Error
 	}
-	var fingerprint string
-	if key != "" {
-		var err error
-		fingerprint, err = accountFingerprint(p.Adapter, p.BaseURL, key, macKey)
-		if err != nil {
-			return a, err
-		}
-	}
 	if q.RowsAffected == 1 {
-		if a.State != "active" || a.Provider != p.Adapter || a.BaseURL != p.BaseURL || key != "" && fingerprint != a.Fingerprint {
+		if a.State != "active" || a.Provider != p.Adapter || a.BaseURL != p.BaseURL || a.CredentialID != proof.Credential {
 			return a, domain.ErrConflict
 		}
-		// Replays read their persisted results. New and pending selections may need fresh grants.
-		var published int
-		keys := make([]string, len(in.Presets))
-		for i, sel := range in.Presets {
-			keys[i] = sel.Key
-		}
-		if err := tx.Raw("SELECT count(*) FROM ai.supplier_binding WHERE account_id=? AND preset_key IN ? AND route_id IS NOT NULL", a.ID, keys).Row().Scan(&published); err != nil {
-			return a, err
-		}
-		if published < len(keys) {
-			var grants []string
-			var err error
-			route := p.probeRoute()
-			switch {
-			case key != "" && discover != nil:
-				grants, err = discover(ctx, route, key)
-			case saved != nil:
-				route.Supplier = a.ID
-				route.Credential = a.CredentialID
-				if err := tx.Raw("SELECT key_id,ciphertext FROM ai.credential WHERE id=? AND state='active'", a.CredentialID).Row().Scan(&route.KeyID, &route.Ciphertext); err != nil {
-					return a, err
-				}
-				grants, err = saved(ctx, route)
-			default:
-				return a, domain.ErrUnavailable
-			}
-			if err != nil {
-				return a, err
-			}
-			if grants == nil {
-				grants = []string{}
-			}
-			a.ModelGrants = mustJSON(grants)
-			if err := tx.Exec("UPDATE ai.supplier_account SET model_grants=?::jsonb, verified_at=clock_timestamp() WHERE id=?", string(a.ModelGrants), a.ID).Error; err != nil {
-				return a, err
-			}
-		}
-		return a, nil
+		a.ModelGrants = mustJSON(proof.Grants)
+		return a, tx.Exec("UPDATE ai.supplier_account SET model_grants=?::jsonb,verified_at=clock_timestamp() WHERE id=?", string(a.ModelGrants), a.ID).Error
 	}
-	if key == "" || strings.TrimSpace(in.Name) == "" {
+	if proof.Fingerprint == "" || strings.TrimSpace(in.Name) == "" {
 		return a, domain.ErrInvalid
 	}
-	if discover == nil || seal == nil {
-		return a, domain.ErrUnavailable
-	}
-	route := p.probeRoute()
-	endpoint, ok := application.KeyEndpointFor(route)
-	if !ok || endpoint.Provider != p.Adapter {
-		return a, domain.ErrProviderKeyCheckUnsupported
-	}
-	if err := reserveAccountFingerprint(tx, fingerprint); err != nil {
-		return a, err
-	}
-	grants, err := discover(ctx, route, key)
-	if err != nil {
-		return a, err
-	}
-	if grants == nil {
-		grants = []string{}
-	}
-	if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
+	if err := reserveAccountFingerprint(tx, proof.Fingerprint); err != nil {
 		return a, err
 	}
 	group := "account/" + in.ID.String()
-	a = managedAccount{ID: in.ID, Name: strings.TrimSpace(in.Name), Provider: p.Adapter, BaseURL: p.BaseURL, CredentialID: uuid.New(), QuotaGroup: group, ModelGrants: mustJSON(grants)}
+	a = managedAccount{ID: in.ID, Name: strings.TrimSpace(in.Name), Provider: p.Adapter, BaseURL: p.BaseURL, CredentialID: proof.Credential, QuotaGroup: group, ModelGrants: mustJSON(proof.Grants)}
 	if err := tx.Exec("INSERT INTO ai.quota(name,concurrency,requests_per_minute) VALUES(?,?,?) ON CONFLICT DO NOTHING", group, p.Concurrency, p.RPM).Error; err != nil {
 		return a, err
 	}
-	cipher, keyID, err := seal(a.ID, a.CredentialID)
-	if err != nil {
-		return a, err
-	}
+	cipher, keyID := proof.Sealed, proof.KeyID
 	if len(cipher) == 0 || keyID == "" {
 		return a, domain.ErrInvalid
 	}
@@ -215,7 +157,7 @@ func (s *Store) openSupplierAccount(ctx context.Context, tx *gorm.DB, in Account
 		return a, err
 	}
 	return a, tx.Exec(`INSERT INTO ai.supplier_account(id,name,provider,base_url,credential_id,quota_group,fingerprint,model_grants)
- VALUES(?,?,?,?,?,?,?,?::jsonb)`, a.ID, a.Name, a.Provider, a.BaseURL, a.CredentialID, group, fingerprint, string(a.ModelGrants)).Error
+ VALUES(?,?,?,?,?,?,?,?::jsonb)`, a.ID, a.Name, a.Provider, a.BaseURL, a.CredentialID, group, proof.Fingerprint, string(a.ModelGrants)).Error
 }
 
 func (p accountPreset) probeRoute() domain.Route {

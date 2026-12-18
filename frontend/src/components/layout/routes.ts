@@ -64,7 +64,7 @@ export const screens = [
   },
   {
     id: "models",
-    name: "AI 服务",
+    name: "AI 网关",
     node: "4146:137978",
     group: "管理",
     adminSection: true,

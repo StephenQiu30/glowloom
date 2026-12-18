@@ -243,6 +243,8 @@ export class GatewayOrchestratorService {
       tools: input.tools ?? [],
       maxOutputTokens: input.maxOutputTokens ?? null,
       temperature: input.temperature ?? null,
+      sampling: input.sampling,
+      parallelToolCalls: input.parallelToolCalls,
       reasoningEffort: input.reasoningEffort ?? 'none',
       ...(input.reasoningBudgetTokens !== undefined
         ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
@@ -313,6 +315,9 @@ export class GatewayOrchestratorService {
       let dispatchedToNetwork = false;
       try {
         const model = this.providerFactory.createLanguageModel({
+          ...(input.parallelToolCalls !== undefined
+            ? {parallelToolCalls: input.parallelToolCalls}
+            : {}),
           candidate,
           identity: input.identity,
           timeoutMs: remainingMs,
@@ -338,6 +343,7 @@ export class GatewayOrchestratorService {
           ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
           messages: input.messages,
           ...(sdkTools ? {tools: sdkTools} : {}),
+          ...input.sampling,
           ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
           ...(input.temperature !== undefined
             ? {temperature: input.temperature}
@@ -424,6 +430,7 @@ export class GatewayOrchestratorService {
           );
 
         const canSafeRetry =
+          !input.preResolvedPlan &&
           failure.definitelyPreSend &&
           attemptNo < MAX_SAFE_FALLBACK_ATTEMPTS &&
           Date.now() < deadlineAt;
@@ -495,6 +502,8 @@ export class GatewayOrchestratorService {
       tools: input.tools ?? [],
       maxOutputTokens: input.maxOutputTokens ?? null,
       temperature: input.temperature ?? null,
+      sampling: input.sampling,
+      parallelToolCalls: input.parallelToolCalls,
       reasoningEffort: input.reasoningEffort ?? 'none',
       ...(input.reasoningBudgetTokens !== undefined
         ? {reasoningBudgetTokens: input.reasoningBudgetTokens}
@@ -553,6 +562,9 @@ export class GatewayOrchestratorService {
 
     try {
       const model = this.providerFactory.createLanguageModel({
+        ...(input.parallelToolCalls !== undefined
+          ? {parallelToolCalls: input.parallelToolCalls}
+          : {}),
         candidate,
         identity: input.identity,
         timeoutMs: deadlineMs,
@@ -577,6 +589,7 @@ export class GatewayOrchestratorService {
         ...(input.systemPrompt ? {system: input.systemPrompt} : {}),
         messages: input.messages,
         ...(sdkTools ? {tools: sdkTools} : {}),
+        ...input.sampling,
         ...(maxOutputTokens !== undefined ? {maxOutputTokens} : {}),
         ...(input.temperature !== undefined
           ? {temperature: input.temperature}

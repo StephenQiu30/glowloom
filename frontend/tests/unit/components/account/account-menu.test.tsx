@@ -76,7 +76,7 @@ it("展示当前账号摘要和真实入口，普通创作者不见管理入口"
   expect(screen.queryByRole("menuitem", { name: "我的画布" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "平台管理" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "用户管理" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "AI 服务" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "AI 网关" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "平台团队" })).toBeNull();
   expect(onLogout).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("menuitem", { name: "退出登录" }));
@@ -132,7 +132,7 @@ it("仅向平台管理员提供管理入口", async () => {
   ).toEqual([
     ["用户管理", "/admin/users"],
     ["平台团队", "/admin/teams"],
-    ["AI 服务", "/admin/models"],
+    ["AI 网关", "/admin/models"],
     ["平台账务", "/admin/billing"],
     ["通知管理", "/admin/notifications"],
     ["数据分析中心", "/admin/analytics"],
@@ -140,7 +140,7 @@ it("仅向平台管理员提供管理入口", async () => {
     ["日志与诊断", "/admin/logs"],
   ]);
 });
-it("平台管理员从账号菜单进入统一 AI 服务", async () => {
+it("平台管理员从账号菜单进入统一 AI 网关", async () => {
   await openMenu({ ...actor, platform_role: "platform_admin" });
   expect(screen.queryByRole("menuitem", { name: "用户管理" })).toBeNull();
   fireEvent.keyDown(screen.getByRole("menuitem", { name: "平台管理" }), {
@@ -148,7 +148,7 @@ it("平台管理员从账号菜单进入统一 AI 服务", async () => {
   });
   await screen.findByRole("menuitem", { name: "用户管理" });
   expect(
-    screen.getByRole("menuitem", { name: "AI 服务" }).getAttribute("href"),
+    screen.getByRole("menuitem", { name: "AI 网关" }).getAttribute("href"),
   ).toBe("/admin/models");
 });
 it("历史 admin role 不授予平台管理入口", async () => {

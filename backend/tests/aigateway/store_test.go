@@ -185,3 +185,18 @@ func TestRebuiltSettlementFailureRecoversOriginalReceipt(t *testing.T) {
 	require.NoError(t, db.Raw("SELECT count(*) FROM ai.attempt WHERE request_id=?", c.ID).Scan(&n).Error)
 	require.EqualValues(t, 1, n)
 }
+
+func TestGatewayRequestLogLimitsAccessAndFields(t *testing.T) {
+	db, store, m, a := fixture(t)
+	dispatch, err := store.Admit(t.Context(), call(t, m, a))
+	require.NoError(t, err)
+	rows, err := store.RequestLog(t.Context(), dispatch.Call.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, m.Name, rows[0].Model)
+	require.Equal(t, 1, rows[0].Attempts)
+	require.Nil(t, rows[0].Charged)
+	require.NoError(t, db.Exec(`UPDATE identity."user" SET platform_role='creator' WHERE id=?`, a.ID).Error)
+	_, err = store.RequestLog(t.Context(), uuid.Nil)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+}

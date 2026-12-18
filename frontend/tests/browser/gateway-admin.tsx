@@ -413,6 +413,40 @@ installDevelopmentTransport({
         };
     }
     if (showManagement) {
+      if (params.has("gateway")) {
+        if (url === "/api/ai/admin/requests")
+          return [
+            {
+              id: candidate.id,
+              model: arkTextPreset.name,
+              state: "settled",
+              attempts: 1,
+              suppliers: "测试账号",
+              origin: "sdk",
+              charged: 5,
+              created_at: "2026-12-18T01:23:45Z",
+            },
+          ];
+        if (url === "/api/ai/admin/supplier-accounts/discover") {
+          if ((options.data as { key: string }).key !== "fixture-key")
+            throw new Error("invalid fixture");
+          return { ticket: "preview", granted: [arkTextPreset.key] };
+        }
+        if (url === "/api/ai/admin/supplier-accounts/onboard") {
+          const data = options.data as {
+            ticket: string;
+            key?: string;
+            presets: { key: string }[];
+          };
+          if (
+            data.ticket !== "preview" ||
+            data.key ||
+            data.presets[0]?.key !== arkTextPreset.key
+          )
+            throw new Error("invalid submission");
+          return [{ key: arkTextPreset.key, state: "active" }];
+        }
+      }
       const sale = `/api/ai/admin/models/${managementModel.id}/price`;
       if (url === `${sale}/preview`) return { credits: 1 };
       if (url === sale && options.method === "PUT") {
@@ -442,6 +476,17 @@ installDevelopmentTransport({
           quotas: [{ name: managementRoute.group, concurrency: 2, rpm: 60 }],
           onboarding: [failedCandidate],
           model_presets: [arkTextPreset],
+          ...(params.has("gateway")
+            ? {
+                supplier_accounts: [],
+                key_endpoints: [
+                  {
+                    provider: arkTextPreset.adapter,
+                    base_url: arkTextPreset.base_url,
+                  },
+                ],
+              }
+            : {}),
           unknown: [],
         };
     }
@@ -771,11 +816,13 @@ createRoot(document.getElementById("root")!).render(
     {showManagement ? (
       <AiServiceAdmin
         entry={
-          section === "catalog"
-            ? "suppliers"
-            : section === "channels" || section === "supplier"
-              ? "providers"
-              : "models"
+          section === "requests"
+            ? "requests"
+            : section === "catalog"
+              ? "suppliers"
+              : section === "channels" || section === "supplier"
+                ? "providers"
+                : "models"
         }
         initialProvider={section === "supplier" ? "volcengine_ark" : undefined}
         entityID={section === "sale" ? managementModel.id : undefined}

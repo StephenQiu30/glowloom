@@ -264,6 +264,8 @@ func Protocol(s string) bool {
 
 // Route references its own purchase version and encrypted credential identity.
 type Route struct {
+	MaxConcurrency  int32           `json:"-"`
+	RPMLimit        int32           `json:"-"`
 	KeyVerification string          `json:"key_verification,omitempty"`
 	DriverConfig    json.RawMessage `json:"driver_config,omitempty" swaggertype:"object"`
 	ID              uuid.UUID       `json:"id"`

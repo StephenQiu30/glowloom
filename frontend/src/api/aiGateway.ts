@@ -383,6 +383,21 @@ export async function reconcileAiRequest(
   });
 }
 
+/** 查看最近的网关请求或按请求编号查询 GET /api/ai/admin/requests */
+export async function listAiGatewayRequests(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAiGatewayRequestsParams,
+  options?: RequestOptions,
+) {
+  return request<API.RequestLogRow[]>("/api/ai/admin/requests", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
 /** 保存采购路由与验证计划 POST /api/ai/admin/routes */
 export async function prepareAiRoute(
   body: API.RoutePreparation,
@@ -451,9 +466,27 @@ export async function rotateAiSupplierAccount(
   });
 }
 
+/** 只读验证账号并获取型号授权 POST /api/ai/admin/supplier-accounts/discover */
+export async function discoverAiSupplierAccount(
+  body: API.AccountDiscovery,
+  options?: RequestOptions,
+) {
+  return request<API.DiscoveryResult>(
+    "/api/ai/admin/supplier-accounts/discover",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 一次接入供应商账号下的多个型号 POST /api/ai/admin/supplier-accounts/onboard */
 export async function onboardAiSupplierAccount(
-  body: API.SupplierAccountInput,
+  body: API.AccountOnboarding,
   options?: RequestOptions,
 ) {
   return request<API.AccountBinding[]>(

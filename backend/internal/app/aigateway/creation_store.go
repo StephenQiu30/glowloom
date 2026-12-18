@@ -45,7 +45,7 @@ func (c Creation) auth() pg.Authority {
 	return Authority
 }
 func (c Creation) store(tx *gorm.DB, a identity.Principal) *pg.Store {
-	return pg.New(tx, a, c.auth()).WithRunLimit(c.RunLimit).WithWorkerPermit(c.Permit)
+	return pg.New(tx, a, c.auth()).WithPlanner(c.Runtime.Provider).WithRunLimit(c.RunLimit).WithWorkerPermit(c.Permit)
 }
 
 func (c Creation) prepare(ctx context.Context, model domain.Model, a identity.Principal, project uuid.UUID, key string, raw json.RawMessage) (domain.Call, error) {
@@ -374,7 +374,7 @@ func (c Creation) Execute(ctx context.Context, job taskruntime.Job) (time.Time, 
 	}
 	store := c.store(c.Runtime.DB, a)
 	if a.SessionID == uuid.Nil && c.Authorize == nil {
-		store = pg.New(c.Runtime.DB, a, AgentWorkerAuthority(row.WorkerProof))
+		store = pg.New(c.Runtime.DB, a, AgentWorkerAuthority(row.WorkerProof)).WithPlanner(c.Runtime.Provider)
 	}
 	call, err := store.LoadQuote(ctx, row.ScopeID, id)
 	if err != nil {

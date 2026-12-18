@@ -34,6 +34,7 @@ import type {HealthDrainState} from './modules/transport/http/health.controller.
 import {PromptRegistry} from './infrastructure/observability/prompt-registry.service.js';
 import {createAgentLogger} from './infrastructure/observability/agent-logger.factory.js';
 import {createAgentTeam} from './modules/pi/pi-team.service.js';
+import {createRedisClient} from './infrastructure/redis/redis-client.factory.js';
 import {createEventBus} from './modules/session/session-event-bus.service.js';
 import {SessionService} from './modules/session/session.service.js';
 import {SessionStore} from './modules/session/session.repository.js';
@@ -165,6 +166,7 @@ export async function bootstrapAgentProcess(
   const logger = createAgentLogger(config.logLevel);
   const prompts = new PromptRegistry(config.langfuse, logger);
   let dbBundle: ReturnType<typeof createPrismaDatabaseBundle> | undefined;
+  let quotaRedis: ReturnType<typeof createRedisClient> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
   let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
   let businessGrpc: BusinessGrpcClient | undefined;
@@ -214,6 +216,7 @@ export async function bootstrapAgentProcess(
     if (closing) return;
 
     dbBundle = createPrismaDatabaseBundle(config.dbDsn, config.poolMax);
+    if (config.redisUrl) quotaRedis = createRedisClient(config.redisUrl);
     eventBus = createEventBus(config.redisUrl, logger);
     const agentTeam = createAgentTeam({
       gatewayConfig: {
@@ -395,6 +398,7 @@ export async function bootstrapAgentProcess(
       grpcAddr: config.grpcAddr,
       prisma: {bundle: dbBundle, ownsBundle: false},
       gateway: {
+        ...(quotaRedis ? {redis: quotaRedis} : {}),
         prisma: dbBundle.db,
         ...(gatewayBusinessBridge
           ? {businessBridge: gatewayBusinessBridge}
@@ -459,6 +463,7 @@ export async function bootstrapAgentProcess(
             }
           })(),
         ]);
+        quotaRedis?.disconnect();
         businessGrpc?.close();
         const cleanup = await Promise.allSettled([
           eventBus?.close(),

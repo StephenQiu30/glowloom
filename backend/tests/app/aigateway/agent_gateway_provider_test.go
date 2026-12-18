@@ -134,7 +134,7 @@ func TestAgentGatewayProviderTextCutoverAndFallback(t *testing.T) {
 		fallback := &stubFallbackProvider{}
 		p := aigateway.NewAgentGatewayProvider(transport, stubKeys{apiKey: "sk-live-1"}, fallback)
 
-		raw := json.RawMessage(`{"model":"gpt-4o","max_tokens":512,"messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"get_scene","description":"read scene","parameters":{"type":"object"}}}]}`)
+		raw := json.RawMessage(`{"model":"gpt-4o","max_tokens":512,"seed":0,"frequency_penalty":0.2,"top_p":0.6,"parallel_tool_calls":false,"stop":"END","tool_choice":{"type":"function","function":{"name":"get_scene"}},"messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"get_scene","description":"read scene","parameters":{"type":"object"}}}]}`)
 		d := testDispatch("chat", "https://api.openai.com/v1", raw, false)
 
 		receipt, err := p.Send(t.Context(), d, nil)
@@ -145,6 +145,11 @@ func TestAgentGatewayProviderTextCutoverAndFallback(t *testing.T) {
 		require.Equal(t, int64(500), receipt.Usage.Output)
 		require.Greater(t, receipt.PurchaseMicros, int64(0))
 		require.Equal(t, "be brief", transport.lastReq.GetSystemPrompt())
+		require.Equal(t, 0.6, transport.lastReq.GetTopP())
+		require.NotNil(t, transport.lastReq.Seed)
+		require.NotNil(t, transport.lastReq.ParallelToolCalls)
+		require.Equal(t, []string{"END"}, transport.lastReq.StopSequences)
+		require.Equal(t, "get_scene", transport.lastReq.GetToolName())
 		require.Len(t, transport.lastReq.GetCandidates(), 1)
 		require.Equal(t, "openai-chat", transport.lastReq.GetCandidates()[0].GetProtocol())
 		require.Equal(t, "sk-live-1", transport.lastReq.GetCandidates()[0].GetApiKey())
@@ -207,9 +212,10 @@ func TestAgentGatewayProviderTextCutoverAndFallback(t *testing.T) {
 		require.True(t, errors.Is(err, domain.ErrUnknown))
 	})
 
-	t.Run("routes media and ark_embedding directly to fallback Go provider", func(t *testing.T) {
+	t.Run("delegates embeddings to Agent with pinned dimensions and instruction", func(t *testing.T) {
 		fallback := &stubFallbackProvider{}
-		p := aigateway.NewAgentGatewayProvider(&stubAgentGatewayTransport{}, stubKeys{apiKey: "sk-live"}, fallback)
+		transport := &stubAgentGatewayTransport{}
+		p := aigateway.NewAgentGatewayProvider(transport, stubKeys{apiKey: "sk-live"}, fallback)
 
 		dMedia := testDispatch("media", "https://ark.cn-beijing.volces.com/api/v3", json.RawMessage(`{}`), false)
 		_, err := p.Send(t.Context(), dMedia, nil)
@@ -217,9 +223,36 @@ func TestAgentGatewayProviderTextCutoverAndFallback(t *testing.T) {
 		require.True(t, fallback.called)
 
 		fallback.called = false
-		dEmbed := testDispatch(domain.EmbeddingProtocol, domain.EmbeddingBaseURL, json.RawMessage(`{}`), false)
-		_, err = p.Send(t.Context(), dEmbed, nil)
+		dEmbed := testDispatch(domain.EmbeddingProtocol, domain.EmbeddingBaseURL, json.RawMessage(`{"purpose":"document","text":"test"}`), false)
+		dEmbed.Route.UpstreamModel = domain.EmbeddingModel
+		result, err := p.Send(t.Context(), dEmbed, nil)
 		require.NoError(t, err)
-		require.True(t, fallback.called)
+		require.Equal(t, "vec", result.UpstreamID)
+		require.False(t, fallback.called)
 	})
+}
+
+func (s *stubAgentGatewayTransport) GenerateEmbedding(_ context.Context, req *agentpb.GatewayEmbeddingRequest) (*agentpb.GatewayEmbeddingResponse, error) {
+	if req.GetEmbeddingDimensions() != domain.EmbeddingDimensions || req.GetEmbeddingInstruction() == "" || req.GetMaxInputTokens() != 8192 {
+		return nil, errors.New("invalid contract")
+	}
+	vector := make([]float64, domain.EmbeddingDimensions)
+	vector[0] = 1
+	return &agentpb.GatewayEmbeddingResponse{ProviderRequestId: "vec", Embeddings: []*agentpb.GatewayEmbeddingVector{{Values: vector}}, Usage: &agentpb.GatewayNormalizedUsage{Source: "provider_usage", InputTokens: 2, TotalTokens: 2}}, nil
+}
+
+func (s *stubAgentGatewayTransport) SelectChannel(_ context.Context, in *agentpb.GatewaySelectionRequest) (*agentpb.GatewaySelectionResponse, error) {
+	for _, item := range in.Candidates {
+		if item.ApiKey != "" {
+			return nil, errors.New("unexpected secret")
+		}
+	}
+	return &agentpb.GatewaySelectionResponse{ChannelId: in.Candidates[len(in.Candidates)-1].ChannelId}, nil
+}
+func TestGatewaySelectionUsesAgentDecision(t *testing.T) {
+	p := aigateway.NewAgentGatewayProvider(&stubAgentGatewayTransport{}, nil, nil)
+	routes := []domain.Route{{ID: uuid.New()}, {ID: uuid.New()}}
+	id, err := p.SelectChannel(t.Context(), routes)
+	require.NoError(t, err)
+	require.Equal(t, routes[1].ID, id)
 }

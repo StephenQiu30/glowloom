@@ -187,10 +187,44 @@ func (c *GatewayClient) GenerateMedia(ctx context.Context, req *agentpb.GatewayM
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := client.GenerateMedia(c.transport.outgoingContext(ctx), req)
+	if req == nil || len(req.Payload) > 64<<20 {
+		return nil, application.ErrNotSent
+	}
+	if len(req.Payload) <= 512<<10 {
+		stream, err := client.GenerateMedia(c.transport.outgoingContext(ctx), req)
+		if err != nil {
+			return nil, domain.ErrUnknown
+		}
+		return readMediaReceipt(stream)
+	}
+	stream, err := client.UploadMedia(c.transport.outgoingContext(ctx))
 	if err != nil {
 		return nil, domain.ErrUnknown
 	}
+	// Only a completed upload can start a generation. Continuations carry no metadata.
+	payload := req.Payload
+	first := &agentpb.GatewayMediaRequest{Adapter: req.Adapter, BaseUrl: req.BaseUrl, ApiKey: req.ApiKey, TimeoutMs: req.TimeoutMs, Operation: req.Operation, ModelId: req.ModelId, TaskId: req.TaskId, RequestId: req.RequestId, Channel: req.Channel, NativePath: req.NativePath}
+	for {
+		n := min(len(payload), 512<<10)
+		first.Payload = payload[:n]
+		if err := stream.Send(first); err != nil {
+			return nil, domain.ErrUnknown
+		}
+		payload = payload[n:]
+		if len(payload) == 0 {
+			break
+		}
+		first = &agentpb.GatewayMediaRequest{}
+	}
+	if err := stream.CloseSend(); err != nil {
+		return nil, domain.ErrUnknown
+	}
+	return readMediaReceipt(stream)
+}
+
+func readMediaReceipt(stream interface {
+	Recv() (*agentpb.GatewayMediaChunk, error)
+}) (*agentpb.GatewayMediaChunk, error) {
 	var result *agentpb.GatewayMediaChunk
 	for {
 		chunk, err := stream.Recv()
@@ -209,4 +243,13 @@ func (c *GatewayClient) GenerateMedia(ctx context.Context, req *agentpb.GatewayM
 		}
 		result.Data = append(result.Data, chunk.Data...)
 	}
+}
+
+// SelectChannel asks the Agent scheduler to choose among already authorized, secret-free routes.
+func (c *GatewayClient) SelectChannel(ctx context.Context, in *agentpb.GatewaySelectionRequest) (*agentpb.GatewaySelectionResponse, error) {
+	client, err := c.client()
+	if err != nil {
+		return nil, err
+	}
+	return client.SelectChannel(c.transport.outgoingContext(ctx), in)
 }

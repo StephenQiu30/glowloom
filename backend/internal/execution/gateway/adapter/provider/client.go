@@ -1,8 +1,9 @@
-// Package provider executes native protocols through official SDKs and a new network fence.
+// Package provider handles account probes, media conversion and receipt validation.
 package provider
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -17,11 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	anthropic "github.com/anthropics/anthropic-sdk-go/v2"
-	ao "github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/google/uuid"
-	openai "github.com/openai/openai-go/v3"
-	oo "github.com/openai/openai-go/v3/option"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -35,11 +32,12 @@ type Keys interface {
 
 // Client owns timeouts and address verification. The injected transport supports isolated tests.
 type Client struct {
-	keys            Keys
-	client          http.Client
-	lookup          func(context.Context, string, string) ([]netip.Addr, error)
-	mediaReferences MediaReferences
-	mediaGateway    MediaGateway
+	injectedTransport http.RoundTripper
+	keys              Keys
+	client            http.Client
+	lookup            func(context.Context, string, string) ([]netip.Addr, error)
+	mediaReferences   MediaReferences
+	mediaGateway      MediaGateway
 }
 
 // New copies the HTTP settings and enforces bounded requests without redirects.
@@ -49,7 +47,11 @@ func New(keys Keys, client *http.Client) *Client {
 		httpclient.WithTimeout(180*time.Second),
 		httpclient.WithoutOTel(),
 	)
-	return &Client{keys: keys, client: *c, lookup: net.DefaultResolver.LookupNetIP}
+	out := &Client{keys: keys, client: *c, lookup: net.DefaultResolver.LookupNetIP}
+	if client != nil {
+		out.injectedTransport = client.Transport
+	}
+	return out
 }
 
 func public(a netip.Addr) bool {
@@ -195,6 +197,11 @@ type Event struct {
 
 // Send never changes model, key, protocol or route after dispatch begins.
 func (c *Client) Send(ctx context.Context, d application.Dispatch, emit func(json.RawMessage) error) (domain.Receipt, error) {
+	// Runtime clients may only generate through the Agent. A supplied transport
+	// provides isolated protocol fixtures without an implicit network client.
+	if c.injectedTransport == nil && (c.mediaGateway == nil || d.Route.Protocol != "media") {
+		return domain.Receipt{}, application.ErrNotSent
+	}
 	if c.keys == nil || d.Route.Protocol != d.Call.Model.Protocol {
 		return domain.Receipt{}, domain.ErrInvalid
 	}
@@ -248,13 +255,11 @@ func (c *Client) Send(ctx context.Context, d application.Dispatch, emit func(jso
 		return domain.Receipt{}, application.ErrNotSent
 	}
 	transport := fenced{client: c, route: d.Route, key: envelope.APIKey, clientRequestID: arkClientRequestID(d)}
-	if d.Route.Protocol == "messages" {
-		sdk := anthropic.NewClient(ao.WithAPIKey(envelope.APIKey), ao.WithBaseURL(base), ao.WithMaxRetries(0), ao.WithHTTPClient(transport))
-		err = sdk.Post(ctx, path, json.RawMessage(raw), &response)
-	} else {
-		sdk := openai.NewClient(oo.WithAPIKey(envelope.APIKey), oo.WithBaseURL(base), oo.WithMaxRetries(0), oo.WithHTTPClient(transport))
-		err = sdk.Post(ctx, path, json.RawMessage(raw), &response)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(raw))
+	if err != nil {
+		return domain.Receipt{}, application.ErrNotSent
 	}
+	response, err = transport.Do(request)
 	if err != nil || response == nil {
 		var op *net.OpError
 		if !connected.Load() && (errors.Is(err, application.ErrNotSent) || errors.As(err, &op) && op.Op == "dial") {

@@ -92,7 +92,8 @@ function needsAttention({ state }: OnboardingSummary) {
 }
 
 const overviewViews = [
-  ["suppliers", "供应商"],
+  ["suppliers", "账号"],
+  ["presets", "模型预设"],
   ["records", "接入记录"],
 ] as const;
 const accountViews = [
@@ -119,6 +120,8 @@ function ChannelNavigation({
       label="渠道视图"
       active={current}
       links={views.map(([id, label]) => {
+        if (id === "presets")
+          return { id, label, href: "/admin/models/suppliers" };
         const params = new URLSearchParams();
         if (provider) params.set("provider", provider);
         if (id !== views[0][0]) params.set("view", id);

@@ -29,6 +29,7 @@ type HeatmapInvalidator interface {
 
 // Store never delegates model consumption to legacy operation or billing tables.
 type Store struct {
+	planner            channelPlanner
 	onboarding         uuid.UUID
 	prepareOnboarding  onboardingAdmission
 	workerPermit       WorkerPermit
@@ -43,6 +44,16 @@ type Store struct {
 // New binds each business transaction to the initiating actor and authority.
 func New(db *gorm.DB, actor identity.Principal, authorize Authority) *Store {
 	return &Store{db: db, actor: actor, authorize: authorize}
+}
+
+type channelPlanner interface {
+	SelectChannel(context.Context, []domain.Route) (uuid.UUID, error)
+}
+
+// WithPlanner attaches the runtime's scheduler for both initial and replacement attempts.
+func (s *Store) WithPlanner(provider application.Provider) *Store {
+	s.planner, _ = provider.(channelPlanner)
+	return s
 }
 
 // WithHeatmapInvalidator attaches an optional cache invalidator triggered after ledger settles.
@@ -363,7 +374,7 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 				return err
 			}
 		}
-		attempt, route, err := selectRoute(tx, call, uuid.Nil, s.onboarding, 1)
+		attempt, route, err := s.bindAttempt(tx, call, uuid.Nil, s.onboarding, 1)
 		if err != nil {
 			return err
 		}
@@ -436,8 +447,9 @@ func budgetChange(tx *gorm.DB, call domain.Call, hold, spent int64) error {
 	}
 	return nil
 }
-func selectRoute(tx *gorm.DB, call domain.Call, excluded, verification uuid.UUID, number int) (uuid.UUID, domain.Route, error) {
+func (s *Store) bindAttempt(tx *gorm.DB, call domain.Call, excluded, verification uuid.UUID, number int) (uuid.UUID, domain.Route, error) {
 	var rows []struct {
+		Concurrency, RPM int32
 		ID, CredentialID uuid.UUID
 		QuotaGroup       string
 		Document         []byte
@@ -448,7 +460,7 @@ func selectRoute(tx *gorm.DB, call domain.Call, excluded, verification uuid.UUID
 	if err := tx.Exec(`SELECT q.name FROM ai.quota q WHERE q.name IN(SELECT quota_group FROM ai.route WHERE model_id=?) ORDER BY q.name FOR UPDATE`, call.Model.ID).Error; err != nil {
 		return uuid.Nil, domain.Route{}, err
 	}
-	err := tx.Raw(`SELECT r.id,r.credential_id,r.quota_group,current_route.document,c.key_id,c.supplier_id,c.ciphertext FROM ai.route r
+	err := tx.Raw(`SELECT r.id,r.credential_id,r.quota_group,current_route.document,c.key_id,c.supplier_id,c.ciphertext,q.concurrency,q.requests_per_minute AS rpm FROM ai.route r
  JOIN ai.route_current current_route ON current_route.id=r.id
  JOIN ai.credential c ON c.id=r.credential_id AND c.state='active' JOIN ai.quota q ON q.name=r.quota_group
  CROSS JOIN LATERAL (
@@ -469,6 +481,7 @@ func selectRoute(tx *gorm.DB, call domain.Call, excluded, verification uuid.UUID
 	if err != nil {
 		return uuid.Nil, domain.Route{}, err
 	}
+	routes := make([]domain.Route, 0, len(rows))
 	for _, row := range rows {
 		var route domain.Route
 		if json.Unmarshal(row.Document, &route) != nil || route.ID != row.ID || route.ModelID != call.Model.ID || route.Credential != row.CredentialID || route.Supplier != row.SupplierID || route.Group != row.QuotaGroup || route.Protocol != call.Model.Protocol || route.Purchase.Validate() != nil {
@@ -479,8 +492,25 @@ func selectRoute(tx *gorm.DB, call domain.Call, excluded, verification uuid.UUID
 		if err != nil || cost > call.Model.PurchaseCap {
 			continue
 		}
+		route.MaxConcurrency, route.RPMLimit = row.Concurrency, row.RPM
 		route.KeyID = row.KeyID
 		route.Ciphertext = row.Ciphertext
+		routes = append(routes, route)
+	}
+	if len(routes) == 0 {
+		return uuid.Nil, domain.Route{}, domain.ErrUnavailable
+	}
+	selected := routes[0].ID
+	if s.planner != nil {
+		selected, err = s.planner.SelectChannel(tx.Statement.Context, routes)
+		if err != nil {
+			return uuid.Nil, domain.Route{}, err
+		}
+	}
+	for _, route := range routes {
+		if route.ID != selected {
+			continue
+		}
 		raw, _ := json.Marshal(route)
 		id := uuid.New()
 		if err := tx.Exec(`INSERT INTO ai.attempt(id,request_id,number,route_id,credential_id,quota_group,contract,state) VALUES(?,?,?,?,?,?,?::jsonb,'sending')`, id, call.ID, number, route.ID, route.Credential, route.Group, string(raw)).Error; err != nil {
@@ -784,7 +814,7 @@ func (s *Store) Backup(ctx context.Context, failed application.Dispatch) (applic
 		if err := s.check(ctx, tx, failed.Call.Scope, failed.Call.Project, false); err != nil {
 			return err
 		}
-		id, route, err := selectRoute(tx, failed.Call, failed.Route.ID, uuid.Nil, 2)
+		id, route, err := s.bindAttempt(tx, failed.Call, failed.Route.ID, uuid.Nil, 2)
 		if err != nil {
 			return err
 		}

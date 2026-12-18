@@ -1493,7 +1493,9 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
+	AiRuntimeGateway_SelectChannel_FullMethodName       = "/glowloom.agent.AiRuntimeGateway/SelectChannel"
 	AiRuntimeGateway_GenerateMedia_FullMethodName       = "/glowloom.agent.AiRuntimeGateway/GenerateMedia"
+	AiRuntimeGateway_UploadMedia_FullMethodName         = "/glowloom.agent.AiRuntimeGateway/UploadMedia"
 	AiRuntimeGateway_EstimateVideoTokens_FullMethodName = "/glowloom.agent.AiRuntimeGateway/EstimateVideoTokens"
 	AiRuntimeGateway_GenerateText_FullMethodName        = "/glowloom.agent.AiRuntimeGateway/GenerateText"
 	AiRuntimeGateway_StreamText_FullMethodName          = "/glowloom.agent.AiRuntimeGateway/StreamText"
@@ -1506,8 +1508,12 @@ const (
 //
 // AiRuntimeGateway serves model execution capabilities independently of conversation runs.
 type AiRuntimeGatewayClient interface {
+	// No credentials or generation. The selected ID is bound to a durable attempt by Go.
+	SelectChannel(ctx context.Context, in *GatewaySelectionRequest, opts ...grpc.CallOption) (*GatewaySelectionResponse, error)
 	// One paid attempt. Chunks preserve the native receipt for Go settlement.
 	GenerateMedia(ctx context.Context, in *GatewayMediaRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayMediaChunk], error)
+	// Chunked upload keeps large references below the per-message limit.
+	UploadMedia(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[GatewayMediaRequest, GatewayMediaChunk], error)
 	EstimateVideoTokens(ctx context.Context, in *EstimateVideoTokensRequest, opts ...grpc.CallOption) (*EstimateVideoTokensResponse, error)
 	GenerateText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (*GatewayTextResponse, error)
 	StreamText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayStreamFrame], error)
@@ -1520,6 +1526,16 @@ type aiRuntimeGatewayClient struct {
 
 func NewAiRuntimeGatewayClient(cc grpc.ClientConnInterface) AiRuntimeGatewayClient {
 	return &aiRuntimeGatewayClient{cc}
+}
+
+func (c *aiRuntimeGatewayClient) SelectChannel(ctx context.Context, in *GatewaySelectionRequest, opts ...grpc.CallOption) (*GatewaySelectionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GatewaySelectionResponse)
+	err := c.cc.Invoke(ctx, AiRuntimeGateway_SelectChannel_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *aiRuntimeGatewayClient) GenerateMedia(ctx context.Context, in *GatewayMediaRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayMediaChunk], error) {
@@ -1540,6 +1556,19 @@ func (c *aiRuntimeGatewayClient) GenerateMedia(ctx context.Context, in *GatewayM
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AiRuntimeGateway_GenerateMediaClient = grpc.ServerStreamingClient[GatewayMediaChunk]
+
+func (c *aiRuntimeGatewayClient) UploadMedia(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[GatewayMediaRequest, GatewayMediaChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &AiRuntimeGateway_ServiceDesc.Streams[1], AiRuntimeGateway_UploadMedia_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[GatewayMediaRequest, GatewayMediaChunk]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AiRuntimeGateway_UploadMediaClient = grpc.BidiStreamingClient[GatewayMediaRequest, GatewayMediaChunk]
 
 func (c *aiRuntimeGatewayClient) EstimateVideoTokens(ctx context.Context, in *EstimateVideoTokensRequest, opts ...grpc.CallOption) (*EstimateVideoTokensResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -1563,7 +1592,7 @@ func (c *aiRuntimeGatewayClient) GenerateText(ctx context.Context, in *GatewayTe
 
 func (c *aiRuntimeGatewayClient) StreamText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayStreamFrame], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &AiRuntimeGateway_ServiceDesc.Streams[1], AiRuntimeGateway_StreamText_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &AiRuntimeGateway_ServiceDesc.Streams[2], AiRuntimeGateway_StreamText_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1596,8 +1625,12 @@ func (c *aiRuntimeGatewayClient) GenerateEmbedding(ctx context.Context, in *Gate
 //
 // AiRuntimeGateway serves model execution capabilities independently of conversation runs.
 type AiRuntimeGatewayServer interface {
+	// No credentials or generation. The selected ID is bound to a durable attempt by Go.
+	SelectChannel(context.Context, *GatewaySelectionRequest) (*GatewaySelectionResponse, error)
 	// One paid attempt. Chunks preserve the native receipt for Go settlement.
 	GenerateMedia(*GatewayMediaRequest, grpc.ServerStreamingServer[GatewayMediaChunk]) error
+	// Chunked upload keeps large references below the per-message limit.
+	UploadMedia(grpc.BidiStreamingServer[GatewayMediaRequest, GatewayMediaChunk]) error
 	EstimateVideoTokens(context.Context, *EstimateVideoTokensRequest) (*EstimateVideoTokensResponse, error)
 	GenerateText(context.Context, *GatewayTextRequest) (*GatewayTextResponse, error)
 	StreamText(*GatewayTextRequest, grpc.ServerStreamingServer[GatewayStreamFrame]) error
@@ -1612,8 +1645,14 @@ type AiRuntimeGatewayServer interface {
 // pointer dereference when methods are called.
 type UnimplementedAiRuntimeGatewayServer struct{}
 
+func (UnimplementedAiRuntimeGatewayServer) SelectChannel(context.Context, *GatewaySelectionRequest) (*GatewaySelectionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SelectChannel not implemented")
+}
 func (UnimplementedAiRuntimeGatewayServer) GenerateMedia(*GatewayMediaRequest, grpc.ServerStreamingServer[GatewayMediaChunk]) error {
 	return status.Error(codes.Unimplemented, "method GenerateMedia not implemented")
+}
+func (UnimplementedAiRuntimeGatewayServer) UploadMedia(grpc.BidiStreamingServer[GatewayMediaRequest, GatewayMediaChunk]) error {
+	return status.Error(codes.Unimplemented, "method UploadMedia not implemented")
 }
 func (UnimplementedAiRuntimeGatewayServer) EstimateVideoTokens(context.Context, *EstimateVideoTokensRequest) (*EstimateVideoTokensResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EstimateVideoTokens not implemented")
@@ -1648,6 +1687,24 @@ func RegisterAiRuntimeGatewayServer(s grpc.ServiceRegistrar, srv AiRuntimeGatewa
 	s.RegisterService(&AiRuntimeGateway_ServiceDesc, srv)
 }
 
+func _AiRuntimeGateway_SelectChannel_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GatewaySelectionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AiRuntimeGatewayServer).SelectChannel(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AiRuntimeGateway_SelectChannel_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AiRuntimeGatewayServer).SelectChannel(ctx, req.(*GatewaySelectionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AiRuntimeGateway_GenerateMedia_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(GatewayMediaRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -1658,6 +1715,13 @@ func _AiRuntimeGateway_GenerateMedia_Handler(srv interface{}, stream grpc.Server
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AiRuntimeGateway_GenerateMediaServer = grpc.ServerStreamingServer[GatewayMediaChunk]
+
+func _AiRuntimeGateway_UploadMedia_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(AiRuntimeGatewayServer).UploadMedia(&grpc.GenericServerStream[GatewayMediaRequest, GatewayMediaChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AiRuntimeGateway_UploadMediaServer = grpc.BidiStreamingServer[GatewayMediaRequest, GatewayMediaChunk]
 
 func _AiRuntimeGateway_EstimateVideoTokens_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(EstimateVideoTokensRequest)
@@ -1732,6 +1796,10 @@ var AiRuntimeGateway_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*AiRuntimeGatewayServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "SelectChannel",
+			Handler:    _AiRuntimeGateway_SelectChannel_Handler,
+		},
+		{
 			MethodName: "EstimateVideoTokens",
 			Handler:    _AiRuntimeGateway_EstimateVideoTokens_Handler,
 		},
@@ -1749,6 +1817,12 @@ var AiRuntimeGateway_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "GenerateMedia",
 			Handler:       _AiRuntimeGateway_GenerateMedia_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "UploadMedia",
+			Handler:       _AiRuntimeGateway_UploadMedia_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 		{
 			StreamName:    "StreamText",

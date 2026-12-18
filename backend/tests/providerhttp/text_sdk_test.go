@@ -14,7 +14,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
-func TestNativeSDKRequestsStaySingleAndBounded(t *testing.T) {
+func TestNativeRequestsStaySingleAndBounded(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "unapproved-environment-key")
 	t.Setenv("OPENAI_ORG_ID", "unapproved-org")
 	t.Setenv("OPENAI_PROJECT_ID", "unapproved-project")
@@ -50,7 +50,7 @@ func TestNativeSDKRequestsStaySingleAndBounded(t *testing.T) {
 					require.Contains(t, string(body), `"reviewed_extension":true`)
 					return &http.Response{StatusCode: status, Header: http.Header{"X-Request-Id": []string{"req_fixture"}, "Location": []string{"https://other.example/leak"}}, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
 				})})
-				data, got, id, err := c.TextRequest(t.Context(), config, "fixture", path, json.RawMessage(`{"model":"verified","reviewed_extension":true}`), 1024, nil)
+				data, got, id, err := c.TextRequest(t.Context(), config, "fixture", path, json.RawMessage(`{"model":"verified","reviewed_extension":true}`), 1024)
 				require.NoError(t, err)
 				require.Equal(t, status, got)
 				require.Equal(t, "req_fixture", id)
@@ -60,7 +60,7 @@ func TestNativeSDKRequestsStaySingleAndBounded(t *testing.T) {
 			c := providerhttp.NewClient(&http.Client{Transport: gatewayTransport(func(*http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: 500, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(strings.Repeat("x", 2048)))}, nil
 			})})
-			_, _, _, err := c.TextRequest(t.Context(), config, "fixture", path, map[string]string{"model": "verified"}, 16, nil)
+			_, _, _, err := c.TextRequest(t.Context(), config, "fixture", path, map[string]string{"model": "verified"}, 16)
 			require.Error(t, err)
 		})
 	}

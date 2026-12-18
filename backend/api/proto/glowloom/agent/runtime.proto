@@ -416,8 +416,12 @@ message HealthResponse {
 
 // AiRuntimeGateway serves model execution capabilities independently of conversation runs.
 service AiRuntimeGateway {
+  // No credentials or generation. The selected ID is bound to a durable attempt by Go.
+  rpc SelectChannel(GatewaySelectionRequest) returns (GatewaySelectionResponse);
   // One paid attempt. Chunks preserve the native receipt for Go settlement.
   rpc GenerateMedia(GatewayMediaRequest) returns (stream GatewayMediaChunk);
+  // Chunked upload keeps large references below the per-message limit.
+  rpc UploadMedia(stream GatewayMediaRequest) returns (stream GatewayMediaChunk);
   rpc EstimateVideoTokens(EstimateVideoTokensRequest) returns (EstimateVideoTokensResponse);
   rpc GenerateText(GatewayTextRequest) returns (GatewayTextResponse);
   rpc StreamText(GatewayTextRequest) returns (stream GatewayStreamFrame);
@@ -439,6 +443,14 @@ message EstimateVideoTokensResponse {
   int64 tokens = 1;
 }
 
+message GatewaySelectionRequest {
+  repeated GatewayCandidateChannel candidates = 1;
+}
+
+message GatewaySelectionResponse {
+  string channel_id = 1;
+}
+
 message GatewayCandidateChannel {
   string channel_id = 1;
   string provider_id = 2;
@@ -458,6 +470,7 @@ message GatewayCandidateChannel {
   bool supports_streaming = 15;
   // Decimal int64; paired with channel_id. Strings preserve precision in JS.
   string purchase_revision = 16;
+  optional string upstream_provider = 17;
 }
 
 message ResolveDispatchPlanRequest {
@@ -549,6 +562,14 @@ message GatewayTextRequest {
   string model_release_id = 15;
   string freeze_id = 16;
   repeated GatewayCandidateChannel candidates = 17;
+  optional double top_p = 18;
+  optional double frequency_penalty = 19;
+  optional double presence_penalty = 20;
+  optional int64 seed = 21;
+  repeated string stop_sequences = 22;
+  optional string tool_choice = 23;
+  optional string tool_name = 24;
+  optional bool parallel_tool_calls = 25;
 }
 
 message GatewayTextResponse {
@@ -590,6 +611,9 @@ message GatewayEmbeddingRequest {
   string model_release_id = 7;
   string freeze_id = 8;
   repeated GatewayCandidateChannel candidates = 9;
+  optional int32 embedding_dimensions = 10;
+  optional int32 max_input_tokens = 11;
+  optional string embedding_instruction = 12;
 }
 
 message GatewayEmbeddingVector {
@@ -615,6 +639,8 @@ message GatewayMediaRequest {
   string model_id = 7;
   string task_id = 8;
   string request_id = 9;
+  optional GatewayCandidateChannel channel = 10;
+  optional string native_path = 11;
 }
 
 message GatewayMediaChunk {

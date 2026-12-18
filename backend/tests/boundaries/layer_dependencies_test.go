@@ -49,6 +49,10 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			checkedInfra++
 		}
 		for _, dependency := range pkg.Imports {
+			if strings.HasPrefix(source, "internal/") && (strings.HasPrefix(dependency, "github.com/openai/openai-go/") ||
+				strings.HasPrefix(dependency, "github.com/anthropics/anthropic-sdk-go/")) {
+				t.Errorf("supplier SDK calls belong to the Agent gateway: %s -> %s", source, dependency)
+			}
 			if inner && isAdapterDependency(dependency) {
 				t.Errorf("application and domain must receive framework-free contracts: %s -> %s", source, dependency)
 			}

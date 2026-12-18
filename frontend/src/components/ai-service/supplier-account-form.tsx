@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
+  discoverAiSupplierAccount,
   onboardAiSupplierAccount,
   rotateAiSupplierAccount,
 } from "@/api/aiGateway";
@@ -35,7 +36,7 @@ import {
   SetupSelectField,
   type RunMutation,
 } from "./admin-fields";
-import type { SetupProvider } from "./onboarding-catalog";
+import type { SetupProvider, SetupModel } from "./onboarding-catalog";
 
 const bindingLabels: Record<string, string> = {
   active: "已启用",
@@ -52,7 +53,7 @@ export function SupplierAccountForm({
   busy,
   run,
   onDirty,
-  onIndividual,
+  onReview,
   onCancel,
 }: {
   provider: SetupProvider;
@@ -61,7 +62,7 @@ export function SupplierAccountForm({
   busy: boolean;
   run: RunMutation;
   onDirty: (value: boolean) => void;
-  onIndividual: () => void;
+  onReview: (model: SetupModel) => void;
   onCancel: () => void;
 }) {
   const accounts =
@@ -84,6 +85,12 @@ export function SupplierAccountForm({
       : [],
   );
   const [results, setResults] = useState<API.AccountBinding[]>([]);
+  const [discovery, setDiscovery] = useState<API.DiscoveryResult>();
+  const sequence = useRef(0);
+  function invalidate() {
+    sequence.current++;
+    setDiscovery(undefined);
+  }
   const newID = useRef<string | undefined>(undefined);
   const replacement = useRef<HTMLInputElement>(null);
   const secret = useRef<HTMLInputElement>(null);
@@ -102,6 +109,7 @@ export function SupplierAccountForm({
   );
   const selected = presets.filter((p) => keys.includes(p.key));
   function switchAccount(value: string) {
+    invalidate();
     newID.current = undefined;
     if (secret.current) secret.current.value = "";
     if (replacement.current) replacement.current.value = "";
@@ -121,22 +129,38 @@ export function SupplierAccountForm({
     setResults([]);
     onDirty(false);
   }
+  async function discover() {
+    const preset = presets[0];
+    if (!preset) return;
+    const current = ++sequence.current;
+    setDiscovery(undefined);
+    newID.current ??= crypto.randomUUID();
+    const response = await discoverAiSupplierAccount({
+      id: account?.id ?? newID.current,
+      provider: provider.id,
+      preset: preset.key,
+      ...(!account && { key: secret.current?.value.trim() }),
+    });
+    if (current !== sequence.current) return;
+    if (secret.current) secret.current.value = "";
+    setDiscovery(response);
+  }
   async function submit() {
+    if (!discovery) return;
     newID.current ??= crypto.randomUUID();
     const id = account?.id ?? newID.current;
     const response = await onboardAiSupplierAccount({
       id,
       provider: provider.id,
       name: account?.name ?? name.trim(),
-      ...(!account && {
-        key: secret.current?.value.trim(),
-      }),
+      ticket: discovery.ticket,
       presets: selected.map((p) => ({
         key: p.key,
         snapshot: p.price_snapshot ?? undefined,
       })),
     });
     if (secret.current) secret.current.value = "";
+    invalidate();
     setResults(response);
     setChoice(id);
     setKeys([]);
@@ -147,7 +171,7 @@ export function SupplierAccountForm({
     <FieldGroup>
       {accounts.length > 0 && (
         <SetupSelectField
-          label="接入渠道"
+          label="供应商账号"
           value={choice}
           disabled={busy}
           onValueChange={switchAccount}
@@ -163,13 +187,18 @@ export function SupplierAccountForm({
           <Input
             id="supplier-account-key"
             type="password"
-            placeholder="输入供应商 API Key"
+            placeholder={
+              discovery ? "已验证，重新输入可更换" : "输入供应商 API Key"
+            }
             ref={secret}
-            required
+            required={!discovery}
             maxLength={8192}
             autoComplete="new-password"
             disabled={busy}
-            onChange={() => onDirty(true)}
+            onChange={() => {
+              invalidate();
+              onDirty(true);
+            }}
           />
         </Field>
       )}
@@ -215,114 +244,151 @@ export function SupplierAccountForm({
           </Button>
         </FormDetails>
       )}
-      <FieldSet>
-        <FieldLegend variant="label">
-          模型预设（已选 {selected.length} 个）
-        </FieldLegend>
-        {capabilities.length > 1 && (
-          <div className="flex flex-wrap gap-1">
-            {["all", ...capabilities].map((value) => (
-              <Button
-                key={value}
-                type="button"
-                size="sm"
-                variant={category === value ? "secondary" : "ghost"}
-                aria-pressed={category === value}
-                onClick={() => setCategory(value)}
-              >
-                {value === "all"
-                  ? "全部"
-                  : value === "audio.generate"
-                    ? "语音生成"
-                    : capabilityLabel(value)}
-              </Button>
-            ))}
-          </div>
-        )}
-        <ItemGroup className="max-h-64 overflow-y-auto overscroll-contain">
-          {visible.map((p) => {
-            const binding = bindings.get(p.key);
-            return (
-              <Item key={p.key} size="sm">
-                <ItemContent>
-                  <CheckField
-                    label={
-                      <>
-                        <ProviderLogo adapterKey={p.adapter} iconOnly />
-                        {p.name}
-                      </>
-                    }
-                    checked={keys.includes(p.key)}
-                    disabled={
-                      busy ||
-                      (!keys.includes(p.key) && keys.length >= 100) ||
-                      binding?.state === "active" ||
-                      account?.state === "revoked" ||
-                      account?.state === "draining"
-                    }
-                    onCheckedChange={(v) => {
-                      setKeys((prev) =>
-                        v === true
-                          ? [...prev, p.key]
-                          : prev.filter((k) => k !== p.key),
-                      );
-                      onDirty(true);
-                    }}
-                  />
-                  <ItemDescription>{p.upstream}</ItemDescription>
-                  {keys.includes(p.key) && (
-                    <ItemDescription>
-                      {p.default_price
-                        ? priceSummary(p.default_price, p.protocols?.[0] ?? "")
-                        : p.rates.length
-                          ? p.rates.join(" · ")
-                          : p.price_snapshot
-                            ? "按供应商费率"
-                            : "待补充采购价"}
-                    </ItemDescription>
-                  )}
-                </ItemContent>
-                {binding?.state && (
-                  <ItemActions>
-                    <Badge variant="secondary">
-                      {bindingLabels[binding.state] ?? "待验证"}
-                    </Badge>
-                  </ItemActions>
-                )}
-              </Item>
-            );
-          })}
-        </ItemGroup>
-      </FieldSet>
-      <FormDetails label="高级配置">
-        <FieldGroup>
-          {!account && choice === "new" && (
-            <Field>
-              <FieldLabel htmlFor="supplier-account-name">账号名称</FieldLabel>
-              <Input
-                id="supplier-account-name"
-                maxLength={120}
-                value={name}
-                disabled={busy}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  onDirty(true);
-                }}
-              />
-            </Field>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy || !presets.length || (!account && choice !== "new")}
+        onClick={() => {
+          if (!account && !secret.current?.value.trim()) {
+            if (secret.current) secret.current.value = "";
+            secret.current?.reportValidity();
+            return;
+          }
+          void run(discover, "", false);
+        }}
+      >
+        {discovery ? "重新获取模型" : "获取模型"}
+      </Button>
+      {discovery && (
+        <FieldDescription>
+          {discovery.granted.length
+            ? `已确认 ${discovery.granted.length} 个型号权限，其余待验证`
+            : "仅密钥已验证，所选型号保存后仍需补充授权证据"}
+        </FieldDescription>
+      )}
+      {(discovery || account || results.length > 0) && (
+        <FieldSet>
+          <FieldLegend variant="label">
+            模型预设（已选 {selected.length} 个）
+          </FieldLegend>
+          {capabilities.length > 1 && (
+            <div className="flex flex-wrap gap-1">
+              {["all", ...capabilities].map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={category === value ? "secondary" : "ghost"}
+                  aria-pressed={category === value}
+                  onClick={() => setCategory(value)}
+                >
+                  {value === "all"
+                    ? "全部"
+                    : value === "audio.generate"
+                      ? "语音生成"
+                      : capabilityLabel(value)}
+                </Button>
+              ))}
+            </div>
           )}
-
-          <Button
-            type="button"
-            variant="ghost"
-            className="w-fit"
-            disabled={busy}
-            onClick={onIndividual}
-          >
-            单型号配置
-          </Button>
-        </FieldGroup>
-      </FormDetails>
+          <ItemGroup className="max-h-64 overflow-y-auto overscroll-contain">
+            {visible.map((p) => {
+              const binding = bindings.get(p.key);
+              const pending =
+                (binding?.state === "permission_pending" ||
+                  binding?.state === "configuration_required") &&
+                provider.models.find((model) => model.preset?.key === p.key);
+              return (
+                <Item key={p.key} size="sm">
+                  <ItemContent>
+                    <CheckField
+                      label={
+                        <>
+                          <ProviderLogo adapterKey={p.adapter} iconOnly />
+                          {p.name}
+                        </>
+                      }
+                      checked={keys.includes(p.key)}
+                      disabled={
+                        busy ||
+                        !discovery ||
+                        (!keys.includes(p.key) && keys.length >= 100) ||
+                        binding?.state === "active" ||
+                        account?.state === "revoked" ||
+                        account?.state === "draining"
+                      }
+                      onCheckedChange={(v) => {
+                        setKeys((prev) =>
+                          v === true
+                            ? [...prev, p.key]
+                            : prev.filter((k) => k !== p.key),
+                        );
+                        onDirty(true);
+                      }}
+                    />
+                    <ItemDescription>
+                      {p.upstream}
+                      {discovery &&
+                        (discovery.granted.includes(p.key)
+                          ? " · 已授权"
+                          : " · 待验证")}
+                    </ItemDescription>
+                    {keys.includes(p.key) && (
+                      <ItemDescription>
+                        {p.default_price
+                          ? priceSummary(
+                              p.default_price,
+                              p.protocols?.[0] ?? "",
+                            )
+                          : p.rates.length
+                            ? p.rates.join(" · ")
+                            : p.price_snapshot
+                              ? "按供应商费率"
+                              : "待补充采购价"}
+                      </ItemDescription>
+                    )}
+                  </ItemContent>
+                  {binding?.state && (
+                    <ItemActions>
+                      <Badge variant="secondary">
+                        {bindingLabels[binding.state] ?? "待验证"}
+                      </Badge>
+                      {pending && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => onReview(pending)}
+                        >
+                          完善配置
+                        </Button>
+                      )}
+                    </ItemActions>
+                  )}
+                </Item>
+              );
+            })}
+          </ItemGroup>
+        </FieldSet>
+      )}
+      {!account && choice === "new" && (
+        <FormDetails label="高级配置">
+          <Field>
+            <FieldLabel htmlFor="supplier-account-name">账号名称</FieldLabel>
+            <Input
+              id="supplier-account-name"
+              maxLength={120}
+              value={name}
+              disabled={busy}
+              onChange={(e) => {
+                setName(e.target.value);
+                onDirty(true);
+              }}
+            />
+          </Field>
+        </FormDetails>
+      )}
       {selected.length > 0 && (
         <FieldDescription>
           仅检查密钥和型号权限，不发起生成。符合条件的型号按供应商费率上架。
@@ -351,15 +417,11 @@ export function SupplierAccountForm({
           disabled={
             busy ||
             (choice !== "new" && !account) ||
+            !discovery ||
             !keys.length ||
             (!account && !name.trim())
           }
           onClick={() => {
-            if (!account && !secret.current?.value.trim()) {
-              if (secret.current) secret.current.value = "";
-              secret.current?.reportValidity();
-              return;
-            }
             void run(submit, "已保存型号接入结果");
           }}
         >

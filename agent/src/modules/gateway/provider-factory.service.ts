@@ -68,6 +68,7 @@ function validateArkTextUsage(details: unknown, promptTokens: number): void {
 }
 
 export interface CreateProviderModelOptions {
+  parallelToolCalls?: boolean;
   candidate: GatewayCandidateChannel;
   identity: GatewayDispatchIdentity;
   timeoutMs?: number;
@@ -98,6 +99,40 @@ export class ProviderFactoryService {
       ...(timeoutMs !== undefined ? {timeoutMs} : {}),
     });
 
+    const fetchText: typeof controlledFetch = async (url, init) => {
+      if (
+        options.parallelToolCalls === undefined &&
+        !candidate.upstreamProvider
+      )
+        return controlledFetch(url, init);
+      if (typeof init?.body !== 'string')
+        throw new PreSendProviderConfigurationError(
+          'Expected a JSON tool request',
+        );
+      const payload = JSON.parse(init.body) as Record<string, unknown>;
+      if (candidate.upstreamProvider) {
+        if (
+          candidate.baseUrl.replace(/\/$/, '') !==
+            'https://ai-gateway.vercel.sh/v1' ||
+          candidate.protocol !== 'openai-compatible'
+        )
+          throw new PreSendProviderConfigurationError(
+            'Invalid pinned endpoint',
+          );
+        payload.providerOptions = {
+          gateway: {only: [candidate.upstreamProvider]},
+        };
+      }
+      if (candidate.protocol === 'anthropic') {
+        payload.tool_choice = {
+          ...((payload.tool_choice as object) ?? {type: 'auto'}),
+          disable_parallel_tool_use: !options.parallelToolCalls,
+        };
+      } else {
+        payload.parallel_tool_calls = options.parallelToolCalls;
+      }
+      return controlledFetch(url, {...init, body: JSON.stringify(payload)});
+    };
     const headers: Record<string, string> = {
       ...candidate.extraHeaders,
     };
@@ -109,7 +144,7 @@ export class ProviderFactoryService {
           baseURL: candidate.baseUrl,
           apiKey: candidate.apiKey,
           headers,
-          fetch: controlledFetch,
+          fetch: fetchText,
         }).chat(candidate.upstreamModelId);
         break;
       case 'openai-responses':
@@ -117,7 +152,7 @@ export class ProviderFactoryService {
           baseURL: candidate.baseUrl,
           apiKey: candidate.apiKey,
           headers,
-          fetch: controlledFetch,
+          fetch: fetchText,
         }).responses(candidate.upstreamModelId);
         break;
       case 'anthropic':
@@ -125,7 +160,7 @@ export class ProviderFactoryService {
           baseURL: candidate.baseUrl,
           apiKey: candidate.apiKey,
           headers,
-          fetch: controlledFetch,
+          fetch: fetchText,
         })(candidate.upstreamModelId);
         break;
       case 'google':
@@ -133,7 +168,7 @@ export class ProviderFactoryService {
           baseURL: candidate.baseUrl,
           apiKey: candidate.apiKey,
           headers,
-          fetch: controlledFetch,
+          fetch: fetchText,
         })(candidate.upstreamModelId);
         break;
       case 'openai-compatible':
@@ -143,7 +178,7 @@ export class ProviderFactoryService {
           baseURL: candidate.baseUrl,
           apiKey: candidate.apiKey,
           headers,
-          fetch: controlledFetch,
+          fetch: fetchText,
         }).chatModel(candidate.upstreamModelId);
         break;
     }

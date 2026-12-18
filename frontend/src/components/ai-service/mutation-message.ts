@@ -8,7 +8,7 @@ const operationErrors = new Map([
   ["insufficient_credits", "可用积分不足"],
   [
     "model_grant_pending",
-    "账号鉴权通过，尚缺此型号的授权证据。可在单型号配置中确认生成试跑。",
+    "账号鉴权通过，尚缺此型号的授权证据。请在对应型号下完善配置。",
   ],
   ["provider_key_rejected", "供应商未接受 API Key，请核对后重试"],
   ["provider_key_scope", "API Key 缺少只读接口权限"],

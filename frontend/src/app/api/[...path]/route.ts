@@ -1309,13 +1309,14 @@ async function forward(request: Request, resource: string, requestID?: string) {
     ...identityRoutes,
     ...editorCatalogRoutes,
     {
-      pattern: "ai/admin/configuration",
+      pattern: "ai/admin/requests",
       methods: ["GET"],
-      query: [],
+      query: ["id"],
     },
+    { pattern: "ai/admin/configuration", methods: ["GET"], query: [] },
     {
       pattern:
-        "ai/admin/(models|routes|routes/delete|credits/issue|credits/preview|reconciliations|ark-video-estimate|onboarding|onboarding/preset|supplier-accounts/onboard)",
+        "ai/admin/(models|routes|routes/delete|credits/issue|credits/preview|reconciliations|ark-video-estimate|onboarding|onboarding/preset|supplier-accounts/(discover|onboard))",
       methods: ["POST"],
       query: [],
     },

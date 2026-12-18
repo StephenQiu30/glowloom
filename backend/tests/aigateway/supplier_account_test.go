@@ -33,13 +33,26 @@ func TestSupplierAccountSharesCredentialAndRequiresModelEvidence(t *testing.T) {
 		return []byte("sealed"), "test", nil
 	}
 	mac := testProviderKeyMAC(t)
-	out, err := store.OnboardAccount(ctx, in, "test-key", mac, check, seal, nil)
+	preview, err := store.DiscoverAccount(ctx, pg.AccountDiscovery{ID: account, Provider: in.Provider, Preset: in.Presets[0].Key, Key: "test-key"}, mac, check, seal, nil)
+	require.NoError(t, err)
+	require.Contains(t, preview.Granted, catalog[0].Key)
+	require.NotContains(t, preview.Granted, catalog[1].Key)
+	require.NotContains(t, preview.Ticket, "test-key")
+	in.Ticket = preview.Ticket
+	wrong := in
+	wrong.ID = uuid.New()
+	_, err = store.OnboardAccount(ctx, wrong, mac)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	var before int
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.supplier_account WHERE id=?", account).Row().Scan(&before))
+	require.Zero(t, before)
+	out, err := store.OnboardAccount(ctx, in, mac)
 	require.NoError(t, err)
 	require.Len(t, out, 2)
 	require.Equal(t, "active", out[0].State)
 	require.Equal(t, "permission_pending", out[1].State)
 	in.Presets = in.Presets[:1]
-	out, err = store.OnboardAccount(ctx, in, "", mac, check, nil, nil)
+	out, err = store.OnboardAccount(ctx, in, mac)
 	require.NoError(t, err)
 	require.Equal(t, "active", out[0].State)
 	require.Equal(t, 1, checks)
@@ -98,7 +111,7 @@ func TestSupplierAccountFiveSelectionsAndAtomicRotation(t *testing.T) {
 	lookups, seals := 0, 0
 	discover := func(context.Context, domain.Route, string) ([]string, error) { lookups++; return grants, nil }
 	seal := func(uuid.UUID, uuid.UUID) ([]byte, string, error) { seals++; return []byte("sealed"), "fixture", nil }
-	out, err := store.OnboardAccount(ctx, in, "first-key", mac, discover, seal, nil)
+	out, err := discoverAndPublish(ctx, store, in, "first-key", mac, discover, seal, nil)
 	require.NoError(t, err)
 	for i, b := range out {
 		if i < 4 {
@@ -118,7 +131,7 @@ func TestSupplierAccountFiveSelectionsAndAtomicRotation(t *testing.T) {
 		require.Equal(t, []byte("sealed"), r.Ciphertext)
 		return grants, nil
 	}
-	replay, err := store.OnboardAccount(ctx, in, "", mac, nil, nil, lookupStored)
+	replay, err := discoverAndPublish(ctx, store, in, "", mac, nil, nil, lookupStored)
 	require.NoError(t, err)
 	require.Equal(t, out, replay)
 	var count int
@@ -160,7 +173,7 @@ func TestSupplierAccountFiveSelectionsAndAtomicRotation(t *testing.T) {
 	require.Equal(t, 4, count)
 	require.ErrorIs(t, store.RotateAccount(ctx, in.ID, old, "third-key", mac, discover, seal), domain.ErrConflict)
 	require.NoError(t, store.CredentialState(ctx, next, "revoked"))
-	_, err = store.OnboardAccount(ctx, in, "", mac, nil, nil, lookupStored)
+	_, err = discoverAndPublish(ctx, store, in, "", mac, nil, nil, lookupStored)
 	require.ErrorIs(t, err, domain.ErrConflict)
 }
 func TestBackupExcludesSharedAccountOrQuota(t *testing.T) {
@@ -302,7 +315,7 @@ func TestSupplierMediaPresetActivation(t *testing.T) {
 				grants = append(grants, r.Upstream)
 			}
 			require.NotEmpty(t, in.Presets)
-			out, err := store.OnboardAccount(t.Context(), in, uuid.NewString(), testProviderKeyMAC(t), func(context.Context, domain.Route, string) ([]string, error) { return grants, nil }, func(uuid.UUID, uuid.UUID) ([]byte, string, error) { return []byte("sealed"), "test", nil }, nil)
+			out, err := discoverAndPublish(t.Context(), store, in, uuid.NewString(), testProviderKeyMAC(t), func(context.Context, domain.Route, string) ([]string, error) { return grants, nil }, func(uuid.UUID, uuid.UUID) ([]byte, string, error) { return []byte("sealed"), "test", nil }, nil)
 			require.NoError(t, err)
 			active := map[string]bool{}
 			for _, b := range out {
@@ -346,7 +359,7 @@ func TestOpenAITextAndImageShareOneDiscovery(t *testing.T) {
 		require.Equal(t, in.ID, id)
 		return []byte("sealed"), "test", nil
 	}
-	out, err := store.OnboardAccount(t.Context(), in, "fixture", testProviderKeyMAC(t), client.DiscoverAccountModels, seal, nil)
+	out, err := discoverAndPublish(t.Context(), store, in, "fixture", testProviderKeyMAC(t), client.DiscoverAccountModels, seal, nil)
 	require.NoError(t, err)
 	require.Len(t, out, 2)
 	for _, b := range out {
@@ -358,4 +371,41 @@ func TestOpenAITextAndImageShareOneDiscovery(t *testing.T) {
 	require.Equal(t, 2, routes)
 	require.Equal(t, 1, credentials)
 	require.Zero(t, attempts)
+}
+
+func discoverAndPublish(ctx context.Context, store *pg.Store, in pg.AccountOnboarding, key string, mac []byte, discover func(context.Context, domain.Route, string) ([]string, error), seal func(uuid.UUID, uuid.UUID) ([]byte, string, error), saved func(context.Context, domain.Route) ([]string, error)) ([]pg.AccountBinding, error) {
+	result, err := store.DiscoverAccount(ctx, pg.AccountDiscovery{ID: in.ID, Provider: in.Provider, Preset: in.Presets[0].Key, Key: key}, mac, discover, seal, saved)
+	if err != nil {
+		return nil, err
+	}
+	in.Ticket = result.Ticket
+	return store.OnboardAccount(ctx, in, mac)
+}
+
+// The equivalence assertion exists only inside the rolled-back fixture. It is
+// not production evidence for these providers, their regions or model versions.
+func TestReviewedEquivalenceUsesOneProduct(t *testing.T) {
+	db, _, _, actor := fixture(t)
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	defer tx.Rollback()
+	store := pg.New(tx, actor, fixtureAuthority)
+	logical := "test-" + uuid.NewString()
+	var ids []uuid.UUID
+	for _, spec := range []struct{ adapter, upstream string }{{"volcengine_ark", "deepseek-v4-pro-ga-260813"}, {"deepseek", "deepseek-v4-pro"}} {
+		var key string
+		require.NoError(t, tx.Raw(`INSERT INTO catalog.model_equivalence(preset_version_id,model_key,logical_name,evidence)
+ SELECT m.preset_version_id,m.model_key,?,'isolated equivalence fixture' FROM catalog.model_preset m
+ JOIN catalog.provider_preset_version v ON v.id=m.preset_version_id
+ WHERE m.payload->>'adapter_key'=? AND m.payload->>'provider_model_id'=? ORDER BY v.version_no DESC LIMIT 1
+ RETURNING preset_version_id::text||'/'||model_key`, logical, spec.adapter, spec.upstream).Row().Scan(&key))
+		in := pg.AccountOnboarding{ID: uuid.New(), Provider: spec.adapter, Name: "isolated", Presets: []pg.AccountSelection{{Key: key}}}
+		out, err := discoverAndPublish(t.Context(), store, in, "fixture", testProviderKeyMAC(t), func(context.Context, domain.Route, string) ([]string, error) { return []string{spec.upstream}, nil }, func(uuid.UUID, uuid.UUID) ([]byte, string, error) { return []byte("sealed"), "fixture", nil }, nil)
+		require.NoError(t, err)
+		require.Equal(t, "active", out[0].State, spec.adapter)
+		var modelID uuid.UUID
+		require.NoError(t, tx.Raw("SELECT model_id FROM ai.route WHERE id=?", out[0].RouteID).Row().Scan(&modelID))
+		ids = append(ids, modelID)
+	}
+	require.Equal(t, ids[0], ids[1])
 }

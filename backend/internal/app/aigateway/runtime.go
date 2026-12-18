@@ -133,8 +133,6 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		baseProvider := provider.New(keys, nil).WithMediaReferences(r.mediaReferences)
 		if r.AgentGateway != nil {
 			r.Provider = NewAgentGatewayProvider(r.AgentGateway, keys, baseProvider.WithMediaGateway(r.AgentGateway))
-		} else {
-			r.Provider = baseProvider
 		}
 	}
 	if cfg.CredentialPublicKeyPEM != "" || cfg.CredentialPublicKeyFile != "" {
@@ -151,4 +149,6 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 }
 
 // Store binds request authority to the exact current actor.
-func (r *Runtime) Store(actor identity.Principal) *pg.Store { return pg.New(r.DB, actor, Authority) }
+func (r *Runtime) Store(actor identity.Principal) *pg.Store {
+	return pg.New(r.DB, actor, Authority).WithPlanner(r.Provider)
+}

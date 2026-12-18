@@ -64,7 +64,7 @@ func (h *Handler) WithHeatmapCache(cache *gwredis.HeatmapCache) *Handler {
 }
 
 func (h *Handler) store(a identity.Principal) *pg.Store {
-	return pg.New(h.db, a, h.auth).WithHeatmapInvalidator(h.heatmapCache)
+	return pg.New(h.db, a, h.auth).WithPlanner(h.provider).WithHeatmapInvalidator(h.heatmapCache)
 }
 
 // Register installs SDK endpoints with scoped integration grants, plus session management.
@@ -80,6 +80,7 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.GET("/ai/bills", h.bills)
 	session.GET("/ai/requests/:id", h.read)
 	session.GET("/ai/admin/configuration", h.configuration)
+	session.GET("/ai/admin/requests", h.requestLog)
 	session.POST("/ai/admin/ark-video-estimate", h.arkVideoEstimate)
 	session.PUT("/ai/admin/budgets", h.budget)
 	session.POST("/ai/admin/models", h.model)
@@ -89,6 +90,7 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.PUT("/ai/admin/routes/:id/price", h.publishRoutePurchase)
 	session.POST("/ai/admin/routes/delete", h.deleteRoutes)
 	session.POST("/ai/admin/supplier-accounts/:id/rotate", h.rotateSupplierAccount)
+	session.POST("/ai/admin/supplier-accounts/discover", h.discoverAccount)
 	session.POST("/ai/admin/supplier-accounts/onboard", h.onboardAccount)
 	session.POST("/ai/admin/onboarding", h.prepareOnboarding)
 	session.POST("/ai/admin/onboarding/preset", h.quickOnboarding)
@@ -670,3 +672,29 @@ func (h *Handler) responses(c *gin.Context) { h.native("responses")(c) }
 // @Success 200 {object} object
 // @Router /api/ai/v1/messages [post]
 func (h *Handler) messages(c *gin.Context) { h.native("messages")(c) }
+
+// @Summary 查看最近的网关请求或按请求编号查询
+// @ID listAiGatewayRequests
+// @Tags ai-gateway
+// @Produce json
+// @Param id query string false "请求编号"
+// @Success 200 {array} pg.RequestLogRow
+// @Router /api/ai/admin/requests [get]
+func (h *Handler) requestLog(c *gin.Context) {
+	var id uuid.UUID
+	if raw := c.Query("id"); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil || parsed == uuid.Nil {
+			problem(c, domain.ErrInvalid)
+			return
+		}
+		id = parsed
+	}
+	rows, err := h.store(identityhttp.Principal(c)).RequestLog(c.Request.Context(), id)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, rows)
+}

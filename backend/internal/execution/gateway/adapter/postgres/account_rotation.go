@@ -20,14 +20,19 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 	if discover == nil || seal == nil {
 		return domain.ErrUnavailable
 	}
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var probe domain.Route
+	var unchanged bool
+	var a managedAccount
+	var routes []struct{ Document []byte }
+	var fp string
+	load := func(tx *gorm.DB) error {
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai/account/"+id.String()).Error; err != nil {
 			return err
 		}
-		var a managedAccount
+		a = managedAccount{}
 		q := tx.Raw(`SELECT a.*,c.state FROM ai.supplier_account a JOIN ai.credential c ON c.id=a.credential_id WHERE a.id=? FOR UPDATE OF a,c`, id).Scan(&a)
 		if q.Error != nil {
 			return q.Error
@@ -35,11 +40,13 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 		if q.RowsAffected != 1 || a.State != "active" {
 			return domain.ErrConflict
 		}
-		fp, err := accountFingerprint(a.Provider, a.BaseURL, key, macKey)
+		var err error
+		fp, err = accountFingerprint(a.Provider, a.BaseURL, key, macKey)
 		if err != nil {
 			return err
 		}
 		if fp == a.Fingerprint {
+			unchanged = true
 			return nil
 		}
 		if a.CredentialID != previous {
@@ -48,12 +55,18 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 		if err := reserveAccountFingerprint(tx, fp); err != nil {
 			return err
 		}
-		var routes []struct{ Document []byte }
+		routes = nil
 		if err := tx.Raw(`SELECT rc.document FROM ai.route r JOIN ai.route_current rc ON rc.id=r.id WHERE r.credential_id=? AND r.enabled AND r.deleted_at IS NULL ORDER BY r.id FOR UPDATE OF r`, previous).Scan(&routes).Error; err != nil {
 			return err
 		}
+		return nil
+	}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := load(tx); err != nil || unchanged {
+			return err
+		}
 		// A pending-only account can use its original preset to authenticate a replacement key.
-		var probe domain.Route
+
 		if len(routes) > 0 {
 			if json.Unmarshal(routes[0].Document, &probe) != nil {
 				return domain.ErrInvalid
@@ -73,12 +86,24 @@ func (s *Store) RotateAccount(ctx context.Context, id, previous uuid.UUID, key s
 			}
 			probe = preset.probeRoute()
 		}
-		grants, err := discover(ctx, probe, key)
-		if err != nil {
+		return nil
+	})
+	if err != nil || unchanged {
+		return err
+	}
+	grants, err := discover(ctx, probe, key)
+	if err != nil {
+		return err
+	}
+	if grants == nil {
+		grants = []string{}
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := load(tx); err != nil || unchanged {
 			return err
 		}
-		if grants == nil {
-			grants = []string{}
+		if a.BaseURL != probe.BaseURL {
+			return domain.ErrConflict
 		}
 		var serving []domain.Route
 		for _, row := range routes {

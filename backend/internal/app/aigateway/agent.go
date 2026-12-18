@@ -95,7 +95,7 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 
 		return nil
 	}
-	store := pg.New(r.DB, actor, auth).WithRunLimit(ApprovedRunLimit)
+	store := pg.New(r.DB, actor, auth).WithPlanner(r.Provider).WithRunLimit(ApprovedRunLimit)
 	// Read the exact published product, independently of the old model catalog.
 	var docs []struct{ Document []byte }
 	if err := r.DB.WithContext(ctx).Raw("SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol' IN ('chat','responses','messages') AND (?='' OR id::text=?)", input.ModelKey, input.ReleaseID, input.ReleaseID).Scan(&docs).Error; err != nil {

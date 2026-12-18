@@ -103,8 +103,7 @@ type mediaTransport struct {
 }
 
 func (t *mediaTransport) useSDK(r *http.Request) bool {
-	// Inline Ark reference images can exceed the 8 MiB unary gRPC envelope.
-	// Keep those on their original driver before attempting any network call.
+	// Use native payloads for operations whose parameters are not represented by the SDK.
 	if t.fence.client.mediaGateway == nil {
 		return false
 	}
@@ -138,20 +137,33 @@ func (t *mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		t.notSent.Store(false)
 		return nil, domain.ErrUnknown
 	}
-	if t.useSDK(r) {
+	if t.fence.client.mediaGateway != nil {
 		var payload []byte
 		if r.Body != nil {
 			defer func() { _ = r.Body.Close() }()
 			var err error
-			payload, err = io.ReadAll(io.LimitReader(r.Body, (7<<20)+1))
-			if err != nil || len(payload) > 7<<20 {
+			payload, err = io.ReadAll(io.LimitReader(r.Body, (64<<20)+1))
+			if err != nil || len(payload) > 64<<20 {
 				t.notSent.Store(true)
 				return nil, application.ErrNotSent
 			}
 		}
 		req := &agentpb.GatewayMediaRequest{Adapter: t.fence.mediaAdapter, BaseUrl: t.fence.route.BaseURL, ApiKey: t.fence.key, Payload: payload, TimeoutMs: 180000, Operation: t.operation, TaskId: t.taskID, ModelId: t.fence.route.UpstreamModel, RequestId: r.Header.Get("X-Api-Request-Id")}
+		rte := t.fence.route
+		req.Channel = &agentpb.GatewayCandidateChannel{ChannelId: rte.ID.String(), ProviderId: rte.Supplier.String(), CredentialVersion: rte.Credential.String() + ":" + rte.KeyID, QuotaGroupId: rte.Group, MaxConcurrency: rte.MaxConcurrency, RpmLimit: rte.RPMLimit}
 		if t.fence.clientRequestID != "" {
 			req.RequestId = t.fence.clientRequestID
+		}
+		if !t.useSDK(r) {
+			path := r.URL.RequestURI()
+			req.NativePath = &path
+			if t.fence.mediaAdapter == "volcengine_music" {
+				req.ApiKey = ""
+				req.Channel.ExtraHeaders = map[string]string{}
+				for _, k := range []string{"Authorization", "X-Date", "X-Content-Sha256"} {
+					req.Channel.ExtraHeaders[k] = r.Header.Get(k)
+				}
+			}
 		}
 		reply, err := t.fence.client.mediaGateway.GenerateMedia(r.Context(), req)
 		if err != nil || reply == nil || reply.HttpStatus < 200 || reply.HttpStatus > 599 {

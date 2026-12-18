@@ -26,7 +26,8 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
  'key',v.id::text || '/' || m.model_key, 'provider',v.payload->>'name',
  'adapter',m.payload->>'adapter_key','base_url',v.payload->'config'->>'base_url',
  'name',m.payload->>'display_name','upstream',m.payload->>'provider_model_id',
- 'onboarding_name',CASE
+ 'logical_name',eq.logical_name, 'onboarding_name',CASE
+  WHEN eq.logical_name IS NOT NULL THEN eq.logical_name
   WHEN count(*) OVER (PARTITION BY m.payload->>'display_name', m.payload->>'capability'='text.generate')=1
    THEN m.payload->>'display_name'
   WHEN count(*) OVER (PARTITION BY m.payload->>'display_name',m.payload->>'capability'='text.generate',v.payload->>'name')=1
@@ -91,6 +92,7 @@ func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.
    FROM catalog.model_price_preset ep WHERE p.origin='builtin' AND p.slug='volcengine-ark'
    AND v.payload->'config'->>'base_url'=? AND ep.adapter_key=v.payload->'config'->>'adapter_key' AND ep.provider_model_id=?
  ) m ON true
+ LEFT JOIN catalog.model_equivalence eq ON eq.preset_version_id=v.id AND eq.model_key=m.model_key
  LEFT JOIN catalog.starter_model starter ON starter.adapter_key=m.payload->>'adapter_key'
  AND starter.provider_model_id=m.payload->>'provider_model_id' AND p.origin='builtin'
  LEFT JOIN catalog.model_price_preset price ON price.adapter_key=m.payload->>'adapter_key'

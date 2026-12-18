@@ -19,6 +19,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
@@ -60,8 +61,17 @@ func TestComposedWorkerVerifiesTLSForSupplierHost(t *testing.T) {
 	require.NoError(t, err)
 	worker, err := aigateway.New(nil, config.Config{CredentialKeyID: "fixture", CredentialPrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))})
 	require.NoError(t, err)
-	client := worker.Provider.(*provider.Client).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
+	require.Nil(t, worker.Provider, "a missing Agent endpoint must not install a direct generation provider")
+	client := provider.New(worker.Keys, nil).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
 	})
 	require.NoError(t, client.VerifyProviderKey(t.Context(), domain.Route{Protocol: "chat", BaseURL: "https://" + host + "/api/v3"}, "fixture"))
+}
+
+func TestNoImplicitGenerationTransport(t *testing.T) {
+	client := provider.New(keyFixture{}, nil)
+	for _, protocol := range []string{"chat", "responses", "messages", "media", domain.EmbeddingProtocol} {
+		_, err := client.Send(t.Context(), application.Dispatch{Route: domain.Route{Protocol: protocol}, Call: domain.Call{Model: domain.Model{Protocol: protocol}}}, nil)
+		require.ErrorIs(t, err, application.ErrNotSent)
+	}
 }

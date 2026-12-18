@@ -18,6 +18,8 @@ import (
 
 // AgentGatewayTransport is the minimal gRPC transport contract consumed by AgentGatewayProvider.
 type AgentGatewayTransport interface {
+	SelectChannel(context.Context, *agentpb.GatewaySelectionRequest) (*agentpb.GatewaySelectionResponse, error)
+	GenerateEmbedding(context.Context, *agentpb.GatewayEmbeddingRequest) (*agentpb.GatewayEmbeddingResponse, error)
 	GenerateText(ctx context.Context, req *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error)
 	StreamText(ctx context.Context, req *agentpb.GatewayTextRequest, onFrame func(*agentpb.GatewayStreamFrame) error) error
 }
@@ -26,19 +28,19 @@ var _ AgentGatewayTransport = (*runtimeclient.GatewayClient)(nil)
 
 // AgentGatewayProvider delegates synchronous text protocols (chat, responses, messages)
 // to the standalone Agent AiRuntimeGateway (Vercel AI SDK), with Go handling
-// media settlement, image SDK delegation, async tasks and Ark embeddings.
+// media settlement, image SDK delegation, async tasks.
 type AgentGatewayProvider struct {
-	gateway  AgentGatewayTransport
-	keys     provider.Keys
-	fallback application.Provider
+	gateway AgentGatewayTransport
+	keys    provider.Keys
+	media   application.Provider
 }
 
-// NewAgentGatewayProvider wraps a fallback Go provider with Agent AiRuntimeGateway cutover.
-func NewAgentGatewayProvider(gateway AgentGatewayTransport, keys provider.Keys, fallback application.Provider) *AgentGatewayProvider {
+// NewAgentGatewayProvider delegates text and vector requests to the Agent gateway.
+func NewAgentGatewayProvider(gateway AgentGatewayTransport, keys provider.Keys, media application.Provider) *AgentGatewayProvider {
 	return &AgentGatewayProvider{
-		gateway:  gateway,
-		keys:     keys,
-		fallback: fallback,
+		gateway: gateway,
+		keys:    keys,
+		media:   media,
 	}
 }
 
@@ -46,7 +48,7 @@ var _ application.Provider = (*AgentGatewayProvider)(nil)
 
 // ReadImageCost retrieves the original media bill through the Go provider.
 func (p *AgentGatewayProvider) ReadImageCost(ctx context.Context, route domain.Route, reference string) (domain.Usage, error) {
-	if reader, ok := p.fallback.(imageCostReader); ok {
+	if reader, ok := p.media.(imageCostReader); ok {
 		return reader.ReadImageCost(ctx, route, reference)
 	}
 	return domain.Usage{}, domain.ErrUnavailable
@@ -57,11 +59,11 @@ func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch,
 	if p == nil {
 		return domain.Receipt{}, domain.ErrUnavailable
 	}
-	if d.Route.Protocol == "media" || d.Route.Protocol == domain.EmbeddingProtocol {
-		if p.fallback == nil {
+	if d.Route.Protocol == "media" {
+		if p.media == nil {
 			return domain.Receipt{}, domain.ErrUnavailable
 		}
-		return p.fallback.Send(ctx, d, emit)
+		return p.media.Send(ctx, d, emit)
 	}
 	if p.gateway == nil || p.keys == nil || d.Route.Protocol != d.Call.Model.Protocol {
 		return domain.Receipt{}, application.ErrNotSent
@@ -76,18 +78,21 @@ func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch,
 		return domain.Receipt{}, application.ErrNotSent
 	}
 
+	if d.Route.Protocol == domain.EmbeddingProtocol {
+		return p.embed(ctx, d, apiKey)
+	}
 	req, err := buildGatewayTextRequest(d, apiKey, startedAt)
 	if err != nil {
 		return domain.Receipt{}, application.ErrNotSent
 	}
 
 	if !d.Call.Stream {
-		return p.sendUnary(ctx, d, req)
+		return p.sendUnary(ctx, d, req, startedAt)
 	}
-	return p.sendStreaming(ctx, d, req, emit)
+	return p.sendStreaming(ctx, d, req, emit, startedAt)
 }
 
-func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest) (domain.Receipt, error) {
+func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest, startedAt time.Time) (domain.Receipt, error) {
 	resp, err := p.gateway.GenerateText(ctx, req)
 	if err != nil {
 		return domain.Receipt{}, err
@@ -96,7 +101,7 @@ func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Disp
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	purchaseMicros, err := d.Route.Purchase.Cost(usage)
+	purchaseMicros, err := priceTextReceipt(d, &usage, startedAt)
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
@@ -121,7 +126,7 @@ func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Disp
 	}, nil
 }
 
-func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest, emit func(json.RawMessage) error) (domain.Receipt, error) {
+func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest, emit func(json.RawMessage) error, startedAt time.Time) (domain.Receipt, error) {
 	var (
 		textBuilder strings.Builder
 		toolCalls   []*agentpb.GatewayToolCall
@@ -177,7 +182,7 @@ func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
-	purchaseMicros, err := d.Route.Purchase.Cost(usage)
+	purchaseMicros, err := priceTextReceipt(d, &usage, startedAt)
 	if err != nil {
 		return domain.Receipt{}, domain.ErrUnknown
 	}
@@ -266,8 +271,8 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 		attemptKey = fmt.Sprintf("%s:attempt:%s", d.Call.Key, d.Attempt.String())
 	}
 
-	candidate := buildGatewayCandidateProto(d.Route, apiKey, 0, 0, d.Call.Model.Stream)
-	return &agentpb.GatewayTextRequest{
+	candidate := buildGatewayCandidateProto(d.Route, apiKey, d.Route.MaxConcurrency, d.Route.RPMLimit, d.Call.Model.Stream)
+	req := &agentpb.GatewayTextRequest{
 		Identity: &agentpb.Identity{
 			ActorId:   d.Call.Actor.String(),
 			OrgId:     d.Call.Scope.String(),
@@ -287,7 +292,64 @@ func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Tim
 		ModelReleaseId:  d.Call.Model.ID.String(),
 		FreezeId:        d.Call.ID.String(),
 		Candidates:      []*agentpb.GatewayCandidateChannel{candidate},
-	}, nil
+	}
+	if err := applyGatewayOptions(req, fields); err != nil {
+		return nil, err
+	}
+	return req, nil
+}
+
+// Normalize the three validated wire formats before crossing the RPC boundary.
+func applyGatewayOptions(req *agentpb.GatewayTextRequest, fields map[string]json.RawMessage) error {
+	for name, target := range map[string]any{"top_p": &req.TopP, "frequency_penalty": &req.FrequencyPenalty, "presence_penalty": &req.PresencePenalty, "seed": &req.Seed, "parallel_tool_calls": &req.ParallelToolCalls} {
+		if raw, ok := fields[name]; ok && json.Unmarshal(raw, target) != nil {
+			return domain.ErrInvalid
+		}
+	}
+	for _, name := range []string{"stop", "stop_sequences"} {
+		if raw, ok := fields[name]; ok {
+			if json.Unmarshal(raw, &req.StopSequences) != nil {
+				var single string
+				if json.Unmarshal(raw, &single) != nil {
+					return domain.ErrInvalid
+				}
+				req.StopSequences = []string{single}
+			}
+		}
+	}
+	if raw, ok := fields["tool_choice"]; ok {
+		var mode string
+		if json.Unmarshal(raw, &mode) != nil {
+			var choice struct {
+				Type, Name string
+				Function   struct{ Name string }
+				Disable    *bool `json:"disable_parallel_tool_use"`
+			}
+			if json.Unmarshal(raw, &choice) != nil {
+				return domain.ErrInvalid
+			}
+			mode = choice.Type
+			switch mode {
+			case "function", "tool":
+				mode = "tool"
+				if choice.Name == "" {
+					choice.Name = choice.Function.Name
+				}
+				if choice.Name == "" {
+					return domain.ErrInvalid
+				}
+				req.ToolName = &choice.Name
+			case "any":
+				mode = "required"
+			}
+			if choice.Disable != nil {
+				parallel := !*choice.Disable
+				req.ParallelToolCalls = &parallel
+			}
+		}
+		req.ToolChoice = &mode
+	}
+	return nil
 }
 
 func extractCanonicalMessages(protocol string, fields map[string]json.RawMessage) (string, []map[string]any, error) {
@@ -807,4 +869,43 @@ func buildStreamTerminalEvents(protocol, streamID, upstreamModel, finishReason s
 	default:
 		return nil
 	}
+}
+
+// SelectChannel never sends credentials during scheduling. Only the committed attempt opens one key.
+func (p *AgentGatewayProvider) SelectChannel(ctx context.Context, routes []domain.Route) (uuid.UUID, error) {
+	if p == nil || p.gateway == nil {
+		return uuid.Nil, domain.ErrUnavailable
+	}
+	req := &agentpb.GatewaySelectionRequest{}
+	for _, r := range routes {
+		req.Candidates = append(req.Candidates, buildGatewayCandidateProto(r, "", r.MaxConcurrency, r.RPMLimit, false))
+	}
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	response, err := p.gateway.SelectChannel(bounded, req)
+	if err != nil {
+		return uuid.Nil, domain.ErrUnavailable
+	}
+	id, err := uuid.Parse(response.GetChannelId())
+	if err != nil {
+		return uuid.Nil, domain.ErrUnavailable
+	}
+	return id, nil
+}
+
+func priceTextReceipt(d application.Dispatch, u *domain.Usage, started time.Time) (int64, error) {
+	if u.Input > d.Call.Model.MaxInput || u.Output > d.Call.Model.MaxOutput {
+		return 0, domain.ErrUnknown
+	}
+	for _, t := range []*domain.TextTariff{d.Route.Purchase.TextTariff, d.Call.Model.Price.TextTariff} {
+		if t != nil && t.Schedule != "" {
+			u.BillingStartedAt = started
+			u.BillingReceivedAt = time.Now().UTC()
+			if _, err := d.Call.Model.Price.Cost(*u); err != nil {
+				return 0, err
+			}
+			break
+		}
+	}
+	return d.Route.Purchase.Cost(*u)
 }

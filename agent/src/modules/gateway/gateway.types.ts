@@ -24,6 +24,7 @@ export interface GatewayDispatchIdentity {
 }
 
 export interface GatewayCandidateChannel {
+  upstreamProvider?: string;
   channelId: string;
   providerId: string;
   protocol: GatewayProviderProtocol;
@@ -86,6 +87,16 @@ export interface GatewayTextInput {
   tools?: readonly GatewayToolSpec[];
   maxOutputTokens?: number;
   temperature?: number;
+  sampling?: {
+    topP?: number;
+    seed?: number;
+    frequencyPenalty?: number;
+    presencePenalty?: number;
+    stopSequences?: string[];
+    toolChoice?:
+      'auto' | 'none' | 'required' | {type: 'tool'; toolName: string};
+  };
+  parallelToolCalls?: boolean;
   reasoningEffort?: ReasoningEffort;
   reasoningBudgetTokens?: number;
   purpose?: 'intent';

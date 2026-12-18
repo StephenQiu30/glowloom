@@ -1,6 +1,8 @@
 package postgres
 
 import (
+	"reflect"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -59,6 +61,9 @@ func publishAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, snapsh
 	if err != nil {
 		return "configuration_required", nil, nil
 	}
+	if p.LogicalName != "" {
+		model.Name = p.LogicalName
+	}
 	if err := lockAlias(tx, model.Name); err != nil {
 		return "", nil, err
 	}
@@ -68,7 +73,16 @@ func publishAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, snapsh
 	}
 	if live.ID != uuid.Nil {
 		if live.PresetKey != p.Key {
-			return "configuration_required", nil, nil
+			if p.LogicalName == "" || !samePublishedCapabilities(live, model) {
+				return "configuration_required", nil, nil
+			}
+			var approved bool
+			if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM catalog.model_equivalence WHERE preset_version_id::text||'/'||model_key=? AND logical_name=?)", live.PresetKey, p.LogicalName).Row().Scan(&approved); err != nil {
+				return "", nil, err
+			}
+			if !approved {
+				return "configuration_required", nil, nil
+			}
 		}
 		model = live
 	}
@@ -139,4 +153,13 @@ func (p accountPreset) initialModel(route domain.Route, price domain.Price) (dom
 		return m, err
 	}
 	return m, m.Validate()
+}
+
+// The reviewed identity only permits a comparison. A route cannot silently
+// change a published contract or downgrade input limits, streaming or tools.
+func samePublishedCapabilities(live, candidate domain.Model) bool {
+	return live.Protocol == candidate.Protocol && live.Capability == candidate.Capability &&
+		live.OutputPolicy == candidate.OutputPolicy && live.MaxInput <= candidate.MaxInput && live.MaxOutput <= candidate.MaxOutput &&
+		(!live.Tools || candidate.Tools) && (!live.Stream || candidate.Stream) &&
+		reflect.DeepEqual(live.Modes, candidate.Modes) && reflect.DeepEqual(live.Parameters, candidate.Parameters) && reflect.DeepEqual(live.VideoMetering, candidate.VideoMetering)
 }

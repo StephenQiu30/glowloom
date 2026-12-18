@@ -163,3 +163,29 @@ describe('SDK media dispatch', () => {
     expect(calls).toBe(1);
   });
 });
+
+it('forwards a native multi-image payload once and rejects other paths', async () => {
+  const payload = Buffer.from(
+    JSON.stringify({model: 'fixture', n: 4, prompt: 'fixture'}),
+  );
+  const request = {
+    ...video,
+    operation: 'image.generate',
+    model_id: 'fixture',
+    native_path: '/api/v3/images/generations',
+    payload,
+  };
+  let calls = 0;
+  const send: typeof fetch = async (url, options) => {
+    calls++;
+    expect(String(url)).toBe(video.base_url + '/images/generations');
+    expect(Buffer.from(options!.body as Uint8Array)).toEqual(payload);
+    return new Response('{"data":[]}', {status: 200});
+  };
+  const result = await runGatewayMedia(request, send, signal);
+  expect(result.status).toBe(200);
+  await expect(
+    runGatewayMedia({...request, native_path: '/v1/unrelated'}, send, signal),
+  ).rejects.toThrow();
+  expect(calls).toBe(1);
+});

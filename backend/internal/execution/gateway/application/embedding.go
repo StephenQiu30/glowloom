@@ -42,3 +42,16 @@ func prepareEmbedding(c domain.Call, raw json.RawMessage) (domain.Call, error) {
 	c.Limit, err = domain.Credits(price)
 	return c, err
 }
+
+// EmbeddingInstruction fixes the retrieval space for query and document inputs.
+func EmbeddingInstruction(purpose string) (string, error) {
+	instruction := "Instruction:Compress the text into one word.\nQuery:"
+	switch purpose {
+	case "query":
+		instruction = "Target_modality: text.\nInstruction:为这个句子生成表示以用于检索相关创作资料\nQuery:"
+	case "document":
+	default:
+		return "", ErrNotSent
+	}
+	return instruction, nil
+}

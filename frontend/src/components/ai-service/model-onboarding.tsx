@@ -90,7 +90,6 @@ export function ModelOnboardingDialog({
       ? customProvider
       : (setup.providerID ?? providers[0]?.id ?? customProvider),
   );
-  const [individual, setIndividual] = useState(false);
   const [existing, setExisting] = useState(Boolean(setup.existing));
   const [modelID, setModelID] = useState(setup.modelID);
   const [firstModel, setFirstModel] = useState<FirstModelDraft>();
@@ -143,7 +142,6 @@ export function ModelOnboardingDialog({
     if (id === activeProvider || catalogLocked) return;
     onChangeRequest(() => {
       resetSelection();
-      setIndividual(false);
       setProviderID(id);
     });
   }
@@ -366,7 +364,7 @@ export function ModelOnboardingDialog({
             {provider &&
               !selected &&
               !modelID &&
-              (accountSetup(provider.id) && !individual ? (
+              (accountSetup(provider.id) ? (
                 <SupplierAccountForm
                   key={provider.id}
                   initialPreset={
@@ -380,9 +378,7 @@ export function ModelOnboardingDialog({
                   run={run}
                   onDirty={onDirty}
                   onCancel={onClose}
-                  onIndividual={() =>
-                    onChangeRequest(() => setIndividual(true))
-                  }
+                  onReview={chooseModel}
                 />
               ) : (
                 <SetupModelCatalog

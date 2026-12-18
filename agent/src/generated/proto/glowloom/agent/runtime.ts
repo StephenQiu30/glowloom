@@ -2,7 +2,7 @@
 // source: glowloom/agent/runtime.proto
 
 /* eslint-disable */
-import type { Metadata, ServerUnaryCall, ServerWritableStream } from "@grpc/grpc-js";
+import type { Metadata, ServerDuplexStream, ServerUnaryCall, ServerWritableStream } from "@grpc/grpc-js";
 import { GrpcMethod, GrpcStreamMethod } from "@nestjs/microservices";
 import { Observable } from "rxjs";
 
@@ -403,6 +403,14 @@ export interface EstimateVideoTokensResponse {
   tokens: number;
 }
 
+export interface GatewaySelectionRequest {
+  candidates: GatewayCandidateChannel[];
+}
+
+export interface GatewaySelectionResponse {
+  channel_id: string;
+}
+
 export interface GatewayCandidateChannel {
   channel_id: string;
   provider_id: string;
@@ -420,6 +428,7 @@ export interface GatewayCandidateChannel {
   supports_streaming: boolean;
   /** Decimal int64; paired with channel_id. Strings preserve precision in JS. */
   purchase_revision: string;
+  upstream_provider?: string | undefined;
 }
 
 export interface GatewayCandidateChannel_ExtraHeadersEntry {
@@ -512,6 +521,14 @@ export interface GatewayTextRequest {
   model_release_id: string;
   freeze_id: string;
   candidates: GatewayCandidateChannel[];
+  top_p?: number | undefined;
+  frequency_penalty?: number | undefined;
+  presence_penalty?: number | undefined;
+  seed?: number | undefined;
+  stop_sequences: string[];
+  tool_choice?: string | undefined;
+  tool_name?: string | undefined;
+  parallel_tool_calls?: boolean | undefined;
 }
 
 export interface GatewayTextResponse {
@@ -553,6 +570,9 @@ export interface GatewayEmbeddingRequest {
   model_release_id: string;
   freeze_id: string;
   candidates: GatewayCandidateChannel[];
+  embedding_dimensions?: number | undefined;
+  max_input_tokens?: number | undefined;
+  embedding_instruction?: string | undefined;
 }
 
 export interface GatewayEmbeddingVector {
@@ -578,6 +598,8 @@ export interface GatewayMediaRequest {
   model_id: string;
   task_id: string;
   request_id: string;
+  channel?: GatewayCandidateChannel | undefined;
+  native_path?: string | undefined;
 }
 
 export interface GatewayMediaChunk {
@@ -1026,9 +1048,17 @@ export const AGENT_BUSINESS_SERVICE_NAME = "AgentBusiness";
 /** AiRuntimeGateway serves model execution capabilities independently of conversation runs. */
 
 export interface AiRuntimeGatewayClient {
+  /** No credentials or generation. The selected ID is bound to a durable attempt by Go. */
+
+  selectChannel(request: GatewaySelectionRequest, metadata?: Metadata): Observable<GatewaySelectionResponse>;
+
   /** One paid attempt. Chunks preserve the native receipt for Go settlement. */
 
   generateMedia(request: GatewayMediaRequest, metadata?: Metadata): Observable<GatewayMediaChunk>;
+
+  /** Chunked upload keeps large references below the per-message limit. */
+
+  uploadMedia(request: Observable<GatewayMediaRequest>, metadata?: Metadata): Observable<GatewayMediaChunk>;
 
   estimateVideoTokens(
     request: EstimateVideoTokensRequest,
@@ -1045,12 +1075,28 @@ export interface AiRuntimeGatewayClient {
 /** AiRuntimeGateway serves model execution capabilities independently of conversation runs. */
 
 export interface AiRuntimeGatewayController {
+  /** No credentials or generation. The selected ID is bound to a durable attempt by Go. */
+
+  selectChannel(
+    request: GatewaySelectionRequest,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<GatewaySelectionRequest, GatewaySelectionResponse>,
+  ): Promise<GatewaySelectionResponse> | Observable<GatewaySelectionResponse> | GatewaySelectionResponse;
+
   /** One paid attempt. Chunks preserve the native receipt for Go settlement. */
 
   generateMedia(
     request: GatewayMediaRequest,
     metadata?: Metadata,
     call?: ServerWritableStream<GatewayMediaRequest, GatewayMediaChunk>,
+  ): Observable<GatewayMediaChunk>;
+
+  /** Chunked upload keeps large references below the per-message limit. */
+
+  uploadMedia(
+    request: Observable<GatewayMediaRequest>,
+    metadata?: Metadata,
+    call?: ServerDuplexStream<GatewayMediaRequest, GatewayMediaChunk>,
   ): Observable<GatewayMediaChunk>;
 
   estimateVideoTokens(
@@ -1081,6 +1127,7 @@ export interface AiRuntimeGatewayController {
 export function AiRuntimeGatewayControllerMethods() {
   return function (constructor: Function) {
     const grpcMethods: string[] = [
+      "selectChannel",
       "generateMedia",
       "estimateVideoTokens",
       "generateText",
@@ -1092,7 +1139,7 @@ export function AiRuntimeGatewayControllerMethods() {
       GrpcMethod("AiRuntimeGateway", method)(constructor.prototype[method], method, descriptor);
       Object.defineProperty(constructor.prototype, method, descriptor);
     }
-    const grpcStreamMethods: string[] = [];
+    const grpcStreamMethods: string[] = ["uploadMedia"];
     for (const method of grpcStreamMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcStreamMethod("AiRuntimeGateway", method)(constructor.prototype[method], method, descriptor);

@@ -199,7 +199,7 @@ func (v *VoiceJobs) Create(ctx context.Context, a identity.Principal, key uuid.U
 		if err != nil {
 			return err
 		}
-		store := pg.New(tx, a, v.auth())
+		store := pg.New(tx, a, v.auth()).WithPlanner(v.Runtime.Provider)
 		quote, err := store.Quote(ctx, call)
 		if err != nil {
 			return err
