@@ -271,11 +271,14 @@ client.interceptors.response.use(undefined, async (error: unknown) => {
     }
   }
   const problem = data as
-    | (Partial<API.Problem> & { type?: unknown; error?: { type?: unknown } })
+    | (Partial<API.Problem> & {
+        type?: unknown;
+        error?: { type?: unknown; code?: unknown };
+      })
     | null;
   const gatewayCode =
-    error.config?.url?.startsWith("/api/ai/admin/") && problem?.type === "error"
-      ? problem.error?.type
+    error.config?.url?.startsWith("/api/ai/") && problem?.error
+      ? (problem.error.code ?? (problem.type === "error" ? problem.error.type : undefined))
       : undefined;
   throw new RequestError(
     typeof problem?.code === "string"

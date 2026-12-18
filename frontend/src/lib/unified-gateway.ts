@@ -240,6 +240,7 @@ export async function fetchGatewayChannelModels(body: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       data: body,
+      timeout: 30_000,
     },
   );
 }

@@ -966,6 +966,8 @@ func writeError(c *gin.Context, err error) {
 		code = "service_unavailable"
 	}
 	c.JSON(status, gin.H{
+		"code":    code,
+		"message": err.Error(),
 		"error": gin.H{
 			"code":    code,
 			"message": err.Error(),

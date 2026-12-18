@@ -45,7 +45,8 @@ const nextConfig: NextConfig = {
     return [...adminRedirects];
   },
   async rewrites() {
-    // Upgrade requests must reach Go before the fetch-only API catch-all.
+    // Route WebSocket upgrades and Canvas traffic first, then forward all remaining
+    // /api/* requests directly to the Go backend gateway (no Next.js BFF hop).
     const backend = getBackendOrigin();
     return {
       beforeFiles: [
@@ -69,7 +70,10 @@ const nextConfig: NextConfig = {
             }))
           : []),
       ],
-      afterFiles: [{ source: "/favicon.ico", destination: "/brand/logo.svg" }],
+      afterFiles: [
+        { source: "/api/:path*", destination: `${backend}/api/:path*` },
+        { source: "/favicon.ico", destination: "/brand/logo.svg" },
+      ],
       fallback: [],
     };
   },

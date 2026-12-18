@@ -154,6 +154,8 @@ services:
       GLOWLOOM_CREDENTIAL_PUBLIC_KEY_FILE: ${GLOWLOOM_CREDENTIAL_PUBLIC_KEY_FILE:-}
       GLOWLOOM_CREDENTIAL_PRIVATE_KEY_FILE: ${GLOWLOOM_CREDENTIAL_PRIVATE_KEY_FILE:-}
       GLOWLOOM_CREDENTIAL_REQUEST_MAC_KEY: ${GLOWLOOM_CREDENTIAL_REQUEST_MAC_KEY:-}
+      GLOWLOOM_GATEWAY_MASTER_KEYS: ${GLOWLOOM_GATEWAY_MASTER_KEYS:-}
+      GLOWLOOM_GATEWAY_ALLOW_PRIVATE_NETWORK: ${GLOWLOOM_GATEWAY_ALLOW_PRIVATE_NETWORK:-false}
       GLOWLOOM_WORKER_HEALTH_ADDR: ":8081"
       GLOWLOOM_RELAY_HEALTH_ADDR: ":8082"
       GLOWLOOM_KAFKA_BROKERS: ${GLOWLOOM_KAFKA_BROKERS:?Set GLOWLOOM_KAFKA_BROKERS for async Kafka events}
@@ -237,6 +239,8 @@ services:
     restart: unless-stopped
     depends_on:
       frontend:
+        condition: service_healthy
+      backend:
         condition: service_healthy
       canvas:
         condition: service_healthy
