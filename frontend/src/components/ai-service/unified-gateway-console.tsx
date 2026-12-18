@@ -57,23 +57,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getSessionGeneration } from "@/lib/request";
 import {
-  capabilityLabels,
-  deleteGatewayChannel,
-  getGatewayRequestDetail,
-  listGatewayChannels,
-  listGatewayModels,
-  listGatewayPresets,
-  listGatewayRequests,
-  pricingModeLabels,
-  saveGatewayChannel,
-  updateGatewayModel,
-  type GatewayCapability,
-  type GatewayChannel,
-  type GatewayLogicalModel,
-  type GatewayRequestLogRecord,
-} from "@/lib/unified-gateway";
+  deleteAiGatewayChannel,
+  getAiGatewayRequest,
+  listAiGatewayChannels,
+  listAiGatewayModels,
+  listAiGatewayPresets,
+  listAiGatewayRequests,
+  updateAiGatewayChannel,
+  updateAiGatewayModel,
+} from "@/api/aiGateway";
+import { getSessionGeneration } from "@/lib/request";
+import { capabilityLabels, pricingModeLabels } from "./gateway-labels";
 import { ChannelEditorDialog } from "./channel-editor-dialog";
 import { CredentialManagerDialog } from "./credential-manager-dialog";
 import { ModelRoutesSheet } from "./model-routes-sheet";
@@ -117,47 +112,49 @@ export function UnifiedGatewayConsole({
   const gen = getSessionGeneration();
   const presetsQuery = useSWR(
     ["gw-presets", actorID, gen],
-    () => listGatewayPresets(),
+    async () => (await listAiGatewayPresets()).presets ?? [],
     { revalidateOnFocus: false },
   );
   const channelsQuery = useSWR(
     entry === "providers" || entry === "suppliers" || entry === "models"
       ? ["gw-channels", actorID, gen]
       : null,
-    () => listGatewayChannels(),
+    async () => (await listAiGatewayChannels()).channels ?? [],
     { revalidateOnFocus: false },
   );
   const modelsQuery = useSWR(
     entry === "models" ? ["gw-models", actorID, gen] : null,
-    () => listGatewayModels(),
+    async () => (await listAiGatewayModels()).models ?? [],
     { revalidateOnFocus: false },
   );
 
   // Editor dialogs & sheets
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingChannel, setEditingChannel] = useState<
-    GatewayChannel | undefined
+    API.Channel | undefined
   >(undefined);
-  const [credChannel, setCredChannel] = useState<GatewayChannel | undefined>(
+  const [credChannel, setCredChannel] = useState<API.Channel | undefined>(
     undefined,
   );
   const [deletingChannel, setDeletingChannel] = useState<
-    GatewayChannel | undefined
+    API.Channel | undefined
   >(undefined);
   const [editingModel, setEditingModel] = useState<
-    GatewayLogicalModel | undefined
+    API.LogicalModel | undefined
   >(undefined);
 
   // Filters
   const [search, setSearch] = useState("");
-  const [capFilter, setCapFilter] = useState<"all" | GatewayCapability>("all");
+  const [capFilter, setCapFilter] = useState<"all" | API.GatewayCapability>(
+    "all",
+  );
 
   // Requests tab state
   const [reqIDQuery, setReqIDQuery] = useState("");
   const [reqStateFilter, setReqStateFilter] = useState("all");
   const [reqModelFilter, setReqModelFilter] = useState("");
   const [selectedRequest, setSelectedRequest] = useState<
-    GatewayRequestLogRecord | undefined
+    API.RequestLogRecord | undefined
   >(undefined);
   const [detailLoading, setDetailLoading] = useState(false);
 
@@ -165,12 +162,14 @@ export function UnifiedGatewayConsole({
     entry === "requests"
       ? ["gw-requests", actorID, gen, reqIDQuery, reqModelFilter, reqStateFilter]
       : null,
-    () =>
-      listGatewayRequests({
-        id: reqIDQuery.trim() || undefined,
-        model: reqModelFilter.trim() || undefined,
-        state: reqStateFilter === "all" ? undefined : reqStateFilter,
-      }),
+    async () =>
+      (
+        await listAiGatewayRequests({
+          id: reqIDQuery.trim() || undefined,
+          model: reqModelFilter.trim() || undefined,
+          state: reqStateFilter === "all" ? undefined : reqStateFilter,
+        })
+      ).requests ?? [],
     { revalidateOnFocus: false },
   );
 
@@ -184,9 +183,9 @@ export function UnifiedGatewayConsole({
     if (!q) return channels;
     return channels.filter(
       (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.preset_id.toLowerCase().includes(q) ||
-        c.base_url.toLowerCase().includes(q),
+        (c.name ?? "").toLowerCase().includes(q) ||
+        (c.preset_id ?? "").toLowerCase().includes(q) ||
+        (c.base_url ?? "").toLowerCase().includes(q),
     );
   }, [channels, search]);
 
@@ -196,12 +195,12 @@ export function UnifiedGatewayConsole({
       if (capFilter !== "all" && m.capability !== capFilter) return false;
       if (!q) return true;
       return (
-        m.code.toLowerCase().includes(q) ||
-        m.name.toLowerCase().includes(q) ||
+        (m.code ?? "").toLowerCase().includes(q) ||
+        (m.name ?? "").toLowerCase().includes(q) ||
         (m.routes ?? []).some(
           (r) =>
             (r.channel_name ?? "").toLowerCase().includes(q) ||
-            r.upstream_model_id.toLowerCase().includes(q),
+            (r.upstream_model_id ?? "").toLowerCase().includes(q),
         )
       );
     });
@@ -220,22 +219,26 @@ export function UnifiedGatewayConsole({
     setEditorOpen(true);
   }
 
-  function openEditChannel(ch: GatewayChannel) {
+  function openEditChannel(ch: API.Channel) {
     setEditingChannel(ch);
     setEditorOpen(true);
   }
 
-  async function toggleChannelEnabled(ch: GatewayChannel, enabled: boolean) {
+  async function toggleChannelEnabled(ch: API.Channel, enabled: boolean) {
+    if (!ch.id) return;
     try {
-      await saveGatewayChannel(ch.id, {
-        name: ch.name,
-        preset_id: ch.preset_id,
-        api_format: ch.api_format,
-        base_url: ch.base_url,
-        enabled,
-        headers: ch.headers,
-        extra_config: ch.extra_config,
-      });
+      await updateAiGatewayChannel(
+        { id: ch.id },
+        {
+          name: ch.name,
+          preset_id: ch.preset_id,
+          api_format: ch.api_format,
+          base_url: ch.base_url,
+          enabled,
+          headers: ch.headers,
+          extra_config: ch.extra_config,
+        },
+      );
       toast.success(enabled ? `已启用 ${ch.name}` : `已停用 ${ch.name}`);
       await refreshAll();
     } catch (err) {
@@ -244,9 +247,9 @@ export function UnifiedGatewayConsole({
   }
 
   async function confirmDeleteChannel() {
-    if (!deletingChannel) return;
+    if (!deletingChannel?.id) return;
     try {
-      await deleteGatewayChannel(deletingChannel.id);
+      await deleteAiGatewayChannel({ id: deletingChannel.id });
       toast.success(`已删除供应商 ${deletingChannel.name}`);
       setDeletingChannel(undefined);
       await refreshAll();
@@ -255,9 +258,10 @@ export function UnifiedGatewayConsole({
     }
   }
 
-  async function toggleModelEnabled(m: GatewayLogicalModel, enabled: boolean) {
+  async function toggleModelEnabled(m: API.LogicalModel, enabled: boolean) {
+    if (!m.id) return;
     try {
-      await updateGatewayModel(m.id, { enabled });
+      await updateAiGatewayModel({ id: m.id }, { enabled });
       toast.success(enabled ? `已启用 ${m.name}` : `已停用 ${m.name}`);
       await modelsQuery.mutate();
     } catch (err) {
@@ -268,7 +272,7 @@ export function UnifiedGatewayConsole({
   async function openRequestDetail(id: string) {
     setDetailLoading(true);
     try {
-      const detail = await getGatewayRequestDetail(id);
+      const detail = await getAiGatewayRequest({ id });
       setSelectedRequest(detail);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "读取请求详情失败");
@@ -441,7 +445,7 @@ export function UnifiedGatewayConsole({
               <Select
                 value={capFilter}
                 onValueChange={(v) =>
-                  setCapFilter(v as "all" | GatewayCapability)
+                  setCapFilter(v as "all" | API.GatewayCapability)
                 }
               >
                 <SelectTrigger className="w-28">
@@ -522,7 +526,9 @@ export function UnifiedGatewayConsole({
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline">
-                            {capabilityLabels[m.capability] ?? m.capability}
+                            {m.capability
+                              ? (capabilityLabels[m.capability] ?? m.capability)
+                              : "—"}
                           </Badge>
                         </TableCell>
                         <TableCell>
@@ -546,8 +552,10 @@ export function UnifiedGatewayConsole({
                         </TableCell>
                         <TableCell>
                           <span className="text-muted-foreground text-xs">
-                            {pricingModeLabels[m.pricing_mode] ??
-                              m.pricing_mode}
+                            {m.pricing_mode
+                              ? (pricingModeLabels[m.pricing_mode] ??
+                                m.pricing_mode)
+                              : "—"}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -663,13 +671,15 @@ export function UnifiedGatewayConsole({
                   requests.map((row, rIdx) => (
                     <TableRow key={row.id || rIdx}>
                       <TableCell className="text-xs whitespace-nowrap">
-                        {formatTime(row.created_at)}
+                        {formatTime(row.created_at ?? "")}
                       </TableCell>
                       <TableCell>
                         <code className="text-xs">{row.model_code}</code>
                       </TableCell>
                       <TableCell className="text-xs">
-                        {originLabels[row.origin] ?? row.origin}
+                        {row.origin
+                          ? (originLabels[row.origin] ?? row.origin)
+                          : "—"}
                       </TableCell>
                       <TableCell className="text-xs">
                         {row.channels || "—"}
@@ -692,7 +702,9 @@ export function UnifiedGatewayConsole({
                           }
                           className="text-[11px]"
                         >
-                          {stateLabels[row.state] ?? row.state}
+                          {row.state
+                            ? (stateLabels[row.state] ?? row.state)
+                            : "—"}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
@@ -700,8 +712,8 @@ export function UnifiedGatewayConsole({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          disabled={detailLoading}
-                          onClick={() => void openRequestDetail(row.id)}
+                          disabled={detailLoading || !row.id}
+                          onClick={() => row.id && void openRequestDetail(row.id)}
                         >
                           查看链路
                         </Button>
@@ -795,7 +807,10 @@ export function UnifiedGatewayConsole({
                 </div>
                 <div>
                   <span className="text-muted-foreground">状态：</span>
-                  {stateLabels[selectedRequest.state] ?? selectedRequest.state}
+                  {selectedRequest.state
+                    ? (stateLabels[selectedRequest.state] ??
+                      selectedRequest.state)
+                    : "—"}
                 </div>
                 <div>
                   <span className="text-muted-foreground">总耗时：</span>
@@ -829,13 +844,13 @@ export function UnifiedGatewayConsole({
                         {att.protocol})
                       </span>
                       <Badge variant="outline" className="text-[11px]">
-                        {stateLabels[att.state] ?? att.state}
+                        {att.state ? (stateLabels[att.state] ?? att.state) : "—"}
                       </Badge>
                     </div>
                     <div className="text-muted-foreground">
                       上游模型：<code>{att.resolved_upstream_model}</code> ·
                       耗时 {att.latency_ms} ms
-                      {att.ttft_ms > 0 ? ` · 首字 ${att.ttft_ms} ms` : ""}
+                      {(att.ttft_ms ?? 0) > 0 ? ` · 首字 ${att.ttft_ms} ms` : ""}
                     </div>
                     {att.usage && (
                       <div className="text-muted-foreground">

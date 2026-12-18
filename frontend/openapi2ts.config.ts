@@ -24,7 +24,7 @@ const config: GenerateServiceProps = {
         let target = short;
         if (duplicate) {
           const moduleName = name.match(
-            /(?:^|_)([^_.]+)_(?:adapter|application|domain)(?:_|\.)/,
+            /(?:^|_)([^_.]+)_(?:adapter|application|domain|model|catalog|ingress)(?:_|\.)/,
           )?.[1];
           if (!moduleName) {
             throw new Error(

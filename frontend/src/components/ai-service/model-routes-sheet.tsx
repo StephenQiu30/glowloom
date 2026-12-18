@@ -23,11 +23,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import {
-  updateGatewayModel,
-  type GatewayLogicalModel,
-  type GatewayPricingMode,
-} from "@/lib/unified-gateway";
+import { updateAiGatewayModel } from "@/api/aiGateway";
 
 type RouteDraft = {
   id: string;
@@ -45,7 +41,7 @@ export function ModelRoutesSheet({
   onOpenChange,
   onSaved,
 }: {
-  model?: GatewayLogicalModel;
+  model?: API.LogicalModel;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void> | void;
@@ -53,7 +49,7 @@ export function ModelRoutesSheet({
   const [name, setName] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [pricingMode, setPricingMode] =
-    useState<GatewayPricingMode>("catalog_default");
+    useState<API.PricingMode>("catalog_default");
   const [inputPrice, setInputPrice] = useState("");
   const [outputPrice, setOutputPrice] = useState("");
   const [routes, setRoutes] = useState<RouteDraft[]>([]);
@@ -61,9 +57,9 @@ export function ModelRoutesSheet({
 
   useEffect(() => {
     if (!model) return;
-    setName(model.name);
-    setEnabled(model.enabled);
-    setPricingMode(model.pricing_mode);
+    setName(model.name ?? "");
+    setEnabled(model.enabled ?? true);
+    setPricingMode(model.pricing_mode ?? "catalog_default");
     setInputPrice(
       model.sale_price?.input_per_million
         ? String(model.sale_price.input_per_million)
@@ -76,13 +72,13 @@ export function ModelRoutesSheet({
     );
     setRoutes(
       (model.routes ?? []).map((r) => ({
-        id: r.id,
-        channelName: r.channel_name || r.channel_id,
-        upstreamModelID: r.upstream_model_id,
-        protocol: r.protocol,
-        priority: r.priority,
+        id: r.id ?? "",
+        channelName: r.channel_name || r.channel_id || "",
+        upstreamModelID: r.upstream_model_id ?? "",
+        protocol: r.protocol ?? "",
+        priority: r.priority ?? 0,
         weight: r.weight || 100,
-        enabled: r.enabled,
+        enabled: r.enabled ?? true,
       })),
     );
   }, [model]);
@@ -90,29 +86,32 @@ export function ModelRoutesSheet({
   if (!model) return null;
 
   async function handleSave() {
-    if (!model) return;
+    if (!model?.id) return;
     setSaving(true);
     try {
-      await updateGatewayModel(model.id, {
-        name: name.trim() || model.name,
-        enabled,
-        pricing_mode: pricingMode,
-        ...(pricingMode === "custom"
-          ? {
-              sale_price: {
-                currency: "CNY",
-                input_per_million: Number(inputPrice) || 0,
-                output_per_million: Number(outputPrice) || 0,
-              },
-            }
-          : {}),
-        routes: routes.map((r) => ({
-          id: r.id,
-          priority: Number(r.priority) || 0,
-          weight: Math.max(1, Number(r.weight) || 100),
-          enabled: r.enabled,
-        })),
-      });
+      await updateAiGatewayModel(
+        { id: model.id },
+        {
+          name: name.trim() || model.name,
+          enabled,
+          pricing_mode: pricingMode,
+          ...(pricingMode === "custom"
+            ? {
+                sale_price: {
+                  currency: "CNY",
+                  input_per_million: Number(inputPrice) || 0,
+                  output_per_million: Number(outputPrice) || 0,
+                },
+              }
+            : {}),
+          routes: routes.map((r) => ({
+            id: r.id,
+            priority: Number(r.priority) || 0,
+            weight: Math.max(1, Number(r.weight) || 100),
+            enabled: r.enabled,
+          })),
+        },
+      );
       toast.success("模型路由与定价已保存");
       await onSaved();
       onOpenChange(false);
@@ -165,7 +164,7 @@ export function ModelRoutesSheet({
               <Label htmlFor="lm-pricing-mode">计费策略（可选）</Label>
               <Select
                 value={pricingMode}
-                onValueChange={(v) => setPricingMode(v as GatewayPricingMode)}
+                onValueChange={(v) => setPricingMode(v as API.PricingMode)}
               >
                 <SelectTrigger id="lm-pricing-mode">
                   <SelectValue />

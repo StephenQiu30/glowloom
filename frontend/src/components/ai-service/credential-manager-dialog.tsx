@@ -22,13 +22,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  addGatewayCredential,
-  updateGatewayCredential,
-  type GatewayChannel,
-  type GatewayCredentialState,
-} from "@/lib/unified-gateway";
+  addAiGatewayChannelCredential,
+  updateAiGatewayChannelCredential,
+} from "@/api/aiGateway";
 
-const stateLabels: Record<GatewayCredentialState, string> = {
+const stateLabels: Record<API.CredentialState, string> = {
   active: "启用中",
   draining: "排空中",
   disabled: "已停用",
@@ -40,7 +38,7 @@ export function CredentialManagerDialog({
   onOpenChange,
   onChanged,
 }: {
-  channel?: GatewayChannel;
+  channel?: API.Channel;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onChanged: () => Promise<void> | void;
@@ -57,7 +55,7 @@ export function CredentialManagerDialog({
   const credentials = channel.credentials ?? [];
 
   async function handleAddOrRotate() {
-    if (!channel) return;
+    if (!channel?.id) return;
     if (isAKSK && (!newAK.trim() || !newSK.trim())) {
       toast.error("请填写 Access Key ID 和 Secret Key");
       return;
@@ -68,13 +66,16 @@ export function CredentialManagerDialog({
     }
     setBusy(true);
     try {
-      await addGatewayCredential(channel.id, {
-        name: newName.trim() || (rotateTargetID ? "轮换密钥" : "备用密钥"),
-        ...(isAKSK
-          ? { access_key_id: newAK.trim(), secret_key: newSK.trim() }
-          : { api_key: newKey.trim() }),
-        ...(rotateTargetID ? { rotate_credential_id: rotateTargetID } : {}),
-      });
+      await addAiGatewayChannelCredential(
+        { id: channel.id },
+        {
+          name: newName.trim() || (rotateTargetID ? "轮换密钥" : "备用密钥"),
+          ...(isAKSK
+            ? { access_key_id: newAK.trim(), secret_key: newSK.trim() }
+            : { api_key: newKey.trim() }),
+          ...(rotateTargetID ? { rotate_credential_id: rotateTargetID } : {}),
+        },
+      );
       toast.success(
         rotateTargetID
           ? "新密钥已启用，原密钥已切入排空状态"
@@ -95,12 +96,15 @@ export function CredentialManagerDialog({
 
   async function handleStateChange(
     credID: string,
-    state: GatewayCredentialState,
+    state: API.CredentialState,
   ) {
-    if (!channel) return;
+    if (!channel?.id) return;
     setBusy(true);
     try {
-      await updateGatewayCredential(channel.id, credID, { state });
+      await updateAiGatewayChannelCredential(
+        { id: channel.id, cred_id: credID },
+        { state },
+      );
       toast.success("密钥状态已更新");
       await onChanged();
     } catch (err) {
@@ -147,7 +151,7 @@ export function CredentialManagerDialog({
                         }
                         className="text-[11px]"
                       >
-                        {stateLabels[cred.state]}
+                        {cred.state ? stateLabels[cred.state] : "—"}
                       </Badge>
                     </div>
                     <p className="text-muted-foreground mt-0.5 text-xs">
@@ -160,19 +164,20 @@ export function CredentialManagerDialog({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      disabled={busy}
-                      onClick={() => setRotateTargetID(cred.id)}
+                      disabled={busy || !cred.id}
+                      onClick={() => cred.id && setRotateTargetID(cred.id)}
                     >
                       <RotateCw className="mr-1 size-3.5" />
                       轮换
                     </Button>
                     <Select
-                      value={cred.state}
-                      disabled={busy}
+                      value={cred.state ?? "active"}
+                      disabled={busy || !cred.id}
                       onValueChange={(v) =>
+                        cred.id &&
                         void handleStateChange(
                           cred.id,
-                          v as GatewayCredentialState,
+                          v as API.CredentialState,
                         )
                       }
                     >

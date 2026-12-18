@@ -17,19 +17,6 @@ declare namespace API {
     id: string;
   };
 
-  type AccountBinding = {
-    key: string;
-    route_id?: string;
-    state: string;
-  };
-
-  type AccountDiscovery = {
-    id: string;
-    key?: string;
-    preset: string;
-    provider: string;
-  };
-
   type AccountInvitationRequest = {
     email?: string;
   };
@@ -43,17 +30,9 @@ declare namespace API {
     status?: string;
   };
 
-  type AccountOnboarding = {
-    id?: string;
-    name?: string;
-    presets?: AccountSelection[];
-    provider?: string;
-    ticket: string;
-  };
-
-  type AccountSelection = {
-    key?: string;
-    snapshot?: string;
+  type addAiGatewayChannelCredentialParams = {
+    /** 渠道 ID */
+    id: string;
   };
 
   type adoptAgentEpisodeTakeParams = {
@@ -178,6 +157,16 @@ declare namespace API {
     next_cursor?: string;
   };
 
+  type APIFormat =
+    | "openai"
+    | "anthropic"
+    | "gemini"
+    | "volcengine_ark"
+    | "volcengine_speech"
+    | "volcengine_music"
+    | "volcengine_avatar"
+    | "volcengine_motion";
+
   type appendCanvasAssistantTurnParams = {
     /** 画布UUID */
     id: string;
@@ -201,13 +190,6 @@ declare namespace API {
   type archiveTeamParams = {
     /** Team ID */
     id: string;
-  };
-
-  type ArkAudioTariff = {
-    generation: string;
-    separation: string;
-    translation: string;
-    video_dubbing: string;
   };
 
   type ArkVideoEstimate = {
@@ -362,6 +344,29 @@ declare namespace API {
     execution?: string;
     operation_id?: string;
     skill?: string;
+  };
+
+  type AttemptRecord = {
+    attempt_no?: number;
+    channel_id?: string;
+    channel_name?: string;
+    credential_id?: string;
+    failure_code?: string;
+    failure_message?: string;
+    finished_at?: string;
+    id?: string;
+    latency_ms?: number;
+    protocol?: string;
+    purchase_micros?: number;
+    request_id?: string;
+    resolved_upstream_model?: string;
+    route_id?: string;
+    started_at?: string;
+    state?: string;
+    ttft_ms?: number;
+    upstream_request_id?: string;
+    upstream_task_id?: string;
+    usage?: Usage;
   };
 
   type AudioSentence = {
@@ -705,6 +710,27 @@ declare namespace API {
     intelligent_voice?: SubjectCapability;
   };
 
+  type CatalogModel = {
+    capability?: GatewayCapability;
+    capability_spec?: Record<string, any>;
+    context_window?: number;
+    default_options?: Record<string, any>;
+    display_name?: string;
+    icon?: string;
+    id?: string;
+    input_modalities?: string[];
+    logical_code?: string;
+    max_output_tokens?: number;
+    price_reference?: PriceSpec;
+    protocol?: Protocol;
+    reasoning_efforts?: string[];
+    /** live | curated | manual */
+    source?: string;
+    supports_streaming?: boolean;
+    supports_tools?: boolean;
+    variants?: ChannelModelVariant[];
+  };
+
   type CatalogVoice = {
     model_key?: string;
     model_version?: number;
@@ -881,16 +907,52 @@ declare namespace API {
     status: string;
   };
 
-  type changeAiCredentialStateParams = {
-    /** 标识 */
-    id: string;
-  };
-
   type changeTeamMemberRoleParams = {
     /** Resource UUID */
     id: string;
     /** Resource UUID */
     uid: string;
+  };
+
+  type Channel = {
+    api_format?: APIFormat;
+    base_url?: string;
+    created_at?: string;
+    credentials?: Credential[];
+    enabled?: boolean;
+    extra_config?: Record<string, any>;
+    headers?: Record<string, any>;
+    id?: string;
+    logo_asset_id?: string;
+    model_count?: number;
+    name?: string;
+    preset_id?: string;
+    retired_models?: string[];
+    selected_models?: ChannelModelSelection[];
+    slug?: string;
+    sort_order?: number;
+    updated_at?: string;
+  };
+
+  type ChannelModelSelection = {
+    capability?: GatewayCapability;
+    capability_spec?: Record<string, any>;
+    default_options?: Record<string, any>;
+    display_name?: string;
+    enabled?: boolean;
+    logical_code?: string;
+    priority?: number;
+    protocol?: Protocol;
+    purchase_price?: PriceSpec;
+    upstream_model_id?: string;
+    variants?: ChannelModelVariant[];
+    weight?: number;
+  };
+
+  type ChannelModelVariant = {
+    enabled?: boolean;
+    selector?: Record<string, any>;
+    upstream_model_id?: string;
   };
 
   type CharacterContent = {
@@ -1343,6 +1405,25 @@ declare namespace API {
     unknown_operations: number;
   };
 
+  type Credential = {
+    channel_id?: string;
+    created_at?: string;
+    id?: string;
+    key_fingerprint?: string;
+    key_id?: string;
+    key_last4?: string;
+    last_verified_at?: string;
+    max_concurrency?: number;
+    name?: string;
+    quota_group?: string;
+    rpm_limit?: number;
+    state?: CredentialState;
+    updated_at?: string;
+    weight?: number;
+  };
+
+  type CredentialState = "active" | "draining" | "disabled";
+
   type CreditAccount = {
     available: string;
     deleted: boolean;
@@ -1787,6 +1868,11 @@ declare namespace API {
     prefId: string;
   };
 
+  type deleteAiGatewayChannelParams = {
+    /** 渠道 ID */
+    id: string;
+  };
+
   type deleteBibleEntryParams = {
     /** Project UUID */
     pid: string;
@@ -1857,10 +1943,6 @@ declare namespace API {
 
   type DeleteRoleRequest = {
     expected_revision?: number;
-  };
-
-  type DeleteRoutesInput = {
-    ids: string[];
   };
 
   type deleteScriptSourceParams = {
@@ -2282,9 +2364,13 @@ declare namespace API {
     status: string;
   };
 
-  type DiscoveryResult = {
-    granted: string[];
-    ticket: string;
+  type DiscoveryResponse = {
+    models?: CatalogModel[];
+    /** live | curated_fallback | auth_only */
+    source?: string;
+    supports_manual_models?: boolean;
+    verified?: boolean;
+    warning?: string;
   };
 
   type DisplayAnnouncement = {
@@ -2878,6 +2964,57 @@ declare namespace API {
     project_id?: string;
   };
 
+  type GatewayAddCredentialRequest = {
+    access_key_id?: string;
+    api_key?: string;
+    max_concurrency?: number;
+    name?: string;
+    quota_group?: string;
+    rotate_credential_id?: string;
+    rpm_limit?: number;
+    secret_key?: string;
+    weight?: number;
+  };
+
+  type GatewayCapability = "chat" | "embedding" | "image" | "video" | "audio";
+
+  type GatewayChannelsResponse = {
+    channels?: Channel[];
+  };
+
+  type GatewayFetchModelsRequest = {
+    access_key_id?: string;
+    allow_private_network?: boolean;
+    api_format?: APIFormat;
+    api_key?: string;
+    base_url?: string;
+    channel_id?: string;
+    headers?: Record<string, any>;
+    preset_id?: string;
+    secret_key?: string;
+  };
+
+  type GatewayLogicalModelsResponse = {
+    models?: LogicalModel[];
+  };
+
+  type GatewayPresetsResponse = {
+    presets?: ProviderPreset[];
+  };
+
+  type GatewayRequestLogsResponse = {
+    requests?: RequestLogRecord[];
+  };
+
+  type GatewayUpdateCredentialRequest = {
+    max_concurrency?: number;
+    name?: string;
+    quota_group?: string;
+    rpm_limit?: number;
+    state?: CredentialState;
+    weight?: number;
+  };
+
   type GenerationConfig = {
     capability?: string;
     inputs?: GenerationReference[];
@@ -2996,8 +3133,8 @@ declare namespace API {
     requestId: string;
   };
 
-  type getAiOnboardingParams = {
-    /** 候选 ID */
+  type getAiGatewayRequestParams = {
+    /** 请求 ID */
     id: string;
   };
 
@@ -3577,21 +3714,6 @@ declare namespace API {
     updatedAt: string;
   };
 
-  type ImagePixelTariff = {
-    free_reference_images?: number;
-    group_max?: number;
-    layer_max?: number;
-    layer_tiers?: ImagePixelTier[];
-    reference_unit_price: string;
-    tiers: ImagePixelTier[];
-  };
-
-  type ImagePixelTier = {
-    /** Zero marks a final tier without a supplier-defined upper boundary. */
-    max_pixels?: number;
-    unit_price: string;
-  };
-
   type ImageReference = {
     media?: MediaFact;
     role?: ImageRole;
@@ -4064,8 +4186,12 @@ declare namespace API {
   };
 
   type listAiGatewayRequestsParams = {
-    /** 请求编号 */
+    /** 请求 ID */
     id?: string;
+    /** 模型编码 */
+    model?: string;
+    /** 状态 */
+    state?: string;
   };
 
   type listAssetCanvasesParams = {
@@ -4711,6 +4837,48 @@ declare namespace API {
     prompt?: string;
   };
 
+  type LogicalModel = {
+    active_revision_id?: string;
+    available?: boolean;
+    capability?: GatewayCapability;
+    capability_spec?: Record<string, any>;
+    code?: string;
+    created_at?: string;
+    default_options?: Record<string, any>;
+    description?: string;
+    enabled?: boolean;
+    icon?: string;
+    id?: string;
+    legacy_model_ids?: string[];
+    name?: string;
+    pricing_mode?: PricingMode;
+    routes?: LogicalModelRoute[];
+    sale_price?: PriceSpec;
+    sort_order?: number;
+    updated_at?: string;
+  };
+
+  type LogicalModelRoute = {
+    channel_api_format?: APIFormat;
+    channel_base_url?: string;
+    channel_enabled?: boolean;
+    channel_id?: string;
+    channel_name?: string;
+    channel_preset_id?: string;
+    created_at?: string;
+    enabled?: boolean;
+    id?: string;
+    priority?: number;
+    protocol?: Protocol;
+    purchase_price?: PriceSpec;
+    revision_id?: string;
+    updated_at?: string;
+    upstream_delisted?: boolean;
+    upstream_model_id?: string;
+    variants?: ChannelModelVariant[];
+    weight?: number;
+  };
+
   type LookContent = {
     applies_to?: LookScope[];
     default?: boolean;
@@ -4782,19 +4950,6 @@ declare namespace API {
     asset_id?: string;
     binding_id?: string;
     project_id?: string;
-  };
-
-  type MediaTariff = {
-    adapter?: string;
-    ark_audio?: ArkAudioTariff;
-    image?: ImagePixelTariff;
-    max_quantity?: number;
-    meter?: string;
-    observed_on?: string;
-    output_token_price?: string;
-    source_url?: string;
-    unit_price?: string;
-    unit_size?: number;
   };
 
   type MediatoolCreateInput = {
@@ -4880,26 +5035,6 @@ declare namespace API {
     unavailable_reasons?: string[];
   };
 
-  type Model = {
-    capability?: string;
-    id?: string;
-    max_input?: number;
-    max_output?: number;
-    modes?: string[];
-    name?: string;
-    /** OutputPolicy declares the published provider success review contract; empty remains pending. */
-    output_policy?: string;
-    parameters?: Record<string, any>;
-    preset_key?: string;
-    price?: Price;
-    protocol?: string;
-    purchase_cap?: number;
-    sale_version?: number;
-    stream?: boolean;
-    tools?: boolean;
-    video_metering?: VideoMetering;
-  };
-
   type ModelCount = {
     model_id: string | null;
     model_name: string | null;
@@ -4920,20 +5055,6 @@ declare namespace API {
   type ModelPage = {
     items?: ModelResponse[];
     next_cursor?: string | null;
-  };
-
-  type ModelPreparation = {
-    credential_route?: string;
-    discount?: string;
-    expected_snapshot?: string;
-    media_tests?: Record<string, any>[];
-    model?: Model;
-    multiplier?: string;
-    project_id?: string;
-    replaces_route_id?: string;
-    route?: RouteConnection;
-    sale_override?: Price;
-    verification?: string;
   };
 
   type ModelPrice = {
@@ -5109,35 +5230,6 @@ declare namespace API {
     to: string;
   };
 
-  type OnboardingPlan = {
-    credits?: number;
-    estimated_credits?: number;
-    estimated_purchase_micros?: number;
-    method?: string;
-    probes?: Probe[];
-    purchase_micros?: number;
-  };
-
-  type OnboardingProgress = {
-    request_id?: string;
-    state?: string;
-  };
-
-  type OnboardingReview = {
-    available?: boolean;
-    id?: string;
-    model_id?: string;
-    plan?: OnboardingPlan;
-    progress?: OnboardingProgress[];
-    project_id?: string;
-    sale_example?: SaleExample;
-    scope_id?: string;
-    state?: string;
-    stored_credential?: boolean;
-    upstream_model?: string;
-    validation_budget?: ValidationBudget;
-  };
-
   type openDataCenterViewParams = {
     /** Opaque reference */
     id: string;
@@ -5245,15 +5337,6 @@ declare namespace API {
 
   type Paragraph = {
     content?: Inline[];
-    type?: string;
-  };
-
-  type Parameter = {
-    default?: number[];
-    enum?: number[][];
-    for_modes?: string[];
-    max?: number;
-    min?: number;
     type?: string;
   };
 
@@ -5570,20 +5653,10 @@ declare namespace API {
     node: string;
   };
 
-  type PresetPreparation = {
-    preset_key: string;
-    project_id?: string;
-  };
-
   type Preview = {
     asset?: AssetSummary;
     expires_at?: string;
     url?: string;
-  };
-
-  type previewAiModelSaleParams = {
-    /** 模型 */
-    id: string;
   };
 
   type previewLibraryMediaAssetParams = {
@@ -5614,39 +5687,20 @@ declare namespace API {
     item_id: string;
   };
 
-  type Price = {
-    cache_read?: number;
-    cache_write?: number;
+  type PriceSpec = {
+    cached_per_million?: number;
+    /** USD | CNY */
     currency?: string;
-    discount?: string;
-    explicit_free?: boolean;
-    fx?: string;
-    input?: number;
-    media_tariff?: MediaTariff;
-    multiplier?: string;
-    output?: number;
-    request?: number;
-    source?: PriceSource;
-    text_tariff?: TextTariff;
-    video_rates?: Record<string, any>;
-    video_reference_output?: number;
+    input_per_million?: number;
+    observed_from_source?: string;
+    output_per_million?: number;
+    per_1k_chars?: number;
+    per_image?: number;
+    per_request?: number;
+    per_second?: number;
   };
 
-  type PriceSource = {
-    adapter?: string;
-    base_url?: string;
-    fx_observed_on?: string;
-    fx_source_url?: string;
-    mode?: string;
-    observed_on?: string;
-    preset_key?: string;
-    resolution?: string;
-    revision?: string;
-    snapshot?: string;
-    source_url?: string;
-    unit?: string;
-    upstream?: string;
-  };
+  type PricingMode = "catalog_default" | "passthrough" | "custom" | "free";
 
   type PricingPreview = {
     amount_kind?: string;
@@ -5655,12 +5709,6 @@ declare namespace API {
     currency?: string;
     price_version_id?: string | null;
     unit?: string;
-  };
-
-  type Probe = {
-    input?: Record<string, any>;
-    name?: string;
-    tool?: boolean;
   };
 
   type Problem = {
@@ -6065,6 +6113,46 @@ declare namespace API {
     id: string;
   };
 
+  type Protocol =
+    | "openai_chat"
+    | "openai_responses"
+    | "anthropic"
+    | "gemini"
+    | "openai_embedding"
+    | "ark_embedding"
+    | "openai_image"
+    | "openrouter_image"
+    | "ark_image"
+    | "vercel_image"
+    | "byteplus_image"
+    | "ark_video"
+    | "openrouter_video"
+    | "byteplus_video"
+    | "volcengine_avatar"
+    | "volcengine_motion"
+    | "volcengine_speech"
+    | "ark_audio"
+    | "volcengine_music";
+
+  type ProviderPreset = {
+    api_format?: APIFormat;
+    /** api_key | ak_sk */
+    auth_mode?: string;
+    /** aggregator | vendor | custom */
+    category?: string;
+    curated_models?: CatalogModel[];
+    default_base_url?: string;
+    default_headers?: Record<string, any>;
+    icon?: string;
+    id?: string;
+    keys_url?: string;
+    name?: string;
+    subtitle?: string;
+    supports_live_fetch?: boolean;
+    supports_manual_models?: boolean;
+    website_url?: string;
+  };
+
   type PublicMessage = {
     content: string;
     conversation_id: number;
@@ -6079,16 +6167,6 @@ declare namespace API {
     avatar_url?: string;
     bio?: string;
     display_name: string;
-  };
-
-  type publishAiModelSaleParams = {
-    /** 模型 */
-    id: string;
-  };
-
-  type publishAiRoutePurchaseParams = {
-    /** 渠道 */
-    id: string;
   };
 
   type PublishAnnouncementRequest = {
@@ -6630,15 +6708,21 @@ declare namespace API {
     look: string;
   };
 
-  type RequestLogRow = {
-    attempts: number;
-    charged?: number;
-    created_at: string;
-    id: string;
-    model: string;
-    origin: string;
-    state: string;
-    suppliers: string;
+  type RequestLogRecord = {
+    attempt_count?: number;
+    attempts?: AttemptRecord[];
+    capability?: GatewayCapability;
+    channels?: string;
+    charged_credits?: number;
+    created_at?: string;
+    error_code?: string;
+    error_message?: string;
+    id?: string;
+    model_code?: string;
+    origin?: string;
+    state?: string;
+    stream?: boolean;
+    total_latency_ms?: number;
   };
 
   type resendAccountInvitationParams = {
@@ -6840,57 +6924,13 @@ declare namespace API {
     type?: string;
   };
 
-  type rollbackAiOnboardingParams = {
-    /** 候选 ID */
-    id: string;
-  };
-
-  type RotateAccountInput = {
-    key?: string;
-    previous_credential?: string;
-  };
-
-  type rotateAiSupplierAccountParams = {
-    /** 供应商账号 */
-    id: string;
-  };
-
-  type Route = {
-    base_url?: string;
-    credential?: string;
-    driver_config?: Record<string, any>;
-    group?: string;
+  type RoutePatchInput = {
+    enabled?: boolean;
     id?: string;
-    key_id?: string;
-    key_verification?: string;
-    model_id?: string;
     priority?: number;
-    protocol?: string;
-    purchase?: Price;
-    purchase_version?: number;
-    supplier?: string;
-    upstream_model?: string;
-  };
-
-  type RouteConnection = {
-    base_url?: string;
-    driver_config?: Record<string, any>;
-    id?: string;
-    model_id?: string;
-    priority?: number;
-    protocol?: string;
-    purchase?: Price;
-    supplier?: string;
-    upstream_model?: string;
-  };
-
-  type RoutePreparation = {
-    credential_route?: string;
-    media_tests?: Record<string, any>[];
-    project_id?: string;
-    replaces_route_id?: string;
-    route?: RouteConnection;
-    verification?: string;
+    purchase_price?: PriceSpec;
+    variants?: ChannelModelVariant[];
+    weight?: number;
   };
 
   type RunEvalSuiteInput = {
@@ -6934,30 +6974,6 @@ declare namespace API {
     status: string;
   };
 
-  type SaleChange = {
-    expected_snapshot?: string;
-    price?: Price;
-    pricing_mode?: string;
-    version?: number;
-  };
-
-  type SaleExample = {
-    credits?: number;
-    label?: string;
-  };
-
-  type salePreview = {
-    credits?: number;
-  };
-
-  type salePreviewInput = {
-    expected_snapshot?: string;
-    price?: Price;
-    pricing_mode?: string;
-    usage?: Usage;
-    version?: number;
-  };
-
   type SampleInput = {
     asset_id?: string;
     name?: string;
@@ -6972,6 +6988,28 @@ declare namespace API {
     command_id?: string;
     content?: AnnouncementContent;
     expected_version?: string;
+  };
+
+  type SaveChannelInput = {
+    access_key_id?: string;
+    api_format?: APIFormat;
+    api_key?: string;
+    base_url?: string;
+    credential_name?: string;
+    enabled?: boolean;
+    extra_config?: Record<string, any>;
+    headers?: Record<string, any>;
+    id?: string;
+    logo_asset_id?: string;
+    max_concurrency?: number;
+    name?: string;
+    preset_id?: string;
+    quota_group?: string;
+    retired_models?: string[];
+    rpm_limit?: number;
+    secret_key?: string;
+    selected_models?: ChannelModelSelection[];
+    sort_order?: number;
   };
 
   type SaveDirectorRecoveryInput = {
@@ -7088,12 +7126,6 @@ declare namespace API {
     safe_diff: Record<string, any>;
     target_user_id: string;
     team_id: string;
-  };
-
-  type SeedanceReferenceLimits = {
-    audios?: number;
-    images?: number;
-    videos?: number;
   };
 
   type SessionGovernanceRequest = {
@@ -8148,14 +8180,6 @@ declare namespace API {
     next_cursor?: string;
   };
 
-  type TextRates = {
-    cache_read?: string;
-    cache_write?: string;
-    input?: string;
-    output?: string;
-    reasoning?: string;
-  };
-
   type TextSource = {
     asset_id: string;
     asset_revision: number;
@@ -8166,25 +8190,6 @@ declare namespace API {
     revision: number;
     status: string;
     title: string;
-  };
-
-  type TextTariff = {
-    max_input?: number;
-    observed_on?: string;
-    off_peak?: TextRates;
-    schedule?: string;
-    source_url?: string;
-    tiers?: TextTier[];
-    vercel_provider?: string;
-  };
-
-  type TextTier = {
-    cache_read?: string;
-    cache_write?: string;
-    from_input?: number;
-    input?: string;
-    output?: string;
-    reasoning?: string;
   };
 
   type TimelineClip = {
@@ -8328,6 +8333,23 @@ declare namespace API {
     sid: string;
   };
 
+  type updateAiGatewayChannelCredentialParams = {
+    /** 渠道 ID */
+    id: string;
+    /** 凭据 ID */
+    cred_id: string;
+  };
+
+  type updateAiGatewayChannelParams = {
+    /** 渠道 ID */
+    id: string;
+  };
+
+  type updateAiGatewayModelParams = {
+    /** 逻辑模型 ID */
+    id: string;
+  };
+
   type updateBibleEntryParams = {
     /** Project UUID */
     pid: string;
@@ -8346,6 +8368,17 @@ declare namespace API {
     id: string;
     /** Appearance UUID */
     look: string;
+  };
+
+  type UpdateLogicalModelInput = {
+    default_options?: Record<string, any>;
+    description?: string;
+    enabled?: boolean;
+    name?: string;
+    pricing_mode?: PricingMode;
+    routes?: RoutePatchInput[];
+    sale_price?: PriceSpec;
+    sort_order?: number;
   };
 
   type updatePlatformTeamParams = {
@@ -8440,24 +8473,14 @@ declare namespace API {
   };
 
   type Usage = {
-    audio_duration_ms?: number;
-    audio_mode?: string;
-    billing_received_at?: string;
-    billing_started_at?: string;
-    cache_read?: number;
-    cache_write?: number;
-    characters?: number;
-    image_layers?: boolean;
-    image_pixels?: number[];
-    input?: number;
-    original_seconds?: string;
-    output?: number;
-    provider_amount?: string;
-    reasoning?: number;
-    reference_images?: number;
-    video_duration_ms?: number;
-    video_reference?: boolean;
-    video_resolution?: string;
+    cache_write_tokens?: number;
+    cached_input_tokens?: number;
+    input_tokens?: number;
+    output_tokens?: number;
+    reasoning_tokens?: number;
+    /** provider_usage | missing */
+    source?: string;
+    total_tokens?: number;
   };
 
   type UserCommandReceipt = {
@@ -8478,20 +8501,9 @@ declare namespace API {
     pid: string;
   };
 
-  type ValidationBudget = {
-    held_micros?: number;
-    limit_micros?: number;
-    spent_micros?: number;
-  };
-
   type Variable = {
     label?: string;
     placeholder?: string;
-  };
-
-  type verifyAiOnboardingParams = {
-    /** 候选 ID */
-    id: string;
   };
 
   type verifyEmailChangeParams = {
@@ -8555,34 +8567,9 @@ declare namespace API {
     text?: string;
   };
 
-  type VideoGeometry = {
-    height?: number;
-    width?: number;
-  };
-
   type VideoLinkRequest = {
     local_review_confirmed?: boolean;
     url?: string;
-  };
-
-  type VideoMetering = {
-    adaptive_inputs?: boolean;
-    frames_per_second?: number;
-    geometries?: Record<string, any>;
-    max_reference_seconds?: number;
-    min_reference_seconds?: number;
-    minimum_tokens?: number;
-    pixels_per_token?: number;
-    reference_floor_denominator?: number;
-    reference_floor_numerator?: number;
-    references?: SeedanceReferenceLimits;
-    resolution?: string;
-    resolutions?: Record<string, any>;
-  };
-
-  type VideoRates = {
-    output?: number;
-    reference?: number;
   };
 
   type Voice = {

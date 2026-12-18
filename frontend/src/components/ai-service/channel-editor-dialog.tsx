@@ -40,15 +40,11 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
-  capabilityLabels,
-  fetchGatewayChannelModels,
-  saveGatewayChannel,
-  type GatewayCapability,
-  type GatewayCatalogModel,
-  type GatewayChannel,
-  type GatewayChannelModelSelection,
-  type GatewayProviderPreset,
-} from "@/lib/unified-gateway";
+  createAiGatewayChannel,
+  fetchAiGatewayChannelModels,
+  updateAiGatewayChannel,
+} from "@/api/aiGateway";
+import { capabilityLabels } from "./gateway-labels";
 
 const CATEGORY_TABS = [
   { id: "all", label: "全部" },
@@ -57,7 +53,7 @@ const CATEGORY_TABS = [
   { id: "custom", label: "自定义兼容" },
 ] as const;
 
-const CAPABILITY_TABS: { id: "all" | GatewayCapability; label: string }[] = [
+const CAPABILITY_TABS: { id: "all" | API.GatewayCapability; label: string }[] = [
   { id: "all", label: "全部" },
   { id: "chat", label: "对话" },
   { id: "image", label: "图片" },
@@ -81,8 +77,8 @@ export function ChannelEditorDialog({
   onSaved,
 }: {
   open: boolean;
-  presets: GatewayProviderPreset[];
-  initialChannel?: GatewayChannel;
+  presets: API.ProviderPreset[];
+  initialChannel?: API.Channel;
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void> | void;
 }) {
@@ -96,7 +92,7 @@ export function ChannelEditorDialog({
   const [presetCategory, setPresetCategory] = useState<string>("all");
   const [presetSearch, setPresetSearch] = useState("");
   const [selectedPreset, setSelectedPreset] = useState<
-    GatewayProviderPreset | undefined
+    API.ProviderPreset | undefined
   >(initialPreset);
 
   // Connection fields (minimal BeefTV style: API Key + optional BaseURL/AK-SK)
@@ -106,7 +102,7 @@ export function ChannelEditorDialog({
   const [baseURL, setBaseURL] = useState(
     initialChannel?.base_url ?? initialPreset?.default_base_url ?? "",
   );
-  const [apiFormat, setApiFormat] = useState(
+  const [apiFormat, setApiFormat] = useState<string>(
     initialChannel?.api_format ?? initialPreset?.api_format ?? "openai",
   );
   const [apiKey, setApiKey] = useState("");
@@ -120,32 +116,34 @@ export function ChannelEditorDialog({
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // Catalog & Model Selection (BeefTV ModelServiceCatalogStep)
-  const [catalogModels, setCatalogModels] = useState<GatewayCatalogModel[]>(
+  const [catalogModels, setCatalogModels] = useState<API.CatalogModel[]>(
     () => {
-      const fromExisting: GatewayCatalogModel[] = (
+      const fromExisting: API.CatalogModel[] = (
         initialChannel?.selected_models ?? []
       ).map((m) => ({
         id: m.upstream_model_id,
         logical_code: m.logical_code,
         display_name: m.display_name || m.upstream_model_id,
         capability: m.capability,
-        protocol: m.protocol ?? "",
+        protocol: m.protocol,
         source: "configured",
       }));
       const curated = initialPreset?.curated_models ?? [];
-      const seen = new Set(fromExisting.map((m) => m.id.toLowerCase()));
+      const seen = new Set(
+        fromExisting.map((m) => (m.id ?? "").toLowerCase()),
+      );
       return [
         ...fromExisting,
-        ...curated.filter((c) => !seen.has(c.id.toLowerCase())),
+        ...curated.filter((c) => !seen.has((c.id ?? "").toLowerCase())),
       ];
     },
   );
   const [selectedMap, setSelectedMap] = useState<
-    Record<string, GatewayChannelModelSelection>
+    Record<string, API.ChannelModelSelection>
   >(() => {
-    const map: Record<string, GatewayChannelModelSelection> = {};
+    const map: Record<string, API.ChannelModelSelection> = {};
     for (const m of initialChannel?.selected_models ?? []) {
-      if (m.enabled) {
+      if (m.enabled && m.upstream_model_id) {
         map[m.upstream_model_id] = m;
       }
     }
@@ -157,11 +155,11 @@ export function ChannelEditorDialog({
   const [fetchNotice, setFetchNotice] = useState<string>("");
   const [modelSearch, setModelSearch] = useState("");
   const [capabilityFilter, setCapabilityFilter] = useState<
-    "all" | GatewayCapability
+    "all" | API.GatewayCapability
   >("all");
   const [onlySelected, setOnlySelected] = useState(false);
   const [manualModelID, setManualModelID] = useState("");
-  const [manualCap, setManualCap] = useState<GatewayCapability>("chat");
+  const [manualCap, setManualCap] = useState<API.GatewayCapability>("chat");
 
   const filteredPresets = useMemo(() => {
     const q = presetSearch.trim().toLowerCase();
@@ -171,9 +169,9 @@ export function ChannelEditorDialog({
       }
       if (!q) return true;
       return (
-        p.name.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q) ||
-        p.subtitle.toLowerCase().includes(q)
+        (p.name ?? "").toLowerCase().includes(q) ||
+        (p.id ?? "").toLowerCase().includes(q) ||
+        (p.subtitle ?? "").toLowerCase().includes(q)
       );
     });
   }, [presets, presetCategory, presetSearch]);
@@ -181,13 +179,13 @@ export function ChannelEditorDialog({
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
     return catalogModels.filter((m) => {
-      if (onlySelected && !selectedMap[m.id]) return false;
+      if (onlySelected && !selectedMap[m.id ?? ""]) return false;
       if (capabilityFilter !== "all" && m.capability !== capabilityFilter) {
         return false;
       }
       if (!q) return true;
       return (
-        m.id.toLowerCase().includes(q) ||
+        (m.id ?? "").toLowerCase().includes(q) ||
         (m.display_name ?? "").toLowerCase().includes(q) ||
         (m.logical_code ?? "").toLowerCase().includes(q)
       );
@@ -198,11 +196,11 @@ export function ChannelEditorDialog({
   const isCustom = selectedPreset?.id === "compatible";
   const isAKSK = selectedPreset?.auth_mode === "ak_sk";
 
-  function choosePreset(preset: GatewayProviderPreset) {
+  function choosePreset(preset: API.ProviderPreset) {
     setSelectedPreset(preset);
-    setName(preset.id === "compatible" ? "" : preset.name);
-    setBaseURL(preset.default_base_url);
-    setApiFormat(preset.api_format);
+    setName(preset.id === "compatible" ? "" : (preset.name ?? ""));
+    setBaseURL(preset.default_base_url ?? "");
+    setApiFormat(preset.api_format ?? "openai");
     setCatalogModels(preset.curated_models ?? []);
     setSelectedMap({});
     setFetchNotice("");
@@ -228,24 +226,28 @@ export function ChannelEditorDialog({
     setFetching(true);
     setFetchNotice("");
     try {
-      const res = await fetchGatewayChannelModels({
-        ...(initialChannel?.id ? { channel_id: initialChannel.id } : {}),
-        preset_id: selectedPreset?.id ?? "compatible",
-        api_format: apiFormat,
-        base_url: baseURL.trim(),
-        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
-        ...(accessKeyID.trim() ? { access_key_id: accessKeyID.trim() } : {}),
-        ...(secretKey.trim() ? { secret_key: secretKey.trim() } : {}),
-        allow_private_network: allowPrivate,
-      });
+      const res = await fetchAiGatewayChannelModels(
+        {
+          ...(initialChannel?.id ? { channel_id: initialChannel.id } : {}),
+          preset_id: selectedPreset?.id ?? "compatible",
+          api_format: apiFormat as API.APIFormat,
+          base_url: baseURL.trim(),
+          ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+          ...(accessKeyID.trim() ? { access_key_id: accessKeyID.trim() } : {}),
+          ...(secretKey.trim() ? { secret_key: secretKey.trim() } : {}),
+          allow_private_network: allowPrivate,
+        },
+        { timeout: 30_000 },
+      );
+      const discovered = res.models ?? [];
       // Merge newly fetched models while preserving any manually added or already selected models.
       setCatalogModels((prev) => {
-        const byID = new Map<string, GatewayCatalogModel>();
-        for (const m of res.models) {
-          byID.set(m.id.toLowerCase(), m);
+        const byID = new Map<string, API.CatalogModel>();
+        for (const m of discovered) {
+          if (m.id) byID.set(m.id.toLowerCase(), m);
         }
         for (const old of prev) {
-          if (selectedMap[old.id] && !byID.has(old.id.toLowerCase())) {
+          if (old.id && selectedMap[old.id] && !byID.has(old.id.toLowerCase())) {
             byID.set(old.id.toLowerCase(), old);
           }
         }
@@ -255,7 +257,7 @@ export function ChannelEditorDialog({
         setFetchNotice(res.warning);
       } else {
         setFetchNotice(
-          `连接成功，已拉取 ${res.models.length} 个可用模型，勾选即可启用`,
+          `连接成功，已拉取 ${discovered.length} 个可用模型，勾选即可启用`,
         );
       }
     } catch (err) {
@@ -267,14 +269,16 @@ export function ChannelEditorDialog({
     }
   }
 
-  function toggleModel(item: GatewayCatalogModel, checked: boolean) {
+  function toggleModel(item: API.CatalogModel, checked: boolean) {
+    const id = item.id ?? "";
+    if (!id) return;
     setSelectedMap((prev) => {
       const next = { ...prev };
       if (checked) {
-        next[item.id] = {
-          upstream_model_id: item.id,
+        next[id] = {
+          upstream_model_id: id,
           logical_code: item.logical_code,
-          display_name: item.display_name || item.id,
+          display_name: item.display_name || id,
           capability: item.capability,
           protocol: item.protocol || undefined,
           enabled: true,
@@ -283,7 +287,7 @@ export function ChannelEditorDialog({
           purchase_price: item.price_reference,
         };
       } else {
-        delete next[item.id];
+        delete next[id];
       }
       return next;
     });
@@ -293,11 +297,13 @@ export function ChannelEditorDialog({
     setSelectedMap((prev) => {
       const next = { ...prev };
       for (const item of filteredModels) {
+        const id = item.id ?? "";
+        if (!id) continue;
         if (checked) {
-          next[item.id] = {
-            upstream_model_id: item.id,
+          next[id] = {
+            upstream_model_id: id,
             logical_code: item.logical_code,
-            display_name: item.display_name || item.id,
+            display_name: item.display_name || id,
             capability: item.capability,
             protocol: item.protocol || undefined,
             enabled: true,
@@ -306,7 +312,7 @@ export function ChannelEditorDialog({
             purchase_price: item.price_reference,
           };
         } else {
-          delete next[item.id];
+          delete next[id];
         }
       }
       return next;
@@ -316,15 +322,14 @@ export function ChannelEditorDialog({
   function handleAddManualModel() {
     const id = manualModelID.trim();
     if (!id) return;
-    const item: GatewayCatalogModel = {
+    const item: API.CatalogModel = {
       id,
       display_name: id,
       capability: manualCap,
-      protocol: "",
       source: "manual",
     };
     setCatalogModels((prev) => {
-      if (prev.some((m) => m.id.toLowerCase() === id.toLowerCase())) {
+      if (prev.some((m) => (m.id ?? "").toLowerCase() === id.toLowerCase())) {
         return prev;
       }
       return [item, ...prev];
@@ -350,10 +355,10 @@ export function ChannelEditorDialog({
     }
     setSaving(true);
     try {
-      await saveGatewayChannel(initialChannel?.id, {
+      const payload: API.SaveChannelInput = {
         name: name.trim() || selectedPreset?.name || baseURL.trim(),
         preset_id: selectedPreset?.id ?? "compatible",
-        api_format: apiFormat,
+        api_format: apiFormat as API.APIFormat,
         base_url: baseURL.trim(),
         enabled: initialChannel?.enabled ?? true,
         extra_config: {
@@ -366,7 +371,12 @@ export function ChannelEditorDialog({
         max_concurrency: Number(maxConcurrency) || 16,
         rpm_limit: Number(rpmLimit) || 600,
         selected_models: Object.values(selectedMap),
-      });
+      };
+      if (initialChannel?.id) {
+        await updateAiGatewayChannel({ id: initialChannel.id }, payload);
+      } else {
+        await createAiGatewayChannel(payload);
+      }
       toast.success(
         isEdit
           ? "供应商配置与模型已更新"
@@ -789,7 +799,7 @@ export function ChannelEditorDialog({
                   />
                   <Select
                     value={manualCap}
-                    onValueChange={(v) => setManualCap(v as GatewayCapability)}
+                    onValueChange={(v) => setManualCap(v as API.GatewayCapability)}
                   >
                     <SelectTrigger className="w-24 text-xs">
                       <SelectValue />
@@ -821,11 +831,12 @@ export function ChannelEditorDialog({
                     </div>
                   ) : (
                     filteredModels.map((item) => {
-                      const checked = Boolean(selectedMap[item.id]);
+                      const itemID = item.id ?? "";
+                      const checked = Boolean(selectedMap[itemID]);
                       const ctxLabel = formatContext(item.context_window);
                       return (
                         <label
-                          key={item.id}
+                          key={itemID}
                           className="hover:bg-muted/40 flex cursor-pointer items-center gap-3 px-3.5 py-2.5"
                         >
                           <Checkbox
@@ -837,11 +848,13 @@ export function ChannelEditorDialog({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                               <span className="truncate text-sm font-medium">
-                                {item.display_name || item.id}
+                                {item.display_name || itemID}
                               </span>
                               <Badge variant="outline" className="text-[11px]">
-                                {capabilityLabels[item.capability] ??
-                                  item.capability}
+                                {item.capability
+                                  ? (capabilityLabels[item.capability] ??
+                                    item.capability)
+                                  : "—"}
                               </Badge>
                               {ctxLabel && (
                                 <Badge

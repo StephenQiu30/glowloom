@@ -33,29 +33,125 @@ export async function setAiProjectBudget(
   });
 }
 
-/** 读取模型、路由与脱敏账号池 GET /api/ai/admin/configuration */
-export async function readAiConfiguration(options?: RequestOptions) {
-  return request<Record<string, any>>("/api/ai/admin/configuration", {
+/** 获取所有已接入供应商渠道 GET /api/ai/admin/channels */
+export async function listAiGatewayChannels(options?: RequestOptions) {
+  return request<API.GatewayChannelsResponse>("/api/ai/admin/channels", {
     method: "GET",
     ...(options || {}),
   });
 }
 
-/** 调整账号可用状态 PUT /api/ai/admin/credentials/${param0} */
-export async function changeAiCredentialState(
+/** 新增供应商渠道并绑定已选模型 POST /api/ai/admin/channels */
+export async function createAiGatewayChannel(
+  body: API.SaveChannelInput,
+  options?: RequestOptions,
+) {
+  return request<API.Channel>("/api/ai/admin/channels", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 更新供应商渠道及其绑定模型 PUT /api/ai/admin/channels/${param0} */
+export async function updateAiGatewayChannel(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.changeAiCredentialStateParams,
-  body: Record<string, any>,
+  params: API.updateAiGatewayChannelParams,
+  body: API.SaveChannelInput,
   options?: RequestOptions,
 ) {
   const { id: param0, ...queryParams } = params;
-  return request<any>(`/api/ai/admin/credentials/${param0}`, {
+  return request<API.Channel>(`/api/ai/admin/channels/${param0}`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
     },
     params: { ...queryParams },
     data: body,
+    ...(options || {}),
+  });
+}
+
+/** 删除供应商渠道 DELETE /api/ai/admin/channels/${param0} */
+export async function deleteAiGatewayChannel(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.deleteAiGatewayChannelParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<any>(`/api/ai/admin/channels/${param0}`, {
+    method: "DELETE",
+    params: { ...queryParams },
+    ...(options || {}),
+  });
+}
+
+/** 为渠道新增或轮换凭据密钥 POST /api/ai/admin/channels/${param0}/credentials */
+export async function addAiGatewayChannelCredential(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.addAiGatewayChannelCredentialParams,
+  body: API.GatewayAddCredentialRequest,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.Credential>(
+    `/api/ai/admin/channels/${param0}/credentials`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 调整渠道凭据状态与权重配额 PUT /api/ai/admin/channels/${param0}/credentials/${param1} */
+export async function updateAiGatewayChannelCredential(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.updateAiGatewayChannelCredentialParams,
+  body: API.GatewayUpdateCredentialRequest,
+  options?: RequestOptions,
+) {
+  const { id: param0, cred_id: param1, ...queryParams } = params;
+  return request<any>(
+    `/api/ai/admin/channels/${param0}/credentials/${param1}`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 实时探测并拉取供应商可用模型列表 POST /api/ai/admin/channels/fetch-models */
+export async function fetchAiGatewayChannelModels(
+  body: API.GatewayFetchModelsRequest,
+  options?: RequestOptions,
+) {
+  return request<API.DiscoveryResponse>("/api/ai/admin/channels/fetch-models", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 读取模型、路由与脱敏账号池 GET /api/ai/admin/configuration */
+export async function readAiConfiguration(options?: RequestOptions) {
+  return request<Record<string, any>>("/api/ai/admin/configuration", {
+    method: "GET",
     ...(options || {}),
   });
 }
@@ -232,30 +328,23 @@ export async function searchAiCreditRecipients(
   });
 }
 
-/** 保存未启用的模型预设与销售价 POST /api/ai/admin/models */
-export async function prepareAiModel(
-  body: Record<string, any>,
-  options?: RequestOptions,
-) {
-  return request<any>("/api/ai/admin/models", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
+/** 获取统一逻辑模型及多渠道路由 GET /api/ai/admin/models */
+export async function listAiGatewayModels(options?: RequestOptions) {
+  return request<API.GatewayLogicalModelsResponse>("/api/ai/admin/models", {
+    method: "GET",
     ...(options || {}),
   });
 }
 
-/** 发布模型售价 PUT /api/ai/admin/models/${param0}/price */
-export async function publishAiModelSale(
+/** 更新逻辑模型开关、定价与路由优先级 PUT /api/ai/admin/models/${param0} */
+export async function updateAiGatewayModel(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.publishAiModelSaleParams,
-  body: API.SaleChange,
+  params: API.updateAiGatewayModelParams,
+  body: API.UpdateLogicalModelInput,
   options?: RequestOptions,
 ) {
   const { id: param0, ...queryParams } = params;
-  return request<API.Model>(`/api/ai/admin/models/${param0}/price`, {
+  return request<any>(`/api/ai/admin/models/${param0}`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -266,104 +355,10 @@ export async function publishAiModelSale(
   });
 }
 
-/** 预览模型单次销售积分 POST /api/ai/admin/models/${param0}/price/preview */
-export async function previewAiModelSale(
-  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.previewAiModelSaleParams,
-  body: API.salePreviewInput,
-  options?: RequestOptions,
-) {
-  const { id: param0, ...queryParams } = params;
-  return request<API.salePreview>(
-    `/api/ai/admin/models/${param0}/price/preview`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      params: { ...queryParams },
-      data: body,
-      ...(options || {}),
-    },
-  );
-}
-
-/** 按供应商或自定义费率一次准备模型及渠道 POST /api/ai/admin/onboarding */
-export async function prepareAiOnboarding(
-  body: API.ModelPreparation,
-  options?: RequestOptions,
-) {
-  return request<API.OnboardingReview>("/api/ai/admin/onboarding", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
-    ...(options || {}),
-  });
-}
-
-/** 读取候选的验证计划或回执 GET /api/ai/admin/onboarding/${param0} */
-export async function getAiOnboarding(
-  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.getAiOnboardingParams,
-  options?: RequestOptions,
-) {
-  const { id: param0, ...queryParams } = params;
-  return request<API.OnboardingReview>(`/api/ai/admin/onboarding/${param0}`, {
+/** 获取内置供应商预设目录 GET /api/ai/admin/presets */
+export async function listAiGatewayPresets(options?: RequestOptions) {
+  return request<API.GatewayPresetsResponse>("/api/ai/admin/presets", {
     method: "GET",
-    params: { ...queryParams },
-    ...(options || {}),
-  });
-}
-
-/** 回退已启用候选 POST /api/ai/admin/onboarding/${param0}/rollback */
-export async function rollbackAiOnboarding(
-  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.rollbackAiOnboardingParams,
-  options?: RequestOptions,
-) {
-  const { id: param0, ...queryParams } = params;
-  return request<any>(`/api/ai/admin/onboarding/${param0}/rollback`, {
-    method: "POST",
-    params: { ...queryParams },
-    ...(options || {}),
-  });
-}
-
-/** 确认预算并提交密钥验证 POST /api/ai/admin/onboarding/${param0}/verify */
-export async function verifyAiOnboarding(
-  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.verifyAiOnboardingParams,
-  body: Record<string, any>,
-  options?: RequestOptions,
-) {
-  const { id: param0, ...queryParams } = params;
-  return request<API.OnboardingReview>(
-    `/api/ai/admin/onboarding/${param0}/verify`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      params: { ...queryParams },
-      data: body,
-      ...(options || {}),
-    },
-  );
-}
-
-/** 依审核预设准备无密钥验证候选 POST /api/ai/admin/onboarding/preset */
-export async function prepareAiOnboardingPreset(
-  body: API.PresetPreparation,
-  options?: RequestOptions,
-) {
-  return request<API.OnboardingReview>("/api/ai/admin/onboarding/preset", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
     ...(options || {}),
   });
 }
@@ -383,13 +378,13 @@ export async function reconcileAiRequest(
   });
 }
 
-/** 查看最近的网关请求或按请求编号查询 GET /api/ai/admin/requests */
+/** 查看统一网关请求日志 GET /api/ai/admin/requests */
 export async function listAiGatewayRequests(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
   params: API.listAiGatewayRequestsParams,
   options?: RequestOptions,
 ) {
-  return request<API.RequestLogRow[]>("/api/ai/admin/requests", {
+  return request<API.GatewayRequestLogsResponse>("/api/ai/admin/requests", {
     method: "GET",
     params: {
       ...params,
@@ -398,114 +393,54 @@ export async function listAiGatewayRequests(
   });
 }
 
-/** 保存采购路由与验证计划 POST /api/ai/admin/routes */
-export async function prepareAiRoute(
-  body: API.RoutePreparation,
-  options?: RequestOptions,
-) {
-  return request<API.OnboardingReview>("/api/ai/admin/routes", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
-    ...(options || {}),
-  });
-}
-
-/** 发布渠道采购价 PUT /api/ai/admin/routes/${param0}/price */
-export async function publishAiRoutePurchase(
+/** 查看单条网关请求及 Attempt 链路详情 GET /api/ai/admin/requests/${param0} */
+export async function getAiGatewayRequest(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.publishAiRoutePurchaseParams,
-  body: API.SaleChange,
+  params: API.getAiGatewayRequestParams,
   options?: RequestOptions,
 ) {
   const { id: param0, ...queryParams } = params;
-  return request<API.Route>(`/api/ai/admin/routes/${param0}/price`, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-    },
+  return request<API.RequestLogRecord>(`/api/ai/admin/requests/${param0}`, {
+    method: "GET",
     params: { ...queryParams },
-    data: body,
     ...(options || {}),
   });
-}
-
-/** 删除选定的供应商渠道 POST /api/ai/admin/routes/delete */
-export async function deleteAiRoutes(
-  body: API.DeleteRoutesInput,
-  options?: RequestOptions,
-) {
-  return request<any>("/api/ai/admin/routes/delete", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
-    ...(options || {}),
-  });
-}
-
-/** 验证新 Key 的型号权限后轮换账号凭据 POST /api/ai/admin/supplier-accounts/${param0}/rotate */
-export async function rotateAiSupplierAccount(
-  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.rotateAiSupplierAccountParams,
-  body: API.RotateAccountInput,
-  options?: RequestOptions,
-) {
-  const { id: param0, ...queryParams } = params;
-  return request<any>(`/api/ai/admin/supplier-accounts/${param0}/rotate`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    params: { ...queryParams },
-    data: body,
-    ...(options || {}),
-  });
-}
-
-/** 只读验证账号并获取型号授权 POST /api/ai/admin/supplier-accounts/discover */
-export async function discoverAiSupplierAccount(
-  body: API.AccountDiscovery,
-  options?: RequestOptions,
-) {
-  return request<API.DiscoveryResult>(
-    "/api/ai/admin/supplier-accounts/discover",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      data: body,
-      ...(options || {}),
-    },
-  );
-}
-
-/** 一次接入供应商账号下的多个型号 POST /api/ai/admin/supplier-accounts/onboard */
-export async function onboardAiSupplierAccount(
-  body: API.AccountOnboarding,
-  options?: RequestOptions,
-) {
-  return request<API.AccountBinding[]>(
-    "/api/ai/admin/supplier-accounts/onboard",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      data: body,
-      ...(options || {}),
-    },
-  );
 }
 
 /** 读取统一模型账单 GET /api/ai/bills */
 export async function listAiBills(options?: RequestOptions) {
   return request<Record<string, any>>("/api/ai/bills", {
     method: "GET",
+    ...(options || {}),
+  });
+}
+
+/** OpenAI Chat 兼容统一对话接口 POST /api/ai/chat/completions */
+export async function createAiChatCompletion(
+  body: Record<string, any>,
+  options?: RequestOptions,
+) {
+  return request<Record<string, any>>("/api/ai/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** OpenAI Embeddings 兼容统一向量接口 POST /api/ai/embeddings */
+export async function createAiEmbedding(
+  body: Record<string, any>,
+  options?: RequestOptions,
+) {
+  return request<Record<string, any>>("/api/ai/embeddings", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
     ...(options || {}),
   });
 }
@@ -539,36 +474,7 @@ export async function revokeAiIntegrationGrant(
   });
 }
 
-/** 读取原调用和结算事实 GET /api/ai/requests/${param0} */
-export async function readAiRequest(
-  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.readAiRequestParams,
-  options?: RequestOptions,
-) {
-  const { id: param0, ...queryParams } = params;
-  return request<Record<string, any>>(`/api/ai/requests/${param0}`, {
-    method: "GET",
-    params: { ...queryParams },
-    ...(options || {}),
-  });
-}
-
-/** OpenAI Chat 原生调用 POST /api/ai/chat/completions */
-export async function createAiChatCompletion(
-  body: Record<string, any>,
-  options?: RequestOptions,
-) {
-  return request<Record<string, any>>("/api/ai/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    data: body,
-    ...(options || {}),
-  });
-}
-
-/** Anthropic Messages 原生调用 POST /api/ai/messages */
+/** Anthropic Messages 兼容统一推理接口 POST /api/ai/messages */
 export async function createAiMessage(
   body: Record<string, any>,
   options?: RequestOptions,
@@ -583,7 +489,7 @@ export async function createAiMessage(
   });
 }
 
-/** 列出调用凭据允许的原生协议模型 GET /api/ai/models */
+/** 列出统一网关已启用的可用模型 GET /api/ai/models */
 export async function listAiIntegrationModels(options?: RequestOptions) {
   return request<Record<string, any>>("/api/ai/models", {
     method: "GET",
@@ -591,7 +497,21 @@ export async function listAiIntegrationModels(options?: RequestOptions) {
   });
 }
 
-/** OpenAI Responses 原生调用 POST /api/ai/responses */
+/** 读取原调用和结算事实 GET /api/ai/requests/${param0} */
+export async function readAiRequest(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.readAiRequestParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<Record<string, any>>(`/api/ai/requests/${param0}`, {
+    method: "GET",
+    params: { ...queryParams },
+    ...(options || {}),
+  });
+}
+
+/** OpenAI Responses 兼容统一推理接口 POST /api/ai/responses */
 export async function createAiResponse(
   body: Record<string, any>,
   options?: RequestOptions,

@@ -103,34 +103,18 @@ func (h *HTTPHandler) authenticateInference(c *gin.Context) (CallContext, error)
 
 // --- Admin Endpoints (BeefTV-Style Foolproof Config) ---
 
-// listPresets godoc
-// @Summary 获取内置供应商预设目录
-// @Tags AI Gateway
-// @ID listAiGatewayPresets
-// @Produce json
-// @Success 200 {object} map[string]any
-// @Router /api/ai/admin/presets [get]
-func (h *HTTPHandler) listPresets(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"presets": catalog.BuiltinPresets()})
+// GatewayPresetsResponse lists all built-in provider presets.
+type GatewayPresetsResponse struct {
+	Presets []model.ProviderPreset `json:"presets"`
 }
 
-// listChannels godoc
-// @Summary 获取所有已接入供应商渠道
-// @Tags AI Gateway
-// @ID listAiGatewayChannels
-// @Produce json
-// @Success 200 {object} map[string]any
-// @Router /api/ai/admin/channels [get]
-func (h *HTTPHandler) listChannels(c *gin.Context) {
-	channels, err := h.Service.Store.ListChannels(c.Request.Context())
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"channels": channels})
+// GatewayChannelsResponse lists all configured provider channels.
+type GatewayChannelsResponse struct {
+	Channels []model.Channel `json:"channels"`
 }
 
-type fetchModelsBody struct {
+// GatewayFetchModelsRequest probes a provider endpoint for available models.
+type GatewayFetchModelsRequest struct {
 	ChannelID    string            `json:"channel_id,omitempty"`
 	PresetID     string            `json:"preset_id,omitempty"`
 	APIFormat    model.APIFormat   `json:"api_format,omitempty"`
@@ -142,17 +126,77 @@ type fetchModelsBody struct {
 	AllowPrivate bool              `json:"allow_private_network,omitempty"`
 }
 
+// GatewayAddCredentialRequest creates or rotates a channel credential.
+type GatewayAddCredentialRequest struct {
+	Name               string `json:"name,omitempty"`
+	APIKey             string `json:"api_key,omitempty"`
+	AccessKeyID        string `json:"access_key_id,omitempty"`
+	SecretKey          string `json:"secret_key,omitempty"`
+	QuotaGroup         string `json:"quota_group,omitempty"`
+	MaxConcurrency     int    `json:"max_concurrency,omitempty"`
+	RPMLimit           int    `json:"rpm_limit,omitempty"`
+	Weight             int    `json:"weight,omitempty"`
+	RotateCredentialID string `json:"rotate_credential_id,omitempty"`
+}
+
+// GatewayUpdateCredentialRequest updates a channel credential's state and quotas.
+type GatewayUpdateCredentialRequest struct {
+	Name           string                `json:"name,omitempty"`
+	State          model.CredentialState `json:"state,omitempty"`
+	Weight         int                   `json:"weight,omitempty"`
+	MaxConcurrency int                   `json:"max_concurrency,omitempty"`
+	RPMLimit       int                   `json:"rpm_limit,omitempty"`
+	QuotaGroup     string                `json:"quota_group,omitempty"`
+}
+
+// GatewayLogicalModelsResponse lists all unified logical models and their routes.
+type GatewayLogicalModelsResponse struct {
+	Models []model.LogicalModel `json:"models"`
+}
+
+// GatewayRequestLogsResponse lists recent unified gateway request logs.
+type GatewayRequestLogsResponse struct {
+	Requests []model.RequestLogRecord `json:"requests"`
+}
+
+// listPresets godoc
+// @Summary 获取内置供应商预设目录
+// @Tags ai-gateway
+// @ID listAiGatewayPresets
+// @Produce json
+// @Success 200 {object} GatewayPresetsResponse
+// @Router /api/ai/admin/presets [get]
+func (h *HTTPHandler) listPresets(c *gin.Context) {
+	c.JSON(http.StatusOK, GatewayPresetsResponse{Presets: catalog.BuiltinPresets()})
+}
+
+// listChannels godoc
+// @Summary 获取所有已接入供应商渠道
+// @Tags ai-gateway
+// @ID listAiGatewayChannels
+// @Produce json
+// @Success 200 {object} GatewayChannelsResponse
+// @Router /api/ai/admin/channels [get]
+func (h *HTTPHandler) listChannels(c *gin.Context) {
+	channels, err := h.Service.Store.ListChannels(c.Request.Context())
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, GatewayChannelsResponse{Channels: channels})
+}
+
 // fetchChannelModels godoc
 // @Summary 实时探测并拉取供应商可用模型列表
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID fetchAiGatewayChannelModels
 // @Accept json
 // @Produce json
-// @Param body body object true "探测参数"
-// @Success 200 {object} map[string]any
+// @Param body body GatewayFetchModelsRequest true "探测参数"
+// @Success 200 {object} catalog.DiscoveryResponse
 // @Router /api/ai/admin/channels/fetch-models [post]
 func (h *HTTPHandler) fetchChannelModels(c *gin.Context) {
-	var body fetchModelsBody
+	var body GatewayFetchModelsRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
 		return
@@ -210,12 +254,12 @@ func (h *HTTPHandler) fetchChannelModels(c *gin.Context) {
 
 // createChannel godoc
 // @Summary 新增供应商渠道并绑定已选模型
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID createAiGatewayChannel
 // @Accept json
 // @Produce json
-// @Param body body object true "渠道配置"
-// @Success 201 {object} map[string]any
+// @Param body body catalog.SaveChannelInput true "渠道配置"
+// @Success 201 {object} model.Channel
 // @Router /api/ai/admin/channels [post]
 func (h *HTTPHandler) createChannel(c *gin.Context) {
 	var body catalog.SaveChannelInput
@@ -234,13 +278,13 @@ func (h *HTTPHandler) createChannel(c *gin.Context) {
 
 // updateChannel godoc
 // @Summary 更新供应商渠道及其绑定模型
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID updateAiGatewayChannel
 // @Accept json
 // @Produce json
 // @Param id path string true "渠道 ID"
-// @Param body body object true "渠道更新内容"
-// @Success 200 {object} map[string]any
+// @Param body body catalog.SaveChannelInput true "渠道更新内容"
+// @Success 200 {object} model.Channel
 // @Router /api/ai/admin/channels/{id} [put]
 func (h *HTTPHandler) updateChannel(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
@@ -264,7 +308,7 @@ func (h *HTTPHandler) updateChannel(c *gin.Context) {
 
 // deleteChannel godoc
 // @Summary 删除供应商渠道
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID deleteAiGatewayChannel
 // @Param id path string true "渠道 ID"
 // @Success 204
@@ -284,13 +328,13 @@ func (h *HTTPHandler) deleteChannel(c *gin.Context) {
 
 // addCredential godoc
 // @Summary 为渠道新增或轮换凭据密钥
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID addAiGatewayChannelCredential
 // @Accept json
 // @Produce json
 // @Param id path string true "渠道 ID"
-// @Param body body object true "凭据参数"
-// @Success 201 {object} map[string]any
+// @Param body body GatewayAddCredentialRequest true "凭据参数"
+// @Success 201 {object} model.Credential
 // @Router /api/ai/admin/channels/{id}/credentials [post]
 func (h *HTTPHandler) addCredential(c *gin.Context) {
 	channelID, err := uuid.Parse(c.Param("id"))
@@ -298,17 +342,7 @@ func (h *HTTPHandler) addCredential(c *gin.Context) {
 		writeError(c, fmt.Errorf("%w: invalid channel id", model.ErrInvalid))
 		return
 	}
-	var body struct {
-		Name               string `json:"name"`
-		APIKey             string `json:"api_key"`
-		AccessKeyID        string `json:"access_key_id"`
-		SecretKey          string `json:"secret_key"`
-		QuotaGroup         string `json:"quota_group"`
-		MaxConcurrency     int    `json:"max_concurrency"`
-		RPMLimit           int    `json:"rpm_limit"`
-		Weight             int    `json:"weight"`
-		RotateCredentialID string `json:"rotate_credential_id"`
-	}
+	var body GatewayAddCredentialRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
 		return
@@ -343,13 +377,13 @@ func (h *HTTPHandler) addCredential(c *gin.Context) {
 
 // updateCredential godoc
 // @Summary 调整渠道凭据状态与权重配额
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID updateAiGatewayChannelCredential
 // @Accept json
 // @Produce json
 // @Param id path string true "渠道 ID"
 // @Param cred_id path string true "凭据 ID"
-// @Param body body object true "凭据状态"
+// @Param body body GatewayUpdateCredentialRequest true "凭据状态"
 // @Success 204
 // @Router /api/ai/admin/channels/{id}/credentials/{cred_id} [put]
 func (h *HTTPHandler) updateCredential(c *gin.Context) {
@@ -363,14 +397,7 @@ func (h *HTTPHandler) updateCredential(c *gin.Context) {
 		writeError(c, fmt.Errorf("%w: invalid credential id", model.ErrInvalid))
 		return
 	}
-	var body struct {
-		Name           string                `json:"name"`
-		State          model.CredentialState `json:"state"`
-		Weight         int                   `json:"weight"`
-		MaxConcurrency int                   `json:"max_concurrency"`
-		RPMLimit       int                   `json:"rpm_limit"`
-		QuotaGroup     string                `json:"quota_group"`
-	}
+	var body GatewayUpdateCredentialRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
 		return
@@ -384,10 +411,10 @@ func (h *HTTPHandler) updateCredential(c *gin.Context) {
 
 // listModels godoc
 // @Summary 获取统一逻辑模型及多渠道路由
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID listAiGatewayModels
 // @Produce json
-// @Success 200 {object} map[string]any
+// @Success 200 {object} GatewayLogicalModelsResponse
 // @Router /api/ai/admin/models [get]
 func (h *HTTPHandler) listModels(c *gin.Context) {
 	models, err := h.Service.Store.ListLogicalModels(c.Request.Context(), false)
@@ -395,17 +422,17 @@ func (h *HTTPHandler) listModels(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"models": models})
+	c.JSON(http.StatusOK, GatewayLogicalModelsResponse{Models: models})
 }
 
 // updateModel godoc
 // @Summary 更新逻辑模型开关、定价与路由优先级
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID updateAiGatewayModel
 // @Accept json
 // @Produce json
 // @Param id path string true "逻辑模型 ID"
-// @Param body body object true "模型与路由更新"
+// @Param body body catalog.UpdateLogicalModelInput true "模型与路由更新"
 // @Success 204
 // @Router /api/ai/admin/models/{id} [put]
 func (h *HTTPHandler) updateModel(c *gin.Context) {
@@ -428,10 +455,13 @@ func (h *HTTPHandler) updateModel(c *gin.Context) {
 
 // listRequests godoc
 // @Summary 查看统一网关请求日志
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID listAiGatewayRequests
 // @Produce json
-// @Success 200 {object} map[string]any
+// @Param id query string false "请求 ID"
+// @Param model query string false "模型编码"
+// @Param state query string false "状态"
+// @Success 200 {object} GatewayRequestLogsResponse
 // @Router /api/ai/admin/requests [get]
 func (h *HTTPHandler) listRequests(c *gin.Context) {
 	var filterID *uuid.UUID
@@ -448,16 +478,16 @@ func (h *HTTPHandler) listRequests(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"requests": items})
+	c.JSON(http.StatusOK, GatewayRequestLogsResponse{Requests: items})
 }
 
 // getRequest godoc
 // @Summary 查看单条网关请求及 Attempt 链路详情
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID getAiGatewayRequest
 // @Produce json
 // @Param id path string true "请求 ID"
-// @Success 200 {object} map[string]any
+// @Success 200 {object} model.RequestLogRecord
 // @Router /api/ai/admin/requests/{id} [get]
 func (h *HTTPHandler) getRequest(c *gin.Context) {
 	id, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
@@ -477,7 +507,7 @@ func (h *HTTPHandler) getRequest(c *gin.Context) {
 
 // inferenceListModels godoc
 // @Summary 列出统一网关已启用的可用模型
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID listAiIntegrationModels
 // @Produce json
 // @Success 200 {object} map[string]any
@@ -508,7 +538,7 @@ func (h *HTTPHandler) inferenceListModels(c *gin.Context) {
 
 // inferenceChatCompletions godoc
 // @Summary OpenAI Chat 兼容统一对话接口
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID createAiChatCompletion
 // @Accept json
 // @Produce json
@@ -604,7 +634,7 @@ func (h *HTTPHandler) inferenceChatCompletions(c *gin.Context) {
 
 // inferenceResponses godoc
 // @Summary OpenAI Responses 兼容统一推理接口
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID createAiResponse
 // @Accept json
 // @Produce json
@@ -671,7 +701,7 @@ func (h *HTTPHandler) inferenceResponses(c *gin.Context) {
 
 // inferenceMessages godoc
 // @Summary Anthropic Messages 兼容统一推理接口
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID createAiMessage
 // @Accept json
 // @Produce json
@@ -800,7 +830,7 @@ func (h *HTTPHandler) inferenceMessages(c *gin.Context) {
 
 // inferenceEmbeddings godoc
 // @Summary OpenAI Embeddings 兼容统一向量接口
-// @Tags AI Gateway
+// @Tags ai-gateway
 // @ID createAiEmbedding
 // @Accept json
 // @Produce json

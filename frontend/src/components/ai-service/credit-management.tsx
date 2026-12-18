@@ -29,11 +29,15 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/feedback/notification";
 import { CreditAccounts } from "./credit-accounts";
 import { CreditGrants } from "./credit-grants";
-import { CreditsForm, ReconciliationForm } from "./admin-forms";
+import { readAiConfiguration } from "@/api/aiGateway";
+import {
+  CreditsForm,
+  ReconciliationForm,
+  type UnknownReconciliationRow,
+} from "./admin-forms";
 import { AiServiceTable } from "./admin-table";
 import { AiServiceAction } from "./admin-action";
 import { mutationMessage } from "./mutation-message";
-import { loadAiServiceConfiguration } from "@/lib/ai-service-admin";
 import { getSessionGeneration, RequestError } from "@/lib/request";
 import type { RunMutation } from "./admin-fields";
 import { Loading, ReadState } from "@/components/insights/shared";
@@ -57,7 +61,13 @@ export function CreditManagement({ actorID }: { actorID: string }) {
     tab === "reconcile"
       ? ["credit-reconciliation", actorID, getSessionGeneration(), revision]
       : null,
-    () => loadAiServiceConfiguration(),
+    async () => {
+      const config = await readAiConfiguration();
+      const unknown = Array.isArray(config?.unknown)
+        ? (config.unknown as UnknownReconciliationRow[])
+        : [];
+      return { unknown };
+    },
   );
   const denied =
     error instanceof RequestError && [401, 403].includes(error.status);
