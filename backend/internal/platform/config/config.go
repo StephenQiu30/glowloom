@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/spf13/viper"
 )
@@ -70,7 +69,6 @@ type Config struct {
 	SMTPFromEmail                  string
 	SMTPFromName                   string
 	IdentitySessionV2Enabled       bool
-	IdentityLegacyUpgradeUntil     time.Time
 	IdentityJWTPrivateKey          string
 	IdentityJWTVerifyKeys          string
 	IdentityJWTActiveKID           string
@@ -172,7 +170,6 @@ func Load() (Config, error) {
 		SMTPFromEmail:                  strings.TrimSpace(v.GetString("SMTP_FROM_EMAIL")),
 		SMTPFromName:                   strings.TrimSpace(v.GetString("SMTP_FROM_NAME")),
 		IdentitySessionV2Enabled:       v.GetBool("GLOWLOOM_IDENTITY_SESSION_V2_ENABLED"),
-		IdentityLegacyUpgradeUntil:     v.GetTime("GLOWLOOM_IDENTITY_LEGACY_UPGRADE_UNTIL"),
 		IdentityJWTPrivateKey:          strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_PRIVATE_KEY")),
 		IdentityJWTVerifyKeys:          strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS")),
 		IdentityJWTActiveKID:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_ACTIVE_KID")),
@@ -194,13 +191,6 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.CreditServiceCallers = callers
-	if raw := strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_LEGACY_UPGRADE_UNTIL")); raw != "" {
-		deadline, err := time.Parse(time.RFC3339, raw)
-		if err != nil {
-			return Config{}, fmt.Errorf("%w: legacy upgrade deadline must be RFC3339", ErrInvalid)
-		}
-		cfg.IdentityLegacyUpgradeUntil = deadline
-	}
 	if err := cfg.configureStorage(v.GetString); err != nil {
 		return Config{}, err
 	}

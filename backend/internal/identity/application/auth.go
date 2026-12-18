@@ -41,7 +41,6 @@ type AuthTx interface {
 	CleanupExpiredRefresh(time.Time, int) (int, error)
 	InsertSession(domain.AuthSession) error
 	SetSessionSecurity(uuid.UUID, []byte) error
-	UpgradeLegacySession(uuid.UUID, uuid.UUID, []byte) error
 	ReauthenticateSession(uuid.UUID, int64, time.Time) error
 	TouchSession(uuid.UUID, time.Time) error
 	RevokeSession(uuid.UUID, uuid.UUID, time.Time) error
@@ -52,10 +51,9 @@ type AuthTx interface {
 
 // Auth coordinates registration and server-authoritative authentication.
 type Auth struct {
-	now                func() time.Time
-	email              *emailRuntime
-	security           *sessionSecurity
-	legacyUpgradeUntil time.Time
+	now      func() time.Time
+	email    *emailRuntime
+	security *sessionSecurity
 }
 
 // AuthResult keeps transport credentials separate from public DTOs.
@@ -188,7 +186,7 @@ func (a *Auth) withSession(ctx context.Context, token string, execute func(AuthT
 			return err
 		}
 		now := a.now().UTC()
-		if !a.legacyWindowOpen(now) || session.ProtocolVersion == 2 || !session.Valid(user, now) {
+		if session.ProtocolVersion == 2 || !session.Valid(user, now) {
 			return ErrSessionInvalid
 		}
 		if a.email != nil && (user.EmailVerifiedAt.IsZero() || !a.sessionProofValid(token, session)) {

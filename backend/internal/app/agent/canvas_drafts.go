@@ -58,7 +58,7 @@ type appendCanvasDraftsInput struct {
 }
 
 func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
-	if b.canvasRuntime == nil || in.MaxMicros != 0 || in.Call.InputHash != domain.Hash(in.Input) {
+	if !b.hasCanvas() || in.MaxMicros != 0 || in.Call.InputHash != domain.Hash(in.Input) {
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
 	var input appendCanvasDraftsInput

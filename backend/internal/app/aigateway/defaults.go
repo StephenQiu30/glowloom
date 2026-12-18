@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -32,14 +31,6 @@ type modelDefaultsFingerprint struct {
 	ProjectID        uuid.UUID
 	ExpectedRevision int64
 	DefaultModels    map[string]string
-}
-
-type legacyModelDefaultsFingerprint struct {
-	Contract string
-	OrgID    uuid.UUID
-	Project  uuid.UUID
-	Revision int64
-	Models   map[string]string
 }
 
 // ReadModelDefaults reads the default model map under the workspace read lock.
@@ -108,7 +99,7 @@ func (d Defaults) SaveModelDefaults(ctx context.Context, a identity.Principal, i
 	return out, err
 }
 
-// replayModelDefaults accepts receipts from both earlier storage contracts.
+// replayModelDefaults returns a prior receipt stored in ai.project_command.
 func replayModelDefaults(tx *gorm.DB, actor identity.Principal, in workspace.ModelDefaultsChange, hash string, out *workspace.ModelDefaults) (bool, error) {
 	var stored struct {
 		InputHash string
@@ -118,63 +109,25 @@ func replayModelDefaults(tx *gorm.DB, actor identity.Principal, in workspace.Mod
 	if q.Error != nil {
 		return false, fmt.Errorf("read default models receipt: %w", q.Error)
 	}
-	if q.RowsAffected == 1 {
-		var receipt modelDefaultsReceipt
-		if err := json.Unmarshal(stored.Response, &receipt); err != nil {
-			return false, fmt.Errorf("decode default models receipt: %w", err)
-		}
-		if receipt.Defaults.ProjectID != uuid.Nil {
-			if stored.InputHash != hash {
-				return false, workspacesource.ErrIdempotencyConflict
-			}
-			*out = receipt.Defaults
-			return true, nil
-		}
-		// The flat gateway response retained all business inputs but omitted its transport request ID.
-		var previous workspace.ModelDefaults
-		if err := json.Unmarshal(stored.Response, &previous); err != nil {
-			return false, fmt.Errorf("decode earlier gateway default models receipt: %w", err)
-		}
-		if previous.ProjectID != in.ProjectID || previous.Revision != in.ExpectedRevision+1 ||
-			previous.DefaultModels == nil || !maps.Equal(previous.DefaultModels, in.DefaultModels) {
-			return false, workspacesource.ErrIdempotencyConflict
-		}
-		*out = previous
-		return true, nil
-	}
-	var legacy struct {
-		RequestHash string
-		StatusCode  int
-		Response    []byte
-	}
-	q = tx.Raw(`SELECT request_hash,status_code,response_body AS response FROM infra.idempotency_record
-		WHERE service_owner=infra.runtime_owner() AND actor_id=? AND idem_key=? AND NOT is_delete AND expires_at>statement_timestamp()
-		  AND jsonb_typeof(response_body->'default_models')='object' AND jsonb_exists(response_body,'project_id')`,
-		actor.ID, in.IdempotencyKey.String()).Scan(&legacy)
-	if q.Error != nil {
-		return false, fmt.Errorf("read legacy default models receipt: %w", q.Error)
-	}
 	if q.RowsAffected == 0 {
 		return false, nil
 	}
-	legacyBody, err := json.Marshal(legacyModelDefaultsFingerprint{
-		Contract: "project.model-defaults.v1", OrgID: actor.OrgID, Project: in.ProjectID,
-		Revision: in.ExpectedRevision, Models: in.DefaultModels,
-	})
-	if err != nil {
-		return false, fmt.Errorf("encode legacy default models receipt: %w", err)
+	var receipt modelDefaultsReceipt
+	if err := json.Unmarshal(stored.Response, &receipt); err != nil {
+		return false, fmt.Errorf("decode default models receipt: %w", err)
 	}
-	if legacy.RequestHash != domain.Digest(legacyBody) || legacy.StatusCode != 200 {
+	if receipt.Defaults.ProjectID == uuid.Nil || stored.InputHash != hash {
 		return false, workspacesource.ErrIdempotencyConflict
 	}
-	return true, json.Unmarshal(legacy.Response, out)
+	*out = receipt.Defaults
+	return true, nil
 }
 
 // FindBudget projects the new optional project cap; an uncapped project is bounded by its actual wallet.
 func (d Defaults) FindBudget(ctx context.Context, a identity.Principal, p uuid.UUID) (billingdomain.Budget, error) {
 	out := billingdomain.Budget{ID: p, ProjectID: p, Revision: 1}
 	err := d.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := Authority(ctx, tx, a, a.ScopeID, p, false); err != nil {
+		if err := ReadAuthority(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
 		var row struct{ LimitCredits, Held, Spent int64 }

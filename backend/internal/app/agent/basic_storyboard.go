@@ -108,7 +108,7 @@ func (b *Boundary) CreateEpisodeStoryboard(ctx context.Context, s domain.Scope, 
 	if state.Document.ProjectID != s.ProjectID || !state.Document.Permissions.Write {
 		return empty, domain.ErrNotFound
 	}
-	if b.canvasRuntime == nil {
+	if !b.hasCanvas() {
 		return empty, domain.ErrUnavailable
 	}
 	prepared, err := store.PrepareCommands(ctx, actor, p.CanvasID, canvas.YjsCommandInput{

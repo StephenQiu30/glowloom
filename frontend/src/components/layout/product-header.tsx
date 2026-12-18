@@ -15,7 +15,6 @@ export function ProductHeader({
   inlineNavigation = false,
   toolbarRef,
   showUtilities,
-  showCanvasHistory,
   actor,
   isMobile,
   navigationOpen,
@@ -39,7 +38,6 @@ export function ProductHeader({
     <ProductHeaderActions
       key="common"
       showUtilities={showUtilities}
-      showCanvasHistory={showCanvasHistory}
       actor={actor}
       onLogin={onLogin}
       onLogout={onLogout}

@@ -20,20 +20,13 @@ import (
 type History struct{ Creation Creation }
 
 func (h History) readAuthority(ctx context.Context, tx *gorm.DB, a identity.Principal, sid, pid uuid.UUID, admin bool) error {
-	if err := h.Creation.auth()(ctx, tx, a, sid, uuid.Nil, admin); err != nil {
-		return err
+	if h.Creation.Authorize != nil {
+		if err := h.Creation.Authorize(ctx, tx, a, sid, uuid.Nil, admin); err != nil {
+			return err
+		}
+		return readableProjectScope(ctx, tx, a.OrgID, sid, pid)
 	}
-	if pid == uuid.Nil {
-		return nil
-	}
-	found, err := pgworkspace.LockReadableProjectForScope(ctx, tx, a.OrgID, sid, pid)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return domain.ErrForbidden
-	}
-	return nil
+	return ReadAuthority(ctx, tx, a, sid, pid, admin)
 }
 func (h History) task(ctx context.Context, tx *gorm.DB, a identity.Principal, id uuid.UUID) (op.TaskDetail, error) {
 	project, found, err := pggateway.ReadHistoryProject(ctx, tx, id, a.ScopeID, a.ID)

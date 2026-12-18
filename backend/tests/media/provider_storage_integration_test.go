@@ -23,12 +23,9 @@ import (
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
-	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/storagefixture"
@@ -151,16 +148,6 @@ func TestStorageOperatorProbeChecksActualSDKBytesAndRetainedReadOnlySentinel(t *
 	}
 }
 
-type routedProviderRecords struct {
-	receipt operationapp.ProviderReceipt
-	found   bool
-}
-
-type boundedStageWork struct {
-	*pgmedia.StorageRoutes
-	t *testing.T
-}
-
 type agedProbeTracker struct {
 	*pgmedia.StorageRoutes
 	db *gorm.DB
@@ -171,32 +158,12 @@ func (s agedProbeTracker) BeginStorageProbe(ctx context.Context, in mediaapp.Sto
 	return s.db.WithContext(ctx).Exec(`INSERT INTO media.storage_probe_intent(id,profile_id,bucket,config_sha256,sentinel_key,removal_key,mode,created_at) VALUES(?,?,?,?,?,?,?,clock_timestamp()-interval '11 minutes')`, in.ID, in.ProfileID, in.Bucket, in.ConfigSHA256, in.SentinelKey, in.RemovalKey, in.Mode).Error
 }
 
-func (s boundedStageWork) ReserveWorkLocation(ctx context.Context, id uuid.UUID, key string) (domain.ObjectLocation, error) {
-	deadline, bounded := ctx.Deadline()
-	if !bounded || time.Until(deadline) > 5*time.Minute {
-		s.t.Error("write timeout started after reservation")
-	}
-	return s.StorageRoutes.ReserveWorkLocation(ctx, id, key)
-}
-
-func (r *routedProviderRecords) CompleteProviderCall(_ context.Context, in operationapp.CompleteProviderCallInput) error {
-	if err := in.Validate(); err != nil {
-		return err
-	}
-	r.receipt = *in.Receipt
-	r.found = true
-	return nil
-}
-func (r *routedProviderRecords) ProviderReceipt(context.Context, operationapp.ProviderDispatchIdentity) (operationapp.ProviderReceipt, bool, error) {
-	return r.receipt, r.found, nil
-}
-
-func TestProviderStagingOfficialSDKAndPersistentIntentKeepAdmittedTarget(t *testing.T) {
+func TestStorageWorkCleanupAndProbeRecovery(t *testing.T) {
 	database := storageRouteDB(t).Begin()
 	t.Cleanup(func() { _ = database.Rollback().Error })
 	routes := mediawire.NewStorageCleanupRoutes(database)
 	oldFixture, first := newCOSStageFixture(t)
-	newFixture, second := newCOSStageFixture(t)
+	_, second := newCOSStageFixture(t)
 	cfg := stageConfiguration(t, first.URL, second.URL)
 	public, err := storageoperator.Configuration(cfg)
 	if err != nil {
@@ -228,41 +195,9 @@ func TestProviderStagingOfficialSDKAndPersistentIntentKeepAdmittedTarget(t *test
 		t.Fatal(err)
 	}
 	t.Cleanup(registry.Close)
-	factory := staging.NewRoutedFactory(registry, boundedStageWork{StorageRoutes: routes, t: t})
-	id := operationapp.ProviderDispatchIdentity{ProjectID: uuid.New(), OperationID: uuid.New(), Action: "submit", Attempt: 1, RequestKey: "fixture/request", ModelProfileVersionID: uuid.New(), PriceRuleVersionID: uuid.New()}
-	if err := factory.PinOperationStorage(t.Context(), id.ProjectID, id.OperationID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := routes.ApplyEnvironment(t.Context(), storageEnvironmentFixture(t, database, "provider-next-"+suffix, "stage-new-"+suffix)); err != nil {
-		t.Fatal(err)
-	}
 	data := []byte("native SDK staged original")
 	sum := sha256.Sum256(data)
-	output := operationapp.ProviderReceiptOutput{Sequence: 1, SizeBytes: int64(len(data)), MIMEType: "image/png", SHA256: hex.EncodeToString(sum[:])}
-	records := &routedProviderRecords{}
-	service := operationapp.NewRoutedProviderStageService(factory, records)
-	receipt, err := service.StageImage(t.Context(), id, operationapp.ProviderImageEvidence{ThreadID: "thread", TurnID: "turn", ItemID: "item", Model: "fixture"}, output, data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	restarted := operationapp.NewRoutedProviderStageService(staging.NewRoutedFactory(registry, pgmedia.NewStorageRoutes(database)), records)
-	recovered, err := restarted.RecoverImage(t.Context(), id)
-	if err != nil || recovered == nil || recovered.ManifestSHA256 != receipt.ManifestSHA256 {
-		t.Fatal("restart lost original target", err)
-	}
-	_, actual, err := restarted.ReadImage(t.Context(), receipt)
-	if err != nil || !bytes.Equal(data, actual) {
-		t.Fatal("readback changed target", err)
-	}
-	oldFixture.mu.Lock()
-	oldCount := len(oldFixture.objects)
-	oldFixture.mu.Unlock()
-	newFixture.mu.Lock()
-	newCount := len(newFixture.objects)
-	newFixture.mu.Unlock()
-	if oldCount != 2 || newCount != 0 {
-		t.Fatalf("old/new writes=%d/%d", oldCount, newCount)
-	}
+	dataSHA := hex.EncodeToString(sum[:])
 	// A bounded writer publishes its deadline before I/O. Cancellation cannot
 	// clear debt while that deadline is live, and a paused writer cannot restart.
 	work, err := routes.PinStorageWork(t.Context(), mediaapp.StorageWorkOwner{Kind: "export", OwnerID: uuid.New(), WorkID: uuid.New()})
@@ -279,10 +214,10 @@ func TestProviderStagingOfficialSDKAndPersistentIntentKeepAdmittedTarget(t *test
 		t.Fatal(err)
 	}
 	ref := objectstorage.Ref{ProfileID: location.Ref.ProfileID, Bucket: location.Ref.Bucket, Key: location.Ref.Key}
-	if err := registry.PutIfAbsent(writeCtx, ref, bytes.NewReader(data), int64(len(data)), "application/octet-stream", output.SHA256); err != nil {
+	if err := registry.PutIfAbsent(writeCtx, ref, bytes.NewReader(data), int64(len(data)), "application/octet-stream", dataSHA); err != nil {
 		t.Fatal(err)
 	}
-	if err := routes.ConfirmWorkLocation(writeCtx, work.ID, location, mediaapp.ObjectInfo{Size: int64(len(data)), ContentType: "application/octet-stream", SHA256: output.SHA256}); err != nil {
+	if err := routes.ConfirmWorkLocation(writeCtx, work.ID, location, mediaapp.ObjectInfo{Size: int64(len(data)), ContentType: "application/octet-stream", SHA256: dataSHA}); err != nil {
 		t.Fatal(err)
 	}
 	// Only this disposable fixture ages the first cancellation transition.
@@ -316,7 +251,7 @@ func TestProviderStagingOfficialSDKAndPersistentIntentKeepAdmittedTarget(t *test
 		t.Fatal("probe intent not durable before failure", err)
 	}
 	wrongFixture, wrongServer := newCOSStageFixture(t)
-	wrongFixture.objects["/"+failed.SentinelKey] = cosStageEntry{body: data, mime: "application/octet-stream", sha: output.SHA256}
+	wrongFixture.objects["/"+failed.SentinelKey] = cosStageEntry{body: data, mime: "application/octet-stream", sha: dataSHA}
 	wrong := cfg
 	wrong.Profiles = make(map[string]config.StorageProfile, len(cfg.Profiles))
 	for id, p := range cfg.Profiles {

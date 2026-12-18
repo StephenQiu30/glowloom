@@ -699,7 +699,6 @@ export class SessionStore {
     workflowRunId: string | null;
     superseded?: boolean;
     stopEvents?: RunEvent[];
-    resumedEvents?: RunEvent[];
   }> {
     if (
       !z.uuid().safeParse(input.decisionId).success ||
@@ -739,7 +738,7 @@ export class SessionStore {
       }
 
       const temporal = run.workflow_run_id === temporalWorkflowId(run.id);
-      const control = classifyControl(input.action, temporal);
+      const control = classifyControl(input.action);
       const existing = await trx.serviceControlInbox.findFirst({
         where: {
           OR: [
@@ -812,65 +811,13 @@ export class SessionStore {
         workflowRunId: run.workflow_run_id,
       };
       if (newer) return {...recorded, superseded: true};
-      if (temporal || control === 'pending') return recorded;
+      if (temporal) return recorded;
       if (control === 'approval') {
-        if (existingReceipt.applied) return {...recorded, resumedEvents: []};
-        if (!run.workflow_run_id)
-          throw new AgentError(
-            'revision_conflict',
-            'Run has no approval workflow',
-            409,
-          );
-        // Older workers stored the inbox record before advancing the workflow.
-        // A replay must never re-open a terminal run or announce a second event.
-        if (
-          existing &&
-          terminal &&
-          runStatus === (input.action === 'reject' ? 'cancelled' : 'completed')
-        ) {
-          const resumed = await trx.serviceRunEvent.findFirst({
-            where: {
-              runId: run.id,
-              eventType: 'workflow.resumed',
-              payload: {
-                path: ['workflow_run_id'],
-                equals: run.workflow_run_id,
-              },
-            },
-            select: {seq: true},
-          });
-          if (!resumed)
-            throw new AgentError(
-              'revision_conflict',
-              'Cannot verify prior workflow decision',
-              409,
-            );
-          await markDecisionApplied(trx, run.id, input.decisionId);
-          return {...recorded, resumedEvents: []};
-        }
-        if (runStatus !== 'waiting_approval') {
-          throw new AgentError(
-            'revision_conflict',
-            'Run is not waiting for approval',
-            409,
-          );
-        }
-        const resumedEvents = await this.transitionRunInTransaction(
-          trx,
-          run.id,
-          ['waiting_approval'],
-          input.action === 'reject' ? 'cancelled' : 'completed',
-          'workflow.resumed',
-          {workflow_run_id: run.workflow_run_id, status: 'success'},
-          {appliedDecisionId: input.decisionId},
+        throw new AgentError(
+          'revision_conflict',
+          'Run has no approval workflow',
+          409,
         );
-        if (!resumedEvents.length)
-          throw new AgentError(
-            'revision_conflict',
-            'Workflow no longer available',
-            409,
-          );
-        return {...recorded, resumedEvents};
       }
       if (existingReceipt.applied) return {...recorded, stopEvents: []};
 
@@ -1329,9 +1276,7 @@ export class SessionStore {
         Prisma.sql`workflow_run_id = ${temporalWorkflowId(runId)}`,
       );
     } else {
-      whereClauses.push(
-        Prisma.sql`(workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')`,
-      );
+      whereClauses.push(Prisma.sql`workflow_run_id IS NULL`);
     }
     if (options.leaseOwner !== undefined)
       whereClauses.push(activeLease(options.leaseOwner));

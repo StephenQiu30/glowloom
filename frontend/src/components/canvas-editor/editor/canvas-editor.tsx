@@ -270,7 +270,6 @@ import {
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import {
   CanvasNodeType,
-  type CanvasAssistantSession,
   type CanvasConnection,
   type CanvasNodeData,
   type CanvasNodeTypeId,
@@ -292,10 +291,7 @@ type ConnectionDropTarget = {
   attraction?: number;
 };
 
-type CanvasHistoryEntry = Pick<CanvasClipboard, "nodes" | "connections"> & {
-  chatSessions: CanvasAssistantSession[];
-  activeChatId: string | null;
-};
+type CanvasHistoryEntry = Pick<CanvasClipboard, "nodes" | "connections">;
 
 const VIDEO_NODE_MAX_WIDTH = 420;
 const VIDEO_NODE_MAX_HEIGHT = 420;
@@ -411,25 +407,11 @@ function InfiniteCanvasPage({
 }) {
   const isMobile = useIsMobile();
   const [initialProject] = useState(() => {
-    if (documentIntegration)
-      return {
-        ...documentIntegration.initialState,
-        chatSessions: [],
-        activeChatId: null,
-      };
+    if (documentIntegration) return documentIntegration.initialState;
     if (!project) throw new Error("缺少画布数据");
-    return {
-      ...project.graph,
-      activeChatId: project.graph.activeChatId ?? null,
-    } as Pick<
+    return project.graph as unknown as Pick<
       import("../types/canvas-project.ts").CanvasProject,
-      | "nodes"
-      | "connections"
-      | "chatSessions"
-      | "activeChatId"
-      | "backgroundMode"
-      | "showImageInfo"
-      | "viewport"
+      "nodes" | "connections" | "backgroundMode" | "showImageInfo" | "viewport"
     >;
   });
   const { message, modal } = useAppFeedback();
@@ -447,8 +429,6 @@ function InfiniteCanvasPage({
   const lastHistoryRef = useRef<CanvasHistoryEntry | null>({
     nodes: initialProject.nodes,
     connections: initialProject.connections,
-    chatSessions: initialProject.chatSessions,
-    activeChatId: initialProject.activeChatId,
   });
   const historyCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -554,12 +534,6 @@ function InfiniteCanvasPage({
       },
       [admitGraph],
     );
-  const [chatSessions, setChatSessions] = useState<CanvasAssistantSession[]>(
-    initialProject.chatSessions,
-  );
-  const [activeChatId, setActiveChatId] = useState<string | null>(
-    initialProject.activeChatId,
-  );
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [viewportLayer, setViewportLayer] = useState<HTMLElement | null>(null);
   const {
@@ -743,15 +717,13 @@ function InfiniteCanvasPage({
     lastHistoryRef.current = {
       nodes: incomingDocument.nodes,
       connections: incomingDocument.connections,
-      chatSessions,
-      activeChatId,
     };
     setHistoryState({ canUndo: false, canRedo: false });
     nodesStateRef.current = replacement.nodes;
     connectionsStateRef.current = incomingDocument.connections;
     setNodesState(replacement.nodes);
     setConnectionsState(incomingDocument.connections);
-  }, [incomingDocument, chatSessions, activeChatId]);
+  }, [incomingDocument]);
   useEffect(() => {
     if (applyingRemote.current) {
       const disposition = classifyCanvasRemoteApplication(
@@ -933,10 +905,8 @@ function InfiniteCanvasPage({
     (): CanvasHistoryEntry => ({
       nodes: nodesRef.current,
       connections: connectionsRef.current,
-      chatSessions,
-      activeChatId,
     }),
-    [activeChatId, chatSessions],
+    [],
   );
 
   useEffect(() => {
@@ -951,9 +921,7 @@ function InfiniteCanvasPage({
     const previous = lastHistoryRef.current;
     if (
       previous?.nodes === next.nodes &&
-      previous.connections === next.connections &&
-      previous.chatSessions === next.chatSessions &&
-      previous.activeChatId === next.activeChatId
+      previous.connections === next.connections
     )
       return;
 
@@ -977,8 +945,6 @@ function InfiniteCanvasPage({
       }
     };
   }, [
-    activeChatId,
-    chatSessions,
     connections,
     createHistoryEntry,
     nodes,
@@ -2603,8 +2569,6 @@ function InfiniteCanvasPage({
       applyingHistoryRef.current = true;
       setNodes(entry.nodes);
       setConnections(entry.connections);
-      setChatSessions(entry.chatSessions);
-      setActiveChatId(entry.activeChatId);
       setSelectedNodeIds(new Set());
       setSelectedConnectionId(null);
       setContextMenu(null);
@@ -2647,8 +2611,6 @@ function InfiniteCanvasPage({
   const draftChanged =
     nodes !== initialProject.nodes ||
     connections !== initialProject.connections ||
-    chatSessions !== initialProject.chatSessions ||
-    activeChatId !== initialProject.activeChatId ||
     backgroundMode !== initialProject.backgroundMode ||
     showImageInfo !== initialProject.showImageInfo ||
     viewport !== initialProject.viewport;

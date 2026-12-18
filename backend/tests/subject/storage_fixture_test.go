@@ -1,6 +1,8 @@
 package subject_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 
 	"github.com/google/uuid"
@@ -21,4 +23,9 @@ func seedSubjectLocation(t *testing.T, db *gorm.DB, key, profile, bucket string)
 		t.Fatal(err)
 	}
 	return id
+}
+
+func hexHash(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
 }

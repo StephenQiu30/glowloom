@@ -19,10 +19,9 @@ const legacy = {
   last_active_at: "2026-10-18T00:00:00Z",
   absolute_expires_at: "2026-10-25T00:00:00Z",
 };
-it("missing metadata stays v1 without upgrade, malformed partial metadata is unavailable", () => {
+it("missing metadata stays v1, malformed partial metadata is unavailable", () => {
   expect(requireSession(legacy)).toMatchObject({
     session_protocol: "v1",
-    upgrade_available: false,
   });
   expect(() => requireSession({ ...legacy, session_protocol: "v2" })).toThrow(
     "invalid_receipt",
@@ -73,7 +72,6 @@ it.each([undefined, "-1", "01", "9223372036854775808", 1])(
         idle_expires_at: "2026-10-18T12:00:00Z",
         access_expires_at: "2026-10-18T00:15:00Z",
         refresh_after_at: "2026-10-18T00:14:00Z",
-        upgrade_available: false,
         refresh_generation: generation,
       }),
     ).toThrow("invalid_receipt");

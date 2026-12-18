@@ -172,7 +172,6 @@ function StudioWorkspace() {
           <AssetCanvasList
             key={selected.id}
             kind="short_drama"
-            collection="current"
             recent
             onLock={setLocked}
           />

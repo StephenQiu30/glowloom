@@ -154,19 +154,3 @@ func (t *authTx) RefreshByGeneration(sid uuid.UUID, generation int64, lock bool)
 	}
 	return token, nil
 }
-
-// UpgradeLegacySession changes only protocol, retaining the original device's
-// authority, deadlines, CSRF proof and legacy digest for bounded receipt lookup.
-func (t *authTx) UpgradeLegacySession(sid, account uuid.UUID, digest []byte) error {
-	if sid == uuid.Nil || account == uuid.Nil || len(digest) != 32 {
-		return application.ErrSessionInvalid
-	}
-	r := t.db.Exec(`UPDATE identity.user_session SET protocol_version=2 WHERE id=? AND account_id=? AND token_hash=? AND protocol_version=1 AND refresh_generation=0 AND revoked_at IS NULL`, sid, account, digest)
-	if r.Error != nil {
-		return fmt.Errorf("upgrade legacy protocol: %w", r.Error)
-	}
-	if r.RowsAffected != 1 {
-		return application.ErrSessionInvalid
-	}
-	return nil
-}

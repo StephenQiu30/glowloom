@@ -3,18 +3,14 @@ package subject
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
-	pgsubject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/adapter/postgres"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
 
 type voiceAccess struct{ tx *gorm.DB }
@@ -55,25 +51,4 @@ func (v voiceAccess) Worker(ctx context.Context, work subject.VoiceWork) (subjec
 		return subject.VoiceOwner{}, subject.ErrVoiceJobNotFound
 	}
 	return subject.VoiceOwner{ScopeID: current.ID, PhysicalScopeID: current.PhysicalScopeID, PersonalScopeID: personal.ID, PersonalOrgID: personal.PhysicalScopeID}, nil
-}
-
-type voiceStorage struct{ routes *pgmedia.StorageRoutes }
-
-func (v voiceStorage) Ready(ctx context.Context) (bool, error) { return v.routes.ReadyForWork(ctx) }
-
-func voiceStorageFact(intent media.StorageWorkIntent) subject.VoiceStorageIntent {
-	return subject.VoiceStorageIntent{ID: intent.ID, ProfileID: intent.ProfileID, Bucket: intent.Bucket, ConfigRevision: intent.ConfigRevision, State: string(intent.State)}
-}
-func (v voiceStorage) Pin(ctx context.Context, actor, id uuid.UUID) (subject.VoiceStorageIntent, error) {
-	intent, err := v.routes.PinStorageWork(ctx, media.StorageWorkOwner{Kind: media.StorageWorkKindSubjectVoice, OwnerID: actor, WorkID: id})
-	return voiceStorageFact(intent), err
-}
-func (v voiceStorage) Read(ctx context.Context, actor, id uuid.UUID) (subject.VoiceStorageIntent, error) {
-	intent, err := v.routes.ReadStorageWork(ctx, media.StorageWorkOwner{Kind: media.StorageWorkKindSubjectVoice, OwnerID: actor, WorkID: id})
-	return voiceStorageFact(intent), err
-}
-
-// NewVoiceJobs admits project-free jobs through real existing owners and ledger.
-func NewVoiceJobs(db *gorm.DB) *pgsubject.VoiceStore {
-	return pgsubject.NewVoiceStore(db, pgsubject.VoiceFactories{Access: NewVoiceAccess, Catalog: pgsubject.NewVoiceCatalog, Storage: func(tx *gorm.DB) subject.VoiceStorage { return voiceStorage{routes: pgmedia.NewStorageRoutes(tx)} }})
 }

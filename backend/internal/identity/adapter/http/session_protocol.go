@@ -15,17 +15,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
-// SessionHTTPPolicy controls issuance presentation; existing v2 credentials remain verifiable during rollback.
-type SessionHTTPPolicy struct {
-	V2Enabled          bool
-	LegacyUpgradeUntil time.Time
-}
-
-// WithSessionPolicy installs immutable HTTP configuration before routes are served.
-func (h *EmailAuthHandler) WithSessionPolicy(policy SessionHTTPPolicy) *EmailAuthHandler {
-	h.policy = policy
-	return h
-}
 func sessionCookieName(secure bool, kind string) string {
 	if secure {
 		return "__Host-glowloom_" + kind
@@ -245,37 +234,6 @@ func (h *EmailAuthHandler) refresh(c *gin.Context) {
 	token, _ := c.Cookie(sessionCookieName(h.secure, "refresh"))
 	csrf, _ := c.Cookie(sessionCookieName(h.secure, "csrf"))
 	r, err := h.auth.Refresh(c.Request.Context(), token, csrf, requestSource(c), operation)
-	h.respond(c, r, err, 200)
-}
-
-// @Summary upgradeSession
-// @ID upgradeSession
-// @Tags identity
-// @Produce json
-// @Success 200 {object} EmailSessionView
-// @Failure 401 {object} httpapi.Problem
-// @Failure 403 {object} httpapi.Problem
-// @Failure 409 {object} httpapi.Problem
-// @Failure 422 {object} httpapi.Problem
-// @Failure 429 {object} httpapi.Problem
-// @Failure 503 {object} httpapi.Problem
-// @Router /api/session/upgrade [post]
-func (h *EmailAuthHandler) upgrade(c *gin.Context) {
-	cookies, err := h.sessionCookies(c)
-	if err != nil {
-		emailAuthProblem(c, err)
-		return
-	}
-	if h.origin == "" || c.GetHeader("Origin") != h.origin {
-		httpapi.WriteProblem(c, 403, "origin_forbidden", nil)
-		return
-	}
-	operation, err := uuid.Parse(c.GetHeader("Idempotency-Key"))
-	if err != nil || operation == uuid.Nil {
-		httpapi.WriteProblem(c, 422, "invalid_idempotency_key", nil)
-		return
-	}
-	r, err := h.auth.UpgradeLegacy(c.Request.Context(), cookies[sessionCookie], c.GetHeader("X-CSRF-Token"), requestSource(c), operation)
 	h.respond(c, r, err, 200)
 }
 

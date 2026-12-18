@@ -163,7 +163,7 @@ export class RunRuntimeRepository {
       SELECT id, session_id, workflow_run_id, status
       FROM agent.service_runs
       WHERE status IN ('queued', 'running')
-        AND (workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')
+        AND workflow_run_id IS NULL
         AND lease_until < clock_timestamp()
       ORDER BY lease_until, id
       LIMIT ${limit}

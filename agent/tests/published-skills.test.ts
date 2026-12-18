@@ -6,10 +6,7 @@ import {
   BUILTIN_SKILL_DIRECTORY,
   resourceDirectory,
 } from '../src/config/agent.config.js';
-import {
-  builtinSkillCatalog,
-  resolveBuiltinSkills,
-} from '../src/modules/skill/skill-catalog.service.js';
+import {resolveBuiltinSkills} from '../src/modules/skill/skill-catalog.service.js';
 import {SkillRegistry} from '../src/modules/skill/skill-definition.loader.js';
 
 it('publishes a standard mounted method and pins changes to its companion files', async () => {
@@ -30,10 +27,8 @@ it('publishes a standard mounted method and pins changes to its companion files'
     const [method] = await registry.discover();
     if (!method) throw new Error('New method not discovered');
     expect(method.allowedTools).toEqual([]);
-    expect(builtinSkillCatalog([method])[0]).toMatchObject({
-      title: '镜头方法',
-      generation_kind: 'image',
-    });
+    expect(method.catalogTitle).toBe('镜头方法');
+    expect(method.generationKind).toBe('image');
     const selection = [{name: method.name, digest: method.digest}];
     expect(resolveBuiltinSkills([method], selection)).toEqual({
       skills: [method],
@@ -79,9 +74,7 @@ it('includes both complete published suites with their notices, resources and no
       entry => entry.name === 'short-drama-' + kind + '-prompts',
     )!;
     expect(pkg.tree.entries['references/format-spec.md']).toBeDefined();
-    expect(builtinSkillCatalog([pkg])[0]).toMatchObject({
-      generation_kind: kind,
-      preview_image: expect.stringMatching(/^data:image\/webp;base64,/),
-    });
+    expect(pkg.generationKind).toBe(kind);
+    expect(pkg.tree.entries['assets/preview.webp']).toBeDefined();
   }
 });

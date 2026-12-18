@@ -60,7 +60,7 @@ type wiringStore struct{ identity.EmailStore }
 
 func TestSessionV2Wiring(t *testing.T) {
 	auth := identity.NewEmailAuth(wiringStore{}, proofFixture{}, identity.EmailPolicy{}, time.Now)
-	if err := identityruntime.ConfigureSessionSecurity(auth, config.Config{IdentitySessionV2Enabled: true, IdentityLegacyUpgradeUntil: time.Now().UTC().Add(time.Hour)}, identityruntime.SessionDependencies{}); err == nil {
+	if err := identityruntime.ConfigureSessionSecurity(auth, config.Config{IdentitySessionV2Enabled: true}, identityruntime.SessionDependencies{}); err == nil {
 		t.Fatal("enabled runtime accepted missing dependencies")
 	}
 	if err := identityruntime.ConfigureSessionSecurity(auth, config.Config{}, identityruntime.SessionDependencies{}); err != nil {
@@ -69,14 +69,14 @@ func TestSessionV2Wiring(t *testing.T) {
 	codec := &wiringTokens{}
 	coordinator := &wiringCoordinator{}
 	deps := identityruntime.SessionDependencies{Tokens: codec, Receipts: receiptFixture{}, Coordinator: coordinator}
-	if err := identityruntime.ConfigureSessionSecurity(auth, config.Config{IdentitySessionV2Enabled: true, IdentityLegacyUpgradeUntil: time.Now().UTC().Add(time.Hour)}, deps); err != nil {
+	if err := identityruntime.ConfigureSessionSecurity(auth, config.Config{IdentitySessionV2Enabled: true}, deps); err != nil {
 		t.Fatal(err)
 	}
 	_, err := auth.CurrentAccess(t.Context(), "access", "csrf", identity.NoActivity)
 	if !errors.Is(err, identity.ErrSessionInvalid) || !codec.verified || !coordinator.checked {
 		t.Fatalf("security ports not consumed: %v %v %v", err, codec.verified, coordinator.checked)
 	}
-	if _, err := identityruntime.NewSessionDependencies(config.Config{IdentitySessionV2Enabled: true, IdentityLegacyUpgradeUntil: time.Now().UTC().Add(time.Hour)}, nil); err == nil {
+	if _, err := identityruntime.NewSessionDependencies(config.Config{IdentitySessionV2Enabled: true}, nil); err == nil {
 		t.Fatal("enabled composition accepted missing keys/client")
 	}
 	if _, err := identityruntime.NewSessionDependencies(config.Config{}, nil); err != nil {
@@ -173,7 +173,7 @@ func TestSessionV2RealDependencies(t *testing.T) {
 	hook := &wiringRedisHook{}
 	client.AddHook(hook)
 	defer func() { _ = client.Close() }()
-	cfg := config.Config{IdentitySessionV2Enabled: true, IdentityLegacyUpgradeUntil: time.Now().UTC().Add(time.Hour), IdentityJWTPrivateKey: private, IdentityJWTVerifyKeys: keyring, IdentityJWTActiveKID: "current", IdentityRefreshReceiptKey: receipt}
+	cfg := config.Config{IdentitySessionV2Enabled: true, IdentityJWTPrivateKey: private, IdentityJWTVerifyKeys: keyring, IdentityJWTActiveKID: "current", IdentityRefreshReceiptKey: receipt}
 	deps, err := identityruntime.NewSessionDependencies(cfg, client)
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestSessionV2RealDependencies(t *testing.T) {
 }
 
 func TestSessionV2RouterConsumesSecurity(t *testing.T) {
-	cfg := config.Config{ObjectStorage: businessUnitStorage(t), Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t), IdentitySessionV2Enabled: true, IdentityLegacyUpgradeUntil: time.Now().UTC().Add(time.Hour)}
+	cfg := config.Config{ObjectStorage: businessUnitStorage(t), Env: "local", HTTPAddr: "127.0.0.1:8080", PublicOrigin: "http://localhost:3000", IdentityKey: publicTestKey(t), IdentitySessionV2Enabled: true}
 	if _, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{}); err == nil {
 		t.Fatal("router allowed enabled security without ports")
 	}

@@ -13,7 +13,7 @@ export function ProductNavigation({
   ...header
 }: Omit<
   ComponentProps<typeof ProductHeader>,
-  "inlineNavigation" | "showUtilities" | "showCanvasHistory"
+  "inlineNavigation" | "showUtilities"
 > & {
   screen: Screen;
   children: ReactNode;
@@ -67,7 +67,6 @@ export function ProductNavigation({
             ].includes(screen)
           }
           showUtilities
-          showCanvasHistory={screen !== "assets" && screen !== "conversations"}
         />
         {children}
       </div>

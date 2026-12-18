@@ -168,8 +168,6 @@ export class SessionApprovalService implements TemporalRunActivities {
         );
       return this.options.store.decisionReceipt(input);
     }
-    if (recorded.resumedEvents)
-      await this.options.publish(recorded.resumedEvents);
     return this.options.store.decisionReceipt(input);
   }
 

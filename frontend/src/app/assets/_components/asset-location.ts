@@ -9,7 +9,6 @@ import type { LibraryFilter } from "@/components/media/library-toolbar";
 export type AssetLocation = {
   view: AssetSource | "reference";
   kind: AssetKind;
-  collection: "current" | "legacy";
   filters: AssetFilters;
   reference?: LibraryFilter;
 };
@@ -160,10 +159,6 @@ export function readAssetLocation(params: URLSearchParams): AssetLocation {
   return {
     view,
     kind,
-    collection:
-      view === "canvas" && params.get("collection") === "legacy"
-        ? "legacy"
-        : "current",
     filters,
     ...(view === "reference"
       ? { reference: readReferenceLocation(params) }
@@ -188,8 +183,6 @@ export function writeAssetLocation(
     value.kind !== (value.view === "motion" ? "video" : "image")
   )
     params.set("kind", value.kind);
-  if (value.view === "canvas" && value.collection === "legacy")
-    params.set("collection", "legacy");
   const { filters } = value;
   if (filters.search) params.set("q", filters.search);
   if (filters.from) params.set("from", filters.from);

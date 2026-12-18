@@ -116,8 +116,6 @@ export interface ScopedPiStreamFactoryInput {
 export interface ScopedPiOptions {
   model: GatewayModel;
   prompts: PromptSnapshot;
-  /** Legacy combined extra instructions (used when split producer/shared instructions are omitted). */
-  extraInstructions: string | undefined;
   /** Producer-only instructions (output schema / delivery contract) isolated from delegated experts. */
   producerInstructions?: string | undefined;
   /** Shared instructions (authorized evidence, constraints, gaps) visible to both producer and experts. */
@@ -531,10 +529,6 @@ export function createScopedPiProducer(
         }
       };
 
-      const hasSplitInstructions =
-        runtime.producerInstructions !== undefined ||
-        runtime.sharedInstructions !== undefined;
-
       async function runLoop(params: {
         role: AgentRole;
         instructions: string;
@@ -565,14 +559,12 @@ export function createScopedPiProducer(
           allowLengthContinuation,
         } = params;
 
-        const scopedExtra = hasSplitInstructions
-          ? [
-              role === 'producer' ? runtime.producerInstructions : undefined,
-              runtime.sharedInstructions,
-            ]
-              .filter(Boolean)
-              .join('\n\n')
-          : runtime.extraInstructions;
+        const scopedExtra = [
+          role === 'producer' ? runtime.producerInstructions : undefined,
+          runtime.sharedInstructions,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
 
         const system = createInitialSystemMessage(
           [

@@ -132,7 +132,7 @@ func TestBillingSettlementRejectsInvalidEnvelopeBeforeEffects(t *testing.T) {
 	}
 }
 
-func TestLegacyBillingSettlementWithoutAvailableBalanceResyncs(t *testing.T) {
+func TestBillingSettlementRejectsMissingAvailableBalanceBeforeEffects(t *testing.T) {
 	envelope := newSettlementEnvelope()
 	record := settlementRecord(t, envelope)
 	var body map[string]any
@@ -148,13 +148,11 @@ func TestLegacyBillingSettlementWithoutAvailableBalanceResyncs(t *testing.T) {
 	record.Value = value
 	processed := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	if err := realtimewire.NewHandler(processed, sink).Handle(t.Context(), record); err != nil {
-		t.Fatalf("project legacy settlement: %v", err)
+	if err := realtimewire.NewHandler(processed, sink).Handle(t.Context(), record); !errors.Is(err, realtime.ErrInvalidEvent) {
+		t.Fatalf("missing balance settlement = %v, want ErrInvalidEvent", err)
 	}
-	if processed.calls != 1 || len(sink.events) != 1 ||
-		sink.events[0].ID != envelope.EventID || sink.events[0].ProjectID != envelope.ProjectID ||
-		sink.events[0].Type != "resync" {
-		t.Fatalf("legacy settlement projection = %+v, calls = %d", sink.events, processed.calls)
+	if processed.calls != 0 || len(sink.events) != 0 {
+		t.Fatalf("invalid settlement reached effects: %+v, calls = %d", sink.events, processed.calls)
 	}
 }
 

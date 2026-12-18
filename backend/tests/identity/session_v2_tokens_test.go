@@ -131,13 +131,6 @@ func TestSessionV2TokensRejectHeaders(t *testing.T) {
 	}
 }
 
-func TestSessionV2ConfigurationInvalidDeadline(t *testing.T) {
-	t.Setenv("GLOWLOOM_IDENTITY_LEGACY_UPGRADE_UNTIL", "invalid")
-	if _, err := config.Load(); err == nil {
-		t.Fatal("invalid deadline accepted")
-	}
-}
-
 func TestSessionV2ConfigurationRollback(t *testing.T) {
 	c := config.Config{IdentityJWTVerifyKeys: "/controlled/verify.json"}
 	if err := c.ValidateIdentitySessionV2(); err != nil {

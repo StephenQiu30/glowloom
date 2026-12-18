@@ -93,19 +93,16 @@ export function requireSession(value: unknown): API.EmailSessionView {
     session.session_protocol,
     session.server_time,
     session.idle_expires_at,
-    session.upgrade_available,
   ];
   if (metadata.every((v) => v === undefined))
     return {
       ...session,
       session_protocol: "v1",
-      upgrade_available: false,
     } as API.EmailSessionView;
   const time = (v: unknown) =>
     typeof v === "string" && Number.isFinite(Date.parse(v));
   if (
     !["v1", "v2"].includes(session.session_protocol ?? "") ||
-    typeof session.upgrade_available !== "boolean" ||
     !time(session.server_time) ||
     !time(session.idle_expires_at) ||
     (session.session_protocol === "v2" &&

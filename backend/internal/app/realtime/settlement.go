@@ -46,12 +46,8 @@ func projectBillingSettled(record inbox.Record) (realtime.Event, error) {
 		body.Data.OperationID != body.Aggregate.ID || body.Data.BudgetOverrun == nil {
 		return realtime.Event{}, fmt.Errorf("%w: invalid billing settlement envelope", realtime.ErrInvalidEvent)
 	}
-	if len(body.Data.AvailableMicros) == 0 {
-		// Events written before the balance field existed still invalidate the project.
-		return realtime.Event{ID: body.EventID.String(), ProjectID: body.ProjectID.String(), Type: "resync"}, nil
-	}
-	if bytes.Equal(bytes.TrimSpace(body.Data.AvailableMicros), []byte("null")) {
-		return realtime.Event{}, fmt.Errorf("%w: null settlement balance", realtime.ErrInvalidEvent)
+	if len(body.Data.AvailableMicros) == 0 || bytes.Equal(bytes.TrimSpace(body.Data.AvailableMicros), []byte("null")) {
+		return realtime.Event{}, fmt.Errorf("%w: missing or null settlement balance", realtime.ErrInvalidEvent)
 	}
 	var availableMicros int64
 	if err := json.Unmarshal(body.Data.AvailableMicros, &availableMicros); err != nil {

@@ -104,7 +104,7 @@ export class SessionRecoveryService {
       for (const run of expired) {
         if (this.stopped) return;
         try {
-          await this.recover(run.id, run.workflow_run_id);
+          await this.recover(run.id);
         } catch (err) {
           logger.warn({err, runId: run.id}, 'Run recovery failed');
         }
@@ -114,22 +114,9 @@ export class SessionRecoveryService {
     }
   }
 
-  private async recover(runId: string, workflowId: string | null) {
+  private async recover(runId: string) {
     const {store, owner, leaseMs, isActive, resume, mcpConfig, publish} =
       this.options;
-    if (workflowId) {
-      await publish(
-        await store.transitionRun(
-          runId,
-          ['queued', 'running'],
-          'waiting_approval',
-          'run.recovered_waiting',
-          {workflow_run_id: workflowId},
-          {expired: true},
-        ),
-      );
-      return;
-    }
 
     if (!isActive(runId)) {
       const recovered =

@@ -177,7 +177,6 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           model: model(),
           prompts,
           stageOnly: false,
-          extraInstructions: undefined,
           workspace: undefined,
         }).generate('请把这个想法放到画布上', {
           ...defaultOptions,
@@ -213,7 +212,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       model: model(reserveModel),
       prompts,
       stageOnly: false,
-      extraInstructions: '本集限定',
+      sharedInstructions: '本集限定',
       workspace: undefined,
     });
     const read = mockFn(async () => ({evidence: 'EP01:SHOT03'}));
@@ -308,7 +307,6 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         prompts,
         stageOnly,
         workspace: undefined,
-        extraInstructions: undefined,
       });
       const tool = (effect: 'read' | 'write' | 'billable') => ({
         mcp: {_meta: {roles: ['producer'], effect}},
@@ -360,7 +358,6 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         prompts,
         stageOnly: true,
         workspace: undefined,
-        extraInstructions: undefined,
       });
       await expect(
         runtime.generate('更新分镜', {
@@ -392,7 +389,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       model: model(),
       prompts,
       stageOnly: true,
-      extraInstructions: skill.instructions,
+      sharedInstructions: skill.instructions,
       workspace,
     });
     const requests = gateway((_body, turn) =>
@@ -425,7 +422,6 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       model: model(),
       prompts,
       stageOnly: true,
-      extraInstructions: undefined,
       workspace: await skillWorkspace([skill]),
     });
     const onSkillActivated = mockFn(async () => {});
@@ -456,7 +452,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         model: model(),
         prompts,
         stageOnly: true,
-        extraInstructions: skill.instructions,
+        sharedInstructions: skill.instructions,
         workspace: await skillWorkspace([skill]),
       });
       const operationId = '16ef3f37-871d-4fa3-8906-d33c9bc7b0be';
@@ -533,7 +529,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     const runtime = {
       prompts,
       stageOnly: true,
-      extraInstructions: '只读',
+      sharedInstructions: '只读',
       workspace: undefined,
     };
     await expect(
@@ -564,7 +560,6 @@ describe('assigned Pi sub-agents', () => {
         stageOnly: false,
         experts: [],
         workspace: undefined,
-        extraInstructions: undefined,
       });
       const events: PiRuntimeEvent[] = [];
       const requests = gateway((_body, turn) => {
@@ -626,7 +621,6 @@ describe('assigned Pi sub-agents', () => {
         stageOnly: false,
         experts: [],
         workspace: await skillWorkspace([pinned]),
-        extraInstructions: undefined,
       });
       const requests = gateway((_body, turn) =>
         turn === 1
@@ -677,7 +671,6 @@ describe('assigned Pi sub-agents', () => {
       prompts,
       stageOnly: false,
       workspace: undefined,
-      extraInstructions: undefined,
     });
     const events: PiRuntimeEvent[] = [];
     await expect(
@@ -707,7 +700,6 @@ describe('assigned Pi sub-agents', () => {
       prompts,
       stageOnly: false,
       workspace: undefined,
-      extraInstructions: undefined,
       producerInstructions: '主 Agent 独有的交付要求',
       sharedInstructions: '授权的分集引用',
     });

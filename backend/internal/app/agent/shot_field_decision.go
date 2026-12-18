@@ -79,7 +79,7 @@ func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Autho
 		}
 		return out, nil
 	}
-	if b.canvasRuntime == nil && decision == "adopted" {
+	if !b.hasCanvas() && decision == "adopted" {
 		return out, domain.ErrUnavailable
 	}
 	for attempt := 0; attempt < 3; attempt++ {

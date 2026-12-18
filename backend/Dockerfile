@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/glowloom ./cmd/glowloom
 
 FROM debian:12-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /work \
     && chown 65532:65532 /work
@@ -23,17 +23,3 @@ USER 65532:65532
 EXPOSE 8080 8081 8082
 ENTRYPOINT ["/usr/local/bin/glowloom"]
 CMD ["--role=all"]
-
-FROM runtime
-USER root
-RUN apt-get update && apt-get install -y --no-install-recommends curl socat \
-    && rm -rf /var/lib/apt/lists/*
-COPY --chmod=755 <<'ENTRYPOINT' /usr/local/bin/glowloom-entrypoint
-#!/bin/sh
-set -eu
-# Bridge the private Compose HTTP port to the API's required loopback listener.
-socat TCP-LISTEN:8080,bind=0.0.0.0,reuseaddr,fork TCP:127.0.0.1:18080 &
-exec /usr/local/bin/glowloom "$@"
-ENTRYPOINT
-USER 65532:65532
-ENTRYPOINT ["/usr/local/bin/glowloom-entrypoint"]

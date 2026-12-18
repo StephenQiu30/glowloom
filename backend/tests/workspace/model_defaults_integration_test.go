@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -107,62 +106,6 @@ func TestGatewayModelDefaultsRuntimeRoleUsesAvailableModels(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, saved.Revision)
 	require.Equal(t, map[string]string{"text.generate": model.Name}, saved.DefaultModels)
-}
-
-func TestGatewayModelDefaultsReplaysEarlierReceipts(t *testing.T) {
-	for _, storage := range []string{"gateway", "workspace"} {
-		t.Run(storage, func(t *testing.T) {
-			ctx, db := workspaceMigrationDB(t)
-			actor, project := lifecycleActorProject(ctx, t, db)
-			service := workspace.NewModelDefaultsService(aigateway.Defaults{Runtime: &aigateway.Runtime{DB: db}}, time.Now)
-			input := workspace.ModelDefaultsChange{
-				ProjectID: project, ExpectedRevision: 1, DefaultModels: map[string]string{"text.generate": "prior-model"},
-				IdempotencyKey: uuid.New(), RequestID: uuid.NewString(),
-			}
-			stored := workspace.ModelDefaults{ProjectID: project, Revision: 2, DefaultModels: input.DefaultModels}
-			response, err := json.Marshal(stored)
-			require.NoError(t, err)
-			models, err := json.Marshal(stored.DefaultModels)
-			require.NoError(t, err)
-			require.NoError(t, db.Exec(`UPDATE workspace.project SET revision=2,default_models=?::jsonb WHERE id=?`, string(models), project).Error)
-			if storage == "gateway" {
-				body, err := json.Marshal(input)
-				require.NoError(t, err)
-				normalized, err := gatewaydomain.CanonicalJSON(body)
-				require.NoError(t, err)
-				require.NoError(t, db.Exec(`INSERT INTO ai.project_command(actor_id,command_key,input_hash,response) VALUES(?,?,?,?::jsonb)`, actor.ID, input.IdempotencyKey, gatewaydomain.Digest(normalized), string(response)).Error)
-			} else {
-				body := fmt.Sprintf(`{"Contract":"project.model-defaults.v1","OrgID":%q,"Project":%q,"Revision":1,"Models":{"text.generate":"prior-model"}}`, actor.OrgID, project)
-				require.NoError(t, db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?,?,?,?,200,?::jsonb,now()+interval '1 hour')`, uuid.New(), actor.ID, input.IdempotencyKey.String(), gatewaydomain.Digest([]byte(body)), string(response)).Error)
-			}
-			input.RequestID = uuid.NewString()
-			replay, err := service.Save(ctx, actor, input)
-			require.NoError(t, err)
-			require.Equal(t, stored, replay)
-			input.DefaultModels = map[string]string{}
-			_, err = service.Save(ctx, actor, input)
-			require.ErrorIs(t, err, workspacesource.ErrIdempotencyConflict)
-			var audits int64
-			require.NoError(t, db.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key=? AND payload->'data'->>'action'='project.defaults_changed'`, project.String()).Scan(&audits).Error)
-			require.Zero(t, audits)
-		})
-	}
-}
-
-func TestGatewayModelDefaultsIgnoresUnrelatedLegacyReceipt(t *testing.T) {
-	ctx, db := workspaceMigrationDB(t)
-	actor, project := lifecycleActorProject(ctx, t, db)
-	service := workspace.NewModelDefaultsService(aigateway.Defaults{Runtime: &aigateway.Runtime{DB: db}}, time.Now)
-	input := workspace.ModelDefaultsChange{
-		ProjectID: project, ExpectedRevision: 1, DefaultModels: map[string]string{},
-		IdempotencyKey: uuid.New(), RequestID: uuid.NewString(),
-	}
-	require.NoError(t, db.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at)
-		VALUES(?,?,?,?,200,'{"name":"preference","revision":2}'::jsonb,now()+interval '1 hour')`,
-		uuid.New(), actor.ID, input.IdempotencyKey.String(), gatewaydomain.Digest([]byte("other-command"))).Error)
-	saved, err := service.Save(ctx, actor, input)
-	require.NoError(t, err)
-	require.EqualValues(t, 2, saved.Revision)
 }
 
 func TestGatewayModelDefaultsRollsBackWhenAuditCannotBeRecorded(t *testing.T) {

@@ -209,7 +209,6 @@ function identity(
     idle_expires_at: new Date(Date.now() + 43200000).toISOString(),
     server_time: new Date().toISOString(),
     session_protocol: "v2",
-    upgrade_available: false,
     refresh_generation: "1",
     access_expires_at: new Date(Date.now() + 900000).toISOString(),
     refresh_after_at: new Date(Date.now() + 840000).toISOString(),

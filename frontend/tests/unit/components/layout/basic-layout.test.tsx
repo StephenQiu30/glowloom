@@ -881,13 +881,14 @@ it("普通页面与资产复用同一账号组，切换路由保留账号菜单�
   expect(separator?.nextElementSibling).toBe(account);
   expect(within(group).queryByRole("link", { name: "开会员" })).toBeNull();
   const utilities = screen.getByRole("navigation", { name: "快捷导航" });
-  for (const [name, href] of [
-    ["历史画布", "/assets?view=canvas&collection=legacy"],
-    ["积分超市", "/billing/recharge"],
-  ])
-    expect(
-      within(utilities).getByRole("link", { name }).getAttribute("href"),
-    ).toBe(href);
+  expect(
+    within(utilities)
+      .getByRole("link", { name: "积分超市" })
+      .getAttribute("href"),
+  ).toBe("/billing/recharge");
+  expect(
+    within(utilities).queryByRole("link", { name: "历史画布" }),
+  ).toBeNull();
   expect(
     within(utilities).queryByRole("link", { name: "企业服务" }),
   ).toBeNull();

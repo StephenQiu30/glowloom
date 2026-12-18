@@ -109,9 +109,6 @@ function WorkspaceScope({
   const login = useLoginDialog();
   const [locked, setLocked] = useState(false);
   const [batch, setBatch] = useState(false);
-  const [collection, setCollection] = useState<"current" | "legacy">(
-    initialLocation?.collection ?? "current",
-  );
   const restoreLocation = useEffectEvent(() => {
     const restored = readAssetLocation(
       new URLSearchParams(window.location.search),
@@ -119,7 +116,6 @@ function WorkspaceScope({
     setBatch(false);
     setView(restored.view);
     setKind(restored.kind);
-    setCollection(restored.collection);
     setSearch(restored.filters.search);
     setFilters(restored.filters);
     setReferenceFilter(restored.reference);
@@ -132,19 +128,15 @@ function WorkspaceScope({
   useEffect(() => {
     if (view === "reference") return;
     const url = new URL(window.location.href);
-    url.search = writeAssetLocation(
-      { view, kind, collection, filters },
-      url.searchParams,
-    );
+    url.search = writeAssetLocation({ view, kind, filters }, url.searchParams);
     if (url.href !== window.location.href)
       window.history.replaceState(null, "", url);
-  }, [view, kind, collection, filters]);
+  }, [view, kind, filters]);
   function changeView(value: AssetSource | "reference") {
     if (locked) return;
     setBatch(false);
     setView(value);
     setKind(value === "motion" ? "video" : "image");
-    setCollection("current");
     setSearch("");
     setFilters(defaultFilters);
     setReferenceFilter(undefined);
@@ -153,7 +145,6 @@ function WorkspaceScope({
       {
         view: value,
         kind: value === "motion" ? "video" : "image",
-        collection: "current",
         filters: defaultFilters,
       },
       url.searchParams,
@@ -260,27 +251,7 @@ function WorkspaceScope({
                           ))}
                         </ToggleGroup>
                       )}
-                      {view === "canvas" && (
-                        <ToggleGroup
-                          data-density="toolbar"
-                          spacing={1}
-                          type="single"
-                          value={collection}
-                          onValueChange={(value) => {
-                            if (value)
-                              setCollection(value as "current" | "legacy");
-                          }}
-                          aria-label="画布类型"
-                        >
-                          <ToggleGroupItem value="current" disabled={locked}>
-                            画布
-                          </ToggleGroupItem>
-                          <ToggleGroupItem value="legacy" disabled={locked}>
-                            历史画布
-                          </ToggleGroupItem>
-                        </ToggleGroup>
-                      )}
-                      {view !== "short_drama" && (
+                      {view === "history" && (
                         <Separator
                           orientation="vertical"
                           className="max-md:hidden"
@@ -378,9 +349,8 @@ function WorkspaceScope({
             />
           ) : (
             <AssetCanvasList
-              key={JSON.stringify([view, collection, filters])}
+              key={JSON.stringify([view, filters])}
               kind={view}
-              collection={view === "short_drama" ? "current" : collection}
               filters={filters}
               onClear={clear}
               onLock={setLocked}

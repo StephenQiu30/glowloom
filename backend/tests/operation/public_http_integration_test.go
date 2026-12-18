@@ -3,11 +3,9 @@ package operation_test
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,10 +20,8 @@ import (
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
-	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 func publicOperationRouter(actor identityapp.Principal, database *gorm.DB) *gin.Engine {
@@ -176,84 +172,6 @@ func TestPublicBatchHTTPConfirmsQueriesAndResumesOnlyPausedBatch(t *testing.T) {
 	res = publicOperationRequest(t, router, "POST", "/api/batches/"+batch.BatchID.String()+"/resume", body, uuid.NewString())
 	if res.Code != 202 {
 		t.Fatalf("paused batch resume=%d %s", res.Code, res.Body)
-	}
-}
-
-func TestPublicCancelIntentBlocksNewDispatchButPreservesClaimedEvidence(t *testing.T) {
-	database := operationStoreDB(t)
-	identity, store := seedDispatchCall(t, database, true)
-	if err := database.Exec(`INSERT INTO operation.operation_event(id,operation_id,from_status,to_status,reason) VALUES(?::uuid,?::uuid,'confirmed','confirmed','user_cancel_requested')`, uuid.New(), identity.OperationID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if result, err := store.ClaimProviderDispatch(t.Context(), identity); !errors.Is(err, operationapp.ErrProviderDispatchCancelled) || result.Claimed {
-		t.Fatalf("cancelled request received dispatch right: %+v %v", result, err)
-	}
-	identity2, store2 := seedDispatchCall(t, database, true)
-	claimed, err := store2.ClaimProviderDispatch(t.Context(), identity2)
-	if err != nil || !claimed.Claimed {
-		t.Fatalf("first claim=%+v %v", claimed, err)
-	}
-	if err := database.Exec(`INSERT INTO operation.operation_event(id,operation_id,from_status,to_status,reason) VALUES(?::uuid,?::uuid,'submitting','submitting','user_cancel_requested')`, uuid.New(), identity2.OperationID).Error; err != nil {
-		t.Fatal(err)
-	}
-	result, err := store2.ClaimProviderDispatch(t.Context(), identity2)
-	if err != nil || result.Claimed || result.DispatchStartedAt == nil {
-		t.Fatalf("cancel changed already-dispatched evidence: %+v %v", result, err)
-	}
-}
-
-func TestPublicCancelAndSubmissionRaceHasOneWinner(t *testing.T) {
-	database := operationStoreDB(t)
-	operation, store := seedProviderCallOperation(t, database)
-	var scope struct {
-		ProjectID uuid.UUID
-		OrgID     uuid.UUID
-		ActorID   uuid.UUID
-	}
-	if err := database.Raw(`SELECT o.project_id, p.org_id, o.confirmed_by AS actor_id FROM operation.operation o JOIN workspace.project p ON p.id=o.project_id WHERE o.id=?::uuid`, operation).Scan(&scope).Error; err != nil {
-		t.Fatal(err)
-	}
-	actor := identityfixture.Session(t, database, identityapp.Principal{ID: scope.ActorID, OrgID: scope.OrgID, Role: "producer"})
-	project := scope.ProjectID
-	requestKey := "operation/" + operation.String()
-	var cancelErr, submitErr error
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		<-start
-		_, cancelErr = store.RequestWorkflowControl(t.Context(), actor, operationapp.WorkflowControlInput{ProjectID: project, TargetID: operation, TargetType: "operation", Action: "cancel", RequestID: uuid.NewString()})
-	}()
-	go func() {
-		defer wg.Done()
-		<-start
-		_, submitErr = store.TransitionWorkflowOperation(t.Context(), operationapp.TransitionInput{OperationID: operation, From: []domain.Status{domain.StatusConfirmed}, To: domain.StatusSubmitting, ProviderRequestKey: &requestKey})
-	}()
-	close(start)
-	wg.Wait()
-	if submitErr != nil {
-		t.Fatalf("submission transition=%v", submitErr)
-	}
-	if cancelErr != nil && !errors.Is(cancelErr, operationapp.ErrWorkflowControlConflict) {
-		t.Fatalf("cancel race=%v", cancelErr)
-	}
-	if err := store.BeginProviderCall(t.Context(), operationapp.BeginProviderCallInput{OperationID: operation, Action: "submit", Attempt: 1, DispatchRequired: true}); err != nil {
-		t.Fatal(err)
-	}
-	var identity operationapp.ProviderDispatchIdentity
-	if err := database.Raw(`SELECT project_id,id AS operation_id,provider_request_key AS request_key,model_profile_version_id,price_rule_version_id FROM operation.operation WHERE id=?::uuid`, operation).Scan(&identity).Error; err != nil {
-		t.Fatal(err)
-	}
-	identity.Action = "submit"
-	identity.Attempt = 1
-	dispatch, err := store.ClaimProviderDispatch(t.Context(), identity)
-	if cancelErr == nil {
-		if !errors.Is(err, operationapp.ErrProviderDispatchCancelled) || dispatch.Claimed {
-			t.Fatalf("accepted cancel raced into paid send: %+v %v", dispatch, err)
-		}
-	} else if err != nil || !dispatch.Claimed {
-		t.Fatalf("rejected cancel blocked permitted send: %+v %v", dispatch, err)
 	}
 }
 

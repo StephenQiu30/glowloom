@@ -2481,7 +2481,6 @@ declare namespace API {
     server_time: string;
     session_id: string;
     session_protocol: string;
-    upgrade_available: boolean;
   };
 
   type EnableAnnouncementRequest = {

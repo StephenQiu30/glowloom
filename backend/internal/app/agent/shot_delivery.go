@@ -252,7 +252,7 @@ func (b *Boundary) proposeShotDelivery(ctx context.Context, tx *gorm.DB, s domai
 }
 
 func (b *Boundary) executeShotDelivery(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
-	if b.canvasRuntime == nil {
+	if !b.hasCanvas() {
 		return domain.CallReceipt{}, domain.ErrUnavailable
 	}
 	var requested ShotDeliveryInput

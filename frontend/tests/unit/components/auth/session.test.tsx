@@ -556,6 +556,9 @@ it.each([200, 503, 401])(
       );
       expect(screen.queryByText("next private page")).toBeNull();
     } else {
+      await act(async () => {
+        await Promise.resolve();
+      });
       expect(notifications.show).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();
     }
@@ -695,7 +698,6 @@ it("background preemptive renewal never sends foreground activity GET and hides 
     ...validSession,
     session_protocol: "v2",
     refresh_generation: "0",
-    upgrade_available: false,
     server_time: new Date(now).toISOString(),
     idle_expires_at: new Date(now + 43200000).toISOString(),
     access_expires_at: new Date(now + 120000).toISOString(),
@@ -788,7 +790,6 @@ it("expired startup refresh is followed by one actual foreground GET", async () 
     ...validSession,
     session_protocol: "v2",
     refresh_generation: "0",
-    upgrade_available: false,
     server_time: new Date(now).toISOString(),
     idle_expires_at: new Date(now + 43200000).toISOString(),
     access_expires_at: new Date(now + 900000).toISOString(),
@@ -833,7 +834,6 @@ it("missing readable proof at the visible renewal boundary stops without blind r
     ...validSession,
     session_protocol: "v2",
     refresh_generation: "0",
-    upgrade_available: false,
     server_time: new Date(now).toISOString(),
     idle_expires_at: new Date(now + 43200000).toISOString(),
     access_expires_at: new Date(now + 120000).toISOString(),
@@ -875,7 +875,6 @@ it("idle boundary checks authoritative refresh without clipping access or locall
     ...validSession,
     session_protocol: "v2",
     refresh_generation: "0",
-    upgrade_available: false,
     server_time: new Date(now).toISOString(),
     idle_expires_at: new Date(now + 30000).toISOString(),
     access_expires_at: new Date(now + 900000).toISOString(),
@@ -999,7 +998,6 @@ it("temporary timer failure is visible and retries pure refresh with bounded bac
     ...validSession,
     session_protocol: "v2",
     refresh_generation: "0",
-    upgrade_available: false,
     server_time: new Date(now).toISOString(),
     idle_expires_at: new Date(now + 43200000).toISOString(),
     access_expires_at: new Date(now + 120000).toISOString(),
@@ -1065,7 +1063,6 @@ it.each(["hidden", "offline", "unmount"])(
       ...validSession,
       session_protocol: "v2",
       refresh_generation: "0",
-      upgrade_available: false,
       server_time: new Date(now).toISOString(),
       idle_expires_at: new Date(now + 43200000).toISOString(),
       access_expires_at: new Date(now + 120000).toISOString(),
@@ -1173,7 +1170,6 @@ it("429 renewal honors a valid server retry budget instead of retrying at five s
     ...validSession,
     session_protocol: "v2",
     refresh_generation: "0",
-    upgrade_available: false,
     server_time: new Date(now).toISOString(),
     idle_expires_at: new Date(now + 43200000).toISOString(),
     access_expires_at: new Date(now + 120000).toISOString(),
@@ -1215,45 +1211,6 @@ it("429 renewal honors a valid server retry budget instead of retrying at five s
   } finally {
     view.unmount();
     document.cookie = "glowloom_csrf=; Max-Age=0; path=/";
-    jest.useRealTimers();
-  }
-});
-
-it("coalesced successful v1 upgrade receipt cannot create a zero-delay retry loop", async () => {
-  jest.useFakeTimers();
-  let upgrades = 0;
-  const now = Date.now();
-  const active = {
-    ...validSession,
-    session_protocol: "v1",
-    upgrade_available: true,
-    server_time: new Date(now).toISOString(),
-    idle_expires_at: new Date(now + 43200000).toISOString(),
-  };
-  mockedFunction(request).mockImplementation(async (url) => {
-    if (url === "/api/session/upgrade") {
-      upgrades++;
-      if (upgrades > 1) throw new RequestError("temporarily_unavailable", 503);
-      return active;
-    }
-    return url === "/api/session" ? active : { theme: "light" };
-  });
-  const view = render(
-    <SessionProvider>
-      <SessionGate>
-        <p>coalesced legacy identity</p>
-      </SessionGate>
-    </SessionProvider>,
-  );
-  try {
-    await act(async () => {});
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1);
-    });
-    expect(upgrades).toBe(1);
-    expect(screen.getByText("coalesced legacy identity")).toBeTruthy();
-  } finally {
-    view.unmount();
     jest.useRealTimers();
   }
 });

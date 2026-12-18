@@ -75,15 +75,10 @@ import {
 } from "@/components/ui/dialog";
 
 import { getProject } from "@/api/projects";
-import {
-  isProjectID,
-  requireProject,
-  type Project,
-} from "@/components/projects/project";
+import { requireProject, type Project } from "@/components/projects/project";
 import { ProjectCopyDialog } from "@/components/projects/project-copy-dialog";
 import { ProjectRenameDialog } from "@/components/projects/project-rename-dialog";
 import { useProjectCanvasTitle } from "@/components/projects/project-presentation";
-import { ProjectMediaPreview } from "@/components/media/project-media";
 
 const ReferenceLibrary = dynamic(
   () =>
@@ -206,7 +201,7 @@ export function YjsCanvasWorkspace(
         ...props,
         csrf: getCSRFToken,
         renew: async (signal) => {
-          const session = await ensureSessionFresh(signal, true);
+          const session = await ensureSessionFresh(signal);
           if (session.actor.id !== props.actorID)
             throw new Error("画布账号已变更");
         },
@@ -742,14 +737,7 @@ function CollaborativeEditor({
               onChange: client.change,
               textBinding: client.textBinding,
               renderToolNode: (nodeID, type, selected) =>
-                type === "storyboard" ? (
-                  <ArchivedStoryboardPreview
-                    projectID={projectID}
-                    storyboard={
-                      nodesByID.get(nodeID)?.serviceData?.config?.storyboard
-                    }
-                  />
-                ) : type === "layer_editor" ? (
+                type === "layer_editor" ? (
                   <CanvasLayerEditor
                     nodeSelected={selected}
                     client={client}
@@ -1035,34 +1023,5 @@ function CollaborativeEditor({
         )}
       </div>
     </CanvasMediaContext.Provider>
-  );
-}
-
-function ArchivedStoryboardPreview({
-  projectID,
-  storyboard,
-}: {
-  projectID: string;
-  storyboard?: API.Storyboard;
-}) {
-  const shots = storyboard?.shots ?? [];
-  const adopted = shots.find((shot) =>
-    isProjectID(shot.adopted?.asset_id),
-  )?.adopted;
-  return (
-    <div className="flex size-full min-h-0 flex-col justify-center gap-2 overflow-hidden p-2">
-      {adopted?.asset_id ? (
-        <div className="relative min-h-0 flex-1 overflow-hidden rounded-md bg-muted">
-          <ProjectMediaPreview
-            projectID={projectID}
-            id={adopted.asset_id}
-            kind="video"
-          />
-        </div>
-      ) : null}
-      <span className="text-center text-sm text-muted-foreground">
-        历史故事板 · {shots.length} 个镜头
-      </span>
-    </div>
   );
 }

@@ -31,6 +31,7 @@ type Boundary struct {
 	canvasRuntime              canvas.YjsCommandRuntime
 	canvasNotify               func(uuid.UUID)
 	canvasBindings             CanvasBindingReader
+	canvasToolsRegistered      bool
 	mediaObjects               media.ObjectReader
 	documentExtractor          script.SourceExtractor
 	sourceObjects              script.PrivateObjects
@@ -50,10 +51,15 @@ type CanvasBindingReader interface {
 	ReadDocumentMetadata(context.Context, uuid.UUID) (canvas.DocumentBinding, error)
 }
 
+func (b *Boundary) hasCanvas() bool {
+	return b != nil && (b.canvasRuntime != nil || b.canvasBindings != nil)
+}
+
 // WithCanvasBindings installs the owner of external Canvas document bindings.
 func (b *Boundary) WithCanvasBindings(reader CanvasBindingReader) *Boundary {
 	b.canvasBindings = reader
 	if reader != nil {
+		b.registerCanvasTools()
 		b.Store.WithGoalSource(func(ctx context.Context, _ *gorm.DB, project, doc, node uuid.UUID, revision int64) (bool, error) {
 			owner, ok := reader.(interface {
 				LiveGoalNode(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, int64) (bool, error)

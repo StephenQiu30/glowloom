@@ -45,9 +45,6 @@ func (a *Auth) newSession(tx AuthTx, u domain.User, persistent bool, now time.Ti
 	if a.sessionIssuanceEnabled() {
 		return a.newV2Session(tx, u, persistent, now)
 	}
-	if !a.legacyWindowOpen(now) {
-		return AuthResult{}, ErrRefreshDependency
-	}
 	result, err := newAuthSession(tx, u, persistent, now)
 	if err != nil || a.email == nil {
 		return result, err

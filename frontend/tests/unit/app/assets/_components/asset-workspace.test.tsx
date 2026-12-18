@@ -292,7 +292,7 @@ it("keyboard focus can switch asset-source tabs without losing the current sourc
   expect(new URLSearchParams(location.search).get("view")).toBe("canvas");
 });
 
-it("media and legacy-canvas state survive URL navigation back to the asset source", async () => {
+it("media and canvas state survive URL navigation back to the asset source", async () => {
   render(<AssetWorkspace />);
   await screen.findByText("暂无生成历史");
   fireEvent.click(screen.getByRole("radio", { name: "视频" }));
@@ -304,12 +304,8 @@ it("media and legacy-canvas state survive URL navigation back to the asset sourc
     ctrlKey: false,
   });
   await screen.findByRole("button", { name: "新建项目" });
-  fireEvent.click(screen.getByRole("radio", { name: "历史画布" }));
-  await waitFor(() =>
-    expect(new URLSearchParams(location.search).get("collection")).toBe(
-      "legacy",
-    ),
-  );
+  expect(new URLSearchParams(location.search).get("view")).toBe("canvas");
+  expect(screen.queryByRole("radio", { name: "历史画布" })).toBeNull();
   act(() => {
     window.history.replaceState({}, "", "/assets?kind=audio&q=配音");
     window.dispatchEvent(new PopStateEvent("popstate"));
@@ -1000,7 +996,7 @@ it("高级筛选按组发CSV，切换媒体清理不兼容条件", async () => {
     ),
   );
 });
-it("历史画布查询绑定legacy，新建入口仍创建current", async () => {
+it("画布列表固定查询 current 且新建入口创建画布", async () => {
   state.createAsset.mockResolvedValueOnce({
     id: task.id,
     project_id: task.project_id,
@@ -1014,10 +1010,9 @@ it("历史画布查询绑定legacy，新建入口仍创建current", async () => 
   });
   render(<AssetWorkspace initialView="canvas" />);
   await screen.findByRole("button", { name: "新建项目" });
-  fireEvent.click(screen.getByRole("radio", { name: "历史画布" }));
   await waitFor(() =>
     expect(state.canvases).toHaveBeenLastCalledWith(
-      expect.objectContaining({ collection: "legacy" }),
+      expect.objectContaining({ collection: "current" }),
       expect.anything(),
     ),
   );

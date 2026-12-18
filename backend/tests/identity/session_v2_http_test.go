@@ -255,23 +255,17 @@ func TestSessionV2HTTPProtocolSelection(t *testing.T) {
 	if err := json.Unmarshal(current.Body.Bytes(), &p); err != nil {
 		t.Fatal(err)
 	}
-	if p["session_protocol"] != "v1" || p["access_expires_at"] != nil || p["refresh_after_at"] != nil || p["upgrade_available"] != false {
+	if p["session_protocol"] != "v1" || p["access_expires_at"] != nil || p["refresh_after_at"] != nil {
 		t.Fatalf("legacy metadata %v", p)
 	}
-	var csrf string
-	csrf, _ = p["csrf_token"].(string)
 	bad := append(append([]*http.Cookie{}, legacy...), &http.Cookie{Name: "glowloom_access", Value: "invalid"})
 	rec := sessionHTTPRequest(t, r, "GET", "/api/session", bad, "")
 	if rec.Code != 401 {
 		t.Fatalf("v2 failure fell back: %d", rec.Code)
 	}
-	rec = sessionHTTPRequest(t, r, "POST", "/api/session/upgrade", legacy, csrf)
-	if rec.Code != 503 {
-		t.Fatalf("upgrade prematurely ready %d", rec.Code)
-	}
 	for _, s := range m.sessions {
 		if s.ProtocolVersion != 1 {
-			t.Fatal("closed upgrade changed protocol")
+			t.Fatal("unexpected protocol change")
 		}
 	}
 }
@@ -611,71 +605,5 @@ func TestSessionV2HTTPPasswordReplacesLegacyCookies(t *testing.T) {
 	current := sessionHTTPRequest(t, r, "GET", "/api/session", cookies, "")
 	if current.Code != 200 {
 		t.Fatalf("post-password current %d", current.Code)
-	}
-}
-
-func TestSessionV2UpgradeHTTP(t *testing.T) {
-	a, m, now, old := legacyUpgradeFixture(t)
-	a.WithLegacyUpgradeUntil(now.Add(24 * time.Hour))
-	r := gin.New()
-	identityhttp.NewEmailAuthHandler(a, "https://fixture.invalid", false).WithSessionPolicy(identityhttp.SessionHTTPPolicy{V2Enabled: true, LegacyUpgradeUntil: now.Add(24 * time.Hour)}).Register(r.Group("/api"))
-	cookies := []*http.Cookie{{Name: "glowloom_session", Value: old.Token}}
-	// Use the actual legacy cookie name used by the existing transport.
-	cookies[0].Name = "glowloom_session"
-	current := sessionHTTPRequest(t, r, "GET", "/api/session", cookies, "")
-	var metadata map[string]any
-	if err := json.Unmarshal(current.Body.Bytes(), &metadata); err != nil {
-		t.Fatal(err)
-	}
-	if current.Code != 200 || metadata["upgrade_available"] != true {
-		t.Fatalf("upgrade hint missing: %d %s", current.Code, current.Body)
-	}
-	upgraded := sessionHTTPRequest(t, r, "POST", "/api/session/upgrade", cookies, old.CSRFToken)
-	if upgraded.Code != 200 {
-		t.Fatalf("upgrade: %d %s", upgraded.Code, upgraded.Body)
-	}
-	if err := json.Unmarshal(upgraded.Body.Bytes(), &metadata); err != nil {
-		t.Fatal(err)
-	}
-	if metadata["session_id"] != old.Session.ID.String() || metadata["refresh_generation"] != "1" || metadata["session_protocol"] != "v2" {
-		t.Fatal("upgrade contract missing")
-	}
-	if len(m.sessions) != 1 {
-		t.Fatal("new device created")
-	}
-	again := sessionHTTPRequest(t, r, "POST", "/api/session/upgrade", cookies, old.CSRFToken)
-	if again.Code != 200 {
-		t.Fatalf("lost response %d %s", again.Code, again.Body)
-	}
-}
-
-func TestSessionV2UpgradeTrustedSourceHTTP(t *testing.T) {
-	a, _, now, old := legacyUpgradeFixture(t)
-	q := &upgradeSourceCoordinator{}
-	a.WithSessionSecurity(&v2Codec{claims: map[string]identity.AccessClaims{}}, &v2Receipt{}, q).WithLegacyUpgradeUntil(now.Add(time.Hour))
-	r := gin.New()
-	identityhttp.NewEmailAuthHandler(a, "https://fixture.invalid", false).Register(r.Group("/api"))
-	// Same SID moves between two legitimate transport peers. A forwarded header
-	// cannot select the peer bucket, and the SID cannot replace the peer source.
-	for _, remote := range []string{"192.0.2.10:40100", "198.51.100.20:40200"} {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/session/upgrade", nil)
-		req.RemoteAddr = remote
-		req.Header.Set("Origin", "https://fixture.invalid")
-		req.Header.Set("X-CSRF-Token", old.CSRFToken)
-		req.Header.Set("Idempotency-Key", uuid.NewString())
-		req.Header.Set("X-Forwarded-For", "203.0.113.99")
-		req.Header.Set("X-Real-IP", "203.0.113.98")
-		req.AddCookie(&http.Cookie{Name: "glowloom_session", Value: old.Token})
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("upgrade failed: %d", rec.Code)
-		}
-	}
-	if len(q.sources) != 2 || q.sources[0] != "192.0.2.10" || q.sources[1] != "198.51.100.20" {
-		t.Fatalf("transport peers lost: %v", q.sources)
-	}
-	if q.sessions[0] != old.Session.ID || q.sessions[1] != old.Session.ID {
-		t.Fatal("source isolation changed device")
 	}
 }

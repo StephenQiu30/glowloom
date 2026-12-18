@@ -83,30 +83,7 @@ func replayProjectChange(tx *gorm.DB, actor identityapp.Principal, input applica
 		}
 		return true, decodeProjectChangeReceipt(row.ResponseBody, actor, input, saved)
 	}
-	// Only this exact actor/key is examined. The old payload is promoted without
-	// re-encoding or changing the shared TTL record, including retained expired rows.
-	var legacy struct {
-		RequestHash  string
-		StatusCode   int
-		ResponseBody []byte
-	}
-	read = tx.Raw(`SELECT request_hash,status_code,response_body FROM infra.idempotency_record WHERE actor_id=? AND idem_key=? AND NOT is_delete`, actor.ID, input.IdempotencyKey.String()).Scan(&legacy)
-	if read.Error != nil {
-		return false, fmt.Errorf("read legacy project change receipt: %w", read.Error)
-	}
-	if read.RowsAffected == 0 {
-		return false, nil
-	}
-	if legacy.RequestHash != fingerprint || legacy.StatusCode != 200 {
-		return false, workspacesource.ErrIdempotencyConflict
-	}
-	if err := decodeProjectChangeReceipt(legacy.ResponseBody, actor, input, saved); err != nil {
-		return false, err
-	}
-	if err := insertProjectChangeReceipt(tx, actor, input, fingerprint, legacy.ResponseBody); err != nil {
-		return false, err
-	}
-	return true, nil
+	return false, nil
 }
 
 func recordProjectChange(tx *gorm.DB, actor identityapp.Principal, input application.ProjectChangeInput, fingerprint string, saved application.ProjectSnapshot) error {

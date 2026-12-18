@@ -27,6 +27,17 @@ type CanvasCommandsInput struct {
 // Yjs computation adapter was installed by the process composition.
 func (b *Boundary) WithCanvasRuntime(runtime canvas.YjsCommandRuntime) *Boundary {
 	b.canvasRuntime = runtime
+	if runtime != nil {
+		b.registerCanvasTools()
+	}
+	return b
+}
+
+func (b *Boundary) registerCanvasTools() {
+	if b.canvasToolsRegistered {
+		return
+	}
+	b.canvasToolsRegistered = true
 	for _, binding := range shotDeliveryTools() {
 		b.bindings = append(b.bindings, binding)
 		b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: binding.descriptor})
@@ -63,10 +74,9 @@ func (b *Boundary) WithCanvasRuntime(runtime canvas.YjsCommandRuntime) *Boundary
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: selection.descriptor})
 	b.bindings = append(b.bindings, snapshot)
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: snapshot.descriptor})
-	return b
 }
 func (b *Boundary) executeCanvasCommands(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
-	if b.canvasRuntime == nil {
+	if !b.hasCanvas() {
 		return domain.CallReceipt{}, domain.ErrUnavailable
 	}
 	if in.MaxMicros < 0 || in.Call.ContractVersion != "v1" || in.Call.InputHash != domain.Hash(in.Input) {

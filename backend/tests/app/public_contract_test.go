@@ -230,8 +230,6 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 				wantStatus, wantCode = http.StatusUnprocessableEntity, "invitation_invalid"
 			case "POST /api/session/refresh":
 				wantStatus, wantCode = http.StatusForbidden, "csrf_invalid"
-			case "POST /api/session/upgrade":
-				wantStatus, wantCode = http.StatusServiceUnavailable, "temporarily_unavailable"
 			case "DELETE /api/sessions/:id":
 				path = "/api/sessions/2536a054-cc56-4cce-ac77-d76c5d173e7c"
 				wantStatus, wantCode = http.StatusForbidden, "csrf_invalid"
@@ -290,17 +288,31 @@ func TestPublicRouterRemovedSwaggerRoutes(t *testing.T) {
 	}
 }
 
-func TestWorkspaceAPIDoesNotExposeAnonymousAccessOutsideThisHost(t *testing.T) {
-	for _, tc := range []struct{ name, env, address, origin string }{
-		{"staging", "staging", "127.0.0.1:8080", "https://localhost:3000"},
-		{"production", "prod", "127.0.0.1:8080", "https://localhost:3000"},
-		{"wildcard", "local", ":8080", "http://localhost:3000"},
-		{"external browser", "local", "127.0.0.1:8080", "https://glowloom.example"},
+func TestBusinessRouterValidatesListenerAndOriginByEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name, env, address, origin string
+		wantErr                    bool
+	}{
+		{"staging rejects http origin", "staging", "0.0.0.0:8080", "http://staging.glowloom.example", true},
+		{"prod rejects http origin", "prod", "0.0.0.0:8080", "http://glowloom.example", true},
+		{"invalid listener address", "local", "invalid-addr", "http://localhost:3000", true},
+		{"staging accepts https and container listener", "staging", "0.0.0.0:8080", "https://staging.glowloom.example", false},
+		{"prod accepts https and container listener", "prod", "0.0.0.0:8080", "https://glowloom.example", false},
+		{"local accepts container listener", "local", "0.0.0.0:8080", "http://localhost:3000", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{ObjectStorage: businessUnitStorage(t), Env: tc.env, HTTPAddr: tc.address, PublicOrigin: tc.origin}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
-			if err == nil {
-				t.Fatal("nonlocal workspace configuration was accepted")
+			_, err := routerfixture.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), config.Config{
+				ObjectStorage: businessUnitStorage(t),
+				Env:           tc.env,
+				HTTPAddr:      tc.address,
+				PublicOrigin:  tc.origin,
+				IdentityKey:   publicTestKey(t),
+			}, &gorm.DB{}, businessUnitRegistry(t), identityruntime.SessionDependencies{})
+			if tc.wantErr && err == nil {
+				t.Fatalf("expected error for %+v", tc)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("unexpected error for %+v: %v", tc, err)
 			}
 		})
 	}

@@ -54,7 +54,6 @@ const session = {
   persistent: false,
   server_time: now,
   session_protocol: "v1",
-  upgrade_available: false,
   last_active_at: now,
   idle_expires_at: new Date(Date.now() + 3600000).toISOString(),
   absolute_expires_at: new Date(Date.now() + 3600000).toISOString(),

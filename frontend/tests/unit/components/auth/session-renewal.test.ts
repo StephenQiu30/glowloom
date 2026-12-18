@@ -11,7 +11,6 @@ import {
 jest.doMock("@/api/identity", () => ({
   getSession: mockFn(),
   refreshSession: mockFn(),
-  upgradeSession: mockFn(),
 }));
 
 const { configureSessionRenewal, disposeSessionRenewal, ensureSessionFresh } =
@@ -23,7 +22,7 @@ const {
   setCSRFToken,
   RequestError,
 } = require("@/lib/request") as typeof import("@/lib/request");
-const { getSession, refreshSession, upgradeSession } =
+const { getSession, refreshSession } =
   require("@/api/identity") as typeof import("@/api/identity");
 
 const receipt = (): API.EmailSessionView => ({
@@ -45,7 +44,6 @@ const receipt = (): API.EmailSessionView => ({
   persistent: false,
   session_protocol: "v2",
   refresh_generation: "0",
-  upgrade_available: false,
   last_active_at: "2026-10-18T00:00:00Z",
   server_time: "2026-10-18T00:00:00Z",
   idle_expires_at: "2026-10-18T12:00:00Z",
@@ -153,20 +151,6 @@ it("one canceled waiter does not cancel twenty other waiters", async () => {
   expect((await canceled).code).toBe("ERR_CANCELED");
   expect(refreshSession).toHaveBeenCalledTimes(1);
 });
-it("explicit v1 upgrade uses generated call and validates unknown receipt", async () => {
-  const current = {
-    ...receipt(),
-    session_protocol: "v1",
-    upgrade_available: true,
-  };
-  setCSRFToken("stable");
-  configureSessionRenewal(current, () => {});
-  mockedFunction(upgradeSession).mockResolvedValue({} as API.EmailSessionView);
-  await expect(ensureSessionFresh()).rejects.toEqual(
-    new RequestError("invalid_receipt"),
-  );
-  expect(refreshSession).not.toHaveBeenCalled();
-});
 it("deleted csrf cookie stops v2 recovery even with in-memory proof", async () => {
   setCSRFToken("stable");
   configureSessionRenewal(receipt(), () => {});
@@ -248,17 +232,6 @@ it.each(["success", "scope", "identity"])(
   },
 );
 
-it("fresh JSON v1 renewal result never reactivates upgrade", async () => {
-  const old = { ...receipt(), session_protocol: "v1", upgrade_available: true };
-  setCSRFToken("stable");
-  const activate = mockFn();
-  configureSessionRenewal(old, activate);
-  mockedFunction(upgradeSession).mockImplementation(async () => ({ ...old }));
-  await expect(ensureSessionFresh()).rejects.toMatchObject({
-    code: "invalid_receipt",
-  });
-  expect(activate).not.toHaveBeenCalled();
-});
 it("late same SID lower durable generation cannot overwrite newer metadata or scope", async () => {
   document.cookie = "glowloom_csrf=stable; path=/";
   setCSRFToken("stable");
@@ -283,28 +256,6 @@ it("late same SID lower durable generation cannot overwrite newer metadata or sc
   expect(activate).not.toHaveBeenCalled();
   expect(getCreationScope()).toBe("team");
 });
-it("lost upgrade body recovers same actor through one foreground GET", async () => {
-  const old = { ...receipt(), session_protocol: "v1", upgrade_available: true };
-  setCSRFToken("stable");
-  const activate = mockFn();
-  configureSessionRenewal(old, activate);
-  mockedFunction(upgradeSession).mockImplementation(async () => {
-    document.cookie = "glowloom_csrf=stable; path=/";
-    throw new RequestError("request_unconfirmed");
-  });
-  mockedFunction(getSession).mockResolvedValue({
-    ...receipt(),
-    refresh_generation: "1",
-  });
-  await expect(ensureSessionFresh(undefined, true)).resolves.toMatchObject({
-    session_protocol: "v2",
-    refresh_generation: "1",
-  });
-  expect(getSession).toHaveBeenCalledTimes(1);
-  expect(upgradeSession).toHaveBeenCalledTimes(1);
-  expect(activate).toHaveBeenCalledTimes(1);
-});
-
 it("without Web Locks startup busy retries one flight and coalesces the winner", async () => {
   document.cookie = "glowloom_csrf=stable; path=/";
   configureSessionRenewal(null, () => {});
@@ -363,37 +314,4 @@ it("closed owner lease can expire before final bounded retry", async () => {
   } finally {
     jest.useRealTimers();
   }
-});
-
-it("timer lost upgrade body preserves identity without foreground GET", async () => {
-  const old = { ...receipt(), session_protocol: "v1", upgrade_available: true };
-  setCSRFToken("stable");
-  setCreationScope("draft-team");
-  const generation = getSessionGeneration();
-  const activate = mockFn();
-  configureSessionRenewal(old, activate);
-  mockedFunction(upgradeSession).mockImplementation(async () => {
-    document.cookie = "glowloom_csrf=stable; path=/";
-    throw new RequestError("request_unconfirmed");
-  });
-  await expect(ensureSessionFresh()).rejects.toMatchObject({
-    code: "request_unconfirmed",
-  });
-  expect(getSession).not.toHaveBeenCalled();
-  expect(activate).not.toHaveBeenCalled();
-  expect(getSessionGeneration()).toBe(generation);
-  expect(getCreationScope()).toBe("draft-team");
-  // Repeated timer observes applied headers but never writes or slides idle.
-  await expect(ensureSessionFresh()).rejects.toMatchObject({
-    code: "request_unconfirmed",
-  });
-  expect(upgradeSession).toHaveBeenCalledTimes(1);
-  mockedFunction(getSession).mockResolvedValue({
-    ...receipt(),
-    refresh_generation: "1",
-  });
-  await expect(ensureSessionFresh(undefined, true)).resolves.toMatchObject({
-    session_protocol: "v2",
-  });
-  expect(getSession).toHaveBeenCalledTimes(1);
 });

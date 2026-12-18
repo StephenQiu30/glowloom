@@ -140,7 +140,7 @@ async function run() {
       prompts: await new PromptRegistry(undefined, logger).snapshot(),
       experts: [],
       stageOnly: false,
-      extraInstructions: automatic ? undefined : skill.instructions,
+      sharedInstructions: automatic ? undefined : skill.instructions,
       workspace: automatic ? await skillWorkspace(packages) : undefined,
     });
     const goal = env.GLOWLOOM_TEST_CANVAS_GOAL;

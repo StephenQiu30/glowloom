@@ -154,7 +154,7 @@ const identityRoutes: {
   },
 
   { pattern: `sessions`, methods: ["POST"], query: [] },
-  { pattern: `session/(refresh|upgrade)`, methods: ["POST"], query: [] },
+  { pattern: `session/refresh`, methods: ["POST"], query: [] },
   { pattern: `session`, methods: ["GET"], query: [] },
   { pattern: `auth-policy`, methods: ["GET"], query: [] },
   { pattern: `registrations`, methods: ["POST"], query: [] },
@@ -1642,8 +1642,7 @@ async function forward(request: Request, resource: string, requestID?: string) {
                     ) ||
                     resource === "platform/log-center/export"
                   ? 120000
-                  : resource === "session/refresh" ||
-                      resource === "session/upgrade"
+                  : resource === "session/refresh"
                     ? 35000
                     : 10000,
             ),

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 
@@ -125,22 +124,14 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	if cfg.ObjectStorage == nil || storage == nil {
 		return nil, fmt.Errorf("public API requires unified object storage configuration")
 	}
-	if cfg.Env != "local" {
-		return nil, fmt.Errorf("current workspace API requires local environment")
-	}
 	if cfg.PublicOrigin == "" && cfg.Env == "local" {
 		cfg.PublicOrigin = "http://localhost:3000"
 	}
 	if err := config.ValidatePublicOrigin(cfg.PublicOrigin, cfg.Env); err != nil {
 		return nil, err
 	}
-	host, _, err := net.SplitHostPort(cfg.HTTPAddr)
-	address := net.ParseIP(host)
-	origin, originErr := url.Parse(cfg.PublicOrigin)
-	browser := net.ParseIP(origin.Hostname())
-	if err != nil || address == nil || !address.IsLoopback() || originErr != nil ||
-		(origin.Hostname() != "localhost" && (browser == nil || !browser.IsLoopback())) {
-		return nil, fmt.Errorf("%w: current workspace API requires loopback listener and browser origin", config.ErrInvalid)
+	if _, _, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
+		return nil, fmt.Errorf("%w: invalid HTTP listener address", config.ErrInvalid)
 	}
 	diagnostics := memory.NewBuffer(4096, 24*time.Hour, time.Now)
 	collector := obspg.NewCollector(logDatabase, cfg.Env)
@@ -155,9 +146,10 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	var stream *obskafka.Requests
 	started := false
 	if mode == "kafka" && len(lifetime) > 0 {
-		stream, err = obskafka.Open(cfg.KafkaBrokers, cfg.Env, collector, monitor)
-		if err != nil {
-			return nil, err
+		var openErr error
+		stream, openErr = obskafka.Open(cfg.KafkaBrokers, cfg.Env, collector, monitor)
+		if openErr != nil {
+			return nil, openErr
 		}
 		defer func() {
 			if !started {
@@ -198,8 +190,12 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	var copyOwner pgcanvas.CopyOwner
 	var projection pgcanvas.ProductionReader
 	var creator canvasapp.AssetCreationStore
-	assetRuntime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
-	context.AfterFunc(socketLifetime, func() { _ = assetRuntime.Close() })
+	var assetRuntime canvasapp.YjsCommandRuntime
+	if fixture != nil {
+		localRuntime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+		context.AfterFunc(socketLifetime, func() { _ = localRuntime.Close() })
+		assetRuntime = localRuntime
+	}
 	commands := pgcanvas.NewAssetCommandStore(database, canvaswire.NewAssetMutationAuthority(assetRuntime))
 	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
 	if fixture == nil {
@@ -364,8 +360,12 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	prompthttp.NewHandler(promptapp.NewPreferences(promptwire.ProvidePreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
 	prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(database, promptSources), resolveLegacyPromptActor).Register(protected)
 	documentExtractor := scriptwire.NewSourceExtractor()
-	agentCanvasRuntime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
-	context.AfterFunc(socketLifetime, func() { _ = agentCanvasRuntime.Close() })
+	var agentCanvasRuntime canvasapp.YjsCommandRuntime
+	if fixture != nil {
+		localRuntime := yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken)
+		context.AfterFunc(socketLifetime, func() { _ = localRuntime.Close() })
+		agentCanvasRuntime = localRuntime
+	}
 	agentOptions := AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: agentCanvasRuntime, CanvasNotify: notifyCanvas, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}
 	if gatewayRuntime.Provider != nil {
 		agentOptions.Model = gatewayRuntime.AgentModel

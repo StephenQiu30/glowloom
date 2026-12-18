@@ -100,7 +100,6 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     const producer = createScopedPiProducer({
       model,
       prompts,
-      extraInstructions: undefined,
       workspace: undefined,
       stageOnly: false,
       experts: [],
@@ -193,7 +192,6 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
       const producer = createScopedPiProducer({
         model,
         prompts,
-        extraInstructions: undefined,
         workspace: undefined,
         stageOnly: false,
         experts: [
@@ -271,7 +269,6 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     const producer = createScopedPiProducer({
       model: createStubModel({doGenerate: generate}),
       prompts,
-      extraInstructions: undefined,
       workspace: undefined,
       stageOnly: false,
     });
@@ -331,7 +328,6 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     const producer = createScopedPiProducer({
       model,
       prompts,
-      extraInstructions: undefined,
       workspace: undefined,
       stageOnly: false,
     });
@@ -472,7 +468,6 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     const producer = createScopedPiProducer({
       model,
       prompts,
-      extraInstructions: undefined,
       producerInstructions: 'ONLY_PRODUCER_JSON_CONTRACT',
       sharedInstructions: 'SHARED_EVIDENCE_E1',
       workspace: undefined,
@@ -566,7 +561,6 @@ describe('Pi runtime completeness, gateway adapter, and context compaction', () 
     const producer = createScopedPiProducer({
       model: createStubModel({}),
       prompts,
-      extraInstructions: undefined,
       workspace: undefined,
       stageOnly: false,
       experts: [],

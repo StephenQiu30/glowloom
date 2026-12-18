@@ -77,7 +77,6 @@ export function isAssetPageCursor(value: unknown): value is string | null {
 export function requireAssetCanvases(
   value: API.AssetListResponse,
   kind: "canvas" | "short_drama",
-  collection: "current" | "legacy" = "current",
 ): { items: AssetCanvasItem[]; next_cursor: string | null } {
   if (
     !value ||
@@ -94,7 +93,7 @@ export function requireAssetCanvases(
       ids.has(item.id) ||
       !isProjectID(item.project_id) ||
       item.kind !== kind ||
-      item.collection !== collection ||
+      item.collection !== "current" ||
       typeof item.favorite !== "boolean" ||
       typeof item.can_copy_project !== "boolean" ||
       typeof item.cover_unavailable !== "boolean" ||

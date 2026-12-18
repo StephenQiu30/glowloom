@@ -55,7 +55,6 @@ func ConfigureSessionSecurity(auth *application.Auth, cfg config.Config, deps Se
 	if auth == nil {
 		return fmt.Errorf("session authentication required")
 	}
-	auth.WithLegacyUpgradeUntil(cfg.IdentityLegacyUpgradeUntil)
 	if deps.Tokens == nil && deps.Receipts == nil && deps.Coordinator == nil && !cfg.IdentitySessionV2Enabled {
 		return nil
 	}

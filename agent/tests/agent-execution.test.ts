@@ -79,7 +79,6 @@ async function producer(
     identity,
     await prompts.snapshot(),
     undefined,
-    undefined,
     workspace,
     false,
     [],

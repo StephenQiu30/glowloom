@@ -31,10 +31,10 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 			if _, err := scopewire.ProvideScopeAccess(tx).Resolve(ctx, a.ID, a.ScopeID, false); err != nil {
 				return err
 			}
-			if err := projectScope(ctx, tx, a.ScopeID, in.ProjectID); err != nil {
+			if err := readableProjectScope(ctx, tx, a.OrgID, a.ScopeID, in.ProjectID); err != nil {
 				return err
 			}
-		} else if err := Authority(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {
+		} else if err := ReadAuthority(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {
 			return err
 		}
 		query := `SELECT a.document,a.capability,a.route_id,a.credential_id,

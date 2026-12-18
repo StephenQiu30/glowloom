@@ -234,7 +234,6 @@ export class RootAgent {
       {...identity, sessionId: this.options.sessionId},
       prompts,
       model,
-      turn.context.systemPrompt,
       scope,
       false,
       domain?.contract.experts ?? [],
@@ -556,8 +555,12 @@ export class RootAgent {
           {...identity, sessionId: this.options.sessionId},
           prompts,
           modelOptions,
-          `按以下技能完成当前画布步骤。输出该步骤的实际创作成果。以工具回执确认的状态描述真实执行结果。\n\n${skill.instructions}`,
           await skillWorkspace([skill]),
+          undefined,
+          undefined,
+          {
+            producerInstructions: `按以下技能完成当前画布步骤。输出该步骤的实际创作成果。以工具回执确认的状态描述真实执行结果。\n\n${skill.instructions}`,
+          },
         );
 
         const toolsets = tools.forSkill(skill, node.id);

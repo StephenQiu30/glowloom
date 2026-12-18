@@ -25,7 +25,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
-// Authority rechecks the live session and Creation scope in the consumer transaction.
+// Authority rechecks the live session and Creation write scope in the consumer transaction.
 func Authority(ctx context.Context, tx *gorm.DB, actor identity.Principal, scope, project uuid.UUID, admin bool) error {
 	if admin {
 		err := identitypg.NewStore(tx).CheckPlatformSession(ctx, actor, time.Now)
@@ -39,11 +39,42 @@ func Authority(ctx context.Context, tx *gorm.DB, actor identity.Principal, scope
 	}
 	return projectScope(ctx, tx, scope, project)
 }
+
+// ReadAuthority rechecks the live session and Creation read scope without requiring
+// write membership or rejecting archived projects.
+func ReadAuthority(ctx context.Context, tx *gorm.DB, actor identity.Principal, scope, project uuid.UUID, admin bool) error {
+	if admin {
+		err := identitypg.NewStore(tx).CheckPlatformSession(ctx, actor, time.Now)
+		if errors.Is(err, identity.ErrSessionInvalid) || errors.Is(err, identity.ErrForbidden) {
+			return domain.ErrForbidden
+		}
+		return err
+	}
+	if _, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, scope, false); err != nil {
+		return domain.ErrForbidden
+	}
+	return readableProjectScope(ctx, tx, actor.OrgID, scope, project)
+}
+
 func projectScope(ctx context.Context, tx *gorm.DB, scope, project uuid.UUID) error {
 	if project == uuid.Nil {
 		return nil
 	}
 	found, err := pgworkspace.LockActiveProjectForScope(ctx, tx, scope, project)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return domain.ErrForbidden
+	}
+	return nil
+}
+
+func readableProjectScope(ctx context.Context, tx *gorm.DB, org, scope, project uuid.UUID) error {
+	if project == uuid.Nil {
+		return nil
+	}
+	found, err := pgworkspace.LockReadableProjectForScope(ctx, tx, org, scope, project)
 	if err != nil {
 		return err
 	}

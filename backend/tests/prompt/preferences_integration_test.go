@@ -23,7 +23,6 @@ import (
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 
-	cataloghttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/http"
 
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
@@ -188,7 +187,6 @@ func preferenceRouter(f preferenceFixture) *gin.Engine {
 	router.Use(func(c *gin.Context) { c.Set("principal", f.actor) })
 	group := router.Group("/api")
 	prompthttp.NewHandler(promptapp.NewPreferences(preferenceStore(f.db), time.Now), promptHTTPActor).Register(group)
-	cataloghttp.NewAdminHandler(cataloghttp.AdminDependencies{}).Register(group)
 	return router
 }
 
@@ -220,9 +218,6 @@ func TestPreferencePublicHTTPProducerAndSecurity(t *testing.T) {
 	}
 	if response := call("PUT", path, body, "http://localhost:3000", uuid.NewString()); response.Code != 200 {
 		t.Fatal("producer cannot save own preference", response.Code)
-	}
-	if response := call("GET", "/api/admin/providers", "", "", ""); response.Code != 403 {
-		t.Fatal("preference access elevated producer management", response.Code)
 	}
 }
 

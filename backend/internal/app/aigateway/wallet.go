@@ -22,7 +22,7 @@ import (
 func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid.UUID, limit int) (billing.WalletView, error) {
 	out := billing.WalletView{Enabled: true, RestrictedCredits: "0", Entries: []billing.WalletEntry{}}
 	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := Authority(ctx, tx, a, a.ScopeID, uuid.Nil, false); err != nil {
+		if err := ReadAuthority(ctx, tx, a, a.ScopeID, uuid.Nil, false); err != nil {
 			return err
 		}
 		var account struct {

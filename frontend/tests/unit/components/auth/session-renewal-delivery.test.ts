@@ -28,8 +28,6 @@ jest.doMock("@/api/identity", () => {
     ...actual,
     refreshSession: (options: Parameters<typeof actual.refreshSession>[0]) =>
       actual.refreshSession({ ...options, baseURL: transport.baseURL }),
-    upgradeSession: (options: Parameters<typeof actual.upgradeSession>[0]) =>
-      actual.upgradeSession({ ...options, baseURL: transport.baseURL }),
   };
 });
 
@@ -57,7 +55,6 @@ const receipt: API.EmailSessionView = {
   persistent: false,
   session_protocol: "v2",
   refresh_generation: "1",
-  upgrade_available: false,
   last_active_at: "2026-10-29T00:00:00Z",
   server_time: "2026-10-29T00:00:00Z",
   idle_expires_at: "2026-10-29T12:00:00Z",
@@ -113,51 +110,45 @@ afterAll(async () => {
   );
 });
 
-it.each(["refresh", "upgrade"] as const)(
-  "%s holds its identity lock until a delayed committed receipt arrives",
-  async (kind) => {
-    commits = requests = 0;
-    lockHeldAtCommit = lockHeldAtDelivery = false;
-    stubGlobal("document", {
-      cookie:
-        kind === "refresh" ? "glowloom_csrf=synthetic-delivery-proof" : "",
-    });
-    stubGlobal("location", { protocol: "http:" });
-    const lock = mockFn(
-      async (_name: string, _options: unknown, run: () => Promise<unknown>) => {
-        lockHeld = true;
-        try {
-          return await run();
-        } finally {
-          lockHeld = false;
-        }
-      },
-    );
-    stubGlobal("navigator", { locks: { request: lock } });
-    setCSRFToken(receipt.csrf_token);
-    configureSessionRenewal(
-      {
-        ...receipt,
-        session_protocol: kind === "upgrade" ? "v1" : "v2",
-        refresh_generation: "0",
-        upgrade_available: kind === "upgrade",
-      },
-      () => {},
-    );
-    const result = await ensureSessionFresh().then(
-      (value) => ({ value }),
-      (error: unknown) => ({ error }),
-    );
-    expect(commits).toBe(1);
-    expect(requests).toBe(1);
-    expect(lock).toHaveBeenCalledTimes(1);
-    expect(lockHeldAtCommit).toBe(true);
-    expect(result).toEqual({ value: receipt });
-    expect(lockHeldAtDelivery).toBe(true);
-    expect(lockHeld).toBe(false);
-  },
-  25_000,
-);
+it("refresh holds its identity lock until a delayed committed receipt arrives", async () => {
+  commits = requests = 0;
+  lockHeldAtCommit = lockHeldAtDelivery = false;
+  stubGlobal("document", {
+    cookie: "glowloom_csrf=synthetic-delivery-proof",
+  });
+  stubGlobal("location", { protocol: "http:" });
+  const lock = mockFn(
+    async (_name: string, _options: unknown, run: () => Promise<unknown>) => {
+      lockHeld = true;
+      try {
+        return await run();
+      } finally {
+        lockHeld = false;
+      }
+    },
+  );
+  stubGlobal("navigator", { locks: { request: lock } });
+  setCSRFToken(receipt.csrf_token);
+  configureSessionRenewal(
+    {
+      ...receipt,
+      session_protocol: "v2",
+      refresh_generation: "0",
+    },
+    () => {},
+  );
+  const result = await ensureSessionFresh().then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  expect(commits).toBe(1);
+  expect(requests).toBe(1);
+  expect(lock).toHaveBeenCalledTimes(1);
+  expect(lockHeldAtCommit).toBe(true);
+  expect(result).toEqual({ value: receipt });
+  expect(lockHeldAtDelivery).toBe(true);
+  expect(lockHeld).toBe(false);
+}, 25_000);
 
 it("identity disposal still aborts delayed delivery and releases the lock", async () => {
   commits = requests = 0;

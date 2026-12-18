@@ -215,20 +215,22 @@ function ScopedConversationPage({
                 </DialogContent>
               </Dialog>
             )}
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              data-size="toolbar-icon"
-            >
-              <Link
-                href="/assets?view=reference"
-                aria-label="资产库"
-                title="资产库"
+            {session && (
+              <Button
+                asChild
+                variant="ghost"
+                size="icon"
+                data-size="toolbar-icon"
               >
-                <FolderOpen aria-hidden="true" />
-              </Link>
-            </Button>
+                <Link
+                  href="/assets?view=reference"
+                  aria-label="资产库"
+                  title="资产库"
+                >
+                  <FolderOpen aria-hidden="true" />
+                </Link>
+              </Button>
+            )}
           </ToolbarGroup>
         </Toolbar>
       </PageToolbar>

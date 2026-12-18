@@ -75,7 +75,6 @@ function session(name: string): API.EmailSessionView {
     server_time: new Date().toISOString(),
     idle_expires_at: new Date(Date.now() + 12 * 3600000).toISOString(),
     session_protocol: "v1",
-    upgrade_available: false,
     absolute_expires_at: new Date(Date.now() + 86400000).toISOString(),
   };
 }

@@ -93,7 +93,7 @@ func (b *Boundary) prepareDeliveredVideo(ctx context.Context, target domain.Scop
 		if video >= 0 {
 			continue
 		}
-		if b.canvasRuntime == nil {
+		if !b.hasCanvas() {
 			return result, domain.ErrUnavailable
 		}
 		ops, err := shotVideoOperations(nodes[source], result)

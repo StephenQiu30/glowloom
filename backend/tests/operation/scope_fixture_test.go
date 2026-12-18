@@ -9,30 +9,17 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
-
-	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
-
-	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
-
-	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
-
-	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
-
-	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
-
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/managed"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
+	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
+	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
+	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
-	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
-
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -75,10 +62,6 @@ func operationWorkerAccess(tx *gorm.DB) operationapp.ProjectAccess {
 }
 
 func operationPlatformAccess(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }
-
-func operationLegacyIngest(database *gorm.DB, registry *objectstorage.Registry, results *operationapp.ManagedResults, scopes pgmedia.ScopeAccessFactory, store operationwire.RoutedIngestStore) *managed.IngestActivities {
-	return operationwire.NewRoutedIngestActivities(database, registry, results, scopes, store)
-}
 
 func operationStore(database *gorm.DB) *pgoperation.Store {
 	store := pgoperation.NewScopedStore(database, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).

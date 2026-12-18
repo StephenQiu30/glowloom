@@ -3,9 +3,6 @@ package workspace_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -229,40 +226,5 @@ func TestProjectCoverHTTPActualReviewedUploadNullableAndRefresh(t *testing.T) {
 	cleared := projectHTTPRequest(ctx, r, "PATCH", path, uuid.NewString(), []byte(`{"expected_revision":2,"cover_asset_id":null}`))
 	if cleared.Code != 200 || !bytes.Contains(cleared.Body.Bytes(), []byte(`"cover_asset_id":null`)) {
 		t.Fatal("explicit null clear", cleared.Code, cleared.Body.String())
-	}
-}
-
-func TestProjectCoverPGLegacyFingerprintAndReceiptExactCompatibility(t *testing.T) {
-	ctx, db, owner := coverTestDB(t)
-	actor, project := lifecycleActorProject(ctx, t, owner)
-	read, err := workspaceapp.NewProjectLifecycle(coverStore(db), time.Now).Get(ctx, actor, project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := read.Project.Name
-	in := projectChange(project, 1, "patch")
-	in.Patch.Name = &name
-	legacy, err := json.Marshal(struct {
-		Contract          string
-		Org, Project      uuid.UUID
-		Action            string
-		Revision          int64
-		Name, Description *string
-		Preset            *uuid.UUID
-		Overseas          *bool
-	}{"project.lifecycle.v1", actor.OrgID, project, "patch", 1, &name, nil, nil, nil})
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := sha256.Sum256(legacy)
-	result, _ := json.Marshal(read)
-	lifecycleFixtureSQL(t, owner, `INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at)VALUES(?,?,?,?,200,?::jsonb,clock_timestamp()+interval '24 hours')`, uuid.New(), actor.ID, in.IdempotencyKey.String(), hex.EncodeToString(hash[:]), string(result))
-	replayed, err := workspaceapp.NewProjectLifecycle(coverStore(db), time.Now).Change(ctx, actor, in)
-	encoded, _ := json.Marshal(replayed)
-	if err != nil || !bytes.Equal(result, encoded) {
-		t.Fatal("legacy fingerprint/receipt changed", err, string(encoded))
-	}
-	if bytes.Contains(encoded, []byte("CoverAssetID")) || bytes.Contains(encoded, []byte("CoverUnavailable")) {
-		t.Fatal("nil cover changed historical JSON")
 	}
 }

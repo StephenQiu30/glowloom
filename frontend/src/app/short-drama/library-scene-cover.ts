@@ -48,7 +48,7 @@ export async function saveLibrarySceneCover(
     ...scope,
     csrf: getCSRFToken,
     renew: async (renewSignal) => {
-      const session = await ensureSessionFresh(renewSignal, true);
+      const session = await ensureSessionFresh(renewSignal);
       if (session.actor.id !== scope.actorID) throw new Error("画布账号已变更");
     },
   });

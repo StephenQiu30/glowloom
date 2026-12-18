@@ -9,11 +9,7 @@ import (
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
-	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
 	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
-	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/settlement"
-	operationflow "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/task"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
@@ -69,11 +65,6 @@ func NewMediaPurgeWorker(database *gorm.DB, registry *objectstorage.Registry) (*
 // NewMediaWorkerReferenceOwners assembles reference owners for media workers.
 func NewMediaWorkerReferenceOwners(tx *gorm.DB) mediaapp.LibraryReferences {
 	return mediawire.NewMediaWorkerReferenceOwners(tx)
-}
-
-// NewOperationFinalizer assembles operation finalization dependencies.
-func NewOperationFinalizer(db *gorm.DB, operation *pgoperation.Store, billing *pgbilling.Store) operationflow.OperationFinalizer {
-	return settlement.NewOperationFinalizer(db, operation, billing)
 }
 
 // NewCatalogStore assembles the operation-facing catalog store.

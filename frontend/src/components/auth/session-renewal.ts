@@ -1,4 +1,4 @@
-import { getSession, refreshSession, upgradeSession } from "@/api/identity";
+import { refreshSession } from "@/api/identity";
 import {
   captureRequestContext,
   getCSRFToken,
@@ -64,7 +64,6 @@ export function hasReadableCSRFCookie(): boolean {
 
 export function ensureSessionFresh(
   signal?: AbortSignal,
-  foreground = false,
 ): Promise<API.EmailSessionView> {
   if (signal?.aborted) return Promise.reject(sessionCancellation());
   if (!flight || flight.signal.aborted) {
@@ -89,78 +88,49 @@ export function ensureSessionFresh(
       if (expected?.session_protocol === "v2" && !cookie)
         throw new RequestError("session_invalid", 401);
       if (cookie && cookie !== getCSRFToken()) throw sessionCancellation();
-      if (
-        expected?.session_protocol !== "v2" &&
-        !expected?.upgrade_available &&
-        expected
-      )
-        return expected;
-      const upgrading =
-        expected?.session_protocol === "v1" &&
-        expected.upgrade_available === true;
+      if (expected && expected.session_protocol !== "v2") return expected;
       const options = {
         signal: renewalSignal,
         sessionRecovery: "never" as const,
       };
-      const readAppliedUpgrade = async () => {
-        check();
-        if (!foreground) throw new RequestError("request_unconfirmed");
-        if (readableProof() !== expected?.csrf_token)
-          throw sessionCancellation();
-        return getSession(options);
-      };
       let value: unknown;
-      if (upgrading && cookie) {
-        // A previous response may have applied Cookie headers but lost its body.
-        value = await readAppliedUpgrade();
-      } else {
+      for (let attempt = 0; ; attempt++) {
+        check();
+        const proof = readableProof();
+        if (!proof) throw new RequestError("session_invalid", 401);
+        if (proof !== getCSRFToken()) throw sessionCancellation();
         try {
-          for (let attempt = 0; ; attempt++) {
-            check();
-            if (!upgrading) {
-              const proof = readableProof();
-              if (!proof) throw new RequestError("session_invalid", 401);
-              if (proof !== getCSRFToken()) throw sessionCancellation();
-            }
-            try {
-              value = await (upgrading ? upgradeSession : refreshSession)(
-                // Include frontend queueing and receipt delivery while retaining
-                // the same identity lock and cancellation signal.
-                { ...options, timeout: 30_000 },
-              );
-              break;
-            } catch (error) {
-              if (
-                upgrading ||
-                attempt >= 2 ||
-                !(error instanceof RequestError) ||
-                error.status !== 409 ||
-                !["refresh_busy", "refresh_raced"].includes(error.code)
-              )
-                throw error;
-              await new Promise<void>((resolve, reject) => {
-                const abort = () => {
-                  clearTimeout(timer);
-                  reject(sessionCancellation());
-                };
-                const timer = setTimeout(
-                  () => {
-                    renewalSignal.removeEventListener("abort", abort);
-                    resolve();
-                  },
-                  attempt === 0 ? 100 : 5000,
-                );
-                renewalSignal.addEventListener("abort", abort, {
-                  once: true,
-                });
-                if (renewalSignal.aborted) abort();
-              });
-            }
-          }
+          value = await refreshSession(
+            // Include frontend queueing and receipt delivery while retaining
+            // the same identity lock and cancellation signal.
+            { ...options, timeout: 30_000 },
+          );
+          break;
         } catch (error) {
-          check();
-          if (!upgrading || !readableProof()) throw error;
-          value = await readAppliedUpgrade();
+          if (
+            attempt >= 2 ||
+            !(error instanceof RequestError) ||
+            error.status !== 409 ||
+            !["refresh_busy", "refresh_raced"].includes(error.code)
+          )
+            throw error;
+          await new Promise<void>((resolve, reject) => {
+            const abort = () => {
+              clearTimeout(timer);
+              reject(sessionCancellation());
+            };
+            const timer = setTimeout(
+              () => {
+                renewalSignal.removeEventListener("abort", abort);
+                resolve();
+              },
+              attempt === 0 ? 100 : 5000,
+            );
+            renewalSignal.addEventListener("abort", abort, {
+              once: true,
+            });
+            if (renewalSignal.aborted) abort();
+          });
         }
       }
       const next = requireSession(value);

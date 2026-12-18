@@ -174,7 +174,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
               .some((v) => /^(?:__Host-)?glowloom_csrf=/.test(v.trim()))
           )
             throw reason;
-          await ensureSessionFresh(controller.signal, true);
+          await ensureSessionFresh(controller.signal);
           return readSession();
         }
         throw reason;
@@ -281,24 +281,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         navigator.onLine === false
       )
         return;
-      if (session.session_protocol !== "v2" && !session.upgrade_available)
-        return;
+      if (session.session_protocol !== "v2") return;
       const remaining =
-        session.session_protocol === "v2"
-          ? Math.min(
-              Date.parse(session.refresh_after_at!),
-              Date.parse(session.idle_expires_at),
-            ) -
-            Date.parse(session.server_time) -
-            (Date.now() - observedAt)
-          : 0;
+        Math.min(
+          Date.parse(session.refresh_after_at!),
+          Date.parse(session.idle_expires_at),
+        ) -
+        Date.parse(session.server_time) -
+        (Date.now() - observedAt);
       // Past/coalesced receipts get a bounded cooldown, never a zero-delay loop.
-      const delay =
-        session.session_protocol === "v2"
-          ? remaining > 0
-            ? remaining
-            : 60000
-          : 0;
+      const delay = remaining > 0 ? remaining : 60000;
       timer = setTimeout(() => {
         void ensureSessionFresh()
           .then(() => {

@@ -182,9 +182,6 @@ jobs:
           createdb canvas_service_test
           psql -d canvas_service_test -X --single-transaction -v ON_ERROR_STOP=1 -f db/canvas.sql
           createdb --template=glowloom_ci_seed canvas_backend_test
-          createdb --template=glowloom_ci_seed canvas_cutover_source
-          createdb canvas_cutover_target
-          psql -d canvas_cutover_target -X --single-transaction -v ON_ERROR_STOP=1 -f db/canvas.sql
 
           # These suites initialize their own schema.
           for database in glowloom_subject_source_ci glowloom_subject_storage_ci glowloom_subject_storage_package_ci; do
@@ -260,26 +257,6 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
             --output /dev/null "$GLOWLOOM_TEST_CANVAS_BROWSER_VITE/tests/browser/canvas.html"
           go test -race -count=1 -run '^TestIndependentCanvas' -v ./tests/canvas
-          export GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN='postgres://postgres@127.0.0.1:5432/canvas_cutover_source?sslmode=disable'
-          export GLOWLOOM_CANVAS_CUTOVER_TARGET_DSN='postgres://postgres@127.0.0.1:5432/canvas_cutover_target?sslmode=disable'
-          GLOWLOOM_TEST_CANVAS_DB_DSN="$GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN" \
-            go test -race -count=1 -run '^TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor$' ./tests/canvas
-          go build -o "$RUNNER_TEMP/glowloom-cutover" ./cmd/glowloom
-          if "$RUNNER_TEMP/glowloom-cutover" canvas-cutover > "$RUNNER_TEMP/canvas-preflight.log" 2>&1; then
-            echo "The offline importer accepted a source with unpublished Canvas events"
-            exit 1
-          fi
-          grep -Fq 'drain pending Canvas outbox' "$RUNNER_TEMP/canvas-preflight.log"
-          # The fixture's already tested events model a drained source snapshot.
-          psql "$GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN" -X -v ON_ERROR_STOP=1 -c \
-            "UPDATE infra.outbox SET published_at=clock_timestamp() WHERE topic IN ('glowloom.canvas.document_changed','glowloom.canvas.collaboration_committed')"
-          "$RUNNER_TEMP/glowloom-cutover" canvas-cutover > "$RUNNER_TEMP/canvas-dry-run.json"
-          "$RUNNER_TEMP/glowloom-cutover" canvas-cutover -commit > "$RUNNER_TEMP/canvas-import.json"
-          jq -es '.[0].committed == false and .[1].committed == true and .[0].tables == .[1].tables' \
-            "$RUNNER_TEMP/canvas-dry-run.json" "$RUNNER_TEMP/canvas-import.json" > /dev/null
-          GLOWLOOM_TEST_CANVAS_CUTOVER_SOURCE_DSN="$GLOWLOOM_CANVAS_CUTOVER_SOURCE_DSN" \
-          GLOWLOOM_TEST_CANVAS_CUTOVER_TARGET_DSN='postgres://canvas_service_runtime@127.0.0.1:5432/canvas_cutover_target?sslmode=disable' \
-            go test -race -count=1 -run '^TestCanvasCutoverOpensMigratedDocumentInProductBrowser$' -v ./tests/app
       - name: Install media probe tools
         if: env.FULL_REGRESSION == 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -353,7 +330,7 @@ jobs:
           GLOWLOOM_TEST_OPERATION_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_stage_handoff_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
-            go test -race -count=1 -json ./tests/media ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|MediaToolRetained.*|MediaPurgeIndependentCanvasFenceRetainsUnknownAndReleasesOnlyAfterCancel|PersonalUpload(ConcurrentAcceptanceHasOneOriginalAndLibraryRevision|RechecksRevocationBeforePublishing)|M1StagedIngestPrivateImageCreatesOneCandidate|TerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived|StorageDepthRemovalUsesCurrentAttemptAndRetiredEvidence|DepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery|StorageAcceptedPrivateCopyRequiresCleanupAndPrivateTargetBeforeRealRemoval|StorageCancelledCopyRemovalUsesCoordinatorLockOrder)$' | tee -a "$RUNNER_TEMP/private-storage.jsonl"
+            go test -race -count=1 -json ./tests/media ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|MediaToolRetained.*|MediaPurgeIndependentCanvasFenceRetainsUnknownAndReleasesOnlyAfterCancel|PersonalUpload(ConcurrentAcceptanceHasOneOriginalAndLibraryRevision|RechecksRevocationBeforePublishing)|StorageDepthRemovalUsesCurrentAttemptAndRetiredEvidence|DepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery|StorageAcceptedPrivateCopyRequiresCleanupAndPrivateTargetBeforeRealRemoval|StorageCancelledCopyRemovalUsesCoordinatorLockOrder)$' | tee -a "$RUNNER_TEMP/private-storage.jsonl"
           GLOWLOOM_TEST_OBJECT_STORAGE=1 \
           GLOWLOOM_TEST_MEDIA_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_media_ingest_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \

@@ -120,7 +120,7 @@ func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, id
 		if _, occupied := nodes[timelineID]; occupied {
 			return result, domain.ErrConflict
 		}
-		if b.canvasRuntime == nil {
+		if !b.hasCanvas() {
 			return result, domain.ErrUnavailable
 		}
 		node, err := sceneTimelineNode(timelineID, result, nodes[result.Shots[0].NodeID])

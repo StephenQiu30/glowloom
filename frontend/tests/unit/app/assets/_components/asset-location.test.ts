@@ -24,15 +24,14 @@ it("round-trips media filters, dates and order without losing the current query"
   ).toEqual(restored);
 });
 
-it("restores legacy canvas and rejects invalid or type-incompatible URL conditions", () => {
+it("restores canvas view and rejects invalid or type-incompatible URL conditions", () => {
   const restored = readAssetLocation(
     new URLSearchParams(
-      "view=canvas&collection=legacy&sort=created&favorite=1&resolutions=8K&from=2026-02-30",
+      "view=canvas&sort=created&favorite=1&resolutions=8K&from=2026-02-30",
     ),
   );
   expect(restored).toMatchObject({
     view: "canvas",
-    collection: "legacy",
     filters: { sort: "created", favorite: true, resolutions: [], from: "" },
   });
   expect(

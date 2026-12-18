@@ -113,7 +113,6 @@ type EmailSessionView struct {
 	RefreshAfterAt    *time.Time `json:"refresh_after_at,omitempty"`
 	ServerTime        time.Time  `json:"server_time" binding:"required"`
 	SessionProtocol   string     `json:"session_protocol" binding:"required"`
-	UpgradeAvailable  bool       `json:"upgrade_available" binding:"required"`
 }
 
 // AcceptedView acknowledges a queued operation without claiming mail delivery.
@@ -129,7 +128,6 @@ type EmailAuthHandler struct {
 	origin string
 	secure bool
 	revoke gin.HandlerFunc
-	policy SessionHTTPPolicy
 }
 
 // NewEmailAuthHandler constructs EmailAuthHandler with explicit caller-supplied dependencies.
@@ -149,7 +147,6 @@ func (h *EmailAuthHandler) register(api *gin.RouterGroup, credentials bool) {
 	routes.POST("/sessions", h.login)
 	routes.GET("/session", h.current)
 	routes.POST("/session/refresh", h.refresh)
-	routes.POST("/session/upgrade", h.upgrade)
 	if credentials {
 		routes.POST("/password-resets", h.resetStart)
 		routes.POST("/password-resets/complete", h.resetComplete)
@@ -548,7 +545,7 @@ func (h *EmailAuthHandler) respond(c *gin.Context, r application.AuthResult, err
 	if r.Session.ProtocolVersion == 2 {
 		refreshGeneration = strconv.FormatInt(r.Session.RefreshGeneration, 10)
 	}
-	c.JSON(status, EmailSessionView{RefreshGeneration: refreshGeneration, Actor: MeView{ID: u.ID, Email: u.Email, EmailVerifiedAt: u.EmailVerifiedAt, DisplayName: u.DisplayName, Bio: u.Bio, AvatarAssetID: u.AvatarAssetID, PlatformRole: u.PlatformRole, Status: string(u.Status), Revision: strconv.FormatInt(u.Revision, 10), Capabilities: capabilities}, SessionID: r.Session.ID, LastActiveAt: r.Session.LastActiveAt, AbsoluteExpiresAt: r.Session.AbsoluteExpiresAt, Persistent: r.Session.Persistent, CredentialEpoch: strconv.FormatInt(u.SessionEpoch, 10), CSRFToken: r.CSRFToken, AccessExpiresAt: optionalTime(r.AccessExpiresAt), IdleExpiresAt: sessionIdleDeadline(r.Session), RefreshAfterAt: optionalTime(r.RefreshAfterAt), ServerTime: r.ServerTime, SessionProtocol: sessionProtocol(r.Session), UpgradeAvailable: r.Session.ProtocolVersion != 2 && h.policy.V2Enabled && !h.policy.LegacyUpgradeUntil.IsZero() && r.ServerTime.Before(h.policy.LegacyUpgradeUntil) && h.auth.LegacyUpgradeAvailable(r.ServerTime)})
+	c.JSON(status, EmailSessionView{RefreshGeneration: refreshGeneration, Actor: MeView{ID: u.ID, Email: u.Email, EmailVerifiedAt: u.EmailVerifiedAt, DisplayName: u.DisplayName, Bio: u.Bio, AvatarAssetID: u.AvatarAssetID, PlatformRole: u.PlatformRole, Status: string(u.Status), Revision: strconv.FormatInt(u.Revision, 10), Capabilities: capabilities}, SessionID: r.Session.ID, LastActiveAt: r.Session.LastActiveAt, AbsoluteExpiresAt: r.Session.AbsoluteExpiresAt, Persistent: r.Session.Persistent, CredentialEpoch: strconv.FormatInt(u.SessionEpoch, 10), CSRFToken: r.CSRFToken, AccessExpiresAt: optionalTime(r.AccessExpiresAt), IdleExpiresAt: sessionIdleDeadline(r.Session), RefreshAfterAt: optionalTime(r.RefreshAfterAt), ServerTime: r.ServerTime, SessionProtocol: sessionProtocol(r.Session)})
 }
 func emailAuthProblem(c *gin.Context, err error) {
 	c.Header("Cache-Control", "no-store")

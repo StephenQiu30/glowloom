@@ -1,6 +1,5 @@
 import {
   ApplicationFailure,
-  patched,
   condition,
   defineSignal,
   proxyActivities,
@@ -112,33 +111,29 @@ function validateGraph({nodes, projectId, runId}: StageDagInput) {
 export async function stageDagWorkflow(
   input: StageDagInput,
 ): Promise<{status: 'completed' | 'rejected'; results: StageNodeOutput[]}> {
-  const guarded = patched('stage-dag-validated-dispatch-v1');
-  if (guarded) {
-    validateGraph(input);
-    if (
-      input.plan !== undefined &&
-      (!input.plan ||
-        !nonempty(input.plan.id) ||
-        !Number.isSafeInteger(input.plan.version) ||
-        input.plan.version < 1 ||
-        input.nodes.length > 6 ||
-        !input.nodes.every(replayableRead))
-    )
-      throw ApplicationFailure.nonRetryable(
-        'Invalid read plan',
-        'InvalidStageDag',
-      );
-  }
+  validateGraph(input);
+  if (
+    input.plan !== undefined &&
+    (!input.plan ||
+      !nonempty(input.plan.id) ||
+      !Number.isSafeInteger(input.plan.version) ||
+      input.plan.version < 1 ||
+      input.nodes.length > 6 ||
+      !input.nodes.every(replayableRead))
+  )
+    throw ApplicationFailure.nonRetryable(
+      'Invalid read plan',
+      'InvalidStageDag',
+    );
   const approvals = new Map<string, StageApprovalPayload>();
   setHandler(stageApprovalSignal, payload => {
     if (
-      guarded &&
-      (!payload ||
-        !nonempty(payload.decisionId) ||
-        typeof payload.approved !== 'boolean' ||
-        !input.nodes.some(
-          node => node.id === payload.nodeId && node.requiresApproval,
-        ))
+      !payload ||
+      !nonempty(payload.decisionId) ||
+      typeof payload.approved !== 'boolean' ||
+      !input.nodes.some(
+        node => node.id === payload.nodeId && node.requiresApproval,
+      )
     )
       return;
     if (!approvals.has(payload.nodeId)) {
@@ -162,12 +157,9 @@ export async function stageDagWorkflow(
       node: (typeof ready)[number];
       decisionId?: string;
     }> = [];
-    // Old histories retain their exact command sequence. Unclassified stages run alone.
-    const batch = !guarded
-      ? ready
-      : replayableRead(ready[0]!)
-        ? ready.filter(replayableRead)
-        : ready.slice(0, 1);
+    const batch = replayableRead(ready[0]!)
+      ? ready.filter(replayableRead)
+      : ready.slice(0, 1);
     for (const node of batch) {
       if (node.requiresApproval) {
         await condition(() => approvals.has(node.id));
@@ -185,7 +177,7 @@ export async function stageDagWorkflow(
       approvedReady.map(({node, decisionId}) =>
         (input.plan
           ? durableReads
-          : guarded && !replayableRead(node)
+          : !replayableRead(node)
             ? singleAttempt
             : stageActivities
         ).executeDagNode({
@@ -201,10 +193,9 @@ export async function stageDagWorkflow(
 
     for (const [index, output] of batchOutputs.entries()) {
       if (
-        guarded &&
-        (output?.nodeId !== batch[index]?.id ||
-          typeof output.text !== 'string' ||
-          typeof output.title !== 'string')
+        output?.nodeId !== batch[index]?.id ||
+        typeof output.text !== 'string' ||
+        typeof output.title !== 'string'
       ) {
         throw ApplicationFailure.nonRetryable(
           'Stage result does not match dispatch',

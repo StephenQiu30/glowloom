@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
-	pgsubject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/adapter/postgres"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -36,10 +35,6 @@ func TestVoiceJobInputRejectsMalformedIntentBeforeStorage(t *testing.T) {
 			in := subject.CreateVoiceJobInput{DraftIntentID: uuid.New(), ReleaseID: uuid.New(), Name: "sample", Text: "sample text", VoiceKey: "speaker"}
 			tc.change(&in)
 			actor, key := identity.Principal{}, uuid.New()
-			legacy := pgsubject.NewVoiceStore(nil, pgsubject.VoiceFactories{})
-			if _, err := legacy.Create(t.Context(), actor, key, in); !errors.Is(err, subject.ErrInvalidVoiceJob) {
-				t.Fatalf("legacy admission: %v", err)
-			}
 			gateway := aigateway.NewVoiceJobs(nil)
 			if _, err := gateway.Create(t.Context(), actor, key, in); !errors.Is(err, subject.ErrInvalidVoiceJob) {
 				t.Fatalf("gateway admission: %v", err)

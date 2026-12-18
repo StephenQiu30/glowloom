@@ -65,7 +65,7 @@ it("所有 API 都可从 Swagger 重现，禁止手改、遗漏或额外接口�
     expect(actualOperations.sort()).toEqual(expectedOperations.sort());
     expect(new Set(actualOperations).size).toBe(actualOperations.length);
     expect(actualOperations).toEqual(
-      expect.arrayContaining(["refreshSession", "upgradeSession"]),
+      expect.arrayContaining(["refreshSession"]),
     );
     const schema = JSON.parse(
       readFileSync(
@@ -86,13 +86,12 @@ it("所有 API 都可从 Swagger 重现，禁止手改、遗漏或额外接口�
     const canvasNode = definition(canvasDocument.properties.nodes.items.$ref);
     expect(canvasNode.properties.content_version.type).toBe("string");
     expect(canvasNode.properties.parent_id["x-nullable"]).toBe(true);
-    for (const action of ["refresh", "upgrade"]) {
-      const operation = schema.paths[`/api/session/${action}`].post;
-      expect(operation.operationId).toBe(`${action}Session`);
-      expect(operation.parameters ?? []).not.toEqual(
-        expect.arrayContaining([expect.objectContaining({ in: "body" })]),
-      );
-    }
+    const refreshOperation = schema.paths["/api/session/refresh"].post;
+    expect(refreshOperation.operationId).toBe("refreshSession");
+    expect(refreshOperation.parameters ?? []).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ in: "body" })]),
+    );
+    expect(schema.paths).not.toHaveProperty("/api/session/upgrade");
     const sessionProperties = definition(
       schema.paths["/api/session"].get.responses["200"].schema.$ref,
     ).properties;
@@ -102,7 +101,6 @@ it("所有 API 都可从 Swagger 重现，禁止手改、遗漏或额外接口�
         "refresh_after_at",
         "server_time",
         "session_protocol",
-        "upgrade_available",
         "idle_expires_at",
         "absolute_expires_at",
       ]),

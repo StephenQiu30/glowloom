@@ -105,30 +105,3 @@ type VoiceReceipt struct {
 	TerminalCode       int             `json:"terminal_code"`
 	Usage              json.RawMessage `json:"usage,omitempty"`
 }
-
-// VoiceArtifacts persists before DB acknowledgement and can recover without a send.
-type VoiceArtifacts interface {
-	Save(context.Context, VoiceWork, VoiceSynthesisResult) (VoiceReceipt, error)
-	Read(context.Context, VoiceWork) (VoiceReceipt, bool, error)
-}
-
-// VoiceWorkerStore holds the durable at-most-once submission fence.
-type VoiceWorkerStore interface {
-	Work(context.Context, uuid.UUID) (VoiceWork, error)
-	Claim(context.Context, uuid.UUID, uuid.UUID) (VoiceWork, bool, error)
-	Credential(context.Context, VoiceWork) (VoiceCredential, error)
-	RecordReceipt(context.Context, VoiceWork, VoiceReceipt) (VoiceWork, error)
-	MarkUnknown(context.Context, VoiceWork, string) (VoiceJob, error)
-	MarkFailed(context.Context, VoiceWork, string) (VoiceJob, error)
-}
-
-// VoiceOutputPublisher probes and atomically accepts media and marks the same job
-// succeeded. It may safely repeat local ingest from an immutable success receipt.
-type VoiceOutputPublisher interface {
-	Publish(context.Context, VoiceWork, VoiceReceipt) (VoiceJob, error)
-}
-
-// VoiceUnsealer is the existing worker-only authenticated envelope mechanism.
-type VoiceUnsealer interface {
-	Open(string, uuid.UUID, uuid.UUID, []byte) ([]byte, error)
-}

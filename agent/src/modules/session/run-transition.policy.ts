@@ -49,10 +49,7 @@ export function assertRunTransition(
 }
 
 // A control can be accepted before the runtime confirms its effect.
-export function classifyControl(
-  action: string,
-  temporal: boolean,
-): 'stop' | 'approval' | 'pending' {
+export function classifyControl(action: string): 'stop' | 'approval' {
   switch (action) {
     case 'stop':
     case 'cancel':
@@ -62,7 +59,6 @@ export function classifyControl(
       return 'approval';
     case 'pause':
     case 'resume':
-      if (!temporal) return 'pending';
       throw new AgentError(
         'invalid_request',
         'Unsupported control for this approval workflow',

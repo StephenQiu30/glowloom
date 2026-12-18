@@ -431,7 +431,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
     }
 
-    async function legacyApproval() {
+    async function ordinaryRunDecision() {
       const input = await draft();
       const {runId} = await store.admitRun(
         input,
@@ -439,10 +439,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         30_000,
         async () => ({skills: [], prompts: await team.snapshotPrompts()}),
       );
-      await db.db.serviceRun.update({
-        where: {id: runId},
-        data: {workflowRunId: 'legacy:' + runId, status: 'waiting_approval'},
-      });
       return {
         identity: input.identity,
         runId,
@@ -453,21 +449,15 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
     }
 
-    it('rejects unknown actions and never reports an inbox-only control as applied', async () => {
-      const decision = await legacyApproval();
-      await expect(
-        service.applyDecision({...decision, action: 'unknown'}),
-      ).rejects.toMatchObject({code: 'invalid_request'});
-      const where = {decisionId: decision.decisionId};
-      expect(await db.db.serviceControlInbox.count({where})).toBe(0);
-      for (const action of ['pause', 'pause']) {
+    it('rejects unknown and unsupported control actions without writing inbox rows', async () => {
+      const decision = await ordinaryRunDecision();
+      for (const action of ['unknown', 'pause', 'resume']) {
         await expect(
           service.applyDecision({...decision, action}),
-        ).rejects.toMatchObject({
-          message: 'Control decision awaits application',
-        });
+        ).rejects.toMatchObject({code: 'invalid_request'});
       }
-      expect(await db.db.serviceControlInbox.count({where})).toBe(1);
+      const where = {decisionId: decision.decisionId};
+      expect(await db.db.serviceControlInbox.count({where})).toBe(0);
     });
 
     it('keeps one durable edit across competing responses and a new coordinator', async () => {
@@ -527,7 +517,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     });
 
     it('fences concurrent dispatch and late writes after takeover', async () => {
-      const {runId} = await legacyApproval();
+      const {runId} = await ordinaryRunDecision();
       const task = {
         kind: 'control' as const,
         root_run_id: runId,
@@ -572,7 +562,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     });
 
     it('acknowledges a delayed approval superseded by stop without reopening the run', async () => {
-      const approval = await legacyApproval();
+      const approval = await ordinaryRunDecision();
       await service.applyDecision({
         ...approval,
         action: 'stop',
@@ -590,38 +580,8 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       ).toHaveLength(0);
     });
 
-    it.each(['approve', 'reject'])(
-      'commits a legacy %s receipt and event exactly once',
-      async action => {
-        const decision = {...(await legacyApproval()), action};
-        const receipts = await Promise.all([
-          service.applyDecision(decision),
-          service.applyDecision(decision),
-        ]);
-        const receipt = {
-          receipt_id: runIdentifier(decision.decisionId, 'applied-receipt'),
-          decision_id: decision.decisionId,
-          authorization_revision: decision.authorizationRevision,
-          execution_revision: 1,
-          status: 'applied',
-        };
-        expect(receipts).toEqual([receipt, receipt]);
-        const view = await service.getRun(decision.identity, decision.runId);
-        expect(view.state.status).toBe(
-          action === 'approve' ? 'completed' : 'cancelled',
-        );
-        expect(
-          view.events.filter(e => e.event_type === 'workflow.resumed'),
-        ).toHaveLength(1);
-        const inbox = await db.db.serviceControlInbox.findFirstOrThrow({
-          where: {decisionId: decision.decisionId},
-        });
-        expect(inbox.receipt).toMatchObject({applied: true});
-      },
-    );
-
     it('does not acknowledge an approval for an ordinary run', async () => {
-      const decision = await legacyApproval();
+      const decision = await ordinaryRunDecision();
       await db.db.serviceRun.update({
         where: {id: decision.runId},
         data: {workflowRunId: null, status: 'running'},
@@ -636,37 +596,8 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       ).toBe(0);
     });
 
-    it('recovers a receipt only when the old worker persisted its matching event', async () => {
-      const decision = await legacyApproval();
-      await db.db.serviceControlInbox.create({
-        data: {
-          decisionId: decision.decisionId,
-          rootRunId: decision.runId,
-          authorizationRevision: BigInt(decision.authorizationRevision),
-          contentHash: hashContent(decision.payload),
-          input: decision.payload,
-          receipt: {accepted: true, action: 'approve'},
-        },
-      });
-      await db.db.serviceRun.update({
-        where: {id: decision.runId},
-        data: {status: 'completed'},
-      });
-      await expect(service.applyDecision(decision)).rejects.toMatchObject({
-        code: 'revision_conflict',
-      });
-      await store.appendEvent(decision.runId, 'workflow.resumed', {
-        workflow_run_id: 'legacy:' + decision.runId,
-        status: 'success',
-      });
-      expect(await service.applyDecision(decision)).toMatchObject({
-        status: 'applied',
-        decision_id: decision.decisionId,
-      });
-    });
-
     it('rejects a stale approval without overwriting cancellation or persisting a receipt', async () => {
-      const decision = await legacyApproval();
+      const decision = await ordinaryRunDecision();
       await service.applyDecision({
         ...decision,
         action: 'cancel',

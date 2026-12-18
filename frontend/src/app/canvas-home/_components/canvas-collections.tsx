@@ -117,7 +117,6 @@ function RecentCanvasSection() {
         <AssetCanvasList
           key={`${session.actor.id}/${selected.id}`}
           kind="canvas"
-          collection="current"
           recent
           onLock={setLocked}
         />

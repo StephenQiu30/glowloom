@@ -75,7 +75,6 @@ export interface AgentTeam {
     identity: RunIdentityHeaders,
     prompts: PromptSnapshot,
     modelOptions?: CreateGatewayModelOptions | string,
-    extraInstructions?: string,
     workspace?: SkillWorkspace,
     stageOnly?: boolean,
     experts?: readonly DomainExpert[],
@@ -129,7 +128,6 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
       identity: RunIdentityHeaders,
       prompts: PromptSnapshot,
       modelOptions?: CreateGatewayModelOptions | string,
-      extraInstructions?: string,
       workspace?: SkillWorkspace,
       stageOnly?: boolean,
       experts?: readonly DomainExpert[],
@@ -151,7 +149,6 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
       return createScopedPiProducer({
         model: modelFactory(identity, modelOptions),
         prompts,
-        extraInstructions,
         ...(scopedExtra?.producerInstructions !== undefined
           ? {producerInstructions: scopedExtra.producerInstructions}
           : {}),

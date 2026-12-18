@@ -88,7 +88,6 @@ type Intent = {
 };
 export function AssetCanvasList({
   kind,
-  collection,
   filters = defaultAssetFilters,
   onClear,
   onLock,
@@ -97,7 +96,6 @@ export function AssetCanvasList({
   recent = false,
 }: {
   kind: "canvas" | "short_drama";
-  collection: "current" | "legacy";
   onLock: (locked: boolean) => void;
   pageToolbar?: boolean;
 } & (
@@ -167,7 +165,7 @@ export function AssetCanvasList({
     listAssetCanvases(
       {
         kind,
-        collection,
+        collection: "current",
         favorite_only: filters.favorite || undefined,
         search: filters.search || undefined,
         ...assetDateRange(filters.from, filters.through),
@@ -178,7 +176,7 @@ export function AssetCanvasList({
       },
       { signal: controller.signal },
     )
-      .then((value) => requireAssetCanvases(value, kind, collection))
+      .then((value) => requireAssetCanvases(value, kind))
       .then((result) => {
         if (controller.signal.aborted) return;
         if (cursor) loaded.add(cursor);
@@ -212,7 +210,7 @@ export function AssetCanvasList({
         if (!controller.signal.aborted) setPending(false);
       });
     return () => controller.abort();
-  }, [kind, collection, filters, cursor, retry, recent]);
+  }, [kind, filters, cursor, retry, recent]);
   function readPage(next?: string) {
     setPending(true);
     setError("");
@@ -514,11 +512,6 @@ export function AssetCanvasList({
           }
         />
       )}
-      {!pending &&
-        !error &&
-        !page?.items.length &&
-        collection === "legacy" &&
-        !hasAssetFilters(filters) && <ContentState title="暂无历史画布" />}
       {pending && !page && (
         <ContentState
           state="loading"
@@ -719,8 +712,7 @@ export function AssetCanvasList({
             )}
           </article>
         ))}
-        {collection === "current" &&
-          (!recent || (kind === "short_drama" && !page?.items.length)) &&
+        {(!recent || (kind === "short_drama" && !page?.items.length)) &&
           !batch &&
           !!page &&
           (!error || tailError) &&
@@ -899,7 +891,6 @@ function CanvasText({
     <>
       <AssetCardTitle>{item.name}</AssetCardTitle>
       <AssetCardMeta title={new Date(time).toLocaleString("zh-CN")}>
-        {item.collection === "legacy" ? "画布 · " : ""}
         {formatAssetTime(time)}
         {sort === "created" ? "创建" : "修改"}
       </AssetCardMeta>

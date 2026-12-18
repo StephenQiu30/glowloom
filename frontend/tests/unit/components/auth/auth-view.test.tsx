@@ -46,7 +46,6 @@ const session = {
   csrf_token: "session-bound-proof",
   must_change_password: false,
   session_protocol: "v1",
-  upgrade_available: false,
   server_time: new Date().toISOString(),
   idle_expires_at: new Date(Date.now() + 43200000).toISOString(),
   persistent: false,
