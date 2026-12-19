@@ -34,6 +34,7 @@ type Config struct {
 	CanvasGRPCAddr                 string
 	CanvasServiceToken             string
 	CanvasLifecycleOrigin          string
+	CanvasHTTPOrigin               string
 	Env                            string
 	LogMode                        string
 	MetricsToken                   string `json:"-" yaml:"-"`
@@ -141,6 +142,7 @@ func Load() (Config, error) {
 		CanvasGRPCAddr:                 strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_GRPC_ADDR")),
 		CanvasServiceToken:             strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_SERVICE_TOKEN")),
 		CanvasLifecycleOrigin:          strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN")),
+		CanvasHTTPOrigin:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_HTTP_ORIGIN")),
 		Env:                            strings.TrimSpace(v.GetString("GLOWLOOM_ENV")),
 		HTTPAddr:                       strings.TrimSpace(v.GetString("GLOWLOOM_HTTP_ADDR")),
 		PublicOrigin:                   strings.TrimSpace(v.GetString("GLOWLOOM_PUBLIC_ORIGIN")),
@@ -247,6 +249,13 @@ func (c Config) validate() error {
 	}
 	if c.CanvasAuthorityToken != "" && c.Env != "local" {
 		return fmt.Errorf("%w: Canvas authority preview requires the local environment", ErrInvalid)
+	}
+	if c.CanvasHTTPOrigin != "" {
+		endpoint, err := url.Parse(c.CanvasHTTPOrigin)
+		if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") ||
+			endpoint.User != nil || (endpoint.Path != "" && endpoint.Path != "/") || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+			return fmt.Errorf("%w: invalid GLOWLOOM_CANVAS_HTTP_ORIGIN", ErrInvalid)
+		}
 	}
 	if c.CanvasLifecycleOrigin != "" {
 		endpoint, err := url.Parse(c.CanvasLifecycleOrigin)

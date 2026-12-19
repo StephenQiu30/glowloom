@@ -22,7 +22,6 @@ RUN pnpm install --frozen-lockfile
 FROM base AS build
 # Next persists external Upgrade rewrites in its build manifest.
 ARG GLOWLOOM_BACKEND_ORIGIN
-ARG GLOWLOOM_CANVAS_LIVE_ORIGIN
 ENV GLOWLOOM_CONTAINER_BUILD=1 NODE_OPTIONS=--max-old-space-size=1536 RAYON_NUM_THREADS=2
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /canvas /canvas
@@ -30,7 +29,7 @@ COPY frontend/ .
 # Type checking includes the test that compares the frontend and backend catalogs.
 COPY backend/internal/creation/prompt/domain/cinema_catalog.json /backend/internal/creation/prompt/domain/cinema_catalog.json
 # A separate compiler worker releases build memory before type checking.
-RUN test -n "$GLOWLOOM_BACKEND_ORIGIN" && test -n "$GLOWLOOM_CANVAS_LIVE_ORIGIN" \
+RUN test -n "$GLOWLOOM_BACKEND_ORIGIN" \
     && node node_modules/next/dist/bin/next build --webpack
 
 FROM node:24.21.0-bookworm-slim

@@ -137,6 +137,7 @@ services:
     environment:
       <<: *canvas-credentials
       GLOWLOOM_CANVAS_LIFECYCLE_ORIGIN: grpc://canvas:4411
+      GLOWLOOM_CANVAS_HTTP_ORIGIN: http://canvas:4410
       GLOWLOOM_CANVAS_RUNTIME_URL: grpc://canvas:4402
       GLOWLOOM_AGENT_ORIGIN: grpc://agent:4402
       GLOWLOOM_AGENT_VIDEO_METERING_ENABLED: ${GLOWLOOM_AGENT_VIDEO_METERING_ENABLED:-false}
@@ -202,7 +203,6 @@ services:
       dockerfile: frontend/Dockerfile
       args:
         GLOWLOOM_BACKEND_ORIGIN: http://backend:8080
-        GLOWLOOM_CANVAS_LIVE_ORIGIN: http://canvas:4410
     image: glowloom/frontend:latest
     depends_on:
       backend:
@@ -213,7 +213,6 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
       GLOWLOOM_LOG_MODE: ${GLOWLOOM_LOG_MODE:-}
       GLOWLOOM_BACKEND_ORIGIN: http://backend:8080
-      GLOWLOOM_CANVAS_LIVE_ORIGIN: http://canvas:4410
       GLOWLOOM_LOG_INGEST_TOKEN: ${GLOWLOOM_LOG_INGEST_TOKEN:-}
       GLOWLOOM_PUBLIC_ORIGIN: ${GLOWLOOM_PUBLIC_ORIGIN:-http://localhost:1122}
       NODE_OPTIONS: "--max-old-space-size=2048"
@@ -231,23 +230,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 90s
-
-  gateway:
-    profiles: ["gateway"]
-    container_name: glowloom-gateway
-    image: nginx:1.27-alpine
-    restart: unless-stopped
-    depends_on:
-      frontend:
-        condition: service_healthy
-      backend:
-        condition: service_healthy
-      canvas:
-        condition: service_healthy
-    volumes:
-      - ./deploy/nginx/canvas-gateway.conf:/etc/nginx/conf.d/default.conf:ro
-    ports:
-      - "${GLOWLOOM_GATEWAY_PORT:-127.0.0.1:1123}:80"
 
 networks:
   default:

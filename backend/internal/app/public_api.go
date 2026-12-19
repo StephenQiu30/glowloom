@@ -282,6 +282,10 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	canvashttp.RegisterInformation(protected, canvaswire.NewInformation(database, canvasBindings))
 	if fixture != nil {
 		notifyCanvas, creator = fixture.Register(socketLifetime, database, cfg, auth, socketRoutes, identityProtected, protected)
+	} else if cfg.CanvasHTTPOrigin != "" {
+		if err := registerCanvasGatewayProxy(api, cfg.CanvasHTTPOrigin); err != nil {
+			return nil, fmt.Errorf("configure canvas gateway proxy: %w", err)
+		}
 	}
 	billinghttp.RegisterWalletLive(socketLifetime, socketRoutes, cfg.PublicOrigin, sessions.RedisClient, func(ctx context.Context, r *http.Request, scope uuid.UUID, csrf string) error {
 		actor, err := auth.AuthenticateSocket(ctx, r, csrf)

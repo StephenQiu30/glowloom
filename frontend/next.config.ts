@@ -2,10 +2,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { adminRedirects } from "./src/components/layout/routes";
 import type { NextConfig } from "next";
-import {
-  getBackendOrigin,
-  getCanvasLiveOrigin,
-} from "./src/server/backend-origin";
+import { getBackendOrigin } from "./src/server/backend-origin";
 
 const yjsBrowserEntry = join(
   dirname(createRequire(import.meta.url).resolve("yjs/package.json")),
@@ -45,8 +42,8 @@ const nextConfig: NextConfig = {
     return [...adminRedirects];
   },
   async rewrites() {
-    // Route WebSocket upgrades and Canvas traffic first, then forward all remaining
-    // /api/* requests directly to the Go backend gateway (no Next.js BFF hop).
+    // Route WebSocket upgrades and all /api/* traffic exclusively to the unified Go backend gateway
+    // (BeefTV pattern: single Go backend handles API, AI Gateway, Wallet WS, and Canvas reverse proxy).
     const backend = getBackendOrigin();
     return {
       beforeFiles: [
@@ -56,19 +53,8 @@ const nextConfig: NextConfig = {
         },
         {
           source: "/api/canvases/:id/live",
-          destination: `${getCanvasLiveOrigin()}/api/canvases/:id/live`,
+          destination: `${backend}/api/canvases/:id/live`,
         },
-        ...(process.env.GLOWLOOM_CANVAS_LIVE_ORIGIN
-          ? [
-              "/api/canvas-locations/:id",
-              "/api/projects/:pid/canvases",
-              "/api/canvases/:id",
-              "/api/canvases/:id/director-recovery/:nid",
-            ].map((source) => ({
-              source,
-              destination: `${getCanvasLiveOrigin()}${source}`,
-            }))
-          : []),
       ],
       afterFiles: [
         { source: "/api/:path*", destination: `${backend}/api/:path*` },
