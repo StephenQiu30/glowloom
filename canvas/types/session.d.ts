@@ -144,7 +144,11 @@ export class CollaborationSession<
     allowParallelDraftWrite?: boolean;
     journal?: Pick<JournalWriter<G>, 'put'>;
     transport: SessionTransport;
-    changed?: (session: CollaborationSession<G>) => void;
+    /** A promise shares a journal write. Null defers it to the receiving batch. */
+    changed?: (
+      session: CollaborationSession<G>,
+      protection?: Promise<boolean> | null,
+    ) => void;
     recovery?: RecoveryRecord<G>;
   });
   readonly scope: CollaborationScope;

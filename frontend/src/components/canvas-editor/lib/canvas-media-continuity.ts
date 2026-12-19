@@ -6,17 +6,43 @@ export function canvasContentReference(node: CanvasNodeData) {
   );
 }
 
+function referenceIdentity(
+  ref: NonNullable<ReturnType<typeof canvasContentReference>>,
+) {
+  return JSON.stringify([
+    ref.referenceKey,
+    ref.fileId,
+    ref.version,
+    ref.publicAssetId ?? null,
+    ref.publicRevision ?? null,
+  ]);
+}
+
 export function canvasContentReferenceIdentity(node: CanvasNodeData) {
   const ref = canvasContentReference(node);
+  return ref && referenceIdentity(ref);
+}
+
+function sameGallery(old: CanvasNodeData, node: CanvasNodeData) {
+  if (
+    node.type !== "image" ||
+    !old.metadata?.images?.length ||
+    node.metadata?.images?.length
+  )
+    return false;
+  const contents = (item: CanvasNodeData) =>
+    item.documentData?.fileReferences?.filter(
+      (ref) => ref.purpose === "CONTENT",
+    ) ?? [];
+  const before = contents(old);
+  const after = contents(node);
   return (
-    ref &&
-    JSON.stringify([
-      ref.referenceKey,
-      ref.fileId,
-      ref.version,
-      ref.publicAssetId ?? null,
-      ref.publicRevision ?? null,
-    ])
+    after.length > 1 &&
+    after.length === before.length &&
+    after.every(
+      (ref, index) =>
+        referenceIdentity(ref) === referenceIdentity(before[index]),
+    )
   );
 }
 
@@ -48,6 +74,10 @@ export function retainCanvasMediaPreviews(
       ...node,
       metadata: {
         ...node.metadata,
+        ...(sameGallery(old, node) && {
+          images: old.metadata.images,
+          primaryImageId: old.metadata.primaryImageId,
+        }),
         content: old.metadata.content,
         status: old.metadata.status,
         naturalWidth: old.metadata.naturalWidth,

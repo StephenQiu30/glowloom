@@ -21,6 +21,7 @@ type DragOptions = {
   start: Position;
   scale: number;
   snap: boolean;
+  onPreview?: (positions: ReadonlyMap<string, Position>) => void;
   onDropTarget?: (id: string | null) => void;
 };
 type Guide = { axis: "x" | "y"; value: number };
@@ -82,6 +83,8 @@ export class CanvasNodeDragSession {
   private groups: CanvasNodeData[] = [];
   private elements = new Map<string, HTMLElement>();
   private edges: PreviewEdge[] = [];
+  private graphNodes: CanvasNodeData[];
+  private alignedNodes?: CanvasNodeData[];
   private xCandidates: number[] = [];
   private yCandidates: number[] = [];
   private stationaryBounds = nodeBounds([]);
@@ -91,6 +94,7 @@ export class CanvasNodeDragSession {
 
   constructor(private options: DragOptions) {
     this.pointer = options.start;
+    this.graphNodes = options.nodes;
     this.scale = options.scale;
     this.snap = options.snap;
     this.movedIds = new Set(options.movedIds);
@@ -108,16 +112,13 @@ export class CanvasNodeDragSession {
     if (this.hasMoved) this.paint();
   }
 
-  private captureGraph(
-    nodes: CanvasNodeData[],
-    connections: CanvasConnection[],
-  ) {
-    this.moving = nodes.filter((node) => this.movedIds.has(node.id));
-    this.groups = nodes.filter(
-      (node) =>
-        node.type === CanvasNodeType.Group && !this.movedIds.has(node.id),
+  // Clicks, unsnapped drags and the final React handoff need no alignment index.
+  private prepareAlignment() {
+    if (this.alignedNodes === this.graphNodes) return;
+    this.alignedNodes = this.graphNodes;
+    const stationary = this.graphNodes.filter(
+      (node) => !this.movedIds.has(node.id),
     );
-    const stationary = nodes.filter((node) => !this.movedIds.has(node.id));
     this.stationaryBounds = nodeBounds(stationary);
     this.xCandidates = [
       ...new Set(
@@ -137,6 +138,18 @@ export class CanvasNodeDragSession {
         ]),
       ),
     ].sort((a, b) => a - b);
+  }
+
+  private captureGraph(
+    nodes: CanvasNodeData[],
+    connections: CanvasConnection[],
+  ) {
+    this.graphNodes = nodes;
+    this.moving = nodes.filter((node) => this.movedIds.has(node.id));
+    this.groups = nodes.filter(
+      (node) =>
+        node.type === CanvasNodeType.Group && !this.movedIds.has(node.id),
+    );
     const { container } = this.options;
     this.elements = new Map(
       [...container.querySelectorAll<HTMLElement>("[data-node-id]")]
@@ -191,8 +204,7 @@ export class CanvasNodeDragSession {
     if (!this.active) return null;
     if (pointer) this.updatePointer(pointer, scale, snap);
     this.clearFrame();
-    const positions = this.hasMoved ? this.positions().positions : null;
-    if (positions) this.paint();
+    const positions = this.hasMoved ? this.paint() : null;
     this.clearDecorations();
     this.active = false;
     return positions;
@@ -247,13 +259,18 @@ export class CanvasNodeDragSession {
           CANVAS_DRAG_GRID_SIZE -
         anchor.y;
     }
-    const moving = this.moving.map((node) => {
-      const initial = this.initialPositions.get(node.id)!;
-      return { ...node, position: { x: initial.x + dx, y: initial.y + dy } };
-    });
-    const bounds = nodeBounds(moving);
     const guides: Guide[] = [];
-    if (this.snap && moving.length) {
+    if (this.snap && this.moving.length) {
+      this.prepareAlignment();
+      const bounds = nodeBounds(
+        this.moving.map((node) => {
+          const initial = this.initialPositions.get(node.id)!;
+          return {
+            ...node,
+            position: { x: initial.x + dx, y: initial.y + dy },
+          };
+        }),
+      );
       const x = closestAlignment(
         [bounds.left, bounds.right, (bounds.left + bounds.right) / 2],
         this.xCandidates,
@@ -287,6 +304,7 @@ export class CanvasNodeDragSession {
       if (el)
         el.style.transform = `translate(${position.x}px, ${position.y}px)`;
     }
+    this.options.onPreview?.(positions);
     this.paintEdges(positions);
     if (this.selection)
       this.selection.style.transform = `translate(${delta.x * this.scale}px, ${delta.y * this.scale}px)`;
@@ -321,6 +339,10 @@ export class CanvasNodeDragSession {
   ) {
     const layer = this.guideLayer;
     if (!layer) return;
+    if (!guides.length) {
+      if (layer.firstChild) layer.replaceChildren();
+      return;
+    }
     const bounds = nodeBounds(applyCanvasDragPositions(this.moving, positions));
     layer.replaceChildren(
       ...guides.map(({ axis, value }) => {

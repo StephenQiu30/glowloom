@@ -807,6 +807,7 @@ function CollaborativeEditor({
                 />
               ),
               onCursor: client.setCursor,
+              onMovePreview: client.setMovePreview,
               onActivity: client.setActivity,
               presenceOverlay: (bounds, zoom, renderedNodes) => (
                 <YjsPresence

@@ -5,13 +5,17 @@ import {
   parseRichTextDocument,
   reconcileDocumentReferences,
 } from "../runtime/components/editor/lib/rich-text-document.ts";
-import { buildNodeMentionReferences } from "./canvas-resource-references.ts";
+import {
+  buildCanvasReferenceIndex,
+  buildNodeMentionReferences,
+} from "./canvas-resource-references.ts";
 import type { CanvasNodeData, CanvasConnection } from "../types/canvas.ts";
 
 export function reconcileCanvasReferences(
   nodes: CanvasNodeData[],
   connections: CanvasConnection[],
 ) {
+  const index = buildCanvasReferenceIndex(nodes, connections);
   return nodes.map((node) => {
     const document =
       node.metadata?.richText ??
@@ -21,7 +25,7 @@ export function reconcileCanvasReferences(
     if (!document) return node;
     const richText = reconcileDocumentReferences(
       document,
-      buildNodeMentionReferences(node, nodes, connections),
+      buildNodeMentionReferences(node, nodes, index),
     );
     if (richText === document) return node;
     return {

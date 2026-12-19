@@ -2,7 +2,9 @@ package websocket
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,11 +22,17 @@ import (
 )
 
 type stubYjsStore struct {
-	state   application.YjsState
-	headErr atomic.Pointer[error]
+	state      application.YjsState
+	headErr    atomic.Pointer[error]
+	resolves   atomic.Int32
+	replay     atomic.Pointer[application.YjsReceipt]
+	beforeHead func()
 }
 
 func (s *stubYjsStore) ReadYjsHead(_ context.Context, _ identity.Principal, _ uuid.UUID) (application.YjsHead, error) {
+	if s.beforeHead != nil {
+		s.beforeHead()
+	}
 	if ep := s.headErr.Load(); ep != nil && *ep != nil {
 		return application.YjsHead{}, *ep
 	}
@@ -48,12 +56,97 @@ func (s *stubYjsStore) InitializeYjs(_ context.Context, _ identity.Principal, ba
 	return base, nil
 }
 
-func (s *stubYjsStore) CommitYjs(_ context.Context, _ identity.Principal, _ application.YjsState, _ application.YjsUpdate, _ *application.YjsCandidate, _ string) (application.YjsReceipt, error) {
-	return application.YjsReceipt{}, nil
+func (s *stubYjsStore) CommitYjs(_ context.Context, _ identity.Principal, _ application.YjsState, update application.YjsUpdate, _ *application.YjsCandidate, rejection string) (application.YjsReceipt, error) {
+	return application.YjsReceipt{UpdateID: update.UpdateID, Status: application.YjsReceiptStatusRejected, Code: rejection}, nil
 }
 
 func (s *stubYjsStore) ResolveYjs(_ context.Context, _ identity.Principal, _ uuid.UUID, _ application.YjsUpdate) (*application.YjsReceipt, error) {
-	return nil, nil
+	s.resolves.Add(1)
+	return s.replay.Load(), nil
+}
+
+func TestYjsSubmitResolvesOnceAndNotifiesPeersBeforeSenderCatchup(t *testing.T) {
+	doc, actor, scope, client, epoch := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	router := gin.New()
+	server := httptest.NewUnstartedServer(router)
+	origin := "http://" + server.Listener.Addr().String()
+	var readOnly atomic.Bool
+	h := NewHandler(func(context.Context, *http.Request, uuid.UUID, uuid.UUID, string) (identity.Principal, bool, error) {
+		return identity.Principal{ID: actor, ScopeID: scope}, !readOnly.Load(), nil
+	}, origin)
+	peer, unsubscribe := h.subscribe(doc)
+	defer unsubscribe()
+	var notified atomic.Bool
+	var heads atomic.Int32
+	store := &stubYjsStore{
+		state: application.YjsState{
+			YjsBinding: application.YjsBinding{DocumentID: doc, Epoch: epoch, WriterTerm: 1},
+			Document:   application.DocumentDTO{ID: doc, ProjectID: uuid.New(), Revision: 1, Permissions: application.Permissions{Read: true, Write: true}},
+			State:      []byte{0, 0},
+		},
+		beforeHead: func() {
+			if heads.Add(1) != 2 {
+				return
+			}
+			select {
+			case <-peer:
+				notified.Store(true)
+			default:
+			}
+		},
+	}
+	h.WithYjs(application.NewYjsService(store, nil)).Register(t.Context(), router.Group("/api"))
+	server.Start()
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/canvases/"+doc.String()+"/live?yjs_delta=1", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": []string{origin}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	exchange := func(msg any, want string) packet {
+		t.Helper()
+		if err := wsjson.Write(ctx, conn, msg); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			var p packet
+			if err := wsjson.Read(ctx, conn, &p); err != nil {
+				t.Fatal(err)
+			}
+			if p.Type == want {
+				return p
+			}
+			if p.Type == "error" {
+				t.Fatalf("unexpected error: %+v", p)
+			}
+		}
+	}
+	exchange(map[string]any{"type": "join", "protocol_version": application.ProtocolVersion, "client_id": client, "scope_id": scope, "csrf_token": "csrf-token"}, "yjs_snapshot")
+	body := application.YjsUpdate{Epoch: epoch, SessionID: client, UpdateID: uuid.New(), Update: []byte{1}}
+	body.PayloadHash = fmt.Sprintf("%x", sha256.Sum256(body.Update))
+	submit := func() map[string]any {
+		return map[string]any{"type": "yjs_submit", "op_id": body.UpdateID.String(), "body": body}
+	}
+	// Unguarded writes must still go through the service and be rejected.
+	r := exchange(submit(), "yjs_ack").YjsReceipt
+	if r == nil || r.Code != "WRITE_BASE_REQUIRED" || store.resolves.Load() != 1 || notified.Load() {
+		t.Errorf("unguarded submission: receipt=%+v resolves=%d notified=%t", r, store.resolves.Load(), notified.Load())
+	}
+	// A known receipt is readable after downgrade, but a new write is not.
+	readOnly.Store(true)
+	body.UpdateID = uuid.New()
+	store.replay.Store(&application.YjsReceipt{Epoch: epoch, UpdateID: body.UpdateID, Status: application.YjsReceiptStatusAccepted})
+	r = exchange(submit(), "yjs_ack").YjsReceipt
+	if r == nil || r.UpdateID != body.UpdateID || !notified.Load() {
+		t.Errorf("peer should be notified before sender catch-up: receipt=%+v notified=%t", r, notified.Load())
+	}
+	store.replay.Store(nil)
+	body.UpdateID = uuid.New()
+	if got := exchange(submit(), "error"); got.Status != 409 || got.Code != "canvas_read_only" {
+		t.Fatalf("expected read-only denial: %+v", got)
+	}
 }
 
 func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
@@ -85,8 +178,15 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 
 	var authCalls atomic.Int32
 	var authErr atomic.Pointer[error]
+	var holdNext atomic.Bool
+	entered, resume := make(chan struct{}), make(chan struct{})
+	defer close(resume)
 	authFn := func(_ context.Context, _ *http.Request, _, _ uuid.UUID, _ string) (identity.Principal, bool, error) {
 		authCalls.Add(1)
+		if holdNext.Swap(false) {
+			close(entered)
+			<-resume
+		}
 		if ep := authErr.Load(); ep != nil && *ep != nil {
 			return identity.Principal{}, false, *ep
 		}
@@ -140,20 +240,79 @@ func TestYjsSocketCursorNoAuthStormAndSurvivesTransient503(t *testing.T) {
 
 	readType("yjs_snapshot")
 	readType("heartbeat")
-	readType("yjs_presence")
+	if !readType("yjs_presence").MovePreview {
+		t.Fatal("missing drag preview capability")
+	}
 	callsAfterJoin := authCalls.Load()
 
 	// Send cursor updates and confirm they do not invoke authorize() or presence auth.
 	if err := wsjson.Write(t.Context(), conn, map[string]any{
 		"type": "yjs_presence",
-		"body": map[string]any{"cursor": map[string]float64{"x": 10, "y": 20}},
+		"body": presenceInput{
+			Cursor:   &Cursor{X: 10, Y: 20},
+			Activity: &presenceActivity{Kind: "move", NodeIDs: []string{"n"}, Positions: []Cursor{{X: 200, Y: 100}}},
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	readType("yjs_presence")
+	moving := readType("yjs_presence")
+	if len(moving.Presence) != 1 || moving.Presence[0].Activity == nil || len(moving.Presence[0].Activity.Positions) != 1 || moving.Presence[0].Activity.Positions[0] != (Cursor{X: 200, Y: 100}) {
+		t.Fatalf("missing move preview: %+v", moving.Presence)
+	}
+	// A release in the cursor rate-limit window must eventually clear the preview.
+	if err := wsjson.Write(t.Context(), conn, map[string]any{"type": "yjs_presence", "body": presenceInput{}}); err != nil {
+		t.Fatal(err)
+	}
+	cleared := readType("yjs_presence")
+	if len(cleared.Presence) != 1 || cleared.Presence[0].Activity != nil || cleared.Presence[0].Cursor != nil {
+		t.Fatalf("stale move preview: %+v", cleared.Presence)
+	}
 	if got := authCalls.Load(); got != callsAfterJoin {
 		t.Fatalf("cursor/presence triggered %d extra authorize calls, want 0", got-callsAfterJoin)
 	}
+
+	// An operation waiting for an external service must not hold up the last
+	// coordinates of the next release. Only already-admitted presence may pass.
+	holdNext.Store(true)
+	if err := wsjson.Write(t.Context(), conn, map[string]any{"type": "sync"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("command did not start")
+	}
+	observer := uuid.New()
+	wake, _, leave, ok := handler.joinPresence(docID, projectID, actorID, observer)
+	if !ok {
+		t.Fatal("observer could not join")
+	}
+	defer leave()
+	<-wake
+	end := Cursor{X: 792.3125, Y: 468.421875}
+	if err := wsjson.Write(t.Context(), conn, map[string]any{
+		"type": "yjs_presence",
+		"body": presenceInput{Activity: &presenceActivity{Kind: "move", NodeIDs: []string{"n"}, Positions: []Cursor{end}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-wake:
+		peers, _ := handler.presenceSnapshot(docID, observer)
+		seen := false
+		for _, peer := range peers {
+			if peer.Activity != nil && len(peer.Activity.Positions) == 1 && peer.Activity.Positions[0] == end {
+				seen = true
+			}
+		}
+		if !seen {
+			t.Fatal("missing final position during blocked command")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("preview waited behind a durable command")
+	}
+	resume <- struct{}{}
+	readType("heartbeat")
 
 	// Send a burst of 5 messages without closing the socket via command_queue_full.
 	for range 5 {

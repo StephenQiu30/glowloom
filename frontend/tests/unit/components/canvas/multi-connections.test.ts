@@ -1,5 +1,10 @@
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
+  buildCanvasReferenceIndex,
+  buildNodeMentionReferences,
+  getGenerationResourceNodes,
+} from "@/components/canvas-editor/lib/canvas-resource-references.ts";
+import {
   connectCanvasDocument,
   connectCanvasDocumentSources,
 } from "@/components/canvas-editor/lib/canvas-document-connections.ts";
@@ -7,6 +12,43 @@ import {
 import { describe, expect, it } from "@jest/globals";
 
 describe("multi-selection connections", () => {
+  it("共用参考索引保留首个配置节点、分组及输入顺序，排除自身", () => {
+    const [owner, text, image, group, config, other] = [
+      "text",
+      "text",
+      "image",
+      "group",
+      "config",
+      "config",
+    ].map((type) => createCanvasNode(type, { x: 0, y: 0 }));
+    text.metadata = { ...text.metadata, content: "正文" };
+    image.metadata = {
+      ...image.metadata,
+      groupId: group.id,
+      content: "/1.png",
+    };
+    const nodes = [owner, text, image, group, config, other];
+    const connections = [
+      [owner, config],
+      [owner, other],
+      [group, config],
+      [text, config],
+      [text, other],
+    ].map(([from, to], i) => ({
+      id: String(i),
+      fromNodeId: from.id,
+      toNodeId: to.id,
+    }));
+    const index = buildCanvasReferenceIndex(nodes, connections);
+    expect(
+      getGenerationResourceNodes(owner.id, nodes, index).map((n) => n.id),
+    ).toEqual([group.id, text.id]);
+    const mentions = buildNodeMentionReferences(owner, nodes, index);
+    expect(mentions.map((m) => m.nodeId)).toEqual([image.id, text.id]);
+    expect(mentions).toEqual(
+      buildNodeMentionReferences(owner, nodes, connections),
+    );
+  });
   function fixture() {
     const nodes = ["text", "text", "image"].map((type) =>
       createCanvasNode(type, { x: 0, y: 0 }),

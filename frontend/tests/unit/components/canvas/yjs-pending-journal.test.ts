@@ -94,6 +94,31 @@ function record(
     updatedAt: Date.now(),
   };
 }
+it("clears only an owned pending entry, even when a remote update overtakes an older write", async () => {
+  const f = fixture();
+  const id = identity();
+  const handle = await openCanvasPendingJournal(id, f);
+  const original = record(id, handle.sessionId);
+  const commit = f.store.commit;
+  const actions: string[] = [];
+  f.store.commit = async (namespace, change) => {
+    actions.push(change.entry ? "put" : "remove");
+    await commit(namespace, change);
+  };
+  const clean = { ...original, inFlight: null };
+  await handle.put(clean);
+  expect(actions).toEqual([]);
+  await Promise.all([
+    handle.put({ ...original, generation: 2 }),
+    handle.put({ ...clean, generation: 3 }),
+    handle.put({ ...clean, generation: 4 }),
+    handle.put({ ...original, generation: 3 }),
+  ]);
+  expect(actions).toEqual(["put", "remove"]);
+  expect(f.rows.size).toBe(0);
+  await handle.close();
+});
+
 it("retains the exact pending identity across handles and isolates account, scope, project and canvas", async () => {
   const f = fixture(),
     id = identity();

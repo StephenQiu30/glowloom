@@ -876,8 +876,10 @@ it("清除主媒体前的配置回执不能确认移除，检查原回执不再�
   expect(success).not.toHaveBeenCalled();
   expect(h.client.change).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "检查移除状态" }));
-  await waitFor(() => expect(success).toHaveBeenCalledWith("主体引用已移除"));
-  expect(screen.queryByRole("button", { name: "检查移除状态" })).toBeNull();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "检查移除状态" })).toBeNull(),
+  );
+  expect(success).not.toHaveBeenCalled();
   expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 

@@ -28,8 +28,9 @@ type PreviewSession = {
 
   active: boolean;
   attempted: Set<string>;
+  requests: Map<string, AbortController>;
   urls: Map<string, Grant>;
-  queue: Array<() => Promise<void>>;
+  queue: Map<string, () => Promise<void>>;
   drain: () => void;
 };
 
@@ -82,13 +83,16 @@ export function useCanvasFilePreviews(
       timers: new Map(),
       retryable: new Set(),
       attempted: new Set(),
+      requests: new Map(),
       urls: new Map(),
-      queue: [],
+      queue: new Map(),
       drain: () => {},
     };
     currentSession.current = session;
     function online() {
       for (const key of session.retryable) {
+        clearTimeout(session.timers.get(key));
+        session.timers.delete(key);
         session.attempted.delete(key);
       }
       session.retryable.clear();
@@ -99,7 +103,9 @@ export function useCanvasFilePreviews(
       window.removeEventListener("online", online);
       for (const timer of session.timers.values()) clearTimeout(timer);
       session.active = false;
-      session.queue = [];
+      for (const request of session.requests.values()) request.abort();
+      session.requests.clear();
+      session.queue.clear();
       session.urls.clear();
       session.attempted.clear();
       if (currentSession.current === session) currentSession.current = null;
@@ -115,6 +121,9 @@ export function useCanvasFilePreviews(
     );
     for (const key of session.attempted) {
       if (identities.has(key)) continue;
+      session.queue.delete(key);
+      session.requests.get(key)?.abort();
+      session.requests.delete(key);
       session.attempted.delete(key);
       session.urls.delete(key);
       clearTimeout(session.timers.get(key));
@@ -191,10 +200,12 @@ export function useCanvasFilePreviews(
       while (
         session.active &&
         running.current < CANVAS_FILE_PREVIEW_CONCURRENCY &&
-        session.queue.length
+        session.queue.size
       ) {
         running.current++;
-        void session.queue.shift()!().finally(() => {
+        const [key, run] = session.queue.entries().next().value!;
+        session.queue.delete(key);
+        void run().finally(() => {
           running.current--;
           currentSession.current?.drain();
         });
@@ -221,8 +232,10 @@ export function useCanvasFilePreviews(
         }
         if (session.attempted.has(key)) continue;
         session.attempted.add(key);
-        session.queue.push(async () => {
-          if (!session.active || !session.attempted.has(key)) return;
+        session.queue.set(key, async () => {
+          const request = new AbortController();
+          session.requests.set(key, request);
+          const { signal } = request;
           try {
             const grant = await readCanvasFilePreviewGrant(
               reference,
@@ -233,8 +246,9 @@ export function useCanvasFilePreviews(
                     referenceKey: reference.referenceKey,
                   }
                 : undefined,
+              signal,
             );
-            if (!session.active || !session.attempted.has(key)) return;
+            if (signal.aborted) return;
             session.urls.set(key, grant);
             session.retryable.delete(key);
             clearTimeout(session.timers.get(key));
@@ -242,6 +256,7 @@ export function useCanvasFilePreviews(
               key,
               setTimeout(
                 () => {
+                  session.timers.delete(key);
                   session.urls.delete(key);
                   session.attempted.delete(key);
                   wake();
@@ -252,7 +267,7 @@ export function useCanvasFilePreviews(
 
             restore();
           } catch (error) {
-            if (!session.active) return;
+            if (signal.aborted) return;
             notifyError(error, "画布素材预览失败");
             const status = error instanceof RequestError ? error.status : 0;
             if (
@@ -266,11 +281,16 @@ export function useCanvasFilePreviews(
               session.timers.set(
                 key,
                 setTimeout(() => {
+                  session.timers.delete(key);
+                  session.retryable.delete(key);
                   session.attempted.delete(key);
                   wake();
                 }, 10000),
               );
             }
+          } finally {
+            if (session.requests.get(key) === request)
+              session.requests.delete(key);
           }
         });
       }
@@ -285,6 +305,8 @@ export function useCanvasFilePreviews(
       const key = previewKey(node, ref);
       if (!session.urls.has(key) && !session.retryable.has(key)) continue;
       clearTimeout(session.timers.get(key));
+      session.timers.delete(key);
+      session.retryable.delete(key);
       session.urls.delete(key);
       session.attempted.delete(key);
     }

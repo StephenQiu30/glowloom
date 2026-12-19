@@ -24,6 +24,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		return
 	}
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
+	suppressEcho := request.URL.Query().Get("presence_echo") == "0"
 	var actorID uuid.UUID
 	var lastActor identity.Principal
 	var lastAuthAt time.Time
@@ -211,13 +212,25 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		}
 	}
 	log.Info("canvas.socket.join", "client_id", join.ClientID.String(), "commit_seq", int64(lastSeq))
-	var lastCursor time.Time
+	// The durable command loop can wait on a database lock. Keep the latest
+	// volatile preview flowing independently, using the seat already admitted
+	// by syncHead. The worker never reads a document or commits an edit.
+	presenceCtx, stopPresence := context.WithCancel(ctx)
+	presenceDone := make(chan struct{})
+	go func(actor uuid.UUID, wake chan struct{}) {
+		defer close(presenceDone)
+		h.consumePresence(presenceCtx, id, actor, join.ClientID, wake, cursors, suppressEcho, send)
+	}(actorID, presenceWake)
+	defer func() {
+		stopPresence()
+		<-presenceDone
+	}()
 	// Presence snapshots are volatile room hints; avoid per-broadcast authority
 	// RPC storms (O(N^2) under active cursors). Revocation is enforced on every
 	// heartbeat, sync request, wake, and write command.
 	sendPresence := func() bool {
 		peers, capacity := h.presenceSnapshot(id, join.ClientID)
-		return send(packet{Type: "yjs_presence", Presence: peers, EditorCapacity: &capacity})
+		return send(packet{Type: "yjs_presence", Presence: peers, EditorCapacity: &capacity, MovePreview: true})
 	}
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -251,18 +264,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			if !syncHead(false, true) {
 				return
 			}
-			h.updatePresence(id, actorID, join.ClientID, nil)
-		case msg := <-cursors:
-			if time.Since(lastCursor) < 80*time.Millisecond {
-				continue
-			}
-			var input presenceInput
-			if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actorID, join.ClientID, &input) {
-				send(packet{Type: "error", Status: 422, Code: "invalid_presence"})
-				continue
-			}
-			lastCursor = time.Now()
-
+			h.updatePresence(id, actorID, join.ClientID, presenceWake, nil)
 		case msg := <-messages:
 			actor, err := authorize()
 			if err != nil {
@@ -367,17 +369,19 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					send(packet{Type: "error", OpID: msg.OpID, Status: 422, Code: "invalid_message"})
 					continue
 				}
-				receipt, err := h.yjs.Resolve(operationCtx, actor, id, input)
-				if err == nil && receipt == nil && msg.Type == "yjs_submit" {
-					if !accessWritable || !seatWritable {
+				var receipt *application.YjsReceipt
+				if msg.Type == "yjs_submit" && accessWritable && seatWritable {
+					// Submit already resolves the immutable receipt before preparing
+					// an edit, and rechecks under the document lock at commit.
+					input.RequireGuard = true
+					var result application.YjsReceipt
+					result, err = h.yjs.Submit(operationCtx, actor, id, input)
+					receipt = &result
+				} else {
+					// A downgraded session can still recover an earlier receipt.
+					receipt, err = h.yjs.Resolve(operationCtx, actor, id, input)
+					if err == nil && receipt == nil && msg.Type == "yjs_submit" {
 						err = errReadOnly
-					} else {
-						var accepted application.YjsReceipt
-						input.RequireGuard = true
-						accepted, err = h.yjs.Submit(operationCtx, actor, id, input)
-						if err == nil {
-							receipt = &accepted
-						}
 					}
 				}
 				if err != nil {
@@ -386,7 +390,13 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					}
 					continue
 				}
-				// Synchronize the authorized head before returning the original receipt.
+				// Peers can catch up as soon as the commit is durable, even if the
+				// sender disconnects or waits on its own projection. The sender
+				// already reads the authorized head below before its receipt.
+				accepted := receipt != nil && receipt.Status == application.YjsReceiptStatusAccepted
+				if accepted {
+					h.notifyExcept(id, wake)
+				}
 				if !syncHead(!incremental, false) {
 					return
 				}
@@ -396,9 +406,10 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					}
 					continue
 				}
-				if receipt.Status == application.YjsReceiptStatusAccepted {
+				if accepted && lastEpoch == receipt.Epoch && lastSeq < receipt.CommitSeq {
+					// A retryable head-read error leaves this socket behind.
 					h.Notify(id)
-				} else {
+				} else if !accepted {
 					log.Warn("canvas.save.rejected", "update_id", receipt.UpdateID, "epoch", receipt.Epoch, "code", receipt.Code, "commit_seq", receipt.CommitSeq)
 				}
 				if !send(packet{Type: "yjs_ack", OpID: msg.OpID, YjsReceipt: receipt}) {

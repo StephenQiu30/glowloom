@@ -10,7 +10,7 @@ import type {
   CanvasTextDraft,
   NodeTextBinding,
 } from '../../types/model.js';
-import {canonicalJson, modelIdentity} from './canonical.js';
+import {canonicalJson, modelIdentity, sameJson} from './canonical.js';
 import {patchLayerGroup, projectLayerGroup} from './layer-board.js';
 import {normalizeRichText, richTextSchema} from './rich-text-schema.js';
 
@@ -356,7 +356,7 @@ export function applyCanvasChanges<G extends CanvasGraphShape>(
   afterInput: CanvasSnapshot<G>,
   origin: unknown = 'local-canvas',
 ): void {
-  const after = copy(afterInput);
+  const after = afterInput;
   const canvas = root(doc);
   const {
     nodes: previousNodes,
@@ -376,26 +376,31 @@ export function applyCanvasChanges<G extends CanvasGraphShape>(
     next: JsonRecord[],
     name: 'nodes' | 'connections',
   ): (() => void)[] => {
-    if (new Set(next.map(n => String(n.id))).size !== next.length) {
+    const ids = new Set(next.map(item => String(item.id)));
+    if (ids.size !== next.length) {
       throw fail('DUPLICATE_IDENTITY');
     }
     const collection = canvas.get(name) as Y.Map<unknown>;
     const old = new Map(previous.map(item => [String(item.id), item]));
-    const ids = new Set(next.map(item => String(item.id)));
     const actions: (() => void)[] = [];
     for (const item of previous) {
       const itemId = String(item.id);
       if (!ids.has(itemId)) actions.push(() => collection.delete(itemId));
     }
-    next.forEach((item, order) => {
-      const itemId = String(item.id);
-      const itemParams = isRecord(item.parameters)
-        ? item.parameters
+    next.forEach((input, order) => {
+      // A released drag shares all unaffected entries with its previous
+      // immutable snapshot. Detach only the values that can enter the doc.
+      const itemId = String(input.id);
+      const sameOrder = previous[order]?.id === itemId;
+      const baseline = old.get(itemId);
+      const itemParams = isRecord(input.parameters)
+        ? input.parameters
         : undefined;
       if (isRecord(itemParams?.modelSelection)) {
         modelIdentity(itemParams.modelSelection.connectionId);
       }
-      const baseline = old.get(itemId);
+      if (sameOrder && baseline === input) return;
+      const item = copy(input);
       const current = collection.get(itemId) as Y.Map<unknown> | undefined;
       if (!baseline) {
         if (current) throw fail('IDENTITY_COLLISION');
@@ -409,10 +414,7 @@ export function applyCanvasChanges<G extends CanvasGraphShape>(
         );
         return;
       }
-      if (
-        equal(baseline, item) &&
-        previous.findIndex(p => p.id === itemId) === order
-      ) {
+      if (sameOrder && (sameJson(baseline, item) || equal(baseline, item))) {
         return;
       }
       if (!current) throw fail('TARGET_DELETED');
@@ -457,7 +459,7 @@ export function applyCanvasChanges<G extends CanvasGraphShape>(
       } else if (!equal(baseline, item)) {
         actions.push(() => current.set('data', copy(item)));
       }
-      if (previous.findIndex(p => p.id === itemId) !== order) {
+      if (!sameOrder) {
         actions.push(() => current.set('order', order));
       }
     });
@@ -727,6 +729,50 @@ function ordered(collection: Y.Map<unknown>): Y.Map<unknown>[] {
       return aid < bid ? -1 : aid > bid ? 1 : 0;
     })
     .map(([, item]) => item);
+}
+
+/** Reuse immutable data only when every mutation is a node placement.
+ * Structural edits, ordering, content and unknown targets use the full reader. */
+export function readMovedNodes<G extends CanvasGraphShape>(
+  doc: Y.Doc,
+  transaction: Y.Transaction,
+  before: CanvasSnapshot<G>,
+): CanvasSnapshot<G> | undefined {
+  if (!transaction.changed.size) return;
+  const entries = root(doc).get('nodes') as Y.Map<Y.Map<unknown>>;
+  const moved = new Map<string, JsonRecord>();
+  for (const [target, fields] of transaction.changed) {
+    if (
+      !(target instanceof Y.Map) ||
+      fields.size !== 1 ||
+      !fields.has('placement')
+    )
+      return;
+    const data = target.get('data');
+    if (!(data instanceof Y.Map)) return;
+    const id = data.get('id');
+    if (typeof id !== 'string' || entries.get(id) !== target) return;
+    const placement = target.get('placement');
+    if (
+      !isRecord(placement) ||
+      !isRecord(placement.position) ||
+      Object.keys(placement).some(
+        key => key !== 'position' && key !== 'parentId',
+      )
+    )
+      return;
+    moved.set(id, copy(placement));
+  }
+  const nodes = before.graph.nodes.map(node => {
+    const placement = moved.get(node.id);
+    if (!placement) return node;
+    moved.delete(node.id);
+    const result: JsonRecord = {...node, ...placement};
+    if (!Object.hasOwn(placement, 'parentId')) delete result.parentId;
+    return result;
+  });
+  if (moved.size) return;
+  return {...before, graph: {...before.graph, nodes}};
 }
 
 export function readCanvasDocument<

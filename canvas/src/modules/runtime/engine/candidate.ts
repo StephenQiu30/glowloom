@@ -416,13 +416,13 @@ export async function computeCandidate(
   }
   let conflictTargets: ConflictObservation;
   let previous: ReturnType<typeof readCanvasDocument>;
+  let projection: ServiceDocument;
   let result: PrepareCandidateResult | undefined;
   let projectionBase: RuntimeDocument = request.document;
   const gate = new AdmissionGate({
     allowedRoots: ['canvas'],
     validateRoots: validateCanvasRoots,
     inspectDocument: doc => {
-      previous = readCanvasDocument(doc);
       conflictTargets = observeConflictGroups(
         doc,
         state,
@@ -455,15 +455,19 @@ export async function computeCandidate(
         Y.decodeStateVector(Y.encodeStateVector(doc)),
       );
       doc.transact(() => {
-        normalizeReferenceLabels(doc, projectionBase, transition);
-        normalizeNodeReferenceLabels(doc, projectionBase, transition);
+        // Media registries and node mentions use independent fields. Both
+        // read the same input. The gate projects their writes afterwards.
+        const {graph} = readCanvasDocument<ServiceGraph>(doc);
+        normalizeReferenceLabels(doc, graph, projectionBase, transition);
+        normalizeNodeReferenceLabels(doc, graph, projectionBase, transition);
       });
       return transition;
     },
     project: readCanvasDocument,
     authorize: async () => true,
-    validate: async snapshot => {
-      serviceProjection(
+    validate: async (snapshot, context) => {
+      previous = context.previousGraph as ReturnType<typeof readCanvasDocument>;
+      projection = serviceProjection(
         snapshot as ReturnType<typeof readCanvasDocument<ServiceGraph>>,
         projectionBase,
       );
@@ -479,7 +483,6 @@ export async function computeCandidate(
         const graphSnapshot = candidate.graph as ReturnType<
           typeof readCanvasDocument<ServiceGraph>
         >;
-        const projection = serviceProjection(graphSnapshot, projectionBase);
         requireSnapshotCapacity(candidate.state, projection);
         const appliedUpdate = Y.diffUpdate(
           candidate.state,
@@ -494,7 +497,7 @@ export async function computeCandidate(
           payloadHash,
           state: Buffer.from(candidate.state).toString('base64'),
           stateHash: digest(candidate.state),
-          graphHash: digest(canonicalJson(candidate.graph)),
+          graphHash: candidate.graphHash,
           effect: candidate.effect,
           transition: candidate.transition as CanvasRestoration | null,
           conflictGroups: conflictGroups(
@@ -535,6 +538,7 @@ function readLabelState(node: DocumentEntry): ReferenceLabelState | undefined {
 // Authority is the committed DTO under Go's CAS fence, never a client's counter.
 function normalizeReferenceLabels(
   doc: Y.Doc,
+  graph: ServiceGraph,
   base: RuntimeDocument,
   transition: CanvasRestoration | null,
 ): void {
@@ -542,7 +546,7 @@ function normalizeReferenceLabels(
     base.nodes.map(node => [node.id, readLabelState(node)]),
   );
   const nodesMap = doc.getMap('canvas').get('nodes') as Y.Map<Y.Map<unknown>>;
-  for (const node of readCanvasDocument<ServiceGraph>(doc).graph.nodes) {
+  for (const node of graph.nodes) {
     if (transition?.nodes.includes(node.id)) continue;
     const sharedNode = nodesMap.get(node.id);
     const dataMap = sharedNode?.get('data') as Y.Map<unknown> | undefined;
@@ -611,10 +615,10 @@ type NodeReferenceLabels = Record<string, {kind: string; ordinal: number}>;
 // registries. Both public editor paths receive server-assigned display numbers.
 function normalizeNodeReferenceLabels(
   doc: Y.Doc,
+  graph: ServiceGraph,
   base: RuntimeDocument,
   transition: CanvasRestoration | null,
 ): void {
-  const graph = readCanvasDocument<ServiceGraph>(doc).graph;
   const graphNodes: ServiceGraph['nodes'][number][] = graph.nodes;
   const graphEdges: ServiceGraph['connections'][number][] = graph.connections;
   const byId = new Map(graphNodes.map(node => [node.id, node]));

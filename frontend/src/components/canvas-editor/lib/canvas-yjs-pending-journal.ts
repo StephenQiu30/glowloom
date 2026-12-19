@@ -293,6 +293,7 @@ export async function openCanvasPendingJournal(
     queue = Promise.resolve();
   let closing: Promise<void> | undefined;
   let storedID = selected?.id;
+  let hasEntry = !!selected;
   let latestGeneration = record?.generation ?? -1;
   const owned = release;
   return {
@@ -302,23 +303,32 @@ export async function openCanvasPendingJournal(
     async put(value) {
       if (closed) return Promise.reject(new Error("本机草稿会话已关闭"));
       validate(value, identity, sessionId);
-      const copy = structuredClone(value);
+      const { generation } = value;
+      const target = storageKey(namespace, value.scope);
+      const copy = hasCanvasPendingIntent(value)
+        ? structuredClone(value)
+        : null;
       const write = queue
         .catch(() => {})
         .then(async () => {
-          if (copy.generation < latestGeneration) return;
-          const keep = hasCanvasPendingIntent(copy);
-          const target = storageKey(namespace, copy.scope);
+          if (generation < latestGeneration) return;
+          // A remote edit in a clean tab cannot retire another tab's draft.
+          // Check inside the queue so a preceding local put still gets cleared.
+          if (!copy && !hasEntry) {
+            latestGeneration = generation;
+            return;
+          }
           // A legacy partial handoff could leave another record with distinct input.
           const id = storedID && otherEntries.has(target) ? storedID : target;
-          const entry = keep ? { id, record: copy } : undefined;
+          const entry = copy ? { id, record: copy } : undefined;
           const previousID = storedID ?? id;
           await store.commit(namespace, {
             entry,
             remove: previousID === entry?.id ? undefined : previousID,
           });
           if (entry) storedID = entry.id;
-          latestGeneration = copy.generation;
+          hasEntry = !!entry;
+          latestGeneration = generation;
         });
       queue = write;
       return write;

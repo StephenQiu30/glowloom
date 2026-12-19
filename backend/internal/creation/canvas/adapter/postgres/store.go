@@ -2,6 +2,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -288,6 +289,21 @@ func saveGraph(tx *gorm.DB, before, after domain.Document) error {
 	return saveGraphWithRestoration(tx, before, after, false)
 }
 
+// A JSON round trip compacts RawMessage values such as rich text and port
+// bindings. PostgreSQL returns them with whitespace. Compare the whole row
+// after encoding so a layout edit cannot rewrite thousands of unchanged rows.
+func sameStoredRow[T domain.Node | domain.Edge](before, after T) bool {
+	if reflect.DeepEqual(before, after) {
+		return true
+	}
+	left, err := json.Marshal(before)
+	if err != nil {
+		return false
+	}
+	right, err := json.Marshal(after)
+	return err == nil && bytes.Equal(left, right)
+}
+
 // restore is allowed only after proving a server-owned inverse or historical
 // snapshot. Ordinary creates may never reuse a tombstoned business identity.
 func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restore bool) error {
@@ -305,22 +321,19 @@ func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restor
 	for _, e := range before.Edges {
 		previousEdges[e.ID] = e
 	}
+	keptNodes := make(map[uuid.UUID]struct{}, len(after.Nodes))
+	for _, n := range after.Nodes {
+		keptNodes[n.ID] = struct{}{}
+	}
 	for _, n := range before.Nodes {
-		found := false
-		for _, kept := range after.Nodes {
-			if kept.ID == n.ID {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if _, found := keptNodes[n.ID]; !found {
 			if err := tx.Exec(`UPDATE canvas.node SET is_delete=true,update_time=now() WHERE id=? AND document_id=?`, n.ID, after.ID).Error; err != nil {
 				return err
 			}
 		}
 	}
 	for _, n := range after.Nodes {
-		if previous, exists := previousNodes[n.ID]; exists && reflect.DeepEqual(previous, n) {
+		if previous, exists := previousNodes[n.ID]; exists && sameStoredRow(previous, n) {
 			continue
 		}
 		if (n.NodeAction != domain.NodeActionResource && n.NodeAction != domain.NodeActionTool && !domain.IsDraft(n)) || n.LastOperationID != nil {
@@ -345,22 +358,19 @@ func saveGraphWithRestoration(tx *gorm.DB, before, after domain.Document, restor
 			return &identityConflict{ID: n.ID}
 		}
 	}
+	keptEdges := make(map[uuid.UUID]struct{}, len(after.Edges))
+	for _, e := range after.Edges {
+		keptEdges[e.ID] = struct{}{}
+	}
 	for _, e := range before.Edges {
-		found := false
-		for _, kept := range after.Edges {
-			if e.ID == kept.ID {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if _, found := keptEdges[e.ID]; !found {
 			if err := tx.Exec(`UPDATE canvas.edge SET is_delete=true,update_time=now() WHERE id=? AND document_id=?`, e.ID, after.ID).Error; err != nil {
 				return err
 			}
 		}
 	}
 	for _, e := range after.Edges {
-		if previous, exists := previousEdges[e.ID]; exists && reflect.DeepEqual(previous, e) {
+		if previous, exists := previousEdges[e.ID]; exists && sameStoredRow(previous, e) {
 			continue
 		}
 		if e.EdgeType != "annotation" {

@@ -76,10 +76,14 @@ func diffEffectFields(e Effect, before, after any) []Effect {
 func DocumentEffects(before, after Document) []Effect {
 	var result []Effect
 	for _, entity := range []string{"node", "edge"} {
-		old := map[uuid.UUID]any{}
-		next := map[uuid.UUID]any{}
-		indexes := map[uuid.UUID]int{}
-		var ids []uuid.UUID
+		size := len(before.Nodes)
+		if entity == "edge" {
+			size = len(before.Edges)
+		}
+		old := make(map[uuid.UUID]any, size)
+		next := make(map[uuid.UUID]any, size)
+		indexes := make(map[uuid.UUID]int, size)
+		ids := make([]uuid.UUID, 0, size)
 		if entity == "node" {
 			for i, n := range before.Nodes {
 				old[n.ID] = n
@@ -121,21 +125,27 @@ func DocumentEffects(before, after Document) []Effect {
 				result = append(result, e)
 				continue
 			}
+			// Compare serialized values first. This preserves field presence
+			// and number spelling without decoding every unchanged entity.
+			left, right := effectJSON(b), effectJSON(a)
+			if bytes.Equal(left, right) {
+				continue
+			}
 			if entity == "edge" {
-				e.Before, e.After = effectJSON(b), effectJSON(a)
+				e.Before, e.After = left, right
 				if !equalJSON(e.Before, e.After) {
 					result = append(result, e)
 				}
 				continue
 			}
 			var bo, ao any
-			decode := func(value any, target *any) {
-				d := json.NewDecoder(bytes.NewReader(effectJSON(value)))
+			decode := func(value json.RawMessage, target *any) {
+				d := json.NewDecoder(bytes.NewReader(value))
 				d.UseNumber()
 				_ = d.Decode(target)
 			}
-			decode(b, &bo)
-			decode(a, &ao)
+			decode(left, &bo)
+			decode(right, &ao)
 			result = append(result, diffEffectFields(e, bo, ao)...)
 		}
 	}

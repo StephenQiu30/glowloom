@@ -5,15 +5,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const compareCodePoints = (a: string, b: string): number => {
-  const left = Array.from(a, c => c.codePointAt(0)!);
-  const right = Array.from(b, c => c.codePointAt(0)!);
-  for (const [index, codePoint] of left.entries()) {
-    const other = right[index];
-    if (other === undefined) break;
-    if (codePoint !== other) return codePoint - other;
+  // Equal code points occupy the same number of UTF-16 units. Stop at the
+  // first difference without allocating two arrays for every key comparison.
+  for (let i = 0; i < a.length && i < b.length;) {
+    const left = a.codePointAt(i)!;
+    const right = b.codePointAt(i)!;
+    if (left !== right) return left - right;
+    i += left > 0xffff ? 2 : 1;
   }
-  return left.length - right.length;
+  return a.length - b.length;
 };
+
+/** Fast path for unchanged JSON subtrees. Non-JSON or omitted DTO values
+ * fall through to the caller's normal validation and comparison. */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === null || typeof a === 'string' || typeof a === 'boolean') {
+    return a === b;
+  }
+  if (typeof a === 'number') return Number.isFinite(a) && a === b;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameJson(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key) || !sameJson(a[key], b[key])) return false;
+  }
+  return true;
+}
 
 /** Canonical JSON representation with code-point sorted keys and expanded decimals. */
 export function canonicalJson(value: unknown): string {

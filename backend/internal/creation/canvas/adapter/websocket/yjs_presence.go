@@ -1,6 +1,8 @@
 package websocket
 
 import (
+	"context"
+	"errors"
 	"math"
 	"time"
 
@@ -8,6 +10,7 @@ import (
 )
 
 const projectEditorLimit = 8
+const presenceLifetime = 15 * time.Second
 
 type editorCapacity struct {
 	Count   int  `json:"count"`
@@ -16,13 +19,15 @@ type editorCapacity struct {
 }
 
 type presenceActivity struct {
-	Kind    string   `json:"kind"`
-	NodeIDs []string `json:"nodeIds"`
+	Kind      string   `json:"kind"`
+	NodeIDs   []string `json:"nodeIds"`
+	Positions []Cursor `json:"positions,omitempty"`
 }
 
 type presenceInput struct {
-	Cursor   *Cursor           `json:"cursor"`
-	Activity *presenceActivity `json:"activity"`
+	Cursor       *Cursor           `json:"cursor"`
+	Activity     *presenceActivity `json:"activity"`
+	suppressEcho bool
 }
 
 // Presence is a bounded ephemeral session value, never a business revision.
@@ -41,8 +46,25 @@ type Cursor struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 }
+
+// An omitted or null axis is not a move to the world origin. A null cursor
+// still clears the pointer because the enclosing input holds a *Cursor.
+func (cursor *Cursor) UnmarshalJSON(data []byte) error {
+	var point struct {
+		X *float64 `json:"x"`
+		Y *float64 `json:"y"`
+	}
+	if !decodeYjsBody(data, &point) || point.X == nil || point.Y == nil {
+		return errors.New("invalid canvas world coordinates")
+	}
+	cursor.X, cursor.Y = *point.X, *point.Y
+	return nil
+}
+
 type presenceEntry struct {
 	Presence
+	lastSeen   time.Time
+	expired    bool
 	waiting    bool
 	wake       chan struct{}
 	superseded chan struct{}
@@ -102,6 +124,7 @@ func (h *Handler) joinPresence(id, projectID, actor, client uuid.UUID) (chan str
 	now := time.Now()
 	room.peers[client] = presenceEntry{
 		Presence:   Presence{ActorID: actor, ClientID: client, JoinedAt: now, UpdatedAt: now},
+		lastSeen:   now,
 		wake:       wake,
 		superseded: superseded,
 	}
@@ -181,14 +204,48 @@ func (room *presenceRoom) setWritable(client uuid.UUID, eligible bool) bool {
 }
 
 func notifyPresence(room *presenceRoom) {
+	notifyPresenceExcept(room, nil)
+}
+
+func notifyPresenceExcept(room *presenceRoom, skip chan struct{}) {
 	for wake := range room.watchers {
+		if wake == skip {
+			continue
+		}
 		select {
 		case wake <- struct{}{}:
 		default:
 		}
 	}
 }
-func (h *Handler) updatePresence(id, actor, client uuid.UUID, input *presenceInput) bool {
+
+// A one-slot mailbox coalesces drag samples during the cooldown. Never keep a
+// backlog of intermediate coordinates ahead of a release or cancellation.
+func (h *Handler) consumePresence(ctx context.Context, id, actor, client uuid.UUID, wake chan struct{}, cursors <-chan incoming, suppressEcho bool, send func(packet) bool) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg, ok := <-cursors:
+			if !ok || ctx.Err() != nil {
+				return
+			}
+			input := presenceInput{suppressEcho: suppressEcho}
+			if !decodeYjsBody(msg.Body, &input) || !h.updatePresence(id, actor, client, wake, &input) {
+				if !send(packet{Type: "error", Status: 422, Code: "invalid_presence"}) {
+					return
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(80 * time.Millisecond):
+		}
+	}
+}
+
+func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}, input *presenceInput) bool {
 	if input != nil && !input.valid() {
 		return false
 	}
@@ -199,24 +256,50 @@ func (h *Handler) updatePresence(id, actor, client uuid.UUID, input *presenceInp
 		return false
 	}
 	entry, ok := room.peers[client]
-	if !ok || entry.ActorID != actor {
+	if !ok || entry.ActorID != actor || entry.wake != wake {
 		return false
 	}
+	now := time.Now()
+	changed := entry.expired || now.Sub(entry.lastSeen) > presenceLifetime
+	entry.lastSeen, entry.expired = now, false
 	if input != nil {
+		entry.UpdatedAt = now
 		entry.Cursor = input.Cursor
 		entry.Activity = input.Activity
 		if !entry.Writable && entry.Activity != nil && entry.Activity.Kind != "select" {
 			entry.Activity = nil
 		}
+		changed = true
+	} else {
+		// Heartbeats renew liveness, not gesture priority. Publish only
+		// transitions so idle clients do not rebroadcast the entire room.
+		for id, peer := range room.peers {
+			if id != client && !peer.expired && now.Sub(peer.lastSeen) > presenceLifetime {
+				peer.expired = true
+				room.peers[id] = peer
+				changed = true
+			}
+		}
 	}
-	entry.UpdatedAt = time.Now()
 	room.peers[client] = entry
-	notifyPresence(room)
+	if changed {
+		// The origin already painted the gesture. Other tabs (including the
+		// same account) still receive it, and membership changes reach all.
+		var skip chan struct{}
+		if input != nil && input.suppressEcho {
+			skip = wake
+		}
+		notifyPresenceExcept(room, skip)
+	}
 	return true
 }
 
+func (cursor Cursor) valid() bool {
+	return math.Abs(cursor.X) <= 1e7 && math.Abs(cursor.Y) <= 1e7
+}
+
 func (input presenceInput) valid() bool {
-	if cursor := input.Cursor; cursor != nil && (math.IsNaN(cursor.X) || math.IsNaN(cursor.Y) || math.IsInf(cursor.X, 0) || math.IsInf(cursor.Y, 0) || math.Abs(cursor.X) > 1e7 || math.Abs(cursor.Y) > 1e7) {
+	if input.Cursor != nil && !input.Cursor.valid() {
 		return false
 	}
 	activity := input.Activity
@@ -230,6 +313,16 @@ func (input presenceInput) valid() bool {
 	}
 	if len(activity.NodeIDs) == 0 || len(activity.NodeIDs) > 12 {
 		return false
+	}
+	if activity.Positions != nil {
+		if activity.Kind != "move" || len(activity.Positions) != len(activity.NodeIDs) {
+			return false
+		}
+		for _, point := range activity.Positions {
+			if !point.valid() {
+				return false
+			}
+		}
 	}
 	seen := make(map[string]struct{}, len(activity.NodeIDs))
 	for _, id := range activity.NodeIDs {
@@ -250,7 +343,7 @@ func (h *Handler) presenceSnapshot(id, client uuid.UUID) ([]Presence, editorCapa
 		capacity.Count = len(room.project.editors)
 		capacity.Waiting = room.peers[client].waiting
 		for _, entry := range room.peers {
-			if time.Since(entry.UpdatedAt) <= 15*time.Second {
+			if time.Since(entry.lastSeen) <= presenceLifetime {
 				peers = append(peers, entry.Presence)
 			}
 		}

@@ -3708,6 +3708,7 @@ async function durableSessionFixture(
   seed.client.stop();
   const records = new Map<string, RecoveryRecord<ServiceGraph>>(),
     locks = new Set<string>();
+  const journalActions: string[] = [];
   let failWrites = false;
   let blockedWrite:
     { epoch?: string; started: () => void; release: Promise<void> } | undefined;
@@ -3724,8 +3725,9 @@ async function durableSessionFixture(
         .map(([id, record]) => ({ id, record: structuredClone(record) })),
     commit: async (_namespace, { entry, remove }) => {
       if (failWrites) throw new Error("QuotaExceededError");
-      if (entry) await waitForWrite(entry.record.scope.epoch);
-      if (remove) await waitForWrite(JSON.parse(remove)[2]);
+      if (entry)
+        journalActions.push(entry.record.inFlight ? "frozen" : "pending");
+      if (remove) journalActions.push("remove");
       if (entry) records.set(entry.id, structuredClone(entry.record));
       if (remove) records.delete(remove);
     },
@@ -3744,8 +3746,8 @@ async function durableSessionFixture(
       scopeID,
       csrf: () => "csrf-not-journaled",
       renew,
-      recoveryJournal: (identity) =>
-        openCanvasPendingJournal(identity, {
+      recoveryJournal: async (identity) => {
+        const journal = await openCanvasPendingJournal(identity, {
           store,
           claim: async (scope) => {
             if (locks.has(scope.sessionId)) return null;
@@ -3754,7 +3756,17 @@ async function durableSessionFixture(
               locks.delete(scope.sessionId);
             };
           },
-        }),
+        });
+        // Pause the journal boundary even for a clean snapshot, which no
+        // longer issues a delete against an empty IndexedDB store.
+        return {
+          ...journal,
+          async put(record) {
+            await waitForWrite(record.scope.epoch);
+            return journal.put(record);
+          },
+        };
+      },
       socket: () => {
         const socket = new Socket();
         sockets.push(socket);
@@ -3790,6 +3802,7 @@ async function durableSessionFixture(
     open,
     close,
     records,
+    journalActions,
     activeLeases: () => locks.size,
     pauseWrites: (epoch?: string) => {
       const started = mockFn();
@@ -4732,6 +4745,7 @@ it("sends a new ordinary edit and processes its authoritative snapshot and ACK w
     await f.close(client);
   }
   expect([...f.records.values()]).toEqual([]);
+  expect(f.journalActions).toEqual(["pending", "frozen", "remove"]);
 });
 it("a device journal quota failure warns about an unprotected ordinary edit while it waits for the server", async () => {
   const f = await durableSessionFixture(),
@@ -5127,6 +5141,221 @@ it("retries non-RequestError network failures during renewal instead of wedging 
     await jest.advanceTimersByTimeAsync(4000);
     expect(renew).toHaveBeenCalledTimes(2);
     expect(sockets).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("空闲心跳不重新发布整图，相同活动和坐标不重复广播", async () => {
+  jest.useFakeTimers();
+  try {
+    const { client, sockets, nodeID } = setup();
+    const socket = sockets[0];
+    await jest.advanceTimersByTimeAsync(0);
+    const before = client.getSnapshot();
+    socket.receive({
+      type: "heartbeat",
+      permissions: { read: true, write: true },
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(client.getSnapshot()).toBe(before);
+    const update = () => {
+      client.setCursor({ x: 20, y: 40 });
+      client.setActivity({ kind: "select", nodeIds: [nodeID] });
+    };
+    update();
+    await jest.advanceTimersByTimeAsync(110);
+    update();
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
+      1,
+    );
+    socket.receive({
+      type: "heartbeat",
+      permissions: { read: true, write: false },
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(client.getSnapshot().writable).toBe(false);
+    socket.receive({
+      type: "heartbeat",
+      permissions: { read: true, write: true },
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(client.getSnapshot().writable).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("快拖在第一帧前松手也立即发送最终轮廓，上一笔增量和回执不会拉回新落点", async () => {
+  const { client, sockets, state, actorID, nodeID } = setup(true);
+  const socket = sockets[0];
+  socket.receive({
+    type: "yjs_presence",
+    presence: [],
+    move_preview: true,
+    editor_capacity: { count: 2, limit: 8, waiting: false },
+  });
+  await retryAssertion(() =>
+    expect(client.getSnapshot().editorCapacity?.count).toBe(2),
+  );
+  const writes = () => socket.sent.filter((p) => p.type === "yjs_submit");
+  const release = (x: number) => {
+    const graph = client.getSnapshot().document!;
+    const position = { x, y: 35.125 };
+    client.change(graph, false);
+    client.setActivity({ kind: "move", nodeIds: [nodeID] });
+    client.setMovePreview(new Map([[nodeID, { x: x - 1, y: 0 }]]));
+    client.change(
+      {
+        ...graph,
+        nodes: graph.nodes.map((n) =>
+          n.id === nodeID ? { ...n, position } : n,
+        ),
+      },
+      true,
+      undefined,
+      client.getWriteBase(),
+      new Set([nodeID]),
+    );
+    client.setActivity({ kind: "select", nodeIds: [nodeID] });
+    const current = client.getSnapshot().document!;
+    expect(current.nodes[1]).toBe(graph.nodes[1]);
+    expect(current.nodes[0]).toMatchObject({
+      position,
+      serviceData: position,
+      documentData: { position },
+    });
+  };
+  const accept = (i: number, x: number) => {
+    const request = writes()[i];
+    const { update, payloadHash } = request.body as {
+      update: string;
+      payloadHash: string;
+    };
+    const commitSeq = String(i + 1);
+    const revision = String(i + 2);
+    const graphHash = (i ? "c" : "b").repeat(64);
+    socket.receive({
+      type: "yjs_delta",
+      actor_id: actorID,
+      yjs_delta: {
+        epoch: state.epoch,
+        fromSeq: String(i),
+        updates: [
+          {
+            commitSeq,
+            fromRevision: String(i + 1),
+            graphHash,
+            update,
+            document: {
+              ...state.document,
+              revision,
+              nodes: [{ ...state.document.nodes![0], x, y: 35.125 }],
+            },
+          },
+        ],
+      },
+    });
+    socket.receive({
+      type: "yjs_ack",
+      op_id: request.op_id,
+      yjs_receipt: {
+        status: "accepted",
+        epoch: state.epoch,
+        updateId: request.op_id,
+        payloadHash,
+        commitSeq,
+        contentRevision: revision,
+        graphHash,
+      },
+    });
+  };
+  release(172.25);
+  expect(socket.sent.at(-1)?.body).toEqual({
+    cursor: null,
+    activity: {
+      kind: "move",
+      nodeIds: [nodeID],
+      positions: [{ x: 172.25, y: 35.125 }],
+    },
+  });
+  await retryAssertion(() => expect(writes()).toHaveLength(1));
+  release(300);
+  release(430.5);
+  release(640.75);
+  await retryAssertion(() =>
+    expect(socket.sent.at(-1)?.body).toMatchObject({
+      activity: { kind: "move", positions: [{ x: 640.75, y: 35.125 }] },
+    }),
+  );
+  expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(2);
+  const observed: number[] = [];
+  const off = client.subscribe(() => {
+    observed.push(
+      client.getSnapshot().document!.nodes.find((n) => n.id === nodeID)!
+        .position.x,
+    );
+  });
+  accept(0, 172.25);
+  await retryAssertion(() => expect(writes()).toHaveLength(2));
+  expect(writes()[1].body).toMatchObject({
+    guard: { afterUpdateId: writes()[0].op_id },
+  });
+  accept(1, 640.75);
+  await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
+  await retryAssertion(() =>
+    expect(socket.sent.at(-1)?.body).toMatchObject({
+      activity: { kind: "select" },
+    }),
+  );
+  off();
+  expect([...new Set(observed)]).toEqual([640.75]);
+  expect(writes()).toHaveLength(2);
+  client.history("undo");
+  expect(
+    client.getSnapshot().document!.nodes.find((n) => n.id === nodeID)!.position
+      .x,
+  ).toBe(0);
+});
+
+it("按对端能力发送拖动末帧，取消后清除预览，不写入业务图", async () => {
+  jest.useFakeTimers();
+  try {
+    const { client, sockets, nodeID } = setup();
+    const socket = sockets[0];
+    const presence = {
+      type: "yjs_presence",
+      presence: [],
+      editor_capacity: { count: 2, limit: 8, waiting: false },
+    };
+    socket.receive(presence);
+    await jest.advanceTimersByTimeAsync(0);
+    const move = { kind: "move" as const, nodeIds: [nodeID] };
+    client.setActivity(move);
+    client.setMovePreview(new Map([[nodeID, { x: 3, y: 4 }]]));
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).toEqual({ cursor: null, activity: move });
+    socket.receive({ ...presence, move_preview: true });
+    await jest.advanceTimersByTimeAsync(0);
+    for (const x of [6, 7, 8])
+      client.setMovePreview(new Map([[nodeID, { x, y: 5 }]]));
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).toEqual({
+      cursor: null,
+      activity: { ...move, positions: [{ x: 8, y: 5 }] },
+    });
+    client.setActivity(null);
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).toEqual({ cursor: null, activity: null });
+    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
+      3,
+    );
+    expect(client.getSnapshot().dirty).toBe(false);
+    expect(client.getSnapshot().document?.nodes[0].position).toEqual({
+      x: 0,
+      y: 0,
+    });
   } finally {
     jest.useRealTimers();
   }

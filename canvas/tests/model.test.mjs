@@ -74,6 +74,60 @@ export const canvas = {
   },
 };
 
+test('a placement-only transaction reuses untouched entries without aliasing the input', () => {
+  const doc = createCanvasDocument(canvas);
+  try {
+    const before = readCanvasDocument(doc);
+    const position = {x: 792.3125, y: 468.421875};
+    const next = {
+      ...before,
+      graph: {
+        ...before.graph,
+        nodes: [{...before.graph.nodes[0], position}, before.graph.nodes[1]],
+      },
+    };
+    let moved;
+    doc.once('update', (_, __, source, tx) => {
+      moved = model.readMovedNodes(source, tx, before);
+    });
+    model.applyCanvasChanges(doc, before, next);
+    position.x = -1;
+    assert.deepEqual(moved, readCanvasDocument(doc));
+    assert.equal(moved.graph.nodes[0].position.x, 792.3125);
+    assert.equal(moved.graph.nodes[1], before.graph.nodes[1]);
+    assert.equal(moved.graph.connections, before.graph.connections);
+    const mixed = structuredClone(moved);
+    mixed.graph.nodes[0].position.y++;
+    mixed.graph.nodes[1].title = '同期修改';
+    let fallback = false;
+    doc.once('update', (_, __, source, tx) => {
+      fallback = model.readMovedNodes(source, tx, moved) === undefined;
+    });
+    model.applyCanvasChanges(doc, moved, mixed);
+    assert.equal(fallback, true);
+    assert.deepEqual(readCanvasDocument(doc), mixed);
+  } finally {
+    doc.destroy();
+  }
+});
+
+test('a reorder changes only the moved indices and survives projection', () => {
+  const doc = createCanvasDocument(canvas);
+  try {
+    const before = readCanvasDocument(doc);
+    const next = structuredClone(before);
+    next.graph.nodes.reverse();
+    model.applyCanvasChanges(doc, before, next);
+    assert.deepEqual(readCanvasDocument(doc), next);
+    let changes = 0;
+    doc.on('update', () => changes++);
+    model.applyCanvasChanges(doc, next, structuredClone(next));
+    assert.equal(changes, 0);
+  } finally {
+    doc.destroy();
+  }
+});
+
 test('peer projection property order cannot manufacture a protected-field edit', () => {
   const source = {
     title: canvas.title,

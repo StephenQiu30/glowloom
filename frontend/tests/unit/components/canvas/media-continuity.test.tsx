@@ -357,3 +357,31 @@ it("解码早于远端几何时仍校正比例，且不移动远端位置", () =
     position: { x: 1059.375, y: 550 },
   });
 });
+
+it("同一组图片收到位置更新时保留展开预览，版本改变时不沿用旧图组", async () => {
+  const { retainCanvasMediaPreviews } =
+    await import("@/components/canvas-editor/lib/canvas-media-continuity.ts");
+  const old = node();
+  const files = old.documentData!.fileReferences!;
+  files.push({ ...files[0], referenceKey: "next", fileId: "second" });
+  const incoming = structuredClone(old);
+  incoming.metadata = { content: "" };
+  incoming.position.x = 400;
+  old.metadata!.images = files.map((ref) => ({
+    id: ref.referenceKey,
+    content: "/" + ref.fileId,
+    status: "success",
+    naturalWidth: 640,
+    naturalHeight: 360,
+    bytes: 1,
+    mimeType: "image/png",
+  }));
+  old.metadata!.primaryImageId = "primary";
+  const result = retainCanvasMediaPreviews([old], [incoming])[0];
+  expect(result.metadata?.images).toBe(old.metadata!.images);
+  expect(result.position.x).toBe(400);
+  incoming.documentData!.fileReferences![1].version = "2";
+  expect(
+    retainCanvasMediaPreviews([old], [incoming])[0].metadata?.images,
+  ).toBeUndefined();
+});

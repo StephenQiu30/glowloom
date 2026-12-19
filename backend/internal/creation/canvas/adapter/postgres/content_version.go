@@ -1,8 +1,6 @@
 package postgres
 
 import (
-	"bytes"
-	"encoding/json"
 	"math"
 
 	"github.com/google/uuid"
@@ -29,17 +27,12 @@ func advanceContentVersions(before domain.Document, after *domain.Document) erro
 			node.ContentVersion++
 			continue
 		}
-		left, err := json.Marshal(prior.Config)
+		same, err := domain.SameNodeContent(prior, *node)
 		if err != nil {
 			return err
 		}
-		right, err := json.Marshal(node.Config)
-		if err != nil {
-			return err
-		}
-		changed := prior.RefType != node.RefType || (prior.RefID == nil) != (node.RefID == nil) || prior.RefID != nil && node.RefID != nil && *prior.RefID != *node.RefID || !bytes.Equal(left, right)
 		node.ContentVersion = prior.ContentVersion
-		if changed {
+		if !same {
 			if node.ContentVersion == math.MaxInt64 {
 				return &domain.OperationError{Code: "content_version_limit"}
 			}

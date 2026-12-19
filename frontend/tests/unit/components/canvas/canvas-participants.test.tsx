@@ -660,3 +660,45 @@ it.each([
     }
   },
 );
+
+it("移动预览只改变远端轮廓，取消后恢复已确认坐标", async () => {
+  const node: CanvasNodeData = {
+    id: "scene",
+    type: "text",
+    title: "分镜",
+    position: { x: 10, y: 20 },
+    width: 80,
+    height: 80,
+  };
+  peers = [
+    {
+      ...peer("b", "b-1"),
+      writable: true,
+      activity: {
+        kind: "move",
+        nodeIds: [node.id],
+        positions: [{ x: 150, y: 250 }],
+      },
+    },
+  ];
+  const { container } = render(
+    <YjsPresence
+      client={client}
+      actorID="a"
+      scopeID="scope"
+      nodes={new Map([[node.id, node]])}
+      bounds={{ left: 0, top: 0, right: 500, bottom: 500 }}
+    />,
+  );
+  await screen.findByText("真实乙 · 正在移动 · 分镜");
+  const outline = container.querySelector<HTMLElement>(
+    "[data-canvas-peer-outline]",
+  )!;
+  expect(outline.style.transform).toBe("translate(150px, 250px)");
+  expect(node.position).toEqual({ x: 10, y: 20 });
+  act(() => {
+    peers = [{ ...peers[0], activity: { kind: "select", nodeIds: [node.id] } }];
+    subscribers.forEach((fn) => fn());
+  });
+  expect(outline.style.transform).toBe("translate(10px, 20px)");
+});

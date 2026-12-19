@@ -40,10 +40,10 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 		return nil, domain.ErrInvalidCommand
 	}
 	previous := Snapshot(before)
-	nodes := map[uuid.UUID]NodeDTO{}
-	next := map[uuid.UUID]NodeDTO{}
-	edges := map[uuid.UUID]domain.Edge{}
-	nextEdges := map[uuid.UUID]domain.Edge{}
+	nodes := make(map[uuid.UUID]NodeDTO, len(previous.Nodes))
+	next := make(map[uuid.UUID]struct{}, len(after.Nodes))
+	edges := make(map[uuid.UUID]domain.Edge, len(before.Edges))
+	nextEdges := make(map[uuid.UUID]struct{}, len(after.Edges))
 	for _, n := range previous.Nodes {
 		nodes[n.ID] = n
 	}
@@ -51,7 +51,7 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 		if _, exists := next[n.ID]; exists {
 			return nil, domain.ErrInvalidCommand
 		}
-		next[n.ID] = n
+		next[n.ID] = struct{}{}
 	}
 	for _, e := range before.Edges {
 		edges[e.ID] = e
@@ -60,7 +60,7 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 		if _, exists := nextEdges[e.ID]; exists {
 			return nil, domain.ErrInvalidCommand
 		}
-		nextEdges[e.ID] = e
+		nextEdges[e.ID] = struct{}{}
 	}
 	raw := []json.RawMessage{}
 	add := func(op any) { raw = append(raw, jsonValue(op)) }
@@ -93,6 +93,11 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 			add(map[string]any{"type": "create_node", "node": m})
 			continue
 		}
+		// A layout edit normally leaves every other node untouched. Only
+		// materialize wire fields for nodes whose Go values actually differ.
+		if reflect.DeepEqual(old, n) {
+			continue
+		}
 		a, b := jsonObject(old), jsonObject(n)
 		set := func(path []string, old, nextValue any, cas bool, present bool) {
 			if reflect.DeepEqual(old, nextValue) {
@@ -112,7 +117,8 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 		}
 		set([]string{"position"}, pickFields(a, "x", "y"), pickFields(b, "x", "y"), false, true)
 		set([]string{"size"}, pickFields(a, "width", "height"), pickFields(b, "width", "height"), false, true)
-		ac, bc := jsonObject(old.Config), jsonObject(n.Config)
+		ac, _ := a["config"].(map[string]any)
+		bc, _ := b["config"].(map[string]any)
 		for _, key := range []string{"container", "cinema_kit"} {
 			_, present := ac[key]
 			set([]string{"config", key}, pickFields(ac, key), pickFields(bc, key), true, present)
@@ -139,7 +145,7 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 		old, exists := edges[e.ID]
 		if !exists {
 			add(map[string]any{"type": "connect", "edge": e})
-		} else if !reflect.DeepEqual(jsonObject(old), jsonObject(e)) {
+		} else if !equalEdgeProjection(old, e) {
 			add(map[string]any{"type": "set_edge", "node_id": e.ID, "edge": e, "expected": old})
 		}
 	}
@@ -181,7 +187,7 @@ func sameProjection(a, b DocumentDTO) bool {
 	if len(a.Nodes) != len(b.Nodes) || len(a.Edges) != len(b.Edges) {
 		return false
 	}
-	nodes := map[uuid.UUID]NodeDTO{}
+	nodes := make(map[uuid.UUID]NodeDTO, len(a.Nodes))
 	for _, n := range a.Nodes {
 		nodes[n.ID] = n
 	}
@@ -191,17 +197,22 @@ func sameProjection(a, b DocumentDTO) bool {
 			return false
 		}
 	}
-	edges := map[uuid.UUID]domain.Edge{}
+	edges := make(map[uuid.UUID]domain.Edge, len(a.Edges))
 	for _, e := range a.Edges {
 		edges[e.ID] = e
 	}
 	for _, e := range b.Edges {
 		old, ok := edges[e.ID]
-		if !ok || !reflect.DeepEqual(jsonObject(old), jsonObject(e)) {
+		if !ok || !equalEdgeProjection(old, e) {
 			return false
 		}
 	}
 	return true
+}
+
+func equalEdgeProjection(a, b domain.Edge) bool {
+	// PostgreSQL JSONB and the runtime may order the same binding differently.
+	return reflect.DeepEqual(a, b) || reflect.DeepEqual(jsonObject(a), jsonObject(b))
 }
 
 // Input/content versions are derived by the accepting transaction. The runtime
@@ -209,5 +220,5 @@ func sameProjection(a, b DocumentDTO) bool {
 func equalNodeProjection(a, b NodeDTO) bool {
 	a.InputRevision = b.InputRevision
 	a.ContentVersion = b.ContentVersion
-	return reflect.DeepEqual(jsonObject(a), jsonObject(b))
+	return reflect.DeepEqual(a, b) || reflect.DeepEqual(jsonObject(a), jsonObject(b))
 }

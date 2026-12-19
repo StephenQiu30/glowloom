@@ -131,21 +131,42 @@ export function buildConnectedNodeMap(
   );
 }
 
-export function buildNodeMentionReferences(
-  node: CanvasNodeData,
+// All nodes in a projection share the same ordered input ports and config
+// owners. Preserve the first outbound config edge in document order.
+export function buildCanvasReferenceIndex(
   nodes: CanvasNodeData[],
   connections: CanvasConnection[],
 ) {
-  const config = connections.find(
-    (edge) =>
-      edge.fromNodeId === node.id &&
-      nodes.find((n) => n.id === edge.toNodeId)?.type === CanvasNodeType.Config,
-  );
-  const owner = config
-    ? (nodes.find((n) => n.id === config.toNodeId) ?? node)
-    : node;
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const configs = new Map<string, CanvasNodeData>();
+  for (const edge of connections) {
+    const target = byId.get(edge.toNodeId);
+    if (target?.type === CanvasNodeType.Config && !configs.has(edge.fromNodeId))
+      configs.set(edge.fromNodeId, target);
+  }
+  return { connected: buildConnectedNodeMap(nodes, connections), configs };
+}
+
+export type CanvasReferenceIndex = ReturnType<typeof buildCanvasReferenceIndex>;
+
+function referenceIndex(
+  nodes: CanvasNodeData[],
+  source: CanvasConnection[] | CanvasReferenceIndex,
+) {
+  return Array.isArray(source)
+    ? buildCanvasReferenceIndex(nodes, source)
+    : source;
+}
+
+export function buildNodeMentionReferences(
+  node: CanvasNodeData,
+  nodes: CanvasNodeData[],
+  source: CanvasConnection[] | CanvasReferenceIndex,
+) {
+  const index = referenceIndex(nodes, source);
+  const owner = index.configs.get(node.id) ?? node;
   return labelResourceNodes(
-    getMentionResourceNodes(node.id, nodes, connections),
+    getMentionResourceNodes(node.id, nodes, index),
     true,
   ).map((reference) => {
     const allocation = nodeReferenceAllocation(owner, reference.nodeId);
@@ -208,60 +229,52 @@ export async function resolveCanvasReferenceImages(
 export function getMentionResourceNodes(
   nodeId: string,
   nodes: CanvasNodeData[],
-  connections: CanvasConnection[],
+  source: CanvasConnection[] | CanvasReferenceIndex,
 ) {
+  const index = referenceIndex(nodes, source);
   const configInputs = expandGroupResourceNodes(
-    getConnectedConfigInputNodes(nodeId, nodes, connections),
+    getConnectedConfigInputNodes(nodeId, nodes, index),
     nodes,
   );
   if (configInputs.length) return configInputs;
-  const ownInputs = expandGroupResourceNodes(
-    getContextInputNodes(nodeId, nodes, connections),
+  return expandGroupResourceNodes(
+    getContextInputNodes(nodeId, nodes, index),
     nodes,
   );
-  if (ownInputs.length) return ownInputs;
-  return [];
 }
 
 export function getGenerationResourceNodes(
   nodeId: string,
   nodes: CanvasNodeData[],
-  connections: CanvasConnection[],
+  source: CanvasConnection[] | CanvasReferenceIndex,
 ) {
-  const configInputs = getConnectedConfigInputNodes(nodeId, nodes, connections);
-  if (configInputs.length) return configInputs;
-  const ownInputs = getContextInputNodes(nodeId, nodes, connections);
-  if (ownInputs.length) return ownInputs;
-  return [];
+  const index = referenceIndex(nodes, source);
+  const configInputs = getConnectedConfigInputNodes(nodeId, nodes, index);
+  return configInputs.length
+    ? configInputs
+    : getContextInputNodes(nodeId, nodes, index);
 }
 
 function getContextInputNodes(
   nodeId: string,
   nodes: CanvasNodeData[],
-  connections: CanvasConnection[],
+  index: CanvasReferenceIndex,
 ) {
-  return (buildConnectedNodeMap(nodes, connections).get(nodeId) ?? []).filter(
-    (node) => isCanvasReferenceNode(node, nodes),
+  return (index.connected.get(nodeId) ?? []).filter((node) =>
+    isCanvasReferenceNode(node, nodes),
   );
 }
 
 function getConnectedConfigInputNodes(
   nodeId: string,
   nodes: CanvasNodeData[],
-  connections: CanvasConnection[],
+  index: CanvasReferenceIndex,
 ) {
-  const configConnection = connections.find(
-    (connection) =>
-      connection.fromNodeId === nodeId &&
-      nodes.find((node) => node.id === connection.toNodeId)?.type ===
-        CanvasNodeType.Config,
+  const config = index.configs.get(nodeId);
+  if (!config) return [];
+  return getContextInputNodes(config.id, nodes, index).filter(
+    (node) => node.id !== nodeId,
   );
-  if (!configConnection) return [];
-  return getContextInputNodes(
-    configConnection.toNodeId,
-    nodes,
-    connections,
-  ).filter((node) => node.id !== nodeId);
 }
 
 function hasGroupResources(node: CanvasNodeData, nodes: CanvasNodeData[]) {

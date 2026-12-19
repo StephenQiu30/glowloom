@@ -82,6 +82,7 @@ type State = {
 export type CanvasActivity = {
   kind: "select" | "move" | "resize" | "edit" | "connect";
   nodeIds: string[];
+  positions?: CanvasNodeData["position"][];
 };
 export type CanvasEditorCapacity = {
   count: number;
@@ -128,6 +129,7 @@ type YjsDeltaBatch = {
 type Packet = {
   yjs_delta?: YjsDeltaBatch;
   presence?: YjsPeer[];
+  move_preview?: boolean;
   editor_capacity?: CanvasEditorCapacity;
   yjs_versions?: YjsVersion[];
   document?: API.DocumentDTO;
@@ -245,6 +247,35 @@ function mergeProjection<T extends { id?: string }>(
 
 const asShared = (document: API.DocumentDTO) =>
   document as unknown as ServiceDocument;
+
+// Only reuse a projection after a delta when the authorized DTO changed
+// coordinates alone. A new media version, parent, input or edge requires a
+// normal projection, even if there was no new optimistic Yjs transaction.
+function sameExceptPositions(
+  previous: API.DocumentDTO | null,
+  next: API.DocumentDTO,
+) {
+  const nodes = next.nodes;
+  return (
+    !!previous?.nodes &&
+    !!nodes &&
+    previous.id === next.id &&
+    previous.project_id === next.project_id &&
+    previous.schema_version === next.schema_version &&
+    previous.operation_version === next.operation_version &&
+    previous.edges === next.edges &&
+    previous.nodes.length === nodes.length &&
+    previous.nodes.every((old, index) => {
+      const node = nodes[index];
+      return (
+        node === old ||
+        (node.id === old.id &&
+          canvasGraphFingerprint({ ...old, x: node.x, y: node.y }) ===
+            canvasGraphFingerprint(node))
+      );
+    })
+  );
+}
 // Display ordinals and mention labels are allocated by the authority on accept.
 // Compare author-owned content so that this bookkeeping does not block undo.
 function historyNodeFingerprint(node: ServiceGraph["nodes"][number]) {
@@ -393,6 +424,15 @@ export class CanvasYjsLiveSession {
   } | null = null;
   private dto: API.DocumentDTO | null = null;
   private rendered: API.DocumentDTO | null = null;
+  private projection?: {
+    doc: Y.Doc;
+    snapshot: ReturnType<typeof serviceSnapshot>;
+    draft: CanvasEditorState | null | undefined;
+  };
+  private invalidateProjection = (transaction: Y.Transaction) => {
+    if (transaction.changed.size && this.projection?.doc === transaction.doc)
+      this.projection.draft = undefined;
+  };
   private draft: CanvasEditorState | null = null;
   private draftBase: API.DocumentDTO | null = null;
   private renderedWriteBase?: CanvasWriteBaseline;
@@ -404,6 +444,7 @@ export class CanvasYjsLiveSession {
   private preparingBackgroundRecovery = false;
   private draftResizeNodeIds: readonly string[] = [];
   private gesture = false;
+  private committingMove = false;
   private online = false;
   private permitted = false;
   private disposed = false;
@@ -423,6 +464,11 @@ export class CanvasYjsLiveSession {
   private cursorTimer?: ReturnType<typeof setTimeout>;
   private cursor: { x: number; y: number } | null = null;
   private activity: CanvasActivity | null = null;
+  private supportsMovePreview = false;
+  private movePreview?: ReadonlyMap<string, CanvasNodeData["position"]>;
+  private releasedMove?: CanvasActivity;
+  private releaseTimer?: ReturnType<typeof setTimeout>;
+  private lastReleaseSentAt = -Infinity;
   subscribePresence = (listener: () => void) => {
     this.presenceListeners.add(listener);
     return () => {
@@ -432,35 +478,144 @@ export class CanvasYjsLiveSession {
   getPresence = () => this.peers;
   getLocalActivity = () => this.activity;
   private setPeers(peers: YjsPeer[]) {
-    this.peers = peers.filter((peer) => peer.clientId !== this.clientID);
+    const others = peers.filter((peer) => peer.clientId !== this.clientID);
+    // Room snapshots also echo our own cursor. The server stamps each
+    // changed cursor/activity and can enumerate the same room in any order.
+    if (!this.disposed && others.length === this.peers.length) {
+      const previous = new Map(this.peers.map((peer) => [peer.clientId, peer]));
+      if (
+        others.every((peer) => {
+          const old = previous.get(peer.clientId);
+          return (
+            old &&
+            old.actorId === peer.actorId &&
+            old.joinedAt === peer.joinedAt &&
+            old.updatedAt === peer.updatedAt &&
+            old.writable === peer.writable
+          );
+        })
+      )
+        return;
+    }
+    this.peers = others;
     this.notifyPresence();
   }
   private notifyPresence() {
     for (const listener of this.presenceListeners) listener();
   }
   setCursor = (cursor: { x: number; y: number } | null) => {
+    if (this.cursor?.x === cursor?.x && this.cursor?.y === cursor?.y) return;
     this.cursor = cursor;
     this.schedulePresence();
   };
   setActivity = (activity: CanvasActivity | null) => {
+    const previous = this.activity;
+    if (
+      previous === activity ||
+      (previous &&
+        activity &&
+        previous.kind === activity.kind &&
+        previous.nodeIds.length === activity.nodeIds.length &&
+        previous.nodeIds.every((id, index) => id === activity.nodeIds[index]))
+    )
+      return;
+    this.movePreview = undefined;
+    if (
+      this.releasedMove &&
+      (!activity ||
+        (activity.kind !== "move" && activity.kind !== "select") ||
+        !activity.nodeIds.some((id) => this.releasedMove!.nodeIds.includes(id)))
+    )
+      this.clearReleasedMove();
     this.activity = activity;
     this.notifyPresence();
     this.schedulePresence();
   };
-  private schedulePresence() {
+  setMovePreview = (
+    positions: ReadonlyMap<string, CanvasNodeData["position"]>,
+  ) => {
+    if (!this.supportsMovePreview || this.activity?.kind !== "move") return;
+    this.movePreview = positions;
+    this.schedulePresence();
+  };
+  private presenceActivity() {
+    const activity = this.activity;
+    const preview = this.movePreview;
+    if (
+      this.supportsMovePreview &&
+      this.releasedMove &&
+      !preview &&
+      (!activity || activity.kind === "select" || activity.kind === "move")
+    )
+      return this.releasedMove;
+    if (!this.supportsMovePreview || activity?.kind !== "move" || !preview)
+      return activity;
+    const positions = activity.nodeIds.map((id) => preview.get(id));
+    return positions.every((point) => point !== undefined)
+      ? { ...activity, positions }
+      : activity;
+  }
+  private clearReleasedMove() {
+    clearTimeout(this.releaseTimer);
+    this.releaseTimer = undefined;
+    this.releasedMove = undefined;
+  }
+  private publishReleasedMove(
+    moves: ReadonlyMap<string, CanvasNodeData["position"]>,
+  ) {
+    if (
+      !this.supportsMovePreview ||
+      !this.online ||
+      !this.view.editorCapacity ||
+      !this.permitted ||
+      this.socket?.readyState !== WebSocket.OPEN
+    )
+      return;
+    const nodeIds = Array.from(moves.keys()).slice(0, 12);
+    const positions = nodeIds.map((id) => moves.get(id)!);
+    if (
+      !positions.length ||
+      positions.some(({ x, y }) => Math.abs(x) > 1e7 || Math.abs(y) > 1e7)
+    )
+      return;
+    this.clearReleasedMove();
+    this.movePreview = undefined;
+    this.releasedMove = { kind: "move", nodeIds, positions };
+    this.releaseTimer = setTimeout(() => {
+      this.clearReleasedMove();
+      this.schedulePresence();
+    }, 5000);
+    // A quick press can finish before the first throttled cursor tick.
+    // Keep this volatile outline until the corresponding edit settles.
+    clearTimeout(this.cursorTimer);
+    this.cursorTimer = undefined;
+    // During rapid re-grabs only the last preview can survive the server's
+    // 80 ms mailbox. This rate limit never delays the durable Yjs queue.
+    const wait = this.lastReleaseSentAt + 80 - performance.now();
+    if (wait > 0) this.schedulePresence(Math.ceil(wait));
+    else this.sendPresence();
+  }
+  private sendPresence() {
+    if (this.online && this.socket?.readyState === WebSocket.OPEN) {
+      const activity = this.presenceActivity();
+      if (activity && activity === this.releasedMove)
+        this.lastReleaseSentAt = performance.now();
+      this.socket.send(
+        JSON.stringify({
+          type: "yjs_presence",
+          body: this.view.editorCapacity
+            ? { cursor: this.cursor, activity }
+            : { cursor: this.cursor },
+        }),
+      );
+    }
+  }
+  private schedulePresence(delay = 100) {
     if (this.disposed || this.cursorTimer) return;
     this.cursorTimer = setTimeout(() => {
       this.cursorTimer = undefined;
-      if (this.online && this.socket?.readyState === WebSocket.OPEN)
-        this.socket.send(
-          JSON.stringify({
-            type: "yjs_presence",
-            body: this.view.editorCapacity
-              ? { cursor: this.cursor, activity: this.activity }
-              : { cursor: this.cursor },
-          }),
-        );
-    }, 100);
+      this.sendPresence();
+    }, delay);
   }
   private deltaResyncTimer?: ReturnType<typeof setTimeout>;
   private versionReads = new Map<
@@ -1370,6 +1525,17 @@ export class CanvasYjsLiveSession {
 
   private emit(patch: Partial<YjsView> = {}) {
     const session = this.session;
+    if (
+      this.releasedMove &&
+      (!this.online ||
+        !this.permitted ||
+        !session ||
+        session.sealed ||
+        (!session.inFlight && !session.pending.length))
+    ) {
+      this.clearReleasedMove();
+      if (this.online) this.schedulePresence();
+    }
     const inputDrafts = session
       ? Object.fromEntries(
           Object.entries(session.forms).flatMap(([id, value]) => {
@@ -1481,18 +1647,25 @@ export class CanvasYjsLiveSession {
     this.refreshInputBindings();
     for (const listener of this.listeners) listener();
   }
-  private changed = () => {
-    if (this.disposed) return;
-    const session = this.session;
-    session?.releaseResolvedSources();
+  private changed = (
+    session: CollaborationSession<ServiceGraph>,
+    protection?: Promise<boolean> | null,
+  ) => {
+    if (this.disposed || session !== this.session) return;
+    const released = session.releaseResolvedSources();
     for (const id of this.backgroundRecoveryAttempts.keys())
       if (!session?.recoverySources.some((source) => source.id === id))
         this.backgroundRecoveryAttempts.delete(id);
-    if (session && this.config.recoveryJournal !== false)
-      void session.protect().then(() => {
+    if (this.config.recoveryJournal !== false) {
+      // A new edit needs its own record. Save notifications share the write
+      // started by the session, and incoming batches persist at their boundary.
+      const write =
+        released || protection === undefined ? session.protect() : protection;
+      void write?.then(() => {
         if (!this.disposed && this.session === session) this.emit();
       });
-    this.render();
+    }
+    if (!this.committingMove) this.render();
     this.schedule();
   };
   private render({
@@ -1514,19 +1687,41 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (!this.gesture) {
+      const { doc, confirmed } = this.session;
+      const { epoch, commitSeq } = confirmed;
+      this.renderedWriteBase = { epoch, commitSeq };
+      // Saving, protection and ACK notifications can all describe the same
+      // graph. Invalidate before the Yjs update listener publishes its change.
+      if (
+        !refreshEditor &&
+        this.projection?.doc === doc &&
+        this.projection.draft === this.draft &&
+        (this.view.dto === this.dto ||
+          sameExceptPositions(this.view.dto, this.dto))
+      ) {
+        if (this.view.dto !== this.dto && this.rendered)
+          this.rendered = {
+            ...this.dto,
+            name: this.rendered.name,
+            nodes: this.rendered.nodes,
+            edges: this.rendered.edges,
+          };
+        this.emit({ ...feedback, dto: this.dto });
+        return;
+      }
+      const snapshot = this.session.snapshot;
       const projected = serviceProjection(
-        this.session.snapshot,
+        snapshot,
         asShared(this.dto),
       ) as unknown as API.DocumentDTO;
       this.rendered = projected;
-      const { epoch, commitSeq } = this.session.confirmed;
-      this.renderedWriteBase = { epoch, commitSeq };
       const graph = serviceGraph(
         projected,
         this.config.canvasID,
         this.config.projectID,
       );
       // Media bytes remain page-local until upload; unrelated shared edits still render.
+      let hasPrivateNodes = false;
       if (this.draft) {
         const sharedIDs = new Set(
           this.draftBase?.nodes?.map((node) => node.id),
@@ -1534,6 +1729,7 @@ export class CanvasYjsLiveSession {
         const privateNodes = this.draft.nodes.filter((node) =>
           localSource(node),
         );
+        hasPrivateNodes = privateNodes.length > 0;
         for (const node of privateNodes) {
           const found = graph.nodes.findIndex((item) => item.id === node.id);
           if (found >= 0)
@@ -1552,6 +1748,16 @@ export class CanvasYjsLiveSession {
           JSON.stringify(this.view.document?.nodes) &&
         JSON.stringify(graph.connections) ===
           JSON.stringify(this.view.document?.connections);
+      if (this.projection?.doc !== doc) {
+        this.projection?.doc.off("afterTransaction", this.invalidateProjection);
+        doc.on("afterTransaction", this.invalidateProjection);
+      }
+      // A pending upload can change the shared baseline independently.
+      this.projection = {
+        doc,
+        snapshot,
+        draft: hasPrivateNodes ? undefined : this.draft,
+      };
       this.emit({
         ...feedback,
         document: same && !refreshEditor ? this.view.document : graph,
@@ -1641,6 +1847,7 @@ export class CanvasYjsLiveSession {
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("yjs_delta", "1");
+    url.searchParams.set("presence_echo", "0");
     const socket = this.config.socket?.(url.href) ?? new WebSocket(url);
     this.socket = socket;
     socket.onopen = () => {
@@ -1801,6 +2008,7 @@ export class CanvasYjsLiveSession {
     this.clearDeltaResync();
     const old = this.socket;
     this.socket = null;
+    this.supportsMovePreview = false;
     old?.close();
     this.online = false;
     const cause = problem("正在重新确认原提交");
@@ -1857,6 +2065,7 @@ export class CanvasYjsLiveSession {
     this.gesture = false;
     this.destroyTimelineHistory();
     this.undoManager?.destroy();
+    this.projection = undefined;
     this.session?.destroy();
     const journal = this.journal;
     this.session = new CollaborationSession<ServiceGraph>({
@@ -1921,13 +2130,12 @@ export class CanvasYjsLiveSession {
       const previous = stackItem.meta.get(
         "canvas-frame",
       ) as typeof this.historyFrame;
-      stackItem.meta.set(
-        "canvas-frame",
-        structuredClone({
-          before: previous?.before ?? this.historyFrame.before,
-          after: this.historyFrame.after,
-        }),
-      );
+      // Both snapshots are detached from the mutable editor and Y.Doc.
+      // A move shares its unchanged entries between the two sides.
+      stackItem.meta.set("canvas-frame", {
+        before: previous?.before ?? this.historyFrame.before,
+        after: this.historyFrame.after,
+      });
     };
     this.undoManager.on("stack-item-added", recordFrame);
     this.undoManager.on("stack-item-updated", recordFrame);
@@ -2043,6 +2251,7 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "yjs_presence") {
+      this.supportsMovePreview = packet.move_preview === true;
       this.setPeers(packet.presence ?? []);
       const capacity = packet.editor_capacity;
       const previous = this.view.editorCapacity;
@@ -2142,10 +2351,20 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "heartbeat") {
+      const changed = !this.online || this.permitted !== writePermission;
       this.online = true;
       this.permitted = writePermission;
-      this.emit();
-      this.schedule();
+      if (changed) this.emit();
+      // An idle heartbeat only renews access. Unknown receipts and recovery
+      // work still need the heartbeat even when permissions did not change.
+      const session = this.session;
+      if (
+        this.epochPending ||
+        session?.inFlight ||
+        session?.pending.length ||
+        session?.recoverySources.length
+      )
+        this.schedule();
       return;
     }
     if (packet.type === "yjs_ack" || packet.type === "yjs_not_found") {
@@ -2587,7 +2806,19 @@ export class CanvasYjsLiveSession {
     stable: boolean,
     resizeNodeIds: readonly string[] = [],
     writeBase?: CanvasWriteBaseline,
+    movedNodeIds?: ReadonlySet<string>,
   ) => {
+    if (stable && !resizeNodeIds.length) {
+      if (
+        !this.gesture &&
+        state.nodes === this.view.document?.nodes &&
+        state.connections === this.view.document.connections
+      )
+        return;
+      if (movedNodeIds?.size && this.commitMove(state, movedNodeIds, writeBase))
+        return;
+    }
+    const generation = this.session?.generation;
     this.applyEditorChange(
       state,
       stable,
@@ -2597,7 +2828,132 @@ export class CanvasYjsLiveSession {
         (this.gesture ? this.draftWriteBase : this.renderedWriteBase),
       writeBase !== undefined && resizeNodeIds.length > 0,
     );
+    // A drop into a group or a concurrent content update takes the full
+    // projection path. Announce the actual resulting positions there too.
+    if (
+      stable &&
+      movedNodeIds?.size &&
+      this.session?.generation !== generation &&
+      this.session?.pending.length &&
+      this.view.document
+    )
+      this.publishReleasedMove(
+        new Map(
+          this.view.document.nodes
+            .filter((node) => movedNodeIds.has(node.id))
+            .map((node) => [node.id, node.position]),
+        ),
+      );
   };
+
+  /** Pointer release may race a previous acknowledgement. Only an isolated
+   * position change can bypass the full editor → service conversion. */
+  private commitMove(
+    state: CanvasEditorState,
+    ids: ReadonlySet<string>,
+    base?: CanvasWriteBaseline,
+  ) {
+    const session = this.session;
+    const graph = this.view.document;
+    const projection = this.projection;
+    if (
+      !session ||
+      !graph ||
+      !this.rendered ||
+      !projection ||
+      projection.doc !== session.doc ||
+      projection.draft === undefined ||
+      (this.gesture
+        ? this.draft?.nodes !== graph.nodes ||
+          this.draft.connections !== graph.connections
+        : projection.draft !== this.draft) ||
+      this.view.dto !== this.dto ||
+      this.draftArchivePending ||
+      (base && base.epoch !== session.confirmed.epoch) ||
+      state.connections !== graph.connections ||
+      state.nodes.length !== graph.nodes.length ||
+      !this.canAccept(state)
+    )
+      return false;
+    const moves = new Map<string, CanvasNodeData["position"]>();
+    for (const [i, node] of state.nodes.entries()) {
+      const original = graph.nodes[i];
+      if (node === original) continue;
+      // Group entry, media publication or any other concurrent editor change
+      // still needs the regular projection and its domain checks.
+      if (
+        !ids.has(node.id) ||
+        node.id !== original.id ||
+        Object.keys(node).length !== Object.keys(original).length ||
+        (Object.keys(node) as (keyof CanvasNodeData)[]).some(
+          (key) => key !== "position" && node[key] !== original[key],
+        )
+      )
+        return false;
+      const { x, y } = node.position;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+      if (x !== original.position.x || y !== original.position.y)
+        moves.set(node.id, { x, y });
+    }
+    if (!moves.size) return false;
+    const before = projection.snapshot;
+    const after = {
+      ...before,
+      graph: {
+        ...before.graph,
+        nodes: (before.graph.nodes as ServiceGraph["nodes"][number][]).map(
+          (node) => {
+            const position = moves.get(node.id);
+            return position ? { ...node, position } : node;
+          },
+        ),
+      },
+    };
+    // Capture-phase pointer activation can report the unmodified document
+    // as an unfinished gesture before the node acquires pointer capture.
+    this.gesture = false;
+    this.committingMove = true;
+    this.historyFrame = { before, after };
+    try {
+      session.change(after, before, base?.commitSeq);
+    } finally {
+      this.historyFrame = null;
+      this.committingMove = false;
+    }
+    // Keep both projections at the same optimistic position until the next
+    // authoritative delta. Never replace a pending move with an older DTO.
+    this.rendered = {
+      ...this.rendered,
+      nodes: this.rendered.nodes!.map((node) => {
+        const position = moves.get(node.id!);
+        return position ? { ...node, ...position } : node;
+      }),
+    };
+    const document = {
+      ...graph,
+      nodes: graph.nodes.map((node) => {
+        const position = moves.get(node.id);
+        if (!position) return node;
+        return {
+          ...node,
+          position: { ...position },
+          ...(node.serviceData && {
+            serviceData: { ...node.serviceData, ...position },
+          }),
+          ...(node.documentData && {
+            documentData: { ...node.documentData, position: { ...position } },
+          }),
+        };
+      }),
+    };
+    this.draftBase = this.rendered;
+    this.draftWriteBase = base;
+    projection.snapshot = after;
+    projection.draft = this.draft = document;
+    this.publishReleasedMove(moves);
+    this.emit({ document });
+    return true;
+  }
 
   /** Stage the whole operation outside the shared document until every image has a receipt. */
   beginImageDerivation: BeginCanvasImageDerivation = (source, dialogSignal) => {
@@ -2939,14 +3295,13 @@ export class CanvasYjsLiveSession {
         this.uploads.delete(id);
       }
     }
-    const baseline = serviceGraph(
-      base,
-      this.config.canvasID,
-      this.config.projectID,
-    );
+    const baseline =
+      blocked.size || (resizeNodeIds.length && !guardedResize)
+        ? serviceGraph(base, this.config.canvasID, this.config.projectID).nodes
+        : [];
     const nodes = state.nodes.flatMap((node) =>
       blocked.has(node.id)
-        ? baseline.nodes.filter((old) => old.id === node.id)
+        ? baseline.filter((old) => old.id === node.id)
         : [node],
     );
     const ids = new Set(nodes.map((node) => node.id));
@@ -2959,8 +3314,8 @@ export class CanvasYjsLiveSession {
     };
     const staleResizes = new Map<string, CanvasResizeRect>();
     try {
-      const before = this.session.snapshot;
       if (resizeNodeIds.length && !guardedResize) {
+        const before = this.session.snapshot;
         const latest = serviceGraph(
           serviceProjection(
             before,
@@ -2970,7 +3325,7 @@ export class CanvasYjsLiveSession {
           this.config.projectID,
         );
         for (const nodeId of resizeNodeIds) {
-          const initial = baseline.nodes.find((node) => node.id === nodeId);
+          const initial = baseline.find((node) => node.id === nodeId);
           if (!initial) continue;
           const target = latest.nodes.find((node) => node.id === nodeId);
           const rect = canvasNodeResizeRect(initial);
@@ -3021,19 +3376,22 @@ export class CanvasYjsLiveSession {
     this.schedule();
   }
   textBinding = (nodeID: string): NodeTextBinding | undefined => {
-    if (
-      !this.session ||
-      !this.session.snapshot.graph.nodes.some((node) => node.id === nodeID)
-    )
-      return undefined;
+    if (!this.session) return undefined;
     try {
       const session = this.session,
         binding = nodeTextBinding(session.doc, nodeID);
       return {
         ...binding,
-        isAttached: () =>
-          this.session === session &&
-          session.snapshot.graph.nodes.some((node) => node.id === nodeID),
+        isAttached: () => {
+          if (this.session !== session) return false;
+          try {
+            return (
+              nodeTextBinding(session.doc, nodeID).fragment === binding.fragment
+            );
+          } catch {
+            return false;
+          }
+        },
         protectDraft: (document) => session.setTextDraft(nodeID, document),
         registerDraftReader: (read) => {
           const entry = { session, read };
@@ -3339,6 +3697,10 @@ export class CanvasYjsLiveSession {
     this.cursorTimer = undefined;
     this.cursor = null;
     this.activity = null;
+    this.movePreview = undefined;
+    this.clearReleasedMove();
+    this.lastReleaseSentAt = -Infinity;
+    this.supportsMovePreview = false;
     for (const read of this.versionReads.values()) {
       clearTimeout(read.timer);
       read.reject(problem("Canvas closed"));
@@ -3360,6 +3722,7 @@ export class CanvasYjsLiveSession {
     this.uploads.clear();
     this.destroyTimelineHistory();
     this.undoManager?.destroy();
+    this.projection = undefined;
     this.session?.destroy();
     this.session = null;
     this.epochPending = null;

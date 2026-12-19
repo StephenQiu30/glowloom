@@ -336,7 +336,7 @@ export function YjsPresence({
   if (!context) return null;
 
   const color = pointerColors(context);
-  const outlines = new Map<string, YjsPeer>();
+  const outlines = new Map<string, { peer: YjsPeer; node: CanvasNodeData }>();
   const nodeActors = new Map<string, Set<string>>();
   const prioritized = [...context.activityByUser.values()].sort(
     (a, b) =>
@@ -393,21 +393,29 @@ export function YjsPresence({
   });
   const visibleClients = new Set(cursors.map(({ peer }) => peer.clientId));
   for (const peer of prioritized) {
-    const targets =
-      peer.activity?.nodeIds.filter((id) => {
-        const node = nodes.get(id);
-        return node && visibleNode(node, bounds);
-      }) ?? [];
-    for (const id of targets) {
-      if (!outlines.has(id)) outlines.set(id, peer);
-    }
-    const first = targets[0];
+    // Only the outline follows an uncommitted drag. The document, media
+    // elements and local hit targets stay at their accepted coordinates.
+    const activity = peer.activity;
+    const preview =
+      peer.writable && activity?.kind === "move"
+        ? activity.positions
+        : undefined;
+    let first: CanvasNodeData | undefined;
+    activity?.nodeIds.forEach((id, index) => {
+      const original = nodes.get(id);
+      if (!original) return;
+      const position = preview?.[index];
+      const node = position ? { ...original, position } : original;
+      if (!visibleNode(node, bounds)) return;
+      first ??= node;
+      if (!outlines.has(id)) outlines.set(id, { peer, node });
+    });
     if (
       first &&
       !visibleClients.has(peer.clientId) &&
       !hasSharedActivity(peer)
     ) {
-      const { position } = nodes.get(first)!;
+      const { position } = first;
       cursors.push({
         peer,
         anchored: true,
@@ -427,15 +435,20 @@ export function YjsPresence({
     >
       {[...outlines]
         .filter(([id]) => !sharedNodeIDs.has(id))
-        .map(([id, peer]) => {
-          const node = nodes.get(id)!;
+        .map(([id, { peer, node }]) => {
+          const moving =
+            peer.activity?.kind === "move" && peer.activity.positions;
           return (
             <div
               key={id}
-              className="absolute rounded-lg"
+              data-canvas-peer-outline={id}
+              className={
+                moving
+                  ? "absolute top-0 left-0 rounded-lg motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-linear"
+                  : "absolute top-0 left-0 rounded-lg"
+              }
               style={{
-                left: node.position.x,
-                top: node.position.y,
+                transform: `translate(${node.position.x}px, ${node.position.y}px)`,
                 width: node.width,
                 height: node.height,
                 outlineColor: color(peer.actorId),

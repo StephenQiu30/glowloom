@@ -311,7 +311,7 @@ function renderResizableNode(
     height: element.style.height,
   });
   const flush = () => act(() => jest.advanceTimersByTime(20));
-  return { ...editor, node, handle, owner, readRect, flush };
+  return { ...editor, node, element, handle, owner, readRect, flush };
 }
 
 it("previews resize with the owning touch and publishes only its final geometry", () => {
@@ -658,6 +658,92 @@ it("only commits a node drag using the owning pointer's final coordinates", () =
   expect(onChange.mock.lastCall?.[1]).toBe(true);
 });
 
+it.each([true, false])(
+  "连续按下后拖动使用最终坐标，且不会误开正文编辑（中途有移动事件 %s）",
+  (withMove) => {
+    const { body, element, start, press, onChange } =
+      renderDraggableNode("text");
+    press();
+    fireEvent.pointerUp(body, { ...start, buttons: 0 });
+    fireEvent.click(body, { detail: 1 });
+
+    fireEvent.pointerDown(body, start);
+    fireEvent.mouseDown(body, { ...start, detail: 2 });
+    if (withMove)
+      fireEvent.pointerMove(body, { ...start, clientX: 66, clientY: 78 });
+    fireEvent.pointerUp(body, {
+      ...start,
+      clientX: 93,
+      clientY: 79,
+      buttons: 0,
+    });
+    expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+      x: 68,
+      y: 54,
+    });
+    expect(onChange.mock.lastCall?.[1]).toBe(true);
+    expect(fireEvent.click(body, { detail: 2 })).toBe(false);
+    expect(fireEvent.doubleClick(body, { detail: 2 })).toBe(false);
+    expect(element.dataset.nodeEditing).toBe("false");
+  },
+);
+
+it("松手与远端刷新处于同一批渲染时，落点仍只交给协作层一次", () => {
+  const { body, node, start, press, replaceDocument, onChange } =
+    renderDraggableNode("text");
+  press();
+  onChange.mockClear();
+  act(() => {
+    fireEvent.pointerUp(body, {
+      ...start,
+      clientX: 617,
+      clientY: 197,
+      buttons: 0,
+    });
+    replaceDocument([{ ...node, title: "协作者刚刚改名" }]);
+  });
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+    x: 592,
+    y: 172,
+  });
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it("同一帧松手再次按下时不吞掉上一笔，第二次移动从上一个落点开始", () => {
+  const { body, start, press, onChange } = renderDraggableNode("text");
+  press();
+  onChange.mockClear();
+  act(() => {
+    fireEvent.pointerUp(body, { ...start, clientX: 245, buttons: 0 });
+    fireEvent.pointerDown(body, { ...start, clientX: 245 });
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position.x).toBe(220);
+  fireEvent.pointerUp(body, { ...start, clientX: 365, buttons: 0 });
+  expect(
+    onChange.mock.calls.map(([state, stable]) => [
+      state.nodes[0].position.x,
+      stable,
+    ]),
+  ).toEqual([
+    [220, true],
+    [340, true],
+  ]);
+});
+
+it("原地双击仍进入正文编辑且不移动节点", () => {
+  const { body, element, start, node, onChange } = renderDraggableNode("text");
+  for (const detail of [1, 2]) {
+    fireEvent.pointerDown(body, start);
+    fireEvent.mouseDown(body, { ...start, detail });
+    fireEvent.pointerUp(body, { ...start, buttons: 0 });
+    expect(fireEvent.click(body, { detail })).toBe(true);
+  }
+  expect(fireEvent.doubleClick(body, { detail: 2 })).toBe(true);
+  expect(element.dataset.nodeEditing).toBe("true");
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+});
+
 it.each([
   "pointercancel",
   "lostpointercapture",
@@ -684,6 +770,31 @@ it.each([
   });
   expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
   expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it("拖动期间 Escape 先取消手势，不被页面上的消息提示消费", () => {
+  const { onChange, element, node, body, start, press } = renderDraggableNode();
+  const dismiss = jest.fn((event: KeyboardEvent) => {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  document.addEventListener("keydown", dismiss, true);
+  try {
+    press();
+    fireEvent.pointerMove(window, { ...start, clientX: 93, clientY: 79 });
+    fireEvent.keyDown(element, { key: "Escape" });
+    fireEvent.pointerUp(body, { ...start, clientX: 141, buttons: 0 });
+    expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(
+      node.position,
+    );
+    expect(dismiss).not.toHaveBeenCalled();
+    fireEvent.keyDown(element, { key: "Escape" });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  } finally {
+    document.removeEventListener("keydown", dismiss, true);
+  }
 });
 
 it("keeps the box and its original selection owned by the first pointer", () => {
@@ -1032,7 +1143,45 @@ it("keeps an active mouse port connection from handing the viewport to two touch
   expect(world.style.transform).toContain("scale(1)");
 });
 
+it.each(["lostcapture", "hover", "focusout"])(
+  "松手前出现 %s 仍以同一指针的 pointerup 为准，且只提交一次",
+  (reason) => {
+    jest.useFakeTimers();
+    const { onChange, body, start, press } = renderDraggableNode("text");
+    press();
+    onChange.mockClear();
+    if (reason === "lostcapture")
+      fireEvent.lostPointerCapture(body, { ...start, buttons: 0 });
+    if (reason === "focusout")
+      fireEvent.focusOut(body, { relatedTarget: null });
+    else fireEvent.pointerMove(window, { ...start, clientX: 88, buttons: 0 });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.pointerUp(window, { ...start, clientX: 245, buttons: 0 });
+    act(() => jest.advanceTimersByTime(300));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+      x: 220,
+      y: 30,
+    });
+  },
+);
+
+it("松手事件确实丢失后同一鼠标立即重新拖动，旧手势不会吞掉新手势", () => {
+  jest.useFakeTimers();
+  const { onChange, body, start, press } = renderDraggableNode("text");
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 93, buttons: 0 });
+  fireEvent.pointerDown(body, { ...start, clientX: 100 });
+  act(() => jest.advanceTimersByTime(300));
+  fireEvent.pointerUp(window, { ...start, clientX: 245, buttons: 0 });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+    x: 165,
+    y: 30,
+  });
+});
+
 it("reopens the document gate when the owner returns with no buttons pressed", () => {
+  jest.useFakeTimers();
   const { onChange, node, start, press } = renderDraggableNode();
   press();
   fireEvent.pointerMove(window, { ...start, clientX: 93, clientY: 79 });
@@ -1042,6 +1191,7 @@ it("reopens the document gate when the owner returns with no buttons pressed", (
     clientY: 79,
     buttons: 0,
   });
+  act(() => jest.advanceTimersByTime(300));
   expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
   expect(onChange.mock.lastCall?.[1]).toBe(true);
 });
@@ -1141,4 +1291,13 @@ it("opens referencing canvas assets by outgoing edges, clears selection, and sco
     4,
   );
   fireEvent.click(screen.getByRole("button", { name: "收起资产管理" }));
+});
+
+it("删除获得焦点的节点后将键盘焦点交还画布", () => {
+  const { surface, element, onChange } = renderResizableNode();
+  element.focus();
+  expect(document.activeElement).toBe(element);
+  fireEvent.keyDown(element, { key: "Delete" });
+  expect(onChange.mock.lastCall?.[0].nodes).toHaveLength(0);
+  expect(document.activeElement).toBe(surface);
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -82,6 +83,23 @@ it("does not claim readiness when the authorization preview failed", async () =>
   expect(screen.getByText("idle")).toBeTruthy();
   expect(screen.queryByText("success")).toBeNull();
 });
+it("网络恢复期间不会被旧计时器重复申请同一授权", async () => {
+  jest.useFakeTimers();
+  try {
+    preview
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(() => new Promise(() => {}));
+    render(<Harness />);
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    fireEvent(window, new Event("online"));
+    expect(preview).toHaveBeenCalledTimes(2);
+    await act(() => jest.advanceTimersByTimeAsync(11000));
+    fireEvent(window, new Event("online"));
+    expect(preview).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 it("重新打开画布按固定版本恢复整组图片且不重复获取", async () => {
   preview.mockImplementation(async (ref: { fileId: string }) => ({
     url: "/media/" + ref.fileId,
@@ -133,4 +151,25 @@ it("首次读取 503 后联网恢复只补取同一素材", async () => {
     await screen.findByText("https://media.example/restored.mp4"),
   ).toBeTruthy();
   expect(preview).toHaveBeenCalledTimes(2);
+});
+
+it("删除节点取消授权请求，撤销后重新申请，离页再次取消", () => {
+  const signals: AbortSignal[] = [];
+  preview.mockImplementation(
+    (_ref: unknown, _context: unknown, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise(() => {});
+    },
+  );
+  function Canvas({ visible }: { visible: boolean }) {
+    useCanvasFilePreviews(visible ? [node()] : [], true, () => {});
+    return null;
+  }
+  const view = render(<Canvas visible />);
+  view.rerender(<Canvas visible={false} />);
+  expect(signals[0]?.aborted).toBe(true);
+  view.rerender(<Canvas visible />);
+  expect(signals[1]?.aborted).toBe(false);
+  view.unmount();
+  expect(signals[1]?.aborted).toBe(true);
 });

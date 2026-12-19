@@ -1,6 +1,6 @@
 import type {CanvasGraphShape, CanvasSnapshot} from '../../types/model.js';
 import type {SemanticIntent} from '../../types/session.js';
-import {canonicalJson} from '../document/canonical.js';
+import {canonicalJson, sameJson} from '../document/canonical.js';
 
 type JsonRecord = Record<string, unknown>;
 type IntentCell = {exists: boolean; value?: unknown};
@@ -206,6 +206,7 @@ export function trackIntents<G extends CanvasGraphShape>(
   for (const id of new Set([...oldNodes.keys(), ...newNodes.keys()])) {
     const old = oldNodes.get(id);
     const next = newNodes.get(id);
+    if (old === next || (old && next && sameJson(old, next))) continue;
     const identity = {collection: 'nodes' as const, id, field: 'entity'};
     const entity = pending.get(key(identity));
     if (!old || !next || entity) {
@@ -269,13 +270,10 @@ export function trackIntents<G extends CanvasGraphShape>(
   const oldEdges = edgeMap(before);
   const newEdges = edgeMap(after);
   for (const id of new Set([...oldEdges.keys(), ...newEdges.keys()])) {
-    track(
-      'connections',
-      id,
-      'entity',
-      cell(oldEdges.get(id)),
-      cell(newEdges.get(id)),
-    );
+    const old = oldEdges.get(id);
+    const next = newEdges.get(id);
+    if (old === next || (old && next && sameJson(old, next))) continue;
+    track('connections', id, 'entity', cell(old), cell(next));
   }
   return [...pending.values()];
 }

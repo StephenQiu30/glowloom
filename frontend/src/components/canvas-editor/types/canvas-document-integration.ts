@@ -43,6 +43,9 @@ export type CanvasDocumentIntegration = {
     activity:
       import("@/components/canvas/yjs-live-session").CanvasActivity | null,
   ) => void;
+  onMovePreview?: (
+    positions: ReadonlyMap<string, CanvasNodeData["position"]>,
+  ) => void;
   onCursor?: (cursor: { x: number; y: number } | null) => void;
   mediaContext?: import("@/components/canvas/lib/canvas-file-preview").CanvasFilePreviewContext;
   mediaEnabled?: boolean;
@@ -104,6 +107,7 @@ export type CanvasDocumentIntegration = {
     stable: boolean,
     resizedNodeIds?: readonly string[],
     writeBase?: CanvasWriteBaseline,
+    movedNodeIds?: ReadonlySet<string>,
   ) => void;
   pendingForms?: CanvasPendingForms;
   onPendingForm?: (

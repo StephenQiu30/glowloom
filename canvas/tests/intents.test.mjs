@@ -123,3 +123,27 @@ test('collaborative rich-text merge and edits to an accepted new entity do not c
     0,
   );
 });
+
+test('dragging preserves pending connections and records a later edge edit independently', () => {
+  const initial = snapshot();
+  const connected = snapshot();
+  connected.graph.connections.push({id: 'c', from: 'n', to: 'other'});
+  const pending = trackIntents([], initial, connected, 1);
+  const moved = structuredClone(connected);
+  moved.graph.nodes[0].position.x = 572;
+  moved.graph.connections[0] = {to: 'other', from: 'n', id: 'c'};
+  const dragged = trackIntents(pending, connected, moved, 2);
+  assert.equal(dragged.length, 2);
+  assert.deepEqual(
+    dragged.find(item => item.collection === 'connections'),
+    pending[0],
+  );
+  const rewired = structuredClone(moved);
+  rewired.graph.connections[0].to = 'new';
+  const changed = trackIntents(dragged, moved, rewired, 3);
+  const edge = changed.find(item => item.collection === 'connections');
+  assert.equal(edge.generation, 3);
+  assert.equal(edge.after.value.to, 'new');
+  const removed = trackIntents(changed, rewired, initial, 4);
+  assert.deepEqual(removed, []);
+});

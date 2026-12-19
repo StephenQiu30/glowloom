@@ -3,14 +3,12 @@
 package canvas_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -97,9 +95,6 @@ func TestYjsBrowserFixture(t *testing.T) {
 	sourceB.Y = 380
 	sourceB.Width = ptr(240.0)
 	sourceB.Height = ptr(150.0)
-	if os.Getenv("GLOWLOOM_BROWSER_QA_ADMIN_COPY") == "true" {
-		text.Config.Editor = &domain.EditorConfig{SchemaVersion: 1, Parameters: &domain.EditorParameters{Mode: "MANUAL"}}
-	}
 	var retryDrafts func(context.Context) error
 	if os.Getenv("GLOWLOOM_BROWSER_QA_AGENT_DRAFTS") == "true" {
 		retryDrafts = browserAgentDrafts(t, database, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), actor, project, document.ID)
@@ -114,12 +109,6 @@ func TestYjsBrowserFixture(t *testing.T) {
 	}
 	life, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if os.Getenv("GLOWLOOM_BROWSER_QA_ADMIN_COPY") == "true" {
-		if err := database.Exec(`UPDATE identity."user" SET platform_role='platform_admin' WHERE id=?`, accounts[0].User.ID).Error; err != nil {
-			t.Fatal(err)
-		}
-		startAdminCopyBrowserWorkers(t, life, database, cfg, project)
-	}
 	storage := canvasRouterStorage(t, &cfg)
 	if os.Getenv("GLOWLOOM_BROWSER_QA_MEDIA") == "true" {
 		explicitConfig, loadErr := config.Load()

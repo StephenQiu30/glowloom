@@ -63,9 +63,16 @@ func (h *Handler) Register(lifetime context.Context, group *gin.RouterGroup) {
 // Notify wakes current subscribers after an external commit. A missed hint is
 // repaired by heartbeat reading PostgreSQL; no notification is a durable receipt.
 func (h *Handler) Notify(id uuid.UUID) {
+	h.notifyExcept(id, nil)
+}
+
+func (h *Handler) notifyExcept(id uuid.UUID, sender <-chan struct{}) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for ch := range h.watchers[id] {
+		if ch == sender {
+			continue
+		}
 		select {
 		case ch <- struct{}{}:
 		default:
@@ -132,6 +139,7 @@ type yjsDeltaBatch struct {
 }
 
 type packet struct {
+	MovePreview       bool                          `json:"move_preview,omitempty"`
 	YjsDelta          *yjsDeltaBatch                `json:"yjs_delta,omitempty"`
 	EditorCapacity    *editorCapacity               `json:"editor_capacity,omitempty"`
 	Presence          []Presence                    `json:"presence,omitempty"`

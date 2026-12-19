@@ -146,6 +146,36 @@ function fixture(overrides = {}, initialValue = value, epoch = 'epoch') {
     },
   };
 }
+test('journal and committed snapshots are isolated across an echoed delta and receipt', async () => {
+  const f = fixture();
+  try {
+    const initial = f.session.committedSnapshot;
+    initial.title = 'external mutation';
+    f.session.change({...f.session.snapshot, title: 'local'});
+    const journal = f.session.record();
+    assert.equal(journal.snapshot.title, 'local');
+    journal.snapshot.title = 'external mutation';
+    assert.equal(f.session.record().snapshot.title, 'local');
+    assert.equal(f.session.committedSnapshot.title, value.title);
+    const receipt = await f.session.flush();
+    assert.equal(f.session.committedSnapshot.title, 'local');
+    await f.session.receive(receipt);
+    assert.equal(f.session.record().snapshot.title, 'local');
+    f.server.getMap('canvas').set('title', 'next peer');
+    await f.session.receive({
+      ...receipt,
+      commitSeq: '2',
+      update: binary(Y.encodeStateAsUpdate(f.server)),
+    });
+    assert.equal(f.session.committedSnapshot.title, 'next peer');
+    assert.equal(f.session.record().snapshot.title, 'next peer');
+    assert.equal(f.session.pending.length, 0);
+  } finally {
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
 test('read-only result resolution cannot replay an uncertain original even when its receipt is not yet found', async () => {
   const f = fixture();
   try {

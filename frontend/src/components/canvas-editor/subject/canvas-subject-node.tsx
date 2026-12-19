@@ -7,7 +7,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   AtSign,
@@ -413,7 +412,6 @@ export function CanvasSubjectNode({
     if (!signal || saveLock.current) return;
     const onSaved = () => {
       setClearDraft(undefined);
-      toast.success("主体引用已移除");
     };
     try {
       if (clearing) {

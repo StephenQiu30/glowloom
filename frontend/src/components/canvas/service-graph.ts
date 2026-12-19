@@ -312,12 +312,10 @@ function projectionDifferences(
   const result: ProjectionDifference[] = [];
   const old = new Map(before.nodes.map((n) => [n.id, n]));
   const next = new Map(after.nodes.map((n) => [n.id, n]));
+  const oldEdges = new Map(before.connections.map((edge) => [edge.id, edge]));
+  const nextEdges = new Set(after.connections.map((edge) => edge.id));
   for (const e of before.connections)
-    if (
-      !after.connections.some((n) => n.id === e.id) &&
-      next.has(e.fromNodeId) &&
-      next.has(e.toNodeId)
-    )
+    if (!nextEdges.has(e.id) && next.has(e.fromNodeId) && next.has(e.toNodeId))
       result.push({ type: "disconnect", node_id: e.id });
   for (const node of [...after.nodes].sort(
     (a, b) => Number(b.type === "group") - Number(a.type === "group"),
@@ -544,7 +542,7 @@ function projectionDifferences(
       });
   }
   for (const edge of after.connections) {
-    const previous = before.connections.find((item) => item.id === edge.id);
+    const previous = oldEdges.get(edge.id);
     if (!previous) result.push({ type: "connect", edge: serviceEdge(edge) });
     else if (
       JSON.stringify(edge.documentData) !==

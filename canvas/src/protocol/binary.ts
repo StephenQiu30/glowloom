@@ -2,6 +2,7 @@ const fail = (code: string): Error => Object.assign(new Error(code), {code});
 const CHUNK_SIZE = 0x8000;
 
 export const base64 = (bytes: Uint8Array): string => {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
   const parts: string[] = [];
   for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE) {
     parts.push(

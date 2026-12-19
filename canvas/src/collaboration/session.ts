@@ -24,6 +24,7 @@ import {
   applyCanvasChanges,
   applyRecoveredCanvasChanges,
   readCanvasDocument,
+  readMovedNodes,
   reviewedCanvasOrigin,
 } from '../document/model.js';
 import {
@@ -64,7 +65,10 @@ export class CollaborationSession<
   private hasRestoredPending: boolean;
   private parallelUpdate: FrozenUpdate | null = null;
   private readonly transport: SessionTransport;
-  private readonly changed: (session: CollaborationSession<G>) => void;
+  private readonly changed: (
+    session: CollaborationSession<G>,
+    protection?: Promise<boolean> | null,
+  ) => void;
   confirmed: CommittedState;
   pending: Uint8Array[];
   private pendingBaseSeq: string | undefined;
@@ -88,7 +92,11 @@ export class CollaborationSession<
   private persistence: Promise<void>;
   private committed: Y.Doc;
   doc: Y.Doc;
-  private observedSnapshot: CanvasSnapshot<G>;
+  private observedSnapshot!: CanvasSnapshot<G>;
+  private inTransaction = false;
+  private confirmedGraph: CanvasSnapshot<G> | undefined;
+  private echoedSubmission:
+    {request: FrozenUpdate; commitSeq: string; update: string} | undefined;
   private flushing: Promise<DurableReceipt | null> | null = null;
   journalError: unknown;
 
@@ -108,7 +116,10 @@ export class CollaborationSession<
     storage?: 'journal' | 'memory';
     allowParallelDraftWrite?: boolean;
     transport: SessionTransport;
-    changed?: (session: CollaborationSession<G>) => void;
+    changed?: (
+      session: CollaborationSession<G>,
+      protection?: Promise<boolean> | null,
+    ) => void;
     recovery?: RecoveryRecord<G> | null;
   }) {
     this.scope = Object.freeze({...scope, epoch: initial.epoch});
@@ -189,7 +200,12 @@ export class CollaborationSession<
       this.committed.destroy();
       throw error;
     }
-    this.observedSnapshot = this.snapshot;
+    // The delta and its receipt can carry the same Yjs update. Invalidate
+    // only when the committed document actually integrates a change.
+    this.committed.on('update', (_, __, doc, tx) => {
+      this.confirmedGraph =
+        this.confirmedGraph && readMovedNodes(doc, tx, this.confirmedGraph);
+    });
     this.watch();
   }
 
@@ -200,11 +216,19 @@ export class CollaborationSession<
   }
 
   watch(): void {
-    this.observedSnapshot = this.snapshot;
-    this.doc.on('update', (update, origin) => {
+    this.observedSnapshot = readCanvasDocument<G>(this.doc);
+    this.inTransaction = false;
+    this.doc.on('beforeAllTransactions', () => {
+      this.inTransaction = true;
+    });
+    this.doc.on('afterAllTransactions', () => {
+      this.inTransaction = false;
+    });
+    this.doc.on('update', (update, origin, doc, transaction) => {
       if (this.closed) return;
       const before = this.observedSnapshot;
-      const after = this.snapshot;
+      const after =
+        readMovedNodes(doc, transaction, before) ?? readCanvasDocument<G>(doc);
       this.observedSnapshot = after;
       if (origin === REMOTE) return;
       this.generation++;
@@ -238,11 +262,20 @@ export class CollaborationSession<
   }
 
   get snapshot(): CanvasSnapshot<G> {
-    return readCanvasDocument<G>(this.doc);
+    // An observer invoked from a live Yjs transaction must see its latest
+    // writes, even before the update event. Outside it we already have a
+    // complete immutable projection. Keep caller mutations isolated.
+    return this.inTransaction || !this.observedSnapshot
+      ? readCanvasDocument<G>(this.doc)
+      : structuredClone(this.observedSnapshot);
+  }
+
+  private readCommitted(): CanvasSnapshot<G> {
+    return (this.confirmedGraph ??= readCanvasDocument<G>(this.committed));
   }
 
   get committedSnapshot(): CanvasSnapshot<G> {
-    return readCanvasDocument<G>(this.committed);
+    return structuredClone(this.readCommitted());
   }
 
   get parallelSubmission(): boolean {
@@ -372,8 +405,8 @@ export class CollaborationSession<
       intents: preparing
         ? trackIntents(
             [],
-            this.committedSnapshot,
-            applyReadableIntents(this.snapshot, [
+            this.readCommitted(),
+            applyReadableIntents(this.observedSnapshot, [
               ...this.inFlightIntents,
               ...this.intents,
             ]),
@@ -387,7 +420,8 @@ export class CollaborationSession<
         ...this.pending.map(binary),
       ],
       ...(pendingBaseSeq === undefined ? {} : {pendingBaseSeq}),
-      snapshot: this.snapshot,
+      // The outer structuredClone isolates the journal from future edits.
+      snapshot: this.observedSnapshot,
       sealed: this.sealed,
       forms: this.forms,
       textDrafts: this.textDrafts,
@@ -781,14 +815,19 @@ export class CollaborationSession<
       this.generation++;
       this.protected = false;
     }
-    const protection = this.protect();
+    // A fresh edit already has its pending journal write. Enqueue the
+    // frozen-identity write in the same turn without cloning the whole
+    // graph in front of WebSocket.send. Recovery and replays still wait.
+    const protection = parallel
+      ? Promise.resolve().then(() => this.protect())
+      : this.protect();
     if (!parallel && !(await protection) && this.recoverySelection) {
       throw problem('RECOVERY_UNPROTECTED');
     }
     if (this.closed) return null;
     if (parallel) this.parallelUpdate = request;
     this.status = 'SAVING';
-    this.changed(this);
+    this.changed(this, protection);
     let acknowledged = false;
     let phase: 'QUERY' | 'SUBMIT' = unknown ? 'QUERY' : 'SUBMIT';
     try {
@@ -822,13 +861,21 @@ export class CollaborationSession<
       ) {
         throw problem('INVALID_RECEIPT');
       }
-      await this.receive(
-        {
-          ...receipt,
-          update: receipt.update ?? request.update,
-        },
-        false,
-      );
+      const update = receipt.update ?? request.update;
+      // Incremental sockets deliver a delta before its durable receipt. Only
+      // skip an exact echo at the same head. The receipt must still reconcile
+      // intents and retire the frozen identity, never a later pointer release.
+      if (
+        this.echoedSubmission?.request !== request ||
+        this.echoedSubmission.commitSeq !== receipt.commitSeq ||
+        update !== this.echoedSubmission.update ||
+        this.confirmed.commitSeq !== receipt.commitSeq ||
+        this.confirmed.contentRevision !== receipt.contentRevision ||
+        this.confirmed.graphHash !== receipt.graphHash
+      ) {
+        await this.receive({...receipt, update}, false);
+      }
+      this.echoedSubmission = undefined;
       acknowledged = true;
       this.acceptedReceipt = structuredClone(receipt);
       this.lastAcceptedUpdate = receipt.updateId;
@@ -848,7 +895,7 @@ export class CollaborationSession<
           'local-restoration',
         );
       }
-      let projection: CanvasSnapshot | undefined = this.committedSnapshot;
+      let projection: CanvasSnapshot | undefined = this.readCommitted();
       let verified = true;
       if (
         this.inFlightIntents.length &&
@@ -929,8 +976,7 @@ export class CollaborationSession<
       this.generation++;
       this.protected = false;
       if (parallel && !this.sealed) {
-        void this.protect();
-        this.changed(this);
+        this.changed(this, this.protect());
         return receipt;
       }
       await this.protect();
@@ -1002,8 +1048,8 @@ export class CollaborationSession<
       throw problem('RESYNC_REQUIRED');
     }
     const update = decode(message.update);
-    const local = this.snapshot;
-    const previous = readCanvasDocument<G>(this.committed);
+    const local = this.observedSnapshot;
+    const previous = this.readCommitted();
     Y.applyUpdate(this.committed, update, REMOTE);
     const committedUpdate = binary(Y.encodeStateAsUpdate(this.committed));
     if (incoming >= current) {
@@ -1019,7 +1065,7 @@ export class CollaborationSession<
     }
     this.generation++;
     const alive = new Set(
-      readCanvasDocument<G>(this.committed).graph.nodes.map(node => node.id),
+      this.readCommitted().graph.nodes.map(node => node.id),
     );
     const previousNodes = new Map(
       previous.graph.nodes.map(node => [node.id, node]),
@@ -1072,9 +1118,20 @@ export class CollaborationSession<
       await this.protect();
     }
     Y.applyUpdate(this.doc, update, REMOTE);
+    this.echoedSubmission =
+      !message.snapshot && this.inFlight && incoming > current
+        ? {
+            request: this.inFlight,
+            commitSeq: message.commitSeq,
+            update: message.update,
+          }
+        : undefined;
     this.generation++;
-    if (persist) await this.protect();
-    this.changed(this);
+    // The caller owns the final write for a delta batch or a receipt. Do not
+    // persist the intermediate state with the previous in-flight identity.
+    const protection = persist ? this.protect() : null;
+    if (protection) await protection;
+    this.changed(this, protection);
   }
 
   destroy(): void {

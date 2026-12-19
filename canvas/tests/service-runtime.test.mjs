@@ -8,6 +8,7 @@ import {
 } from '../dist/modules/runtime/engine/candidate.js';
 import {startCanvasHybridServer} from '../dist/main.js';
 import {digest} from '../dist/modules/runtime/engine/admission.js';
+import {canonicalJson} from '../dist/document/canonical.js';
 import {
   applyCanvasChanges,
   readCanvasDocument,
@@ -568,6 +569,11 @@ test('actual editor node-reference labels survive concurrent connections and rem
   Y.applyUpdate(doc, Buffer.from(b.state, 'base64'));
   const before = readCanvasDocument(doc),
     after = structuredClone(before);
+  assert.equal(b.graphHash, digest(canonicalJson(before)));
+  assert.deepEqual(
+    before.graph.nodes.find(node => node.id === target).referenceLabels,
+    labels,
+  );
   after.graph.connections = [];
   applyCanvasChanges(doc, before, after);
   const update = Y.encodeStateAsUpdate(doc);

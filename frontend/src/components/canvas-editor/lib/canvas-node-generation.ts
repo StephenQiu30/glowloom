@@ -6,6 +6,7 @@ import {
   type CanvasNodeData,
 } from "../types/canvas.ts";
 import {
+  type CanvasReferenceIndex,
   getGenerationResourceNodes,
   getGroupResourceNodes,
 } from "./canvas-resource-references.ts";
@@ -34,9 +35,9 @@ export type NodeGenerationInput =
 export function buildNodeGenerationInputs(
   nodeId: string,
   nodes: CanvasNodeData[],
-  connections: CanvasConnection[],
+  source: CanvasConnection[] | CanvasReferenceIndex,
 ): NodeGenerationInput[] {
-  return getGenerationResourceNodes(nodeId, nodes, connections).flatMap(
+  return getGenerationResourceNodes(nodeId, nodes, source).flatMap(
     (node): NodeGenerationInput[] => {
       if (node.type === CanvasNodeType.Group) {
         const children = getGroupResourceNodes(node.id, nodes).flatMap(
