@@ -100,11 +100,14 @@ func TestYjsSubmitResolvesOnceAndNotifiesPeersBeforeSenderCatchup(t *testing.T) 
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/canvases/"+doc.String()+"/live?yjs_delta=1", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": []string{origin}}})
+	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/canvases/"+doc.String()+"/live?yjs_delta=1", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": []string{origin}}})
+	if resp != nil && resp.Body != nil {
+		defer func() { _ = resp.Body.Close() }()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 	exchange := func(msg any, want string) packet {
 		t.Helper()
 		if err := wsjson.Write(ctx, conn, msg); err != nil {

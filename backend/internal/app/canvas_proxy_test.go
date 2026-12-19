@@ -49,8 +49,11 @@ func TestCanvasGatewayProxyForwardsHeadersAndBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if resp.StatusCode != http.StatusOK || string(body) != `{"id":"doc-1","ok":true}` {
 		t.Fatalf("unexpected response: %d %s", resp.StatusCode, string(body))

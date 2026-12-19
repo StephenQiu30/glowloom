@@ -1788,8 +1788,7 @@ export class CanvasYjsLiveSession {
     if (
       !this.canReusePlacement ||
       this.gesture ||
-      session.status !== "CLEAN" ||
-      session.hasPendingIntent ||
+      !session.canMergePeerPositions(positions) ||
       !graph ||
       !projection ||
       projection.doc !== session.doc ||

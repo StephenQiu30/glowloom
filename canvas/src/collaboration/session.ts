@@ -827,6 +827,35 @@ export class CollaborationSession<
     );
   }
 
+  private onlyPositionIntents(other?: ReadonlyMap<string, unknown>): boolean {
+    return (
+      !this.sealed &&
+      !this.control &&
+      !this.acceptedReceipt &&
+      !this.recoverySources.length &&
+      !this.recoverySelection &&
+      !Object.keys(this.forms).length &&
+      !Object.keys(this.textDrafts).length &&
+      !!(this.inFlightIntents.length || this.intents.length) &&
+      [...this.inFlightIntents, ...this.intents].every(
+        i =>
+          i.collection === 'nodes' &&
+          i.field === 'placement' &&
+          !other?.has(i.id),
+      )
+    );
+  }
+
+  // Another writer can move a different node while our receipt is pending.
+  // The local optimistic position remains part of the rendered document.
+  canMergePeerPositions(positions: ReadonlyMap<string, unknown>): boolean {
+    if (this.status === 'CLEAN') return !this.hasPendingIntent;
+    return (
+      (this.status === 'DIRTY' || this.status === 'SAVING') &&
+      this.onlyPositionIntents(positions)
+    );
+  }
+
   private journalWrite(): (() => Promise<void>) | undefined {
     const journal = this.journal;
     if (!this.hasPendingIntent) {
@@ -851,17 +880,7 @@ export class CollaborationSession<
         (this.inFlight && !this.inFlight.payloadHash ? 1 : 0) >
         128 ||
       this.pending.some(delta => delta.byteLength > 8192) ||
-      this.sealed ||
-      this.control ||
-      this.acceptedReceipt ||
-      this.recoverySources.length ||
-      this.recoverySelection ||
-      Object.keys(this.forms).length ||
-      Object.keys(this.textDrafts).length ||
-      !(this.inFlightIntents.length || this.intents.length) ||
-      [...this.inFlightIntents, ...this.intents].some(
-        i => i.collection !== 'nodes' || i.field !== 'placement',
-      )
+      !this.onlyPositionIntents()
     )
       return;
     const patch = structuredClone({

@@ -172,6 +172,7 @@ export class CollaborationSession<
   readonly confirmed: CommittedState;
   readonly head: Readonly<Omit<CommittedState, 'update'>>;
   readonly hasPendingIntent: boolean;
+  canMergePeerPositions(positions: ReadonlyMap<string, unknown>): boolean;
   readonly snapshot: CanvasSnapshot<G>;
   readonly committedSnapshot: CanvasSnapshot<G>;
   readonly inFlight: FrozenUpdate | null;

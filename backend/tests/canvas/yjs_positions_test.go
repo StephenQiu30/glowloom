@@ -2,13 +2,19 @@ package canvas_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
 
@@ -141,14 +147,14 @@ func TestYjsPositionHistoryReplayRollbackAndRestore(t *testing.T) {
 	if err = db.Exec(fmt.Sprintf(`CREATE FUNCTION canvas.%s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.document_id='%s'::uuid THEN RAISE EXCEPTION 'position fault'; END IF; RETURN NEW; END $$; CREATE TRIGGER %s BEFORE INSERT ON canvas.collab_receipt FOR EACH ROW EXECUTE FUNCTION canvas.%s()`, name, id, name, name)).Error; err != nil {
 		t.Fatal(err)
 	}
-	clear := func() {
+	dropFault := func() {
 		db.Exec(fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON canvas.collab_receipt; DROP FUNCTION IF EXISTS canvas.%s()`, name, name))
 	}
-	t.Cleanup(clear)
+	t.Cleanup(dropFault)
 	if _, err = service.Submit(ctx, actor, id, updates[2]); err == nil {
 		t.Fatal("receipt fault did not roll back")
 	}
-	clear()
+	dropFault()
 	prior, err := service.Load(ctx, actor, id)
 	if err != nil || prior.CommitSeq != 2 || !bytes.Equal(prior.State, cold.State) {
 		t.Fatalf("candidate leaked through rollback: %v", err)
@@ -243,6 +249,104 @@ func TestYjsPositionBoundedHistoryAcrossRestart(t *testing.T) {
 		}
 		if !found || len(snapshot.Nodes) != 200 {
 			t.Fatalf("incorrect history either side of checkpoint at %d", i)
+		}
+	}
+}
+
+type pausedPositionStore struct {
+	*pgcanvas.Store
+	first    uuid.UUID
+	prepared chan struct{}
+	resume   chan struct{}
+	reads    atomic.Int32
+}
+
+func (p *pausedPositionStore) LoadYjs(ctx context.Context, a identity.Principal, id uuid.UUID) (canvas.YjsState, error) {
+	p.reads.Add(1)
+	return p.Store.LoadYjs(ctx, a, id)
+}
+func (p *pausedPositionStore) CommitPositions(ctx context.Context, a identity.Principal, b canvas.PositionBase, u canvas.YjsUpdate, c canvas.PositionCandidate) (canvas.YjsReceipt, bool, error) {
+	if u.UpdateID == p.first {
+		select {
+		case p.prepared <- struct{}{}:
+		default:
+		}
+		select {
+		case <-p.resume:
+		case <-ctx.Done():
+			return canvas.YjsReceipt{}, false, ctx.Err()
+		}
+	}
+	return p.Store.CommitPositions(ctx, a, b, u, c)
+}
+
+func TestYjsConcurrentDifferentPositionsWaitForTheCommittedIndex(t *testing.T) {
+	ctx := t.Context()
+	db := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
+	actor, project := seedCanvasActor(t, db)
+	p := &pausedPositionStore{Store: canvasStore(db), prepared: make(chan struct{}, 1), resume: make(chan struct{})}
+	doc, err := canvas.NewService(p).Create(ctx, actor, project, uuid.NewString(), canvas.CreateInput{Name: "Concurrent positions"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPerformanceNodes(t, db, p.Store, actor, doc.ID, 200)
+	service := canvas.NewYjsService(p, canvasfixture.RuntimeClient(t))
+	initial, err := service.Initialize(ctx, actor, doc.ID, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := func(i int) canvas.YjsUpdate {
+		// Independent Yjs clients must not share the performance fixture's
+		// fixed client clock, even if their session identifiers differ.
+		n := initial.Document.Nodes[i]
+		u := guardedNodeUpdate(t, initial, n.ID, uuid.New(), map[string]any{
+			"nodeEdit": map[string]any{"position": map[string]float64{"x": n.X + 1, "y": n.Y}},
+		})
+		u.RequireGuard = true
+		return u
+	}
+	first, second := move(0), move(1)
+	p.first = first.UpdateID
+	p.reads.Store(0)
+	result := make(chan error, 1)
+	go func() {
+		receipt, err := service.Submit(ctx, actor, doc.ID, first)
+		if err == nil && receipt.CommitSeq != 1 {
+			err = fmt.Errorf("unexpected first receipt at %d", receipt.CommitSeq)
+		}
+		result <- err
+	}()
+	select {
+	case <-p.prepared:
+	case err := <-result:
+		t.Fatalf("no position candidate: %v", err)
+	case <-time.After(5 * time.Second):
+		close(p.resume)
+		t.Fatal("first candidate did not reach commit")
+	}
+	// The writer's next checkpoint is speculative. A different node cannot
+	// borrow it or trigger a full reload while waiting. Cancellation is local.
+	wait, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	_, waitingErr := service.Submit(wait, actor, doc.ID, second)
+	cancel()
+	close(p.resume)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(waitingErr, context.DeadlineExceeded) {
+		t.Fatalf("waiting for first commit: %v", waitingErr)
+	}
+	applied, err := service.Submit(ctx, actor, doc.ID, second)
+	if err != nil || applied.CommitSeq != 2 || applied.Status != canvas.YjsReceiptStatusAccepted || p.reads.Load() != 0 {
+		t.Fatalf("second commit=%d status=%s full reads=%d error=%v", applied.CommitSeq, applied.Status, p.reads.Load(), err)
+	}
+	reloaded, err := service.Load(ctx, actor, doc.ID)
+	if err != nil || reloaded.CommitSeq != 2 {
+		t.Fatalf("reopen error=%v seq=%d", err, reloaded.CommitSeq)
+	}
+	for i := range 2 {
+		if reloaded.Document.Nodes[i].X != initial.Document.Nodes[i].X+1 {
+			t.Fatalf("lost node %d", i)
 		}
 	}
 }

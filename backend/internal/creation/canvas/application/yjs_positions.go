@@ -11,9 +11,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	"github.com/google/uuid"
 )
 
 // PositionAnchor identifies the immutable full version behind a bounded run of
@@ -24,6 +25,7 @@ type PositionAnchor struct {
 	Revision     Revision  `json:"revision"`
 }
 
+// Limits on replay depth, one move and its cumulative checkpoint.
 const (
 	MaxPositionTail        = 128
 	MaxPositionBytes       = 8192
@@ -46,6 +48,7 @@ func (b PositionBase) Checkpoint() bool {
 	return (b.CommitSeq-b.Anchor.CommitSeq+1)%MaxPositionTail == 0
 }
 
+// PositionCandidate binds the runtime-observed placement replacements to one request.
 type PositionCandidate struct {
 	Missing     bool                    `json:"missing"`
 	Folded      []byte                  `json:"folded"`
@@ -72,8 +75,42 @@ type livePositionHead struct {
 }
 
 type positionHeads struct {
-	mu    sync.Mutex
-	heads map[uuid.UUID]livePositionHead
+	mu      sync.Mutex
+	heads   map[uuid.UUID]livePositionHead
+	writers map[uuid.UUID]chan struct{}
+}
+
+// The runtime consumes the index while preparing a successor. A second
+// editor of this document waits for the committed head, not a speculative
+// candidate. Never hold the registry lock across I/O or another canvas.
+func (c *positionHeads) acquire(ctx context.Context, id uuid.UUID) (func(), error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		if active := c.writers[id]; active != nil {
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-active:
+				continue
+			}
+		}
+		if c.writers == nil {
+			c.writers = make(map[uuid.UUID]chan struct{})
+		}
+		done := make(chan struct{})
+		c.writers[id] = done
+		c.mu.Unlock()
+		return func() {
+			c.mu.Lock()
+			delete(c.writers, id)
+			close(done)
+			c.mu.Unlock()
+		}, nil
+	}
 }
 
 func (c *positionHeads) get(id uuid.UUID) PositionBase {
@@ -201,11 +238,19 @@ func mayMove(update YjsUpdate) bool {
 // tryPositions never trusts client-supplied node IDs or coordinates. The
 // runtime derives them from the integrated Yjs transaction. Misses and mixed
 // edits keep exactly the same request identity for general admission.
-func (s *YjsService) tryPositions(ctx context.Context, a identity.Principal, b PositionBase, update YjsUpdate) (YjsReceipt, bool, error) {
+func (s *YjsService) tryPositions(ctx context.Context, a identity.Principal, id uuid.UUID, update YjsUpdate) (YjsReceipt, bool, error) {
 	runtime, ok := s.runtime.(positionRuntime)
 	store, canCommit := s.store.(positionStore)
-	id := b.DocumentID
-	if !ok || !canCommit || b.Epoch != update.Epoch || b.CommitSeq < update.Guard.BaseSeq {
+	if !ok || !canCommit {
+		return YjsReceipt{}, false, nil
+	}
+	release, err := s.positions.acquire(ctx, id)
+	if err != nil {
+		return YjsReceipt{}, false, err
+	}
+	defer release()
+	b := s.positions.get(id)
+	if b.Epoch != update.Epoch || b.CommitSeq < update.Guard.BaseSeq {
 		return YjsReceipt{}, false, nil
 	}
 	candidate, err := runtime.PreparePositions(ctx, b, update)

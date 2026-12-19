@@ -5058,6 +5058,77 @@ it("applies contiguous deltas with authoritative metadata and requests in-place 
   });
 });
 
+it("两端同时松手时，合并另一节点的坐标保留未确认的本地节点与连线引用", async () => {
+  const { client, sockets, state, actorID, nodeID } = setup(true);
+  const socket = sockets[0];
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document?.nodes).toHaveLength(2),
+  );
+  const graph = client.getSnapshot().document!;
+  client.change(graph, false);
+  client.change(
+    {
+      ...graph,
+      nodes: graph.nodes.map((n) =>
+        n.id === nodeID ? { ...n, position: { x: 80, y: -25 } } : n,
+      ),
+    },
+    true,
+    undefined,
+    client.getWriteBase(),
+    new Set([nodeID]),
+  );
+  await retryAssertion(() =>
+    expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(1),
+  );
+  const local = client.getSnapshot().document!;
+  const peer = local.nodes.find((n) => n.id !== nodeID)!;
+  const remote = new Y.Doc();
+  Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+  const before = readCanvasDocument<ServiceGraph>(remote);
+  const after = structuredClone(before);
+  const position = { x: 250, y: 18 };
+  after.graph.nodes.find((n) => n.id === peer.id)!.position = position;
+  const vector = Y.encodeStateVector(remote);
+  applyCanvasChanges(remote, before, after);
+  const update = Buffer.from(Y.encodeStateAsUpdate(remote, vector)).toString(
+    "base64",
+  );
+  remote.destroy();
+  socket.receive({
+    type: "yjs_delta",
+    actor_id: actorID,
+    yjs_delta: {
+      epoch: state.epoch,
+      fromSeq: "0",
+      updates: [
+        {
+          commitSeq: "1",
+          fromRevision: "1",
+          graphHash: "b".repeat(64),
+          update,
+          document: { ...state.document, revision: "2", nodes: [], edges: [] },
+          positions: [{ id: peer.id, before: { x: 0, y: 0 }, after: position }],
+        },
+      ],
+    },
+  });
+  await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+  const merged = client.getSnapshot().document!;
+  expect(merged.nodes.find((n) => n.id === peer.id)?.position).toEqual(
+    position,
+  );
+  expect(merged.nodes.find((n) => n.id === nodeID)?.position).toEqual({
+    x: 80,
+    y: -25,
+  });
+  expect(merged.nodes.find((n) => n.id === nodeID)).toBe(
+    local.nodes.find((n) => n.id === nodeID),
+  );
+  expect(merged.connections).toBe(local.connections);
+  expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(1);
+});
+
 it("位移增量的后半段坐标基线不匹配时整批重同步", async () => {
   const { client, sockets, state, actorID, nodeID } = setup();
   const make = (step: number, x: number) => ({

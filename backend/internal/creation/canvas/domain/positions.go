@@ -13,6 +13,8 @@ type PositionChange struct {
 	Before Coordinates `json:"before"`
 	After  Coordinates `json:"after"`
 }
+
+// Coordinates are the absolute coordinates of a root node on the canvas.
 type Coordinates struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`

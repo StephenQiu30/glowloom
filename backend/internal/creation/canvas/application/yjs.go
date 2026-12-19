@@ -300,7 +300,7 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 		move := mayMove(update)
 		var before uuid.UUID
 		if move {
-			if result, handled, e := s.tryPositions(ctx, a, s.positions.get(id), update); handled || e != nil {
+			if result, handled, e := s.tryPositions(ctx, a, id, update); handled || e != nil {
 				return result, e
 			}
 			// A miss may have retired this exact checkpoint. Remember the
@@ -315,7 +315,7 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 			return YjsReceipt{}, ErrYjsNotEnabled
 		}
 		if move && base.CheckpointID != before {
-			if result, handled, e := s.tryPositions(ctx, a, s.positions.get(id), update); handled || e != nil {
+			if result, handled, e := s.tryPositions(ctx, a, id, update); handled || e != nil {
 				return result, e
 			}
 		}

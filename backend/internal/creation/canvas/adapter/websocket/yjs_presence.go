@@ -47,8 +47,8 @@ type Cursor struct {
 	Y float64 `json:"y"`
 }
 
-// An omitted or null axis is not a move to the world origin. A null cursor
-// still clears the pointer because the enclosing input holds a *Cursor.
+// UnmarshalJSON rejects omitted or null axes. A null cursor still clears
+// the pointer because the enclosing input holds a *Cursor.
 func (cursor *Cursor) UnmarshalJSON(data []byte) error {
 	var point struct {
 		X *float64 `json:"x"`
