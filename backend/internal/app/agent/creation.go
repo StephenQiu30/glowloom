@@ -136,7 +136,7 @@ func (r extractedResults) Prop(ctx context.Context, a bible.Actor, pid, op, outp
 }
 
 type quoteInput struct {
-	ResultReference *imageReference                 `json:"result_reference,omitempty"`
+	ResultReference *app.ImageReference             `json:"result_reference,omitempty"`
 	ModelKey        string                          `json:"model_key"`
 	Capability      string                          `json:"capability"`
 	Mode            string                          `json:"mode"`
