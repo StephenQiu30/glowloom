@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	pgagent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
@@ -127,6 +128,27 @@ func TestAgentBatchApprovalFreezesEveryListedOperationOnce(t *testing.T) {
 	snapshot, err := b.Store.CostSnapshot(t.Context(), g.RootRunID)
 	require.NoError(t, err)
 	require.Equal(t, candidate.Total, snapshot.PendingCommitment)
+
+	// A same-project run in another conversation cannot name this approval.
+	eligible := db.Raw("SELECT ?::uuid", g.RootRunID)
+	rows, err := pgagent.ReadConfirmedGenerations(t.Context(), db, otherGrant.RootRunID, &g.RootRunID, eligible)
+	require.NoError(t, err)
+	require.Empty(t, rows)
+	next := domain.Admission{RootRunID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: domain.Hash([]byte("follow-up")), Scope: g.Scope, BudgetMicros: g.AvailableMicros}
+	require.NoError(t, db.Raw("SELECT session_id FROM agent_business.run_authorization WHERE root_run_id=?", g.RootRunID).Row().Scan(&next.SessionID))
+	require.NoError(t, b.Store.AdmitRun(t.Context(), next))
+	rows, err = pgagent.ReadConfirmedGenerations(t.Context(), db, next.RootRunID, nil, eligible)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, g.RootRunID, rows[0].RunID)
+	require.JSONEq(t, string(proposal.Candidate), string(rows[0].Candidate))
+	require.JSONEq(t, string(confirmed.Result), string(rows[0].Confirmation))
+	grant, err := b.Store.RegisterGrant(t.Context(), domain.GrantRequest{RootRunID: next.RootRunID, SubmissionID: next.SubmissionID, OwnerEpoch: 1, AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute)})
+	require.NoError(t, err)
+	// Two text operations do not qualify as the first and second image.
+	status, pick, msg := businessToolRequest(t, router, grant, "operation_result_reference", "image-position", map[string]any{"position": 2})
+	require.Equal(t, http.StatusOK, status, msg)
+	require.JSONEq(t, `{"state":"unavailable"}`, string(pick.Result))
 }
 
 func TestAgentSingleApprovalStillConfirmsOriginalQuote(t *testing.T) {

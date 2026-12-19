@@ -269,7 +269,8 @@ func sourceStoreForFixture(db *gorm.DB) *sourcepostgres.SourceStore {
 	}).WithPublicationAuthorization(scriptwire.ProvideSourcePublicationAuthorization).WithObjectLocations(scriptwire.ProvideScriptObjectLocations)
 }
 
-func TestSourcePublicationActualCOSBytesAndSavedHistory(t *testing.T) {
+func loopbackReceiptStorage(t *testing.T, db *gorm.DB) *objectstorage.Registry {
+	t.Helper()
 	file := os.Getenv("GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG")
 	if file == "" {
 		t.Skip("explicit isolated local object fixture required")
@@ -290,7 +291,6 @@ func TestSourcePublicationActualCOSBytesAndSavedHistory(t *testing.T) {
 	if err != nil || endpoint.Hostname() != "127.0.0.1" || settings.AccessKey == "" || settings.SecretKey == "" {
 		t.Fatal("isolated loopback object fixture required")
 	}
-	db, b, _, _, g := realCanvasBoundary(t)
 	// The loopback COS fixture is one physical resource per endpoint. Reuse
 	// the suite's immutable profile; each project still has distinct object keys.
 	settings.Bucket = "shot-delivery-1250000000"
@@ -324,6 +324,12 @@ func TestSourcePublicationActualCOSBytesAndSavedHistory(t *testing.T) {
 	if err := db.Exec(`INSERT INTO media.storage_route(singleton,revision,profile_id)VALUES(1,?,?) ON CONFLICT(singleton)DO UPDATE SET revision=EXCLUDED.revision,profile_id=EXCLUDED.profile_id`, "1", profileID).Error; err != nil {
 		t.Fatal(err)
 	}
+	return registry
+}
+
+func TestSourcePublicationActualCOSBytesAndSavedHistory(t *testing.T) {
+	db, b, _, _, g := realCanvasBoundary(t)
+	registry := loopbackReceiptStorage(t, db)
 	parsed, _ := url.Parse(os.Getenv("GLOWLOOM_TEST_AGENT_CANVAS_DB_DSN"))
 	query := parsed.Query()
 	query.Set("options", "-c role=glowloom_app")

@@ -1,3 +1,4 @@
+import {jsonSchema} from 'ai';
 import {McpSessionManagerService} from '../src/modules/mcp/mcp-session.service.js';
 import {ContextAssemblerService} from '../src/modules/context/context-assembler.service.js';
 import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sanitizer.service.js';
@@ -311,6 +312,140 @@ afterAll(async () => {
     },
     10000,
   );
+
+  it.each(['matched', 'ambiguous'])(
+    'uses only verified ordered output context on a %s follow-up',
+    async state => {
+      const manager = new McpSessionManagerService();
+      const source = randomUUID(),
+        media = randomUUID();
+      const reference = {
+        source_run_id: source,
+        position: 2,
+        operation_id: randomUUID(),
+        output_id: randomUUID(),
+        sequence: 1,
+        media_asset_id: media,
+        revision: 7,
+      };
+      const request = jest
+        .fn<(args: unknown, context?: unknown) => Promise<unknown>>()
+        .mockResolvedValue({
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                status: 'completed',
+                result: state === 'matched' ? {state, reference} : {state},
+              }),
+            },
+          ],
+        });
+      const open = jest.spyOn(manager, 'openGoSession').mockResolvedValue({
+        close: async () => {},
+        tools: {
+          glowloom_operation_result_reference: {
+            inputSchema: jsonSchema({type: 'object', properties: {}}),
+            mcp: {_meta: {roles: ['producer'], effect: 'read'}},
+            execute: request,
+          },
+        },
+      });
+      const coordinator = replaceSession(manager);
+      try {
+        const {identity, session} = await createSession();
+        const accepted = await coordinator.startRun({
+          identity,
+          sessionId: session.id,
+          requestId: randomUUID(),
+          expectedExecutionRevision: 0,
+          goal: '用第二张做五秒视频',
+          input: {
+            plain_text: '用第二张做五秒视频',
+            quote: {
+              run_id: source,
+              message_id: 'shot',
+              text: '换成第一张',
+              content_hash: 'a'.repeat(64),
+            },
+          },
+          manifest: {model_key: 'test-model', media_preferences: {}},
+        });
+        const id = String(accepted.root_run_id);
+        await retryAssertion(
+          async () => {
+            const view = await coordinator.getRun(identity, id);
+            expect(view.state.status).toBe('completed');
+            if (state === 'ambiguous')
+              expect(
+                view.messages_page.items.map(item => item.content).join(' '),
+              ).toContain('请选择');
+          },
+          {timeout: 6000},
+        );
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(request).toHaveBeenCalledWith(
+          {source_run_id: source, position: 2},
+          expect.anything(),
+        );
+        if (state === 'ambiguous') expect(requests).toHaveLength(0);
+        else {
+          const messages = JSON.stringify(requests[0]?.messages);
+          expect(messages).toContain(media);
+          expect(messages).toContain('first_frame');
+          expect(messages).not.toContain(reference.operation_id);
+        }
+      } finally {
+        await coordinator.stopRecovery();
+        open.mockRestore();
+      }
+    },
+    10000,
+  );
+
+  it('respects a creator pause before a pinned workflow or model runs', async () => {
+    const {identity, session} = await createSession();
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '把素材生成两张图，并按工作流交付',
+      input: {plain_text: '先停一下'},
+      manifest: {
+        model_key: 'test-model',
+        workflow: {
+          id: randomUUID(),
+          nodes: [
+            {
+              id: randomUUID(),
+              skill: 'fixture-review',
+              title: '复核',
+              task: '检查并交付',
+              after: [],
+            },
+          ],
+        },
+      },
+    });
+    const id = String(accepted.root_run_id);
+    await retryAssertion(
+      async () => {
+        const view = await service.getRun(identity, id);
+        expect(view.state.status).toBe('completed');
+        expect(
+          view.messages_page.items.map(item => item.content).join(' '),
+        ).toContain('本轮已停止');
+        expect(
+          view.events.some(
+            event => event.event_type === 'workflow.node.completed',
+          ),
+        ).toBe(false);
+      },
+      {timeout: 6000},
+    );
+    expect(requests).toHaveLength(0);
+  }, 10000);
 
   it('closes an acquired MCP session exactly once when Run input assembly fails', async () => {
     const manager = new McpSessionManagerService();

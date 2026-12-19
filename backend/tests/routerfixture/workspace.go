@@ -19,6 +19,11 @@ import (
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 )
 
+// CanvasYjs binds the editor's scoped store to the same runtime used by Agent tools.
+func CanvasYjs(db *gorm.DB, runtime application.YjsRuntime) *application.YjsService {
+	return application.NewYjsService(workspaceCanvasStore(db), runtime)
+}
+
 func (fixture) Workspace(store *pgworkspace.Store, db *gorm.DB) *pgworkspace.Store {
 	return Workspace(store, db)
 }

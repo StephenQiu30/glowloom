@@ -49,8 +49,12 @@ import {
   generationImageSizeRatio,
 } from "./generation-parameters";
 import { QuoteCostDetail } from "./quote-cost-detail";
+import { referenceRoleLabel } from "./reference-source";
+import { isProjectID } from "@/components/projects/project";
 import { ResultMediaActions } from "./result-media-actions";
 import { ResultFrame, ResultMediaPreview } from "./result-media-preview";
+
+const expiredQuote = "报价已失效，请驳回后重新获取。";
 
 type TaskDetailProps = {
   adoptLabel?: string;
@@ -66,6 +70,7 @@ type TaskDetailProps = {
     "default" | "asset" | "inline" | "workspace" | "conversation" | "quote";
   resultActions?: boolean;
   onAvailabilityChange?: (available: boolean) => void;
+  expectedQuoteMicros?: number | undefined;
   onSettled?: (operationID: string) => void;
   assetActions?: ReactNode;
 };
@@ -85,6 +90,7 @@ function ScopedTaskDetail({
   presentation = "default",
   resultActions = false,
   onAvailabilityChange,
+  expectedQuoteMicros,
   onSettled,
   assetActions,
 }: TaskDetailProps) {
@@ -218,6 +224,26 @@ function ScopedTaskDetail({
         );
         if (c.signal.aborted) return;
         if (t.id !== id) throw new RequestError("invalid_receipt");
+        if (presentation === "quote") {
+          const remaining = Date.parse(t.quote_expires_at ?? "") - Date.now();
+          const expire = () => {
+            if (c.signal.aborted) return;
+            onAvailabilityChange?.(false);
+            setFailure({ scope, message: expiredQuote });
+          };
+          if (
+            t.status !== "quoted" ||
+            !Number.isSafeInteger(expectedQuoteMicros) ||
+            t.quote_micros !== expectedQuoteMicros ||
+            !Number.isFinite(remaining) ||
+            remaining <= 0
+          ) {
+            expire();
+            return;
+          }
+          timer = setTimeout(expire, remaining);
+          onAvailabilityChange?.(true);
+        }
         setTask(t);
         setFailure({ scope: `${projectID}/${id}`, message: "" });
         const charge = t.billing_outcome?.charge_state;
@@ -248,6 +274,7 @@ function ScopedTaskDetail({
             [401, 403, 404].includes(e.status)
           )
             setTask(null);
+          if (presentation === "quote") onAvailabilityChange?.(false);
           if (presentation === "asset") {
             setTask(null);
             onAvailabilityChange?.(false);
@@ -274,6 +301,8 @@ function ScopedTaskDetail({
     inThread,
     onSettled,
     onAvailabilityChange,
+    expectedQuoteMicros,
+    scope,
     outputID,
   ]);
   async function cancel() {
@@ -332,9 +361,14 @@ function ScopedTaskDetail({
   const seconds =
     typeof task?.params?.duration_ms === "number"
       ? task.params.duration_ms / 1000
-      : task?.params?.duration;
+      : (task?.params?.duration_seconds ?? task?.params?.duration);
   const summary = [
     task?.model_name,
+    presentation === "quote" &&
+    task?.capability === "image.generate" &&
+    (task.output_count ?? 0) > 1
+      ? `最多 ${task.output_count} 张`
+      : undefined,
     typeof seconds === "number" && seconds > 0 ? `${seconds} 秒` : undefined,
     ratio,
     typeof task?.params?.resolution === "string"
@@ -351,16 +385,20 @@ function ScopedTaskDetail({
     if (error) {
       return (
         <Alert>
-          <AlertDescription>暂时无法读取生成内容</AlertDescription>
-          <AlertAction>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setRetry((value) => value + 1)}
-            >
-              重试
-            </Button>
-          </AlertAction>
+          <AlertDescription>
+            {error === expiredQuote ? error : "暂时无法读取生成内容"}
+          </AlertDescription>
+          {error !== expiredQuote && (
+            <AlertAction>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setRetry((value) => value + 1)}
+              >
+                重试
+              </Button>
+            </AlertAction>
+          )}
         </Alert>
       );
     }
@@ -369,6 +407,38 @@ function ScopedTaskDetail({
     }
     return (
       <div className="flex min-w-0 flex-col gap-1">
+        {task.inputs?.map((input) => {
+          const role = input.role;
+          if (
+            !role ||
+            ![
+              "reference_image",
+              "character_image",
+              "first_frame",
+              "last_frame",
+            ].includes(role) ||
+            !isProjectID(input.media_asset_id)
+          )
+            return null;
+          return (
+            <div
+              className="flex items-center gap-2 text-xs text-muted-foreground"
+              key={input.sequence}
+            >
+              <div className="relative size-12 shrink-0 overflow-hidden rounded-md">
+                <ProjectMediaPreview
+                  projectID={projectID}
+                  id={input.media_asset_id}
+                  kind="image"
+                  compact
+                  fit="contain"
+                  interactive
+                />
+              </div>
+              <span>{referenceRoleLabel(role)}</span>
+            </div>
+          );
+        })}
         {prompt && (
           <p className="text-sm wrap-anywhere whitespace-pre-wrap">{prompt}</p>
         )}
@@ -385,6 +455,21 @@ function ScopedTaskDetail({
         o.media_asset_id &&
         o.moderation_status === "passed",
     ) ?? [];
+  const numbered =
+    presentation === "conversation" &&
+    !outputID &&
+    ((task?.output_count ?? 1) > 1 ||
+      outputs.length > 1 ||
+      (outputs[0]?.sequence ?? 0) > 0) &&
+    outputs.every(
+      (o) =>
+        typeof o.sequence === "number" &&
+        Number.isSafeInteger(o.sequence) &&
+        o.sequence >= 0,
+    ) &&
+    new Set(outputs.map((o) => o.sequence)).size === outputs.length;
+  // This is the filtered copy. Never reorder the shared API response.
+  if (numbered) outputs.sort((a, b) => a.sequence! - b.sequence!);
   const pendingVisual =
     visual && task && activeTask(task.status) && !outputs.length && !error ? (
       <ResultFrame kind={mediaKind} ratio={ratio}>
@@ -507,6 +592,13 @@ function ScopedTaskDetail({
         >
           {outputs.map((o) => (
             <div key={o.id} data-generation-output>
+              {numbered &&
+                typeof o.sequence === "number" &&
+                (o.kind === "image" || o.kind === "video") && (
+                  <p className="mb-1.5 text-xs text-muted-foreground">
+                    第 {o.sequence + 1} {o.kind === "image" ? "张" : "段"}
+                  </p>
+                )}
               {historyPreview && (o.kind === "image" || o.kind === "video") ? (
                 <div
                   className={cn(
@@ -641,8 +733,13 @@ function ScopedTaskDetail({
             </MessageContent>
           </Message>
         )}
-        {summary.length > 0 && (
-          <p className="text-xs text-muted-foreground">{summary.join(" · ")}</p>
+        {(summary.length > 0 ||
+          (presentation === "conversation" && taskName)) && (
+          <p className="text-xs text-muted-foreground">
+            {[presentation === "conversation" && taskName, ...summary]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
         )}
         {statusMessage ? (
           <Alert variant={error ? "destructive" : "default"}>

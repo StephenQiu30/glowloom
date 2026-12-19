@@ -45,6 +45,13 @@ const makeStep = (overrides: Partial<TaskPlanStep>): TaskPlanStep => ({
 });
 
 describe('IntentRouterService (Design 56 §4.1)', () => {
+  it('recognizes a request to prepare a generation list without inferring a purchase', () => {
+    expect(
+      new IntentRouterService().classifyByRules('为两集分别准备生成清单')
+        .primaryDomain,
+    ).toBe('media_generation');
+  });
+
   it('routes synopsis writing without an auxiliary model dispatch', async () => {
     const generateText = jest.fn<GatewayTextGenerator['generateText']>();
     const res = await new IntentRouterService({generateText}).classify({

@@ -126,6 +126,49 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
     expect(devMatch.matched?.skill.runtime.version).toBe('1.0.0');
   });
 
+  it.each([false, true])(
+    'respects disabled or invalid published names even with local override %s',
+    async localOverride => {
+      const localProvider = new FsSkillProvider(
+        [builtinDir],
+        'builtin',
+        parser,
+      );
+      const hidden = 'short-drama-produce';
+      const other = 'canvas-scene-builder';
+      let calls = 0;
+      const dbProvider = new DbSkillProvider(async id => {
+        calls++;
+        return id === 'blocked'
+          ? [
+              {name: hidden, sourceKind: 'project', enabled: false, body: ''},
+              {
+                name: other,
+                sourceKind: 'project',
+                enabled: true,
+                body: 'invalid',
+              },
+            ]
+          : [];
+      }, parser);
+      const registry = new DynamicSkillRegistryService({
+        localProvider,
+        dbProvider,
+        localOverride,
+      });
+      const [blocked, ordinary] = await Promise.all([
+        registry.discover('blocked'),
+        registry.discover('other'),
+      ]);
+      expect(calls).toBe(2);
+      for (const name of [hidden, other]) {
+        expect(blocked.map(pkg => pkg.name)).not.toContain(name);
+        expect(ordinary.map(pkg => pkg.name)).toContain(name);
+      }
+      expect(blocked.length).toBe(ordinary.length - 2);
+    },
+  );
+
   it('generates deterministic offline DB sync records from resources/skills/', async () => {
     const first = await buildBuiltinSkillSyncRecords(builtinDir);
     const second = await buildBuiltinSkillSyncRecords(builtinDir);

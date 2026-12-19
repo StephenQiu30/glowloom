@@ -78,6 +78,33 @@ it("uses formal operation identities once and only returns a draft for explicit 
   expect(reuse).toHaveBeenCalledWith(taskDraft());
 });
 
+it("keeps original positions when operation messages arrived in reverse order", () => {
+  const ids = [
+    "11111111-1111-4111-8111-111111111111",
+    "22222222-2222-4222-8222-222222222222",
+  ];
+  const messages = ids
+    .map((content) => ({
+      run_id: "run",
+      message_id: content,
+      conversation_id: 1,
+      sequence: "1:1",
+      part_index: 0,
+      kind: "operation",
+      content,
+    }))
+    .reverse();
+  render(
+    <ConversationResults
+      projectID="project"
+      messages={messages}
+      operationIDs={ids}
+      orderedBatch
+    />,
+  );
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(ids);
+});
+
 it("defers offscreen operation reads until the result approaches the viewport", async () => {
   let intersect!: IntersectionObserverCallback;
   let target!: Element;

@@ -198,3 +198,66 @@ it('does not duplicate a completed action after a progress store failure', async
   await expect(promise).rejects.toThrow('storage failed');
   expect(runStep).toHaveBeenCalledTimes(1);
 });
+
+function dispatched(steps: TaskPlanStep[], releases: Array<string[] | Error>) {
+  const calls: string[] = [];
+  const released = jest.fn(async (id: string, version: number) => {
+    expect([id, version]).toEqual(['p', 1]);
+    const next = releases.shift();
+    if (next instanceof Error) throw next;
+    return next ?? [];
+  });
+  const result = executeTaskPlan({
+    plan: snapshot(steps),
+    planner: new TaskPlannerService(),
+    goal: 'review',
+    signal: new AbortController().signal,
+    capabilities: new PlanCapabilities(new ToolPolicyService(), [], tools),
+    progress: {activate: async () => {}, update: async () => {}, released},
+    runStep: async ({step}) => {
+      calls.push(step.stepId);
+      return {text: 'ok'};
+    },
+  });
+  return {calls, released, result};
+}
+
+it('consumes only the released slots, including staggered reads in the same layer', async () => {
+  const run = dispatched([task(), task({stepId: 'two'})], [['two'], ['one']]);
+  await expect(run.result).resolves.toMatchObject({status: 'completed'});
+  expect(run.calls).toEqual(['two', 'one']);
+  expect(run.released).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  {ids: ['one', 'one']},
+  {ids: ['other']},
+  {ids: ['two']},
+  {ids: ['one', 'write']},
+  {ids: []},
+])('never executes an invalid or unsafe dispatch $ids', async ({ids}) => {
+  const run = dispatched(
+    [
+      task(),
+      task({stepId: 'two', dependsOn: ['one']}),
+      task({
+        stepId: 'write',
+        kind: 'tool',
+        allowedTools: ['save'],
+        requiresWrite: true,
+      }),
+    ],
+    [ids],
+  );
+  await expect(run.result).rejects.toThrow('plan_dispatch_invalid');
+  expect(run.calls).toEqual([]);
+});
+
+it('stops after a lost dispatcher without switching to local execution or repeating committed work', async () => {
+  const run = dispatched(
+    [task(), task({stepId: 'two', dependsOn: ['one']})],
+    [['one'], new Error('lost dispatcher')],
+  );
+  await expect(run.result).rejects.toThrow('lost dispatcher');
+  expect(run.calls).toEqual(['one']);
+});

@@ -1,5 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
+import {SessionPlanService} from '../src/modules/session/session-plan.service.js';
+import {ToolPolicyService} from '../src/modules/tool-calling/tool-policy.service.js';
+import {PlanCapabilities} from '../src/modules/orchestration/plan-capabilities.service.js';
+import type {TaskPlanSnapshot} from '../src/modules/orchestration/orchestration.types.js';
 
 import {afterAll, beforeAll, describe, expect, it, jest} from '@jest/globals';
 
@@ -220,7 +224,9 @@ it('reads only the original approval receipts and rejects exchanged batch reserv
   try {
     await expect(read()).rejects.toThrow(ApprovalReceiptError);
     swap = false;
-    await expect(read()).resolves.toEqual(result);
+    const ordered = {...result, items: [...items].reverse()};
+    await expect(read()).resolves.toEqual(ordered);
+    await expect(read()).resolves.toEqual(ordered);
     status = 'failed';
     wrongCall = true;
     await expect(read()).rejects.toThrow(ApprovalReceiptError);
@@ -430,6 +436,126 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         manifest: {},
       };
     }
+
+    it('rejects stale workflow releases across a lease change, replan and failed workflow', async () => {
+      const input = await draft(),
+        owner = randomUUID(),
+        replacement = randomUUID(),
+        planId = randomUUID();
+      const {runId} = await store.admitRun(input, owner, 30000, async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
+      }));
+      try {
+        const repository = store.checkpoints;
+        const projectId = input.identity.projectId;
+        const steps: TaskPlanSnapshot['steps'] = ['S1', 'S2'].map(stepId => ({
+          stepId,
+          kind: 'review',
+          role: 'producer',
+          domain: 'knowledge_research',
+          title: 'Read',
+          dependsOn: [],
+          allowedTools: [],
+          goal: 'Read',
+          optional: false,
+          status: 'pending',
+        }));
+        const plan = {planId, version: 1, steps, replanCount: 0};
+        const caps = new PlanCapabilities(new ToolPolicyService(), [], {});
+        caps.prepare(plan);
+        const progress = new SessionPlanService({
+          repository,
+          owner,
+          runId,
+          projectId,
+          signal: new AbortController().signal,
+          emit: async () => {},
+          publish: async () => {},
+          start: async () => ({
+            result: async () => 'failed' as const,
+            cancel: async () => {},
+          }),
+        });
+        await progress.activate(plan, caps);
+        const row = await db.db.planStep.findFirstOrThrow({
+          where: {runId, stepId: 'S2'},
+        });
+        const dispatch = {
+          runId,
+          projectId,
+          planId,
+          version: 1,
+          node: {
+            id: 'S2',
+            digest: row.capabilityDigest,
+            after: [],
+            readOnly: true,
+          },
+        };
+        expect(
+          await repository.poll({...dispatch, projectId: randomUUID()}),
+        ).toBe('failed');
+        expect(await repository.released(runId, owner, planId, 1)).toEqual([]);
+        await repository.poll(dispatch);
+        expect(await repository.released(runId, owner, planId, 1)).toEqual([
+          'S2',
+        ]);
+        await expect(progress.released!(planId, 1)).rejects.toThrow(
+          'plan_dispatch_stopped',
+        );
+        await db.db.serviceRun.update({
+          where: {id: runId},
+          data: {leaseUntil: new Date(0)},
+        });
+        const taken = await repository.reclaim(runId, replacement, 30000);
+        expect(taken?.plan.planId).toBe(planId);
+        await expect(
+          repository.released(runId, owner, planId, 1),
+        ).rejects.toThrow('plan_dispatch_stopped');
+        await expect(
+          repository.transition(runId, owner, plan, {
+            ...steps[1]!,
+            status: 'running',
+          }),
+        ).rejects.toThrow('plan_lease_lost');
+        expect(
+          await repository.released(runId, replacement, planId, 1),
+        ).toEqual(['S2']);
+        await db.db.planStep.create({
+          data: {
+            runId,
+            planId,
+            version: 2,
+            stepId: 'S1',
+            state: 'pending',
+            ordinal: 0,
+            definition: {},
+            capabilityDigest: row.capabilityDigest,
+          },
+        });
+        expect(await repository.poll(dispatch)).toBe('failed');
+        await expect(
+          repository.released(runId, replacement, planId, 1),
+        ).rejects.toThrow('plan_dispatch_stopped');
+        await expect(
+          repository.transition(runId, replacement, plan, {
+            ...steps[1]!,
+            status: 'running',
+          }),
+        ).rejects.toThrow('plan_step_transition_conflict');
+      } finally {
+        // A later worker scans the same isolated database for expired leases.
+        await store.transitionRun(
+          runId,
+          ['running'],
+          'failed',
+          'run.failed',
+          {code: 'plan_dispatch_stopped'},
+          {errorCode: 'plan_dispatch_stopped'},
+        );
+      }
+    });
 
     async function ordinaryRunDecision() {
       const input = await draft();

@@ -46,35 +46,45 @@ func TestAgentModelGatewayReplaysPaidCallWithReducedRunBudget(t *testing.T) {
 	router := gin.New()
 	const token = "isolated-agent-gateway-service-token"
 	boundary.BusinessHandler(token).Register(router)
+	grant, err := boundary.Store.RegisterGrant(t.Context(), agent.GrantRequest{
+		RootRunID: admission.RootRunID, SubmissionID: admission.SubmissionID, OwnerEpoch: 1, AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute),
+	})
+	require.NoError(t, err)
 	callID := uuid.NewString()
-	invoke := func(id, input string, stream bool) *httptest.ResponseRecorder {
+	// Exercise the mounted Go business endpoint with the original grant and
+	// stable call identity. This is independent of the SDK's public chat path.
+	invoke := func(id, input string, corruptHash bool) *httptest.ResponseRecorder {
 		t.Helper()
 		raw, err := json.Marshal(map[string]any{
-			"model": model.Name, "stream": stream,
+			"model_key": model.Name, "release_id": model.ID.String(), "max_tokens": 100,
 			"messages": []map[string]string{{"role": "user", "content": input}},
 		})
 		require.NoError(t, err)
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-gateway/openai/chat/completions", bytes.NewReader(raw))
+		call := agent.CallIdentity{TaskID: admission.RootRunID.String(), CallID: id, CheckpointID: admission.SubmissionID.String(), Attempt: 1, ContractVersion: "v1", InputHash: agent.Hash(raw)}
+		if corruptHash {
+			call.InputHash = agent.Hash([]byte("different"))
+		}
+		body, err := json.Marshal(agent.CallInput{Grant: grant, Call: call, Input: raw, MaxMicros: admission.BudgetMicros})
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/agent-business/models/stream", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-Agent-Audience", "agent-business")
-		req.Header.Set("X-Glowloom-Actor-Id", scope.ActorID.String())
-		req.Header.Set("X-Glowloom-Org-Id", scope.OrgID.String())
-		req.Header.Set("X-Glowloom-Scope-Id", scope.ScopeID.String())
-		req.Header.Set("X-Glowloom-Project-Id", project.String())
-		req.Header.Set("X-Glowloom-Run-Id", admission.RootRunID.String())
-		req.Header.Set("X-Glowloom-Call-Id", id)
 		reply := httptest.NewRecorder()
 		router.ServeHTTP(reply, req)
 		return reply
 	}
 
-	streaming := invoke(callID, "fixture", true)
-	require.Equal(t, http.StatusUnprocessableEntity, streaming.Code, streaming.Body.String())
+	mismatch := invoke(callID, "fixture", true)
+	require.Equal(t, http.StatusUnprocessableEntity, mismatch.Code, mismatch.Body.String())
 	require.Zero(t, sends.Load())
 	first := invoke(callID, "fixture", false)
 	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
 	require.Contains(t, first.Body.String(), "finished text")
+	var original agent.CallReceipt
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &original))
+	require.Equal(t, agent.CallStatusCompleted, original.Status)
+	require.Equal(t, callID, original.Call.CallID)
 	snapshot, err := boundary.Store.CostSnapshot(t.Context(), admission.RootRunID)
 	require.NoError(t, err)
 	require.EqualValues(t, 100000, snapshot.SettledCharge)
@@ -84,7 +94,7 @@ func TestAgentModelGatewayReplaysPaidCallWithReducedRunBudget(t *testing.T) {
 	require.JSONEq(t, first.Body.String(), again.Body.String())
 	changed := invoke(callID, "changed input", false)
 	require.Equal(t, http.StatusConflict, changed.Code, changed.Body.String())
-	malformed := invoke("invalid-call-id", "fixture", false)
+	malformed := invoke("", "fixture", false)
 	require.Equal(t, http.StatusUnprocessableEntity, malformed.Code, malformed.Body.String())
 	require.EqualValues(t, 1, sends.Load())
 	var settlements int64

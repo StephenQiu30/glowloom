@@ -116,6 +116,15 @@
 
 先完成 T-ORCH-01、02、04 的共用合同。模块按各计划可并行实现，决策与执行先用受控接口验证。T-ORCH-05 冻结兼容版本后，由 T-ORCH-09 联通直答和只读，按 T-ORCH-11 核对通用主 Agent 与子 Agent。随后联验 T-ORCH-10 的委派和非计费写、T-ORCH-06 的长任务恢复、T-ORCH-07 的进度回读，最后执行 T-ORCH-08。
 
+<a id="orchestration-release-evidence"></a>
+
+#### T-ORCH-12、13 首批本地联验
+
+- **动作限制。** [运行时测试](../../../agent/tests/canvas-skill-runtime.test.ts)固定作者原话、方法与派生指令，暂停的工作流不调用模型。普通制作报价与公开审批联验见[媒体计划](53-Agent媒体制作与原单恢复实施计划.md#media-reference-evidence)。
+- **领取与接管。** 在[同一计划](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#session-release-contract)上，[调度用例](../../../agent/tests/plan-execution.test.ts)按次只放行一项读取，观察顺序跟随原放行。重复、未知、空放行、依赖未完成及读写混发均未启动步骤。中断后没有启动第二项。[隔离库用例](../../../agent/tests/session-approval.test.ts)验证失效租约、旧计划版本和已失败工作流均不能领取残留步骤。
+- **复验方法。** 使用同一隔离运行库依次执行 `pnpm test --runInBand --runTestsByPath tests/session-approval.test.ts` 和 `pnpm test --runInBand --runTestsByPath tests/canvas-skill-runtime.test.ts`，启用独立 Temporal。原 Worker 完成第一项后停止，替代 Session 复用原结果及剩余额度。一份计划、两次模型请求、两对开始与完成事件。测试自行终结故障计划，防止下一次接管把其他样例当成未完任务。
+- **保留限制。** 未改 Workflow 命令与历史载荷。部署中所有旧版本的历史批量回放、在途写入断响应对账和跨入口事件恢复仍需单列。不得以只读接管证据开放未知写入重试。
+
 <a id="orchestration-tasks"></a>
 
 | 任务 ID | 前置与实施动作 | 交付物与退出条件 | 对应 PRD 验收 |

@@ -6,6 +6,8 @@ const startRecovery = jest.fn();
 const closeDatabase = jest.fn(async () => {});
 const closeWorker = jest.fn(async () => {});
 const closeHybrid = jest.fn(async () => {});
+const attachSessionSummarizer = jest.fn();
+const startMicroservices = jest.fn(async () => {});
 const markDraining = jest.fn();
 const logInfo = jest.fn();
 const stages = ['connection', 'worker', 'hybrid'] as const;
@@ -20,7 +22,8 @@ const mockCreateApp = jest.fn(async () => {
   await pauseStartup('hybrid');
   return {
     connectMicroservice: jest.fn(),
-    startAllMicroservices: jest.fn(async () => {}),
+    get: jest.fn(() => ({})),
+    startAllMicroservices: startMicroservices,
     listen: jest.fn(async () => {}),
     getHttpServer: () => ({
       address: () => ({address: '127.0.0.1', port: 4401}),
@@ -123,6 +126,8 @@ jest.unstable_mockModule(
 );
 jest.unstable_mockModule('../src/modules/session/session.service.js', () => ({
   SessionService: class {
+    attachContextMemory = jest.fn();
+    attachSessionSummarizer = attachSessionSummarizer;
     startRecovery = startRecovery;
     stopRecovery = stopRecovery;
   },
@@ -170,10 +175,17 @@ describe('Agent NestJS hybrid shutdown during startup', () => {
         release.resolve();
         await launching;
 
-        const workerStarted = stage !== 'connection' ? 1 : 0;
-        const hybridStarted = stage === 'hybrid' ? 1 : 0;
+        const workerStarted = stage === 'worker' ? 1 : 0;
+        const hybridStarted = stage === 'connection' ? 0 : 1;
+        if (workerStarted) {
+          expect(attachSessionSummarizer).toHaveBeenCalledTimes(1);
+          expect(
+            attachSessionSummarizer.mock.invocationCallOrder[0],
+          ).toBeLessThan(startWorker.mock.invocationCallOrder[0]!);
+        }
+        expect(startMicroservices).not.toHaveBeenCalled();
         expect(startRecovery).not.toHaveBeenCalled();
-        expect(stopRecovery).toHaveBeenCalledTimes(workerStarted);
+        expect(stopRecovery).toHaveBeenCalledTimes(hybridStarted);
         expect(startWorker).toHaveBeenCalledTimes(workerStarted);
         expect(closeWorker).toHaveBeenCalledTimes(1);
         expect(closeDatabase).toHaveBeenCalledTimes(1);

@@ -2,8 +2,11 @@ import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {Logger} from 'pino';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {
-  forMediaRead,
-  mediaReadRequest,
+  allowedInTurn,
+  permitsCanvasWrite,
+  permitsTurnInput,
+  requestsMedia,
+  turnLimit,
 } from '../tool-calling/media-turn.policy.js';
 import type {IntentClassification} from '../../common/intent.types.js';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
@@ -20,8 +23,7 @@ import type {OperationJournal} from '../../infrastructure/go-business/operation-
 import type {AgentRunTracer} from '../../infrastructure/observability/prompt-registry.service.js';
 import {RunEvidence} from '../context/run-evidence.store.js';
 import {
-  filterToolsByAllowlist,
-  skillToolScope,
+  pinnedToolScope,
   type PinnedSkill,
 } from '../skill/skill-definition.loader.js';
 import {
@@ -51,6 +53,12 @@ import type {
 } from './mcp-session.service.js';
 import type {McpServiceRegistry} from './mcp-registry.loader.js';
 
+import {
+  bindImageReference,
+  resultReferenceTool,
+  selectImage,
+} from './result-reference.helper.js';
+
 interface RunToolOptions {
   identity: RunIdentityHeaders & {runId: string};
   config: BusinessMcpConfig;
@@ -67,6 +75,9 @@ interface RunToolOptions {
   explicitlySelected: boolean;
   hasCanvasReferences: boolean;
   goal?: string;
+  input?: Record<string, unknown> | undefined;
+  workflow?: boolean;
+  reauthorizeSkills?: (packages: readonly PinnedSkill[]) => Promise<void>;
   reauthorize: (domain: DomainSnapshot) => Promise<DomainSnapshot['contract']>;
   reserve: () => Promise<BudgetReservation>;
   journal: OperationJournal;
@@ -136,10 +147,15 @@ export async function pinRunTools(
 function bindApprovalTools(
   tools: Record<string, unknown>,
   options: RunToolOptions,
+  reserve: RunToolOptions['reserve'],
 ) {
   const exposed: Record<string, unknown> = {};
   for (const [name, tool] of Object.entries(tools)) {
-    if (isConfirmationTool(name)) continue;
+    if (
+      isConfirmationTool(name) ||
+      /^(?:glowloom_)?canvas_(?:append_drafts|shot_field_propose)$/.test(name)
+    )
+      continue;
     const canonical = name.replace(/^glowloom_/, '');
     if (
       canonical !== 'operation_propose' &&
@@ -167,7 +183,7 @@ function bindApprovalTools(
         options.signal.throwIfAborted();
         const {expected_canvas_revision, ...target} =
           proposalToolInputs[canonical].parse(args);
-        if (!(await options.reserve()).allowed)
+        if (!(await reserve()).allowed)
           throw new Error('Tool step budget exhausted');
         options.signal.throwIfAborted();
         await options.handOff(target, expected_canvas_revision);
@@ -186,11 +202,7 @@ async function scopeTools(
   const {domain, packages, policy} = options;
   if (!domain || !current)
     return {tools: discoveredTools, missing: [] as string[]};
-  const declared = packages.some(
-    pkg => pkg.runtime || pkg.explicitToolList || pkg.allowedTools.length,
-  )
-    ? packages.flatMap(pkg => skillToolScope(pkg)?.tools ?? pkg.allowedTools)
-    : undefined;
+  const scopes = packages.map(pinnedToolScope);
   const available: Record<string, unknown> = {};
   const roles = new Set([
     'producer' as const,
@@ -199,10 +211,10 @@ async function scopeTools(
   for (const role of roles) {
     Object.assign(
       available,
-      policy.filterTools(discoveredTools, {
-        role,
-        ...(declared !== undefined ? {declaredTools: declared} : {}),
-      }),
+      scopes.reduce(
+        (tools, scope) => policy.restrictSkill(tools, scope, role),
+        policy.filterTools(discoveredTools, {role}),
+      ),
     );
   }
   const scoped = await domainTools(domain, current, available);
@@ -224,7 +236,15 @@ export async function openRunTools(options: RunToolOptions) {
     hasCanvasReferences,
   } = options;
   const {runId, projectId} = mcpIdentity;
-  const cardOutput = domain?.contract.output.type === 'canvas-cards';
+  const originalLimit = turnLimit(options.goal ?? '');
+  const selection =
+    !hasCanvasReferences && !domain
+      ? selectImage(options.goal ?? '', options.input, originalLimit)
+      : undefined;
+  const limit = selection ? 'media-only' : originalLimit;
+  const canWriteCanvas = permitsCanvasWrite(limit);
+  const cardOutput =
+    canWriteCanvas && domain?.contract.output.type === 'canvas-cards';
   const selectionRequired = domain?.contract.scope === 'canvas-selection';
   let failedDomainTool: DomainError | undefined;
   const externalClients: MCPClient[] = [];
@@ -236,18 +256,22 @@ export async function openRunTools(options: RunToolOptions) {
       ...externalClients.map(client => client.disconnect()),
     ]);
   };
+  // The workflow marks each used package before its first model call. Do not
+  // block a run when an unrelated package elsewhere in the catalog changes.
+  const active = new Set<PinnedSkill>(explicitlySelected ? packages : []);
   const authorize = async () => {
     signal.throwIfAborted();
     if (failedDomainTool) throw failedDomainTool;
     if (domain?.mcpBindings)
       await options.registry.authorize(domain.mcpBindings, projectId);
+    if (!domain && active.size) await options.reauthorizeSkills?.([...active]);
     const current = domain && (await options.reauthorize(domain));
     signal.throwIfAborted();
     return current;
   };
   try {
     const current = await authorize();
-    const internalTools =
+    const advertisedTools =
       domain &&
       !cardOutput &&
       !selectionRequired &&
@@ -275,8 +299,8 @@ export async function openRunTools(options: RunToolOptions) {
               );
               return {};
             });
-    const discoveredTools = {
-      ...internalTools,
+    const inventory = {
+      ...advertisedTools,
       ...(domain?.mcpBindings
         ? await options.registry.discover(
             domain,
@@ -286,6 +310,20 @@ export async function openRunTools(options: RunToolOptions) {
           )
         : {}),
     };
+    function withinTurn(tools: Record<string, unknown>, includeReader = false) {
+      return Object.fromEntries(
+        Object.entries(tools).filter(
+          ([name, tool]) =>
+            (includeReader ||
+              name.replace(/^glowloom_/, '') !==
+                'operation_result_reference') &&
+            allowedInTurn(name, resolveToolEffect(tool), limit),
+        ),
+      );
+    }
+    // Host-only delivery paths consume this restricted set too, never raw discovery.
+    const discoveredTools = withinTurn(inventory);
+    const internalTools = withinTurn(advertisedTools);
     if (
       cardOutput &&
       !Object.keys(discoveredTools).some(
@@ -298,7 +336,7 @@ export async function openRunTools(options: RunToolOptions) {
       );
     const {tools: scopedTools, missing} = await scopeTools(
       options,
-      discoveredTools,
+      inventory,
       current,
     );
     const evidence = new RunEvidence();
@@ -306,6 +344,13 @@ export async function openRunTools(options: RunToolOptions) {
     const harnessOptions: CanvasBridgeOptions = {
       // The model may call the tool directly without activating a Skill.
       verifyScene: true,
+      checkInput(name, input) {
+        if (!permitsTurnInput(limit, name, input))
+          throw new DomainError(
+            'domain_access_revoked',
+            '本轮只允许创建文字草稿。',
+          );
+      },
       runId,
       ...(domain
         ? {
@@ -336,6 +381,20 @@ export async function openRunTools(options: RunToolOptions) {
           }
         : {}),
       reserveToolStep: async toolName => {
+        if (
+          toolName &&
+          !allowedInTurn(
+            toolName,
+            resolveToolEffect(
+              scopedTools[toolName] ?? scopedTools['glowloom_' + toolName],
+            ),
+            limit,
+          )
+        )
+          throw new DomainError(
+            'domain_access_revoked',
+            '当前指令不允许执行该操作。',
+          );
         const latest = await authorize();
         if (domain && latest && toolName) {
           if (missing.includes(toolName))
@@ -381,40 +440,100 @@ export async function openRunTools(options: RunToolOptions) {
       },
     };
     // Retry only transport calls. Domain failure and evidence are evaluated once.
-    const supervised = options.supervisor.superviseToolset(scopedTools, {
-      signal,
-      beforeRetry: name => reserveToolStep(harnessOptions, name),
-      onTelemetry: telemetry => {
-        options.trace?.recordSpan(`tool.${telemetry.toolName}`, {
-          metadata: {
-            effect: telemetry.effect,
-            durationMs: telemetry.durationMs,
-            retryCount: telemetry.retryCount,
-            ok: telemetry.ok,
-            ...(telemetry.errorCategory
-              ? {errorCategory: telemetry.errorCategory}
-              : {}),
-          },
-        });
+    const supervised = options.supervisor.superviseToolset(
+      withinTurn(scopedTools, Boolean(selection)),
+      {
+        signal,
+        beforeRetry: name => reserveToolStep(harnessOptions, name),
+        onTelemetry: telemetry => {
+          options.trace?.recordSpan(`tool.${telemetry.toolName}`, {
+            metadata: {
+              effect: telemetry.effect,
+              durationMs: telemetry.durationMs,
+              retryCount: telemetry.retryCount,
+              ok: telemetry.ok,
+              ...(telemetry.errorCategory
+                ? {errorCategory: telemetry.errorCategory}
+                : {}),
+            },
+          });
+        },
       },
-    });
+    );
     const rawTools = wrapMcpToolsetWithHarness(supervised, {
       ...harnessOptions,
       observeResult: (name, result) => evidence.observe(name, result),
     });
 
     const mediaRead =
-      !domain && options.goal ? mediaReadRequest(options.goal) : undefined;
-    const approved = bindApprovalTools(rawTools, options);
-    const exposed = mediaRead ? forMediaRead(approved, mediaRead) : approved;
-    const modelTools =
-      explicitlySelected && !domain
-        ? filterToolsByAllowlist(
+      limit === 'canvas-draft' || limit === 'media-only' ? undefined : limit;
+    const baseTools = bindApprovalTools(
+      withinTurn(rawTools),
+      options,
+      async () => {
+        await authorize();
+        return options.reserve();
+      },
+    );
+    // Only the host may resolve a historical result from the first-party reader.
+    const reader = scopedTools[resultReferenceTool];
+    const mayRead =
+      !options.workflow &&
+      !explicitlySelected &&
+      reader ===
+        (advertisedTools as Record<string, unknown>)[resultReferenceTool] &&
+      resolveToolEffect(reader) === 'read' &&
+      resultReferenceTool in
+        options.policy.filterTools(
+          {[resultReferenceTool]: reader},
+          {role: 'producer'},
+        );
+    const imageReference = selection
+      ? await bindImageReference(
+          selection,
+          mayRead ? rawTools[resultReferenceTool] : undefined,
+          baseTools,
+          runId,
+          signal,
+        )
+      : undefined;
+    const exposed = imageReference?.tools ?? baseTools;
+    // A method with no declaration can use the host's matching capabilities.
+    // Explicit restrictions intersect. A missing legacy declaration stays empty.
+    const forMethod = (
+      skill: PinnedSkill,
+      tools: Record<string, unknown>,
+      sharedRead = false,
+    ) => {
+      const scope = pinnedToolScope(skill);
+      if (scope) return options.policy.restrictSkill(tools, scope, 'producer');
+      const media = options.goal && requestsMedia(options.goal);
+      // Instructions alone do not grant the project or the private canvas.
+      // Only declared companions may supply reads to a combined selection.
+      if (!media && !sharedRead) return {};
+      return Object.fromEntries(
+        Object.entries(tools).filter(([key, t]) =>
+          media
+            ? /^(?:glowloom_)?(?:catalog_models|media_list|media_reference_inspect|subject_list|subject_get|canvas_inspect|operation_(?:batch_)?(?:quote|propose)|operation_task)$/.test(
+                key,
+              )
+            : allowedInTurn(key, resolveToolEffect(t), 'draft'),
+        ),
+      );
+    };
+    const selectedMethods = explicitlySelected && !domain;
+    const sharedRead =
+      selectedMethods &&
+      packages.some(skill => pinnedToolScope(skill)?.tools.length);
+    const modelTools = selectedMethods
+      ? packages.length
+        ? packages.reduce(
+            (tools, skill) => forMethod(skill, tools, sharedRead),
             exposed,
-            packages.flatMap(pkg => pkg.allowedTools),
           )
-        : {...exposed};
-    if (!domain && !mediaRead && options.preferenceTools)
+        : {}
+      : {...exposed};
+    if (!domain && !limit && !explicitlySelected && options.preferenceTools)
       Object.assign(modelTools, options.preferenceTools);
     const hasCanvasMcpTools = Object.keys(modelTools).some(name => {
       const canon = name.replace(/^glowloom_/, '');
@@ -434,22 +553,31 @@ export async function openRunTools(options: RunToolOptions) {
       }).tools;
     }
     function forSkill(skill: PinnedSkill, nodeId: string) {
-      const tools = options.policy.restrictSkill(
-        exposed,
-        skillToolScope(skill) ?? {tools: skill.allowedTools, readOnly: false},
-        'producer',
-      );
+      const tools = forMethod(skill, exposed);
       return withReceipts(tools, 'canvas:' + nodeId);
     }
     function forTurn(intentClassification: IntentClassification | undefined) {
+      const uncertain =
+        !explicitlySelected &&
+        !limit &&
+        intentClassification &&
+        (intentClassification.needsClarification ||
+          intentClassification.primaryDomain === 'qa_chat');
+      const turnTools = uncertain
+        ? Object.fromEntries(
+            Object.entries(modelTools).filter(([key, t]) =>
+              allowedInTurn(key, resolveToolEffect(t), 'draft'),
+            ),
+          )
+        : modelTools;
       const prunedToolset =
         intentClassification && !mediaRead
           ? options.supervisor.pruneToolsForIntent(
-              modelTools,
+              turnTools,
               intentClassification,
             )
           : {
-              tools: modelTools,
+              tools: turnTools,
               totalBefore: Object.keys(modelTools).length,
               totalAfter: Object.keys(modelTools).length,
               prunedCount: 0,
@@ -459,16 +587,22 @@ export async function openRunTools(options: RunToolOptions) {
         prunedCount: prunedToolset.prunedCount,
         forProducer: (stepId: string) =>
           withReceipts(prunedToolset.tools, stepId),
-        forPlan: () => modelTools,
+        forPlan: () => turnTools,
       };
     }
     return {
       authorize,
+      async activate(skill: PinnedSkill) {
+        active.add(skill);
+        await authorize();
+      },
       close,
       internalTools,
       discoveredTools,
       modelTools,
       mediaRead,
+      imageReference,
+      limit,
       missing,
       evidence,
       hasCanvasMcpTools,

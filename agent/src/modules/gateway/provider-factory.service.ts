@@ -128,8 +128,7 @@ export class ProviderFactoryService {
           Array.isArray(payload.tools) && payload.tools.length > 0;
         if (hasTools && candidate.protocol === 'anthropic') {
           const existingChoice = payload.tool_choice as
-            | {type?: string}
-            | undefined;
+            {type?: string} | undefined;
           if (existingChoice?.type !== 'none') {
             payload.tool_choice = {
               ...(existingChoice ?? {type: 'auto'}),

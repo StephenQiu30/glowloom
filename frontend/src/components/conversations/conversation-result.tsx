@@ -18,6 +18,7 @@ export function ConversationResults({
   messages = [],
   operationID,
   operationIDs = [],
+  orderedBatch = false,
   onAdopt,
   onAdoptText,
   onReference,
@@ -27,21 +28,28 @@ export function ConversationResults({
   messages?: API.PublicMessage[];
   operationID?: string;
   operationIDs?: string[];
+  orderedBatch?: boolean;
   onAdopt?: (id: string, kind: string) => Promise<void> | void;
   onReference?: (assetID: string, kind: "image" | "video") => Promise<void>;
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onReuse?: (draft: PromptDraft) => void;
 }) {
   const ids = [
-    ...new Set([
-      ...messages.filter((p) => p.kind === "operation").map((p) => p.content),
-      ...(operationID ? [operationID] : []),
-      ...operationIDs,
-    ]),
+    ...new Set(
+      orderedBatch
+        ? operationIDs
+        : [
+            ...operationIDs,
+            ...(operationID ? [operationID] : []),
+            ...messages
+              .filter((p) => p.kind === "operation")
+              .map((p) => p.content),
+          ],
+    ),
   ].filter((id) => uuid.test(id));
   return (
     <>
-      {ids.map((id) => (
+      {ids.map((id, index) => (
         <NearViewport
           key={projectID + "/" + id}
           placeholder={
@@ -51,6 +59,9 @@ export function ConversationResults({
           <TaskDetail
             id={id}
             presentation="conversation"
+            {...(orderedBatch && ids.length > 1
+              ? { taskName: `第 ${index + 1} 项` }
+              : {})}
             resultActions
             projectID={projectID}
             {...(onAdopt ? { onAdopt } : {})}

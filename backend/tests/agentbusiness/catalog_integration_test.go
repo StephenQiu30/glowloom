@@ -35,6 +35,7 @@ func TestPublishedSkillCatalogIsVersionedAndProjectScoped(t *testing.T) {
 		{uuid.New(), "foreign-probe", "1.0.0", "project", &otherProject, true, &now, nil},
 		{uuid.New(), "private-probe", "1.0.0", "private", &projectID, true, &now, nil},
 		{uuid.New(), "draft-probe", "1.0.0", "marketplace", nil, true, nil, nil},
+		{uuid.New(), "blocked-only-here", "1.0.0", "project", &projectID, false, &now, nil},
 		{uuid.New(), "revoked-probe", "1.0.0", "marketplace", nil, true, &now, &now},
 	}
 	for _, row := range rows {
@@ -62,6 +63,26 @@ func TestPublishedSkillCatalogIsVersionedAndProjectScoped(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Only the scoped names of previously published but unavailable
+		// packages may cross the catalog boundary. No body may leak.
+		available := got[:0]
+		blocked := map[string]bool{}
+		for _, row := range got {
+			if row.Enabled {
+				available = append(available, row)
+				continue
+			}
+			if row.Body != "" || row.Description != "" || len(row.Resources) > 0 || row.ResourceHash != "" || row.Version != "" || row.SkillID != uuid.Nil || len(row.MetadataJSON) > 0 {
+				t.Fatal("revoked package data exposed")
+			}
+			blocked[row.Name] = true
+		}
+		if tc.entry != "canvas" {
+			if !blocked["revoked-probe"] || blocked["blocked-only-here"] != (tc.projectID == projectID) || blocked["catalog-probe"] || blocked["draft-probe"] || blocked["foreign-probe"] || blocked["private-probe"] {
+				t.Fatalf("incorrect disabled set for %s: %v", tc.projectID, blocked)
+			}
+		}
+		got = available
 		if tc.kind == "" {
 			if len(got) != 0 {
 				t.Fatalf("unexpected Skills for entry %q: %+v", tc.entry, got)

@@ -36,3 +36,10 @@ func AgentIntentRequests(ctx context.Context, tx, receipts *gorm.DB, run uuid.UU
 		Where("binding.root_run_id = ?", run).Order("binding.request_id").Limit(limit).Pluck("binding.request_id", &ids).Error
 	return ids, err
 }
+
+// AgentImageRuns selects original image requests, including still-pending
+// or failed ones. A later change in visibility must not change group identity.
+func AgentImageRuns(tx *gorm.DB, actor, scope, project uuid.UUID) *gorm.DB {
+	return tx.Table("ai.request").Select("run_id").
+		Where("actor_id=? AND scope_id=? AND project_id=? AND run_id IS NOT NULL AND contract->>'capability'='image.generate'", actor, scope, project)
+}

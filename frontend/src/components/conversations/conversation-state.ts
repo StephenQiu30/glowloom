@@ -47,10 +47,10 @@ function batchParameterSummary(params: unknown) {
   return details.join(" · ");
 }
 
-export function readOperationBatch(proposal?: API.ProposalView) {
-  const candidate = proposal?.candidate;
+export function readOperationBatch(proposal: unknown) {
+  if (!record(proposal)) return;
+  const candidate = proposal.candidate;
   if (
-    !proposal ||
     !record(candidate) ||
     candidate.kind !== operationBatchCandidateKind ||
     !nonBlank(proposal.proposal_id) ||
@@ -92,7 +92,7 @@ export function readOperationBatch(proposal?: API.ProposalView) {
     });
   }
   if (sum !== candidate.total_micros) return;
-  return { items, total: candidate.total_micros };
+  return { id: candidate.batch_id, items, total: candidate.total_micros };
 }
 
 export function readShotDeliveryProposal(value: unknown) {
@@ -783,6 +783,37 @@ export function readCompletedOperationIds(payload: unknown): string[] {
     }
   }
   return ids;
+}
+
+// Legacy confirmations can be in transport order. Show positions only when
+// the approval and the receipt prove identical membership and amount.
+export function orderedBatchOperationIds(
+  receipt: unknown,
+  proposal: unknown,
+): string[] | undefined {
+  const batch = readOperationBatch(proposal);
+  if (
+    !batch ||
+    !record(receipt) ||
+    receipt.batch_id !== batch.id ||
+    receipt.confirmed_count !== batch.items.length ||
+    receipt.quote_total_micros !== batch.total ||
+    !Array.isArray(receipt.items) ||
+    receipt.items.length !== batch.items.length
+  )
+    return;
+  const remaining = new Set(batch.items.map((item) => item.id));
+  for (const item of receipt.items) {
+    if (
+      !record(item) ||
+      !nonBlank(item.operation_id) ||
+      !uuidPattern.test(item.operation_id) ||
+      item.reservation_id !== item.operation_id ||
+      !remaining.delete(item.operation_id)
+    )
+      return;
+  }
+  return batch.items.map((item) => item.id);
 }
 
 export interface ConversationRun {

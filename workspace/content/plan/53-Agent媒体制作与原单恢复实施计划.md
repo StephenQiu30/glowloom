@@ -36,8 +36,8 @@
 
 | 目录 | 检查入口 | 额外核对 |
 | --- | --- | --- |
-| `agent/` | `pnpm run test --runInBand tests/media-planning.test.ts tests/pi-runtime.test.ts tests/canvas-skill-runtime.test.ts tests/session-approval.test.ts tests/temporal-approval.test.ts tests/module-boundaries.test.ts` | 同一输入对比普通、显式、自动、工作流、委派、恢复。拒绝项同时核对工具可见、调用尝试和实际效果 |
-| `backend/` | `go test -count=1 -v ./tests/agentbusiness ./tests/agentboundary`。独立 Canvas 另跑 `go test -count=1 -v ./tests/canvas -run '^TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor$'` | 各套件使用独立空库。原单、审批、输入版本、授权撤销、画布回执和钱包逐项对照。依赖未配置的跳过项单列 |
+| `agent/` | `pnpm run test --runInBand tests/run-tools.test.ts tests/media-planning.test.ts tests/pi-runtime.test.ts tests/canvas-skill-runtime.test.ts tests/session-approval.test.ts tests/temporal-approval.test.ts tests/module-boundaries.test.ts` | 同一输入对比普通、显式、自动、工作流、委派、恢复。拒绝项同时核对工具可见、调用尝试和实际效果 |
+| `backend/` | `go test -p 1 -race -count=1 -v ./tests/agentbusiness ./tests/agentboundary ./internal/app/agent ./tests/aigateway`。独立 Canvas 另跑 `go test -count=1 -v ./tests/canvas -run '^TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor$'` | 各套件使用独立空库。原单、审批、输入版本、授权撤销、画布回执和钱包逐项对照。依赖未配置的跳过项单列 |
 | `frontend/` | `pnpm run test --runInBand tests/unit/components/conversations tests/unit/components/canvas/assistant tests/unit/app/short-drama` | 浏览器在桌面及窄屏重复选择、清空、重开、播放、并发改稿与失权。组件通过不替代浏览器 |
 
 ### 4.2 共同验收记录
@@ -52,6 +52,21 @@
 | QA-MEDIA-06 · 06 | 选作参考后不发送，再采用到指定节点。丢弃提交响应后重开。重复操作，并用第二账号分别移动无关节点、修改相同字段、撤权 | 参考不写作品。实际提交最多一次，按命令找回原修订。不覆盖手改、不越权显示。需要新决定时保留候选 |
 
 **2026-12-19 证据**　[早期定向复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#agent-local-verification)与[固定提交复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)各自保留版本。QA-MEDIA-01 的隔离反例为失败，显式暂停和仅建议仍触达模拟写入口。QA-MEDIA-02～06 的上述组合未完整运行。单镜测试、独立协作和结果卡的已有部分证据见[基线](43-Agent服务Pi架构重构执行计划.md#agent-baseline-20261219)。没有真实供应商、真实账单或生产发布结论。
+
+<a id="media-reference-evidence"></a>
+
+### 4.3 首批结果引用联验
+
+2026-12-19，工作区实现，未发布。按[结果引用合同](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#media-result-reference)复跑。所有会话、模型、订单、图片和余额均为隔离测试数据。
+
+| 范围 | 操作与可复验入口 | 观察结果及边界 |
+| --- | --- | --- |
+| QA-MEDIA-01、02 | [工具装配](../../../agent/tests/run-tools.test.ts)传入作者禁令、引文、暂停、显式空清单、错图、错角色、错时长和未报价的操作 | 禁令不能被普通委派、计划或方法扩大。无授权的输入在派发前失败。单张首帧的五秒约束覆盖秒和毫秒，双帧交换及多图混用仍需点选 |
+| QA-MEDIA-03 | [业务集成](../../../backend/tests/agentbusiness/result_reference_test.go)分别批准一单两张与两单各一张。后者只交付第二单。再试同会话两组、明确引用来源、跨会话读取、提案后换版、批准后换版及删除 | 按原输出序位或原清单取到第二张。多组不猜测，指定原轮次可定位。越界或删除不回显素材标识。原回执同键可重放，旧版本重放及旧报价提交失败，新请求为零 |
+| QA-MEDIA-03、04 | [公开接口联验](../../../backend/tests/agentboundary/image_followup_test.go)使用编译后的 Agent、Go HTTP、真实 MCP、gRPC、PostgreSQL 与 Temporal。批准“生成两张车站图片”，交付两张不同的 PNG，再发“用第二张做五秒视频”，驳回新提案并重复该决定 | 脚本模型从当轮上下文取得素材，从实际工具回执取得操作号。图片供应商夹具执行一次。视频新报价的首帧匹配原序位 1、修订为正、时长为 5 秒。驳回后视频请求为零。未验证实际视频生成与播放 |
+| QA-MEDIA-03、06 | [生成详情](../../../frontend/tests/unit/components/generation/generation-dialog.test.tsx)、[会话确认](../../../frontend/tests/unit/components/conversations/conversation-thread.test.tsx)与本地 Chrome 受控接口，视口宽 1280、390。倒序回执、缺首项、失败重试、过期和引用点击 | 结果保留原编号。引用只传原素材，未触发采用。首帧预览未遮挡，详情失败或过期禁止确认，重试取得有效原报价后允许确认。浏览器未接真实供应商或线上数据 |
+
+**尚需补证。** 真实首尾帧及多参考模型、历史版本选择、三入口跨账号撤权、审批与挂起中的真实断网、已受理后响应丢失的账务核对、正式采用及冲突恢复分别按 QA-MEDIA-02～06 验收。上述联验不能作为整条链路通过的依据。
 
 ## 5. 切换、回退与待确认项
 

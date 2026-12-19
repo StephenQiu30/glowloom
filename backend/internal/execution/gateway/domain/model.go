@@ -357,12 +357,15 @@ func (p Parameter) Validate() error {
 
 // Reference identifies an owned input; URLs are resolved inside the trusted worker.
 type Reference struct {
-	ID         uuid.UUID      `json:"id"`
-	BindingID  uuid.UUID      `json:"binding_id,omitempty"`
-	Version    string         `json:"version,omitempty"`
-	Role       string         `json:"role"`
-	DurationMS int64          `json:"duration_ms,omitempty"`
-	Geometry   *VideoGeometry `json:"geometry,omitempty"`
+	// AssetRevision pins an explicitly selected result in addition to its content digest.
+	// Older quotes have only Version and keep their original representation.
+	AssetRevision int64          `json:"asset_revision,omitempty"`
+	ID            uuid.UUID      `json:"id"`
+	BindingID     uuid.UUID      `json:"binding_id,omitempty"`
+	Version       string         `json:"version,omitempty"`
+	Role          string         `json:"role"`
+	DurationMS    int64          `json:"duration_ms,omitempty"`
+	Geometry      *VideoGeometry `json:"geometry,omitempty"`
 }
 
 // MaxMediaReferences bounds the number of assets the gateway can resolve for one invocation.

@@ -1,4 +1,8 @@
 import type {Logger} from 'pino';
+import {
+  permitsCanvasWrite,
+  type TurnLimit,
+} from '../tool-calling/media-turn.policy.js';
 import {CitationVerifierService} from '../context/citation-verifier.service.js';
 import type {RunTools} from '../mcp/run-tools.service.js';
 import {
@@ -26,8 +30,23 @@ export async function prepareDelivery(
   packages: readonly PinnedSkill[],
   domain: DomainSnapshot | undefined,
   loadTarget: () => Promise<CanvasTarget | undefined>,
+  limit?: TurnLimit,
 ) {
+  const selectionRequired = domain?.contract.scope === 'canvas-selection';
+  if (!!manifest.canvas_selection !== selectionRequired)
+    throw new DomainError(
+      'domain_contract_mismatch',
+      '选区审阅需要明确的节点与画布修订。',
+    );
   const output = domain?.contract.output;
+  if (!permitsCanvasWrite(limit))
+    return {
+      output: output?.type === 'evidence-review' ? output : undefined,
+      draftKinds: new Set<never>(),
+      draftTarget: undefined,
+      instructions: undefined,
+      storyboard: undefined,
+    };
   const cardOutput = output?.type === 'canvas-cards' ? output : undefined;
   const draftKinds = domain
     ? new Set(cardOutput?.kinds ?? [])
@@ -38,12 +57,6 @@ export async function prepareDelivery(
     throw new DomainError(
       'domain_dependency_unavailable',
       '此交付需要先绑定可写画布。',
-    );
-  const selectionRequired = domain?.contract.scope === 'canvas-selection';
-  if (!!manifest.canvas_selection !== selectionRequired)
-    throw new DomainError(
-      'domain_contract_mismatch',
-      '选区审阅需要明确的节点与画布修订。',
     );
   const episode = manifest.script_episode;
   if (
@@ -188,6 +201,7 @@ export async function deliverReply(
         'domain_dependency_unavailable',
         '无法读取分镜所属画布。',
       );
+    await tools.authorize();
     signal.throwIfAborted();
     const proposal = await proposeShotField(
       discoveredTools,
@@ -212,6 +226,8 @@ export async function deliverReply(
     if (result) {
       assistantText = result.reply;
       if (result.cards.length) {
+        if (!output) await tools.authorize();
+        signal.throwIfAborted();
         const write = await writeCanvasDrafts(
           discoveredTools,
           runId,

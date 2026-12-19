@@ -1,5 +1,5 @@
 import {
-  skillToolScope,
+  pinnedToolScope,
   type PinnedSkill,
 } from '../skill/skill-definition.loader.js';
 import {
@@ -51,11 +51,7 @@ export class PlanCapabilities {
       : undefined;
     const allowed = this.policy.filterStepTools(this.tools, step);
     const tools = skill
-      ? this.policy.restrictSkill(
-          allowed,
-          skillToolScope(skill) ?? {tools: skill.allowedTools, readOnly: false},
-          step.role,
-        )
+      ? this.policy.restrictSkill(allowed, pinnedToolScope(skill), step.role)
       : step.skillName
         ? {}
         : allowed;

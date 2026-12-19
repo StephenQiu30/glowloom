@@ -1,5 +1,6 @@
 import {runIdentifier} from '../../infrastructure/identity/run-identifier.helper.js';
 import {openPinnedEvidence} from '../context/run-evidence.store.js';
+import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import type {RunTools} from '../mcp/run-tools.service.js';
 import {
   DomainError,
@@ -21,7 +22,7 @@ export async function prepareRunInput(
   runId: string,
   domain: DomainSnapshot | undefined,
   tools: Pick<RunTools, 'modelTools' | 'internalTools' | 'discoveredTools'> &
-    Partial<Pick<RunTools, 'mediaRead'>>,
+    Partial<Pick<RunTools, 'mediaRead' | 'limit' | 'imageReference'>>,
   signal: AbortSignal,
 ) {
   const {modelTools, internalTools, discoveredTools} = tools;
@@ -109,12 +110,18 @@ export async function prepareRunInput(
   const toolNames = Object.keys(modelTools);
   const references = conversationReferences(input.input, toolNames);
   if (references) userGoal += '\n\n' + references;
+  if (tools.imageReference?.context)
+    userGoal += '\n\n' + tools.imageReference.context;
   const mediaPlanning = mediaPlanningContext(
     input.manifest.media_preferences,
     toolNames,
     tools.mediaRead,
   );
-  if (mediaPlanning) userGoal += '\n\n' + mediaPlanning;
+  if (tools.limit === 'canvas-draft') {
+    userGoal += '\n\n本轮只处理指定的文字草稿。不得报价或发起媒体制作。';
+  } else if (mediaPlanning) userGoal += '\n\n' + mediaPlanning;
+  if (tools.limit === 'media-only')
+    userGoal += '\n\n本轮不改动画布或提交作品。';
   if (input.manifest.project_evidence !== undefined) {
     if (graph || cardOutput || selectionRequired)
       throw new DomainError(
@@ -141,7 +148,7 @@ export async function prepareRunInput(
     userGoal,
     source,
     shotChange:
-      field && shot?.shot_id && before
+      permitsCanvasWrite(tools.limit) && field && shot?.shot_id && before
         ? {node_id: shot.node_id, shot_id: shot.shot_id, field, before}
         : undefined,
     hasSelection: Boolean(selected || hasCanvasReferences || source),

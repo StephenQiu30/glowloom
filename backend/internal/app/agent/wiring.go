@@ -94,7 +94,7 @@ func (b *Boundary) WithCreditOperationSaga(enabled bool) *Boundary {
 func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 	b := &Boundary{Store: NewBusinessStore(database, ProvideControlAccess, time.Now), db: database}
 	b.bindings = append(append(b.businessTools(), creationTools()...), b.exportTools()...)
-	b.Store.WithReceiptValidator(verifyEvidenceReplay)
+	b.Store.WithReceiptValidator(verifyToolReplay)
 	b.bindings = append(b.bindings, evidenceTools()...)
 	b.Store.WithProposalValidator(func(tx *gorm.DB) app.DecisionValidator { return b.proposalValidator(tx) })
 	b.Capabilities.Model = model
@@ -154,6 +154,8 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 				}
 			}
 			switch name {
+			case resultReferenceTool:
+				return readResultReference(ctx, tx, s, in)
 			case batchQuoteTool:
 				return b.quoteBatch(ctx, tx, s, key, in)
 			case batchProposeTool:

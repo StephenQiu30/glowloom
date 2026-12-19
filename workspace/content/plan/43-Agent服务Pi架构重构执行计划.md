@@ -168,6 +168,25 @@ P0、P1 的保存、定位及重试可以在不派发媒体的环境完成。模
 
 R、L 是额外对照场景。用户批准、回写范围和接续方式按织光合同评审。每题先留初始对象、意图、允许和禁止效果，再核对结束时的对象差异、原回执、重开和费用。结果合格时允许不同的工具序列。
 
+<a id="agent-local-delivery"></a>
+
+### 2026-12-19 首批实现复验
+
+[文档评审版本](https://github.com/StephenQiu30/glowloom/commit/09cc24f4081050aa215b9c2dd97884a09fb22818)之后的实现使用本地隔离副本验证。下表只记录已运行的范围。阶段退出仍以[分阶段验收](#agent-stage-exits)的全部条件为准。
+
+| 阶段 | 变更及证据 | 实际边界 |
+| --- | --- | --- |
+| 0 · T-AGV2-22 | 修复格式与策略层依赖，调整 Worker 领取顺序。[正式分镜回归](../../../backend/tests/agentbusiness/storyboard_integration_test.go)经处理器及 PostgreSQL/Yjs 保存、重放、局部修改、拒绝旧证据和旧修订。[模型网关回归](../../../backend/tests/aigateway/agent_boundary_test.go)覆盖当前业务流入口、错摘要、原调用及重放 | 未恢复已删除接口。分镜处理器由测试路由装配。生产历史排查及冷启动积压验证仍需独立证据 |
+| 1 · T-AGV2-23 | [会话与工具](../../../agent/tests/run-tools.test.ts)覆盖作者原话、只读、停用、明确空权限与多方法求交。[版本目录](../../../backend/tests/agentbusiness/catalog_integration_test.go)验证停用与同名来源，旧包按原文件校验声明 | 不能由关键词、外部同名工具或引用扩大权限。未据此开放第三方方法自动执行 |
+| 2 · T-AGV2-24 | [媒体联验记录](53-Agent媒体制作与原单恢复实施计划.md#media-reference-evidence)覆盖公开对话、一单两图、两项各一图、价格、首帧、五秒约束、驳回和修订冲突 | 使用受控推理与媒体供应商。本地浏览器使用受控详情接口。未验证正式采用和实际视频质量 |
+| 3 · T-AGV2-25 | [步骤放行与恢复](48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-release-evidence)在 PostgreSQL 与 Temporal 中复验接管、停机、旧版本和原批准清单。重复决定不会产生第二次购买 | 未完成所有旧历史、真实上游丢响应、跨窗口和在途计费写入的故障注入。4A、4B、5 沿用前述门槛 |
+
+**复跑范围。** 基于隔离 PostgreSQL 18、Redis、Temporal、本地对象存储、编译后的 Agent 与独立 Canvas。测试库按套件配置，涉及共享业务库的 Go 包用 `-p 1` 串行，模型目录从空白快照启动。首次复用库时，已激活的预置模型改变了初始化前提，故障试验遗留的运行也曾混入接管计数。现以独立空库验证初始化，故障计划在测试结束时明确终结，并追加同库接管复跑。
+
+- Agent 格式、ESLint、类型、构建与 Jest 共 42 套通过。383 项通过，独立 Canvas 依赖的 1 项由 `TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor` 设置专属环境后单独通过。
+- Backend 使用 `go test -p 1 -race -count=1`，覆盖 `./tests/agentbusiness`、`./tests/agent/...`、`./tests/agentboundary`、`./internal/app/agent`、`./tests/aigateway` 共 252 个顶层用例。`./internal/app/aigateway` 另 2 项与独立 Canvas 联动 1 项通过。
+- Frontend 对话、生成、画布助手、短剧与记忆相关 Jest 共 33 套 298 项通过。类型及变更文件的 ESLint 和格式检查通过。真实付费、生产验收及未推送实现的远端 CI 均未运行。
+
 <a id="agent-baseline-20261219"></a>
 
 ### 阶段 0 的复验依据
@@ -178,7 +197,7 @@ R、L 是额外对照场景。用户批准、回写范围和接续方式按织�
 | --- | --- | --- |
 | Agent 格式、类型、构建和 Jest | 类型及构建通过。格式在 [provider-factory.service.ts](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/gateway/provider-factory.service.ts#L126-L146) 失败。Jest 321 通过、1 失败、1 跳过。[策略文件直接依赖服务](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/tool-calling/media-turn.policy.ts#L1-L4)触发[模块边界断言](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/tests/module-boundaries.test.ts#L208-L235) | 复跑 `pnpm format:check`、`pnpm typecheck`、`pnpm build` 与全部 Jest。策略只消费效果数据或纯函数。禁止放松架构断言 |
 | Backend 入口与联合边界 | 在 `backend` 分别执行 `go test -count=1 -v`，`./tests/agent/...` 24 项、`./tests/agentboundary` 10 项顶层用例通过。独立 `./tests/canvas` 的 `TestIndependentCanvasMCPCommitsAndNotifiesLiveEditor` 另拉起此前跳过的 Pi 路径并通过 | 使用物理绝对路径、已编译 Agent 和 Canvas。分别核查 MCP、WebSocket、原命令和撤权。受控模型下的链路证据与真实效果分别报告 |
-| `./tests/agentbusiness` | 68 个顶层用例 67 通过。[TestAgentStoryboardRealPostgresYjs](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/storyboard_integration_test.go#L45-L61) 调用已在 [9b3e33dd2](https://github.com/StephenQiu30/glowloom/commit/9b3e33dd2b135061cd10cf56126bcf6302d8e37d) 删除的 `canvas_storyboard_write`，首步返回 404。[画布指令重放及冲突](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/canvas_business_integration_test.go#L123-L160)、[单镜采用及导出任务幂等](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/shot_delivery_integration_test.go#L202-L233)另有通过用例 | 以现行 `canvas_commands` 重建测试动作，保留[顺序、证据过期、局部记忆和冲突断言](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/storyboard_integration_test.go#L128-L170)。逐项验证创建、同键回放、只重排、单字段修改、撤回、全局与局部约束、旧修订拒绝 |
+| `./tests/agentbusiness` | 68 个顶层用例 67 通过。[TestAgentStoryboardRealPostgresYjs](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/storyboard_integration_test.go#L45-L61) 调用已在 [9b3e33dd2](https://github.com/StephenQiu30/glowloom/commit/9b3e33dd2b135061cd10cf56126bcf6302d8e37d) 删除的 `canvas_storyboard_write`，首步返回 404。[画布指令重放及冲突](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/canvas_business_integration_test.go#L123-L160)、[单镜采用及导出任务幂等](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/shot_delivery_integration_test.go#L202-L233)另有通过用例 | 以正式分镜处理器重建测试动作。通用 `canvas_commands` 继续拒绝改写正式分镜，保留[顺序、证据过期、局部记忆和冲突断言](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/tests/agentbusiness/storyboard_integration_test.go#L128-L170)。逐项验证创建、同键回放、只重排、单字段修改、撤回、全局与局部约束、旧修订拒绝 |
 | 前端与工具对照 | 会话、助手、短剧和记忆定向 Jest 31 套 203 项通过。[17 组装配、8 组 Pi 对照](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)中 3 次到达模拟写入口 | 单测、隔离联验和真实页面单列。阶段 0 可重现旧缺口，阶段 1 须消除越界尝试。真实供应商、实际扣费、生产切换和匿名作品评审未运行 |
 
 每次复测附提交、依赖版本、入口、角色、样本、原操作与回执、预期及实际、失败与未运行原因。按明确目标统计定位正确数，按故障注入点统计无重复恢复数，按要求双交付的作品统计实际可播且工程可编辑数。缺项保留在分母，待核数量和时长另列。以下各日期的记录只对当时版本有效。

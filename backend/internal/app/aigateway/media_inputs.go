@@ -48,6 +48,9 @@ func (r *Runtime) referenceFact(ctx context.Context, tx *gorm.DB, a identity.Pri
 	if err != nil {
 		return ref, fact, err
 	}
+	if ref.AssetRevision != 0 && (bound || ref.AssetRevision != asset.Revision) {
+		return ref, fact, domain.ErrConflict
+	}
 	if !bound {
 		if ref.Version != "" && ref.Version != asset.SHA256 && ref.Version != strconv.FormatInt(asset.Revision, 10) {
 			return ref, fact, domain.ErrConflict
@@ -60,6 +63,35 @@ func (r *Runtime) referenceFact(ctx context.Context, tx *gorm.DB, a identity.Pri
 	}
 	return ref, fact, nil
 }
+
+// Check the selected revision before proposal, approval and admission. A change
+// to the asset can invalidate consent even if the original bytes stayed the same.
+func verifySelectedRevisions(ctx context.Context, tx *gorm.DB, project uuid.UUID, raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var refs []domain.Reference
+	if json.Unmarshal(raw, &refs) != nil || len(refs) > domain.MaxMediaReferences {
+		return domain.ErrInvalid
+	}
+	for _, ref := range refs {
+		if ref.AssetRevision == 0 {
+			continue
+		}
+		asset, err := pgmedia.NewStore(tx).LockProviderInputAsset(ctx, ref.ID, &project)
+		if errors.Is(err, media.ErrNotFound) {
+			return domain.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		if ref.BindingID != uuid.Nil || ref.AssetRevision != asset.Revision || ref.Version != asset.SHA256 {
+			return domain.ErrConflict
+		}
+	}
+	return nil
+}
+
 func (r *Runtime) freezeReferences(ctx context.Context, tx *gorm.DB, a identity.Principal, p uuid.UUID, model domain.Model, refs []domain.Reference) ([]domain.Reference, error) {
 	if len(refs) > model.MediaReferenceLimit() {
 		return nil, domain.ErrInvalid

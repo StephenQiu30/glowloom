@@ -80,6 +80,7 @@ export interface CanvasSceneAppliedEvent {
 
 export interface CanvasBridgeOptions {
   verifyScene?: boolean;
+  checkInput?: (toolName: string, input: unknown) => void;
   runId: string;
   reserveToolStep?: (toolName: string) => Promise<BudgetReservation>;
   observeResult?: (toolName: string, result: unknown) => unknown;
@@ -519,6 +520,7 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
     wrapped[toolName] = {
       ...tool,
       execute: async (input: Record<string, unknown>, context?: unknown) => {
+        options.checkInput?.(canon, input);
         await reserveToolStep(options, toolName);
 
         if (isCanvasWrite && externalConflict) {

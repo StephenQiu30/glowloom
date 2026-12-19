@@ -163,6 +163,31 @@ func TestBatchConfirmationSelectionIsImmutableAndInsufficientFundsRollBackAllChi
 	}
 }
 
+func TestMediaTaskRetainsQuotedOutputLimit(t *testing.T) {
+	db, store, _, actor := fixture(t)
+	project := entrypointProject(t, db, actor)
+	entrypointSession(t, db, actor)
+	const adapter, upstream = "volcengine_ark", "doubao-seedream-5-0-pro-260628"
+	d := mediaDispatch(t, adapter, "image.generate", "text2image", upstream)
+	m := d.Call.Model
+	m.Name, m.PurchaseCap = "group-"+uuid.NewString(), 10_000_000
+	m.Price.Request = 0
+	m.Price.Source = &domain.PriceSource{Adapter: adapter, Upstream: upstream}
+	m.Price.MediaTariff = &domain.MediaTariff{Meter: domain.ArkImagePixels, MaxQuantity: 8,
+		Image: &domain.ImagePixelTariff{GroupMax: 4, Tiers: []domain.ImagePixelTier{{UnitPrice: "0.30"}}, ReferenceUnitPrice: "0.02"}}
+	m.Parameters = map[string]domain.Parameter{"size": {Type: "string", Default: json.RawMessage(`"1K"`)}}
+	require.NoError(t, store.PublishModel(t.Context(), m))
+	c := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db}}
+	q, err := c.Quote(t.Context(), actor, project, "group", operationhttp.QuoteItemRequest{
+		ModelKey: m.Name, Capability: m.Capability, Mode: "text2image", Prompt: "group", Params: json.RawMessage(`{"size":"1K"}`), OutputCount: 3,
+	})
+	require.NoError(t, err)
+	detail, err := c.Task(t.Context(), actor, project, q.OperationID)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, detail.OutputCount)
+	require.Empty(t, detail.Outputs)
+}
+
 func TestRebuiltMediaHistoryPublicationAndSubjectPickerUseFormalNewOutput(t *testing.T) {
 	db, store, _, a := fixture(t)
 	pid := entrypointProject(t, db, a)

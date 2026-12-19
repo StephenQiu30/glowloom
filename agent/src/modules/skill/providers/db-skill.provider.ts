@@ -8,6 +8,8 @@ import type {
 
 export interface RemoteSkillRecord {
   name: string;
+  enabled?: boolean;
+  resourceHash?: string;
   sourceKind: SkillSourceKind;
   body: string;
   resources?: Record<string, string>;
@@ -31,21 +33,38 @@ export class DbSkillProvider implements SkillProvider {
   ) {}
 
   async list(projectId?: string): Promise<DynamicSkillPackage[]> {
+    return (await this.catalog(projectId)).packages;
+  }
+
+  async catalog(projectId?: string) {
     const records = await this.fetcher(projectId);
+    const blocked = new Set<string>();
     const packages: DynamicSkillPackage[] = [];
     for (const record of records) {
+      if (record.enabled === false) {
+        blocked.add(record.name);
+        continue;
+      }
       try {
         const files = new Map<string, Buffer>();
         files.set('SKILL.md', Buffer.from(record.body, 'utf8'));
         for (const [relPath, encoded] of Object.entries(
           record.resources ?? {},
         )) {
+          if (relPath === 'SKILL.md')
+            throw new Error('Skill body must not be shadowed by a resource');
           files.set(relPath, Buffer.from(encoded, 'base64'));
         }
-        packages.push(
-          this.parser.parsePackage(record.name, files, record.sourceKind),
+        const pkg = this.parser.parsePackage(
+          record.name,
+          files,
+          record.sourceKind,
         );
+        if (record.resourceHash && record.resourceHash !== pkg.digest)
+          throw new Error('Published Skill digest mismatch');
+        packages.push(pkg);
       } catch (error: unknown) {
+        blocked.add(record.name);
         this.logger?.warn(
           {
             skill: record.name,
@@ -55,6 +74,6 @@ export class DbSkillProvider implements SkillProvider {
         );
       }
     }
-    return packages;
+    return {packages: packages.filter(pkg => !blocked.has(pkg.name)), blocked};
   }
 }

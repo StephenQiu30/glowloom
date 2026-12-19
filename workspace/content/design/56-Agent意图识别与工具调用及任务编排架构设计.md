@@ -367,7 +367,17 @@ gRPC 管理 Run、授权上下文与模型/计费控制；MCP 暴露模型可调
 
 **只读计划接入边界**。运行时的 `startReadPlan` 采用 `stage-dag/{runId}/{planId}/{version}` 标识工作流。相同身份必须匹配已冻结的项目、节点顺序、依赖、Skill 标识和能力声明摘要。运行中重投连接原执行，完成后读取原结果。每次最多六个节点，只接受明确标记为安全或幂等的 v1 读取。Worker 注册的读取函数按 Run 回源校验授权与资源版本，向下游传结果引用。History 不接收原文和业务异常详情。该入口用于只读联验。启用 Temporal 的常规计划通过独立的 `sessionPlanWorkflow` 调度。
 
+<a id="session-release-contract"></a>
+
 **会话执行边界。** 启用 Temporal 时，`sessionPlanWorkflow` 唯一决定可放行步骤。Activity 核验冻结摘要、放行并等待结果，持有效租约的 Session 执行 Pi 与实际工具。Session 不再独立选择另一批就绪步骤。只读可并行，同目标写入串行。无 Temporal 的本地调度只能在准入时选定。禁止故障时切换调度者重放在途写入。每次最多六个技术步骤，与制作阶段数及镜头数分别计量。
+
+**持久步骤领取。** 沿用 [Temporal TypeScript SDK](https://github.com/temporalio/sdk-typescript) 的 Workflow、Activity 与 Worker，仓库锁定 1.28.0。项目在既有计划检查点上增加以下约束，工作流名称、输入摘要、Activity 参数、事件及业务幂等键保持原合同。
+
+1. [工作流](../../../agent/src/modules/orchestration/temporal/workflows/stage-dag.workflow.ts)按冻结依赖放行，Activity 校验项目、运行、计划、版本、步骤及能力摘要，只将已放行的槽位从 `pending` 改为 `ready`。旧版本不能放行新计划的步骤。
+2. [会话](../../../agent/src/modules/session/session-plan.service.ts)只读取当次租约下当前版本的 `ready` 标识。[执行器](../../../agent/src/modules/orchestration/task-orchestrator.service.ts)验证身份、依赖和只读并行条件，不能自行补齐同层的其他步骤。领取在 [检查点事务](../../../agent/src/modules/session/plan-checkpoint.repository.ts)中核对数据库时间、租约和原状态后完成。结果与操作回执仍归原步骤。
+3. 步骤重复、未知、依赖不满足或读写混发时拒绝整次放行。工作流终止、换主或重规划后，旧领取失败。只读步骤失败可按原规则有限重规划，未知写入先向业务所有者查原操作。回退先暂停新长计划，由兼容 Worker 处理原历史，禁止切到本地重新执行。
+
+**工具及方法兼容。** [本轮动作限制](../../../agent/src/modules/tool-calling/media-turn.policy.ts)先按创作者原话收紧，再与授权工具、冻结方法和执行角色求交。审批和计费确认由宿主交给 Go。方法显式空清单保持为空。历史快照只有在原包可校验时才能恢复省略声明的语义。Go 目录保留已发布后停用的同名占位，Agent 拒绝被撤销或摘要不符的包，禁止回退到低优先级同名方法。恢复前重新核验当前授权。[MCP 及媒体合同](57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#media-result-reference)。
 
 ```mermaid
 sequenceDiagram

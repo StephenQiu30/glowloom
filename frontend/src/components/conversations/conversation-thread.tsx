@@ -62,6 +62,7 @@ import {
   operationBatchCandidateKind,
   readCanvasSceneApplied,
   readCompletedOperationIds,
+  orderedBatchOperationIds,
   readMemoryUpdates,
   readOperationBatch,
   readShotDeliveryProposal,
@@ -277,17 +278,6 @@ export function ConversationThread({
                 typeof domain?.title === "string"
                   ? [domain.title]
                   : runBuiltinSkillLabels(s.manifest, c.skills);
-              const delivery = readShotDeliveryProposal(
-                state.proposal?.candidate,
-              );
-              const batch = readOperationBatch(state.proposal);
-              const proposedOperation = state.proposal?.candidate.operation_id;
-              const proposedCost = state.proposal?.candidate.quote_detail;
-              const isBatch =
-                state.proposal?.candidate.kind === operationBatchCandidateKind;
-              const unreadableDelivery =
-                state.proposal?.candidate.kind === shotDeliveryCandidateKind &&
-                !delivery;
               const unknownApproval = isApprovalOutcomeUnknown(state);
               const needsReconciliation =
                 state.status === "needs_reconciliation" ||
@@ -326,8 +316,13 @@ export function ConversationThread({
                   : persistedMemoryUpdates;
               const taskPlan =
                 run.taskPlan ?? readTaskPlan(completedPayload?.task_plan);
+              const approvedOrder = orderedBatchOperationIds(
+                completedPayload,
+                s.events?.findLast((e) => e.event_type === "approval.required")
+                  ?.payload ?? state.proposal,
+              );
               const completedOperationIds =
-                readCompletedOperationIds(completedPayload);
+                approvedOrder ?? readCompletedOperationIds(completedPayload);
               const canvasScene =
                 run.lastCanvasScene ??
                 (persistedScenePayload &&
@@ -798,6 +793,7 @@ export function ConversationThread({
                           projectID={projectID}
                           messages={run.messages}
                           operationIDs={completedOperationIds}
+                          orderedBatch={!!approvedOrder}
                           onAdopt={onAdoptResult}
                           onAdoptText={onAdoptText}
                           onReference={onReference}
@@ -846,152 +842,13 @@ export function ConversationThread({
                         )}
                         {state.status === "waiting_approval" &&
                         state.proposal ? (
-                          <Card size="sm" role="group" aria-label="创作确认">
-                            <CardHeader>
-                              <CardTitle>
-                                {isBatch ? "请确认生成清单" : "请确认创作方案"}
-                              </CardTitle>
-                            </CardHeader>
-                            <CardContent className="flex flex-col gap-3">
-                              <GenerationReminder
-                                reasons={
-                                  state.proposal.candidate.reminder_reasons
-                                }
-                              />
-                              {!isBatch &&
-                                !delivery &&
-                                isProjectID(proposedOperation) && (
-                                  <TaskDetail
-                                    id={proposedOperation}
-                                    projectID={projectID}
-                                    presentation="quote"
-                                  />
-                                )}
-                              {batch ? (
-                                <ol
-                                  aria-label="待确认的生成任务"
-                                  className="divide-y"
-                                >
-                                  {batch.items.map((item) => {
-                                    const label = creationModeLabel(item.mode);
-                                    return (
-                                      <li
-                                        key={item.id}
-                                        className="space-y-1 py-2 text-sm"
-                                      >
-                                        <div className="flex items-baseline justify-between gap-3">
-                                          <span className="min-w-0 font-medium wrap-anywhere">
-                                            {typeof label === "string"
-                                              ? label
-                                              : item.mode}{" "}
-                                            · {item.model}
-                                          </span>
-                                          <span className="shrink-0 tabular-nums">
-                                            {money(item.quote)}
-                                          </span>
-                                        </div>
-                                        <p className="wrap-anywhere whitespace-pre-wrap">
-                                          {item.prompt}
-                                        </p>
-                                        {item.parameters && (
-                                          <p className="text-xs wrap-anywhere text-muted-foreground">
-                                            {item.parameters}
-                                          </p>
-                                        )}
-                                      </li>
-                                    );
-                                  })}
-                                </ol>
-                              ) : isBatch ? (
-                                <Alert role="alert">
-                                  <AlertDescription>
-                                    生成清单或报价不完整，请驳回后重新生成。
-                                  </AlertDescription>
-                                </Alert>
-                              ) : delivery ? (
-                                <>
-                                  <div className="aspect-video max-w-md overflow-hidden rounded-lg">
-                                    <ProjectMediaPreview
-                                      projectID={projectID}
-                                      id={delivery.assetID}
-                                      kind="video"
-                                      large
-                                      interactive
-                                    />
-                                  </div>
-                                  <p className="text-sm">
-                                    裁剪起点 {delivery.sourceStartMS / 1000} 秒
-                                    · 时长 {delivery.durationMS / 1000} 秒
-                                  </p>
-                                  <p className="text-sm">
-                                    {delivery.aspectRatio} · {delivery.fps} fps
-                                    · {delivery.format} 工程
-                                  </p>
-                                </>
-                              ) : unreadableDelivery ? (
-                                <Alert role="alert">
-                                  <AlertDescription>
-                                    制作方案暂时无法读取，请重新生成方案。
-                                  </AlertDescription>
-                                </Alert>
-                              ) : null}
-                              {batch ? (
-                                <p className="text-sm font-medium tabular-nums">
-                                  预计预留合计 {money(batch.total)}
-                                </p>
-                              ) : (
-                                !isBatch &&
-                                (isProjectID(proposedOperation) &&
-                                proposedCost &&
-                                typeof proposedCost === "object" &&
-                                !Array.isArray(proposedCost) ? (
-                                  <div className="text-sm text-muted-foreground">
-                                    <QuoteCostDetail
-                                      amount={state.proposal.quote_micros}
-                                      detail={proposedCost}
-                                      summaryOnly
-                                    />
-                                  </div>
-                                ) : (
-                                  <p className="text-sm text-muted-foreground">
-                                    {delivery
-                                      ? "采用与导出不新增生成费用"
-                                      : typeof state.proposal.quote_micros ===
-                                          "number"
-                                        ? `预计费用 ${money(state.proposal.quote_micros)}`
-                                        : "费用以正式报价为准"}
-                                  </p>
-                                ))
-                              )}
-                            </CardContent>
-                            <CardFooter className="flex-wrap gap-2">
-                              <Button
-                                size="sm"
-                                disabled={
-                                  !writable ||
-                                  !latest ||
-                                  c.stopping ||
-                                  unreadableDelivery ||
-                                  (isBatch && !batch)
-                                }
-                                onClick={() => void c.command("approve")}
-                              >
-                                {batch
-                                  ? `确认全部 ${batch.items.length} 项`
-                                  : isProjectID(proposedOperation)
-                                    ? "确认生成"
-                                    : "批准方案"}
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={!writable || !latest || c.stopping}
-                                onClick={() => void c.command("reject")}
-                              >
-                                驳回方案
-                              </Button>
-                            </CardFooter>
-                          </Card>
+                          <CreationApproval
+                            key={`${projectID}/${state.proposal.proposal_id}/${state.proposal.candidate_hash}`}
+                            proposal={state.proposal}
+                            projectID={projectID}
+                            disabled={!writable || !latest || c.stopping}
+                            command={c.command}
+                          />
                         ) : null}
                         {state.status === "paused" && latest ? (
                           <Button
@@ -1188,6 +1045,168 @@ function DraftDeliveryLinks({
           />
         )}
     </nav>
+  );
+}
+
+function CreationApproval({
+  proposal,
+  projectID,
+  disabled,
+  command,
+}: {
+  proposal: API.ProposalView;
+  projectID: string;
+  disabled: boolean;
+  command: ConversationController["command"];
+}) {
+  const [quoteReady, setQuoteReady] = useState(false);
+  const delivery = readShotDeliveryProposal(proposal.candidate);
+  const batch = readOperationBatch(proposal);
+  const proposedOperation = proposal.candidate.operation_id;
+  const proposedCost = proposal.candidate.quote_detail;
+  const isBatch = proposal.candidate.kind === operationBatchCandidateKind;
+  const unreadableDelivery =
+    proposal.candidate.kind === shotDeliveryCandidateKind && !delivery;
+
+  const needsQuote =
+    !isBatch && !delivery && Object.hasOwn(proposal.candidate, "operation_id");
+  const single = needsQuote && isProjectID(proposedOperation);
+  return (
+    <Card size="sm" role="group" aria-label="创作确认">
+      <CardHeader>
+        <CardTitle>{isBatch ? "请确认生成清单" : "请确认创作方案"}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <GenerationReminder reasons={proposal.candidate.reminder_reasons} />
+        {needsQuote && !single && (
+          <Alert role="alert">
+            <AlertDescription>暂时无法读取生成内容</AlertDescription>
+          </Alert>
+        )}
+        {single && (
+          <TaskDetail
+            id={proposedOperation}
+            projectID={projectID}
+            presentation="quote"
+            expectedQuoteMicros={proposal.quote_micros}
+            onAvailabilityChange={setQuoteReady}
+          />
+        )}
+        {batch ? (
+          <ol aria-label="待确认的生成任务" className="divide-y">
+            {batch.items.map((item) => {
+              const label = creationModeLabel(item.mode);
+              return (
+                <li key={item.id} className="space-y-1 py-2 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 font-medium wrap-anywhere">
+                      {typeof label === "string" ? label : item.mode} ·{" "}
+                      {item.model}
+                    </span>
+                    <span className="shrink-0 tabular-nums">
+                      {money(item.quote)}
+                    </span>
+                  </div>
+                  <p className="wrap-anywhere whitespace-pre-wrap">
+                    {item.prompt}
+                  </p>
+                  {item.parameters && (
+                    <p className="text-xs wrap-anywhere text-muted-foreground">
+                      {item.parameters}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        ) : isBatch ? (
+          <Alert role="alert">
+            <AlertDescription>
+              生成清单或报价不完整，请驳回后重新生成。
+            </AlertDescription>
+          </Alert>
+        ) : delivery ? (
+          <>
+            <div className="aspect-video max-w-md overflow-hidden rounded-lg">
+              <ProjectMediaPreview
+                projectID={projectID}
+                id={delivery.assetID}
+                kind="video"
+                large
+                interactive
+              />
+            </div>
+            <p className="text-sm">
+              裁剪起点 {delivery.sourceStartMS / 1000} 秒 · 时长{" "}
+              {delivery.durationMS / 1000} 秒
+            </p>
+            <p className="text-sm">
+              {delivery.aspectRatio} · {delivery.fps} fps · {delivery.format}{" "}
+              工程
+            </p>
+          </>
+        ) : unreadableDelivery ? (
+          <Alert role="alert">
+            <AlertDescription>
+              制作方案暂时无法读取，请重新生成方案。
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {batch ? (
+          <p className="text-sm font-medium tabular-nums">
+            预计预留合计 {money(batch.total)}
+          </p>
+        ) : (
+          !isBatch &&
+          (isProjectID(proposedOperation) &&
+          proposedCost &&
+          typeof proposedCost === "object" &&
+          !Array.isArray(proposedCost) ? (
+            <div className="text-sm text-muted-foreground">
+              <QuoteCostDetail
+                amount={proposal.quote_micros}
+                detail={proposedCost}
+                summaryOnly
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {delivery
+                ? "采用与导出不新增生成费用"
+                : typeof proposal.quote_micros === "number"
+                  ? `预计费用 ${money(proposal.quote_micros)}`
+                  : "费用以正式报价为准"}
+            </p>
+          ))
+        )}
+      </CardContent>
+      <CardFooter className="flex-wrap gap-2">
+        <Button
+          size="sm"
+          disabled={
+            disabled ||
+            (needsQuote && !quoteReady) ||
+            unreadableDelivery ||
+            (isBatch && !batch)
+          }
+          onClick={() => void command("approve")}
+        >
+          {batch
+            ? `确认全部 ${batch.items.length} 项`
+            : isProjectID(proposedOperation)
+              ? "确认生成"
+              : "批准方案"}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          onClick={() => void command("reject")}
+        >
+          驳回方案
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }
 

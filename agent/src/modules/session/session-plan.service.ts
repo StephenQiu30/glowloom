@@ -26,6 +26,7 @@ interface SessionPlanOptions {
 
 export class SessionPlanService implements PlanProgress {
   private finished?: Promise<string>;
+  private dispatchStopped = true;
   constructor(private readonly options: SessionPlanOptions) {}
 
   current: TaskPlanSnapshot | undefined;
@@ -109,7 +110,38 @@ export class SessionPlanService implements PlanProgress {
       await this.options.repository.freeze(this.options.owner, plan, dispatch),
     );
     const current = await this.options.start(dispatch);
-    this.finished = current.result().catch(() => 'unavailable');
+    const finished = current.result().catch(() => 'unavailable');
+    this.finished = finished;
+    this.dispatchStopped = false;
+    // A previous plan may finish after its replacement was activated.
+    void finished.then(() => {
+      if (this.finished === finished) this.dispatchStopped = true;
+    });
+  }
+
+  // A local plan never acquires a durable dispatcher on retry. A durable plan
+  // can only consume rows released by its original Workflow and version.
+  get released() {
+    return this.options.start ? this.waitForRelease.bind(this) : undefined;
+  }
+
+  private async waitForRelease(planId: string, version: number) {
+    const {repository, owner, runId, signal} = this.options;
+    if (
+      !this.finished ||
+      this.current?.planId !== planId ||
+      this.current.version !== version
+    )
+      throw new Error('plan_dispatch_stopped');
+    const current = this.finished;
+    while (!this.dispatchStopped && this.finished === current) {
+      signal.throwIfAborted();
+      const ids = await repository.released(runId, owner, planId, version);
+      if (this.dispatchStopped || this.finished !== current) break;
+      if (ids.length) return ids;
+      await delay(100, undefined, {signal});
+    }
+    throw new Error('plan_dispatch_stopped');
   }
 
   async update(plan: TaskPlanSnapshot, step: TaskPlanStep, output?: string) {
@@ -121,26 +153,11 @@ export class SessionPlanService implements PlanProgress {
         ...planStepProgress(step),
       });
     if (step.status === 'waiting_approval') return;
-    if (step.status === 'running') {
-      for (;;) {
-        this.options.signal.throwIfAborted();
-        const row = await this.options.repository.state(
-          this.options.runId,
-          plan.planId,
-          plan.version,
-          step.stepId,
-        );
-        if (row.state === 'ready') break;
-        if (
-          row.state !== 'pending' ||
-          (await Promise.race([
-            this.finished!,
-            delay(100, false, {signal: this.options.signal}),
-          ]))
-        )
-          throw new Error('plan_dispatch_stopped');
-      }
-    }
+    if (
+      (step.status === 'running' || step.status === 'skipped') &&
+      this.dispatchStopped
+    )
+      throw new Error('plan_dispatch_stopped');
     await this.options.publish(
       await this.options.repository.transition(
         this.options.runId,
@@ -166,7 +183,16 @@ export class SessionPlanService implements PlanProgress {
   }
 
   async settle() {
-    if (this.finished) await Promise.race([this.finished, delay(2500)]);
+    if (!this.finished) return;
+    const timeout = new AbortController();
+    try {
+      await Promise.race([
+        this.finished,
+        delay(2500, undefined, {signal: timeout.signal}),
+      ]);
+    } finally {
+      timeout.abort();
+    }
   }
 
   async finish() {

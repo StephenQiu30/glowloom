@@ -62,6 +62,8 @@ func (h *Handler) Register(group *gin.RouterGroup) {
 
 // QuoteMediaInput preserves ordered, project-owned reference roles.
 type QuoteMediaInput struct {
+	// ExpectedRevision comes from a verified business reference, never a public request.
+	ExpectedRevision int64      `json:"-"`
 	Role             string     `json:"role"`
 	MediaAssetID     uuid.UUID  `json:"media_asset_id"`
 	SubjectBindingID *uuid.UUID `json:"subject_binding_id,omitempty"`

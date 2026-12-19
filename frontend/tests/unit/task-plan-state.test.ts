@@ -3,6 +3,7 @@ import {
   applyPlanStepUpdate,
   mergeRun,
   readCompletedOperationIds,
+  orderedBatchOperationIds,
   readIntentClassified,
   readTaskPlan,
   type ConversationRun,
@@ -179,6 +180,60 @@ describe("conversation task plan & intent state", () => {
       ],
     });
     expect(terminal.taskPlan).toEqual(current.taskPlan);
+  });
+
+  it("restores only the exact approved batch order across receipt replays", () => {
+    const ids = [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222",
+    ];
+    const items = ids.map((operation_id) => ({
+      operation_id,
+      model_key: "m",
+      mode: "text2image",
+      final_prompt: "雨夜",
+      price_version: "1",
+      canvas_revision: 0,
+      quote_micros: 1,
+    }));
+    const approval = {
+      proposal_id: "p",
+      candidate_hash: "hash",
+      quote_micros: 2,
+      budget_micros: 2,
+      candidate: {
+        batch_id: "group",
+        kind: "operation_batch",
+        total_micros: 2,
+        canvas_revision: 0,
+        items,
+      },
+    };
+    const result = {
+      batch_id: "group",
+      confirmed_count: 2,
+      quote_total_micros: 2,
+      items: ids
+        .map((operation_id) => ({ operation_id, reservation_id: operation_id }))
+        .reverse(),
+    };
+    expect(orderedBatchOperationIds(result, approval)).toEqual(ids);
+    for (const invalid of [
+      { ...result, batch_id: "another" },
+      { ...result, confirmed_count: 1 },
+      { ...result, quote_total_micros: 1 },
+      { ...result, items: result.items.slice(1) },
+      { ...result, items: [result.items[0], result.items[0]] },
+      {
+        ...result,
+        items: [
+          result.items[0],
+          { ...result.items[1], reservation_id: ids[1] },
+        ],
+      },
+    ])
+      expect(orderedBatchOperationIds(invalid, approval)).toBeUndefined();
+    expect(orderedBatchOperationIds(result, undefined)).toBeUndefined();
   });
 
   it("extracts confirmed single and batch operation IDs from run.completed payload", () => {

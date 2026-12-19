@@ -120,6 +120,12 @@ func (b *Boundary) quoteBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, 
 	if err := decode(in.Input, &input); err != nil {
 		return domain.CallResult{}, err
 	}
+	for _, item := range input.Items {
+		// A follow-up binds one selected image to a fresh individual quote.
+		if item.ResultReference != nil {
+			return domain.CallResult{}, domain.ErrInvalid
+		}
+	}
 	items, err := gatewayItems(ctx, tx, s, in.Grant.RootRunID, input.Items)
 	if err != nil {
 		return domain.CallResult{}, err

@@ -67,7 +67,7 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 	name, mode, text, params := in.ModelKey, in.Mode, in.Prompt, in.Params
 	refs := []domain.Reference{}
 	for _, item := range in.MediaInputs {
-		ref := domain.Reference{ID: item.MediaAssetID, Role: item.Role}
+		ref := domain.Reference{ID: item.MediaAssetID, Role: item.Role, AssetRevision: item.ExpectedRevision}
 		if item.SubjectBindingID != nil {
 			ref.BindingID = *item.SubjectBindingID
 		}

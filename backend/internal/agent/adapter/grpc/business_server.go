@@ -148,7 +148,8 @@ func (s *BusinessServer) ExecuteDirectCreation(ctx context.Context, req *agentpb
 	return response, nil
 }
 
-// ListProjectSkills returns enabled, non-revoked builtin, marketplace, and project Skills from PostgreSQL.
+// ListProjectSkills returns authorized packages and name-only disabled entries.
+// A disabled entry never carries a version, body or project resource.
 func (s *BusinessServer) ListProjectSkills(ctx context.Context, req *agentpb.ListProjectSkillsRequest) (*agentpb.ListProjectSkillsResponse, error) {
 	if s.skills == nil {
 		return nil, status.Error(codes.Unavailable, "skill catalog store unavailable")
@@ -167,6 +168,10 @@ func (s *BusinessServer) ListProjectSkills(ctx context.Context, req *agentpb.Lis
 	}
 	out := make([]*agentpb.ProjectSkillEntry, 0, len(records))
 	for _, rec := range records {
+		if !rec.Enabled {
+			out = append(out, &agentpb.ProjectSkillEntry{Name: rec.Name})
+			continue
+		}
 		title := rec.Name
 		if len(rec.MetadataJSON) > 0 {
 			var meta struct {

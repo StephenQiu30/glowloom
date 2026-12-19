@@ -78,7 +78,7 @@ export interface AgentHybridServer {
 }
 
 /**
- * Boots the NestJS 11 Hybrid Agent Server:
+ * Boots the NestJS 12 Hybrid Agent Server:
  * - Fastify 5 HTTP listener (health probes `/healthz`, `/readyz`)
  * - `@nestjs/microservices` gRPC listener (`ts-proto` strongly-typed services)
  */
@@ -92,6 +92,7 @@ export async function startAgentHybridServer(options: {
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
   directCreation?: DirectCreationAdmission;
+  startupSignal?: AbortSignal;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
 }): Promise<AgentHybridServer> {
   const healthState: HealthDrainState = {draining: false};
@@ -110,28 +111,31 @@ export async function startAgentHybridServer(options: {
     new FastifyAdapter({logger: false}),
     {logger: false},
   );
-  await options.configureApplication?.(app);
-
-  app.connectMicroservice<MicroserviceOptions>({
-    transport: Transport.GRPC,
-    options: {
-      package: protobufPackage,
-      protoPath: resolveRuntimeProtoPath(),
-      url: options.grpcAddr,
-      maxReceiveMessageLength: maxGrpcMessageBytes,
-      maxSendMessageLength: maxGrpcMessageBytes,
-      loader: {
-        keepCase: true,
-        longs: String,
-        enums: String,
-        defaults: false,
-        oneofs: true,
-      },
-    },
-  });
-
   try {
+    options.startupSignal?.throwIfAborted();
+    await options.configureApplication?.(app);
+    options.startupSignal?.throwIfAborted();
+
+    app.connectMicroservice<MicroserviceOptions>({
+      transport: Transport.GRPC,
+      options: {
+        package: protobufPackage,
+        protoPath: resolveRuntimeProtoPath(),
+        url: options.grpcAddr,
+        maxReceiveMessageLength: maxGrpcMessageBytes,
+        maxSendMessageLength: maxGrpcMessageBytes,
+        loader: {
+          keepCase: true,
+          longs: String,
+          enums: String,
+          defaults: false,
+          oneofs: true,
+        },
+      },
+    });
+
     await app.startAllMicroservices();
+    options.startupSignal?.throwIfAborted();
     await app.listen(options.httpPort, options.httpHost);
   } catch (error) {
     await app.close();
@@ -157,11 +161,13 @@ export async function startAgentHybridServer(options: {
 }
 
 /**
- * Production process entrypoint for Glowloom Agent (NestJS 11 + Fastify 5 + gRPC Hybrid).
+ * Production process entrypoint for Glowloom Agent (NestJS 12 + Fastify 5 + gRPC Hybrid).
  */
 export async function bootstrapAgentProcess(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
+  const startupController = new AbortController();
+  const startupSignal = startupController.signal;
   const config = loadConfig(env);
   const logger = createAgentLogger(config.logLevel);
   const prompts = new PromptRegistry(config.langfuse, logger);
@@ -242,7 +248,7 @@ export async function bootstrapAgentProcess(
       if (closing) return;
     }
 
-    service = new SessionService({
+    const session = new SessionService({
       store: new SessionStore(dbBundle.db, {
         maxModelRequests: config.maxModelRequests,
         maxToolSteps: config.maxToolSteps,
@@ -280,19 +286,7 @@ export async function bootstrapAgentProcess(
       chunkTimeoutMs: config.chunkTimeoutMs,
     });
 
-    if (temporal) {
-      const worker = await temporal.startWorker(service);
-      void worker.done.catch((error: unknown) => {
-        logger.error(
-          {err: error instanceof Error ? error.message : String(error)},
-          'Temporal Worker stopped',
-        );
-        process.exitCode = 1;
-        onSignal();
-      });
-      if (closing) return;
-    }
-
+    service = session;
     const gatewayBusinessBridge: GatewayBusinessBridge | undefined =
       businessGrpc
         ? {
@@ -425,19 +419,31 @@ export async function bootstrapAgentProcess(
           ? {businessBridge: gatewayBusinessBridge}
           : {}),
       },
-      configureApplication: nestApp => {
-        if (typeof nestApp.get !== 'function') return;
+      startupSignal,
+      configureApplication: async nestApp => {
         if (businessGrpc) {
           const gatewayOrchestrator = nestApp.get(GatewayOrchestratorService);
           agentTeam.attachGatewayOrchestrator?.(gatewayOrchestrator);
-          service?.attachGatewayOrchestrator(gatewayOrchestrator);
+          session.attachGatewayOrchestrator(gatewayOrchestrator);
         }
-        if (!service) return;
-        const session = service;
         if (dbBundle) {
           session.attachContextMemory(new ContextMemoryRepository(dbBundle.db));
         }
         session.attachSessionSummarizer(nestApp.get(SessionSummarizerService));
+        // Starting a worker immediately claims old jobs, even before this
+        // instance accepts RPCs. Install every execution dependency first.
+        if (temporal) {
+          const worker = await temporal.startWorker(session);
+          void worker.done.catch((error: unknown) => {
+            logger.error(
+              {err: error instanceof Error ? error.message : String(error)},
+              'Temporal Worker stopped',
+            );
+            process.exitCode = 1;
+            onSignal();
+          });
+          startupSignal.throwIfAborted();
+        }
       },
     });
     if (closing) {
@@ -463,6 +469,7 @@ export async function bootstrapAgentProcess(
 
   const close = (): Promise<void> => {
     closing ??= (async () => {
+      startupController.abort();
       logger.info('Shutting down Glowloom Agent NestJS hybrid service');
       hybridServer?.markDraining();
       const deadline = setTimeout(() => {
@@ -516,6 +523,10 @@ export async function bootstrapAgentProcess(
   try {
     await startup;
   } catch (error: unknown) {
+    if (closing && startupSignal.aborted && error === startupSignal.reason) {
+      await closing;
+      return;
+    }
     logger.error(
       {err: error instanceof Error ? error.message : String(error)},
       'Agent NestJS startup failed',

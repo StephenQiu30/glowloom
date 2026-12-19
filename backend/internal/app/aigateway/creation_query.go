@@ -145,6 +145,12 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 			if json.Unmarshal(call.Raw, &mediaIntent) != nil {
 				return domain.ErrInvalid
 			}
+			// Group generation can return fewer images than requested. Keep
+			// the frozen limit separate from the actual delivery manifest.
+			if mediaIntent.OutputCount < 0 || mediaIntent.OutputCount > call.Model.MaxMediaOutputs() {
+				return domain.ErrInvalid
+			}
+			out.OutputCount = int32(max(1, mediaIntent.OutputCount))
 			out.Capability = mediaIntent.Capability
 			out.Mode = mediaIntent.Mode
 			out.Params = canonical(mediaIntent.Params)

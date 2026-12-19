@@ -48,6 +48,7 @@ func TestBusinessServerAuthAndListProjectSkills(t *testing.T) {
 				Resources:    map[string][]byte{"references/guide.md": []byte("guide")},
 				MetadataJSON: []byte(`{"title":"一场三镜","deliveryKind":"canvas-cards"}`),
 			},
+			{Name: "retired", Enabled: false, Body: "must stay private", ResourceHash: "private", Resources: map[string][]byte{"guide": []byte("private")}},
 		},
 	}
 
@@ -88,7 +89,12 @@ func TestBusinessServerAuthAndListProjectSkills(t *testing.T) {
 		Identity: &agentpb.Identity{ProjectId: uuid.NewString()},
 	})
 	require.NoError(t, err)
-	require.Len(t, resp.GetSkills(), 1)
+	require.Len(t, resp.GetSkills(), 2)
+	require.Equal(t, "retired", resp.GetSkills()[1].GetName())
+	require.False(t, resp.GetSkills()[1].GetEnabled())
+	require.Empty(t, resp.GetSkills()[1].GetBody())
+	require.Empty(t, resp.GetSkills()[1].GetResourceHash())
+	require.Empty(t, resp.GetSkills()[1].GetResources())
 	require.Equal(t, "drama-scene-shots", resp.GetSkills()[0].GetName())
 	require.Equal(t, "一场三镜", resp.GetSkills()[0].GetTitle())
 	require.Equal(t, "builtin", resp.GetSkills()[0].GetSourceKind())

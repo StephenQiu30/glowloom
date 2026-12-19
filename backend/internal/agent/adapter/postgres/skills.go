@@ -230,8 +230,8 @@ func validatePins(tx *gorm.DB, scope domain.Scope, pins []domain.SkillPin) error
 	return nil
 }
 
-// ListPublishedCatalogSkills returns the current published version of each available Skill.
-// Full package contents are reserved for the authenticated AgentBusiness service.
+// ListPublishedCatalogSkills resolves one version per visible name. Published
+// names without an active version suppress lower-priority local copies.
 func (s *Store) ListPublishedCatalogSkills(ctx context.Context, projectID uuid.UUID, entry string) ([]domain.PublishedSkillRecord, error) {
 	type rawRow struct {
 		SkillID      uuid.UUID
@@ -252,8 +252,8 @@ func (s *Store) ListPublishedCatalogSkills(ctx context.Context, projectID uuid.U
 		public = public.Or("source_kind = ? AND project_id = ?", "project", projectID)
 	}
 	query := db.Table(skillVersionTable).
-		Select("DISTINCT ON (name) skill_id, name, version, description, resource_hash, source_kind, enabled, body, resources, metadata").
-		Where("enabled AND published_at IS NOT NULL AND revoked_at IS NULL").
+		Select("DISTINCT ON (name) skill_id, name, version, description, resource_hash, source_kind, (enabled AND revoked_at IS NULL) AS enabled, body, resources, metadata").
+		Where("published_at IS NOT NULL").
 		Where(public)
 	if entry != "" {
 		entries, err := json.Marshal([]string{entry})
@@ -263,15 +263,26 @@ func (s *Store) ListPublishedCatalogSkills(ctx context.Context, projectID uuid.U
 		query = query.Where("(metadata->'entries' IS NULL OR metadata->'entries' = '[]'::jsonb OR metadata->'entries' @> ?::jsonb)", string(entries))
 	}
 	var rows []rawRow
-	if err := query.Order("name, (source_kind = 'project') DESC, published_at DESC, version DESC, skill_id").
-		Limit(200).Find(&rows).Error; err != nil {
+	if err := query.Order("name, (source_kind = 'project') DESC, (enabled AND revoked_at IS NULL) DESC, published_at DESC, version DESC, skill_id").
+		Limit(201).Find(&rows).Error; err != nil {
 		return nil, err
+	}
+	// Never present a truncated catalog as permission to fall back to disk.
+	if len(rows) > 200 {
+		return nil, domain.ErrUnavailable
 	}
 	out := make([]domain.PublishedSkillRecord, 0, len(rows))
 	for _, row := range rows {
+		if !row.Enabled {
+			out = append(out, domain.PublishedSkillRecord{Name: row.Name})
+			continue
+		}
 		var resources map[string][]byte
 		if len(row.Resources) > 0 {
-			_ = json.Unmarshal(row.Resources, &resources)
+			if err := json.Unmarshal(row.Resources, &resources); err != nil {
+				out = append(out, domain.PublishedSkillRecord{Name: row.Name})
+				continue
+			}
 		}
 		out = append(out, domain.PublishedSkillRecord{
 			SkillID:      row.SkillID,

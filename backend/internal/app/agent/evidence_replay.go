@@ -12,8 +12,18 @@ import (
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
 )
 
-// verifyEvidenceReplay also protects the recovery lookup after an Agent process restart.
-func verifyEvidenceReplay(tx *gorm.DB, a domain.Authority, receipt domain.CallReceipt) error {
+// verifyToolReplay protects both retries and the receipt lookup after a restart.
+func verifyToolReplay(tx *gorm.DB, a domain.Authority, receipt domain.CallReceipt) error {
+	if receipt.Name == resultReferenceTool {
+		var original resultMatch
+		if json.Unmarshal(receipt.Result, &original) != nil {
+			return domain.ErrInvalid
+		}
+		if original.Reference != nil {
+			return verifyImageReference(tx.Statement.Context, tx, a.Scope, a.RootRunID, *original.Reference)
+		}
+		return nil
+	}
 	if receipt.Name != evidence.SearchTool && receipt.Name != evidence.ReadTool {
 		return nil
 	}

@@ -137,7 +137,7 @@ export class PlanCheckpointRepository {
         version,
         stepId: node.id,
         capabilityDigest: node.digest,
-        run: {session: {projectId}},
+        run: {session: {projectId}, steps: {none: {version: {gt: version}}}},
       },
       select: {state: true, run: {select: {status: true, workflowRunId: true}}},
     });
@@ -156,10 +156,44 @@ export class PlanCheckpointRepository {
       return 'failed';
     if (row.state === 'pending')
       await this.db.planStep.updateMany({
-        where: {runId, planId, version, stepId: node.id, state: 'pending'},
+        where: {
+          runId,
+          planId,
+          version,
+          stepId: node.id,
+          capabilityDigest: node.digest,
+          state: 'pending',
+          run: {status: 'running', steps: {none: {version: {gt: version}}}},
+        },
         data: {state: 'ready', updatedAt: new Date()},
       });
     return undefined;
+  }
+
+  // No result text or authority crosses this read. The conditional transition
+  // claims each released step under the current Run lease and database clock.
+  async released(
+    runId: string,
+    owner: string,
+    planId: string,
+    version: number,
+  ) {
+    const rows = await this.db.planStep.findMany({
+      where: {
+        runId,
+        planId,
+        version,
+        run: {
+          status: 'running',
+          leaseOwner: owner,
+          steps: {none: {version: {gt: version}}},
+        },
+      },
+      select: {state: true, stepId: true},
+      orderBy: {ordinal: 'asc'},
+    });
+    if (!rows.length) throw new Error('plan_dispatch_stopped');
+    return rows.filter(row => row.state === 'ready').map(row => row.stepId);
   }
 
   async state(runId: string, planId: string, version: number, stepId: string) {
@@ -302,7 +336,7 @@ export class PlanCheckpointRepository {
         step.status === 'running'
           ? ['ready']
           : step.status === 'skipped'
-            ? ['pending', 'ready', 'running']
+            ? ['ready', 'running']
             : ['running'];
       const changed = await tx.planStep.updateMany({
         where: {
@@ -311,6 +345,7 @@ export class PlanCheckpointRepository {
           version,
           stepId: step.stepId,
           state: {in: states},
+          run: {steps: {none: {version: {gt: version}}}},
         },
         data: {
           state: step.status,

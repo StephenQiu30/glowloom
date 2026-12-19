@@ -7,7 +7,11 @@ import type {
 
 export interface SkillRegistryOptions {
   /** Authoritative production DB/Go provider (builtin + marketplace + project private). */
-  dbProvider?: SkillProvider;
+  dbProvider?: SkillProvider & {
+    catalog?(
+      projectId?: string,
+    ): Promise<{packages: DynamicSkillPackage[]; blocked: ReadonlySet<string>}>;
+  };
   /** Built-in Git source provider (`resources/skills/`). */
   localProvider?: SkillProvider;
   /** Optional operator-mounted read-only directories. */
@@ -30,10 +34,14 @@ export class DynamicSkillRegistryService {
   constructor(private readonly options: SkillRegistryOptions) {}
 
   async discover(projectId?: string): Promise<DynamicSkillPackage[]> {
-    const [dbSkills, mountedSkills, localSkills] = await Promise.all([
-      this.options.dbProvider
-        ? this.options.dbProvider.list(projectId)
-        : Promise.resolve([]),
+    const db = this.options.dbProvider;
+    const [catalog, mountedSkills, localSkills] = await Promise.all([
+      db?.catalog
+        ? db.catalog(projectId)
+        : (db?.list(projectId) ?? Promise.resolve([])).then(packages => ({
+            packages,
+            blocked: new Set<string>(),
+          })),
       this.options.mountedProvider
         ? this.options.mountedProvider.list(projectId)
         : Promise.resolve([]),
@@ -42,6 +50,7 @@ export class DynamicSkillRegistryService {
         : Promise.resolve([]),
     ]);
 
+    const {packages: dbSkills, blocked} = catalog;
     const merged = new Map<string, DynamicSkillPackage>();
     const layers = this.options.localOverride
       ? [dbSkills, mountedSkills, localSkills]
@@ -49,7 +58,7 @@ export class DynamicSkillRegistryService {
 
     for (const layer of layers) {
       for (const pkg of layer) {
-        merged.set(pkg.name, pkg);
+        if (!blocked.has(pkg.name)) merged.set(pkg.name, pkg);
       }
     }
     return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name));

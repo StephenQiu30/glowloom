@@ -24,6 +24,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 )
 
@@ -34,7 +35,8 @@ func (p admissionOnlyProvider) Send(context.Context, gatewayapp.Dispatch, func(j
 	return gateway.Receipt{}, fmt.Errorf("unexpected dispatch during admission")
 }
 
-func TestPublicBatchApprovalThroughPiAndTemporal(t *testing.T) {
+func publicApprovalEnvironment(t *testing.T) (nodeEnvironment, identity.Principal, domain.Scope) {
+	t.Helper()
 	env := boundaryEnvironment(t)
 	address := os.Getenv("GLOWLOOM_TEST_TEMPORAL_ADDRESS")
 	host, _, err := net.SplitHostPort(address)
@@ -44,6 +46,49 @@ func TestPublicBatchApprovalThroughPiAndTemporal(t *testing.T) {
 	t.Setenv("GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE", "boundary-batch-"+uuid.NewString())
 	actor, project := agentfixture.CreationProject(t, env.db)
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
+	return env, actor, scope
+}
+
+func openPublicApproval(t *testing.T, env nodeEnvironment, actor identity.Principal, scope domain.Scope, boundary *agentwire.Boundary) (*http.Client, string, runtimeclient.SessionView) {
+	t.Helper()
+	runtimeToken, businessToken := uuid.NewString(), uuid.NewString()
+	router := gin.New()
+	boundary.BusinessHandler(businessToken).Register(router)
+	registerChatFixture(router, businessToken, boundary.Store, boundary.Capabilities.Model)
+	business := httptest.NewServer(router)
+	t.Cleanup(business.Close)
+	client, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); client.DeliverControls(ctx, boundary.Store, nil) }()
+	t.Cleanup(func() { cancel(); <-done })
+	publicRouter := gin.New()
+	group := publicRouter.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithConversationInputs(fixtureInputs{scope: scope}).Register(group)
+	public := httptest.NewServer(publicRouter)
+	t.Cleanup(public.Close)
+	httpClient := public.Client()
+	base := public.URL + "/api/projects/" + scope.ProjectID.String() + "/agent/sessions"
+	var session runtimeclient.SessionView
+	decode(t, requestJSON(t, httpClient, http.MethodPost, base, map[string]any{"request_id": uuid.NewString(), "title": "独立报价清单"}, nil, http.StatusCreated), &session)
+	runs := base + "/" + session.Id + "/runs"
+	return httpClient, runs, session
+}
+
+func (in modelInput) call(n int32, tool string, arguments any) (domain.CallResult, error) {
+	for _, offered := range in.Tools {
+		if strings.TrimPrefix(offered.Name, "glowloom_") != tool {
+			continue
+		}
+		msg, err := json.Marshal(map[string]any{"output": "", "tool_calls": []map[string]any{{"id": fmt.Sprintf("batch-step-%d", n), "name": offered.Name, "arguments": arguments}}, "usage": map[string]int{"input_tokens": 4, "output_tokens": 2}, "stop_reason": "tool_use", "model_key": "boundary-fixture"})
+		return domain.CallResult{Status: domain.CallStatusCompleted, Result: msg}, err
+	}
+	return domain.CallResult{}, fmt.Errorf("missing advertised tool %s", tool)
+}
+
+func TestPublicBatchApprovalThroughPiAndTemporal(t *testing.T) {
+	env, actor, scope := publicApprovalEnvironment(t)
 	_, model := agentfixture.FundTextModel(t, env.db, scope, uuid.New())
 	runtimeDB := agentfixture.BusinessDatabase(t, env.adminURL)
 	prompts := []string{"第一集，青铜铃", "第二集，青铜铃"}
@@ -79,37 +124,9 @@ func TestPublicBatchApprovalThroughPiAndTemporal(t *testing.T) {
 		default:
 			return domain.CallResult{}, fmt.Errorf("model continued after Temporal handoff")
 		}
-		for _, offered := range in.Tools {
-			if strings.TrimPrefix(offered.Name, "glowloom_") != tool {
-				continue
-			}
-			msg, err := json.Marshal(map[string]any{"output": "", "tool_calls": []map[string]any{{"id": fmt.Sprintf("batch-step-%d", n), "name": offered.Name, "arguments": arguments}}, "usage": map[string]int{"input_tokens": 4, "output_tokens": 2}, "stop_reason": "tool_use", "model_key": "boundary-fixture"})
-			return domain.CallResult{Status: domain.CallStatusCompleted, Result: msg}, err
-		}
-		return domain.CallResult{}, fmt.Errorf("missing advertised tool %s", tool)
+		return in.call(n, tool, arguments)
 	}).WithGateway(&aigateway.Runtime{DB: runtimeDB, Provider: admissionOnlyProvider{t}})
-	runtimeToken, businessToken := uuid.NewString(), uuid.NewString()
-	router := gin.New()
-	boundary.BusinessHandler(businessToken).Register(router)
-	registerChatFixture(router, businessToken, boundary.Store, boundary.Capabilities.Model)
-	business := httptest.NewServer(router)
-	t.Cleanup(business.Close)
-	client, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)
-	require.NoError(t, err)
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { defer close(done); client.DeliverControls(ctx, boundary.Store, nil) }()
-	t.Cleanup(func() { cancel(); <-done })
-	publicRouter := gin.New()
-	group := publicRouter.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithConversationInputs(fixtureInputs{scope: scope}).Register(group)
-	public := httptest.NewServer(publicRouter)
-	t.Cleanup(public.Close)
-	httpClient := public.Client()
-	base := public.URL + "/api/projects/" + project.String() + "/agent/sessions"
-	var session runtimeclient.SessionView
-	decode(t, requestJSON(t, httpClient, http.MethodPost, base, map[string]any{"request_id": uuid.NewString(), "title": "独立报价清单"}, nil, http.StatusCreated), &session)
-	runs := base + "/" + session.Id + "/runs"
+	httpClient, runs, session := openPublicApproval(t, env, actor, scope, boundary)
 	var run runtimeclient.AcceptedRun
 	create := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "input": boundaryDraft("为两集分别准备生成清单"), "manifest": map[string]any{"model_key": "boundary-fixture", "max_tokens": 256, "max_micros": 10}, "budget_micros": 10000000}
 	decode(t, requestJSON(t, httpClient, http.MethodPost, runs, create, nil, http.StatusAccepted), &run)

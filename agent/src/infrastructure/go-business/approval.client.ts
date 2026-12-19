@@ -365,18 +365,20 @@ export class BusinessApproval {
         throw new ApprovalReceiptError(
           'Go confirmation does not match the quoted batch',
         );
-      const remaining = new Set(candidate.items.map(item => item.operation_id));
-      if (
-        !result.items.every(
-          item =>
-            item.reservation_id === item.operation_id &&
-            remaining.delete(item.operation_id),
-        )
-      )
-        throw new ApprovalReceiptError(
-          'Go confirmation does not match the quoted members',
-        );
-      return result;
+      // A replay may enumerate reservations differently. Only the approved
+      // proposal defines positions, including when a later task fails.
+      const byOperation = new Map(
+        result.items.map(item => [item.operation_id, item]),
+      );
+      const items = candidate.items.map(({operation_id}) => {
+        const item = byOperation.get(operation_id);
+        if (!item || item.reservation_id !== operation_id)
+          throw new ApprovalReceiptError(
+            'Go confirmation does not match the quoted members',
+          );
+        return item;
+      });
+      return {...result, items};
     }
     const result = confirmation.safeParse(raw);
     if (!result.success || result.data.operation_id !== target.operation_id)

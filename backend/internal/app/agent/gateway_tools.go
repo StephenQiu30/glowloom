@@ -58,6 +58,12 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err := decode(in.Input, &input); err != nil {
 		return domain.CallResult{}, err
 	}
+	if input.ResultReference != nil {
+		if err := validateResultReference(ctx, tx, s, in.Grant.RootRunID, input); err != nil {
+			return domain.CallResult{}, err
+		}
+		input.MediaInputs[0].ExpectedRevision = input.ResultReference.Revision
+	}
 	items, err := gatewayItems(ctx, tx, s, in.Grant.RootRunID, []quoteInput{input})
 	if err != nil {
 		return domain.CallResult{}, err

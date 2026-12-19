@@ -1,3 +1,4 @@
+import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import {RootAgent} from '../agent/root-agent.service.js';
 import {
   RunContext,
@@ -15,7 +16,10 @@ import type {
 } from '../orchestration/orchestration.types.js';
 import {prepareDelivery} from '../delivery/run-delivery.service.js';
 import type {AgentTeam} from '../pi/pi-team.service.js';
-import type {DomainSnapshot} from '../skill/skill-domains.loader.js';
+import {
+  DomainError,
+  type DomainSnapshot,
+} from '../skill/skill-domains.loader.js';
 import type {SessionApprovalService} from './session-approval.service.js';
 import type {
   RunEvent,
@@ -141,12 +145,12 @@ export class RunRuntimeFactory {
     const graph = canvasWorkflowSchema
       .optional()
       .parse(input.manifest.workflow);
-    const delivery = await prepareDelivery(
-      input.manifest,
-      packages,
-      domain,
-      () => store.runtime.canvasDraftTarget(runId),
-    );
+    // Only creator-authored text can change the action boundary. Compiled
+    // labels, selected material and workflow instructions are context.
+    const authorGoal =
+      typeof input.input?.plain_text === 'string'
+        ? input.input.plain_text
+        : input.goal;
     const modelKey =
       typeof input.manifest.model_key === 'string'
         ? input.manifest.model_key
@@ -203,16 +207,22 @@ export class RunRuntimeFactory {
       packages,
       explicitlySelected,
       hasCanvasReferences,
-      // Go's plain_text excludes compiled subject descriptions and media labels.
-      ...(!input.manifest.workflow
-        ? {
-            goal:
-              typeof input.input?.plain_text === 'string'
-                ? input.input.plain_text
-                : input.goal,
-          }
-        : {}),
+      goal: authorGoal,
+      input: input.input,
+      workflow: Boolean(graph),
       reauthorize: pin => this.deps.reauthorize(pin, identity.projectId),
+      reauthorizeSkills: async skills => {
+        // Private bundles are authorized by Go's grant and skill_pins.
+        const published = skills.filter(skill => skill.runtime);
+        if (!published.length) return;
+        const current = await dynamicSkills.discover(identity.projectId);
+        const versions = new Map(current.map(pkg => [pkg.name, pkg.digest]));
+        if (published.some(pkg => versions.get(pkg.name) !== pkg.digest))
+          throw new DomainError(
+            'domain_access_revoked',
+            '所选技能已更新或停用，请重新选择。',
+          );
+      },
       reserve: reserveTool,
       journal: (operation, receiptId) =>
         store.checkpoints.recordRunOperation(
@@ -233,6 +243,13 @@ export class RunRuntimeFactory {
     try {
       signal.throwIfAborted();
       const {authorize, hasCanvasMcpTools} = tools;
+      const delivery = await prepareDelivery(
+        input.manifest,
+        packages,
+        domain,
+        () => store.runtime.canvasDraftTarget(runId),
+        tools.limit,
+      );
       onPhase('tools.prepare');
       const modelOptions = {
         ...(modelKey ? {modelKey} : {}),
@@ -290,12 +307,13 @@ export class RunRuntimeFactory {
       const root = new RootAgent({
         identity: mcpIdentity,
         sessionId: input.sessionId,
-        goal: input.goal,
+        goal: authorGoal,
         hasDeliveryTarget: Boolean(delivery.draftTarget || shotChange),
         hasSelection,
         hasMediaPins:
-          Array.isArray(input.input?.media_pins) &&
-          input.input.media_pins.length > 0,
+          Boolean(tools.imageReference?.context) ||
+          (Array.isArray(input.input?.media_pins) &&
+            input.input.media_pins.length > 0),
         pipelineId:
           typeof input.manifest.pipeline_id === 'string'
             ? input.manifest.pipeline_id.trim()
@@ -337,7 +355,7 @@ export class RunRuntimeFactory {
         tools,
         context,
         delivery,
-        graph,
+        graph: permitsCanvasWrite(tools.limit) ? graph : undefined,
         userGoal,
         source,
         shotChange,

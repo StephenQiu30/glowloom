@@ -42,6 +42,7 @@ import {
   skillWorkspace,
   type PinnedSkill,
 } from '../skill/skill-definition.loader.js';
+import {permitsCanvasWrite} from '../tool-calling/media-turn.policy.js';
 import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
 interface RootOptions {
@@ -68,7 +69,11 @@ interface RootOptions {
   tools: Pick<
     RunTools,
     'availableNames' | 'forSkill' | 'forTurn' | 'missing' | 'evidence'
-  >;
+  > & {
+    limit?: RunTools['limit'];
+    activate?: RunTools['activate'];
+    imageReference?: RunTools['imageReference'];
+  };
   policy: ToolPolicyService;
   signal: AbortSignal;
   trace: AgentRunTracer | undefined;
@@ -121,6 +126,7 @@ export class RootAgent {
     this.skillUsage = {
       onSkillActivated: async (name: string) => {
         const skill = packages.find(item => item.name === name);
+        if (skill) await options.tools.activate?.(skill);
         if (skill)
           await emit('skill.activated', {
             skill_digest: skill.digest,
@@ -128,6 +134,7 @@ export class RootAgent {
       },
       onSkillReferenceRead: async (name: string, path: string) => {
         const skill = packages.find(item => item.name === name);
+        if (skill) await options.tools.activate?.(skill);
         if (skill)
           await emit('skill.reference_read', {
             skill_digest: skill.digest,
@@ -193,6 +200,7 @@ export class RootAgent {
       hasDeliveryTarget,
       domain,
     } = this.options;
+    if (tools.limit && !resumedPlan) return;
     const staticPipeline = pipelineId ? pipelines?.get(pipelineId) : undefined;
     if (!resumedPlan && pipelineId && !staticPipeline)
       throw new DomainError(
@@ -229,6 +237,7 @@ export class RootAgent {
 
   private async createProducer(turn: TurnContext, skill?: PinnedSkill) {
     const {team, identity, model, prompts, domain} = this.options;
+    if (skill) await this.options.tools.activate?.(skill);
     const scope = await skillWorkspace(skill ? [skill] : turn.packages);
     return team.createScopedProducer(
       {...identity, sessionId: this.options.sessionId},
@@ -403,6 +412,7 @@ export class RootAgent {
     const generated = await producer.generate(context.userPrompt, {
       runBudget: budget,
       requireCanvasScene:
+        permitsCanvasWrite(this.options.tools.limit) &&
         explicitlySelected &&
         this.options.packages.some(
           skill => skill.runtime?.deliveryKind === 'canvas-scene',
@@ -456,6 +466,10 @@ export class RootAgent {
       hasDeliveryTarget,
       emit,
     } = this.options;
+    if (tools.imageReference?.clarification)
+      return tools.imageReference.clarification;
+    if (tools.limit === 'pause')
+      return '本轮已停止发起新操作。已提交任务的状态和取消结果请在原任务中核实。';
     this.phase = 'context.load';
     const snapshot = await runContext.load();
     const question = this.options.goal.trim() || goal;
@@ -550,6 +564,7 @@ export class RootAgent {
       graph,
       async (node, upstream, signal) => {
         const skill = packages.find(candidate => candidate.name === node.skill);
+        if (skill) await tools.activate?.(skill);
         if (!skill) throw new Error(`Pinned Skill unavailable: ${node.skill}`);
         const stage = await team.createScopedProducer(
           {...identity, sessionId: this.options.sessionId},
@@ -577,7 +592,9 @@ export class RootAgent {
           {
             maxSteps: 8,
             maxExpertSteps: 8,
-            requireCanvasScene: skill.runtime?.deliveryKind === 'canvas-scene',
+            requireCanvasScene:
+              permitsCanvasWrite(tools.limit) &&
+              skill.runtime?.deliveryKind === 'canvas-scene',
             runBudget,
             delegation: {
               id: skill.name,

@@ -19,6 +19,8 @@ export const maxGrpcMessageBytes = 8 * 1024 * 1024;
 
 export interface BusinessGrpcSkillRecord {
   name: string;
+  enabled: boolean;
+  resourceHash?: string;
   sourceKind:
     'builtin' | 'mounted' | 'marketplace' | 'team' | 'project' | 'private';
   body: string;
@@ -80,6 +82,8 @@ export function buildBusinessGrpcMetadata(
 
 interface RawProjectSkillEntry {
   name?: string;
+  enabled?: boolean;
+  resource_hash?: string;
   source_kind?: string;
   body?: string;
   resources?: Record<string, Buffer | Uint8Array | string>;
@@ -193,12 +197,25 @@ export class BusinessGrpcClient {
           }
           const records: BusinessGrpcSkillRecord[] = [];
           for (const item of response?.skills ?? []) {
-            if (!item.name || !item.body) continue;
-            const kind = VALID_SOURCE_KINDS.has(
-              item.source_kind as BusinessGrpcSkillRecord['sourceKind'],
-            )
-              ? (item.source_kind as BusinessGrpcSkillRecord['sourceKind'])
-              : 'builtin';
+            if (!item.name) continue;
+            // Proto3 may omit false. An empty/invalid entry still reserves
+            // its name so discovery cannot bring it back from a mount.
+            if (
+              !item.enabled ||
+              !item.body ||
+              !VALID_SOURCE_KINDS.has(
+                item.source_kind as BusinessGrpcSkillRecord['sourceKind'],
+              )
+            ) {
+              records.push({
+                name: item.name,
+                enabled: false,
+                sourceKind: 'builtin',
+                body: '',
+                resources: {},
+              });
+              continue;
+            }
             const resources: Record<string, string> = {};
             for (const [relPath, raw] of Object.entries(item.resources ?? {})) {
               if (typeof raw === 'string') {
@@ -209,7 +226,10 @@ export class BusinessGrpcClient {
             }
             records.push({
               name: item.name,
-              sourceKind: kind,
+              enabled: true,
+              sourceKind:
+                item.source_kind as BusinessGrpcSkillRecord['sourceKind'],
+              ...(item.resource_hash ? {resourceHash: item.resource_hash} : {}),
               body: item.body,
               resources,
             });

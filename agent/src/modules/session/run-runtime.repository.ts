@@ -1,7 +1,7 @@
 import {Prisma, type PrismaClient} from '../../generated/prisma/client.js';
 import {AgentError} from '../../common/errors/agent.errors.js';
 import {promptSnapshotSchema} from '../../infrastructure/observability/prompt-registry.service.js';
-import {pinnedSkillSchema} from '../skill/skill-definition.loader.js';
+import {restorePinnedSkill} from '../skill/skill-definition.loader.js';
 import {asRunStatus} from './run-transition.policy.js';
 import type {RunStatus} from './run-status.types.js';
 import {z} from 'zod';
@@ -56,7 +56,7 @@ export class RunRuntimeRepository {
       where: {digest: {in: digests}},
     });
     const byDigest = new Map(
-      rows.map(row => [row.digest, pinnedSkillSchema.parse(row.bundle)]),
+      rows.map(row => [row.digest, restorePinnedSkill(row.bundle)]),
     );
     return digests.map(digest => {
       const skill = byDigest.get(digest);

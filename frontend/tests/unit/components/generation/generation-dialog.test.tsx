@@ -1375,13 +1375,15 @@ it.each(["image", "video"])(
       status: "completed",
       capability: kind + ".generate",
       inputs: [],
-      outputs: [id, second, other].map((asset, index) => ({
-        id: asset,
-        media_asset_id: asset,
-        sequence: index,
-        kind,
-        moderation_status: index === 2 ? "blocked" : "passed",
-      })),
+      outputs: [id, second, other]
+        .map((asset, index) => ({
+          id: asset,
+          media_asset_id: asset,
+          sequence: index,
+          kind,
+          moderation_status: index === 2 ? "blocked" : "passed",
+        }))
+        .reverse(),
     });
     const useReference = mockFn(async () => {}),
       adopt = mockFn();
@@ -1395,6 +1397,9 @@ it.each(["image", "video"])(
       />,
     );
     const actions = await screen.findAllByRole("button", { name: "用作参考" });
+    expect(
+      screen.getByText(kind === "image" ? "第 2 张" : "第 2 段"),
+    ).toBeTruthy();
     expect(actions).toHaveLength(2);
     await act(async () => {
       fireEvent.click(actions[1]);
@@ -1406,6 +1411,43 @@ it.each(["image", "video"])(
     expect(api.confirm).not.toHaveBeenCalled();
   },
 );
+
+it("对话里首图不可用时保留原始第二张的编号", async () => {
+  api.get.mockResolvedValue({
+    id,
+    project_id: project.id,
+    status: "completed",
+    capability: "image.generate",
+    inputs: [],
+    output_count: 2,
+    outputs: [
+      {
+        id: "3b638de3-f4cc-4c67-bfa3-e0b05bd483e5",
+        sequence: 0,
+        kind: "image",
+        moderation_status: "pending",
+      },
+      {
+        id: "0ff39183-c3df-477a-a02c-9b5370542676",
+        sequence: 1,
+        kind: "image",
+        media_asset_id: id,
+        moderation_status: "passed",
+      },
+    ],
+  });
+  render(
+    <TaskDetail
+      id={id}
+      projectID={project.id}
+      presentation="conversation"
+      taskName="第 1 项"
+    />,
+  );
+  expect(await screen.findByText("第 2 张")).toBeTruthy();
+  expect(screen.getByText(/第 1 项/)).toBeTruthy();
+  expect(screen.queryByText("第 1 张")).toBeNull();
+});
 
 it("文字结果采用等待画布保存并在失败时保留结果供重试", async () => {
   api.get.mockResolvedValue({

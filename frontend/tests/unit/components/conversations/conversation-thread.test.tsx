@@ -21,6 +21,8 @@ jest.doMock("@/components/conversations/conversation-result", () => ({
   ConversationResults: () => null,
 }));
 
+const getOperation = mockFn();
+jest.doMock("@/api/operations", () => ({ getOperation }));
 jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: ({ id }: { id: string }) => (
     <div data-testid="selected-shot" data-asset={id}>
@@ -235,6 +237,97 @@ it("blocks approval of an unreadable shot contract", () => {
     screen.getByRole("button", { name: "批准方案" }).hasAttribute("disabled"),
   ).toBe(true);
   expect(screen.queryByTestId("selected-shot")).toBeNull();
+});
+
+const quoteID = "5a5a0a1d-7b55-47dc-9d94-024c0efac5c1";
+const selectedImage = "11111111-1111-4111-8111-111111111111";
+function withQuote() {
+  const c = controller();
+  c.runMap.old!.snapshot.state = {
+    ...c.runMap.old!.snapshot.state,
+    status: "waiting_approval",
+    proposal: {
+      proposal_id: "proposal",
+      authorization_revision: 1,
+      candidate_hash: "hash",
+      quote_micros: 120000,
+      candidate: { operation_id: quoteID },
+    },
+  };
+  return c;
+}
+function originalQuote() {
+  return {
+    id: quoteID,
+    project_id: "project",
+    status: "quoted",
+    model_name: "视频模型",
+    mode: "image2video",
+    capability: "video.generate",
+    quote_micros: 120000,
+    quote_expires_at: new Date(Date.now() + 60000).toISOString(),
+    params: { duration_seconds: 5 },
+    inputs: [
+      { role: "prompt", text: "镜头推进", sequence: 0 },
+      { role: "first_frame", media_asset_id: selectedImage, sequence: 1 },
+    ],
+    outputs: [],
+  };
+}
+it("核对原报价后才能批准，显示已选择的真实首帧和时长", async () => {
+  const c = withQuote();
+  getOperation.mockResolvedValueOnce(originalQuote());
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  const confirm = screen.getByRole("button", { name: "确认生成" });
+  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(await screen.findByText("首帧")).toBeTruthy();
+  expect(screen.getByTestId("selected-shot").getAttribute("data-asset")).toBe(
+    selectedImage,
+  );
+  expect(screen.getByText(/视频模型 · 5 秒/)).toBeTruthy();
+  expect(confirm.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(confirm);
+  expect(c.command).toHaveBeenCalledWith("approve");
+});
+it.each([
+  { quote_micros: 200000 },
+  { id: selectedImage },
+  { status: "completed" },
+  { quote_expires_at: "2020-01-01T00:00:00Z" },
+])("单项任务与原单不符或已过期时仅允许驳回 $status", async (change) => {
+  const c = withQuote();
+  getOperation.mockResolvedValueOnce({ ...originalQuote(), ...change });
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  await screen.findByText(/无法读取生成内容|报价已失效/);
+  expect(
+    screen.getByRole("button", { name: "确认生成" }).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "驳回方案" }));
+  expect(c.command).toHaveBeenCalledTimes(1);
+  expect(c.command).toHaveBeenCalledWith("reject");
+});
+it("缺失原任务身份的生成提案不能退化成可批准的普通方案", async () => {
+  const c = withQuote();
+  c.runMap.old!.snapshot.state.proposal!.candidate.operation_id = "invalid";
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText(/无法读取生成内容/)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "批准方案" }).hasAttribute("disabled"),
+  ).toBe(true);
+});
+it("报价展示同一次请求的图片数量上限", async () => {
+  const c = withQuote();
+  getOperation.mockResolvedValueOnce({
+    ...originalQuote(),
+    model_name: "图片模型",
+    capability: "image.generate",
+    mode: "text2image",
+    output_count: 2,
+    params: {},
+    inputs: [{ role: "prompt", text: "车站", sequence: 0 }],
+  });
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(await screen.findByText(/最多 2 张/)).toBeTruthy();
 });
 
 function batchProposal() {

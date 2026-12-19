@@ -6,12 +6,14 @@ import type {
 } from './plan-capabilities.service.js';
 import {
   TaskOrchestratorService,
+  type ReleasedSteps,
   type TaskStepRunner,
   type StepExecutionOutput,
 } from './task-orchestrator.service.js';
 import type {TaskPlannerService} from './task-planner.service.js';
 
 export interface PlanProgress {
+  released?: ReleasedSteps | undefined;
   activate(
     plan: TaskPlanSnapshot,
     capabilities: PlanCapabilities,
@@ -53,6 +55,7 @@ export async function executeTaskPlan(input: {
     signal,
     goal,
     availableToolNames: capabilities.availableToolNames,
+    ...(progress.released ? {released: progress.released} : {}),
     ...(progress.load
       ? {loadConfirmedOutput: progress.load.bind(progress)}
       : {}),

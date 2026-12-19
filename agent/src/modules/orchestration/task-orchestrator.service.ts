@@ -8,6 +8,34 @@ export interface StepExecutionOutput {
   waitingApproval?: boolean;
 }
 
+export type ReleasedSteps = (
+  planId: string,
+  version: number,
+) => Promise<readonly string[]>;
+
+// Validate a release without inventing another execution order. A durable
+// dispatcher may release only some of the independent reads at a time.
+function releasedSteps(
+  steps: TaskPlanStep[],
+  ids: readonly string[],
+  done: ReadonlySet<string>,
+  readOnly: (step: TaskPlanStep) => boolean,
+) {
+  if (!ids.length || new Set(ids).size !== ids.length)
+    throw new Error('plan_dispatch_invalid');
+  return ids.map(id => {
+    const step = steps.find(s => s.stepId === id);
+    if (
+      !step ||
+      step.status !== 'pending' ||
+      step.dependsOn.some(key => !done.has(key)) ||
+      (ids.length > 1 && !readOnly(step))
+    )
+      throw new Error('plan_dispatch_invalid');
+    return step;
+  });
+}
+
 export type TaskStepRunner = (input: {
   planId: string;
   version: number;
@@ -28,7 +56,7 @@ export interface TaskOrchestrationResult {
 }
 
 /**
- * Plan-and-Execute DAG Topology Scheduler (Design 56 §4.3):
+ * Plan executor. Only local runs determine their own topological barrier.
  *
  * - Executes ready steps proven read-only by the capability adapter in parallel;
  * - Serializes write/tool/delegate/approval steps to protect revision consistency;
@@ -46,6 +74,7 @@ export class TaskOrchestratorService {
     goal: string;
     availableToolNames: readonly string[];
     runStep: TaskStepRunner;
+    released?: ReleasedSteps;
     /** Bound to the current Run by the caller. Display summaries are not evidence. */
     loadConfirmedOutput?: (
       planId: string,
@@ -199,20 +228,28 @@ export class TaskOrchestratorService {
           .filter(s => s.status === 'completed' || s.status === 'skipped')
           .map(s => s.stepId),
       );
-      // Replay the original topological barrier even when only part of a layer was committed.
-      const activeLayer = validation.layers.find(layer =>
-        layer.some(s => s.status === 'pending'),
-      );
-      const ready = currentPlan.steps.filter(
-        s =>
-          s.status === 'pending' &&
-          activeLayer?.includes(s) &&
-          s.dependsOn.every(depId => doneSet.has(depId)),
-      );
-
-      if (ready.length === 0) {
-        break;
+      if (!currentPlan.steps.some(s => s.status === 'pending')) break;
+      let ready: TaskPlanStep[];
+      if (input.released) {
+        const ids = await input.released(
+          currentPlan.planId,
+          currentPlan.version,
+        );
+        input.signal.throwIfAborted();
+        ready = releasedSteps(currentPlan.steps, ids, doneSet, readOnly);
+      } else {
+        // Non-durable runs use local scheduling from admission to completion.
+        const activeLayer = validation.layers.find(layer =>
+          layer.some(s => s.status === 'pending'),
+        );
+        ready = currentPlan.steps.filter(
+          s =>
+            s.status === 'pending' &&
+            activeLayer?.includes(s) &&
+            s.dependsOn.every(id => doneSet.has(id)),
+        );
       }
+      if (!ready.length) break;
 
       const degradedIds = new Set(
         currentPlan.steps

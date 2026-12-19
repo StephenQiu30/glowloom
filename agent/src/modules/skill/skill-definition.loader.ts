@@ -109,6 +109,51 @@ export function skillToolScope(pkg: PinnedSkill) {
   };
 }
 
+// Existing immutable rows can predate explicitToolList. Recompute only the
+// missing flag from the pinned, digest-verified package, never today's catalog.
+// Unknown legacy formats stay closed even when their names are still published.
+export function restorePinnedSkill(raw: unknown): PinnedSkill {
+  const pkg = pinnedSkillSchema.parse(raw);
+  if (
+    pkg.explicitToolList !== undefined ||
+    !pkg.runtime ||
+    pkg.allowedTools.length
+  )
+    return pkg;
+  const blobs = new Map(pkg.blobs.map(blob => [blob.hash, blob]));
+  const files = new Map<string, Buffer>();
+  for (const [name, entry] of Object.entries(pkg.tree.entries)) {
+    const blob = blobs.get(entry.blobHash);
+    if (!blob) return pkg;
+    const bytes = Buffer.from(blob.content, entry.encoding ?? 'utf-8');
+    if (bytes.length !== entry.size || bytes.length !== blob.size) return pkg;
+    files.set(name, bytes);
+  }
+  try {
+    const original = pinSkill(pkg.name, files);
+    if (
+      original.digest === pkg.digest &&
+      original.instructions === pkg.instructions &&
+      original.explicitToolList === false
+    )
+      return {...pkg, explicitToolList: false};
+  } catch {
+    // A malformed snapshot is never evidence of an omitted restriction.
+  }
+  return pkg;
+}
+
+// Older bundles may not distinguish an omitted allowlist from an empty one.
+// Never widen a previously restricted snapshot during recovery.
+export function pinnedToolScope(pkg: PinnedSkill) {
+  return (
+    skillToolScope(pkg) ??
+    (pkg.explicitToolList === false
+      ? undefined
+      : {tools: pkg.allowedTools, readOnly: false})
+  );
+}
+
 export interface SkillSummary {
   deliveryKind?: z.infer<typeof skillDeliveryKindSchema>;
   toolScope?: ReturnType<typeof skillToolScope>;
@@ -303,7 +348,7 @@ export function pinSkill(
     ...(publish && meta.metadata?.['glowloom-output']
       ? {generationKind: meta.metadata['glowloom-output']}
       : {}),
-    ...(meta['allowed-tools'] !== undefined ? {explicitToolList: true} : {}),
+    explicitToolList: meta['allowed-tools'] !== undefined,
     allowedTools:
       typeof tools === 'string'
         ? tools.split(/\s+/).filter(Boolean)
@@ -335,7 +380,7 @@ export async function skillWorkspace(
           description: pkg.description,
           instructions: pkg.instructions,
           files: Object.keys(pkg.tree.entries).sort(),
-          toolScope: skillToolScope(pkg),
+          toolScope: pinnedToolScope(pkg),
           ...(pkg.runtime?.deliveryKind
             ? {deliveryKind: pkg.runtime.deliveryKind}
             : {}),

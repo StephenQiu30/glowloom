@@ -32,13 +32,13 @@ type PendingCreationQuote struct {
 // share lock. The caller keeps the transaction open through approval validation.
 func LockPendingCreationQuote(ctx context.Context, tx *gorm.DB, actor identity.Principal, project, run, id uuid.UUID, origin string) (PendingCreationQuote, error) {
 	var row struct {
-		Presentation, Source []byte
-		State                string
-		ConfirmKey           uuid.UUID
-		ModelVersion         uuid.UUID
+		Presentation, Source, SelectedReferences []byte
+		State                                    string
+		ConfirmKey                               uuid.UUID
+		ModelVersion                             uuid.UUID
 	}
 	read := tx.WithContext(ctx).Table("ai.creation AS c").
-		Select("c.presentation, c.source, c.state, c.confirm_key, (q.contract->'Model'->>'id')::uuid AS model_version").
+		Select("c.presentation, c.source, c.state, c.confirm_key, q.contract->'Raw'->'references' AS selected_references, (q.contract->'Model'->>'id')::uuid AS model_version").
 		Joins("JOIN ai.quote q ON q.id = c.id").
 		Where("c.id = ? AND c.scope_id = ? AND c.project_id = ? AND c.actor_id = ?", id, actor.ScopeID, project, actor.ID).
 		Where("q.contract->>'Run' = ? AND q.contract->>'Origin' = ?", run.String(), origin).
@@ -55,6 +55,9 @@ func LockPendingCreationQuote(ctx context.Context, tx *gorm.DB, actor identity.P
 	}
 	if row.State != "quoted" || !out.Quote.ExpiresAt.After(time.Now()) {
 		return PendingCreationQuote{}, domain.ErrConflict
+	}
+	if err := verifySelectedRevisions(ctx, tx, project, row.SelectedReferences); err != nil {
+		return PendingCreationQuote{}, err
 	}
 	return out, nil
 }

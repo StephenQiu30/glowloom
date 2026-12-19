@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	canvashttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/http"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/routerfixture"
 
 	"github.com/gin-gonic/gin"
@@ -26,7 +28,8 @@ import (
 )
 
 func TestAgentStoryboardRealPostgresYjs(t *testing.T) {
-	db, b, router, actor, grant := realCanvasBoundary(t)
+	runtime := canvasfixture.RuntimeClient(t)
+	db, b, router, actor, grant := realCanvasBoundary(t, runtime)
 	status, created, message := businessToolRequest(t, router, grant, "canvas_create", "storyboard-canvas", map[string]any{"name": "港口初稿"})
 	require.Equal(t, 200, status, message)
 	var doc canvasdomain.Document
@@ -42,22 +45,39 @@ func TestAgentStoryboardRealPostgresYjs(t *testing.T) {
 		AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute)})
 	require.NoError(t, err)
 
-	input := map[string]any{"canvas_id": doc.ID, "expected_revision": doc.Revision, "shots": []canvasdomain.StoryboardDraft{
+	// Formal shots belong to Canvas. Agent reads their evidence and can never
+	// overwrite the board through the generic canvas_commands tool.
+	editor := gin.New()
+	editor.Use(func(c *gin.Context) { c.Set("principal", actor) })
+	canvashttp.NewStoryboardHandler(routerfixture.CanvasYjs(db, runtime), nil).Register(editor.Group("/api"))
+	boardPath := "/api/canvases/" + doc.ID.String() + "/storyboard"
+	write := func(key uuid.UUID, command canvasdomain.StoryboardCommand, want int) canvas.StoryboardView {
+		t.Helper()
+		body, err := json.Marshal(command)
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, boardPath, bytes.NewReader(body))
+		req.Header.Set("Idempotency-Key", key.String())
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		editor.ServeHTTP(response, req)
+		require.Equal(t, want, response.Code, response.Body.String())
+		var view canvas.StoryboardView
+		if want == http.StatusOK {
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &view))
+			require.NotNil(t, view.Board)
+		}
+		return view
+	}
+	input := canvasdomain.StoryboardCommand{ExpectedRevision: doc.Revision, Shots: []canvasdomain.StoryboardDraft{
 		{Title: "抵岸", Action: "渡轮缓缓靠岸", DurationMS: 4000},
 		{Title: "告别", Action: "乘客回头遥望港口", DurationMS: 5000},
 	}}
-	status, receipt, message := businessToolRequest(t, router, grant, "canvas_storyboard_write", "publish", input)
-	require.Equal(t, 200, status, message)
-	var first canvas.StoryboardView
-	require.NoError(t, json.Unmarshal(receipt.Result, &first))
-	require.NotNil(t, first.Board, message)
+	publish := uuid.New()
+	first := write(publish, input, http.StatusOK)
 	require.Len(t, first.Board.Shots, 2)
 	require.Equal(t, scope.ProjectID, first.ProjectID)
 	require.Greater(t, first.Revision, doc.Revision)
-
-	status, replayed, message := businessToolRequest(t, router, grant, "canvas_storyboard_write", "publish", input)
-	require.Equal(t, 200, status, message)
-	require.JSONEq(t, string(receipt.Result), string(replayed.Result))
+	require.Equal(t, first, write(publish, input, http.StatusOK))
 
 	left, right := first.Board.Shots[0], first.Board.Shots[1]
 	status, evidenceReceipt, message := businessToolRequest(t, router, grant, evidence.SearchTool, "locate-shot", evidence.Query{Text: right.ID.String(), Kinds: []string{"storyboard_shot"}})
@@ -130,21 +150,17 @@ func TestAgentStoryboardRealPostgresYjs(t *testing.T) {
 	}
 	require.NoError(t, checkLocal())
 
-	move := map[string]any{"canvas_id": doc.ID, "board_id": first.Board.ID, "expected_revision": first.Revision, "move": canvasdomain.StoryboardMove{ShotID: right.ID, BeforeID: &left.ID}}
-	status, moved, message := businessToolRequest(t, router, grant, "canvas_storyboard_write", "move", move)
-	require.Equal(t, 200, status, message)
-	var second canvas.StoryboardView
-	require.NoError(t, json.Unmarshal(moved.Result, &second))
+	move := canvasdomain.StoryboardCommand{BoardID: &first.Board.ID, ExpectedRevision: first.Revision, Move: &canvasdomain.StoryboardMove{ShotID: right.ID, BeforeID: &left.ID}}
+	write(publish, move, http.StatusConflict)
+	second := write(uuid.New(), move, http.StatusOK)
 	require.Equal(t, []canvasdomain.StoryboardShot{right, left}, second.Board.Shots)
 	require.NoError(t, checkEvidence(), "reordering preserves evidence")
 
-	edit := map[string]any{"canvas_id": doc.ID, "board_id": first.Board.ID, "expected_revision": second.Revision, "edit": canvasdomain.StoryboardEdit{
+	edit := canvasdomain.StoryboardCommand{BoardID: &first.Board.ID, ExpectedRevision: second.Revision, Edit: &canvasdomain.StoryboardEdit{
 		ShotID: right.ID, ExpectedRevision: right.Revision, Field: "action", Value: json.RawMessage(`"她注视渐远的港口"`),
 	}}
-	status, edited, message := businessToolRequest(t, router, grant, "canvas_storyboard_write", "edit", edit)
-	require.Equal(t, 200, status, message)
-	var saved canvas.StoryboardView
-	require.NoError(t, json.Unmarshal(edited.Result, &saved))
+	saved := write(uuid.New(), edit, http.StatusOK)
+	require.Equal(t, "她注视渐远的港口", saved.Board.Shots[0].Action)
 	require.Equal(t, right.ID, saved.Board.Shots[0].ID)
 	require.Equal(t, right.Revision+1, saved.Board.Shots[0].Revision)
 	require.Equal(t, left, saved.Board.Shots[1])
@@ -166,8 +182,8 @@ func TestAgentStoryboardRealPostgresYjs(t *testing.T) {
 	require.Contains(t, localHistory.Body.String(), "只在本镜加入一句独白")
 	require.Contains(t, localHistory.Body.String(), `"withdrawn":true`)
 
-	status, _, message = businessToolRequest(t, router, grant, "canvas_storyboard_write", "old-edit", edit)
-	require.Equal(t, 409, status, message)
+	write(uuid.New(), edit, http.StatusConflict)
+	require.Equal(t, first, write(publish, input, http.StatusOK), "replay after editing returns the original receipt")
 
 	status, _, message = businessToolRequest(t, router, grant, "canvas_commands", "erase-board", agentwire.CanvasCommandsInput{
 		CanvasID: doc.ID, ExpectedRevision: saved.Revision,
@@ -175,7 +191,20 @@ func TestAgentStoryboardRealPostgresYjs(t *testing.T) {
 	})
 	require.NotEqual(t, 200, status, message)
 
-	status, reopened, message := businessToolRequest(t, router, grant, "canvas_storyboard_read", "reopen", map[string]any{"canvas_id": doc.ID})
-	require.Equal(t, 200, status, message)
-	require.JSONEq(t, string(edited.Result), string(reopened.Result))
+	status, reopened, message := businessToolRequest(t, router, grant, "canvas_snapshot", "reopen", map[string]any{"canvas_id": doc.ID})
+	require.Equal(t, http.StatusOK, status, message)
+	var snapshot struct {
+		Document  canvas.DocumentDTO `json:"document"`
+		CommitSeq canvas.Revision    `json:"commit_seq"`
+	}
+	require.NoError(t, json.Unmarshal(reopened.Result, &snapshot))
+	require.Equal(t, saved.CanvasID, snapshot.Document.ID)
+	require.Equal(t, saved.ProjectID, snapshot.Document.ProjectID)
+	require.Equal(t, saved.CommitSeq, snapshot.CommitSeq)
+	require.Equal(t, saved.Revision, int64(snapshot.Document.Revision))
+	require.Len(t, snapshot.Document.Nodes, 1)
+	board := snapshot.Document.Nodes[0]
+	require.Equal(t, saved.Board.ID, board.ID)
+	require.NotNil(t, board.Config.Storyboard)
+	require.Equal(t, saved.Board.Shots, board.Config.Storyboard.Shots)
 }

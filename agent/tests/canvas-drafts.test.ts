@@ -270,6 +270,22 @@ it('validates required card counts before writing and only reports completed Can
   await expect(
     deliverReply('已新增两张卡片', scene, options),
   ).rejects.toMatchObject({code: 'domain_dependency_unavailable'});
+  const restricted = await prepareDelivery(
+    {},
+    [],
+    domain,
+    async () => {
+      throw new Error('must not acquire a write target');
+    },
+    'draft',
+  );
+  expect(restricted.instructions).toBeUndefined();
+  expect(restricted.draftTarget).toBeUndefined();
+  expect(restricted.storyboard).toBeUndefined();
+  expect(restricted.output).toBeUndefined();
+  const advice = await deliverReply('以下是建议', restricted, options);
+  expect(advice.assistantText).toBe('以下是建议');
+  expect(execute).not.toHaveBeenCalled();
   const reply = (cards: (typeof card)[]) =>
     deliverReply(JSON.stringify({reply: 'done', cards}), delivery, options);
   await expect(reply([card, card])).rejects.toMatchObject({

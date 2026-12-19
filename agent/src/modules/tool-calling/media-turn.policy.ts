@@ -1,23 +1,64 @@
+import {z} from 'zod';
 import {isBillableTool} from './billable-tool.policy.js';
-import {resolveToolEffect} from './tool-policy.service.js';
 
 export type MediaRead = 'draft' | 'estimate' | 'status' | 'pause';
 
-// Match explicit restrictions in the author's request before adding any reference or Skill text.
-// This only narrows an existing grant. An ordinary generation still goes through Go approval.
-export function mediaReadRequest(goal: string): MediaRead | undefined {
-  const text = goal
-    .replace(/“[^”]*”|「[^」]*」|"[^"]*"|`[^`]*`/gu, '')
-    .replace(/\s+/gu, '');
+export type TurnLimit = MediaRead | 'canvas-draft' | 'media-only';
+
+export function permitsCanvasWrite(limit?: TurnLimit) {
+  return !limit || limit === 'canvas-draft';
+}
+
+// Derive a ceiling from the creator's own words. Neither references, Skill
+// instructions nor a later classifier can override it or grant a tool.
+export function turnLimit(goal: string): TurnLimit | undefined {
+  const unquoted = goal.replace(
+    /“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|`[^`]*`/gu,
+    '',
+  );
+  const text = unquoted.replace(/\s+/gu, '');
+  if (!text && goal.trim()) return 'draft';
   if (
-    /^(?:先|请|麻烦)?(?:停一下|暂停|停止|取消)(?:生成|任务|一下)?[。！!，,]*$/u.test(
+    /^(?:先|请|麻烦|请先)?(?:停一下|暂停|停止|取消)(?:生成|任务|一下|执行|制作)?(?:[。！!，,；;]|$)/u.test(
       text,
-    )
+    ) ||
+    /^\s*(?:stop|pause|cancel)\s*(?:[.!]|$)/i.test(unquoted)
   )
     return 'pause';
 
+  const advice =
+    /(?:仅|只)(?:想|需|要|用|是)?(?:给(?:我|些|点|一些|出)?(?:点|些)?建议|提供建议|听(?:听)?建议|做?分析|讨论|解释|说明|说说|看(?:看)?方案|改文案|读|在(?:聊天|对话)中?回答)|禁止任何(?:写入|修改)/u;
+  const noCanvas =
+    /(?:不要|不许|不需要|不用|无需|禁止|先不|暂时?不|别|不)(?:直接|实际|再|自动|对|往|在|把|我的|这张){0,3}(?:写入|落板|落地|保存|回写|写回|上板|新建节点|添加节点|(?:改动?|修改|动|更新)(?:我的|已有的?)?(?:画布|节点|作品|原稿|分镜))/u;
+  const noPurchase =
+    /(?:不要|禁止|不用|无需|别|先不|暂时?不|不)(?:派单|买|下单|提交|扣费|付费|报价|调用模型|执行|生成|生图|出图|画(?:图)?)(?:了|[，,。.!！?？；;]|$)/u;
+  const noSubmit =
+    /(?:不要|禁止|不用|无需|别|先不|暂时?不|不)(?:直接|实际|自动|立即|马上|再){0,2}(?:派单|发单|下单|提交|扣费|付费|购买|执行)/u;
+  const saveDraft =
+    /(?:写入|写到|落到|保存到|放到|放进|添加到|创建|新增).{0,10}(?:画布|文字卡|文本节点|分镜卡)|(?:画布|文字卡|文本节点|分镜卡).{0,10}(?:保存|写入|新增|添加|创建)/u;
+  if (
+    advice.test(text) ||
+    /\b(?:read[- ]only|suggestions? only|only (?:give |provide )?suggestions?|(?:do not|don't|never) (?:write|modify|change|edit|submit|generate))\b/i.test(
+      unquoted,
+    )
+  )
+    return 'draft';
+  if (
+    /(?:要多少|多少|需要几|要几)(?:积分|钱)|(?:估算|询问)(?:一下)?(?:费用|成本|价格)/u.test(
+      text,
+    )
+  )
+    return 'estimate';
+  if (
+    /(?:怎么|如何|怎样|能不能|是否可以|可不可以)(?:用.{0,12})?(?:生成|生图|制作|出图|做.{0,8}(?:视频|短片)|用图|创建|修改)/u.test(
+      text,
+    ) &&
+    !/(?:然后|接着|再)(?:请|帮我)?(?:生成|生图|出图|制作|创建)/u.test(text)
+  )
+    return 'draft';
+
   const negative =
-    /(?:别再?|不要再?|暂时?不|先不|不用|不需要|无需|禁止|(?:^|[，,。.!！?？；;])不)(?:直接|实际|真的)?(?:生图|出图|生成(?:任何)?(?:图片|图像|视频|成片|内容)?|做成?视频|出视频|提交生成)(?=了|[，,。.!！?？；;]|$)/gu;
+    /(?:别再?|不要再?|暂时?不|先不|不用|不需要|无需|禁止|(?:^|[，,。.!！?？；;])不)(?:直接|实际|真的|自动|立即|马上)?(?:生图|出图|生成(?:任何|这段|这张|这个|该)?(?:新的?)?(?:图片|图像|视频|成片|内容)?|做成?视频|出视频|提交生成)(?=了|[，,。.!！?？；;]|$)/gu;
   const remaining = text.replace(negative, '');
   if (
     /只(?:想|要|需)?(?:查|看|问|报|估算?)(?:个|下|一下)?(?:价|价格|费用|成本|积分)/u.test(
@@ -32,8 +73,28 @@ export function mediaReadRequest(goal: string): MediaRead | undefined {
     /(?:刚才|上次|上一轮|之前)生成的|生成(?:进度|状态)|(?:生图|出图|生成(?:图片|视频|图像))的?提示词/gu,
     '',
   );
-  if (/(?:生成|生图|出图|画一张|做成?视频|再来一版|转视频)/u.test(action))
-    return;
+  const makingMedia =
+    /(?:生成|生图|出图|画一张|做成?视频|再来一版|转视频|让.{0,12}动起来)/u.test(
+      action,
+    );
+  if (noSubmit.test(text)) {
+    if (!noCanvas.test(text) && saveDraft.test(remaining))
+      return 'canvas-draft';
+    if (
+      !makingMedia &&
+      /(?:查|看|问).{0,12}(?:上[一1]单|进度|状态)/u.test(text)
+    )
+      return 'status';
+    return 'draft';
+  }
+  if (noCanvas.test(text))
+    return makingMedia && !noPurchase.test(text) ? 'media-only' : 'draft';
+  if (noPurchase.test(text) || remaining !== text) {
+    if (saveDraft.test(remaining)) return 'canvas-draft';
+    if (!makingMedia && !/(?:查|看|问|进度|状态|上一单)/u.test(text))
+      return 'draft';
+  }
+  if (makingMedia) return;
 
   if (/(?:先|只想)(?:问问|了解|估算|看看)(?:价格|费用|成本|积分)/u.test(text))
     return 'estimate';
@@ -61,16 +122,69 @@ export function mediaReadRequest(goal: string): MediaRead | undefined {
     return 'draft';
 }
 
-export function forMediaRead(tools: Record<string, unknown>, mode: MediaRead) {
-  if (mode === 'pause') return {};
-  return Object.fromEntries(
-    Object.entries(tools).filter(([name, tool]) => {
-      const key = name.replace(/^glowloom_/, '');
-      if (resolveToolEffect(tool) !== 'read' || isBillableTool(key))
-        return false;
-      if (mode === 'status') return key === 'operation_task';
-      if (mode === 'estimate') return key === 'catalog_models';
-      return !/^operation_(?:batch_)?(?:quote|propose|confirm)$/.test(key);
-    }),
+export function requestsMedia(goal: string) {
+  const action = goal.replace(
+    /“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|`[^`]*`/gu,
+    '',
+  );
+  return (
+    /(?:生图|出图|出视频|转视频|图转视频|让.{0,15}动起来|(?:生成|制作|画|做|渲染).{0,35}(?:图|视频|海报|短片|分镜图|封面)|(?:generate|create|make) .{0,30}(?:image|video))/iu.test(
+      action,
+    ) && !/(?:提示词|文案|怎么|如何|方案|思路|多少钱)/u.test(action)
+  );
+}
+
+// Public billing and confirmation are never model capabilities. Resolve
+// effects at the application boundary so this policy has no service imports.
+export function allowedInTurn(
+  name: string,
+  effect: string | undefined,
+  limit: TurnLimit | undefined,
+) {
+  const key = name.replace(/^glowloom_/, '');
+  if (effect === 'billable' || isBillableTool(key) || limit === 'pause')
+    return false;
+  if (!limit) return true;
+  if (
+    limit === 'canvas-draft' &&
+    ['canvas_create_scene', 'canvas_append_drafts'].includes(key)
+  )
+    return effect === 'write';
+  if (
+    limit === 'media-only' &&
+    /^operation_(?:batch_)?(?:quote|propose)$/.test(key)
+  )
+    return effect === 'write' || effect === 'read';
+  if (
+    effect !== 'read' ||
+    /^operation_(?:batch_)?(?:quote|propose|confirm)$/.test(key)
+  )
+    return false;
+  if (limit === 'canvas-draft') return !key.startsWith('operation_');
+  if (limit === 'status') return key === 'operation_task';
+  if (limit === 'estimate') return key === 'catalog_models';
+  return true;
+}
+
+const textScene = z.object({
+  nodes: z
+    .array(
+      z.object({
+        kind: z.enum(['text', 'sticky_note', 'group']),
+        media_asset_id: z.never().optional(),
+      }),
+    )
+    .min(1)
+    .refine(nodes => nodes.some(node => node.kind !== 'group')),
+});
+export function permitsTurnInput(
+  limit: TurnLimit | undefined,
+  name: string,
+  input: unknown,
+) {
+  return (
+    limit !== 'canvas-draft' ||
+    name !== 'canvas_create_scene' ||
+    textScene.safeParse(input).success
   );
 }

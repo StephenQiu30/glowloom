@@ -495,7 +495,11 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
           expect(
             view.events.find(event => event.event_type === 'run.completed')
               ?.payload,
-          ).toMatchObject(confirmation);
+          ).toMatchObject(
+            'items' in confirmation
+              ? {...confirmation, items: [...confirmation.items].reverse()}
+              : confirmation,
+          );
         },
         {timeout: replacedMember ? 45_000 : 20_000},
       );

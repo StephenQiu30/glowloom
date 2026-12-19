@@ -136,18 +136,20 @@ func (r extractedResults) Prop(ctx context.Context, a bible.Actor, pid, op, outp
 }
 
 type quoteInput struct {
-	ModelKey    string                          `json:"model_key"`
-	Capability  string                          `json:"capability"`
-	Mode        string                          `json:"mode"`
-	Prompt      string                          `json:"prompt"`
-	Params      json.RawMessage                 `json:"params"`
-	OutputCount int32                           `json:"output_count"`
-	MediaInputs []operationhttp.QuoteMediaInput `json:"media_inputs,omitempty"`
-	Source      *operationdomain.CanvasSource   `json:"source,omitempty"`
+	ResultReference *imageReference                 `json:"result_reference,omitempty"`
+	ModelKey        string                          `json:"model_key"`
+	Capability      string                          `json:"capability"`
+	Mode            string                          `json:"mode"`
+	Prompt          string                          `json:"prompt"`
+	Params          json.RawMessage                 `json:"params"`
+	OutputCount     int32                           `json:"output_count"`
+	MediaInputs     []operationhttp.QuoteMediaInput `json:"media_inputs,omitempty"`
+	Source          *operationdomain.CanvasSource   `json:"source,omitempty"`
 }
 
 func creationTools() []toolBinding {
 	return []toolBinding{
+		tool(resultReferenceTool, "从本会话已批准的清单按原位置解析图片，仅返回可复核的素材引用", "read", commandSchema(resultSelection{}), nil),
 		tool(batchQuoteTool, "按清单建立一批独立生成报价，保留每项提示词与金额", "write", commandSchema(batchQuoteInput{}), nil),
 		tool(batchProposeTool, "将原批次的完整有序报价清单提交给用户批准", "write", `{"type":"object","properties":{"batch_id":{"type":"string","format":"uuid"},"expected_canvas_revision":{"type":"integer","minimum":0}},"required":["batch_id"],"additionalProperties":false}`, nil),
 		tool(batchConfirmTool, "确认用户已批准的整份冻结清单", "write", `{"type":"object","properties":{"batch_id":{"type":"string","format":"uuid"}},"required":["batch_id"],"additionalProperties":false}`, nil),
