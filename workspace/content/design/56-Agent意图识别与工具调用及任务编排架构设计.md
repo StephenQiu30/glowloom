@@ -19,7 +19,7 @@ status: draft
 ### 1.1 设计目标
 
 1. **精准意图识别与复杂度分级**：在进入推理前明确区分纯问答、单域工具调用与跨多域复合任务，支持显式 Skill 优先、工作室短语精确匹配、确定性规则直达与轻量 LLM 语义兜底；对低置信度缺参写请求先澄清再执行，对简单问答零规划开销直出。
-2. **工具调用“少而准、稳且可控”**：在既有四重权限交集基础上按意图域动态裁剪暴露给模型的工具集合，避免工具 Schema 膨胀与误调；通过统一监督层实现只读瞬时失败退避重试、写操作幂等禁止盲重、校验错误结构化自修复与耗时观测。
+2. **工具调用“少而准、稳且可控”**：在既有动作与权限交集基础上按意图域动态裁剪暴露给模型的工具集合，避免工具 Schema 膨胀与误调；通过统一监督层实现只读瞬时失败退避重试、写操作幂等禁止盲重、校验错误结构化自修复与耗时观测。
 3. **动态 DAG 与静态 Pipeline 统一编排内核**：将动态拆解的 `TaskPlan`（2～6 步有向无环图）与既有 `PipelineRegistry` 静态 SOP 收敛到同一套拓扑调度引擎，实现无依赖只读步并发、写步串行、计费步挂起 Temporal HITL，并在单步失败时保留已完成成果执行局部重试、可选降级或最多 1 次动态重规划。
 4. **交付前质量把关与全链路实时可视**：多步任务收口前对照 L3 项目约定、已打开 `[E1]` 证据与用户子目标执行轻量自检，并通过既有 SSE 通道与 `agent.context_manifests` 实现零 DDL 的前端实时计划步骤条与事后排障审计。
 
@@ -28,7 +28,7 @@ status: draft
 | 规格来源 | 覆盖条目 | 本设计承接职责 | 协同专题设计 |
 | --- | --- | --- | --- |
 | [需求38](../requirement/38-Agent意图识别与工具调用及任务编排需求.md) | `FR-ORCH-01`～`16`、`NFR-ORCH-01`～`05`、`DR-ORCH-01`～`02`、`IR-ORCH-01` | 感知、决策、记忆与执行合同，主子 Agent 委派，意图与 Skill 路由，工具监督、DAG 恢复及可见状态 | 本设计为主设计 |
-| [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | `FR-AGV2-04`、`FR-AGV2-05`、`FR-AGV2-07` | 遵守既有 Pi ReAct、官方 MCP、四重工具策略与 Temporal HITL 审批契约 | [设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md) |
+| [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | `FR-AGV2-04`、`FR-AGV2-05`、`FR-AGV2-07` | 遵守既有 Pi ReAct、官方 MCP、分层许可检查与 Temporal HITL 审批契约 | [设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md) |
 | [需求34](../requirement/34-AI短剧制作多Agent编排需求.md) | 短剧三层角色与六阶段 SOP | 静态短剧阶段模板接入统一 `TaskOrchestratorService` 调度内核 | [设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md) |
 | [需求37](../requirement/37-Agent短期记忆与长期记忆需求.md) | L0–L3 记忆与 6 级冲突裁决 | 消费 L3 项目约定与个人偏好作为规划和 Critic 自检约束，将编排摘要写入 `context_manifests` | [设计55](55-Agent短期记忆与长期记忆架构设计.md) |
 
@@ -43,7 +43,7 @@ status: draft
 
 ### 1.3 不可违背的架构约束与未知项
 
-1. **权限只收不放（`NFR-ORCH-01`）**：意图分类器、工具裁剪器与任务规划器无权绕过 `ToolPolicyService` 四重权限交集；任何 `effect === 'billable'` 步骤必须走 Temporal HITL 挂起并经 Go 唯一确认扣费。
+1. **权限只收不放**　`NFR-ORCH-01` 约束分类、工具、宿主自动交付、委派和恢复。计费动作由创作者明确确认，Go Backend 验证且唯一记账。
 2. **零新增业务库 DDL（`NFR-ORCH-04`）**：意图路由结果、任务计划与步骤执行轨迹复用 `agent.context_manifests.manifest` JSONB 与现有 `run.completed` / `run.failed` 持久事件，不新建数据库表。
 3. **严格资源与成本硬顶（`NFR-ORCH-03`）**：`maxPlanSteps <= 6`、`maxReplans <= 1`、单步超时独立控制，全部步骤共享单次 Run 的 `maxTotalTurns` 与 `maxToolSteps` 总预算，杜绝无限循环。
 4. **NestJS 5 层与 Temporal 沙箱边界**：运行模块在 `agent/src/modules/` 内按 §4.9 分工，优先收敛已有职责，遵循 kebab-case 角色后缀（`*.service.ts`、`*.types.ts`、`*.adapter.ts`），Temporal Workflow 文件严禁引入 NestJS/Prisma/HTTP 依赖。
@@ -93,7 +93,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | `DEC-ORCH-01` | **意图识别实现策略** | **两级路由：显式选择/精确短语 > 零延迟确定性规则（高置信直达） > 网关轻量 LLM 结构化分类（`reasoningEffort: 'none'`，3 秒超时自动降级规则）** | ① 纯规则正则路由：无法应对自然语言同义表达与复杂复合意图；② 所有请求强制调用大模型分类：给简单问答增加不必要的延迟和计费成本 | 网关推出亚 100ms 专用端侧/轻量分类模型时可放宽 LLM 触发比例 |
 | `DEC-ORCH-02` | **三档复杂度执行分级** | **按复杂度分流为 `direct`（零规划直答）、`tool_loop`（单域 ReAct）、`planned_dag`（2～6 步结构化 DAG 编排）** | 对全部请求一律先跑 Planner + 多步 DAG：导致“改一句台词”这类轻量交互多花 2～3 次额外 LLM 调用，严重劣化响应速度 | 无；分级执行是延迟与复杂任务能力的最佳平衡点 |
-| `DEC-ORCH-03` | **动态工具裁剪与监督策略** | **在四重权限交集内按意图域裁剪暴露工具集；监督器对只读瞬时错误最多退避重试 2 次，写操作严禁盲重且强制幂等键，校验错误返回结构化自修复提示** | ① 全量暴露所有工具：工具 Schema 占满上下文窗口并诱发跨领域误调；② 对写工具也自动重试：可能造成重复写入或非幂等副作用 | 当 MCP 工具总数超过 100 个时，在意图域裁剪内进一步叠加本地工具候选排序 |
+| `DEC-ORCH-03` | **动态工具裁剪与监督策略** | **在动作与权限交集内按意图域裁剪暴露工具集；监督器对只读瞬时错误最多退避重试 2 次，写操作严禁盲重且强制幂等键，校验错误返回结构化自修复提示** | ① 全量暴露所有工具：工具 Schema 占满上下文窗口并诱发跨领域误调；② 对写工具也自动重试：可能造成重复写入或非幂等副作用 | 当 MCP 工具总数超过 100 个时，在意图域裁剪内进一步叠加本地工具候选排序 |
 | `DEC-ORCH-04` | **DAG 动态编排与静态 Pipeline 收口** | **新建 `TaskOrchestratorService` 统一承接动态 `TaskPlan` 与既有 `PipelineRegistry` 静态阶段模板；限制 `maxPlanSteps <= 6`、`maxReplans <= 1`** | ① 允许自治 Agent 无限自发创建子任务和递归委派：Token 成本与执行时间不可控；② 静态 `PipelineRegistry` 与动态编排双轨并行：重复维护审批、重试与状态事件 | 长剧整季（>30 集）离线批处理应继续交由 Temporal 长时工作流而非单次对话 DAG |
 | `DEC-ORCH-05` | **交付前质量自检（Critic Gate）** | **仅对 `planned_dag`（及显式审稿）启用轻量 Critic 自检（核对子目标覆盖、L3 硬约束、衔接 `CitationVerifier`），最多 1 次定向修正，超时安全放行** | 每轮对话都跑重型反思模型：成本翻倍且拖慢普通对话首字与尾字时间 | 线上观测到单域复杂工具循环幻觉率偏高时可扩展至指定高风险单域 |
 | `DEC-ORCH-06` | **计划可视化与持久化契约** | **零新增 DDL：实时状态走既有 `ephemeral:*` SSE（`intent.classified` / `plan.created` / `plan.step.updated`），终态沉淀至 `run.completed` 与 `agent.context_manifests`** | 为任务计划新建 PostgreSQL 专表：增加 Schema 迁移复杂度，而单次 Run 内的计划状态本质上与运行事件与装配清单同生命周期 | 仅当未来支持跨天人工编辑并反复断点续跑同一份可复用计划文档时再评估独立建表 |
@@ -138,7 +138,7 @@ export interface IntentClassification {
 
 #### 4.1.2 两级判定优先级
 
-1. **显式契约优先（`source: 'explicit'`）**：若 `manifest.domain_package`、`manifest.builtin_skills` 已显式指定，或命中唯一工作室精确短语，直接绑定对应主域，不覆盖用户明确选择。
+1. **显式方法选择**　先依据当前用户指令排除禁用动作。显式指定领域包或内置方法时，优先采用相应方法。匹配唯一工作室短语仅用于选择候选。
 2. **第一级确定性规则路由（`source: 'rule'`，耗时 `< 5 ms`）**：
    - 扫描多域特征词集合（例如画布信号：`画布|节点|思维导图|线索板|排版|连线`；取证信号：`核查|连戏|伏笔|第X集|矛盾|引用|查一下`；记忆信号：`记住|以后都|偏好|忘掉之前`；媒体计费信号：`生成图片|生成视频|配音|出图|渲染`；剧本创作信号：`剧本|分场|分镜|台词|改写|大纲`）。
    - 若命中 **≥ 2 个不同动作域** 且存在明显先后/并列连接词（如“先…再…”“同时”“顺便”“然后”），直接判定 `primaryDomain = 'composite_workflow'`、`complexity = 'planned_dag'`。
@@ -147,22 +147,37 @@ export interface IntentClassification {
 3. **第二级网关轻量 LLM 分类兜底（`source: 'llm'`）**：
    - 当规则置信度 `< 0.80` 且配置了 `GatewayOrchestratorService` 时，以 `reasoningEffort: 'none'`、`temperature: 0`、`timeoutMs: 3000` 调用轻量模型输出严格 Zod 校验 JSON；
    - 若存在 `missingSlots` 且 `confidence < 0.55`（阈值见 `OPEN-ORCH-02`）且意图涉及写/生成动作，置 `needsClarification = true` 并给出单句聚焦反问；
-   - 任何超时、解析错误或网关异常无感降级回第一级规则结果。
+   - 超时、解析失败或网关异常时使用确定性规则。目标、动作或授权不能确定时只读或澄清。
 4. **Skill 推荐**：未显式锁定且需要推荐时，rankSkills 对当前可用目录的名称、标题、说明和触发词做本地匹配。只返回得分为正的前 3 项。
 
 ---
 
 ### 4.2 意图驱动的工具调用编排与监督器（覆盖 `FR-ORCH-03`、`FR-ORCH-04`）
 
+<a id="action-boundary"></a>
+
+#### 先定动作上限，再做相关性筛选
+
+**DEC-ORCH-14（评审稿）**　承接 FR-ORCH-17、18。[相同输入的对照](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)表明仅在普通对话裁剪工具会漏掉显式方法和工作流。每次运行先区分用户原话、被引用内容、目标和禁令，再由领域选择实现。此处描述内部判断依据，沿用已有请求和快照，不新增对外请求字段。
+
+| 检查时点 | 负责方与必要输入 | 拒绝或收窄时 |
+| --- | --- | --- |
+| 受理 | Backend 固定操作者、作用域、目标和授权版本。Agent 保留原始用户指令，区分参考、修改对象、预期产物、排除项、停止点 | 用户说只解释时，引用内容中的生成指令无效。目标不清仅询问阻塞项。权限不足与语义不清分别反馈 |
+| 计划和工具装配 | 主 Agent 选择直答、单循环、固定流程或有限 DAG。对每步核对[能力交集](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#skill-execution-contract)，分别产出允许动作和模型可见工具 | 显式 Skill 只优先选择方法。计划比单角色可见更多相关工具时，二者仍受同一动作上限。专业角色只能继承更小范围 |
+| 执行前 | 受信宿主针对每个完整调用、自动保存、子任务、重规划和恢复重查执行修订、停止状态、目标、工具效果、预算与决定 | 明确禁止的调用不得触达执行器。旧产物要求与新禁令冲突时停止相应义务，不能为了满足交付检查而写入。没有获准的替代路径就报告缺项 |
+| 业务提交 | Backend 或 Canvas 根据当前权限、对象修订、请求摘要和原决定再次检查 | 同键异参拒绝，同键同参读回。冲突保留候选。不可确认与已拒绝分开处理 |
+
+**指令竞争。** 沿用同会话单活跃运行。第一步提供停止、回查、修改后再提交。若后续支持运行中改令，控制请求必须指向原 Run 和预期执行修订。受理后先停发受影响步骤，再在安全步骤边界处理。已提交步骤保留原回执，未提交旧清单按业务决定失效。过期指令不能替代较新决定。不能用第二个活跃 Run 抢写目标。
+
 <a id="tool-orchestrator"></a>
 
-新建 `agent/src/modules/tool-calling/tool-orchestrator.service.ts`：
+现有路由与工具装配按下表核对可用范围。工具名以实际服务声明为准。
 
-#### 4.2.1 意图域工具裁剪矩阵（在 `ToolPolicyService` 四重交集之上叠加）
+#### 4.2.1 意图域工具裁剪矩阵
 
-| 意图域 | 默认暴露的核心工具族 | 裁剪掉的无关工具 |
+| 意图域 | 动作允许时的候选能力 | 进一步限制 |
 | --- | --- | --- |
-| `qa_chat`（`direct`） | `remember_user_preference`、`forget_user_preference`（极简集合） | 裁剪画布写工具、计费生成提案与重型批量工具 |
+| `qa_chat`（`direct`） | 回答所需的最少资料 | 纯问答不改偏好、画布或媒体。另有明确记忆请求才进入偏好步骤 |
 | `knowledge_research` | `search_and_verify_project_knowledge`、`search_project_evidence`、`read_project_evidence`、只读剧本/主体查询 | 裁剪画布写工具与计费提案 |
 | `canvas_design` | `canvas_read_guide`、`canvas_inspect`、`canvas_create_scene`、`canvas_patch_nodes`、`canvas_delete_elements`、`media_list`、`search_and_verify_project_knowledge` | 裁剪计费提案与非画布域写工具 |
 | `script_creation` | 剧本/分集读取、项目证据检索、草稿写回工具、记忆偏好工具 | 裁剪无关媒体与画布删改工具 |
@@ -170,7 +185,7 @@ export interface IntentClassification {
 | `memory_preference` | `remember_user_preference`、`forget_user_preference` | 裁剪项目查询、画布与媒体工具 |
 | `composite_workflow` | 按每个 DAG 步骤的 `allowed_tools` 独立授予该步最小工具集 | 跨步骤零泄露无关工具 |
 
-> **安全不变量**：裁剪器只做 `BaseAuthorizedTools ∩ DomainAllowedTools`，绝不添加任何未通过 `ToolPolicyService` 的工具。
+> 分类结果仅提供候选。意图不明确、工具发现失败或模型降级时，仍要执行本轮禁令、实时授权与审批限制。
 
 #### 4.2.2 工具执行监督器（`wrapSupervisedTool`）
 
@@ -295,16 +310,16 @@ export interface TaskPlanSnapshot {
 
 <a id="service-order-and-capability-boundary"></a>
 
-本节按一次 Agent Run 的调用顺序界定职责。它是现有 Agent/Go 部署形态上的边界治理，不要求拆分微服务。Go Agent 应用层作为唯一组合根可以连接多个领域 owner；领域之间不互相调用，组合根也不复制它们的业务规则或直接拼装数据库实现。
+Go Agent 应用层指 Backend 的准入与业务组合代码。TypeScript Agent 独立组织会话与执行。Backend 在本服务内绑定领域接口，跨 Canvas 使用 gRPC。Agent 画布动作使用专门授权的 Canvas MCP。详见[各服务的职责](48-Agent服务Pi架构与技术选型设计.md#agent-service-owners)。
 
 | 顺序 | 服务/模块 | 唯一职责 | 目标依赖与合同 |
 | --- | --- | --- | --- |
 | 1. 请求准入 | 前端 → Go Agent HTTP 边界 | 建立 Run、确认当前用户/项目/角色/授权并提供事件订阅入口 | 请求身份和资源范围以 Go 为准；前端不直接调用 Agent 私有运行时或业务数据库 |
 | 2. Runtime 控制 | Go Agent → AgentRuntime gRPC StartRun | 创建 Agent Run，将已经过边界校验的运行身份、输入和资源快照交给 Agent | 用有版本的结构化 DTO 代替无版本 map/JSON 作为长期合同；保留现有 v1 兼容读取 |
 | 3. Agent 执行内核 | 主 Agent → 感知、记忆与决策模块 | 整理当前输入和记忆，选择澄清、直答或有界行动 | 通用内核只依赖意图/能力描述和端口，不依赖具体 Go 领域、工具名分支或业务数据模型 |
-| 4. 工作流执行 | direct、tool_loop 或 planned_dag | 简单路径低开销运行；长 DAG 按持久步骤推进、等待审批、重启恢复 | planned_dag 由 Temporal Workflow 驱动；外部 I/O、模型调用和工具副作用全部经 Activity；Workflow 本身保持确定性 |
+| 4. 工作流执行 | direct、tool_loop 或 planned_dag | 短任务在宿主执行。长计划持久等待，确定性选择就绪步骤 | Workflow 仅调度。Activity 与持租约的执行者交接，外部 I/O 不进入 Workflow |
 | 5. 能力调用 | 执行模块 → Business MCP / Canvas MCP，按需由工具调用 Agent 提出调用 | 按最小授权能力执行只读、写入或计费操作 | 工具合同含 capability ID、合同版本、effect、输入/输出 schema 和 operation identity；MCP 是能力调用协议，不是权限真源 |
-| 6. 业务事实与副作用 | Go Agent 组合根 → Canvas / Script / Media / Identity / Catalog 等领域 owner | 领域 owner 再校验 ACL、业务规则、当前 revision、事务、幂等、计价和副作用 | owner 提供窄的查询/命令接口；Agent 组合根只绑定/路由端口，不直接 SQL 读写或重复实现领域规则 |
+| 6. 业务事实与副作用 | Backend 项目、模型、媒体等领域或独立 Canvas | 目标域校验权限、修订、请求摘要与幂等，事务内保存原回执 | 组合代码不跨域直读私表。只有 Backend 处理账务。Canvas 在文档事务内确认变更 |
 | 7. 结果回传 | Agent Run Event → Go SSE Proxy → 前端 | 推送意图、计划、步骤状态、审批等待与终态 | 临时进度事件可丢后重建；终态、持久步骤状态和 owner 回执可按 run_id 回读 |
 
 gRPC 管理 Run、授权上下文与模型/计费控制；MCP 暴露模型可调用的业务能力；SSE 传递用户可见进度。三者有明确职责，不合并成一个万能 JSON 接口。账务仍由 Go 的已批准业务合同完成，Agent 仅持有执行状态与回执引用。
@@ -343,36 +358,39 @@ gRPC 管理 Run、授权上下文与模型/计费控制；MCP 暴露模型可调
 
 <a id="durable-dag-execution"></a>
 
-1. **路径分层**：direct 与短 tool_loop 保留同步/轻量执行；跨域或可能等待用户审批的 planned_dag 才进入 Temporal Workflow，避免每条问答都承担工作流复杂度。
+1. **路径分层**　即时答复和短循环可在宿主结束。无论起点是单步、显式方法还是复合计划，遇到跨进程审批或需要持久接续时，按原运行将等待交给对应工作流。仅查看已受理原单无需再建长流程。
 2. **持久化边界**：Workflow 输入冻结 run_id、plan_id/version、调用者与 scope 身份、能力版本快照、总预算及有限步数。Temporal History 记录步骤转换、Activity 结果、重规划版本和 HITL 信号。输出只保存裁剪后的摘要或结果引用，不保存大段原文、密钥或敏感快照；现有 Run event/context manifest 继续作为界面与审计读模型，不承担 Activity 副作用的唯一去重职责。
-3. **副作用与幂等**：每个写/计费步骤从 run_id + plan_version + step_id + capability_id 派生稳定 operation_key。Activity 重试时将同一个 key 交给 Go owner；owner 查询并返回原始回执或继续未完成的原操作。任何不支持幂等/对账的写能力不得由可自动重试 Activity 调用。
+3. **操作身份**　首次派发前持久记录原逻辑操作与主体、目标、输入摘要、调用和合同版本的对应关系。同一步内多个写入分别标识。重规划换了步骤号、版本或执行者时，未改变的业务动作仍沿用原身份。缺少幂等和查证能力的写入不得自动重发。
 4. **重启恢复**：Worker 退出后由 Temporal 重放确定性 Workflow 历史；已成功 Activity 读取原结果，下一个未完成步骤继续执行。模型生成、MCP、数据库读写和所有非确定性行为只能在 Activity 中完成，不能写入 Workflow 主逻辑。
 5. **审批挂起**：计费 Activity 返回等待确认状态后 Workflow 等待由 Go 验证的审批信号；拒绝、撤权、报价过期或 Run 取消后，停止尚未执行步骤并生成部分完成摘要。审批恢复时重用冻结报价与原 operation identity。
 6. **版本兼容**：Workflow 和 Capability Contract 均冻结版本；历史执行继续使用其历史兼容实现，新增版本只影响新 Run。Temporal 保留期、Activity 重试策略、payload 尺寸和 Workflow 数量在 Plan48 的隔离验证阶段确认。
 
 **只读计划接入边界**。运行时的 `startReadPlan` 采用 `stage-dag/{runId}/{planId}/{version}` 标识工作流。相同身份必须匹配已冻结的项目、节点顺序、依赖、Skill 标识和能力声明摘要。运行中重投连接原执行，完成后读取原结果。每次最多六个节点，只接受明确标记为安全或幂等的 v1 读取。Worker 注册的读取函数按 Run 回源校验授权与资源版本，向下游传结果引用。History 不接收原文和业务异常详情。该入口用于只读联验。启用 Temporal 的常规计划通过独立的 `sessionPlanWorkflow` 调度。
 
-**会话执行边界**。Session 冻结计划与能力摘要。Temporal 接收 Run、项目、计划版本、节点依赖、读写分类和摘要，同层先并行读取再串行写入。Activity 只放行步骤并等待数据库确认。持有有效租约的 Session 执行 Pi 和工具。未配置 Temporal 时仍使用本地调度。
+**会话执行边界。** 启用 Temporal 时，`sessionPlanWorkflow` 唯一决定可放行步骤。Activity 核验冻结摘要、放行并等待结果，持有效租约的 Session 执行 Pi 与实际工具。Session 不再独立选择另一批就绪步骤。只读可并行，同目标写入串行。无 Temporal 的本地调度只能在准入时选定。禁止故障时切换调度者重放在途写入。每次最多六个技术步骤，与制作阶段数及镜头数分别计量。
 
 ```mermaid
 sequenceDiagram
   participant S as Session
   participant P as PostgreSQL
   participant T as Temporal
+  participant A as Activity
   participant G as Go 业务服务
   S->>P: 冻结计划并记录 plan.created
   S->>T: 按 Run 和计划版本启动或连接
-  T->>P: 校验摘要并放行依赖已完成的步骤
+  T->>A: 选择依赖已满足的步骤
+  A->>P: 校验冻结摘要并放行步骤
   S->>P: 持租约认领步骤并登记写操作
   S->>G: 携带原操作键执行
   alt 响应丢失
     S->>G: 按原调用与输入摘要查询回执
   end
   S->>P: 保存回执、步骤结果与进度事件
-  T->>P: 读取状态后推进或停止
+  A->>P: 读取执行结果与回执引用
+  A-->>T: 返回已核实结果、等待或待核状态
 ```
 
-私有表 `agent.plan_steps` 保留定义、顺序、能力摘要、完整步骤输出和操作标识。上线前按 [Agent schema](../../../backend/db/schema/18-agent-runtime.sql) 由数据库管理员为存量库补表及角色权限。恢复须核对会话版本、取消指令、能力和租约。已完成步骤从私有记录回读，展示摘要不能作为执行输入。审批移交与等待事件同事务提交，后续由原审批工作流处理。普通执行中断后只查询原回执，单个工具完成不足以证明整个步骤完成。未知结果停止自动执行。
+私有表 `agent.plan_steps` 保留定义、顺序、能力摘要、完整步骤输出和操作标识。上线前核对现有库、角色权限与 [Agent schema](../../../backend/db/schema/18-agent-runtime.sql)。发现结构缺口先评审，运行时不补表。恢复须核对会话版本、取消指令、能力和租约。已完成步骤从私有记录回读，展示摘要不能作为执行输入。审批移交与等待事件同事务提交，后续由原审批工作流处理。普通执行中断后只查询原回执，单个工具完成不足以证明整个步骤完成。未知结果停止自动执行。
 
 **原操作核对与部分交付**。[会话恢复](../../../agent/src/modules/session/session-recovery.service.ts)先尝试从可恢复的步骤边界继续。无法续跑时，在事务外每批并发查询最多四条原回执，单条缺失仍保存同批其他已确认结果。[检查点仓储](../../../agent/src/modules/session/plan-checkpoint.repository.ts)在过期租约和运行状态保护下核对操作键、调用身份、输入摘要、工具名和合同版本。检查点只追加已核实的回执引用。普通 Pi 写入缺少完整步骤输出时，即使查到回执也不能直接重放或将整步判为成功。
 
@@ -394,6 +412,8 @@ sequenceDiagram
 | 执行 | 接收已校验行动、允许能力、预算、取消信号和 operation identity，返回状态、结果、证据或回执 | 工具校验、受限委派、DAG 调度、审批、幂等对账、错误与恢复。Go owner 提供业务写入和账务回执 | 复用 ToolPolicy、Pi 工具装配、MCP、HITL 和 TaskOrchestrator 调度部分。按 §4.8 接入长 DAG |
 
 模块通过结构化结果和装配入口协作。Run 固定目标、计划/合同版本与能力候选，执行时复核当前权限。决策只消费观察、记忆和回执，执行只消费显式行动，反馈回到主 Agent 决定是否继续。感知与记忆的查询使用各自受控读接口，统一沿用 Go 数据权限，领域写操作和由模型发起的工具调用经过执行模块。各模块独立校验输入、错误与输出，采用同一 Run 关联标识。子任务只收到被分配的证据引用和工作上下文。
+
+**统一收尾。** 逐场分镜、画布流程、普通答复及审批移交均返回可见成果、缺项、停止原因、用量与回执引用。先按执行修订条件写入公开结果及事件，再由记忆模块判定是否允许保存偏好或摘要。审批等待只记录等待，已提交只记录原任务。摘要生成和评测失败可补办，不能触发业务重做。[切换与验收](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-cutover)。
 
 ### 4.10 主 Agent、工具调用 Agent 与领域能力
 
@@ -570,9 +590,9 @@ sequenceDiagram
 
 | 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
 | --- | --- | --- | --- |
-| **轻量 LLM 意图分类超时或网关不可用** | 日志记 `warn(intent_llm_fallback)`，无用户报错 | 3 秒超时后自动回退第一级确定性规则路由，正常推进执行 | 复杂隐晦口语化表述的分类准确度短暂下降；保留规则关键词持续迭代与人工显式选 Skill 兜底 |
-| **动态规划生成非法 JSON、成环或越权工具** | 计划校验失败，无计划卡片弹出 | `TaskOrchestrator` 拦截非法 DAG 并安全降级为单步 `tool_loop` 执行 | 复合任务降级为单循环 ReAct 后仍由工具步数硬顶保护 |
-| **意图裁剪漏掉跨领域所需工具** | 模型表达需要其他能力或识别置信度偏低 | 仅在置信度 `>= 0.75` 时激进裁剪；中置信度保留常用跨领域只读检索与画布读取工具，避免误剪导致“巧妇难为无米之炊” | 需结合上线后工具命中率日志持续校准意图→工具映射表 |
+| 分类超时 | 记录分类失败和降级路径 | 只执行明确获准的动作，缺少目标先澄清 | 复测冲突、引用和否定句 |
+| 计划非法、成环或存在越权工具 | 原计划被拒绝 | 仅在可证明授权和目标不变的情况下继续安全子集。越权步骤不得降级成普通工具执行 | 对比降级前后的动作范围和实际结果 |
+| 计划缺少必要的跨域能力 | 显示受影响步骤与缺项 | 只在原授权内重新发现，保留只读或已完成结果。必要能力仍缺失时暂停相应动作 | 记录候选、被排除原因和版本 |
 | **写工具调用中途网络断开（状态未知）** | 工具监督器不盲目重试写操作 | 依赖 Go 侧确定性 `operation_id` / `idempotency_key` 与既有 `reconcileRunView` 核对机制；向用户诚实说明待核对或可安全重试 | 外部非幂等第三方依赖在 `ToolPolicy` 中保持只读限制 |
 | **DAG 多步任务第 3 步失败或 HITL 审批被拒** | 步骤条清晰标红/标为已驳回，前 2 步保持已完成 | 保留前 2 步已落地成果；允许最多 1 次局部重规划，审批被拒直接终止扣费步骤并汇总已完成结果 | 不会回滚已自动同步的非计费画布节点（创作者可在画布直接撤销或继续编辑） |
 | **恶意文档经跨步骤注入误导规划或偏好写入** | `<untrusted_project_evidence>` 隔离拦截 | 下游步骤仅传递脱敏摘要且保留不可信数据边界；偏好写入带可见一键撤销条 | 持续在黄金评测集中补充 Prompt Injection 对抗样本 |
@@ -585,8 +605,9 @@ sequenceDiagram
 
 | SRS ID | 设计章节或 DEC ID | 技术保证与验证条件 | 对应 PRD 或 Plan |
 | --- | --- | --- | --- |
+| FR-ORCH-17、18 | [DEC-ORCH-14](#action-boundary) | 显式暂停、建议、局部写入、两端改令及工作流接管均验证实际尝试与业务效果 | [AC-ORCH-14、15](../prd/39-Agent意图识别与工具调用及任务编排.md#action-acceptance) · [T-ORCH-12、13](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-cutover) |
 | `FR-ORCH-01`、`FR-ORCH-02` | §4.1 · `DEC-ORCH-01`、`DEC-ORCH-02` | 单测覆盖显式 Skill 优先、多域规则直达、轻量 LLM 兜底与超时降级、低置信度缺参触发澄清、以及 `searchSkills` 推荐 | [PRD39 AC-ORCH-01、AC-ORCH-02](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
-| `FR-ORCH-03`、`NFR-ORCH-01` | §4.2.1 · `DEC-ORCH-03` | 单测验证各意图域动态裁剪工具集显著缩减暴露数量，且永远是 `ToolPolicyService` 四重权限交集的子集，0 越权、0 静默扣费 | [PRD39 AC-ORCH-03](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
+| `FR-ORCH-03`、`NFR-ORCH-01` | §4.2.1 · `DEC-ORCH-03` | 单测验证各意图域动态裁剪工具集显著缩减暴露数量，且永远是 `ToolPolicyService` 动作与权限交集的子集，0 越权、0 静默扣费 | [PRD39 AC-ORCH-03](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
 | `FR-ORCH-04` | §4.2.2 · `DEC-ORCH-03` | 故障注入单测验证：只读工具瞬时超时最多退避重试 2 次并成功恢复；写工具遇到故障 0 自动重试；参数校验错返回结构化修复指引 | [PRD39 AC-ORCH-04](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
 | `FR-ORCH-05`、`NFR-ORCH-03` | §4.3.1～§4.3.2 · `DEC-ORCH-04` | 单测验证 `2..6` 步 DAG 无环校验、同层只读并发与写步串行栅栏、计费步挂起 HITL、非法 DAG 自动降级 `tool_loop` 及静态 `PipelineRegistry` 兼容转换 | [PRD39 AC-ORCH-05](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |
 | `FR-ORCH-06` | §4.3.2 · `DEC-ORCH-04` | 故障注入集成测验证：可选步失败自动 `skipped` 不中断；必需步失败触发最多 1 次局部重规划且保留已完成成果；超限后诚实报告失败边界 | [PRD39 AC-ORCH-06](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) · [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md) |

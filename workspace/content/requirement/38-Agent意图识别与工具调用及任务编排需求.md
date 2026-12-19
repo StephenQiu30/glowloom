@@ -13,7 +13,7 @@
 | 利益相关方 | 核心诉求 | 关注边界 |
 | --- | --- | --- |
 | 创作者 / 导演 / 编剧 | 说一句自然语言就能自动选对能力域与步骤，简单问题秒回、复杂多步任务有清晰进度条且某一步出错不致前功尽弃 | 过程透明可见；缺关键条件先澄清不乱猜；涉及扣费继续走人工审批 |
-| 短剧协作团队 | 跨多集核查、拆镜与画布落地等长链路任务能稳定遵循 L3 项目约定与 `[E1]` 证据，不因工具误调破坏既有画布或编造结论 | 严守 Go 权限控制面与四重工具权限交集 |
+| 短剧协作团队 | 跨多集核查、拆镜与画布落地等长链路任务能稳定遵循 L3 项目约定与 `[E1]` 证据，不因工具误调破坏既有画布或编造结论 | 严守 Go 权限控制面与动作与权限交集 |
 | Agent 与平台研发 | 降低无关工具暴露导致的 Prompt Token 膨胀与误调率；收口离线 `PipelineRegistry` 孤岛；保证意图、工具与任务计划全程可审计 | 零新增业务库 DDL；失败可降级；严格受步数、重规划与超时硬顶约束 |
 
 ### 1.2 系统边界与外部依赖
@@ -40,12 +40,14 @@
 | PROB-ORCH-08 | Agent 进程或 Worker 在复合任务中途退出时 | TaskOrchestratorService 的步骤输出与调度状态保存在当前进程的 Map 和对象中；stageDagWorkflow 虽已定义但尚未接入本次执行调用路径。现有终态审计不能单独证明中间步骤可恢复；重启后的重试可能丢失已完成步骤上下文，或在写入结果未知时重复副作用。证据见 [TaskOrchestratorService](../../../agent/src/modules/orchestration/task-orchestrator.service.ts)、[SessionService DAG 调用](../../../agent/src/modules/session/session.service.ts) 与 [stage-dag workflow](../../../agent/src/modules/orchestration/temporal/workflows/stage-dag.workflow.ts)。 |
 | PROB-ORCH-09 | 新入口或子 Agent 要复用感知、决策、记忆与执行时 | 现有 IntentRouter、ContextMemoryRepository、ToolPolicy 等已有局部能力。SessionService 仍负责串接分类、记忆装配和 DAG，Pi Producer 同时装配工具和专家委派。现有专家委派可承接领域判断，通用工具选择与调用尚未形成独立角色和统一交接合同。见 [SessionService](../../../agent/src/modules/session/session.service.ts)、[Pi Producer](../../../agent/src/modules/pi/pi-producer.service.ts) 和 [记忆存储](../../../agent/src/modules/context/context-memory.repository.ts)。 |
 
+上述问题按原巡检日期保留。[12 月 19 日复核](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)发现，普通、显式 Skill 和图流程仍需共用本轮禁令。原始目标、编译给模型的材料与业务授权范围承担不同职责。
+
 ## 2. 解决思路、取舍与对应设计
 
 | 问题 ID | 解决思路及取舍 | 对应设计章节 | 确认来源或待确认事项 |
 | --- | --- | --- | --- |
 | `PROB-ORCH-01` | 引入 **两级意图识别与复杂度路由器（`IntentRouterService`）**：第一级零延迟确定性规则（显式选 Skill > 短语精确匹配 > 高置信领域信号），第二级经网关调用轻量 LLM（`reasoningEffort: 'none'`，超时自动回退规则），同时复用 `rankSkills` 做词法推荐。舍弃“所有请求必调大模型分类”，保证简单问答低延迟且高可用。 | [设计56 §2.1、§4.1](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#intent-router) | 已确认方向（`SRC-ORCH-01`）；低置信度澄清阈值（建议 `0.55`）归 `OPEN-ORCH-02` **待确认** |
-| `PROB-ORCH-02`、`PROB-ORCH-03` | 引入 **工具调用编排与监督层（`ToolOrchestratorService`）**：在四重安全交集之上，按识别出的意图域裁剪核心工具集（保留按需扩展能力），并对每次工具执行套用统一监督器（只读瞬时故障最多退避重试 2 次；写工具严禁盲重且要求幂等键；校验错误返回结构化修复提示；记录每步分类与耗时）。舍弃“全量暴露所有工具 + 失败直接中止”，兼顾精度与韧性。 | [设计56 §3、§4.2](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#tool-orchestrator) | 已确认方向（`SRC-ORCH-01`） |
+| `PROB-ORCH-02`、`PROB-ORCH-03` | 引入 **工具调用编排与监督层（`ToolOrchestratorService`）**：在动作与权限交集之上，按识别出的意图域裁剪核心工具集（保留按需扩展能力），并对每次工具执行套用统一监督器（只读瞬时故障最多退避重试 2 次；写工具严禁盲重且要求幂等键；校验错误返回结构化修复提示；记录每步分类与耗时）。舍弃“全量暴露所有工具 + 失败直接中止”，兼顾精度与韧性。 | [设计56 §3、§4.2](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#tool-orchestrator) | 已确认方向（`SRC-ORCH-01`） |
 | `PROB-ORCH-04`、`PROB-ORCH-05` | 引入 **三档分层执行与 Plan-and-Execute DAG 编排器（`TaskOrchestratorService`）**：`direct` 零规划直答、`tool_loop` 单域 ReAct、`planned_dag` 动态生成 2～6 步结构化 DAG 计划并按拓扑层调度（无依赖只读并发、写步串行、计费步挂起 Temporal HITL），单步失败支持局部重试/可选步降级/最多 1 次动态重规划，汇总前执行轻量 Critic 自检。舍弃“无界递归自治多 Agent”，严格守住成本与可控性。 | [设计56 §2.2、§4.3、§4.4](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#task-orchestrator) | 多步非计费计划默认自动执行还是先弹出“确认计划”归 `OPEN-ORCH-01` **待确认**（建议默认自动执行，计费步继续强制 HITL） |
 | `PROB-ORCH-06` | 通过既有 SSE 通道发射 `intent.classified`、`plan.created`、`plan.step.updated` 实时事件，并在 `run.completed` 与 `agent.context_manifests` 持久化完整意图与计划轨迹；前端对话流渲染可折叠的「任务编排计划卡片」。舍弃新建数据库表，实现零 DDL 审计与实时可视。 | [设计56 §4.5](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#plan-observability) | 已确认方向（`SRC-ORCH-01`） |
 
@@ -65,7 +67,7 @@
 | --- | --- | --- | --- | --- |
 | `FR-ORCH-01` | `PROB-ORCH-01`、`SRC-ORCH-01` | 任意创作对话 Run 进入执行前 | **两级意图识别与复杂度分级**：识别主/次意图域（`qa_chat`、`knowledge_research`、`canvas_design`、`script_creation`、`media_generation`、`memory_preference`、`composite_workflow`）、执行复杂度（`direct` / `tool_loop` / `planned_dag`）、置信度 `confidence ∈ [0, 1]` 与 `missingSlots`。若用户已显式选择 Skill 或命中唯一精确业务契约，优先尊重显式契约；若置信度低于澄清阈值且存在缺失必填槽位（如未指明修改哪一集且无上下文线索），返回聚焦澄清问题而非盲目执行写操作。例外：轻量分类模型不可用或超时时自动降级确定性规则路由，不阻塞运行。 | 单元测试与路由集成测试 |
 | `FR-ORCH-02` | `PROB-ORCH-01` | 未显式勾选 Skill 且未命中唯一工作室短语的常规对话 | **动态 Skill 词法推荐与绑定**：结合意图域与 `rankSkills()` 从当前项目已授权 Skill 目录中筛选 Top-K 候选并注入渐进式技能清单或高置信推荐提示，不强行锁死用户显式选中的其他 Skill。例外：无匹配时使用通用 Producer 模式。 | 单元测试与集成测试 |
-| `FR-ORCH-03` | `PROB-ORCH-02` | 意图分类完成、准备进入 ReAct 或 DAG 单步执行前 | **意图驱动的动态工具集裁剪**：在既有四重权限交集（`Role ∩ Skill ∩ Stage ∩ MCP ∩ HITL`）内，按当前意图域或步骤 `allowed_tools` 裁剪暴露给模型的工具子集（`direct` 模式不暴露重型写工具；单域模式仅暴露对应领域核心工具 + 通用只读检索/记忆工具；复合模式按每个 DAG 步骤独立授予最小工具集）。例外：当模型在运行中明确请求跨领域扩展时，允许按授权边界扩展至对应域工具（不突破权限交集）。 | 单元测试与策略矩阵测试 |
+| `FR-ORCH-03` | `PROB-ORCH-02` | 意图分类完成、准备进入 ReAct 或 DAG 单步执行前 | **意图驱动的动态工具集裁剪**：在本轮限制、实时授权、角色、方法、步骤、工具发现和审批条件的交集内，按当前意图域或步骤 `allowed_tools` 裁剪暴露给模型的工具子集（`direct` 模式不暴露重型写工具；单域模式仅暴露对应领域核心工具 + 通用只读检索/记忆工具；复合模式按每个 DAG 步骤独立授予最小工具集）。例外：当模型在运行中明确请求跨领域扩展时，允许按授权边界扩展至对应域工具（不突破权限交集）。 | 单元测试与策略矩阵测试 |
 | `FR-ORCH-04` | `PROB-ORCH-03` | Agent 发起任意 MCP 或内置工具调用时 | **工具调用执行监督与分类恢复**：统一包装工具调用：① 校验输入 Schema，参数错误返回带具体字段修复指引的结构化结果供模型自修复；② 仅对 `effect === 'read'` 工具在遇到瞬时网络超时/限流时执行最多 2 次指数退避重试；③ `effect === 'write'` 工具严禁盲目重试，强制携带确定性幂等键并遵循冲突熔断；④ `effect === 'billable'` 工具强制拦截转交 Temporal HITL 审批；⑤ 记录每步工具耗时、重试次数与错误分类。 | 单元测试与故障注入测试 |
 | `FR-ORCH-05` | `PROB-ORCH-04`、`SRC-ORCH-02` | 意图路由判定复杂度为 `planned_dag`（跨 ≥ 2 个能力域或包含显式多阶段依赖），或显式指定已注册 Pipeline | **动态任务规划与 DAG 拓扑执行**：生成包含 `2..6` 个步骤的结构化 `TaskPlan`（每步含 `step_id`、`title`、`kind: retrieve\|tool\|delegate\|review\|approval`、`role`、`depends_on`、`allowed_tools`、`optional`、`status`），经无环校验与权限预检后按拓扑层调度：同一层无依赖只读步骤并发执行，涉及画布/草稿写入步骤按序串行，计费步骤挂起等待 Go 权威审批，并将前置步骤精炼输出注入下游步骤上下文。例外：规划输出非法或成环时自动降级为单步 `tool_loop` 执行。 | 单元测试与多步编排集成测试 |
 | `FR-ORCH-06` | `PROB-ORCH-04` | `TaskPlan` 执行过程中某一步骤失败、超时或依赖不可用 | **单步异常恢复与有界动态重规划**：按步骤属性分级处置：① 可选步骤失败时标记 `skipped` 并显式记录缺口，不中断主链路；② 必需步骤失败时先按策略局部重试（仅幂等/只读步）或触发最多 **1 次动态重规划（`maxReplans = 1`）**，保留已完成步骤成果，仅重排剩余未完成步骤；③ 仍无法恢复或审批被拒时，明确汇总已完成成果与未完成原因，严禁声称未成功的操作已完成。 | 故障注入集成测试 |
@@ -79,6 +81,8 @@
 | FR-ORCH-14 | SRC-ORCH-05 | 工具循环收到模型行动提案或工具结果 | 仅完整且已授权的行动可执行。工具结果按调用 ID 回注为观察并触发下一步决策。支持预算内修复、已完成回执复用和无进展停止。未知写入沿原操作对账。 | 有界 ReAct、异常参数、截断调用、重复失败与写对账验收 |
 | FR-ORCH-15 | SRC-ORCH-06 | 从任一创作入口启动 Agent Run，或执行领域 Skill、显式工作流与复合计划 | 每个用户 Run 只有一个通用主 Agent，持有用户目标、Run 状态、共享预算和最终交付。所有需要模型判断的专业角色都以绑定父 Run 和步骤的子 Agent 执行，使用分配后的上下文、能力与预算，返回结构化状态和回执。入口、Skill 及恢复阶段只改变授权上下文和子任务装配。 | 三个主入口、显式 Skill、画布工作流、短剧阶段和复合计划统一角色与回执验收 |
 | FR-ORCH-16 | SRC-ORCH-07 | 主 Agent 把获准步骤委派给独立部署的子 Agent | 系统能按能力与版本派发任务，将远端任务、状态和产物关联回原 Run，支持回查、取消和权限变化后停止后续操作。网络响应未知时核对原委派，已受理的业务操作不得产生重复副作用。 | 双服务 A2A 兼容、断线恢复、权限与重复提交验收 |
+| FR-ORCH-17 | SRC-ORCH-08 | 明确暂停、限制动作、只写指定文字或仅估价 | 原始要求约束所有入口、自动与显式方法、受托步骤和恢复。只允许本轮指定的对象、字段和效果。不能从参考、历史命令、分类结果或旧交付要求推断写权限 | 对比可见工具、实际尝试、回执与对象差量 |
+| FR-ORCH-18 | SRC-ORCH-08 | 执行中收到纠正、取消、重复命令或迟到结果 | 单一执行者按原目标与执行修订处理控制请求。停止后不再新增动作，已受理业务仍可核对。改稿不隐式续用旧审批 | 两端竞争、旧租约、工作流接管、同目标局部修改 |
 
 ### 3.2 非功能需求
 
@@ -86,7 +90,7 @@
 | --- | --- | --- | --- |
 | `NFR-ORCH-01` | 权限与安全零越界（全部意图路由、工具裁剪与任务编排路径） | ① 越权工具调用数为 `0`，静默扣费数为 `0`；② 编排器不得放大任意角色或 Skill 的工具权限；③ 外部工具返回与项目文档原文在跨步骤传递时保持不可信数据边界隔离，防止经规划步骤触发 Prompt Injection。 | 权限边界单测与安全审查 |
 | `NFR-ORCH-02` | 时延与首字响应预算（不同复杂度路径） | ① `direct` 路径规则意图识别耗时 P95 `<= 20 ms`，零规划开销；② 触发网关轻量 LLM 意图兜底时 P95 `<= 800 ms`（单次超时硬顶 `3000 ms`）；③ `planned_dag` 计划生成 P95 `<= 2500 ms`（单次超时硬顶 `5000 ms`）（以上阈值均为目标基线，**待验证**，需上线压测校准）。 | 基准测试与 Trace 统计 |
-| `NFR-ORCH-03` | 韧性、降级与成本硬顶（网关抖动、规划异常或死循环风险） | ① 轻量分类或规划模型不可用时 100% 平滑降级确定性规则路由 / `tool_loop`，零请求中断；② 严格强制 `maxPlanSteps <= 6`、`maxReplans <= 1`、每步独立超时及整轮 `maxTotalTurns` / `maxToolSteps` 硬顶，杜绝无限循环与 Token 失控。 | 故障注入测试与边界单测 |
+| `NFR-ORCH-03` | 韧性、降级与成本硬顶（网关抖动、规划异常或死循环风险） | ① 轻量分类或规划模型不可用时 保留确定性路由和安全答复，无法判明授权目标时停止写入；② 严格强制 `maxPlanSteps <= 6`、`maxReplans <= 1`、每步独立超时及整轮 `maxTotalTurns` / `maxToolSteps` 硬顶，杜绝无限循环与 Token 失控。 | 故障注入测试与边界单测 |
 | `NFR-ORCH-04` | 零运行时 DDL 与架构兼容 | ① 零新增 PostgreSQL 表或列，全部意图与计划审计复用 `agent.context_manifests` JSONB 与 `run.completed` 事件；② 保持既有单域 Skill、短剧工作室、画布 MCP 与 Temporal 审批契约 100% 向后兼容；③ 遵守 NestJS 5 层模块边界与 Temporal 沙箱纯净性门禁。 | 架构边界单测与回归测试 |
 | NFR-ORCH-05 | 能力扩展与模块化（新增或升级业务能力域） | ① 业务模块之间不直接相互依赖；跨域组合由应用组合根调用领域 owner 的窄接口；② Agent 通用执行核心不依赖具体 Go 领域实现或某个领域工具包；③ 新增领域能力不得要求修改通用 SessionService、DAG 调度算法或公共工具分发 switch；④ gRPC/MCP 执行合同有明确版本和结构化错误；⑤ 权限、计费与业务数据 owner 不迁移到 Agent。 | Go 模块依赖检查、Agent 内层依赖检查、第二领域接入变更范围评审 |
 
@@ -94,14 +98,14 @@
 
 - **`DR-ORCH-01`（编排状态与审计数据模型）**：
   - `IntentClassification`（主/次意图域、复杂度、置信度、推荐 Skill、缺失槽位、路由来源 `rule | llm | explicit`）与 `TaskPlanSnapshot`（计划 ID、版本/重规划次数、步骤列表与终态摘要）为 Agent 运行时结构化契约；
-  - 持久化落盘归属 `agent.context_manifests.manifest`（单次运行审计真源）及 `run.completed` / `run.failed` 持久事件载荷（前端刷新回放真源），不额外建表。
+  - `agent.context_manifests` 记录装配和策略审计，运行事件供页面回读，私有步骤记录保存恢复依据。真实业务效果按所属服务回执核对，展示摘要不作为执行输入。
 - **`IR-ORCH-01`（SSE 事件与跨服务边界）**：
   - 复用既有 Go SSE 代理通道（`backend/internal/agent/adapter/http/public.go`），新增三类临时事件帧 `intent.classified`、`plan.created`、`plan.step.updated`（`id = ephemeral:<runId>:<seq>`），遵循既有 `500ms` 节流权限复核且不覆盖持久化 `Last-Event-ID` 断点；
   - 所有业务与画布副作用仍唯一经 Go MCP / Canvas MCP 与 Temporal HITL 执行，编排层不直连 Go 业务库；详细协议结构由[设计56 §4.5](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#plan-observability)维护。
 
 ### 3.4 生命周期需求
 
-1. **灰度与回退**：通过环境变量开关（如 `GLOWLOOM_AGENT_ORCHESTRATOR_MODE=auto|rule_only|off`）支持按环境灰度开启 LLM 意图分类与动态 DAG 编排；关闭时瞬间回退既有确定性路由与单循环 ReAct，无数据迁移回滚成本。
+1. **灰度与回退**　新运行可按环境或能力控制路由范围。降级后仍检查本轮限制与授权。在途任务按冻结版本处理。缺少安全执行路径时只保留查询与澄清。
 2. **版本兼容与静态模板演进**：保留 `PipelineRegistry` 对显式声明式 JSON 模板的校验与加载能力，使固定 SOP（如六阶段短剧流水线）与动态 `TaskPlan` 共用同一套 `TaskOrchestratorService` 拓扑执行内核，消除双轨维护。
 3. **运维可观测**：采集意图分布、分类降级率、工具裁剪前后数量对比、工具重试/自修复成功率、DAG 触发率、重规划率与 Critic 修正率，接入既有日志与 Langfuse Trace。
 
@@ -123,6 +127,7 @@
 | SRC-ORCH-05 | 用户要求每个模块独立 PRD，并给出具体落实方案和 Agent Loop、ReAct 设计。 | 已确认文档与实施拆解范围。 |
 | SRC-ORCH-06 | 用户明确要求主 Agent 必须是通用智能体，专业角色均属于子智能体。 | 已确认。适用于首页 Agent 模式、画布 Agent、短剧工作室的 Agent Run。 |
 | SRC-ORCH-07 | 用户要求补齐多 Agent 服务之间的 A2A 设计。 | 已确认需要服务间合同，首期范围为受控只读远端子任务。 |
+| SRC-ORCH-08 | 2026-12-19 [整体对照与服务分工](33-Agent服务架构重构与技术选型需求.md#src-agv2-16)。BeefTV 的同轮受理、冲突保护与后台接续提供比较依据 | 先验停止后修改。运行中改令的交互待评审 |
 | `OPEN-ORCH-01` | 当 `planned_dag` 包含非计费多步写操作（如批量建画布节点）时，是默认自动按计划推进并实时展示步骤条，还是先暂停等待用户点击“确认计划” | **待确认**（建议延续“画布非计费全自动同步、计费动作强制 HITL 审批”原则，默认自动执行并支持中途停止） |
 | `OPEN-ORCH-02` | 低置信度触发反问澄清的默认置信度阈值（建议 `0.55`）与触发条件是否允许按场景微调 | **待确认** |
 | `OPEN-ORCH-03` | 是否由专项 `Plan48` 承接代码落地与联验 | **已按用户指示建立 Plan48 草案；实施范围、优先级和容量仍待评审，实施状态以 BACKLOG 为准** |
@@ -148,7 +153,8 @@
 | FR-ORCH-14 | SRC-ORCH-05 | [设计53 ReAct](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#react-step-loop) | [PRD43 AC-DEC-02](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-43) · [PRD44 AC-EXEC-01、AC-EXEC-02](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-44) | [Plan50 T-DEC-02](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#plan-50) · [Plan52 T-EXEC-01、T-EXEC-02](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#plan-52) |
 | FR-ORCH-15 | SRC-ORCH-06 | [设计56 §4.12](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#general-agent-root) · DEC-ORCH-12 | [PRD39 AC-ORCH-13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) | [Plan48 T-ORCH-11](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-tasks) · Plan50 T-DEC-04 · Plan52 T-EXEC-04 |
 | FR-ORCH-16 | SRC-ORCH-07 | [设计56 §4.13](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent) · DEC-ORCH-13 | [PRD44 AC-EXEC-05](../prd/39-Agent意图识别与工具调用及任务编排.md#prd-44) | [Plan52 T-EXEC-05](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#plan-52) |
-| FR-ORCH-01～16、NFR-ORCH-01～05、DR-ORCH-01～02、IR-ORCH-01 | SRC-ORCH-01～07 | [设计56 §1、§4、§5、§6](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#6-技术验证) · DEC-ORCH-01～13 | [PRD39 AC-ORCH-01～13](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) | [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)；既有 Runtime 与项目检索退役见 [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
+| FR-ORCH-17、18 | SRC-ORCH-08 | [DEC-ORCH-14](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#action-boundary) | [AC-ORCH-14、15](../prd/39-Agent意图识别与工具调用及任务编排.md#action-acceptance) | [T-ORCH-12、13](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-cutover) |
+| FR-ORCH-01～18、NFR-ORCH-01～05、DR-ORCH-01～02、IR-ORCH-01 | SRC-ORCH-01～08 | [设计56 §1、§4、§5、§6](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#6-技术验证) · DEC-ORCH-01～14 | [PRD39 AC-ORCH-01～15](../prd/39-Agent意图识别与工具调用及任务编排.md#orch-ac) | [Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)；既有 Runtime 与项目检索退役见 [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
 
 模块交付来源与集成验收映射见 [PRD39 的模块导航](../prd/39-Agent意图识别与工具调用及任务编排.md#module-prds)。
 

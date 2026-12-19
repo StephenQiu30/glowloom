@@ -6,6 +6,8 @@ Plan 记录前置、任务、验证、版本化证据与适用的切换回退。
 
 [产品与创作入口](../requirement/00-需求导航.md#product) · [项目与素材](../requirement/00-需求导航.md#assets) · [画布与协作](../requirement/00-需求导航.md#canvas) · [短剧制作](../requirement/00-需求导航.md#studio) · [智能体与知识](../requirement/00-需求导航.md#agent) · [模型与结算](../requirement/00-需求导航.md#models) · [账号与运营](../requirement/00-需求导航.md#admin) · [工程与文档](../requirement/00-需求导航.md#engineering)
 
+**Agent 实施入口**　从[总计划的七段顺序](43-Agent服务Pi架构重构执行计划.md#agent-migration-stages)查保留、重构、退役和回退。[Plan48](48-Agent执行链路解耦与任务恢复实施计划.md)维护运行与调度，[Plan53](53-Agent媒体制作与原单恢复实施计划.md)维护媒体原单，[Plan44](44-AI短剧制作多Agent编排执行计划.md)维护单镜与整集交付。
+
 ## 历史与专项核验
 
 | 查什么 | 入口 | 使用边界 |

@@ -61,6 +61,7 @@
 | `FR-MEM-06` | `PROB-MEM-05`、`SRC-MEM-02` | 同一轮次装配中同时存在用户当前指令、L3 项目约定、项目证据 `[E1]`、L2 偏好、L1 摘要与 L2 跨会话记忆，且内容存在潜在冲突 | **L3 权威保护与 6 级冲突裁决**：Go 传入的 L3 项目约定（`workspace.project_memory_revision`）固定注入 `ContextAssembler` Layer 4 不可裁剪区；System Prompt 与上下文结构明确声明 6 级裁决优先级：`当前用户指令 > L3 项目共享约定 > 已授权项目证据 [E1] > L2 显式偏好（project > actor） > L1 当前会话（最近轮次 > 区间摘要） > L2 跨会话情节记忆`。Agent 对 L3 保持只读，禁止静默修改或撤回团队约定。 | 单元测试与 Prompt 契约检查 |
 | FR-MEM-07 | PROB-MEM-05 | 删除、换版、撤权或约定更新 | 在 PostgreSQL 标记删除或失效，后续查询只读当前有效记录 | 删除、权限和换版测试 |
 | `FR-MEM-08` | `PROB-MEM-06` | 每轮 `ContextAssemblerService.assemble()` 完成上下文组装并准备调用模型 | **装配清单持久化审计**：将本轮 `ContextManifest`（含 `run_id`、`session_id`、`model_key`、`reasoning_effort`、`token_budget`、`includedSummaryIds`、`includedCrossSessionMemoryIds`、`includedPreferenceKeys`、`projectMemoryVersion`、`includedEvidenceCitations`、`droppedHistoryCount`、`droppedEvidenceCount`、`compactionRecommended`）幂等落盘至 `agent.context_manifests`。例外：落盘失败记结构化告警日志，不中断当次推理答复。 | 真实 PostgreSQL 集成测试与检查 |
+| FR-MEM-09 | SRC-MEM-03 | 历史已压缩、切换方法或恢复工作流后，作者要求继续使用某个结果 | 可借历史定位候选，执行前必须查原始版本、用途与当前授权。记忆不能认定已付款、已采用、可重发或仍有权读取。无法唯一定位时请作者重选 | 一单多图、跨会话同名、撤权与已删来源 |
 
 ### 3.2 非功能需求
 
@@ -98,9 +99,10 @@
 | --- | --- | --- |
 | `SRC-MEM-01` | 2026-12-07 用户明确指出当前系统缺少短期记忆与长期记忆设计，要求先按项目知识库规范输出完整需求、架构设计与 PRD 文档，再评估进入实施 | 已确认（本轮范围仅文档沉淀，不含代码改动与 Git 提交） |
 | `SRC-MEM-02` | 继承[需求33](33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-04`（上下文预算与长期记忆边界）及[需求19](19-完整创作Agent与Skill多Agent需求.md)项目取证与项目约定权威规则 | 已确认 |
+| SRC-MEM-03 | 2026-12-19 [跨服务分工](33-Agent服务架构重构与技术选型需求.md#src-agv2-16)。[BeefTV 有界工作区摘要与原件核验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review) | 跨轮身份与实时授权分别验证 |
 | `OPEN-MEM-01` | 对话中除“明确指令（如记住/以后都）”外，是否开放“后台隐式自动总结个人偏好（默认关闭、用户可开关）” | **待确认**（建议首期仅显式管理 + 明确指令提炼，隐式总结二期评估） |
 | `OPEN-MEM-02` | `agent.context_summaries`（已失效记录）与 `agent.context_manifests` 的物理清理/归档保留期（建议 180 天） | **待确认** |
-| `OPEN-MEM-03` | 需求37 / 设计55 / PRD38 评审通过后，是否新立专项 `Plan47` 承接分阶段代码实施与真库联验 | **待确认** |
+| OPEN-MEM-03 | 早期拟另立 Plan47。记忆实施与真库联验已归[Plan51](../plan/51-Agent记忆模块实施计划.md)，Plan47 负责治理 | 计划归属已明确，实施状态见 BACKLOG |
 
 ### 4.2 规格到设计、PRD 与实施的追溯矩阵
 
@@ -114,6 +116,7 @@
 | `FR-MEM-06` | `PROB-MEM-05`、`SRC-MEM-02` | [设计55 §3、§4.3.3](../design/55-Agent短期记忆与长期记忆架构设计.md#conflict-precedence) · `DEC-MEM-03` | [PRD38 AC-MEM-05](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 | `FR-MEM-07` | `PROB-MEM-05`、`SRC-MEM-02` | [设计55 §4.4](../design/55-Agent短期记忆与长期记忆架构设计.md#memory-invalidation) · `DEC-MEM-05` | [PRD38 AC-MEM-05、AC-MEM-06](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 | `FR-MEM-08` | `PROB-MEM-06`、`SRC-MEM-01` | [设计55 §4.6](../design/55-Agent短期记忆与长期记忆架构设计.md#manifest-audit) · `DEC-MEM-06` | [PRD38 AC-MEM-07](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
+| FR-MEM-09 | SRC-MEM-03 | [记忆与原始记录](../design/55-Agent短期记忆与长期记忆架构设计.md#memory-source-boundary) | [AC-MEM-09](../prd/38-Agent短期记忆与长期记忆.md#memory-reference-ac) | [T-MEM-06、QA-MEM-05](../plan/51-Agent记忆模块实施计划.md#module-tasks) |
 | `NFR-MEM-01`～`04`、`DR-MEM-01`～`02`、`IR-MEM-01` | `SRC-MEM-01`、`SRC-MEM-02` | [设计55 §1、§4、§5、§6](../design/55-Agent短期记忆与长期记忆架构设计.md#6-技术验证) · `DEC-MEM-01`～`06` | [PRD38 AC-MEM-01～08](../prd/38-Agent短期记忆与长期记忆.md#mem-ac) | [Plan51](../plan/51-Agent记忆模块实施计划.md) |
 
 需求工程与质量属性分别参考 [ISO/IEC/IEEE 29148](https://www.iso.org/standard/72089.html) 和 [ISO/IEC 25010](https://www.iso.org/standard/78176.html)。

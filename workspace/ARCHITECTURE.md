@@ -29,7 +29,7 @@ flowchart LR
   Backend["Backend<br/>Go 模块化单体"]
   Canvas["Canvas<br/>独立 Go 服务"]
   Yjs["Canvas 内部<br/>Yjs CRDT"]
-  Agent["Agent 独立服务<br/>NestJS 11 · Pi · Vercel AI SDK · Prisma 7"]
+  Agent["Agent 独立服务<br/>NestJS 12 · Pi · Vercel AI SDK · Prisma 7"]
   Temporal["Temporal"]
   Workspace["Workspace<br/>Fumadocs · 1130"]
   Git["Git 项目文档"]
@@ -74,14 +74,14 @@ PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/sch
 ## 5. 关键链路
 
 1. **项目与画布。** 浏览器经前端同源入口发起业务请求或协作连接；Go 验证会话、空间和项目。协作候选经 Canvas 计算后由 Go 核对修订、持久化并广播。
-2. **Agent 创作。** Go 受理请求并签发运行权限，经 gRPC 启动 Agent。Agent 使用内部 MCP 读取业务证据，或经 AI 网关选择模型、进行费用准入及结算。当前仅部分入口能写入草稿或处理单项业务回执。正式接入要求从同一运行追到可定位的画布节点、采用版本和请求的交付物。[生产运行与交付合同](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-production-contract)
+2. **Agent 创作。** Go 核对请求范围与运行授权，经 gRPC 启动 Agent。Agent 维护会话、角色、运行和事件，以授权工具取证或提交候选。模型网关按批准的线路调用并报告用量，Backend 保有原单、任务和钱包。当前仅部分入口能写入草稿或处理单项业务回执。正式接入要求从同一运行追到可定位的画布节点、采用版本和请求的交付物。[生产运行与交付合同](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-production-contract)
 3. **资料查询。** 现有 Agent 工具查询当前项目证据并带回来源、版本和定位。拟新增项目知识库面板和资料管理流程，复用同一 Go 检索及权限边界。
 
 <a id="creative-agent-architecture"></a>
 
 ### 5.1 通用创作服务的目标架构
 
-主 Agent 根据任务选择 Skill 或委派专家，工具按当前授权取证。审批和恢复沿用原运行身份，正式采用与钱包核销由 Backend 验证。详见[服务设计](content/design/48-Agent服务Pi架构与技术选型设计.md)和[编排评审稿](content/design/56-Agent意图识别与工具调用及任务编排架构设计.md)。早期流程与评测方案见[存档](content/operations/05-架构与选型存档.md)。
+Agent 负责本轮决策与委派，Backend 负责业务授权、项目作品和用户付款决定的核验。独立模式下 Canvas 持有文档内的采用关系与修订。[服务分工与故障交接](content/design/48-Agent服务Pi架构与技术选型设计.md#agent-service-owners) · [固定提交复验](content/research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)。详见[服务设计](content/design/48-Agent服务Pi架构与技术选型设计.md)和[编排评审稿](content/design/56-Agent意图识别与工具调用及任务编排架构设计.md)。早期流程与评测方案见[存档](content/operations/05-架构与选型存档.md)。
 
 ### 5.2 尚未完成的切换
 
@@ -89,7 +89,7 @@ PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/sch
 | ---- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | 画布 | 独立库接收协作修订。Backend 仍装配素材创建、素材命令和部分本地存储，并可直连 Yjs | 按入口核对目标库、撤权、回写、复制与清理。备份演练、存量比对和浏览器协作通过后再退役旧路径 |
 | 模型 | Agent 已有文本推理和 Provider 工厂，Backend 管理模型发布、报价、钱包及业务任务   | 分别核对文本、图像、视频、语音的派发、异步查证及用量回执。结算只由 Backend 写入            |
-| 会话 | SessionService 仍包含分镜执行、恢复扫描及记忆写入                                | 分离领域交付时验证审批、取消、重放和执行结果未知的恢复                                     |
+| 会话 | 普通回复、计划、逐场交付与审批有不同收尾路径。确认提交后可查原任务               | 分离运行结束、素材就绪和作品交齐。逐项核对撤权、停止、重放、手改及响应未知时的恢复         |
 
 ## 6. 知识库设计
 

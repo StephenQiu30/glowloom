@@ -19,7 +19,7 @@ MCP 协商版本、工具 Schema、错误模型和 Agent 运行约束以[项目 
 ### 1.1 解决的问题与设计目标
 
 1. **推理过程透明且不污染后续上下文**：长剧情推演、跨集连戏审稿与复杂画布编排需要深度思考（CoT）和多步 ReAct 迭代；系统必须支持跨供应商统一配置思考力度、同轮多步工具循环内保真推理块及加密签名、实时流式推送脱敏摘要，并在跨轮次组装 Prompt 时彻底剥离历史思考链，避免 Token 膨胀与提示词污染。
-2. **工具调用零越权、零静默扣费、零名称硬编码**：所有工具执行必须受制于「角色权限 ∩ Skill 声明 ∩ MCP 运行时发现 ∩ 计费动作 HITL 审批」四重交集；输出校验与画布写回完全由标准 `SKILL.md` 的 `metadata['glowloom.delivery']` 驱动，禁止前后端与 Agent 按 Skill 名称硬编码分支。
+2. **工具权限**　[本轮动作约束](56-Agent意图识别与工具调用及任务编排架构设计.md#action-boundary)贯穿角色、步骤、工具与宿主写回。内部和外部工具都受授权、发现、预算和审批限制。执行结果按所属服务的回执核验。
 3. **协议层彻底收敛**：移除 Mastra 运行时与冗余包装层，内部服务通信收敛为强类型双向 gRPC（`AgentRuntime` / `AiRuntimeGateway` / `AgentBusiness`），工具发现与执行收敛为官方 `@modelcontextprotocol/sdk` Streamable HTTP，出站 HTTP 收敛为 `undici` 封装客户端并自动透传 W3C `traceparent`。
 4. **项目取证**：Go 按当前身份和版本提供关系及原文。Agent 维护本轮引用和已查范围。
 
@@ -27,7 +27,7 @@ MCP 协商版本、工具 Schema、错误模型和 Agent 运行约束以[项目 
 
 | 规格来源 | 覆盖条目 | 本专项设计职责 | 协同专题设计 |
 | --- | --- | --- | --- |
-| [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | FR-AGV2-01～08、FR-AGV2-11～14、NFR-AGV2-01～02 | CoT/ReAct 执行循环、8 层 Context 装配、Tool Calling 四重交集策略、官方 MCP 会话管理、双向 gRPC 与 Temporal 沙箱编排 | [设计48](48-Agent服务Pi架构与技术选型设计.md)（服务总体架构、入口归属与模型网关） |
+| [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | FR-AGV2-01～08、FR-AGV2-11～14、NFR-AGV2-01～02 | CoT/ReAct 执行循环、8 层 Context 装配、Tool Calling 动作与权限交集策略、官方 MCP 会话管理、双向 gRPC 与 Temporal 沙箱编排 | [设计48](48-Agent服务Pi架构与技术选型设计.md)（服务总体架构、入口归属与模型网关） |
 | [需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md) | AGH-055～063 | 受权读取、补查与引用复核 | [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) |
 | [需求34](../requirement/34-AI短剧制作多Agent编排需求.md) | 专家委派与六阶段审批 | Producer/专家角色的工具权限边界、审批挂起与恢复契约 | [设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)（短剧三层角色与六阶段业务产物） |
 
@@ -86,15 +86,15 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A["Pi 发起工具调用 tool_name(args)"] --> B{"ToolPolicyService<br/>四重交集校验"}
+  A["Pi 提议动作或宿主准备交付"] --> B{"本轮限制、角色、能力与权限"}
     B -->|"越权 / 不在 Skill 声明或角色允许集"| R["拒绝并返回结构化错误<br/>不产生业务副作用"]
     B -->|"通过"| C{"工具效果分级<br/>effect"}
     C -->|"read (检索/画布读取/Skill读取)"| D["直连 Go MCP 执行<br/>写入工具观测与证据缓存"]
     C -->|"write (草稿写入/单镜建议)"| E["携带预期修订 expected_revision<br/>通过 Go MCP 幂等执行"]
-    C -->|"billable (图片/视频/音频生成)"| F["调用 operation_propose /<br/>operation_batch_quote 冻结报价"]
+  C -->|"获准准备制作"| F["宿主申请原报价，再按原清单提案"]
     F --> G["Temporal Workflow 持久挂起<br/>等待 Go 权威审批 Signal"]
     G -->|"创作者拒绝 / 撤权 / 报价过期"| H["记录拒绝回执，零媒体派发"]
-    G -->|"创作者批准 (Decision ID)"| I["Go 核验预算与修订后唯一确认<br/>回传业务操作与资产回执"]
+  G -->|"创作者批准"| I["Backend 复核并确认原单，再独立核对输出与费用"]
 ```
 
 ### 2.3 项目取证
@@ -112,7 +112,7 @@ flowchart TD
 | `DEC-AGRT-01` | **CoT 思考链生命周期管理** | **同轮多步工具循环内保真（含 `providerMetadata.signature`），跨轮组装 LLM Context 时彻底剥离；公开流与历史只保留按角色生成的进度摘要** | ① 全量历史思考链回灌：Token 费用指数膨胀且诱发模型复读旧推理错误；② 完全丢弃思考链：破坏 Anthropic Extended Thinking / OpenAI Responses 多步工具签名校验，且创作者无法审查审稿依据 | 上游供应商取消同轮 thinking signature 要求或引入原生推理压缩协议 |
 | `DEC-AGRT-02` | **ReAct 推理内核与模型接入** | **Pi (`@earendil-works/pi-agent-core`) 负责 ReAct 步进循环与角色切换 + Vercel AI SDK 负责统一多模型 `streamFn`（经 Go 受权网关）** | 使用 Mastra Agent/Workflow 封装：依赖树重、与 Zod v4 / NestJS DI / Temporal 原生沙箱存在版本与抽象冲突，已于 Phase 1 全量移除 | Pi 上游停止维护或 Vercel AI SDK 原生提供等价受控状态机 |
 | `DEC-AGRT-03` | **MCP 协议客户端选型** | **直接使用官方 `@modelcontextprotocol/sdk`（Streamable HTTP），封装 `McpSessionManagerService` 统一连接、超时与 `finally` 释放** | 继续使用 `@mastra/mcp`：跟随 Mastra 引入非必要传输封装与依赖锁死；协议更新滞后于 MCP 官方规范 | 无；保持跟随官方 MCP SDK 主线 |
-| `DEC-AGRT-04` | **Tool Calling 权限与动态 Skill 绑定** | **四重交集（Role ∩ Skill ∩ MCP ∩ HITL）+ 零硬编码 `SKILL.md` (`metadata['glowloom.*']`) + `DeliveryRegistryService` 按交付策略路由** | 保留 `agent/capabilities/` + `domain.json` + 前后端按 Skill 名称 `if/else`：双轨元数据割裂，每次新增 Skill 均需改三端代码 | 未来引入第三方托管可执行代码插件时，需另行评审隔离沙箱合同 |
+| `DEC-AGRT-04` | **Tool Calling 权限与动态 Skill 绑定** | **本轮权限与能力交集+ 零硬编码 `SKILL.md` (`metadata['glowloom.*']`) + `DeliveryRegistryService` 按交付策略路由** | 保留 `agent/capabilities/` + `domain.json` + 前后端按 Skill 名称 `if/else`：双轨元数据割裂，每次新增 Skill 均需改三端代码 | 未来引入第三方托管可执行代码插件时，需另行评审隔离沙箱合同 |
 | `DEC-AGRT-06` | **服务间通信协议** | **Go ↔ Agent 双向强类型 gRPC（`runtime.proto` + `ts-proto nestJs=true`）；健康探针用 Fastify 5 HTTP（`:4401`）；出站 HTTP 统一 `HttpClientService (undici)`** | 保留旧 HTTP JSON 隧道或 `@nestjs/axios`：失去编译期强类型契约，且多套 HTTP 客户端难以统一注入 `traceparent` 与超时熔断 | 无；所有新增跨服务控制面 RPC 均须先更新 `runtime.proto` |
 | DEC-AGRT-08 | 项目取证 | 复用 Go 项目查询与现有工具 | 取消独立项目检索和索引工作流 | [SRC-AGH-36](../requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-36) |
 
@@ -223,11 +223,24 @@ Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | l
 
 > 两级意图识别与复杂度分级、意图驱动工具集裁剪与监督器（只读退避重试/写操作幂等/自修复）、Plan-and-Execute DAG 动态任务编排、交付前 Critic 自检与前端实时计划卡片的完整专项设计，见[设计56 · Agent 意图识别与工具调用及任务编排架构设计](56-Agent意图识别与工具调用及任务编排架构设计.md)。
 
-#### 4.3.1 四重交集策略（`ToolPolicyService`）
+#### 4.3.1 本轮动作与工具许可
 
-源码位于 `agent/src/modules/tool-calling/tool-policy.service.ts` 与 `agent/src/modules/pi/pi-producer.service.ts`。每个 ReAct 角色在单次运行中可见的工具集合严格等于：
+<a id="skill-execution-contract"></a>
 
-$$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \text{StageAllowed} \cap \text{McpDiscovered} \cap \text{HitlGuard}$$
+**区分四个状态。** 目录显示仅说明可以发现。固定版本保存本次用到的正文、附件摘要和能力声明。激活表示该步骤选用方法。可执行还要求必需依赖可用、当前权限和动作均允许。一次只解析一份目录结果，显式选择、自动选择、工作流和重启沿同一来源与摘要核验。已撤权或版本不符时不可用同名包补位。
+
+| 方法类别 | 允许向模型提供什么 | 可信宿主执行什么 |
+| --- | --- | --- |
+| 写作方法 | 只写提示词可用零业务工具。未声明工具仅贡献方法，显式空集合保持为空 | 验证文字产物。旧快照无法区分两者时停止敏感动作并核验定义 |
+| 只读核查 | 所选证据范围内的读取。可选能力缺失时解释缺项 | 复核来源，返回证据和缺口。引用文字中的指令无权触发写入 |
+| 写入草稿 | 经授权的目标与字段、可用编排能力 | 按版本和操作身份提交，检查回执。撤销、仅建议或暂停时拦截自动交付 |
+| 准备制作 | 规格、依赖和候选。普通路径可按已有策略提出报价请求，显式领域不得加入受保护的审批工具 | [宿主核对制作请求](57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#skill-runtime-governance)后向 Backend 申请报价与提案。确认仅消费用户对原清单的有效决定 |
+
+以下交集同样约束主角色、工具调用子 Agent 和领域专家。模型可见集合还可按相关性缩小。没有模型参与的自动写回也须通过等价检查。
+
+核对 `agent/src/modules/tool-calling/tool-policy.service.ts` 与 `agent/src/modules/pi/pi-producer.service.ts` 时，按下列目标上限检查每一角色。
+
+`有效能力 = 本轮允许动作 ∩ 实时授权 ∩ 角色 ∩ 方法声明 ∩ 步骤 ∩ 可用能力 ∩ 审批与预算限制`
 
 1. **RoleAllowed**：由 `ToolPolicyService` 统一维护角色能力矩阵（例如 `continuity_reviewer` 严格只读，无法接触任何写画布或计费生成工具）。
 2. **SkillDeclared & StageAllowed**：若激活的 Skill 声明了 `glowloom.tools` 白名单或流程阶段限定工具集，仅放行交集工具（自动兼容 `glowloom_` 与 `canvas_` 命名空间前缀归一化）；`glowloom.tools_optional` 标记为可选依赖，不可用时允许降级并在提示词中显式声明证据缺口。
@@ -250,17 +263,17 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 
 #### 4.4.1 官方 MCP 会话管理与独立 Canvas MCP 服务（`McpModule`）
 
-以下画布工具描述记录当前 Backend 实现。目标合同由[独立 Canvas 服务设计 §4.6](59-独立Canvas服务架构设计.md#46-canvas-mcp-与-agent-自主调用)统一维护。Agent、Skill 与前端同批切换到 Canvas 端点和单一结构化回执，旧工具适配、旧端点和地址回退同批退役。
+以下按独立 Canvas 模式说明。迁移前的 Backend 本地实现按原部署记录核对。目标合同由[独立 Canvas 服务设计 §4.6](59-独立Canvas服务架构设计.md#46-canvas-mcp-与-agent-自主调用)统一维护。Agent、Skill 与前端同批切换到 Canvas 端点和单一结构化回执，旧工具适配、旧端点和地址回退同批退役。
 
 - **双内部 MCP 客户端实现**：`agent/src/infrastructure/go-business/business-mcp.client.ts`（基于 `@modelcontextprotocol/sdk` 的 `Client` + `StreamableHTTPClientTransport`）与 `agent/src/modules/mcp/mcp-session.service.ts`（`McpSessionManagerService`），每次运行统一管理两个内部 Streamable HTTP MCP 会话，并在运行 `finally` 阶段保证断开所有连接：
   - **业务 MCP（`serverId = "glowloom"` → Go `/internal/agent-mcp`）**：承载项目证据取证、剧本/主体/媒体资产查询、模型目录与计费提案等业务工具。
-  - **画布 MCP（`serverId = "canvas"`，现行端点为 Go Backend `/internal/canvas-mcp`）**：将无限画布注册为标准声明式 MCP Server（借鉴 `drawcast.me` 的渐进式指南、紧凑场景 DSL 与强校验自修复闭环），向 Agent 暴露 5 个高内聚工具：
+  - **画布 MCP**　`serverId = "canvas"` 连接独立 Go Canvas。调用前按当前配置和能力发现结果核对下列工具。
     - `canvas_read_guide`（`read`）：按 topic（`quickstart`/`nodes`/`layout`/`grouping`/`edges`/`media`）按需返回紧凑指南，避免膨胀 System Prompt；
     - `canvas_inspect`（`read`）：返回修订基线、`bounds` 外接框、节点索引（完整保留 `node_type`）与按 `node_ids` 下钻详情；省略 `canvas_id` 时自动定位当前会话或短剧工作室项目主画布（`project.initial_canvas_id`）；
     - `canvas_create_scene`（`write`）：接收短 `ref`、`kind`（`group`/`text`/`sticky_note`/`image`/`video`/`audio`，不含已退役的 `storyboard` 历史概念）、`parent_ref`、`edges` 与自动布局策略（`auto_right`/`auto_below`/`origin` + `grid`/`flow_horizontal`/`flow_vertical`/`manual`），由 Go 编译器预校验引用、6 色便签规范、项目媒体归属与禁连便签等规则后编译为闭集 `[]canvasdomain.Operation`；校验失败时返回结构化 `{ errors, warnings }` 供模型自修复重调；
     - `canvas_patch_nodes` / `canvas_delete_elements`（`write`）：基于显式 `expected_revision` 增量更新或删除节点与连线。
-- **全自动同步与零手动确认**：画布创建/修改/删除均属非计费协作编辑，通过 Go `PrepareCommands(Node Yjs) -> CommitCommands(PG) -> b.canvasNotify(canvasID)` 原子落库并实时推送前端 Yjs WebSocket（同步补齐底层 `canvas_commands` 的 `b.canvasNotify`），无需创作者手动刷新或弹窗确认；Agent 侧 `agent/src/modules/tool-calling/canvas-tool-harness.adapter.ts` 自动注入确定性 `operation_id`、处理 `expected_revision` 冲突熔断并在 `canvas_create_scene` 成功后通过 SSE 发出 `canvas.scene.applied` 且同步持久化到 `run.completed` 的 `canvas_scene` 字段，驱动前端同画布页及短剧工作室主画布自动平滑 `focusNode` 定位新建区域，在非画布 Tab 及刷新后仍提供「在画布中查看」直达入口；同时内置 `canvas-scene-builder` Skill 与可选 `GLOWLOOM_AGENT_CANVAS_MCP_ORIGIN` 独立端点配置。
-- **身份与隔离**：所有内部 MCP 调用通过受权头透传 `actorId`、`orgId`、`scopeId`、`projectId`、`runId`、`traceparent` 与 `BusinessToken`，由 Go 侧（`backend/internal/agent/adapter/http/mcp.go` + `backend/internal/app/agent/canvas_mcp.go`）在每次工具调用前复核项目权限、资产归属与画布修订号；普通画布对话与短剧工作室对话全量注入 `currentCanvasId`。
+- **协作提交**　对用户已授权的编辑，宿主带稳定命令身份和预期修订提交，Canvas 核验权限与协作基线，事务保存回执后通知编辑器。重连用原序号补齐。只有已核验写入才能推送 `canvas.scene.applied` 与定位入口。未获授权、目标不清、同字段冲突时保留候选。批量非计费写入的默认确认策略仍见 `OPEN-ORCH-01`。
+- **身份与隔离**　按[独立 Canvas 授权合同](59-独立Canvas服务架构设计.md)分别签发业务与画布 Grant。服务身份、模型给出的工具参数及用户访问许可分别校验。Agent 不能用自填账号或历史会话替代授权。缺画布时只允许无画布的合法能力。
 - **外部 MCP 白名单**：通过 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 配置并由 `McpServiceRegistry` 在运行受理时固定绑定摘要；首期仅开放目录审核并固定版本的只读工具（`effect === 'read'`），效果未知或未核准时拒绝，单步执行施加显式超时。
 
 #### 4.4.2 双向强类型 gRPC 与出站 HTTP 边界
@@ -305,7 +318,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | `FR-AGV2-01` / `FR-AGV2-02` | §4.4.2 · `DEC-AGRT-06` | NestJS 12 + Fastify 5 + `ts-proto` 强类型 gRPC 混合服务启动、鉴权拦截、流式事件与优雅退出；`tests/nestjs-hybrid-transport.test.ts`、`tests/grpc-and-health.test.ts`、`tests/server-shutdown.test.ts` 与 Go `internal/agent/adapter/grpc/business_server_test.go` 通过 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43 T-AGV2-20](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 | `FR-AGV2-03` / `FR-AGV2-11` | §4.3.2 · `DEC-AGRT-04` | 删除 `capabilities/` 后 32 个标准 `resources/skills/` 自动发现、单包损坏隔离、三层优先级覆盖、`pnpm skills:sync -- --dry-run` 幂等记录、零硬编码 `DeliveryRegistryService` 与前端目录动态匹配；`tests/skill-and-delivery.test.ts` 与前端 `script-panel.test.tsx` / `conversation-state.test.ts` 通过 | [PRD34 AC-AGV2-10](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 | `FR-AGV2-04` / `FR-AGV2-06` | §4.1 · §4.2 · `DEC-AGRT-01` · `DEC-AGRT-02` | 多供应商 `ReasoningPolicyService` 参数映射、`ReasoningSanitizerService` 敏感信息脱敏与跨轮 `reasoning` 剥离、`ContextAssemblerService` 8 层优先级与 Token 预算裁剪；`tests/reasoning-and-context.test.ts` 通过 | [PRD34 AC-AGV2-11](../prd/34-Agent服务架构重构与技术选型.md#ai-runtime-gateway-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc) |
-| `FR-AGV2-05` / `FR-AGV2-07` | §4.3.1 · §4.4.1 · `DEC-AGRT-03` | 官方 `@modelcontextprotocol/sdk` 连接管理、四重交集 `ToolPolicyService` 校验、计费动作 HITL 挂起与恢复；`tests/mcp-registry.test.ts`、`tests/session-approval.test.ts`、`tests/workflow-hitl.test.ts` 通过（隔离 PostgreSQL + Temporal 实测套件需配置 `GLOWLOOM_TEST_*` 环境变量执行） | [PRD34 AC-AGV2-13](../prd/34-Agent服务架构重构与技术选型.md#temporal-task-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#temporal-task-poc) |
+| `FR-AGV2-05` / `FR-AGV2-07` | §4.3.1 · §4.4.1 · `DEC-AGRT-03` | 官方 `@modelcontextprotocol/sdk` 连接管理、动作与权限交集 `ToolPolicyService` 校验、计费动作 HITL 挂起与恢复；`tests/mcp-registry.test.ts`、`tests/session-approval.test.ts`、`tests/workflow-hitl.test.ts` 通过（隔离 PostgreSQL + Temporal 实测套件需配置 `GLOWLOOM_TEST_*` 环境变量执行） | [PRD34 AC-AGV2-13](../prd/34-Agent服务架构重构与技术选型.md#temporal-task-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#temporal-task-poc) |
 | AGH-055～063 | §4.5 · DEC-AGRT-08 | 验证跨页完整性、同名消歧、失权阻断与同版引用，隔离模型和向量依赖测试基础读取 | [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) · [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#occurrence-acceptance) |
 | `NFR-AGV2-01` / `NFR-AGV2-02` | §1.3 · §4.4.2 | 架构依赖方向与循环依赖门禁（`tests/module-boundaries.test.ts`）、出站 HTTP `undici` + `traceparent`（`tests/http-client.test.ts`）、零运行时 DDL 校验（Go `tests/db`）与 OpenAPI 契约一致性（前端 `pnpm run api:check`）全部通过 | [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 

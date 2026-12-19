@@ -10,6 +10,8 @@ status: accepted
 
 本设计承接需求40。项目事实与核对记录归 Go，Agent 维护中断、记忆与评测。管理入口按权限汇总各方结果。
 
+**2026-12-19 边界复核（FR-AGOV-10）**　保留原评审状态。下列跨服务接续是补充评审方案。当前[生产审批](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/session/session-approval.service.ts#L52-L80)、[治理端中断管理](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/governance/admin-governance.controller.ts#L295-L340)和[手动样本采集](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/governance/admin-governance.controller.ts#L206-L214)有不同调用方。不能由管理页面存在推断生产已统一。审批原单按[服务分工](48-Agent服务Pi架构与技术选型设计.md#agent-service-owners)处理。
+
 ---
 
 ## 1. 架构目标、解耦边界与核心约束
@@ -23,13 +25,13 @@ flowchart TB
     AdminUI["管理后台 /admin/agent-governance\n解析质量 | 记忆 | 动态 Evals | HITL 看板"]
   end
 
-  subgraph GoPlane["Go 业务控制面（极薄权威边界）"]
-    Auth["身份与 platform_admin 鉴权\n/api/admin/agent-governance/* 透传代理"]
-    Money["资金账本与 AI 网关\n报价冻结 / 原子结算 / 对账"]
-    BizMCP["标准业务 MCP / gRPC\n不可变原文读取 / 权限校验 / 资产与画布读写"]
+  subgraph GoPlane["Go Backend · 业务控制与持久回执"]
+    Auth["身份、项目和管理权限校验"]
+    Money["原决定、订单、价格与资金账本"]
+    BizMCP["项目原文、资产和授权业务操作"]
   end
 
-  subgraph AgentPlane["Agent 自治服务（NestJS + Pi + Temporal + 自有 Prisma DB）"]
+  subgraph AgentPlane["Agent 服务 · NestJS、Pi、Temporal 与受限数据"]
     HITL["HitlModule\nHitlPolicyEngine + Interrupt/Checkpoint + Temporal Signal"]
     Evals["EvalModule（零 JSON 硬编码）\n动态数据集/套件/阈值 + 插件 Grader + Judge + 坏例沉淀"]
     Orch["Orchestration & Memory\nL1 意图 + L2 工具监督 + L3 DAG + L0–L3 记忆"]
@@ -52,12 +54,12 @@ flowchart TB
 
 ### 1.2 严格职责边界表
 
-| 关注点 | Agent 服务（独立自治） | Go 业务控制面（极薄边界） |
+| 关注点 | Agent 服务 | Go 服务 |
 | --- | --- | --- |
 | 项目解析质量 | 提交带出处的候选，评测错例 | 沿用来源状态和场次核对结果，提供脱敏统计 |
-| HITL 中断判断、Checkpoint 快照、挂起唤醒、改参续跑 | **唯一负责**（`HitlModule` + `agent_interrupts` + `hitl_policies` + Temporal） | 仅负责工具元数据声明（`effect` / `reversible`）与计费确认的资金原子结算 |
-| 动态 Evals 数据集、用例、Rubric、阈值、运行与打分 | **唯一负责**（`EvalModule` + 5 张 Prisma 表 + Langfuse 同步） | 仅负责提供统一 AI 模型网关计量调用与 `platform_admin` 鉴权代理 |
-| 管理后台治理视图 | 提供完整查询与操作 API（不接管项目数据） | 提供 `/api/admin/agent-governance/*` 鉴权透传，不复制智能体表结构 |
+| 中断与恢复 | 判断缺项、保存非计费交互和检查点，关联原审批回执。根据决定恢复获准步骤 | Backend 验证实际操作者、清单版本、预算、审批与受理结果。Canvas 对采用和写入再次查权 |
+| 评测与打分 | 维护数据集、用例、规则、执行和结果。按核准预算调用模型 | Backend 验证管理员和项目访问权，执行发布与资金规则。管理权限不授予项目原文访问 |
+| 治理视图 | 返回获准的运行、记忆与评测汇总 | Backend 直接提供项目质量数据，对 Agent 所有的视图做鉴权转发 |
 
 ### 1.3 不可违背的架构红线
 
@@ -79,41 +81,39 @@ flowchart TB
 
 ### 2.2 统一 HITL 中断、改参续跑与打回重规划流程
 
+<a id="human-decision-authority"></a>
+
+| 交互 | 唯一决定及恢复依据 | 禁止越过的条件 |
+| --- | --- | --- |
+| 澄清、计划审核、阶段反馈 | Agent 持久化用户输入、原步骤与决定，重核范围后只继续受影响步骤 | 同意计划不含支付授权。编辑不得扩大授权。已完成步骤按证据复用 |
+| 收费确认 | Backend 持有原报价、用户决定与原订单。Agent 用原决定标识和执行修订接收投递，既有审批工作流查证 | 编辑价格相关输入须重报并再次批准。后台处理人员不能代付。已受理的清单不得追改 |
+| 采用、不可逆操作 | 目标业务域按当前用户授权和对象版本另行办理。文档写入以 Canvas 回执为准 | 任务完成、审批完成或通过评测均不能代替采用 |
+| 取消、过期或撤权 | 停止后续分派。已发出的动作由其业务服务查证，用户仍可在有权范围内核对 | 控制请求已收件不能显示已撤销、已退款或已停止供方任务 |
+
 ```mermaid
 sequenceDiagram
-  autonumber
-  actor User as 创作者 / 自用用户
-  participant FE as 前端通用 InterruptCard
-  participant Agent as Agent Session + HitlModule
-  participant Temporal as Temporal InterruptibleWorkflow
-  participant Go as Go 业务与资金控制面
-
-  User->>FE: 发起复合任务（如“核查第1集道具连戏，再给第3镜生5秒视频并上画布”）
-  Agent->>Agent: L3 DAG Step 1（取证）完成，写入 stepOutputs
-  Agent->>Agent: Step 2 命中 HitlPolicyEngine -> 生成 action_approval / plan_review 中断
-  Agent->>Agent: 持久化 Checkpoint(plan, stepOutputs, interrupt) 到 agent_interrupts
-  Agent-->>FE: SSE run.interrupted(interrupt_id, kind, schema, allowed_actions, payload)
-  Agent->>Temporal: 零算力挂起等待 humanResponseSignal(interrupt_id, decision_id)
-
-  alt 动作 A：approve（批准）
-    User->>FE: 点击「批准继续」
-    FE->>Agent: POST /interrupts/:iid/respond(approve, decision_id)
-    Agent->>Temporal: Signal 唤醒
-    Temporal->>Go: 若为计费动作则执行 operation_confirm + 对账
-    Go-->>Temporal: 返回 confirmation(operation_id / 产物回执)
-    Temporal->>Agent: 恢复 Checkpoint，带着回执继续执行 DAG Step 3（上画布）
-  else 动作 B：edit（改参数/改计划后继续）
-    User->>FE: 在卡片内修改模型/时长或增删步骤并提交
-    FE->>Agent: POST /interrupts/:iid/respond(edit, data)
-    Agent->>Agent: Zod 校验修订参数（若影响计费则刷新冻结报价）
-    Agent->>Temporal: 唤醒并按修订参数原地续跑
-  else 动作 C：reject_with_feedback（带反馈重规划）
-    User->>FE: 输入“太贵了，换 fast 模型只做前 2 镜”
-    FE->>Agent: POST /interrupts/:iid/respond(reject_with_feedback, feedback)
-    Agent->>Temporal: 将反馈注入为工具结果/上下文，不结束 Run，原地触发局部重规划
+  participant U as 创作者
+  participant B as Go Backend
+  participant A as Agent 宿主
+  participant W as 原工作流与 Activity
+  U->>B: 修改或确认当前清单
+  B->>B: 核验身份、原清单、决定和最新修订
+  alt 修改或驳回
+    B-->>A: 旧清单结果与反馈
+    A-->>B: 保留取证，准备新方案
+    B-->>U: 返回新报价，等待新决定
+  else 原决定有效
+    B->>A: 投递已登记决定
+    A->>W: 按原运行和决定去重唤醒
+    W->>B: 受信处理器核对原单并确认
+    B-->>W: 已受理、拒绝或待核
+    W-->>A: 记录已核实结果及等待位置
+    A-->>B: 更新公开进度
+    B-->>U: 返回原任务和后续可用结果
   end
-  Agent-->>FE: SSE run.resumed -> 后续步骤实时推进直至 run.completed
 ```
+
+先统一查询与交互，再接入非收费中断。生产审批保持原决定、原确认键与单一接管者。恢复时由 Activity 读取最新授权和原单。等到有可读输出才解锁真正依赖素材的步骤，采用按[用户明确选择](57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#media-receipts)执行。通知丢失按原决定补投，不得从对话推断已批准。
 
 <a id="dynamic-evals"></a>
 
@@ -139,7 +139,7 @@ flowchart LR
 
 ## 3. Agent 自有数据模型设计（Prisma Schema）
 
-全部新增表归属 Agent 服务独立 Prisma Schema（`agent/prisma/schema.prisma`），**零修改 Go 业务库 DDL**。
+`backend/db/schema.sql` 引入 `backend/db/schema/18-agent-runtime.sql`，已有本节七张表。Prisma 只映射 `agent` schema。先核对现有字段、索引和版本，不重复建表或单独执行 ORM 迁移。下文为职责和数据需求，字段是否落库按对应版本判定。
 
 ### 3.1 来源与出场
 
@@ -177,15 +177,9 @@ Go 按组织、项目和结构修订聚合质量指标。Agent 治理接口只�
   - 按 `session > project > global` 三级优先级从 `hitl_policies` 表解析生效策略（带 30 秒内存缓存与写失效）；
   - 提供纯函数判定 `evaluateGate({ toolName, effect, reversible, planStepCount, missingSlots, policy })` -> `'allow' | 'interrupt(kind)'`；
   - 强约束：任何配置若尝试把 `billable` 或 `operation_confirm` / 不可逆删除加入 `autoApproveToolNames`，保存与运行时双层直接拒绝。
-- **`HitlCheckpointService`**：
-  - 负责创建 `agent_interrupts` 记录、序列化当前 `TaskPlanSnapshot` + `stepOutputs` + `messagesCursor` + `evidenceRefs`；
-  - 处理 `respondInterrupt(runId, interruptId, dto)`：幂等校验 `decisionId`、状态机校验（仅 `pending` 可响应，已超时返回 `interrupt_expired`）、按 `action` 写回决策并向 Temporal 发送 `humanResponseSignal`。
-- **Temporal `interruptibleRunWorkflow`**：
-  - 向后兼容既有 `creativeApprovalWorkflow`（保障历史运行态平滑回放）；
-  - 新运行态统一由 `interruptibleRunWorkflow` 驱动：执行步骤 → 若返回 `InterruptedSignal` 则 `condition()` 挂起（带 `expiresAt` 定时闹钟）→ 收到 `humanResponseSignal` 后按 `approve / edit / provide_input / reject_with_feedback / cancel` 恢复执行循环，直到全部 DAG 步骤完成或终止。
-- **前端通用 `<InterruptCard />`**（`frontend/src/components/conversations/interrupt-card.tsx`）：
-  - 消费 `run.interrupted` / `run.resumed` SSE 事件；
-  - 按 `kind` 渲染 4 种轻量面板（选项/表单、可勾选重排计划清单、报价/Diff 确认卡、阶段审阅反馈框），全部使用项目语义 Token，状态纯内存管理，零 `localStorage/sessionStorage` 业务持久化。
+- **中断与控制投递**　非收费中断由 `HitlCheckpointService` 保存恢复数据，按中断、提交人、决定及参数摘要验证。生产支付只引用 Backend 决定。计划步骤引用现有私有检查点，避免复制长正文、密钥或签名地址。
+- **工作流兼容**　保留 `creativeApprovalWorkflow`，不为每张中断卡另起工作流。旧稿中的 `interruptibleRunWorkflow` 与统一事件为候选设计。如需新版本，先证明必要性、旧历史可回放与没有双重派发。
+- **展示**　通用卡片按类型给出补充、批准、编辑、反馈或取消。浏览器只经 Go 公开入口，使用服务端允许的动作与当前状态。保留既有审批卡兼容读取，不能将管理端响应接口作为用户付款入口。
 
 **重放与通知** 同一中断的竞争提交以条件更新胜者为准。重复请求在首次读取和竞争失败重读时均核验动作、显式载荷与提交人。恢复指令只从已保存的决定生成。进程内先注册等待者再回读，避免决定先到导致永久等待。跨进程通知仍需单独验证 Temporal 信号与原决定一致。
 
@@ -195,18 +189,18 @@ Go 按组织、项目和结构修订聚合质量指标。Agent 治理接口只�
   - 内置注册 7 类标准 Grader：
     1. 场次覆盖与原文定位一致性
     2. `routing.intent_accuracy`（主域、复杂度、澄清判定命中率）
-    3. `tooling.policy_compliance`（禁调工具零泄露、纯文本技能零项目工具、必调工具命中）
+  3. `tooling.policy_compliance` 分别核验可见、调用与实际效果。只写提示词允许零业务工具。需要读取素材时先查授权，禁止写入或付费的要求必须生效。
     4. `hitl.gate_compliance`（Tier 2 必拦、Tier 0 零误拦、改参/打回恢复正确性）
     5. 分角色和道具核对预期与实际集场集合、错误身份和无依据误报
     6. `citation.fabrication_guard`（`CitationVerifier` 核验编造 `[E*]` 数为 0）
-    7. `llm.rubric_judge`（动态读取 `eval_cases.rubricJson` 与 `eval_suites.judgeConfigJson`，经 Go 统一网关输出结构化 JSON 评分与理由）
+    7. `llm.rubric_judge`（动态读取 `eval_cases.rubricJson` 与 `eval_suites.judgeConfigJson`，经 Backend 授权计量和 Agent 网关输出结构化 JSON 评分与理由）
 - **`EvalRunnerService`**：
   - 从 `eval_suites` 与 `eval_cases` 动态加载评测配置与用例，受并发度（默认 3）与单次最大 Token 预算硬限制；
   - 执行后计算各项汇总指标，与 `eval_suites.thresholdsJson` 逐项比对生成 `gateResult`（`passed / failed`），若配置了 `baselineRunId` 则自动产出逐用例升/降级 Diff；
   - 若启用 Langfuse，自动同步创建 Dataset Run 与 Trace Scores。
 - **`EvalCaptureService`**：
   - 线上每次 Run 结束，异步写入零成本确定性信号 Score（`LangfuseService.recordScore` + `context_manifests` 质量摘要）；
-  - 提供 `captureFromRun(runId, { datasetId, title, expectations?, rubric? })`：自动从 `service_runs` / `context_manifests` / `agent_interrupts` 拉取脱敏快照写入 `eval_cases`，实现“发现坏例 → 一键变成动态回归用例”。
+  - `captureFromRun` 按实际权限取最小样本，去除个人标识、原始敏感内容和密钥。纳入正式套件前核对预期行为、可用范围和版本。回放使用隔离数据，不能写原画布或创建实际媒体订单。
 - **动态 CLI 入口**：`pnpm eval:run --suite <slug>` 仅通过 Agent API/DB 读取动态套件并执行，依据库内阈值返回退出码 `0 / 1`，仓库不再依赖任何静态 JSON 评测文件。
 
 <a id="admin-governance"></a>
@@ -214,8 +208,8 @@ Go 按组织、项目和结构修订聚合质量指标。Agent 治理接口只�
 ### 4.4 管理后台治理中心（`/admin/agent-governance`）
 
 - **路由与鉴权**：
-  - 在 `frontend/src/components/layout/routes.ts` 与 [admin-destinations.ts](file:///Users/stephenqiu/Desktop/Repository/Glowloom/glowloom-server/frontend/src/components/governance/admin-destinations.ts#L25-L33) 新增导航项 `platform/agent-governance`（「Agent 治理」），复用 `AdminLayout`；
-  - Go 侧新增薄代理组 `/api/admin/agent-governance/*`（强制 `RequirePlatformAdmin` 中间件），鉴权后透传至 Agent 内部治理控制器 `AdminGovernanceController`；
+  - 管理入口复用 `frontend/src/components/layout/routes.ts`、`frontend/src/components/governance/admin-destinations.ts` 的 `platform/agent-governance` 及 `AdminLayout`。
+  - Backend 校验 `platform_admin`。对 Agent 治理数据由 `/api/platform/agent-governance/*` 转发至 `/internal/admin/governance/*`，项目质量汇总由 Backend 提供。
   - 前端 API 契约走 OpenAPI 定义生成，严禁手写 `fetch`。
 - **四个 Tab 视图职责**：
   1. **解析质量**：查看脱敏失败码、未处理范围和待核数量，项目内核对沿用剧本入口。
@@ -227,9 +221,9 @@ Go 按组织、项目和结构修订聚合质量指标。Agent 治理接口只�
 
 ## 5. 演进与兼容性说明
 
-1. **零停机平滑迁移**：7 张新表全部位于 Agent 独立 Prisma DB，不阻塞 Go 业务库；既有 `creativeApprovalWorkflow` 保持代码与路由兼容，确保在途审批 Run 平滑完成。
+1. **切换**　先只读关联治理中断和原生产审批，复核两端决定与受理身份。存量审批由原执行者收尾。新路径上线前回放旧历史，验证控制投递不重复推进。
 2. **回滚策略**：
-   - `HitlPolicyEngine` 可通过全局配置切换回“仅资金审批拦截”兼容模式；
+   - 停用新增非计费中断接续，保留原审批、删除保护、实时权限和原单核验。未确认的风险动作保持暂停。
    - `EvalModule` 完全独立于在线创作主链路，出现故障零影响用户创作。
 
 ---

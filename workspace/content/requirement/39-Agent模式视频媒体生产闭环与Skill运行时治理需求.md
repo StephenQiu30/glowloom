@@ -1,37 +1,33 @@
 # Agent 模式视频媒体生产闭环与 Skill 运行时治理需求
 
-> 2026-12-07 · 需求评审稿。面向织光（Glowloom）创作者、短剧制作团队与全栈平台研发，定义 Agent 模式下视频/图片媒体生产端到端闭环（含图生视频、首尾帧、多参考、审批后对话内实时进度播放与画布采用）、33 个内置 Skill 运行时工具契约治理，以及意图识别/工具裁剪/DAG 审批与审计一致性的软件需求规格（SRS）。
+> 2026-12-07 初稿，2026-12-19 依据 BeefTV 与织光复验修订。本文定义从对话发起媒体制作、跨轮使用结果、审批恢复和明确采用的要求。历史巡检单独保留。
 >
-> **关联文档**：[主设计57 · Agent 模式视频媒体生产闭环与 Skill 运行时治理架构设计](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md) · [产品交付 PRD40](../prd/40-Agent模式视频媒体生产闭环与Skill运行时治理.md#media-ac) · [需求38 · Agent 意图识别与工具调用及任务编排需求](38-Agent意图识别与工具调用及任务编排需求.md) · [设计56 · Agent 意图识别与工具调用及任务编排架构设计](../design/56-Agent意图识别与工具调用及任务编排架构设计.md) · [设计48 · Agent 服务 Pi 架构与技术选型](../design/48-Agent服务Pi架构与技术选型设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与项目取证](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 实施计划：`Plan 待立项（待确认）`
+> **关联文档**：[主设计57 · Agent 模式视频媒体生产闭环与 Skill 运行时治理架构设计](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md) · [产品交付 PRD40](../prd/40-Agent模式视频媒体生产闭环与Skill运行时治理.md#media-ac) · [需求38 · Agent 意图识别与工具调用及任务编排需求](38-Agent意图识别与工具调用及任务编排需求.md) · [设计56 · Agent 意图识别与工具调用及任务编排架构设计](../design/56-Agent意图识别与工具调用及任务编排架构设计.md) · [设计48 · Agent 服务 Pi 架构与技术选型](../design/48-Agent服务Pi架构与技术选型设计.md) · [设计53 · Agent 推理链路与工具调用及 MCP 与项目取证](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [Plan53 媒体制作与原单恢复](../plan/53-Agent媒体制作与原单恢复实施计划.md)
 
 ## 1. 背景、利益相关方、系统边界与问题证据
 
 ### 1.1 业务背景与利益相关方
 
-在完成 **L0–L3 短期与长期记忆（设计55）**、**项目取证与引用防伪** 以及 **两级意图识别与 DAG 任务编排（设计56）** 后，织光（Glowloom）于 2026-12-07 对 **意图识别、工具编排、全部 33 个内置 Skill 与 Agent 模式视频/媒体生成任务** 进行了端到端全栈源码巡检（基线提交 `e56b34bb4`）。巡检暴露出一组横跨 Go 业务控制面、Agent 运行时与前端对话工作台的真实断层：创作者在 Agent 模式下无法通过 MCP 完成图生视频/首尾帧视频生成、选中内置方法型 Skill 会导致 MCP 工具被全部清空、审批视频报价后对话流看不到生成进度与成片播放器、部分域 Skill（如 `canvas-scene-builder`）因前缀与读写属性失配必定失败。
+创作者在讨论、制作、选版和返修间连续切换。他们需要看到助手读了哪份素材、将为哪几项付费、现在哪一份可以使用。[固定提交复核](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)显示，普通对话与显式方法存在动作限制差异。运行结束、素材可见和已采用也需要各自的依据。
 
 | 利益相关方 | 核心诉求 | 关注边界 |
 | --- | --- | --- |
-| 创作者 / 导演 / 编剧 | 在对话或画布中用自然语言（如“帮我把镜头1生成5秒视频”或附带首帧/参考图）即可由 Agent 自动查模型、报价、审批并在对话内实时看到进度与可播放成片，并一键采用回画布 | 任何扣费生成仍强制走人工确认；不出现“审批前误报暂无结果、审批后无成片展示”的割裂体验 |
-| 短剧与画布协作团队 | 勾选任意内置 Skill（如 `canvas-scene-builder`、`short-drama-produce`、`short-drama-storyboard`）都能稳定执行且不丢失 MCP 业务/画布工具，分镜报价与画布会话快照不冲突 | 严守 Go 权限控制面、四重工具权限交集与项目作用域隔离 |
-| Agent 与全栈平台研发 | 消除 Go MCP 真实工具名与 Agent 裁剪白名单漂移、消除生产部署 Skill 目录丢失、消除 Skill 单项偏置与 ~5K Token 无预算消耗、保证编排审计完整落库 | 零新增 PostgreSQL DDL；严格维持 Go 唯一资金/权限权威与 Temporal HITL 边界 |
+| 创作者、导演与编剧 | 从会话提出制作，核对输入和费用后亲自决定。可在原处查看结果并选择是否采用 | 确认前不派发，受理后按真实进度展示 |
+| 短剧与画布协作团队 | 选择方法仍能执行获准步骤，按原镜头、字段和素材版本写回 | 只读时零写入。恢复不覆盖他人修改 |
+| 平台研发 | 在每个入口追溯原指令、方法版本、目录、调用与结果，核对实际预算 | 复用现有数据结构。授权与账务由 Backend 裁决 |
 
 ### 1.2 系统边界与外部依赖
 
-- **本系统负责**：
-  1. **Go MCP 媒体生产协议补齐**：`operation_quote` / `operation_batch_quote` 透传 `media_inputs`（支撑 `image2video`、`first_last_frame`、`omni_reference`、`image2image` 等多参考媒体模式）；修复分镜报价确认 `ConfirmKey` 冲突与画布会话无 `source` 报价导致的 `RunSnapshot` 失败。
-  2. **Skill 运行时治理与契约统一**：修复内置方法型 Skill 被勾选时清空 MCP 工具的缺陷；修复 `canvas-scene-builder` 等含写工具域 Skill 的名称查找与 `effect` 契约校验；保证 DB 优先且 Local/Mounted 兜底加载；按当前授权 Skill 目录匹配；将未选 Skill 时的技能清单纳入 Token 预算并清理遗留硬编码劫持与旧 CLI 脚本误导指令。
-  3. **意图识别、工具裁剪与 DAG 审批一致性加固**：对齐 `ToolOrchestratorService` / `TaskPlannerService` 白名单与全量真实 Go MCP 工具名；扩展自然语言视频/图片意图规则；补齐 `planned_dag` 审批挂起时的步骤 `waiting_approval` 状态同步与 `context_manifests` 完整落库；接通静态 `PipelineRegistry` 桥接与 `shot_delivery` 边界收口。
-  4. **前端 Agent 模式视频生成与结果闭环**：审批前展示清晰报价摘要（避免误显示“暂无可预览结果”）；审批通过后从 `run.completed`（单条与批量）在对话流内直接挂载 `<TaskDetail>` 实时轮询进度、内嵌播放生成视频并支持采用回画布；修正 `params.ratio` 比例展示与 `generationKind` 入口体验。
-- **外部依赖与不越界红线**：
-  - **资金与模型目录权威**：所有计费报价、模型能力校验、配额预留与扣费结算仍由 Go AI Gateway 唯一裁决，Agent 严禁绕过 `operation_propose` / Temporal HITL 直接确认计费任务。
-  - **零新增业务库 DDL**：不新增 PostgreSQL 表或列；所有运行期状态复用现有 `agent.service_runs`、`agent.context_manifests` JSONB、`ai.creation` / `ai.quote` 及现有 SSE / `run.completed` 协议。
+- **Agent**　理解原话、选择方法、组织参考和候选，提出符合本轮范围的制作请求。审批和恢复沿原运行接续，回答依据实际回执。
+- **Go Backend**　校验身份、目标、素材、发布能力、价格和预算。持有正式清单、审批、任务、可读资产、作品与费用。普通创作和 Agent 制作沿用同一业务规则。
+- **独立 Go Canvas**　校验目标画布和修订，提交用户指定的草稿或采用关系。前端负责选择、确认、回看和编辑。
+- **范围**　首轮复用既有记录和接口，保持零新增 DDL。历史资料不足以唯一定位时由用户重选。自动写回仍见 OPEN-MEDIA-01。[详细边界](../design/48-Agent服务Pi架构与技术选型设计.md#agent-service-owners)。
 
 ### 1.3 现状断层与代码实证
 
 以下保留 2026-12-07 的原始巡检。2026-12-19 已按新提交复核[对话输入、工具、媒体报价、结果和恢复](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-audit)。判断当前差距时请同时核对两次观察的版本。
 
-基于 2026-12-07 主线源码（`e56b34bb4`）全栈核查，共定位 9 类核心断层：
+以下按 2026-12-07 主线 `e56b34bb4` 的八组问题保留原证据。表内优先级与实现判断均属于当时版本。
 
 | 问题 ID | 严重度 | 谁在什么场景遇到问题 | 现状、影响与代码证据 |
 | --- | --- | --- | --- |
@@ -48,10 +44,10 @@
 
 | 问题 ID | 解决思路及取舍 | 对应设计章节 | 确认来源或待确认事项 |
 | --- | --- | --- | --- |
-| `PROB-MEDIA-01`、`PROB-MEDIA-05` | 在 Go MCP `quoteInput` 完整透传 `media_inputs` 并复用网关既有项目素材/主体归属校验；修复 `confirmOperation` 分镜 `ConfirmKey` 校验与 `productionOperationsSnapshot` 的 `task.Source == nil` 兼容；前端在审批前展示清晰报价摘要、审批后从 `run.completed`（单条与批量）直接渲染 `<TaskDetail>` 实时轮询播放视频并提供画布采用入口。舍弃“由 Agent 同步死等视频生成数分钟”，保持异步确认 + 前端/任务态实时轮询的云原生体验。 | [设计57 §2.1、§4.1、§4.4](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#go-mcp-media) | 已确认方向（用户要求先补齐规范文档再全栈落地） |
-| `PROB-MEDIA-02`、`PROB-MEDIA-06` | 建立 Go MCP 全量工具名清单与 `ToolOrchestratorService` / `TaskPlannerService` 的精确映射；扩展自然语言视频/图片意图规则（覆盖“生成 N 秒视频 / 图生视频 / 首尾帧 / 导出成片”等）；在 `executeRun` 记录 `approvalHandedOff` 使 DAG 步骤优雅转入 `waiting_approval`；将 `recordContextManifest` 延后至推理收口落库以完整记录编排审计。 | [设计57 §4.3](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#orchestration-hardening) | 已确认方向 |
-| `PROB-MEDIA-03`、`PROB-MEDIA-04`、`PROB-MEDIA-07` | 区分“方法型 Skill 未限制工具（`allowedTools.length === 0`）”与“显式最小工具白名单”；统一 `pinBusinessToolSchemas` 兼容裸名 `canvas_*` 与 `glowloom_*` 并支持受控 `write` 工具契约；`main.ts` 始终保留 `localProvider`/`mountedProvider` 兜底且去重 `SkillModule`；`indexSkills` 始终索引全量已发现目录防止单条投毒；将技能清单按预算注入 `ContextAssemblerService.skillInventoryText`（`direct` 跳过）；清理 `canvas-drafts.helper.ts` 死代码、尊重 `glowloom.reasoning_effort` 并升级 `short-drama-produce` 为平台原生 MCP 指令。 | [设计57 §4.2](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#skill-runtime-governance) | 已确认方向 |
-| `PROB-MEDIA-08` | 在 Temporal 完整承接 `shot_delivery` 前由 Agent `ToolPolicyService` 安全门禁隔离 `shot_delivery_propose`/`shot_delivery_create` 防止误调锁死屏障；将 `PipelineRegistry` 桥接至 `TaskPlannerService.buildPlan({ staticPipeline })`；修复 `TaskDetail` 读取 `aspect_ratio ?? ratio`；放宽前端 `generationKind` 强选 Skill 拦截为“推荐优先、不选可走平台原生媒体规划”。 | [设计57 §4.3、§4.4](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#frontend-video-loop) | 是否需要二期在 Temporal 内增加 `waiting_delivery` 自动写回画布节点归 `OPEN-MEDIA-01` **待确认**（首批优先通过前端 `onAdopt` 一键采用回画布 + 对话内实时视频播放闭环） |
+| PROB-MEDIA-01、05 | 复用现有多参考报价与任务卡，分开检查受理、归档、可读和采用。区分普通输入与正式分镜限制 | [引用与报价](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#go-mcp-media) | 首批以用户明确采用为界 |
+| PROB-MEDIA-02、06 | 约束作用于工具选择、实际分派和恢复。审批挂起时保留计划、缺项和目标 | [动作上限](../design/56-Agent意图识别与工具调用及任务编排架构设计.md#action-boundary) | 跨入口需联验 |
+| PROB-MEDIA-03、04、07 | 方法、权限、依赖与实际使用分开。制作请求由可信宿主核验。显式空授权不放大 | [方法合同](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md#skill-execution-contract) | 目录按实际发布版本取样 |
+| PROB-MEDIA-08 | 自由制作无需预选 Skill。隔离无审批接线的交付动作，沿用手动采用 | [交互](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#frontend-video-loop) | 自动写入与额外流水线待评审 |
 
 ## 3. 软件需求规格（SRS）
 
@@ -59,32 +55,36 @@
 
 | 规格 ID | 对应问题或来源 | 触发与前置条件 | 系统行为、结果与例外 | 验证方法 |
 | --- | --- | --- | --- | --- |
-| `FR-MEDIA-01` | `PROB-MEDIA-01` | Agent 调用 `operation_quote` 或 `operation_batch_quote` 准备图片/视频生成报价时 | **Go MCP 多参考媒体输入透传**：`quoteInput` 支持可选 `media_inputs: [{ role, media_asset_id, subject_binding_id? }]`，经 `gatewayItem` 原样透传至 `operationhttp.QuoteItemRequest`，由统一网关执行项目归属、角色合法性与模型模式（`text2video`、`image2video`、`omni_reference`、`image2image` 等）校验。例外：引用非当前项目或未授权素材 ID 时，由 Go 网关明确拒绝。 | Go 单元测试与报价集成测试 |
-| `FR-MEDIA-02` | `PROB-MEDIA-05` | Agent 为带 `source.shot_id` 的分镜或画布会话内无 `source` 的任务提交报价并经用户批准后 | **报价确认与快照一致性**：① `confirmOperation` 对 Agent 渠道已审批的分镜报价（`source.shot_id != nil`）能基于审批记录安全完成确认，不再因 `ConfirmKey` 失配误报 `ErrConflict`；② `productionOperationsSnapshot` 在画布会话内允许 `task.Source == nil` 的本轮操作正常返回快照（仅在 `task.Source != nil` 且 `CanvasID` 不一致时拒绝）。 | Go 单元测试与审批回归测试 |
-| `FR-MEDIA-03` | `PROB-MEDIA-02` | 创作者用自然语言发起视频/图片生成、剧本检索或复合任务时 | **意图规则扩展与全量 MCP 工具白名单对齐**：① `IntentRouterService` 扩展 `media_generation` 正则以覆盖带修饰词的“生成 N 秒视频 / 图生视频 / 首尾帧 / 导出成片 / 配音配乐”等高频表达，并结合 `hasMediaPins` 等上下文信号；② `ToolOrchestratorService` 与 `TaskPlannerService` 的各域白名单完整对齐真实 Go MCP 工具名（`MEDIA_TOOL_PATTERNS` 含 `catalog_models`、`operation_task`、`media_export_*`、`canvas_inspect`/`get`/`list`；`RESEARCH_TOOL_PATTERNS` 含 `script_workspace`、`script_sources`；`SCRIPT_TOOL_PATTERNS` 含 `bible_*`、`storyboard_*`）；③ `mediaPlanningContext` 只要存在 `catalog_models` 与报价工具即注入规范指引（含 `media_inputs` 与 canonical `mode` 约定）。 | Agent 单元测试与全量工具矩阵回归测试 |
-| `FR-MEDIA-04` | `PROB-MEDIA-03`、`PROB-MEDIA-04` | 创作者勾选内置方法型 Skill、`canvas-scene-builder` 或在生产环境加载 Skill 目录时 | **Skill 运行时工具契约与加载兜底**：① `toolsFor` 仅在 `allowlist && allowlist.length > 0` 时执行白名单裁剪，已发布方法型 Skill（`allowedTools = []`）不再清空 MCP 工具；② `pinBusinessToolSchemas` 兼容裸名 `canvas_*` 与 `glowloom_*` 两种键，`skill-contract.adapter.ts` 支持从 MCP 元数据或 Skill 声明解析受控 `read`/`write` 效应（仍严禁 `billable` 与确认工具），确保 `canvas-scene-builder` 端到端可执行；③ `main.ts` 始终保留 `localProvider` 与 `mountedProvider` 作为 `dbProvider` 兜底（保持 DB 优先），并移除重复构造的未用 `SkillModule` 实例；④ `short-drama-produce/SKILL.md` 升级为平台原生 MCP 生成指引（`catalog_models` → `operation_quote`/`operation_batch_quote` → `operation_propose`/`operation_batch_propose`）。 | Agent 单元测试与 `canvas-scene-builder` 运行时测试 |
-| `FR-MEDIA-05` | `PROB-MEDIA-07` | 未选 Skill 对话、多 Skill 词法推荐或使用 `short-drama-storyboard` 等技能时 | **Skill 目录隔离、Token 预算纳管与清理遗留冲突**：① 按本轮授权目录匹配，不持久化推荐索引或将上轮单项当完整目录；② 未选 Skill 时的精简技能清单经 `ContextAssemblerService.skillInventoryText` 纳入 Token 预算，`qa_chat`（`direct`）轮次跳过全量技能清单注入；③ 清理 `canvas-drafts.helper.ts` 遗留硬编码映射，杜绝劫持 `short-drama-storyboard`；④ 运行时优先尊重 Skill 声明的 `glowloom.reasoning_effort`。 | Agent 单元测试与上下文预算测试 |
-| `FR-MEDIA-06` | `PROB-MEDIA-06` | `planned_dag` 多步计划执行中触发计费提案审批，或完成规划与 Critic 自检后 | **DAG 审批挂起同步与完整审计落库**：① `runStep` 感知 `operation_propose` / `operation_batch_propose` 的 `approvalHandedOff` 标记，优雅返回 `{ waitingApproval: true }`，驱动 `TaskOrchestratorService` 发射 `plan.step.updated (status: 'waiting_approval')` 并持久化最新计划状态；② 将 `recordContextManifest` 移至推理收口阶段，确保 `taskPlanId`、`planStepCount`、`replanCount` 与 `criticAdjusted` 100% 写入 `agent.context_manifests`。 | Agent 编排单元与集成测试 |
-| `FR-MEDIA-07` | `PROB-MEDIA-08` | 编排运行时面对未接 Temporal 的 `shot_delivery` 工具或显式静态 Pipeline 时 | **安全门禁与静态流水线桥接**：① 在 Temporal 承接 `shot_delivery` 前，`ToolPolicyService` / `toolsFor` 安全拦截 `shot_delivery_propose` 与 `shot_delivery_create`，防止模型误调触发 Go 审批屏障死锁；② `SessionService` 支持通过 `PipelineRegistry` 读取已注册静态管线并经 `TaskPlannerService.fromPipelineDefinition` 交由统一 DAG 调度器执行。 | Agent 单元测试 |
-| `FR-MEDIA-08` | `PROB-MEDIA-05`、`PROB-MEDIA-08` | 创作者在对话工作台审批单条/批量媒体生成方案、查看生成结果与采用回画布时 | **前端对话内视频生成完整闭环**：① `waiting_approval` 阶段展示清晰的单条/批量报价信息，不再对未确认的 `quoted` 任务挂载 `<TaskDetail>` 误报“暂无可预览结果”；② 审批完成后，`ConversationThread` 从 `run.completed`（单条 `operation_id` 与批量 `items[].operation_id`）及 `kind: "operation"` 消息提取全部已确认任务 ID 传入 `<ConversationResults>`，在对话流内实时轮询进度、播放视频并支持预览/下载；③ 在画布会话中为 `<ConversationResults>` 透传 `onAdopt` 采用能力；④ `<TaskDetail>` 兼容读取 `params.aspect_ratio ?? params.ratio` 还原 Seedance/Ark 视频真实画幅；⑤ 前端 `use-conversation.ts` 在 `generationKind` 模式下允许不强制勾选 Skill 直接提交（交由 Agent 意图路由与原生媒体规划处理）。 | 前端 Jest 单元测试、TypeScript / ESLint 校验 |
+| FR-MEDIA-01 | PROB-MEDIA-01 | 单项或批量报价 | 保留参考用途、顺序、版本及主体关系。Backend 按发布模式核验。缺项或跨项目拒绝 | 首尾帧逆序、多参考与失权 |
+| FR-MEDIA-02 | PROB-MEDIA-05 | 分镜与普通画布分别确认 | 复核原报价。无正式来源的会话可回查。正式分镜只受理支持的组合，禁止删除来源绕过限制 | 普通图转视频、分镜文生视频、受限分镜首帧 |
+| FR-MEDIA-03 | PROB-MEDIA-02 | 讨论、提示词、只询价、制作、查进度或停止 | 按动作上限选最少能力。禁令阻断工具和自动交付。目标不明先澄清 | 三入口、显式与自动对照 |
+| FR-MEDIA-04 | PROB-MEDIA-03、04 | 选择方法、画布编辑或制作 Skill | 区分未声明与显式空许可。合法制作由宿主准备提案。方法不能批准。固定定义与依赖，撤权时不以同名包补权 | 逐包核对允许和禁止效果 |
+| FR-MEDIA-05 | PROB-MEDIA-07 | 未指定方法或切换旧选择 | 按本轮授权目录匹配。尊重推理配置，按声明交付。避免按名称劫持与全量注入 | 跨会话、目录变化与预算 |
+| FR-MEDIA-06 | PROB-MEDIA-06 | 单步或计划遇审批 | 显示原提案与等待步骤。决定、恢复和实际工具可核对，重开不再提案 | 拒绝、过期、重复决定 |
+| FR-MEDIA-07 | PROB-MEDIA-08 | 显式流程或要求交付镜头 | 未接通批准和接续的交付动作保持隔离。静态流程遵守相同限制，新增桥接另评 | 模型不可直调确认或受保护交付 |
+| FR-MEDIA-08 | PROB-MEDIA-05、08 | 返回对话或画布 | 原卡按项分清受理、取回、可播放、采用和费用。保留画幅、下载授权和原草稿 | 批量重开、重复采用及冲突 |
+| FR-MEDIA-09 | SRC-MEDIA-03 | 用户要用第二张继续创作 | 按原清单项和项内输出定位可读资产版本。失败保留位置。多解时请用户选择 | 一单多图、多个单项、乱序与撤权 |
+| FR-MEDIA-10 | SRC-MEDIA-03 | 批准、停止或恢复 | 原单待核只读查证。已受理任务、归档、交付和费用各自恢复。明确重做才可另报 | 两端批准、宿主退出、回执丢失 |
 
 ### 3.2 非功能需求
 
 | 规格 ID | 维度 | 可量化指标与约束 | 验证方法 |
 | --- | --- | --- | --- |
 | `NFR-MEDIA-01` | 资金与权限零越界 | 所有计费确认工具（`operation_confirm`、`operation_batch_confirm`）及未接 Temporal 的 `shot_delivery_*` 严禁暴露给模型；`media_inputs` 素材归属由 Go 事务严格校验，越权引用通过率 = `0%`。 | 策略单测与 Go 边界单测 |
-| `NFR-MEDIA-02` | 上下文 Token 效率 | `direct` 纯问答轮次不再注入 33 个 Skill 全量描述，平均每轮节省约 `4,000～5,000` 输入 Token；非直答轮次技能清单受 `TokenBudgetService` 严格截断受控。 | 上下文装配单测 |
+| NFR-MEDIA-02 | 上下文预算 | 直答不注入完整目录。记录同一模型与输入下的实际 Token 差额。早期估计每轮节省 4,000～5,000，待复测 | 同题输入对照与预算测试 |
 | `NFR-MEDIA-03` | 零新增数据库 DDL | 本次全栈修复不引入任何 PostgreSQL 新表或新字段，向后兼容既有历史 `RunSnapshot`、`run.completed` 与 `context_manifests` 记录。 | Schema Diff 检查与既有测试套件 |
 | `NFR-MEDIA-04` | 架构边界合规 | Agent 代码通过 `module-boundaries.test.ts`（kebab-case 角色后缀、零循环依赖、Temporal 沙箱隔离）；前端遵守 OpenAPI 生成契约，不手写业务 HTTP 请求。 | 全栈 Lint / Build / 边界测试 |
 
 ### 3.3 数据与接口需求
 
 - **`DR-MEDIA-01`（Go MCP `quoteInput` 与 `run.completed` 契约）**：
-  - Go MCP `operation_quote` 与 `operation_batch_quote` 单项输入新增可选 `media_inputs?: Array<{ role: string; media_asset_id: string; subject_binding_id?: string }>`，复用 `operationhttp.QuoteMediaInput`。
+  - 单条和批量报价保留 `media_inputs` 的角色、顺序与授权素材。对照报价、决定和实际提交，不能静默丢弃或替换必需项。
   - `publishConfirmation` 写入的 `run.completed` 保持既有 `{ decision_id, operation_id, reservation_id }`（单条）与 `{ decision_id, batch_id, items: [{ operation_id, reservation_id }], confirmed_count }`（批量）结构，前端向后兼容解析。
 - **`IR-MEDIA-01`（`ContextManifest.orchestration` 与 `TaskPlanCard` 协议）**：
   - `plan.step.updated` 严格支持 `waiting_approval` 状态推送；
   - `agent.context_manifests.manifest.orchestration` 落库时机位于推理收口后，包含完整 `intent`、`prunedToolCount`、`exposedToolCount`、`taskPlanId`、`planStepCount`、`replanCount`、`criticAdjusted`。
+
+**DR-MEDIA-02**　按原会话及运行、清单项、业务请求、输出位置、媒体身份和版本追到明确采用。文件名、缩略图地址、消息摘要不能替代该关联。旧数据无法还原时只做授权展示。
 
 ## 4. 关键待确认项与来源追溯
 
@@ -92,7 +92,12 @@
 | --- | --- | --- | --- |
 | `SRC-MEDIA-01` | 需求来源 | 2026-12-07 用户要求在提交设计 56 后全面巡检意图识别、工具编排、Skill 体系与 Agent 模式视频生成链路，并按项目规范先沉淀完整文档链再动手改代码。 | 已确认 |
 | `SRC-MEDIA-02` | 调研与设计诉求 | 2026-12-19 用户要求通过 GitHub 详细调研，以 BeefTV 为主要对照，先从设计和调研角度分析怎样通过对话 Agent 生图、生视频，并保证对话内容正确。参见[研究21](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md)和[对话设计](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#conversation-media)。 | 调研目标已明确，具体方案待评审 |
+| SRC-MEDIA-03 | 2026-12-19 | [完整文档链和服务分工](33-Agent服务架构重构与技术选型需求.md#src-agv2-16)。[BeefTV 对照](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review)提供恢复方法 | 评审稿，未授权实际消费 |
 | `OPEN-MEDIA-01` | 待确认 | 视频/图片任务异步生成完成后，是否需要在 Temporal 增加 `waiting_delivery` 轮询活动并自动往绑定画布插入媒体节点（当前首批方案：审批后在对话流实时轮询播放 + 提供一键采用回画布按钮，避免意外污染协作画布）。 | **待确认**（首批建议先做“对话内播放 + 一键采用回画布”，二期按需开启自动落画布开关） |
+
+### 规格追溯
+
+FR-MEDIA-01～08 对应[AC-MEDIA-01～06](../prd/40-Agent模式视频媒体生产闭环与Skill运行时治理.md#media-ac)。FR-MEDIA-09、10 与 DR-MEDIA-02 对应[原单至采用](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#media-receipts)、AC-MEDIA-07～10。非功能约束与实施任务逐项见[Plan53 验证矩阵](../plan/53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。
 
 ---
 

@@ -1,6 +1,6 @@
 # 对话 Agent 如何生图、改图和生成视频
 
-> 2026-12-19 · 对照 [BeefTV v2.11.3](https://github.com/glanderness/BeefTV/releases/tag/v2.11.3) 与 [Glowloom 8ef1f18d](https://github.com/StephenQiu30/glowloom/commit/8ef1f18de7148de0db5536e25632c2af285a8c75)。本文记录源码、复验结果与取舍。拟议交互和服务合同见[设计57 · 对话中的媒体创作](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#conversation-media)。未调用真实模型，未执行付费媒体任务或成片盲评。
+> 观察日期为 2026-12-19。研究对象为 [BeefTV v2.11.3](https://github.com/glanderness/BeefTV/releases/tag/v2.11.3)、[织光初查版本 8ef1f18d](https://github.com/StephenQiu30/glowloom/commit/8ef1f18de7148de0db5536e25632c2af285a8c75) 和 [织光复核版本 d4e7a3748](https://github.com/StephenQiu30/glowloom/tree/d4e7a37487169de183b4c70757e726e50bfb09d1)。本文区分源码、隔离试验和产品验收。[跨服务分工](../design/48-Agent服务Pi架构与技术选型设计.md#agent-service-owners)与[对话中的媒体创作](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#conversation-media)维护拟议合同。未调用真实模型、执行付费媒体任务或成片盲评。
 
 **建议先验收一段可以继续创作的对话。** 创作者先讨论构图，再要两张图，选第二张只改一处，把改好的版本作为首帧生成五秒视频。中间改一次规格、断线一次，最后仍能找回正确版本、费用和可播放结果。通过这段对话，才能知道助手是否听懂了限制、是否用对了素材、是否把“已提交”说成了“已生成”。
 
@@ -10,7 +10,7 @@
 2. **用户指的是哪一份。** 入口存下的图片和引用，未必出现在模型看到的消息里。上一轮的“第二张”还要从已交付结果定位。两次指代都必须落到可核验的版本。
 3. **现在实际完成了什么。** 报价可看、任务已受理、图片可用、视频可播、画布已采用和费用已结算各有自己的依据。把结果留在原消息下，下一轮才能直接接着做。
 
-[BeefTV 处理链](#beef-chain) · [其他四个项目](#other-projects) · [织光逐层核对](#glowloom-audit) · [隔离验证与反例](#repro) · [同题验收](#comparison)
+[BeefTV 处理链](#beef-chain) · [其他四个项目](#other-projects) · [织光逐层核对](#glowloom-audit) · [隔离验证与反例](#repro) · [两版复验与服务取舍](#beef-execution-review) · [同题验收](#comparison)
 
 ## 1. 取样与证据边界
 
@@ -72,6 +72,22 @@
 | Loomic · 对话生成与素材映射 | [同时提供视觉内容和附件映射](https://github.com/fancyboi999/Loomic/blob/21206c30054572291b9df000d84568aeca97aeda/apps/server/src/agent/runtime.ts#L1081-L1099)，[视频测试](https://github.com/fancyboi999/Loomic/blob/21206c30054572291b9df000d84568aeca97aeda/apps/server/src/agent/tools/video-generate.test.ts#L57-L80)断言不支持的输入不会提交 | [图像工具](https://github.com/fancyboi999/Loomic/blob/21206c30054572291b9df000d84568aeca97aeda/apps/server/src/agent/tools/image-generate.ts#L164-L206)存在过滤无效引用后继续执行的分支。织光应比较“必需引用”和“实际传入引用”，任何必需项丢失都阻断 |
 | Jaaz · 对话与画布 | [按调用 ID 配对工具消息](https://github.com/11cafe/jaaz/blob/145dd85067be77e36d400637a595e19a7b07c77a/server/services/langgraph_service/agent_service.py#L35-L75)。[取消也会结束消息流](https://github.com/11cafe/jaaz/blob/145dd85067be77e36d400637a595e19a7b07c77a/server/services/chat_service.py#L62-L75) | [所查 Seedance 工具](https://github.com/11cafe/jaaz/blob/145dd85067be77e36d400637a595e19a7b07c77a/server/tools/generate_video_by_seedance_v1_pro_volces.py#L53-L76)只取首图。用户要第二张时，应先解析目标再传单张，避免把候选列表交给适配器猜 |
 | OpenMontage · 图像编辑与视频工具 | [原图和蒙版输入校验](https://github.com/OpenMontageInc/OpenMontage/blob/4daa0566053be270ee6109dee0b0c940bcce7301/tools/graphics/openai_image.py#L192-L228)、[首尾帧角色](https://github.com/OpenMontageInc/OpenMontage/blob/4daa0566053be270ee6109dee0b0c940bcce7301/tools/video/seedance_ark.py#L736-L760)、[下载失败保留原任务的测试](https://github.com/OpenMontageInc/OpenMontage/blob/4daa0566053be270ee6109dee0b0c940bcce7301/tests/contracts/test_seedance_ark_video.py#L358-L387) | 已有任务标识时优先补取。首次请求丢了响应且没有上游标识时，仍须另测如何防止重复购买 |
+
+<a id="agent-cross-checks"></a>
+
+### 补充对照如何影响服务设计
+
+以下是前次 GitHub 调研中的固定提交。只核对源码、示例、维护者文档和测试断言，未运行这些项目。它们帮助判断哪些机制可在现有 Pi、Temporal 和 Go 服务中复用。
+
+| 决策 | 可复核依据 | 在织光怎样验证 |
+| --- | --- | --- |
+| 主角色和专业步骤 | [OpenAI Agents SDK 组织模式](https://github.com/openai/openai-agents-python/blob/c671013a51ed61c3ac7610aa0680d46f45ab6ff8/docs/multi_agent.md#L20-L31)、[Toonflow 分镜团队](https://github.com/HBAI-Ltd/Toonflow-app/blob/be469d4e928888ae1d707438b28f6fa5ac0d4868/packages/teams/storyboardTeam/team.json#L8-L30)、[Open Deep Research 准备工作](https://github.com/langchain-ai/open_deep_research/blob/1b7d2e80db9faa586165c60e09096dbbfd483a64/src/open_deep_research/deep_researcher.py#L708-L716) | 一名主角色持有目标。专家按子目标返回引用和缺口。核对真实委派记录和预算，无需为每个工种启动常驻服务 |
+| 改令与人工决定 | [DeerFlow 改令](https://github.com/bytedance/deer-flow/blob/0592c2ca63e3c7b7259ca2d3d2f6bda8cacff9ce/backend/packages/harness/deerflow/agents/middlewares/run_input_middleware.py#L91-L113)、[澄清处理](https://github.com/bytedance/deer-flow/blob/0592c2ca63e3c7b7259ca2d3d2f6bda8cacff9ce/backend/packages/harness/deerflow/agents/middlewares/clarification_middleware.py#L428-L449)、[ViMax 文字预演](https://github.com/HKUDS/ViMax/blob/6a7cccfd9c09e06d225f37ea4f66bdfbeb27dd55/pipelines/script2video_pipeline.py#L120-L142)、[OpenMontage 检查点](https://github.com/OpenMontageInc/OpenMontage/blob/4daa0566053be270ee6109dee0b0c940bcce7301/lib/checkpoint.py#L487-L510) | 文字阶段可独立停止。更正生效后不发旧命令。已受理的动作按原回执核对 |
+| 按原输入生成 | [Wao 方法与输出定义](https://github.com/waooAI/waoowaoo/blob/dfec20e32298ed675050329e4a41477024148399/src/lib/creative-skills/runtime-skills.ts#L101-L135)、[有序引用校验](https://github.com/waooAI/waoowaoo/blob/dfec20e32298ed675050329e4a41477024148399/src/lib/workspace-resource/canvas-generation-intent.ts#L41-L59)、[审批内容核对](https://github.com/waooAI/waoowaoo/blob/dfec20e32298ed675050329e4a41477024148399/src/lib/operations/planned-operation-invocation.ts#L357-L379) | 逐项对照选定版本、角色和顺序。授权范围变化时重新确认 |
+| 局部重做 | [ComfyUI 依赖子图](https://github.com/Comfy-Org/ComfyUI/blob/3345662d7ab15b79fad722a618152b8d3d4dc7a7/tests/execution/test_execution.py#L1088-L1111)、[LangGraph 成功分支复用](https://github.com/langchain-ai/langgraph/blob/a17c5dc0f228aeec0306ff935080b1a8479b1ea2/libs/langgraph/tests/test_pregel.py#L1016-L1033)、[并行中断回归](https://github.com/langchain-ai/langgraph/blob/889a5ff16f8325113093d517dffd5471a943c760/libs/langgraph/tests/test_interrupt_state.py#L155-L177) | 计算改动依赖，冻结不受影响部分。重放已确认步骤不会重复付费 |
+| 接管与重试 | [Dify 恢复事务](https://github.com/langgenius/dify/blob/1052c1ebd18f9cd9c5c2b3a83d32e5bcdd8ed0ec/api/repositories/sqlalchemy_api_workflow_run_repository.py#L1697-L1723)、[Temporal Activity 幂等说明](https://github.com/temporalio/documentation/blob/dddd1f24f3deb3bfb27c9a68f6d930370df96a59/docs/encyclopedia/activities/activity-definition.mdx#L176-L194)、[SDK 分支审批测试](https://github.com/openai/openai-agents-python/blob/8432d392c3053ed91a7472b732a9bd03c25eb357/tests/test_tool_approval_call_id_reuse.py#L1178-L1206)、[派发后崩溃测试](https://github.com/openai/openai-agents-python/blob/144bddb14b829627b35ff939cf0ae5e523f3f53c/native/codex/tests/test_pending_approvals.py#L367-L389) | 同一操作查原单。步骤重新执行不保证外部效果唯一，必须由业务方验证 |
+| 作品与会话 | [Google ADK 版本化产物](https://github.com/google/adk-python/blob/0a39bd4e642f0cb7ba9eca7706fb624653e002a5/src/google/adk/artifacts/base_artifact_service.py#L89-L145)、[OpenTimelineIO 片段与媒体引用](https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/8d601ce3c8591942306ffb65d46acddec9c6fb7b/examples/build_simple_timeline.py#L59-L98)、[AG-UI 快照与增量](https://github.com/ag-ui-protocol/ag-ui/blob/83c886977a132dd6f9c3137514bf25c5dbd37fa3/docs/spec/1.0/events/state.mdx#L13-L27) | 对话可定位素材，时间线引用确定版本，断流可从快照重建 |
+| 衡量是否通过 | [ADK 结果和过程](https://github.com/google/adk-python/blob/0a39bd4e642f0cb7ba9eca7706fb624653e002a5/src/google/adk/evaluation/multi_turn_trajectory_quality_evaluator.py#L28-L36)、[轨迹判分方式](https://github.com/google/adk-python/blob/0a39bd4e642f0cb7ba9eca7706fb624653e002a5/src/google/adk/evaluation/trajectory_evaluator.py#L39-L62)、[BeefTV 场景定义](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/eval/README.md#L78-L110) | 按真实产物和禁止动作评判。不同工具序列可以完成相同目标。[织光验收题](../plan/43-Agent服务Pi架构重构执行计划.md#beeftv-cases) |
 
 <a id="glowloom-audit"></a>
 
@@ -201,6 +217,43 @@ pnpm test --runInBand --runTestsByPath tests/{media-planning,orchestration-engin
 复验顺序为 Agent 定向用例、含数据库及 Temporal 的 Agent 测试、独立画布 MCP 回调、Go 的 `tests/agentboundary`。用例分别位于 `agent/tests` 的规划、Pi 运行时及画布技能测试，Go 边界的 `chat_fixture_test.go` 复用现有测试业务处理。前端另外验证了结果卡可把已通过审核的媒体重新加入草稿。三段证据不能拼作一条已通过的收费创作流程。
 
 明确未解决的部分包括 Skill 没有声明工具的分支、任意历史结果的自然语言消歧、真实模型读图和首尾帧生成。沿用[动作与引用的验收顺序](../design/57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#verified-turn)继续验证。
+
+<a id="beef-execution-review"></a>
+
+### 5.5 从 BeefTV 的恢复机制反查织光的执行边界
+
+以下是同日第二次隔离复验。BeefTV 固定在 `fb8dd649386e1e835f14a1631ace2567fe11fbcf`，织光固定在 `d4e7a3748`。前文的历史反例按各自版本保留。流程对照沿用 v2.11.3，作品盲评仍按 [AG-02 与 AG-15](../../../BACKLOG.md) 登记的 v2.6.3 分组。两版没有共同的通过率。
+
+| 证据 | 机制与限度 | 织光应保留的行为 |
+| --- | --- | --- |
+| [宿主受理](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/durable-turn-admission.mjs#L123-L160)、[技能变更](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/assistantturns/skill_context.go#L138-L168)与[工作区摘要](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/studio-digest.mjs#L337-L409) | 同一请求核对当前回合与方法，工作区摘要有预算。选择过的方法和本轮实际可执行的动作可分别检查 | 会话内复用原请求。首轮给选区、依赖和缺项，按需读取版本。刷新不再启动一轮 |
+| [章节归属校验](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/project/chapter_apply.go#L100-L137)、[准备操作](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/operations/storyboard_prepare.go#L41-L80)与[逐行引用与原子性](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/canvas/storyboard_prepare_test.go#L124-L182) | 从章节到分镜逐行核对依赖。已有行可带修订更新，[重放保护手改](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/project/chapter_apply_test.go#L20-L65) | 文字草稿、生成配置、媒体提案、采用分开。返修限定到镜头、字段和版本 |
+| [审批元数据](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/durable-approval.mjs#L331-L359)、[按调用者校验提交](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/operations/generation_submit.go#L273-L330)与[新提案确认和同项重放](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/app/assistant_production_test.go#L420-L461) | 已授权工作可接续。出现新清单仍须重新确认 | 制作 Skill 向宿主交准备结果。收费决定和清单由 Backend 核验，子任务和续跑都不能代签 |
+| [等待逻辑](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/await-business-tasks.mjs#L26-L88)、[成功未交付、部分失败、多输出](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/assistantturns/continuation_test.go#L252-L288)与[绑定恢复](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/task/canvas_bind_recovery.go#L61-L88) | 任务结束、资源可读、目标绑定分开。按原输出位置查找缺项 | 查询原单并保留失败占位。目标只要求候选时无需自动写画布。要求写入时另查 Canvas 提交 |
+| [后台认领](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/app/assistant_continuation_background.go#L19-L80)、[检查目标](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/assistantturns/continuation.go#L337-L368)与[页面观察](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/web/src/pages/canvas/use-canvas-assistant-continuation.ts#L23-L33) | 服务端检查目标是否变化，页面读状态并允许停止 | 用既有 Temporal 承接编排等待。Backend 继续处理原媒体任务。禁止浏览器、Agent 定时器、Go 扫描器同时推进同一步 |
+| [时间线更新](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/operations/canvas_timeline.go#L40-L58)与[渲染中断试验](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/handler/timeline_delivery_integration_test.go#L148-L193) | 时间线可局部刷新。渲染受理后结束 Node 宿主，再启动核对[原任务唯一性](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/handler/timeline_delivery_integration_test.go#L143-L193)与[工程包内容](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/backend/internal/handler/timeline_delivery_integration_test.go#L217-L285) | 保留剪辑、字幕和采用版本。视频与可编辑工程分别验收，缺件只补缺件 |
+
+**发行版复跑边界。** 独立 HOME、SQLite、Node 24.19.0、Bun 1.4.5、Go 1.26.5 与本机 FFmpeg。前文的 S1–S11 脚本场景 11/11、判分与模拟器 90/91、摘要等 80/81 均复现。后两组分别停在 [task.wait 描述符断言](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/eval/sim-go.test.mjs#L1124-L1136)和[打开 SQLite 基线](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/canvas-turn.test.mjs#L870-L891)。不能推断重复扣费或历史丢失。另跑下表各组，计数单位不同。
+
+| 范围 | 结果与复跑定位 |
+| --- | --- |
+| 宿主的等待、恢复、自动继续、Skill 与画布冲突 | 24/24 通过。在 `agent-host` 用 `bun test` 指定 `await-business-tasks`、`durable-continuation`、`durable-recovery`、`durable-skills`、`canvas-conflict-recovery` 五份 `.test.mjs` |
+| Go 续作、后台、HTTP 与导出 | 25/25 个顶层用例通过。在 `backend` 用 `go test -mod=readonly -count=1 -timeout 180s -v` 限定 `internal/assistantturns`、`internal/app`、`internal/handler` 的续作测试和 `TestDurableTimelineDeliveryUsesRealGoWorkerAndCanonicalSubtitleLines`。真实本地 Worker 和 FFmpeg 跑通正常交付、受理后中断、已有时间线刷新。归档检查覆盖工程描述和素材，未验证外部剪辑器导入 |
+| Go 章节、分镜、准备、目标绑定 | 54/54 个顶层用例通过。按 `internal/project/chapter_apply`、`operations/{generation_propose,generation_dependencies,storyboard_prepare,generation_propose_releasable}`、`canvas/{storyboard_asset_bindings,storyboard_prepare}`、`task/canvas_bind_recovery` 对应的测试文件选择顶层用例。供方输入受控 |
+
+脚本默认排除[六个外部客户端及长任务场景](https://github.com/glanderness/BeefTV/blob/fb8dd649386e1e835f14a1631ace2567fe11fbcf/agent-host/eval/README.md#L100-L120)。上述 Go 用例不替代这些场景。没有依据把脚本通过率解释为自由语言理解、艺术质量或商业成本优势。
+
+<a id="glowloom-execution-review"></a>
+
+### 5.6 织光 d4e7a3748 的三个可复查反例
+
+1. **本轮限制丢失。** [普通输入](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/tool-calling/media-turn.policy.ts#L8-L61)、[显式领域](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/mcp/run-tools.service.ts#L406-L417)与[工作流装配](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/session/run-runtime.factory.ts#L204-L215)没有统一消费原话。用 13 个模拟业务工具做 17 组装配检查。「先停一下」普通入口为 0 个，带 `canvas-scene-builder` 仍见 5 个。「只给我建议，不要写入画布」普通主角色见 5 个，计划初选 11 个。[步骤还有检查](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/agent/root-agent.service.ts#L305-L318)，初选数不能证明越权落库。
+2. **方法与权限错位。** 「请生成一段五秒视频」普通主角色见 8 个业务工具，显式 `short-drama-produce` 为 0 个。纯提示词 Skill 为 0 个可以正确完成。观察[方法说明](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/resources/skills/short-drama-produce/SKILL.md#L1-L14)、[运行合同判定](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/skill/skill-contract.adapter.ts#L13-L21)、[审批工具集合](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/skill/skill-domains.loader.ts#L285-L293)和[领域绑定校验](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/skill/skill-domains.loader.ts#L341-L357)可知，扩大工具白名单会破坏审批隔离。验收应检查宿主能否接下获准的制作请求。
+3. **受理与可用有时间差。** [会话写入已提交](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/modules/session/session-approval.service.ts#L348-L377)，[结果卡](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/frontend/src/components/conversations/conversation-result.tsx#L35-L58)已有原单查询入口。[业务输出](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/internal/app/aigateway/creation_query.go#L330-L371)保留序位，[展示集合](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/frontend/src/components/generation/task-detail.tsx#L381-L387)会过滤失败或不可读项。按可见卡片下标理解「第二张」有错配风险。[正式生产目标](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/backend/internal/agent/domain/goal.go#L45-L84)和[审批目标](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/src/infrastructure/go-business/approval.client.ts#L13-L24)也不能据以推断助手已能触发全部交付动作。
+
+**可复现实验。** 依[受控 Pi 测试](https://github.com/StephenQiu30/glowloom/blob/d4e7a37487169de183b4c70757e726e50bfb09d1/agent/tests/pi-runtime.test.ts#L596-L660)接入真实循环、冻结资源和工具包装。令脚本模型在收到修改节点工具时提议调用该工具，模拟执行器只计次后拒绝。各跑普通与显式编排的暂停、仅建议，普通与制作方法的五秒视频，提示词方法的只写提示词，以及普通入口的先解释不执行，共 8 组。显式暂停与两组仅建议共 3 次到达模拟执行器并得到 `plan_step_write_receipt_unconfirmed`。未接真实 Go 写入。修复后的通过标准是这些明确禁止的动作连执行尝试都为零。
+
+[固定提交的工程复验](../plan/43-Agent服务Pi架构重构执行计划.md#agent-baseline-20261219) · [运行时迁移与反例复测](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-cutover) · [媒体与原单验收](../plan/53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)
 
 <a id="comparison"></a>
 

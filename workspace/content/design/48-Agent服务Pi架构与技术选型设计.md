@@ -9,22 +9,24 @@ status: migrating
 
 各运行时、协议及 Tool 的选型和变更遵循[项目 Agent 协作与协议规范](../../PROJECT.md#agent-protocol-standards)。
 
+**2026-12-19 评审入口**　[BeefTV 的原单与作品恢复](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review) · [服务分工](#agent-service-owners) · [故障交接](#agent-failure-handoff) · [逐项交付](#agent-production-contract) · [产品验收](../prd/34-Agent服务架构重构与技术选型.md#agent-ownership-acceptance) · [分阶段处置](../plan/43-Agent服务Pi架构重构执行计划.md#agent-migration-stages)。现行拓扑见[总体架构](../../ARCHITECTURE.md#creative-agent-architecture)。本节以下以迁移目标为准，服务切换与开放范围按各阶段的实际证据判断。
+
 ## 1. 设计目标、约束与对应规格
 
 ### 1.1 目标与交付定位
 
 织光在一个 **Node.js 24 + TypeScript strict ESM + NestJS 12** 服务内运行混合传输层（Fastify 5 探针 `:4401` + `@nestjs/microservices` `ts-proto` 强类型双向 gRPC `:4402`），统一承接**通用创作**（首页生成区域 Agent 模式、无限画布 Agent）与**短剧制作**（短剧工作室）两组、三个入口的主 Agent 运行、领域专家委派、模型调用与长流程编排：
 
-1. **单一主 Agent 与零硬编码能力装配**：使用 `@earendil-works/pi-agent-core` 执行主 Agent（Producer）与按需委派的领域专家循环；经服务内 Vercel AI SDK Core 与官方 Provider 统一调用文本、思考链（Reasoning/CoT）与多模态模型；彻底移除 Mastra 运行时与冗余的 `capabilities/` 目录，采用「Git 开发真源 `resources/skills/` → Go PostgreSQL 运行时唯一目录 → Dev 本地热覆盖」的零硬编码标准 `SKILL.md` 动态加载与 `DeliveryStrategyRegistry` 策略写回。
-2. **强类型跨服务协议与官方 MCP 消费**：Go 与 Agent 通过 `ts-proto` 强类型双向 gRPC（`AgentRuntime`、`AiRuntimeGateway`、`AgentBusiness`）通信；Agent 通过官方 **`@modelcontextprotocol/sdk`** 直连 Go 内部 MCP（`/internal/agent-mcp`）操控画布与取证，以及受控外部 MCP。
-3. **长任务耐久恢复与清晰所有权**：跨进程恢复、人工审批（HITL）、多阶段画布 DAG、异步媒体回调及大剧本知识解析统一交由 **Temporal**（Workflow 沙箱与 NestJS DI 物理隔离）；Go 权威守住身份认证、项目权限、作品写入、项目资料与钱包记账。
+1. **通用主 Agent**　以 `@earendil-works/pi-agent-core` 运行主角色与按需委派的专业角色，经服务内 Vercel AI SDK 及适配器执行推理。声明式 Skill 与交付策略按授权目录和版本装配。旧引擎只按存量运行收尾条件处理。
+2. **跨服务协议**　Go 与 Agent 使用强类型 gRPC。Agent 通过官方 MCP SDK 访问 Go Backend 的业务工具和独立 Go Canvas 的画布工具。分工及鉴权见[服务边界](#agent-service-owners)。
+3. **长任务恢复**　Temporal 管理持久等待、步骤放行与恢复。Backend 处理业务任务、回调和核账，Canvas 保存画布效果。业务方提交后由宿主验证回执。
 
 ### 1.2 对应规格与跨设计分工
 
-- **本设计承接**：[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`14`、`NFR-AGV2-01`～`02`（统一宿主、传输协议、AI 运行时网关、静态 Schema 持久化、Temporal 长任务、上下文/压缩、动态 Skill、生产交付合同与内容评测），以及原设计 32 的通用创作编排边界、五种能力组合方式与项目约定规则。
+- **本设计承接**：[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`19`、`NFR-AGV2-01`～`03`（统一宿主、传输协议、AI 运行时网关、静态 Schema 持久化、Temporal 长任务、上下文/压缩、动态 Skill、生产交付合同与内容评测），以及原设计 32 的通用创作编排边界、五种能力组合方式与项目约定规则。
 - **专项设计承接**：
   - 独立 Agent 服务的 Prisma 7（`@prisma/adapter-pg`）数据层、Google TS + NestJS 12 标准目录组织与 Vercel AI SDK AI 运行时网关详细设计见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。
-  - CoT/ReAct 思考链循环、Tool Calling 四重门禁、官方 MCP 注册表与项目取证详见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
+  - CoT/ReAct 思考链循环、Tool Calling 分层许可检查、官方 MCP 注册表与项目取证详见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
   - 创作项目知识库的入库、版本发布、实时 ACL、出场与原文查询与解析内容评测详见[设计50](50-创作项目知识库设计.md)。
   - 感知、决策、记忆、执行的独立模块设计，以及主 Agent、工具调用 Agent 与领域专家的协作方案，见[设计56 §4.9–§4.10](56-Agent意图识别与工具调用及任务编排架构设计.md#agent-module-design)。方案与迁移验收以该专题为准。
   - 短剧六阶段工作流、领域资产与交付顺序详见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
@@ -32,10 +34,10 @@ status: migrating
 ### 1.3 不可绕过的硬约束与边界
 
 1. **数据库唯一真源**：`backend/db/schema.sql` 按依赖顺序加载业务库和 Agent 的结构模块；严禁 `migrations/`、ORM 自动迁移与运行时 DDL。`agent` 服务仅使用受限 `agent` 数据库角色访问 `agent` schema，不持有 DDL 权限。
-2. **Go 单体权威边界**：身份认证、组织/项目授权、积分与预算预冻结/实扣/释放账本、模型目录/凭据/计价发布、作品/画布/剧本/设定集权威写入均归 Go 模块化单体（[设计47](47-Go模块化单体架构与RPC集成设计.md)）。
+2. **Go 业务权威**　[Backend](47-Go模块化单体架构与RPC集成设计.md)负责身份、空间、项目授权、模型与价格发布、正式作品、素材、生成任务和钱包。独立模式下，[Go Canvas](59-独立Canvas服务架构设计.md)负责画布文档、分镜行、节点引用、协作修订和画布提交回执。每种事实只有一个业务写入者。
 3. **公共前端合同不变**：浏览器始终经 Frontend 同站代理访问 Go 公开 `/api` 与 SSE，不直接暴露内部 gRPC 或内部 MCP。
 4. **工程规范与边界门禁**：Agent 代码遵循 Google TypeScript Style Guide（strict ESM、扁平职责模块、禁裸 `fetch`、禁 `class-validator`/Kysely/Mastra、禁硬编码业务 Skill 名称）与 NestJS 12 官方模块化目录规范，并由 `agent/tests/architecture/module-boundaries.test.ts` 静态 AST 强制校验。
-5. **实施与开放边界**：首版允许第三方自助公开发布声明式 `SKILL.md` 及静态附件；代码执行工具、供应商连接与资金操作由平台持有。工作室自定义专家、第三方远程托管专家、代表客户接入外部企业服务以及自动写入范围，须分别经产品与安全评审后开放。
+5. **实施与开放边界**：首版目标包括第三方自助公开发布声明式 `SKILL.md` 及静态附件。实际开放前须完成跨账号发布、撤权和冻结版本回放。代码执行工具、供应商连接与资金操作由平台持有。工作室自定义专家、第三方远程托管专家、代表客户接入外部企业服务以及自动写入范围，须分别经产品与安全评审后开放。
 
 ## 2. 关键场景与流程
 
@@ -63,7 +65,7 @@ status: migrating
 | 自由创作与委派 | Go 受理 → Pi Producer 直接答复或经 `delegate_*` 向领域专家下发选区、目标与工具交集 | 创作者获得带原文与版本引用的解析或草稿，专家只提交候选与缺口 |
 | 多阶段创作与收费审批 | Temporal 调度就绪节点 → Activity 经 Go 出具报价清单 → Workflow 挂起等待 Signal → 用户审批后派发 | 用户可修改规格并批量确认；批准绑定原候选、版本与报价快照 |
 | 局部改稿与并发冲突 | Go 校验 `expected_revision` / `expected_commit_seq` → 发生并发手改返回冲突修订与字段差异 | 人工手改不被覆盖；前端展示当前值与待采用建议，采纳后沿新修订更新 |
-| 崩溃重启与断线续传 | Temporal Worker 重放历史，Activity 按稳定操作 ID 回查 Go 审批与供应商回执；客户端凭 `last_event_id` 续订事件流 | 同一业务操作不重复写画布、不重复扣费；刷新可完整回看思考折叠态与评审卡 |
+| 崩溃重启与断线续传 | Temporal Worker 重放历史，Activity 按稳定操作 ID 回查 Go 审批与供应商回执；客户端凭 `last_event_id` 续订事件流 | 同一业务操作不重复写画布、不重复扣费；刷新可完整回看公开进度摘要与评审卡 |
 | 内容质量对照评测 | 在获准封存剧本上以固定模型/预算分别运行单步生成、单主 Agent、按需委派 | 可量化区分解析漏抽、检索漏召回与证据齐全时的审稿误判 |
 
 ## 3. 备选方案与取舍
@@ -101,29 +103,65 @@ status: migrating
 
 ### 4.1 总体拓扑与服务边界
 
+以下按独立 Canvas 模式绘制。Go Backend 负责业务准入，Go Canvas 承接画布领域，二者有独立的事务边界。图中模型通道按目标分工展示。各类媒体是否已切换须按[网关接管条件](54-Agent服务AI运行时网关与Prisma数据层设计.md#gateway-business-boundary)核验。
+
 ```mermaid
-flowchart LR
-  UI["生成区 Agent / 无限画布 Agent / 短剧工作室"] <-->|"HTTP / SSE"| Go["Go 单体 · 认证 / 权限 / 目录 / 钱包 / 项目资料"]
-  Go -->|"AgentRuntime / AiRuntimeGateway gRPC"| Nest["NestJS 12 Agent 服务 (:4402 gRPC / :4401 探针)"]
-  Nest -->|"AgentBusiness gRPC"| Go
-  Nest --> C["ContextModule · 8层上下文装配 / 压缩 / 引用"]
-  S["SkillModule · Go PG 唯一目录 (Dev 本地热覆盖)"] -->|"三阶段渐进加载"| C
-  C --> P["Pi Producer 主 Agent"]
-  P <-->|"delegate_* 工具交集与子预算"| E["按需委派领域专家 · Pi"]
-  Nest -->|"按业务 Run ID 启停与 Signal"| W["Temporal · 沙箱 Workflow 历史 / 审批 / 计时器"]
-  W <-->|"Task Queue"| WK["Temporal Activities (NestJS DI 注入)"]
-  WK --> C
-  P --> M["官方 @modelcontextprotocol/sdk Client"]
-  E --> M
-  M -->|"Streamable HTTP + 实时鉴权"| MCP["Go 内部 MCP (/internal/agent-mcp) & 受控外部 MCP"]
-  P -->|"streamFn + ReasoningModule"| GW["Agent AI 网关 · Vercel AI SDK + 官方 Provider"]
-  E --> GW
-  GW -->|"理解/思考/嵌入供应商"| Up["LLM / Embedding 供应商"]
-  WK -->|"异步媒体任务"| Media["媒体任务适配"] --> MP["媒体供应商"]
-  C <-->|"会话 / Run / 公开消息 / 摘要 / 偏好 / 网关派发"| PG[("PostgreSQL · agent schema (Prisma 7)")]
-  C -->|"授权查询与引用复核"| Go
-  Nest -.-> O["nestjs-pino / OTel / Langfuse"]
+flowchart TB
+  UI["生成区、画布、工作室"] -->|"会话、决定与回读"| B["Go Backend · 项目、原单、作品与钱包"]
+  UI <-->|"画布 API 与实时协作"| C["Go Canvas · 文档、分镜与提交"]
+  B <-->|"业务交付与授权核验 gRPC"| C
+  C <-->|"协作候选计算"| Y["Yjs 计算进程"]
+  B -->|"AgentRuntime"| S["Agent · 会话、运行、公开事件"]
+  S --> A["通用主 Agent · 感知、记忆、决策、执行"]
+  A <-->|"按需委派，限制预算"| E["专业子 Agent"]
+  S <-->|"长流程与控制投递"| T["Temporal Workflow"]
+  T <-->|"认领步骤与报告观察"| W["Activity"]
+  W --> A
+  A --> H["宿主 · 校验动作、版本与效果"]
+  E --> H
+  H -->|"AgentBusiness 与业务 MCP"| B
+  H -->|"专用 Grant 与 Canvas MCP"| C
+  B -->|"AiRuntimeGateway"| G["Agent 网关 · 协议、派发与用量"]
+  A --> G
+  E --> G
+  G -->|"申请派发计划与回报用量"| B
+  G --> M["获准的模型线路"]
+  S --> R[("agent schema · 运行与事件")]
+  G --> R
 ```
+
+<a id="agent-service-owners"></a>
+
+#### 谁决定、谁记录、谁恢复
+
+**划分原则**　Agent 决定下一步如何帮助创作者，Go 判定这一步能否生效，并保存生效结果。Agent 的模型网关执行已授权调用，Go 业务模块管理订单和费用。只有真正需要等待或跨进程接续的步骤才进入持久工作流。
+
+| 能力 | Agent 服务负责 | Go 服务负责 | 核验时读取 |
+| --- | --- | --- | --- |
+| 用户、会话与准入 | 保存会话消息、提交、Run、执行修订、租约、公开事件。相同提交复用原运行 | Backend 解析身份、来源空间、目标项目、权限版本、付款方和预算。Canvas 入口核对文档归属，委托 Backend 核验项目权限 | 原请求摘要、准入记录、会话及 Run。访问旧结果时重新授权 |
+| 上下文与知识 | 固定本轮原话、选区、引用用途、记忆与可读证据。仅将可验证部分交给模型 | Backend 管原文、主体、来源版本、出场关系、发布与撤回。Canvas 管节点正文、连线与输入修订 | 具体出处、读取范围和版本。摘要失效可重建 |
+| 方法、工具与角色 | 解析并固定 Skill、Prompt、依赖摘要。主角色维护目标，专业判断按需委派。宿主核对本轮动作和调用参数 | Backend 提供受权目录及执行授权。各 Go 领域声明可用能力，提交时复核授权、效果、参数、版本与幂等身份 | 实际生效的定义、委派范围、工具调用及领域回执 |
+| 模型执行 | 网关适配协议、在获准渠道内选路、限流、逐次派发、记录尝试与用量。角色拿不到供应商密钥 | Backend 管供应商连接、模型发布、定价、冻结、结算和释放。普通生成沿已有业务入口，无须创建对话 | 派发与尝试、供应商受理证据、用量和钱包流水分别核对 |
+| 报价、决定与原单 | 整理输入与候选，申请报价、展示提案、挂起并接续。登记控制指令应用结果，查询原操作 | Backend 校验主体、清单与有效期，记录用户决定，确认原单，管理任务、取回、审核、正式媒体及成本 | 决定、清单项、业务请求、输出、资产版本与资金回执 |
+| 草稿、采用和工作室 | 提交限定字段的候选或用户明确选择，汇总缺项。不能自行声明作品发布 | Canvas 提交文档内草稿、分镜、采用引用与时间线修订。Backend 核验素材与正式业务目标，管理作品发布、导出任务和交付物 | Canvas 命令回执与提交序号，Backend 的业务关联、资产和导出回执 |
+| 等待、恢复与展示 | Temporal 记录确定性等待和信号，Activity 读取业务事实。Agent 公开可解释的进度及下一步 | Backend 恢复原业务任务、核销和控制投递。Canvas 回读已提交命令及协作事件。各自只补本域缺项 | 按原运行、步骤与操作交叉核验。浏览器和 SSE 仅重建显示 |
+
+**可写范围**　Agent 只通过受限角色写自己的运行数据。Backend 与 Canvas 互相使用领域 RPC。跨库先取得目标域回执，再由发起方保存关联。Yjs 进程计算候选，持久接受与广播归 Canvas。独立服务不可用时，保留待核状态，禁止转写 Backend 旧画布表。工作流历史、通知、模型文本和页面缓存都不能修改业务事实。
+
+<a id="agent-failure-handoff"></a>
+
+#### 断点后的接手顺序
+
+| 中断或竞争 | 首先由谁查什么 | 允许继续的条件 |
+| --- | --- | --- |
+| Backend 已准入，启动响应丢失 | Backend 按主体、会话与原提交查询 Agent。Agent 在同一提交下比对摘要及当前执行者 | 找到原运行就重挂进度。同键不同内容拒绝。无法判定时保留待核，禁止改键再发 |
+| 步骤重试、Worker 更换或旧进程迟到 | Agent 先检查冻结定义、执行修订、租约和停止状态。确定性 Workflow 选下一步，Activity 查原调用 | 已生效只读取。未发出且仍获准方可发出。已出站但结果未知先查回执。旧执行者条件写失败后退出 |
+| 改单与批准并发、后台决定重复投递 | Backend 查原决定和订单受理结果。Agent 查控制投递及已应用修订 | 改单先生效则旧确认失效。已受理则只跟踪原单。重复决定复用同一回执。新收费项另行确认 |
+| 供方成功，素材或费用尚未就绪 | Backend 取原任务和输出，网关提供原派发及用量。本轮只提交任务时允许结束对话步骤 | 无法下载只补取，未审核不开放，结算未知单独核对。禁止重买或从上一批结果补位 |
+| Canvas 已提交，调用方没收到响应 | 原发起方按命令身份与摘要查 Canvas。已提交时只补业务映射或事件，查无结论时保持待核 | 目标已被手改则按版本展示差异。不能跨库回滚用户改动，不能因缺绑定重新生成 |
+| 用户离开、停止或失权 | 重连者先读当前快照，再按游标补事件。宿主停止未提交步骤，Go 单独确认已受理任务是否可取消 | 访问权重新核验。停止后允许既有任务完成必要的核账和取回，不授权新制作、自动采用或向失权主体显示结果 |
+
+[BeefTV 后台认领](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#beef-execution-review)说明关闭页面后仍需按原目标核验。织光复用 Temporal 管步骤，复用业务任务服务管原单。一个逻辑步骤只能有一个推进者。前端不发起自动续跑。详细执行约束见[执行与调度](56-Agent意图识别与工具调用及任务编排架构设计.md#action-boundary)，结果定位见[媒体交接](57-Agent模式视频媒体生产闭环与Skill运行时治理架构设计.md#media-receipts)。
 
 <a id="agent-stack-contract"></a>
 <a id="workflow-engine-choice"></a>
@@ -155,13 +193,13 @@ flowchart LR
 
 1. **`backend/api/proto/glowloom/agent/runtime.proto`（唯一协议真源，Buf + `ts-proto` 管理）**：
    - `service AgentRuntime`（Go → Agent）：`CreateSession`、`GetSession`、`ListSessions`、`UpdateSession`、`ListMessages`、`GetMessage`、`StartRun`、`GetRun`、`GetCurrentSubmission`、`ApplyDecision`（审批/取消）、`StreamRunEvents(run_id, last_event_id, identity)`、`CheckHealth`。
-   - `service AiRuntimeGateway`（Go → Agent）：统一受理普通生成、对话模型推理、Embedding 与异步媒体任务派发/回查。
-   - `service AgentBusiness`（Agent → Go）：`AuthorizeRun`、`ReserveBudget`、`ReportUsage`、`GetProjectDigest`、`ListAvailableSkills`、`GetSkillBundle`、`RecordApprovalAudit`。
+   - `AiRuntimeGateway`（Go → Agent）提供 `SelectChannel`、`GenerateText`、`StreamText`、`GenerateMedia`、`UploadMedia`、`EstimateVideoTokens`、`GenerateEmbedding` 等技术调用。媒体原单仍从业务任务读取。
+   - `AgentBusiness`（Agent → Backend）提供 `AuthorizeRun`、`IssueExecutionGrant`、`GetProjectDigest`、`ListProjectSkills`、`LoadSkillBundle`、`GetCallReceipt`、`GetRunDecisions`、`RecordApprovalAudit`、`ResolveDispatchPlan`、`SettleDispatch` 等业务接口。
    - 鉴权：内部服务令牌 + audience 校验（非 local 环境叠加 mTLS），metadata 透传 W3C `traceparent` 与 `actor_id` / `org_id` / `project_id`。
-2. **Go 内部 MCP Server（`/internal/agent-mcp`，Streamable HTTP）**：
-   - 每次调用强制透传服务令牌与 `actor_id` / `org_id` / `project_id` / `run_id`。
-   - 暴露项目/剧本读写、设定集与主体库查询更新、项目知识库取证、分镜与画布命令（`canvas_snapshot`、`canvas_append_drafts`、`canvas_commands`）、报价审批与媒体异步任务工具。
-   - 每个工具声明 JSON Schema、副作用标签（`read` / `write` / `billable`）与可选 `outputSchema`，协商支持时返回 `structuredContent` 并保留兼容 JSON 文本块供校验。
+2. **按目标域连接 MCP**
+   - Backend 提供受权的业务取证、制作与原单查询。正式确认仅由受信处理器凭用户决定办理，不进入模型工具列表。
+   - 独立 Canvas 模式按[专用 Grant 和服务身份](59-独立Canvas服务架构设计.md)连接画布 MCP。Backend 签发受众为 `canvas` 的授权，Canvas 每次调用复核主体、目标、动作和授权修订。禁止复用业务 Grant 或信任模型提交的用户身份。
+   - 工具以运行时协商的名称、参数和结果结构为准。宿主叠加效果、权限、成本和重放限制。旧工具映射只用于解释历史，不因文档列名注册新端点。
 
 独立部署的子 Agent 通过 [A2A 服务间合同](56-Agent意图识别与工具调用及任务编排架构设计.md#agent-to-agent) 接收、回查和取消委派任务。子任务的状态和结果回到同一通用主 Agent 及其父 Run。
 
@@ -183,14 +221,14 @@ flowchart LR
 - 宿主向 Producer 与每个委派专家注入同一受权网关的 `streamFn`（独立 Agent 服务内优先通过 `pi-gateway.adapter.ts` 接入 `GatewayOrchestratorService`，未配置 gRPC 或显式设 `GLOWLOOM_PI_USE_ORCHESTRATOR=false` 时回退 `pi-stream.adapter.ts` + `createGatewayModel`），单次调用产生一个模型步骤，关闭 SDK 层自动重试（由宿主/网关统一控制尝试次数与预算，防止重试叠加）。
 - 支持供应商增量、取消与可信用量的已验收线路启用 `streamText` 在 Pi 内传递文本与推理增量，公开事件只展示正文和角色进度；未达流式验收标准的线路保持非流式 `generateText` 封装为 Pi 事件。
 - 适配层严格校验 `tool_call_id` 匹配、同一工具提议单次执行、取消信号穿透上游、错误终态以及缺失用量时转入待对账状态（[计价与对账合同](40-模型号池与路由设计.md#procurement-metering)）。
-- 异步媒体任务由 Temporal Activity 按稳定操作 ID 提交；Go 接收供应商回调先落业务回执再发 Signal 唤醒 Workflow；消息缺失时由持久计时器触发受限回查，等待期间释放 Worker 槽位。
+- 异步媒体由 Backend 沿批准的原操作管理。业务方持久化回执后通知原等待点。通知缺失时由持久计时器触发只读查证，等待期间释放执行资源。
 
 ### 4.5 持久化、静态 Schema 与 Temporal 确定性恢复
 
 1. **运行表与无 DDL 启动**：Prisma 7（`@prisma/adapter-pg` + `pg.Pool`）通过受限 `glowloom_agent` 角色读写 `service_sessions`、`service_runs`、`service_run_events`、`service_public_messages`、`service_control_inbox`、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches` 与 `gateway_attempts`，物理表结构由 `backend/db/schema.sql` 引入的模块定义，`agent/prisma/schema.prisma` 仅做类型镜像，严禁 `prisma migrate` 与运行时 DDL（详见[设计54 §4.2](54-Agent服务AI运行时网关与Prisma数据层设计.md)）。
 2. **受理与预算防重**：受理事务原子写入 Run、冻结的流程/资源引用、稳定 Workflow ID 与待启动指令；事务提交后可重复转发 Start，终态重复请求返回原 Run。付费操作在 Activity 派发前再次复核授权与剩余预算，操作 ID 绑定 `(run_id, node_id, logical_action)` 跨重试沿用。
-3. **确定性边界与事件续传**：Workflow 仅流转业务 ID、产物引用与小型控制数据；所有 LLM、MCP、DB、对象存储与媒体 I/O 均在 Activity 内执行（长 Activity 按可恢复进度发 heartbeat）。产物与公开事件按稳定事件键幂等写 PG，前端经 Go 按公开递增序号断线续传。
-4. **审批、回调与取消**：Go 先校验当前权限、报价与输入摘要，在业务事务内落库决定与待投递通知，携带 `decision_id` 发 Signal（需同步结果时用 Update）唤醒 Workflow；Workflow 按 ID 幂等合并重复或早到 Signal；用户取消立即停止未派发节点，已受理媒体任务按供应商取消能力与实耗核对结算。
+3. **确定性与事件**　Workflow 只流转稳定身份、结果引用和小型控制数据。Activity 办理外部访问或交接给持租约的执行者。长 Activity 定期报告进度。事件先持久化，再经 Go 按公开递增序号续传。
+4. **审批与回调**　Backend 在本域保存决定和待投递通知，Agent 接收原决定并通知对应工作流。重复或早到的信号按身份合并。停止后不再派发新动作，已受理订单按实际取消结果和用量核账。
 
 <a id="domain-capability-contract"></a>
 <a id="domain-extension-contract"></a>
@@ -200,7 +238,7 @@ flowchart LR
 **标准 Skill 目录与三层解析（彻底替代 `capabilities/` 与 `domain.json`）**：
 - **唯一开发真源**：内置产品 Skill 位于 `agent/resources/skills/<name>/`，遵循 `agentskills.io` 规范（`SKILL.md` YAML frontmatter + 正文、`references/` 静态资料、`agents/openai.yaml`），业务元数据统一声明于 `metadata['glowloom.*']`（如 `glowloom.output`、`glowloom.scope`、`glowloom.roles`、`glowloom.tools`、`glowloom.delivery`、`glowloom.studio_phrases`）。
 - **运行时目录分层**：生产多副本统一经 `AgentBusiness` gRPC / Go MCP 从 PostgreSQL（`agent_business.skill_version`）读取已发布的内置/市场/团队/项目私有不可变版本（通过离线幂等同步命令将 Git 真源入库）；本地开发开启 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` 时支持本地目录热覆盖调试。
-- **三阶段渐进加载与四重授权交集**：① 运行启动仅注入可用 Skill 轻量索引（名称、描述、适用范围）；② 显式选择优先于只读短语匹配（同等匹配请用户选择），激活后按不可变版本哈希固定正文；③ 参考附件通过只读工具按包内相对路径按需读取（严禁目录穿越，仅作为数据提供）。实际暴露给模型的工具严格取 **「角色允许 ∩ Skill 声明 ∩ 流程阶段允许 ∩ Go 本次 Run 实时 Grant」** 四重交集，忽略作者自填的实验性 `allowed-tools` 作为授权依据。
+- **三阶段渐进加载与动作与权限交集**：① 运行启动仅注入可用 Skill 轻量索引（名称、描述、适用范围）；② 显式选择优先于只读短语匹配（同等匹配请用户选择），激活后按不可变版本哈希固定正文；③ 参考附件通过只读工具按包内相对路径按需读取（严禁目录穿越，仅作为数据提供）。可见与可执行的差别见[工具许可](53-Agent推理链路与工具调用及MCP与RAG协同设计.md#skill-execution-contract)。作者提供的 `allowed-tools` 不授予业务权限。
 
 **动态能力生命周期合同**：
 
@@ -256,30 +294,31 @@ flowchart LR
 
 [SessionService](../../../agent/src/modules/session/session.service.ts) 管理 Run 的租约、取消、执行和结果持久化。[运行装配](../../../agent/src/modules/session/run-runtime.factory.ts)为每个 Run 创建一个 [RootAgent](../../../agent/src/modules/agent/root-agent.service.ts)，共享该 Run 的模型和工具预算。主智能体通过传入的进度与回执接口更新计划。[模块边界测试](../../../agent/tests/module-boundaries.test.ts)检查文件与功能目录之间的依赖环，包括类型引用。
 
-下图展示请求从准入到交付的执行顺序。显式画布图直接执行指定节点，整集分镜按场交给主智能体，恢复中的计划沿用已保存的版本。
+以下是目标执行路径。[已复现的分支差异](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)需要在[Plan48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md#orchestration-cutover)中联验。显式图也先过本轮限制。澄清、普通回复、逐场交付和审批都经过同一结果核验。
 
 ```mermaid
 flowchart TD
-    A[会话准入与固定 Skill 版本] --> S[核对租约并读取运行快照]
-    S --> B[MCP 授权与发现]
-    B --> C[读取选区、引用与版本]
-    C --> D[主智能体]
-    D --> E[读取历史与候选技能、判断意图]
-    E -->|缺少必要信息| F[澄清]
-    E -->|可以执行| G[装配上下文与选择计划]
-    G -->|直接回答或工具调用| H[Pi 主角色或指定专家]
-    G -->|多步计划| I[DAG 调度与步骤委派]
-    I --> J[本地 Pi 或远端只读审稿]
-    J --> K[计划结果核验]
-    D -->|显式画布图| L[按节点限制技能与工具]
-    F --> M[交付校验与画布回执]
-    H --> M
-    K --> M
-    L --> M
-    M --> N[会话按租约写入结果并发布事件]
-    H -->|需审批| O[持久化提案并交接 Temporal]
-    J -->|需审批| O
-    O --> P[按有效决定处理并核对 Go 回执]
+  A[准入并固定版本] --> S[核对租约与原始指令]
+  S --> B[确定本轮允许动作与停止点]
+  B -->|停止| X[停止新派发并核对原单]
+  B -->|可继续| C[读取授权选区、必要历史与可用能力]
+  C --> D[通用主 Agent]
+  D -->|缺项| F[只澄清缺失信息]
+  D -->|直答| H[记录可公开的答复]
+  D -->|图、逐场、单步或动态计划| J[选取就绪步骤，按需委派专家]
+  J --> K{复核当前范围与效果}
+  K -->|不允许| X
+  K -->|允许执行| L[执行受权动作，核对回执]
+  K -->|要求决定| O[交接持久等待，记录原提案]
+  O --> P[读取已生效决定与原任务]
+  P -->|仍有已授权步骤| J
+  P -->|决定已处理或待核| M[核对可用结果、缺项与费用]
+  L -->|需追加步骤且有预算| J
+  L -->|本轮结束或待核| M
+  X --> M
+  F --> M
+  H --> M
+  M --> N[按执行修订保存结果再发布事件]
 ```
 
 [运行上下文](../../../agent/src/modules/context/run-context.service.ts)并行读取允许使用的历史和候选 Skill。普通问答复用同一份系统指令。有主角色专属交付要求时，单独装配主角色指令，避免专家继承交付格式。[运行工具](../../../agent/src/modules/mcp/run-tools.service.ts)在准入时记录工具参数约束，执行时重新发现并校验。计划内复用角色、步骤和 Skill 的权限交集，重规划时重新计算。工具执行前复核授权、取消和预算，审批提案由会话交给 Temporal，确认工具对模型隐藏。
@@ -295,6 +334,8 @@ flowchart TD
 - [交付](../../../agent/src/modules/delivery/run-delivery.service.ts)负责输出校验、引用核验、分镜建议和画布写回。整集分镜逐场生成，写入前复核授权，取得场次回执后再推进。会话仓储按租约写入最终状态，写入成功后才发布完成事件。
 - [审批](../../../agent/src/modules/session/session-approval.service.ts)先持久化提案，再中止本地生成并派发 Temporal 工作流。收到决定后复核其有效性。结果未知时按原决定查 Go 回执，禁止重新提交。读取时的迟到回执核验必须在会话权限校验通过后执行。
 - [恢复](../../../agent/src/modules/session/session-recovery.service.ts)使用同一个定时器分别触发审批派发重试和非 Temporal 过期租约扫描。两项各自防止重叠，单条任务异常只影响该任务。仅在仓储成功接管可恢复的检查点后才重新进入执行入口。停机时停止调度、取消回执查询并等待在途扫描结束。
+
+**组织与生命周期。** 组合入口创建仓储、网关、目录、策略、交付与记忆依赖，完成检查后才允许 Worker 领取任务。Session 持有受理、条件更新、查询与事件。将步骤选择、技能解析、画布冲突和验收分别交还对应模块。停机先停止领取，再完成可持久化的检查点、交还租约并关闭自有连接。验证时预置待处理任务，检查启动失败未派发、重复实例未双领、旧进程无法关闭新任务。
 
 排障先查 `runId` 和 `phase`。工具发现看 `mcp.discovery`，输入和上下文看 `context.input`、`context.load` 与 `context.assemble`，决策和生成看 `intent`、`plan.select` 与 `pi.generate`。计划失败再按计划标识、版本和步骤查 `plan.execute`、`plan.review` 及委派回执。整集分镜查 `storyboard`，其余交付查 `delivery`，状态写入查 `persist`。业务操作以原回执为准，取消、重放和结果未知的处理见[计划48](../plan/48-Agent执行链路解耦与任务恢复实施计划.md)。
 
@@ -359,14 +400,14 @@ Go 控制投递与 Agent 的 Temporal 投递各自原子领取 30 秒租约。�
 | --- | --- |
 | 1. 前端提交意图，Go 核实目标 | 前端提交稳定 `request_id`、意图、选中资料及版本、期望产物与目标对象；Go 核验身份、来源项目、目标归属、预算与 `expected_execution_revision`；同请求重试返回原会话、原 Run 与已受理交付目标 |
 | 2. Agent 冻结能力，Go 受理交付义务 | Go `GoalContract` 记录本轮目标、目标作品与逐项交付义务；Agent 持久化目标摘要、Skill/附件/Prompt 内容哈希、模型发布与 `glowloom.delivery` 交付策略版本；受理响应丢失按原请求键回查 |
-| 3. 宿主校验工具，Pi 产出候选 | Agent 经官方 MCP SDK 连接 `/internal/agent-mcp`，校验必需工具的名称、Schema、副作用与本次 Grant；缺写入执行器直接报不可用；Pi 与专家仅持四重交集工具产出带原文定位的结构化候选并先持久化 |
-| 4. 宿主按策略写回，Go 原子提交 | `DeliveryStrategyRegistry` 按 Skill 声明的 `glowloom.delivery` 分发写回（草稿追加走 `canvas_append_drafts`，现场编辑先 `canvas_snapshot` 再 `canvas_commands` 携带 `expected_revision`）；Go 同事务提交协作变更、叙事镜头与节点映射及回执，Agent 收到核验通过的回执后才投影「已写入」 |
-| 5. 创作者确认报价，Temporal 推进制作 | 宿主按正式镜头、素材版本与模型发布经 `operation_quote/propose/confirm/task`（或批量工具）由 Go 冻结报价清单；用户改稿/增项须重新确认；批准后由 Temporal 等待异步回调并回填候选版本，创作者显式采用后进入时间线 |
+| 3. 宿主校验工具，Pi 产出候选 | Agent 按服务发现业务与画布能力，核验结构、效果、动作范围及本次授权。必需能力缺失则报告缺项。主角色与专家只提交有依据的候选 |
+| 4. 宿主按策略写回，目标域提交 | 依据 `glowloom.delivery` 和本轮写入授权选择实际可用命令。先读目标与修订，再用稳定命令写入限定对象。独立 Canvas 在本域原子保存变更、修订及回执。跨域关联另行接续。Agent 核对目标后才展示已写入 |
+| 5. 创作者确认报价，Temporal 推进制作 | 宿主依获准规格向 Backend 请求报价与提案。用户决定通过后才能由可信处理器确认。改规格、增项重报。Backend 管原任务，Temporal 等待已有业务回执。明确采用后才改对应目标 |
 | 6. Go 核验逐项回执，前端投影作品状态 | Go 按目标、来源及版本核对单镜 `shot_delivery` 或多镜采用集合/时间线修订/导出工件，记录缺项与原因；**运行终态（`run.completed`）与作品交付完成严格分离**，前端展示作品完成必须检查 Go 逐项交付回执 |
 
 **短剧工作室「一场三镜」无媒体消费交接样例**：
 1. **工作室 → Go → Agent**：选定剧本修订 `S4` 中一场、要求 3 张文字分镜；Go 受理请求 `R` 并绑定目标画布 `C`，默认媒体派发数为 0。
-2. **Pi → 宿主 → Go**：Pi 输出 3 条候选键（含原句范围、对白与景别）；宿主核对结构、镜数与来源，按预先持久化的稳定操作 ID `W` 提交；Go 分配业务镜头 `H2`、节点 `N2` 与内容修订 `V1` 并同事务保存逐项映射。
+2. **Pi → 宿主 → Canvas**　Pi 输出三条候选及原句、对白、景别。宿主检查镜数与来源，按先行登记的操作 `W` 提交。目标域返回镜头 `H2`、节点 `N2` 与内容修订 `V1` 的对应关系。涉及 Backend 的作品关联按该回执另行核对。
 3. **Go → 工作室 / 画布**：工作室按 `(C, N2)` 定位、画布按 `(H2, V1)` 打开字段；创作者手改对白得 `V2` 后要求仅改景别时，提交端校验修订并展示差异，采用新景别仍关联 `(H2, N2)`；若 `W` 响应丢失，查 `W` 即可找回原三行回执。
 
 ## 5. 异常、风险与恢复
@@ -391,5 +432,6 @@ Go 控制投递与 Agent 的 Temporal 投递各自原子领取 30 秒租约。�
 | `FR-AGV2-04`、`FR-AGV2-05` | §4.5、§4.10、§5 | 无运行时 DDL 通过受限 `agent` 角色启动；分别在审批未送达、Activity 派发未返回、素材待绑镜三处注入故障并制造并发竞争与旧历史重放，验证一次派发、一次有效核销与单一画布绑定 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#batch-approval-acceptance) |
 | `FR-AGV2-06`～`14` | §2.1、§4.6、§4.7、§4.10 | 三入口分别联验：生成区无画布答复与显式转画布、画布空新建零调用与带词幂等建画布、短剧「一场三镜」双向定位与手改冲突差异恢复；上下文压缩与撤权阻断零越权泄漏 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md#agent-contract-acceptance) · [Plan44](../plan/44-AI短剧制作多Agent编排执行计划.md) |
 | `NFR-AGV2-01`、`NFR-AGV2-02` | §4.9、§5 | 全链路 W3C `traceparent` 串联 Go / Agent / Temporal / Langfuse；短剧与商品广告同题验证同一套授权、审批与交付合同，离线/隔离真库/真供应商证据分列记录 | [PRD19](../prd/19-完整创作Agent与Skill多Agent.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md) |
+| FR-AGV2-15～19、NFR-AGV2-03、DR-AGV2-01、IR-AGV2-01 | [跨服务分工](#agent-service-owners)、[恢复](#agent-failure-handoff)、§4.10 | 三入口核验原要求与动作，审批和回执分别注入丢失。控制决定、业务效果、素材、文档提交和交付逐项复核 | [AC-AGV2-18～22](../prd/34-Agent服务架构重构与技术选型.md#agent-ownership-acceptance) · [阶段验收](../plan/43-Agent服务Pi架构重构执行计划.md#agent-stage-exits) |
 
 [返回设计导航](00-设计导航.md)

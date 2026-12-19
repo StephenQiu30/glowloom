@@ -14,7 +14,7 @@ status: migrating
 将 **`agent` 建设为完全独立运行、独立部署、独立扩缩容的 Node.js 24 TypeScript 服务（镜像 `glowloom/agent`）**，在统一 NestJS 12 工程骨架内以 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）** 作为唯一 ORM 数据访问层，并基于 **Vercel AI SDK Core（`ai` + `@ai-sdk/*`）** 补全织光**AI 运行时网关（`GatewayModule`）**：
 
 1. **独立服务边界（零耦合部署与运行）**：
-   - `agent/` 拥有独立的 `package.json`、冻结锁文件、`Dockerfile`（只读根文件系统）、环境变量命名空间与 CI/CD 门禁，仅通过强类型双向 gRPC（`:4402`）和受控内部 MCP 与 Go 单体交互，通过 Fastify 5（`:4401`）暴露探针（`/healthz`、`/readyz`），不向浏览器直接暴露端口。
+   - `agent/` 拥有独立的 `package.json`、冻结锁文件、`Dockerfile`（只读根文件系统）、环境变量命名空间与 CI/CD 门禁，仅通过强类型双向 gRPC（`:4402`）和受控内部 MCP 与 Go Backend 及独立 Go Canvas 交互，通过 Fastify 5（`:4401`）暴露探针（`/healthz`、`/readyz`），不向浏览器直接暴露端口。
    - **数据库物理与权限隔离**：仅持受限 `glowloom_agent` PostgreSQL 角色读写 `agent` schema，严禁跨 schema 直读/直写 Go 的 `identity`、`catalog`、`billing`、`creation`、`media` 业务表；Redis 独立前缀 `glowloom:agent:gateway:*`。
 2. **单一 ORM 收口（Prisma 7 替代 Kysely）**：
    - 全面采用 **Prisma 7 + `@prisma/adapter-pg` + `pg.Pool`** 替代原 Kysely，消除双套数据访问层，提升开发一致性与类型体验；同时严格遵守业务库的结构约束（表结构在 `backend/db/schema.sql` 引入的模块中维护，严禁 `prisma migrate`、`prisma db push` 与运行时 DDL）。
@@ -27,7 +27,7 @@ status: migrating
 - **承接规格**：[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`06`、`SRC-AGV2-06`/`07`；[需求04](../requirement/04-AI平台接入与预设管理需求.md) `FR-AI-71`～`81`、`SRC-AI-53`；[需求26](../requirement/26-模型号池与多供应商路由需求.md) `FR-POOL-04`～`09`。
 - **Go × Agent 权威分工**（沿用[设计48 §4.4](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)）：
   - **Go 持有**：模型目录、供应商连接、加密 API Key、模型发布与计价合同版本、项目权限校验、唯一积分钱包（余额/冻结/核销/释放流水）。
-  - **Agent 网关持有**：运行态幂等派发记录（`agent.gateway_dispatches`）、逐次上游尝试轨迹（`agent.gateway_attempts`）、Redis 共享配额与渠道冷却、Vercel AI SDK 多 Provider 协议执行、Prompt Cache/思考链中间件、可信用量归一化与异步媒体 Temporal 等待。
+  - **Agent 网关持有**：运行态幂等派发记录（`agent.gateway_dispatches`）、逐次上游尝试轨迹（`agent.gateway_attempts`）、Redis 共享配额与渠道冷却、Vercel AI SDK 多 Provider 协议执行、Prompt Cache/思考链中间件、可信用量归一化。业务媒体任务、钱包及正式输出仍由 Backend 持有。
   - **项目资料读取**按 [设计50](../design/50-创作项目知识库设计.md#subject-occurrence) 查询，不创建嵌入请求、用量或项目检索账单。通用模型能力与历史结算独立保留。
 - **代码与目录规范硬约束**：
   - 严格遵循 **Google TypeScript Style Guide**（Strict ESM、NodeNext `.js` 相对扩展名、具名导出、`import type`、单引号、`PascalCase`/`lowerCamelCase`/`kebab-case`、接口无 `I` 前缀、禁 `any`、禁手写 `index.ts` barrel、禁无职责 `utils`）。
@@ -36,6 +36,20 @@ status: migrating
   - **出站网络统一收口**：全仓除 `OutboundHttpService`（基于 `undici`）外严禁裸调全局 `fetch()`。
 
 ## 2. 关键场景与流程
+
+<a id="gateway-business-boundary"></a>
+
+### 同一次创作的三类调用
+
+按[服务分工](48-Agent服务Pi架构与技术选型设计.md#agent-service-owners)分开记录下表的身份。**一次模型推理、一次批准和一次供应商尝试的数量可能各不相同。** 当前 RPC 以 `backend/api/proto/glowloom/agent/runtime.proto` 为准。统一网关是接入方向，每种模型按已验证发布能力分别开放。
+
+| 调用方与目的 | 谁先落记录 | 结果与恢复边界 |
+| --- | --- | --- |
+| Pi 推理、文本或向量调用 | Agent 网关按步骤和请求摘要登记技术派发。Backend 通过 `ResolveDispatchPlan` 核准可用资源和计费条件 | Agent 记录协议帧及尝试，归一用量交给 `SettleDispatch`。Backend 核验原身份并写账。回报超时只补报，流式工具参数不完整禁止执行 |
+| 普通生成或已批准的媒体清单 | Backend 核验原报价、用户决定、发布版本与预算，持久绑定请求和尝试。`SelectChannel` 仅选路，未产生生成效果 | 网关在已核准尝试内执行 `GenerateMedia`，大引用沿 `UploadMedia` 分块传输。Backend 保存原生回执、取回及审核结果。恢复先查原任务，不能把上传、选路、重复通知分别计成新订单 |
+| 查看、采用、导出 | Backend 提供可读输出、任务与资产，Canvas 另存文档提交。导出按已选时间线版本办理 | 查看或重新绑定不再调用生成模型。导出有独立原单及结果。用户只重试失败交付物时，已成功的文件和费用保持原归属 |
+
+**切换检验**　分别注入发送前确定失败、字节已发后断流、供应商已受理但未归档、归档成功但账务无响应。只有能证明未发出的失败才可按同一预算规则切换线路。其余情况按原尝试查证、补取或补报。对比业务请求数、技术尝试数、供应商受理数和有效核销数。缺少可查身份的通道停止自动重派。[故障复验](../plan/53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。
 
 ### 2.1 AI 运行时网关统一派发与结算时序
 
@@ -77,7 +91,7 @@ sequenceDiagram
 | Pi 主 Agent / 领域专家多步工具循环 | `PiStreamAdapterService` 直接调用进程内 `GatewayOrchestratorService` | 同轮多步 Tool Calling 保真 `thinking` 与 `providerMetadata(signature)`，通过 `assistant.reasoning.delta` 发布角色进度，正文经 `assistant.text.delta` 发布，父子调用共用 Run 预算 |
 | 主路建连前失败安全换路 | 首选渠道发送前建连拒绝或超时未发出 | 确认 `status='prepared'` 且未向网络发出字节时，释放原槽位并在同一截止时间内选独立备用渠道记第 2 条 `attempt`（最多补尝试 1 次） |
 | 发送后断流或进程崩溃 | 网络已发出字节后超时、响应丢失或容器重启 | 立即将 `attempt` 标记 `unknown` 并阻断自动补发；恢复任务按 `provider_request_id` / 原尝试向 Go 查单或等待采购对账 |
-| 异步媒体任务（如 Seedance 2.0） | 创作者批准报价清单后由 Temporal Activity 调 `DispatchMediaTask` | 按稳定操作 ID 派发并落库上游任务 ID；Go 收到供应商回调先落业务回执再发 Temporal Signal 唤醒，缺回调由持久计时器受限回查 |
+| 异步媒体任务 | 原报价获准，Backend 沿同一业务任务协调网关执行 | 回调或查询结果先由业务域核验并落回执。需要跨步继续时，Temporal 按原请求核对结果。通知丢失只补查，页面关闭不影响原单 |
 
 ## 3. 备选方案与取舍
 
@@ -148,13 +162,14 @@ sequenceDiagram
    - 消费 Go 下发的已过滤合格候选渠道列表（Go 已完成规格/模式/地区/数据策略/固定端点硬过滤）；
    - 按「主备优先级分组 → 同级均分 → 渠道内轮询合法 Key」筛选，经 Redis Lua 脚本原子检查冷却键并占用并发槽位与周期配额桶（如方舟每分钟出图张数桶）；
    - 故障分级隔离：鉴权错误（401/403）冷却单 Key；余额耗尽冷却整个共享配额组；5xx/连接错误隔离该端点并按供应商 `Retry-After` 指数冷却。
-2. **`backend/api/proto/glowloom/agent/runtime.proto` 扩展合同**：
+2. **现行 gRPC 方向与关键方法**　源合同为 `backend/api/proto/glowloom/agent/runtime.proto`。
    - **`service AiRuntimeGateway`（Go → Agent）**：
      - `GenerateText(GatewayTextRequest) returns (GatewayTextResponse)`
      - `StreamText(GatewayTextRequest) returns (stream GatewayStreamFrame)`（帧类型：`text_delta`、`reasoning_delta`、`tool_call_delta`、`tool_call`、`finish`、`error`）
      - `GenerateEmbedding(GatewayEmbeddingRequest) returns (GatewayEmbeddingResponse)`
-     - `DispatchMediaTask(GatewayMediaDispatchRequest) returns (GatewayMediaDispatchResponse)`
-     - `QueryMediaTask(GatewayMediaQueryRequest) returns (GatewayMediaQueryResponse)`
+     - `SelectChannel(GatewaySelectionRequest) returns (GatewaySelectionResponse)`
+     - `GenerateMedia(GatewayMediaRequest) returns (stream GatewayMediaChunk)`
+     - `UploadMedia(stream GatewayMediaRequest) returns (stream GatewayMediaChunk)`
      - `EstimateVideoTokens(EstimateVideoTokensRequest) returns (EstimateVideoTokensResponse)`（保留现行接口）
    - **`service AgentBusiness`（Agent → Go）**：
      - `ResolveDispatchPlan(ResolveDispatchPlanRequest) returns (ResolveDispatchPlanResponse)`（Go 原子完成权限核验、模型/发布/计价快照查询、积分冻结与受控凭据签发）

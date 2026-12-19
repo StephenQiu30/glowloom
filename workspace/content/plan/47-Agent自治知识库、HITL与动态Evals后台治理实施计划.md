@@ -4,9 +4,9 @@
 
 ## 1. 交付目标与分期策略
 
-坚持 **Agent 服务完全自治、与 Go 业务服务极薄解耦** 的原则，分 **三个独立可验收里程碑（M1 → M2 → M3）** 推进，每个里程碑均可独立合并到 `main` 并保障全量 CI 100% 绿色：
+沿[决策归属](../design/58-Agent自治知识库写入质量、HITL统一内核与动态Evals后台治理架构设计.md#human-decision-authority)分三段验收。M1 对应[阶段 3](43-Agent服务Pi架构重构执行计划.md#agent-stage-exits)，M2 的证据可随阶段 2 准备，M3 在阶段 5 联验。三段均需保留原生产决定与核账路径。
 
-- **M1（最高优先级）**：落地统一 **HITL 内核**（`Interrupt / Checkpoint / Resume` + `HitlPolicyEngine` + Temporal 续跑 + 前端通用 `<InterruptCard />`），彻底打通 4 类中断、5 种人工动作与审批后 DAG 续跑。
+- **M1**　先关联原决定与状态，再验证四类中断和五种动作。收费提案由原审批流程控制。
 - **M2**：复用项目解析回执，展示脱敏质量与记忆健康度。
 - **M3**：落地 **零硬编码动态 Evals 引擎**（5 张 Agent Prisma 表 + 7 类插件 Grader + 动态 LLM Judge + Langfuse Score 自动上报 + 坏例一键沉淀 + 动态 CLI），补齐管理后台 **「动态 Evals」「HITL 与策略」** 两个视图。
 
@@ -14,7 +14,7 @@
 
 | 检查项 | 约束与准入条件 |
 | --- | --- |
-| 数据层隔离 | 新增 7 张表全部落在 `agent/prisma/schema.prisma`（Agent 独立数据库迁移），Go 业务库零新增智能体业务 DDL。 |
+| 数据层隔离 | 先对照 `backend/db/schema/18-agent-runtime.sql` 与 `agent/prisma/schema.prisma`，复用中断、策略和评测表。统一结构入口，不运行独立 Prisma 迁移 |
 | 零硬编码红线 | M3 正式 Evals 严禁读取静态 JSON 数据集或硬编码阈值；所有数据集、用例、Rubric、阈值通过 Agent DB 与 API 动态管理。 |
 | 文档范围边界 | 严格不引入 PDF 解析与 OCR 依赖，仅围绕 `TXT / Markdown / 非宏 DOCX / 剧本 / 画布文本` 提质。 |
 | 模块与安全边界 | Agent 遵守 `module-boundaries.test.ts` 与 Temporal 沙箱纯净；Go 保持唯一资金与 `platform_admin` 鉴权权威；前端遵守 OpenAPI 生成契约、语义主题 Token 与零浏览器业务持久化规范。 |
@@ -23,13 +23,19 @@
 
 ## 3. 分阶段任务拆解与交付物
 
+| 里程碑 | 保留与重构 | 有条件删除或停用 | 验收与回退 |
+| --- | --- | --- | --- |
+| M1 | 保留生产审批、运行租约和原单，统一展示与非付费交互 | 双端核对通过后移除重复唤醒。治理记录永远不能独立触发付款 | AC-AGOV-01、06。中断处重启、两端竞争与改价。异常关闭新接续，保留原确认和查单 |
+| M2 | 保留项目来源、纠正记录与显式偏好。脱敏聚合失败与缺项 | 同范围结果可复现后去除脱离来源的重复推断。禁止恢复退役的项目向量处理 | AC-AGOV-02、04。权限变更后正文不可见。回退关闭汇总，仅由原项目核验 |
+| M3 | 保留现有数据库套件和手动采集。增加经审核的故障样本、版本与差异 | 动态套件覆盖后移除正式评分对静态数据的依赖，保留确定性工程测试 | AC-AGOV-03～05。回放无生产写入。超预算或失败时停评测，原运行继续 |
+
 ### M1：统一 HITL 中断/挂起/恢复内核与前端交互
 
 | 任务 ID | 范围与核心动作 | 关键代码落点 | 可验证交付物与退出条件 | 对应验收 |
 | --- | --- | --- | --- | --- |
-| `T-AGOV-01` | **HITL 数据模型与策略引擎**：在 `agent/prisma/schema.prisma` 新增 `agent_interrupts` 与 `hitl_policies` 迁移；实现 `HitlPolicyEngineService`（`strict / balanced / autonomous` + Tier 0/1/2 硬护栏，禁止将 Tier 2 写入自动放行白名单）。 | `agent/prisma/schema.prisma`、`agent/src/modules/hitl/hitl-policy.service.ts`、`hitl.repository.ts` | 迁移与 Prisma Client 生成通过；策略引擎单测覆盖三档位与 Tier 2 不可绕过红线。 | `AC-AGOV-01` |
-| `T-AGOV-02` | **统一 Checkpoint 与 Temporal 续跑**：实现 `HitlCheckpointService` 与 `interruptibleRunWorkflow`（向后兼容 `creativeApprovalWorkflow`），支持 `clarification / plan_review / action_approval / checkpoint_handoff` 挂起与 `approve / edit / provide_input / reject_with_feedback / cancel` 幂等唤醒；计费确认成功后将回执写回 Checkpoint 续跑 DAG 后续步骤。 | `agent/src/modules/hitl/hitl-checkpoint.service.ts`、`agent/src/modules/orchestration/temporal/workflows/interruptible-run.workflow.ts`、`session.service.ts`、`task-orchestrator.service.ts` | 审批后续跑、改参续跑、打回重规划与重复 `decision_id` 幂等集成测试全部通过；既有 `session-approval.test.ts` 与 Go 边界测试零回归。 | `AC-AGOV-01` |
-| `T-AGOV-03` | **前端通用 `<InterruptCard />` 与档位切换**：在对话流新增唯一通用中断卡片消费 `run.interrupted / run.resumed` SSE 事件，支持选项表单、可编辑计划清单、报价/Diff 确认与打回反馈；补充会话级 HITL 档位切换器与 Go 薄路由转发。 | `backend/internal/agent/adapter/http/`、`frontend/src/components/conversations/interrupt-card.tsx`、`conversation-thread.tsx` | 前端组件单测、`theme-policy.test.ts`、`business-storage-policy.test.ts` 与 `next build` 全绿。 | `AC-AGOV-01`、`AC-AGOV-04` |
+| T-AGOV-01 | 复用中断与策略表，核对三级策略与实时授权 | `agent/src/modules/hitl/` | 三档均不能绕过资金、撤权及不可逆操作保护 | AC-AGOV-01 |
+| T-AGOV-02 | 将运行检查点与原审批回执关联。先验证生产流程兼容与重放，再接续非计费中断 | `creativeApprovalWorkflow`、`HitlCheckpointService` 与 Backend 决定投递 | 丢失响应、改价、重复决定和取消均能查回原状态，不出现两个审批执行者 | AC-AGOV-01、06 |
+| T-AGOV-03 | 统一卡片展示，按实际许可呈现操作。不直接调用 Agent 内部接口 | Go 公开接口与前端会话组件 | 刷新不丢决定，管理员操作不能当用户付款。主题、存储及生成合同检查通过 | AC-AGOV-01、04、06 |
 
 ### M2：解析与记忆质量
 
@@ -43,13 +49,17 @@
 
 | 任务 ID | 范围与核心动作 | 关键代码落点 | 可验证交付物与退出条件 | 对应验收 |
 | --- | --- | --- | --- | --- |
-| `T-AGOV-07` | **动态 Evals 数据层与插件评估器**：在 `agent/prisma/schema.prisma` 新增 `eval_datasets / eval_cases / eval_suites / eval_runs / eval_results` 5 张表；实现 `GraderRegistryService`（7 类确定性 + LLM-as-a-Judge 评估器）与 `EvalRunnerService`（并发限流、预算上限、库内阈值门禁、基线 Diff）。 | `agent/src/modules/evals/grader-registry.service.ts`、`eval-runner.service.ts`、`eval.repository.ts` | 零静态 JSON 文件依赖；动态 CRUD、7 类 Grader、预算熔断与基线 Diff 集成测试通过。 | `AC-AGOV-03` |
+| `T-AGOV-07` | **动态 Evals 数据层与插件评估器**：在 `agent/prisma/schema.prisma` 复用 `eval_datasets / eval_cases / eval_suites / eval_runs / eval_results` 5 张表；实现 `GraderRegistryService`（7 类确定性 + LLM-as-a-Judge 评估器）与 `EvalRunnerService`（并发限流、预算上限、库内阈值门禁、基线 Diff）。 | `agent/src/modules/evals/grader-registry.service.ts`、`eval-runner.service.ts`、`eval.repository.ts` | 零静态 JSON 文件依赖；动态 CRUD、7 类 Grader、预算熔断与基线 Diff 集成测试通过。 | `AC-AGOV-03` |
 | `T-AGOV-08` | **线上自动记分、Langfuse 同步与坏例一键沉淀**：扩展 `LangfuseService.recordScore` 在每次 Run 结束自动上报零成本确定性信号；实现 `EvalCaptureService` 支持从任意历史 Run 一键脱敏沉淀为 `eval_cases`；提供动态 `pnpm eval:run --suite <slug>` CLI 入口。 | `agent/src/infrastructure/observability/prompt-registry.service.ts`、`agent/src/modules/evals/eval-capture.service.ts`、`agent/src/modules/evals/eval.cli.ts` | 线上 Run 自动记分测试、坏例一键沉淀测试与动态 CLI 退出码验证通过。 | `AC-AGOV-03` |
 | `T-AGOV-09` | **管理后台「动态 Evals」与「HITL 看板」视图**：在 `/admin/agent-governance` 补齐「动态 Evals 中心」（数据集/用例/套件阈值 CRUD、一键沉淀坏例、触发评测、趋势与基线 Diff 抽屉）与「HITL 中断与策略看板」（实时挂起/历史台账、采纳/改参/打回率、全局与项目默认策略编辑）。 | `frontend/src/app/admin/agent-governance/_components/evals-panel.tsx`、`hitl-panel.tsx` | 全量 4 个后台治理视图交互测试、主题/存储策略测试与全仓库 CI 100% 绿灯。 | `AC-AGOV-03`、`AC-AGOV-04`、`AC-AGOV-05` |
 
 <a id="agov-verify"></a>
 
 ## 4. 验证步骤与验收门禁
+
+**2026-12-19 增量核验**　已核对 SQL、Prisma 与管理入口。[隔离复验](../research/21-对话Agent生图与生视频的BeefTV源码对照调研.md#glowloom-execution-review)中的误调用可脱敏转为回归题。当前没有证据证明全部生产审批都经过治理中断，不能按统一接通验收。新增联验尚未运行。
+
+**QA-AGOV-06**　在隔离环境对同一决定同时触发改价、重复投递、工作流重启及管理员响应。用 `agent/tests/design58-governance.test.ts` 与 `session-approval.test.ts` 分别验证两个模块，再经正式用户入口对照 [QA-MEDIA-04、05](53-Agent媒体制作与原单恢复实施计划.md#media-test-matrix)。记录用户、原清单、有效决定、原单和实际效果。单测通过只能说明模块行为。另断开评测与追踪服务，确认主任务、权限和账务仍可核对。
 
 每个里程碑合并前必须依次通过：
 
@@ -62,7 +72,7 @@
 
 | 风险 | 缓解与回滚手段 |
 | --- | --- |
-| 新 `interruptibleRunWorkflow` 与在途旧审批 Run 历史不兼容 | 保留 `creativeApprovalWorkflow` 独立名称与回放路径，仅新发起 Run 路由至新工作流，支持按开关一键切回。 |
+| 新的中断处理影响存量审批 | 关闭新增接续，原 `creativeApprovalWorkflow` 继续处理已受理审批。按原决定核账，不重启另一份付款流程 |
 | 换版导致评测失真 | 固定解析器与来源版本，保留首次结果，按同一标注集复验 |
 | LLM-as-a-Judge 评测开销失控 | `eval_suites.judgeConfigJson` 强制配置单次最大预算与并发上限，超预算立即熔断停止且不影响在线会话额度。 |
 
