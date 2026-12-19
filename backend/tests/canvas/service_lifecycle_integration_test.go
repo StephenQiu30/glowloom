@@ -212,6 +212,11 @@ func TestIndependentCanvasWatermarkSerializesWithCommitAndRejectsStaleProof(t *t
 	require.NoError(t, err)
 	err = db.Transaction(func(tx *gorm.DB) error { return pgcanvas.FenceAuthority(tx, time.Now().Add(time.Minute), snapshot) })
 	require.ErrorIs(t, err, identity.ErrForbidden)
+	// A fresh project does not compensate for an outdated account, even
+	// when the IDs are supplied in reverse lock order.
+	snapshot[0].Revision = 4
+	err = db.Transaction(func(tx *gorm.DB) error { return pgcanvas.FenceAuthority(tx, time.Now().Add(time.Minute), snapshot) })
+	require.ErrorIs(t, err, identity.ErrForbidden)
 	snapshot[0].Revision, snapshot[1].Revision = 4, 2
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		return pgcanvas.FenceAuthority(tx, time.Now().Add(time.Minute), snapshot)

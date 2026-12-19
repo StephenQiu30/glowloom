@@ -30,12 +30,20 @@ export interface HealthResponse {
 
 export const GLOWLOOM_CANVAS_PACKAGE_NAME = "glowloom.canvas";
 
-/** CanvasRuntime provides stateless Yjs candidate computation over gRPC. */
+/** CanvasRuntime computes Yjs candidates. Only committed checkpoints are authoritative. */
 
 export interface CanvasRuntimeClient {
   initialize(request: ComputeRequest, metadata?: Metadata): Observable<ComputeResponse>;
 
   prepare(request: ComputeRequest, metadata?: Metadata): Observable<ComputeResponse>;
+
+  /** Rebuild an exact checkpoint and optionally index its placements. */
+
+  materialize(request: ComputeRequest, metadata?: Metadata): Observable<ComputeResponse>;
+
+  /** A miss or non-position update delegates to the general Prepare path. */
+
+  preparePositions(request: ComputeRequest, metadata?: Metadata): Observable<ComputeResponse>;
 
   rename(request: ComputeRequest, metadata?: Metadata): Observable<ComputeResponse>;
 
@@ -44,7 +52,7 @@ export interface CanvasRuntimeClient {
   checkHealth(request: HealthRequest, metadata?: Metadata): Observable<HealthResponse>;
 }
 
-/** CanvasRuntime provides stateless Yjs candidate computation over gRPC. */
+/** CanvasRuntime computes Yjs candidates. Only committed checkpoints are authoritative. */
 
 export interface CanvasRuntimeController {
   initialize(
@@ -54,6 +62,22 @@ export interface CanvasRuntimeController {
   ): Promise<ComputeResponse> | Observable<ComputeResponse> | ComputeResponse;
 
   prepare(
+    request: ComputeRequest,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<ComputeRequest, ComputeResponse>,
+  ): Promise<ComputeResponse> | Observable<ComputeResponse> | ComputeResponse;
+
+  /** Rebuild an exact checkpoint and optionally index its placements. */
+
+  materialize(
+    request: ComputeRequest,
+    metadata?: Metadata,
+    call?: ServerUnaryCall<ComputeRequest, ComputeResponse>,
+  ): Promise<ComputeResponse> | Observable<ComputeResponse> | ComputeResponse;
+
+  /** A miss or non-position update delegates to the general Prepare path. */
+
+  preparePositions(
     request: ComputeRequest,
     metadata?: Metadata,
     call?: ServerUnaryCall<ComputeRequest, ComputeResponse>,
@@ -80,7 +104,15 @@ export interface CanvasRuntimeController {
 
 export function CanvasRuntimeControllerMethods() {
   return function (constructor: Function) {
-    const grpcMethods: string[] = ["initialize", "prepare", "rename", "commands", "checkHealth"];
+    const grpcMethods: string[] = [
+      "initialize",
+      "prepare",
+      "materialize",
+      "preparePositions",
+      "rename",
+      "commands",
+      "checkHealth",
+    ];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcMethod("CanvasRuntime", method)(constructor.prototype[method], method, descriptor);

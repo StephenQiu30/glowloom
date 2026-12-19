@@ -25,7 +25,7 @@ func (s *YjsService) RenameAsset(ctx context.Context, actor identity.Principal, 
 	if !ok {
 		return YjsReceipt{}, fmt.Errorf("canvas rename runtime unavailable")
 	}
-	base, err := s.store.LoadYjs(ctx, actor, id)
+	base, err := s.loadSnapshot(ctx, actor, id, false)
 	if err != nil {
 		return YjsReceipt{}, err
 	}

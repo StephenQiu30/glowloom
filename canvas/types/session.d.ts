@@ -130,8 +130,23 @@ export type SessionTransport = {
   query(update: FrozenUpdate): Promise<DurableReceipt | null>;
   confirmedSnapshot?(receipt: DurableReceipt): Promise<CanvasSnapshot>;
 };
+// A position journal can rebuild the full recovery record on page reopen.
+export type PositionRecord<G extends CanvasGraphShape = CanvasGraphShape> =
+  Omit<RecoveryRecord<G>, 'snapshot' | 'confirmed'> & {
+    confirmed: Omit<CommittedState, 'update'>;
+    tail: string[];
+  };
+export function restorePositionRecord<G extends CanvasGraphShape>(
+  base: string,
+  record: PositionRecord<G>,
+): RecoveryRecord<G>;
 export type JournalWriter<G extends CanvasGraphShape = CanvasGraphShape> = {
   put(record: RecoveryRecord<G>): Promise<void>;
+  positions?(
+    base: CommittedState,
+    snapshot: CanvasSnapshot<G>,
+  ): ((record: PositionRecord<G>) => Promise<void>) | undefined;
+  clear?(scope: CollaborationScope, generation: number): Promise<void>;
   close(): Promise<void>;
 };
 export class CollaborationSession<
@@ -142,18 +157,21 @@ export class CollaborationSession<
     initial: CommittedState;
     storage?: 'memory' | 'journal';
     allowParallelDraftWrite?: boolean;
-    journal?: Pick<JournalWriter<G>, 'put'>;
+    journal?: Pick<JournalWriter<G>, 'put' | 'clear' | 'positions'>;
     transport: SessionTransport;
     /** A promise shares a journal write. Null defers it to the receiving batch. */
     changed?: (
       session: CollaborationSession<G>,
       protection?: Promise<boolean> | null,
+      positions?: ReadonlyMap<string, {x: number; y: number}>,
     ) => void;
     recovery?: RecoveryRecord<G>;
   });
   readonly scope: CollaborationScope;
   doc: Y.Doc;
-  confirmed: CommittedState;
+  readonly confirmed: CommittedState;
+  readonly head: Readonly<Omit<CommittedState, 'update'>>;
+  readonly hasPendingIntent: boolean;
   readonly snapshot: CanvasSnapshot<G>;
   readonly committedSnapshot: CanvasSnapshot<G>;
   readonly inFlight: FrozenUpdate | null;
@@ -172,6 +190,10 @@ export class CollaborationSession<
   readonly journalError: unknown;
   readonly generation: number;
   readonly closed: boolean;
+  moveNodes(
+    moves: ReadonlyMap<string, {x: number; y: number}>,
+    baseSeq?: string,
+  ): boolean;
   change(
     after: CanvasSnapshot<G>,
     before?: CanvasSnapshot<G>,

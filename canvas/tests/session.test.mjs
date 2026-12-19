@@ -998,3 +998,298 @@ test('remote deletion seals a readable preimage of unconfirmed node edits instea
     f.server.destroy();
   }
 });
+
+test('clean peer deltas retire journal state without cloning the graph and still expose an exact checkpoint on demand', async () => {
+  const f = fixture();
+  const retired = [];
+  f.session.journal.clear = async (scope, generation) =>
+    retired.push([scope.epoch, generation]);
+  const previous = f.session.confirmed;
+  try {
+    f.server.getMap('canvas').set('title', 'peer');
+    await f.session.receive({
+      ...previous,
+      commitSeq: '1',
+      contentRevision: '2',
+      update: binary(Y.encodeStateAsUpdate(f.server)),
+    });
+    assert.equal(retired.length, 1);
+    assert.equal(f.records.length, 0);
+    assert.equal(previous.commitSeq, '0');
+    assert.equal(f.session.head.commitSeq, '1');
+    assert.equal(
+      f.session.record().confirmed.update,
+      binary(Y.encodeStateAsUpdate(f.server)),
+    );
+    f.session.change({...f.session.snapshot, title: 'pending'});
+    await f.session.protect();
+    assert.equal(f.records.length, 1);
+    assert.equal(retired.length, 1);
+  } finally {
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
+test('an interrupted compact position journal recreates the same checkpoint, intent, and frozen identity after peer changes', async () => {
+  const initialValue = {
+    title: 'recover',
+    graph: {
+      schemaVersion: 2,
+      nodes: [
+        {
+          id: 'n',
+          type: 'text',
+          position: {x: 0, y: 0},
+          title: 'a'.repeat(110000),
+        },
+      ],
+      connections: [],
+    },
+  };
+  const f = fixture({}, initialValue);
+  const records = [],
+    patches = [];
+  const {restorePositionRecord} =
+    await import('../dist/collaboration/session.js');
+  const initial = f.session.confirmed;
+  const session = new CollaborationSession({
+    scope: f.session.scope,
+    initial,
+    journal: {
+      positions: () => async rec => patches.push(rec),
+      put: async rec => records.push(rec),
+      clear: async () => {},
+    },
+    transport: {
+      submit: async () => {
+        throw new Error('network');
+      },
+      query: async () => null,
+    },
+  });
+  try {
+    const peer = readCanvasDocument(f.server);
+    const moved = structuredClone(peer);
+    moved.graph.nodes[0].position.x = 100;
+    let delta;
+    f.server.once('update', value => {
+      delta = binary(value);
+    });
+    const {applyCanvasChanges} = await import('../dist/document/model.js');
+    applyCanvasChanges(f.server, peer, moved);
+    await session.receive({
+      ...initial,
+      commitSeq: '1',
+      contentRevision: '2',
+      update: delta,
+    });
+    const after = session.snapshot;
+    after.graph.nodes[0].position.x = 231;
+    session.change(after);
+    await assert.rejects(session.flush(), /network/);
+    assert.ok(patches.length > 0);
+    const patch = patches[0];
+    assert.deepEqual(patch.tail, [delta]);
+    assert.ok(JSON.stringify(patch).length < 4096);
+    const restored = restorePositionRecord(initial.update, patch);
+    assert.deepEqual(restored.snapshot, after);
+    assert.equal(
+      restored.confirmed.update,
+      binary(Y.encodeStateAsUpdate(f.server)),
+    );
+    assert.deepEqual(restored.inFlight, session.inFlight);
+    const reopened = new CollaborationSession({
+      initial: restored.confirmed,
+      scope: restored.scope,
+      recovery: restored,
+      journal: session.journal,
+      transport: session.transport,
+    });
+    try {
+      assert.equal(reopened.status, 'UNKNOWN');
+      assert.deepEqual(reopened.snapshot, after);
+      assert.deepEqual(reopened.inFlight, restored.inFlight);
+    } finally {
+      reopened.destroy();
+    }
+    // Simulate a second drag before the first receipt and a crash. Neither
+    // the original identity nor the later intent may be replaced.
+    const queued = session.snapshot;
+    queued.graph.nodes[0].position.x = 305;
+    session.change(queued);
+    await session.protect();
+    assert.equal(records.length, 0);
+    const combined = restorePositionRecord(initial.update, patches.at(-1));
+    assert.deepEqual(combined.inFlight, restored.inFlight);
+    assert.equal(combined.pending.length, 1);
+    assert.deepEqual(combined.snapshot, queued);
+    assert.deepEqual(combined.intents, session.record().intents);
+    assert.throws(() =>
+      restorePositionRecord(initial.update, {
+        ...patch,
+        pending: Array(130).fill(delta),
+      }),
+    );
+    session.setForms({local: 'form'});
+    await session.protect();
+    assert.equal(records.at(-1).forms.local, 'form');
+  } finally {
+    session.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
+test('moveNodes atomically changes only known root placements, including a pending-only journal', async () => {
+  const f = fixture(
+    {},
+    {
+      title: 'drag',
+      graph: {
+        schemaVersion: 2,
+        nodes: [
+          {
+            id: 'a',
+            type: 'text',
+            title: 'a'.repeat(110000),
+            position: {x: 1, y: 2},
+            parentId: null,
+          },
+          {id: 'b', type: 'text', position: {x: 3, y: 4}},
+        ],
+        connections: [],
+      },
+    },
+  );
+  const {restorePositionRecord} =
+    await import('../dist/collaboration/session.js');
+  const patches = [];
+  const initial = f.session.confirmed;
+  const session = new CollaborationSession({
+    scope: f.session.scope,
+    initial,
+    journal: {
+      positions: () => async rec => patches.push(rec),
+      put: async () => assert.fail('full journal for a pending position'),
+    },
+    transport: f.session.transport,
+  });
+  try {
+    const a = {x: 31, y: 42};
+    for (const bad of [
+      new Map([
+        ['a', a],
+        ['c', a],
+      ]),
+      new Map([['a', {x: Infinity, y: 0}]]),
+    ]) {
+      assert.equal(session.moveNodes(bad), false);
+      assert.equal(session.pending.length, 0);
+      assert.equal(session.snapshot.graph.nodes[0].position.x, 1);
+    }
+    assert.ok(
+      session.moveNodes(
+        new Map([
+          ['a', a],
+          ['b', {x: -2, y: 15}],
+        ]),
+        '0',
+      ),
+    );
+    a.x = 99;
+    assert.equal(
+      session.snapshot.graph.nodes.find(n => n.id === 'a').position.x,
+      31,
+    );
+    assert.equal(session.pending.length, 1);
+    assert.equal(await session.protect(), true);
+    const restored = restorePositionRecord(initial.update, patches[0]);
+    assert.equal(restored.inFlight, null);
+    assert.equal(restored.pending.length, 1);
+    assert.equal(restored.pendingBaseSeq, '0');
+    assert.equal(restored.intents.length, 2);
+    assert.deepEqual(restored.snapshot, session.snapshot);
+    assert.throws(() =>
+      restorePositionRecord(initial.update, {...patches[0], pending: []}),
+    );
+  } finally {
+    session.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
+test('continuous peer moves fold confirmed clocks twice without replacing the journal base or losing queued input', async () => {
+  const f = fixture(
+    {},
+    {
+      title: 'held',
+      graph: {
+        schemaVersion: 2,
+        nodes: [
+          {
+            id: 'a',
+            type: 'text',
+            title: 'a'.repeat(110000),
+            position: {x: 0, y: 0},
+          },
+        ],
+        connections: [],
+      },
+    },
+  );
+  const {applyNodePositions} = await import('../dist/document/model.js');
+  const {restorePositionRecord} =
+    await import('../dist/collaboration/session.js');
+  const initial = f.session.confirmed;
+  const patches = [];
+  let bases = 0;
+  const session = new CollaborationSession({
+    scope: f.session.scope,
+    initial,
+    journal: {
+      positions: () => {
+        bases++;
+        return async patch => patches.push(patch);
+      },
+      put: async () => assert.fail('full journal during continuous movement'),
+    },
+    transport: f.session.transport,
+  });
+  try {
+    for (let i = 1; i <= 259; i++) {
+      let delta;
+      f.server.once('update', value => {
+        delta = binary(value);
+      });
+      assert.ok(applyNodePositions(f.server, new Map([['a', {x: i, y: -i}]])));
+      await session.receive(
+        {
+          ...initial,
+          commitSeq: String(i),
+          contentRevision: String(i + 1),
+          update: delta,
+        },
+        false,
+      );
+    }
+    assert.ok(session.moveNodes(new Map([['a', {x: 1000, y: 2000}]]), '259'));
+    assert.equal(await session.protect(), true);
+    assert.equal(bases, 1);
+    const patch = patches.at(-1);
+    assert.equal(patch.tail.length, 3);
+    const restored = restorePositionRecord(initial.update, patch);
+    assert.equal(
+      restored.confirmed.update,
+      binary(Y.encodeStateAsUpdate(f.server)),
+    );
+    assert.equal(restored.pendingBaseSeq, '259');
+    assert.equal(restored.pending.length, 1);
+    assert.deepEqual(restored.snapshot, session.snapshot);
+  } finally {
+    session.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});

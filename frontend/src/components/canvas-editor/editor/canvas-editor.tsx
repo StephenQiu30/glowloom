@@ -239,6 +239,7 @@ import { fitNodeSize } from "../lib/canvas-node-size.ts";
 import {
   buildNodeMentionReferences,
   buildCanvasReferenceIndex,
+  indexCanvasInputs,
   getGroupResourceNodes,
   isCanvasReferenceNode,
   type CanvasResourceReference,
@@ -1926,14 +1927,19 @@ function InfiniteCanvasPage({
     return { nodeIds, connectionIds };
   }, [activeNodeId, connections, nodeById, nodes]);
 
+  const inputsByTarget = useMemo(
+    () => indexCanvasInputs(connections),
+    [connections],
+  );
   const referenceIndex = useMemo(
-    () => buildCanvasReferenceIndex(nodes, connections),
-    [nodes, connections],
+    () =>
+      buildCanvasReferenceIndex(nodes, connections, inputsByTarget, nodeById),
+    [nodes, connections, inputsByTarget, nodeById],
   );
   const connectedNodesByNodeId = referenceIndex.connected;
   const configInputsById = useMemo(() => {
     const map = new Map<string, NodeGenerationInput[]>();
-    nodes.forEach((node) => {
+    visibleNodes.forEach((node) => {
       if (node.type !== CanvasNodeType.Config) return;
       map.set(
         node.id,
@@ -1941,17 +1947,17 @@ function InfiniteCanvasPage({
       );
     });
     return map;
-  }, [referenceIndex, nodes]);
+  }, [referenceIndex, nodes, visibleNodes]);
   const mentionReferencesByNodeId = useMemo(() => {
     const map = new Map<
       string,
       ReturnType<typeof buildNodeMentionReferences>
     >();
-    nodes.forEach((node) =>
+    visibleNodes.forEach((node) =>
       map.set(node.id, buildNodeMentionReferences(node, nodes, referenceIndex)),
     );
     return map;
-  }, [referenceIndex, nodes]);
+  }, [referenceIndex, nodes, visibleNodes]);
   const referenceConnectedNodeIds = useMemo(
     () =>
       new Set(

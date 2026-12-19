@@ -33,7 +33,7 @@ WHERE v.document_id=? AND v.epoch=? ORDER BY v.commit_seq`, initial.DocumentID, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	tail, err := service.Deltas(t.Context(), actor, initial.DocumentID, initial.Epoch, initial.CommitSeq, initial.Document.Revision, head)
+	tail, err := service.Deltas(t.Context(), actor, initial.DocumentID, canvas.YjsDeltaRange{Epoch: initial.Epoch, FromSeq: initial.CommitSeq, FromRevision: initial.Document.Revision, Head: head})
 	if err != nil || len(tail) != len(updates) || len(versions) != len(updates)+1 {
 		t.Fatalf("incomplete stored history: %d versions, %d updates: %v", len(versions), len(tail), err)
 	}

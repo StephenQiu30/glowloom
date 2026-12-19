@@ -44,7 +44,7 @@ func (s *stubYjsStore) ReadYjsHead(_ context.Context, _ identity.Principal, _ uu
 	}, nil
 }
 
-func (s *stubYjsStore) ReadYjsDeltas(_ context.Context, _ identity.Principal, _, _ uuid.UUID, _, _ application.Revision, _ application.YjsHead) ([]application.YjsDelta, error) {
+func (s *stubYjsStore) ReadYjsDeltas(_ context.Context, _ identity.Principal, _ uuid.UUID, _ application.YjsDeltaRange) ([]application.YjsDelta, error) {
 	return nil, nil
 }
 

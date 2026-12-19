@@ -62,13 +62,21 @@ func (s *Store) YjsVersions(ctx context.Context, a identity.Principal, id uuid.U
 	return result, err
 }
 func loadYjsVersion(tx *gorm.DB, id, version uuid.UUID) (domain.Document, error) {
-	var row struct{ DocumentJSON []byte }
-	result := tx.Raw(`SELECT document_json FROM canvas.collab_version WHERE document_id=? AND id=?`, id, version).Scan(&row)
+	var row struct {
+		DocumentJSON []byte
+		Epoch        uuid.UUID
+		Revision     application.Revision
+		IsPosition   bool
+	}
+	result := tx.Raw(`SELECT document_json,epoch,revision, jsonb_exists(document_json,'position_base_revision') AS is_position FROM canvas.collab_version WHERE document_id=? AND id=?`, id, version).Scan(&row)
 	if result.Error != nil {
 		return domain.Document{}, result.Error
 	}
 	if result.RowsAffected != 1 {
 		return domain.Document{}, &domain.OperationError{Code: "version_unavailable"}
+	}
+	if row.IsPosition {
+		return positionHistory(tx, id, row.Epoch, row.Revision, row.DocumentJSON)
 	}
 	var doc domain.Document
 	if err := json.Unmarshal(row.DocumentJSON, &doc); err != nil {

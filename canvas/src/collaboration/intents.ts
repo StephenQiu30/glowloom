@@ -85,10 +85,14 @@ export function readIntent<G extends CanvasGraphShape>(
     return cell(snapshot.title);
   }
   if (intent.collection === 'nodes') {
-    return nodeCell(nodeMap(snapshot).get(intent.id), intent.field);
+    return nodeCell(
+      snapshot.graph.nodes.find(n => n.id === intent.id) as
+        JsonRecord | undefined,
+      intent.field,
+    );
   }
   if (intent.collection === 'connections' && intent.field === 'entity') {
-    return cell(edgeMap(snapshot).get(intent.id));
+    return cell(snapshot.graph.connections.find(e => e.id === intent.id));
   }
   throw new Error('INVALID_SEMANTIC_FIELD');
 }
@@ -267,6 +271,8 @@ export function trackIntents<G extends CanvasGraphShape>(
       }
     }
   }
+  if (before.graph.connections === after.graph.connections)
+    return [...pending.values()];
   const oldEdges = edgeMap(before);
   const newEdges = edgeMap(after);
   for (const id of new Set([...oldEdges.keys(), ...newEdges.keys()])) {

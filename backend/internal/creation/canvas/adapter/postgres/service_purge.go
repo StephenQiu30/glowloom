@@ -133,12 +133,27 @@ LIMIT ?) retained`, maxMediaReferenceFacts+1).Scan(&budget).Error; err != nil {
 	if budget.Count > maxMediaReferenceFacts || budget.Bytes > maxMediaReferenceHistoryBytes {
 		return false, fmt.Errorf("retained Canvas snapshots exceed the reference budget")
 	}
-	type snapshot struct{ DocumentJSON []byte }
+	type snapshot struct {
+		DocumentJSON []byte
+		IsPosition   bool
+		HasAnchor    bool
+	}
 	var versions []snapshot
-	if err := tx.Raw(`SELECT document_json FROM canvas.collab_version LIMIT ?`, maxMediaReferenceFacts+1).Scan(&versions).Error; err != nil {
+	if err := tx.Raw(`SELECT v.document_json,jsonb_exists(v.document_json,'position_base_revision') AS is_position,
+ EXISTS(SELECT 1 FROM canvas.collab_version a WHERE a.document_id=v.document_id AND a.epoch=v.epoch AND a.revision=(v.document_json->>'position_base_revision')::bigint AND NOT jsonb_exists(a.document_json,'position_base_revision')) AS has_anchor
+ FROM canvas.collab_version v LIMIT ?`, maxMediaReferenceFacts+1).Scan(&versions).Error; err != nil {
 		return false, err
 	}
 	for _, row := range versions {
+		// Position patches cannot introduce assets. Their immutable full anchor
+		// is checked by this same scan; a broken reference must fail closed.
+		if row.IsPosition {
+			var patch positionVersion
+			if !row.HasAnchor || decodeReferenceJSON(row.DocumentJSON, &patch) != nil || len(patch.Moves) == 0 {
+				return false, domain.ErrInvalidCommand
+			}
+			continue
+		}
 		var doc domain.Document
 		if err := decodeReferenceJSON(row.DocumentJSON, &doc); err != nil || doc.ID == uuid.Nil {
 			return false, domain.ErrInvalidCommand

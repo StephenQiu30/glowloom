@@ -4,10 +4,14 @@ package glowloom.canvas;
 
 option go_package = "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspb";
 
-// CanvasRuntime provides stateless Yjs candidate computation over gRPC.
+// CanvasRuntime computes Yjs candidates. Only committed checkpoints are authoritative.
 service CanvasRuntime {
   rpc Initialize(ComputeRequest) returns (ComputeResponse);
   rpc Prepare(ComputeRequest) returns (ComputeResponse);
+  // Rebuild an exact checkpoint and optionally index its placements.
+  rpc Materialize(ComputeRequest) returns (ComputeResponse);
+  // A miss or non-position update delegates to the general Prepare path.
+  rpc PreparePositions(ComputeRequest) returns (ComputeResponse);
   rpc Rename(ComputeRequest) returns (ComputeResponse);
   rpc Commands(ComputeRequest) returns (ComputeResponse);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);

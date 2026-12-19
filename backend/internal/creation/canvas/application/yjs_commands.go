@@ -50,7 +50,7 @@ func (s *YjsService) prepareCommands(ctx context.Context, a identity.Principal, 
 	if in.CommandID == uuid.Nil || in.SessionID == uuid.Nil || in.ExpectedRevision < 1 || len(in.Operations) == 0 || len(in.Operations) > 100 {
 		return PreparedYjsCommands{}, domain.ErrInvalidCommand
 	}
-	base, err := s.store.LoadYjs(ctx, a, id)
+	base, err := s.loadSnapshot(ctx, a, id, false)
 	if err != nil {
 		return PreparedYjsCommands{}, err
 	}

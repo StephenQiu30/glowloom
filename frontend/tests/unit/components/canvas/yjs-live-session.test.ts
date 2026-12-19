@@ -3761,6 +3761,10 @@ async function durableSessionFixture(
         // longer issues a delete against an empty IndexedDB store.
         return {
           ...journal,
+          async clear(scope, generation) {
+            await waitForWrite(scope.epoch);
+            return journal.clear!(scope, generation);
+          },
           async put(record) {
             await waitForWrite(record.scope.epoch);
             return journal.put(record);
@@ -5054,6 +5058,39 @@ it("applies contiguous deltas with authoritative metadata and requests in-place 
   });
 });
 
+it("位移增量的后半段坐标基线不匹配时整批重同步", async () => {
+  const { client, sockets, state, actorID, nodeID } = setup();
+  const make = (step: number, x: number) => ({
+    commitSeq: String(step),
+    fromRevision: String(step),
+    graphHash: "b".repeat(64),
+    update: state.state,
+    document: {
+      ...state.document,
+      nodes: [],
+      edges: [],
+      revision: String(step + 1),
+    },
+    positions: [
+      { id: nodeID, before: { x, y: 0 }, after: { x: 25 * step, y: 0 } },
+    ],
+  });
+  sockets[0].receive({
+    type: "yjs_delta",
+    actor_id: actorID,
+    yjs_delta: {
+      epoch: state.epoch,
+      fromSeq: "0",
+      updates: [make(1, 0), make(2, 80)],
+    },
+  });
+  await retryAssertion(() =>
+    expect(sockets[0].sent.some((p) => p.type === "sync")).toBe(true),
+  );
+  expect(client.commitSeq).toBe("0");
+  expect(client.getSnapshot().dto?.nodes?.[0]?.x).toBe(0);
+});
+
 it("断开视频素材时同步清除边绑定和标签，继续编辑不恢复连线", async () => {
   const f = setup(true, undefined, (doc) => {
     const [target, source] = doc.nodes!;
@@ -5280,8 +5317,22 @@ it("快拖在第一帧前松手也立即发送最终轮廓，上一笔增量和�
             document: {
               ...state.document,
               revision,
-              nodes: [{ ...state.document.nodes![0], x, y: 35.125 }],
+              nodes: [],
+              edges: [],
             },
+            positions: [
+              {
+                id: nodeID,
+                before:
+                  i === 0
+                    ? {
+                        x: state.document.nodes![0].x,
+                        y: state.document.nodes![0].y,
+                      }
+                    : { x: 172.25, y: 35.125 },
+                after: { x, y: 35.125 },
+              },
+            ],
           },
         ],
       },

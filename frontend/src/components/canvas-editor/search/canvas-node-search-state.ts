@@ -18,6 +18,9 @@ export const canvasSearchTypes = [
   { type: "other", label: "其他" },
 ] as const;
 export type CanvasSearchType = (typeof canvasSearchTypes)[number]["type"];
+const typeLabels = new Map<string, string>(
+  canvasSearchTypes.map((item) => [item.type, item.label]),
+);
 export function canvasSearchType(
   type: string,
   node?: CanvasNodeData,
@@ -25,16 +28,12 @@ export function canvasSearchType(
   if (node && containerKind(node) === "stack") return "stack";
   if (type === "image_generation") return "image";
   if (type === "video_generation") return "video";
-  return canvasSearchTypes.some(
-    (item) => item.type === type && item.type !== "all",
-  )
+  return type !== "all" && typeLabels.has(type)
     ? (type as CanvasSearchType)
     : "other";
 }
 export function canvasNodeTypeLabel(type: string, node?: CanvasNodeData) {
-  return canvasSearchTypes.find(
-    (item) => item.type === canvasSearchType(type, node),
-  )!.label;
+  return typeLabels.get(canvasSearchType(type, node))!;
 }
 export function canvasNodeName(node: Pick<CanvasNodeData, "title">) {
   return node.title.trim() || "未命名节点";

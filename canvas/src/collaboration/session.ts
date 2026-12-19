@@ -14,6 +14,7 @@ import type {
   DurableReceipt,
   FrozenUpdate,
   JournalWriter,
+  PositionRecord,
   RecoveryRecord,
   RecoverySelection,
   RecoverySource,
@@ -22,6 +23,7 @@ import type {
 } from '../../types/session.js';
 import {
   applyCanvasChanges,
+  applyNodePositions,
   applyRecoveredCanvasChanges,
   readCanvasDocument,
   readMovedNodes,
@@ -45,6 +47,9 @@ import {
 } from './recovery.js';
 
 const REMOTE = Symbol('committed');
+const maxPositionTail = 128;
+const maxFoldedBytes = 256 * 1024;
+const maxFoldedBase64 = Math.ceil(maxFoldedBytes / 3) * 4;
 const problem = (code: string): Error => Object.assign(new Error(code), {code});
 const SCOPE_KEYS = [
   'origin',
@@ -60,7 +65,10 @@ export class CollaborationSession<
 > {
   readonly scope: CollaborationScope;
   private readonly storage: 'journal' | 'memory';
-  private readonly journal: Pick<JournalWriter<G>, 'put'>;
+  private readonly journal: Pick<
+    JournalWriter<G>,
+    'put' | 'clear' | 'positions'
+  >;
   private readonly allowParallelDraftWrite: boolean;
   private hasRestoredPending: boolean;
   private parallelUpdate: FrozenUpdate | null = null;
@@ -68,8 +76,21 @@ export class CollaborationSession<
   private readonly changed: (
     session: CollaborationSession<G>,
     protection?: Promise<boolean> | null,
+    positions?: ReadonlyMap<string, {x: number; y: number}>,
   ) => void;
-  confirmed: CommittedState;
+  private current: Omit<CommittedState, 'update'>;
+  private encoded: CommittedState | undefined;
+  get head(): Readonly<Omit<CommittedState, 'update'>> {
+    return this.current;
+  }
+  // Most delta consumers need only revision metadata. Materialize the full
+  // binary lazily for recovery, never while applying an ordinary peer move.
+  get confirmed(): CommittedState {
+    return (this.encoded ??= {
+      ...this.current,
+      update: binary(Y.encodeStateAsUpdate(this.committed)),
+    });
+  }
   pending: Uint8Array[];
   private pendingBaseSeq: string | undefined;
   private editBaseSeq: string | undefined;
@@ -90,6 +111,15 @@ export class CollaborationSession<
   closed: boolean;
   generation: number;
   private persistence: Promise<void>;
+  private refreshPositionLog = false;
+  private refreshTimer?: ReturnType<typeof setTimeout>;
+  private positionLog:
+    | {
+        put: (record: PositionRecord<G>) => Promise<void>;
+        tail: string[];
+        baseVector: Uint8Array;
+      }
+    | undefined;
   private committed: Y.Doc;
   doc: Y.Doc;
   private observedSnapshot!: CanvasSnapshot<G>;
@@ -112,25 +142,31 @@ export class CollaborationSession<
   }: {
     scope: Omit<CollaborationScope, 'epoch'>;
     initial: CommittedState;
-    journal?: Pick<JournalWriter<G>, 'put'>;
+    journal?: Pick<JournalWriter<G>, 'put' | 'clear' | 'positions'>;
     storage?: 'journal' | 'memory';
     allowParallelDraftWrite?: boolean;
     transport: SessionTransport;
     changed?: (
       session: CollaborationSession<G>,
       protection?: Promise<boolean> | null,
+      positions?: ReadonlyMap<string, {x: number; y: number}>,
     ) => void;
     recovery?: RecoveryRecord<G> | null;
   }) {
     this.scope = Object.freeze({...scope, epoch: initial.epoch});
     if (storage !== 'memory' && !journal) throw problem('JOURNAL_REQUIRED');
     this.storage = storage;
-    this.journal = journal as Pick<JournalWriter<G>, 'put'>;
+    this.journal = journal as Pick<
+      JournalWriter<G>,
+      'put' | 'clear' | 'positions'
+    >;
     this.allowParallelDraftWrite = allowParallelDraftWrite;
     this.hasRestoredPending = !!recovery?.pending.length;
     this.transport = transport;
     this.changed = changed;
-    this.confirmed = {...initial};
+    const {update, ...head} = initial;
+    this.current = head;
+    this.encoded = {...head, update};
     this.pending = [];
     this.inFlight = null;
     this.acceptedReceipt = structuredClone(recovery?.acceptedReceipt ?? null);
@@ -207,6 +243,26 @@ export class CollaborationSession<
         this.confirmedGraph && readMovedNodes(doc, tx, this.confirmedGraph);
     });
     this.watch();
+    if (
+      this.storage === 'journal' &&
+      this.journal.positions &&
+      initial.update.length >= 128 * 1024
+    ) {
+      this.refreshPositionLog = true;
+      if (!recovery) this.resetPositionLog();
+    }
+  }
+
+  private resetPositionLog() {
+    if (!this.journal.positions || this.closed || this.hasPendingIntent) return;
+    const put = this.journal.positions({...this.confirmed}, this.snapshot);
+    if (put)
+      this.positionLog = {
+        put,
+        tail: [],
+        baseVector: Y.encodeStateVector(this.committed),
+      };
+    else this.refreshPositionLog = false;
   }
 
   freshDocument(): Y.Doc {
@@ -230,6 +286,11 @@ export class CollaborationSession<
       const after =
         readMovedNodes(doc, transaction, before) ?? readCanvasDocument<G>(doc);
       this.observedSnapshot = after;
+      if (
+        this.positionLog &&
+        before.graph.connections !== after.graph.connections
+      )
+        this.positionLog = undefined;
       if (origin === REMOTE) return;
       this.generation++;
       if (origin === reviewedCanvasOrigin) {
@@ -240,7 +301,7 @@ export class CollaborationSession<
           this.generation,
         ).map(intent => ({...intent, originalOnly: true}));
       } else {
-        const baseSeq = this.editBaseSeq ?? this.confirmed.commitSeq;
+        const baseSeq = this.editBaseSeq ?? this.current.commitSeq;
         if (
           this.pendingBaseSeq === undefined ||
           BigInt(baseSeq) < BigInt(this.pendingBaseSeq)
@@ -284,6 +345,20 @@ export class CollaborationSession<
       this.inFlight === this.parallelUpdate &&
       !this.sealed
     );
+  }
+
+  moveNodes(
+    moves: ReadonlyMap<string, {x: number; y: number}>,
+    baseSeq?: string,
+  ): boolean {
+    if (this.closed || this.sealed || this.status === 'REJECTED')
+      throw problem('RECOVERY_REQUIRED');
+    this.editBaseSeq = baseSeq;
+    try {
+      return applyNodePositions(this.doc, moves);
+    } finally {
+      this.editBaseSeq = undefined;
+    }
   }
 
   change(
@@ -341,7 +416,7 @@ export class CollaborationSession<
     before = this.snapshot,
   ): Promise<() => void> {
     const {generation} = this;
-    const {epoch, commitSeq} = this.confirmed;
+    const {epoch, commitSeq} = this.current;
     const requireBaseline = (): void => {
       if (
         this.closed ||
@@ -350,8 +425,8 @@ export class CollaborationSession<
         this.inFlight ||
         this.pending.length ||
         this.generation !== generation ||
-        this.confirmed.epoch !== epoch ||
-        this.confirmed.commitSeq !== commitSeq
+        this.current.epoch !== epoch ||
+        this.current.commitSeq !== commitSeq
       ) {
         throw problem('REVIEW_STALE');
       }
@@ -379,6 +454,14 @@ export class CollaborationSession<
   }
 
   record(): RecoveryRecord<G> {
+    return structuredClone({
+      ...this.recordFields(),
+      confirmed: this.confirmed,
+      snapshot: this.observedSnapshot,
+    });
+  }
+
+  private recordFields(): Omit<RecoveryRecord<G>, 'confirmed' | 'snapshot'> {
     const preparing =
       this.inFlight && !this.inFlight.payloadHash ? this.inFlight : null;
     const preparingBase = preparing?.guard?.baseSeq;
@@ -388,13 +471,11 @@ export class CollaborationSession<
         BigInt(preparingBase) < BigInt(this.pendingBaseSeq))
         ? preparingBase
         : this.pendingBaseSeq;
-    return structuredClone({
+    return {
       version: 2,
       generation: this.generation,
       scope: this.scope,
-      confirmed: {
-        ...this.confirmed,
-      },
+
       inFlight: preparing ? null : this.inFlight,
       acceptedReceipt: this.acceptedReceipt,
       recoverySources: this.recoverySources,
@@ -420,14 +501,12 @@ export class CollaborationSession<
         ...this.pending.map(binary),
       ],
       ...(pendingBaseSeq === undefined ? {} : {pendingBaseSeq}),
-      // The outer structuredClone isolates the journal from future edits.
-      snapshot: this.observedSnapshot,
       sealed: this.sealed,
       forms: this.forms,
       textDrafts: this.textDrafts,
       control: this.control,
       updatedAt: Date.now(),
-    });
+    };
   }
 
   setForms(forms: Record<string, unknown>): void {
@@ -532,7 +611,7 @@ export class CollaborationSession<
     // A rejected creation never allocated its ID on the server. Rebuild a new
     // causal update, retaining identity only inside that same epoch.
     if (
-      source.scope.epoch === this.confirmed.epoch &&
+      source.scope.epoch === this.current.epoch &&
       source.sealed.originalRejected === true
     ) {
       for (const intent of source.sealed.intents ?? []) {
@@ -732,9 +811,78 @@ export class CollaborationSession<
     }
   }
 
+  get hasPendingIntent(): boolean {
+    return !!(
+      this.inFlight ||
+      this.sealed ||
+      this.control ||
+      this.pending.length ||
+      this.intents.length ||
+      this.inFlightIntents.length ||
+      this.recoverySources.length ||
+      this.recoverySelection ||
+      this.acceptedReceipt ||
+      Object.keys(this.forms).length ||
+      Object.keys(this.textDrafts).length
+    );
+  }
+
+  private journalWrite(): (() => Promise<void>) | undefined {
+    const journal = this.journal;
+    if (!this.hasPendingIntent) {
+      if (this.storage === 'memory') return async () => {};
+      if (journal?.clear) {
+        // A full edit or a long burst invalidates the shared base. Replace it
+        // only after a quiet period, never in the release/ACK event.
+        if (this.refreshPositionLog && !this.positionLog && !this.closed) {
+          clearTimeout(this.refreshTimer);
+          this.refreshTimer = setTimeout(() => this.resetPositionLog(), 400);
+        }
+        const generation = this.generation;
+        return () => journal.clear!(this.scope, generation);
+      }
+    }
+    const log = this.positionLog;
+    if (
+      !log ||
+      (!this.inFlight && !this.pending.length) ||
+      (this.inFlight && this.inFlight.update.length > 12000) ||
+      this.pending.length +
+        (this.inFlight && !this.inFlight.payloadHash ? 1 : 0) >
+        128 ||
+      this.pending.some(delta => delta.byteLength > 8192) ||
+      this.sealed ||
+      this.control ||
+      this.acceptedReceipt ||
+      this.recoverySources.length ||
+      this.recoverySelection ||
+      Object.keys(this.forms).length ||
+      Object.keys(this.textDrafts).length ||
+      !(this.inFlightIntents.length || this.intents.length) ||
+      [...this.inFlightIntents, ...this.intents].some(
+        i => i.collection !== 'nodes' || i.field !== 'placement',
+      )
+    )
+      return;
+    const patch = structuredClone({
+      ...this.recordFields(),
+      confirmed: this.current,
+      tail: log.tail,
+    });
+    return () => log.put(patch);
+  }
+
   async protect(): Promise<boolean> {
     try {
-      await this.persist();
+      const write = this.journalWrite();
+      if (write) {
+        const generation = this.generation;
+        const pending = this.persistence.catch(() => undefined).then(write);
+        this.persistence = pending;
+        await pending;
+        if (!this.closed && generation === this.generation)
+          this.protected = true;
+      } else await this.persist();
       this.journalError = null;
       return true;
     } catch (error) {
@@ -747,10 +895,10 @@ export class CollaborationSession<
   private freezeUpdate(
     update: Uint8Array,
     reviewSeq?: string,
-    baseSeq = this.confirmed.commitSeq,
+    baseSeq = this.current.commitSeq,
   ): FrozenUpdate {
     return {
-      epoch: this.confirmed.epoch,
+      epoch: this.current.epoch,
       sessionId: this.scope.sessionId,
       updateId: crypto.randomUUID(),
       update: binary(update),
@@ -792,7 +940,7 @@ export class CollaborationSession<
       // Install the frozen batch before awaiting hashing; subsequent edits stay pending.
       this.inFlight = this.freezeUpdate(
         update,
-        this.recoverySelection ? this.confirmed.commitSeq : undefined,
+        this.recoverySelection ? this.current.commitSeq : undefined,
         this.pendingBaseSeq,
       );
       this.pendingBaseSeq = undefined;
@@ -869,9 +1017,9 @@ export class CollaborationSession<
         this.echoedSubmission?.request !== request ||
         this.echoedSubmission.commitSeq !== receipt.commitSeq ||
         update !== this.echoedSubmission.update ||
-        this.confirmed.commitSeq !== receipt.commitSeq ||
-        this.confirmed.contentRevision !== receipt.contentRevision ||
-        this.confirmed.graphHash !== receipt.graphHash
+        this.current.commitSeq !== receipt.commitSeq ||
+        this.current.contentRevision !== receipt.contentRevision ||
+        this.current.graphHash !== receipt.graphHash
       ) {
         await this.receive({...receipt, update}, false);
       }
@@ -899,7 +1047,7 @@ export class CollaborationSession<
       let verified = true;
       if (
         this.inFlightIntents.length &&
-        BigInt(this.confirmed.commitSeq) > BigInt(receipt.commitSeq)
+        BigInt(this.current.commitSeq) > BigInt(receipt.commitSeq)
       ) {
         try {
           projection = await this.transport.confirmedSnapshot?.(receipt);
@@ -1039,31 +1187,10 @@ export class CollaborationSession<
     }
   }
 
-  async receive(message: CommittedUpdate, persist = true): Promise<void> {
-    if (this.closed) return;
-    if (message.epoch !== this.confirmed.epoch) throw problem('EPOCH_CHANGED');
-    const incoming = BigInt(message.commitSeq);
-    const current = BigInt(this.confirmed.commitSeq);
-    if (incoming > current + 1n && !message.snapshot) {
-      throw problem('RESYNC_REQUIRED');
-    }
-    const update = decode(message.update);
-    const local = this.observedSnapshot;
-    const previous = this.readCommitted();
-    Y.applyUpdate(this.committed, update, REMOTE);
-    const committedUpdate = binary(Y.encodeStateAsUpdate(this.committed));
-    if (incoming >= current) {
-      this.confirmed = {
-        ...this.confirmed,
-        commitSeq: message.commitSeq,
-        contentRevision: message.contentRevision,
-        graphHash: message.graphHash,
-        update: committedUpdate,
-      };
-    } else {
-      this.confirmed = {...this.confirmed, update: committedUpdate};
-    }
-    this.generation++;
+  private async preserveDeletedNodes(
+    local: CanvasSnapshot<G>,
+    previous: CanvasSnapshot<G>,
+  ): Promise<boolean> {
     const alive = new Set(
       this.readCommitted().graph.nodes.map(node => node.id),
     );
@@ -1117,6 +1244,51 @@ export class CollaborationSession<
       // Keep the readable preimage before Yjs is allowed to GC a deleted shared subtree.
       await this.protect();
     }
+    return lost.length > 0;
+  }
+
+  async receive(message: CommittedUpdate, persist = true): Promise<void> {
+    if (this.closed) return;
+    if (message.epoch !== this.current.epoch) throw problem('EPOCH_CHANGED');
+    const incoming = BigInt(message.commitSeq);
+    const current = BigInt(this.current.commitSeq);
+    if (incoming > current + 1n && !message.snapshot) {
+      throw problem('RESYNC_REQUIRED');
+    }
+    const update = decode(message.update);
+    const local = this.observedSnapshot;
+    const previous = this.readCommitted();
+    Y.applyUpdate(this.committed, update, REMOTE);
+    if (this.positionLog && previous !== this.confirmedGraph) {
+      // Only extend a base with integrated coordinate transactions. Any
+      // structural edit or gap uses the ordinary full journal.
+      const log = this.positionLog;
+      if (!this.confirmedGraph || message.snapshot || update.length > 8192) {
+        this.positionLog = undefined;
+      } else if (log.tail.length >= maxPositionTail) {
+        // Continuous drags may never leave an idle window for a new Blob.
+        // Fold only the confirmed clocks since its creation. Pending local
+        // changes and the exact in-flight request stay separate.
+        const folded = Y.encodeStateAsUpdate(this.committed, log.baseVector);
+        if (folded.byteLength > maxFoldedBytes) this.positionLog = undefined;
+        else log.tail = [binary(folded)];
+      } else log.tail.push(message.update);
+    }
+    this.encoded = undefined;
+    if (incoming >= current) {
+      this.current = {
+        ...this.current,
+        commitSeq: message.commitSeq,
+        contentRevision: message.contentRevision,
+        graphHash: message.graphHash,
+      };
+    }
+    this.generation++;
+    // Only a structural change invalidates the placement index. A
+    // duplicate ACK or a translation cannot remove a local subtree.
+    const lost =
+      !this.confirmedGraph &&
+      (await this.preserveDeletedNodes(local, previous));
     Y.applyUpdate(this.doc, update, REMOTE);
     this.echoedSubmission =
       !message.snapshot && this.inFlight && incoming > current
@@ -1131,11 +1303,19 @@ export class CollaborationSession<
     // persist the intermediate state with the previous in-flight identity.
     const protection = persist ? this.protect() : null;
     if (protection) await protection;
-    this.changed(this, protection);
+    this.changed(
+      this,
+      protection,
+      local !== this.observedSnapshot && !message.snapshot && !lost
+        ? movedPositions(local, this.observedSnapshot)
+        : undefined,
+    );
   }
 
   destroy(): void {
     this.closed = true;
+    clearTimeout(this.refreshTimer);
+    this.positionLog = undefined;
     this.doc.destroy();
     this.committed.destroy();
   }
@@ -1148,5 +1328,79 @@ export class CollaborationSession<
       .getMap<CanvasRestoration>('canvas')
       .get('restoration');
     return current && current.id !== committed?.id ? current : null;
+  }
+}
+
+// Only readMovedNodes preserves the connections array through a Yjs update.
+// Never expose live snapshot objects, even to a position-only observer.
+function movedPositions(before: CanvasSnapshot, after: CanvasSnapshot) {
+  if (before.graph.connections !== after.graph.connections) return;
+  const moves = new Map<string, {x: number; y: number}>();
+  for (const [i, node] of after.graph.nodes.entries()) {
+    const old = before.graph.nodes[i];
+    if (old === node) continue;
+    if (
+      !old ||
+      old.id !== node.id ||
+      ('parentId' in old &&
+        old.parentId !== undefined &&
+        old.parentId !== null) ||
+      ('parentId' in node &&
+        node.parentId !== undefined &&
+        node.parentId !== null)
+    )
+      return;
+    const position = 'position' in node ? node.position : undefined;
+    if (
+      !position ||
+      typeof position !== 'object' ||
+      !('x' in position) ||
+      !('y' in position) ||
+      typeof position.x !== 'number' ||
+      typeof position.y !== 'number'
+    )
+      return;
+    moves.set(node.id, {x: position.x, y: position.y});
+  }
+  return moves.size ? moves : undefined;
+}
+
+// Rebuild the same frozen, detached recovery record only after an interrupted
+// session. Preserve its request identity and never resubmit during decoding.
+export function restorePositionRecord<G extends CanvasGraphShape>(
+  base: string,
+  record: PositionRecord<G>,
+): RecoveryRecord<G> {
+  const {tail, confirmed, ...rest} = record;
+  if (
+    !Array.isArray(rest.pending) ||
+    (!rest.inFlight && !rest.pending.length) ||
+    !Array.isArray(tail) ||
+    tail.length > maxPositionTail ||
+    rest.pending.length > maxPositionTail ||
+    base.length > 12 * 1024 * 1024 ||
+    (rest.inFlight && rest.inFlight.update.length > 12000) ||
+    [...tail, ...rest.pending].some(
+      (delta, i) =>
+        typeof delta !== 'string' ||
+        !delta ||
+        delta.length > (i === 0 && tail.length ? maxFoldedBase64 : 12000),
+    )
+  )
+    throw problem('INVALID_POSITION_RECORD');
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, decode(base));
+    for (const delta of tail) Y.applyUpdate(doc, decode(delta));
+    const update = tail.length ? binary(Y.encodeStateAsUpdate(doc)) : base;
+    if (rest.inFlight) Y.applyUpdate(doc, decode(rest.inFlight.update));
+    for (const delta of rest.pending) Y.applyUpdate(doc, decode(delta));
+    return {
+      ...rest,
+      confirmed: {...confirmed, update},
+      snapshot: readCanvasDocument<G>(doc),
+    };
+  } finally {
+    doc.destroy();
   }
 }

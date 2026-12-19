@@ -34,6 +34,16 @@ export class CanvasRuntimeController implements GeneratedCanvasRuntimeController
   }
 
   @UseGuards(RuntimeAuthGuard)
+  materialize(request: ComputeRequest): Promise<ComputeResponse> {
+    return this.compute('materialize', request);
+  }
+
+  @UseGuards(RuntimeAuthGuard)
+  preparePositions(request: ComputeRequest): Promise<ComputeResponse> {
+    return this.compute('preparePositions', request);
+  }
+
+  @UseGuards(RuntimeAuthGuard)
   rename(request: ComputeRequest): Promise<ComputeResponse> {
     return this.compute('rename', request);
   }

@@ -203,3 +203,28 @@ func BenchmarkYjsDragProjection(b *testing.B) {
 		}
 	}
 }
+
+func TestYjsPositionPolicyMatchesFullProjection(t *testing.T) {
+	doc, remote := dragProjection(t, 6)
+	full, err := canvas.EvaluateYjsProjection(doc, remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	partial := doc
+	partial.Nodes = doc.Nodes[:1]
+	partial.Edges = nil
+	move := domain.PositionChange{ID: doc.Nodes[0].ID, After: domain.Coordinates{X: 572, Y: 142}}
+	_, out, err := domain.ApplyPositions(partial, []domain.PositionChange{move})
+	if err != nil || !reflect.DeepEqual(full.Outcome.Effects, out.Effects) || !reflect.DeepEqual(full.Outcome.Changes, out.Changes) {
+		t.Fatalf("position rules diverged: %v %+v %+v", err, out.Changes, full.Outcome.Changes)
+	}
+	for _, bad := range []domain.PositionChange{{ID: move.ID, After: domain.Coordinates{Y: 1e7}}, {ID: uuid.New(), After: move.After}, {ID: move.ID, Before: move.After, After: move.After}} {
+		if _, _, err := domain.ApplyPositions(partial, []domain.PositionChange{bad}); err == nil {
+			t.Fatal("invalid position accepted")
+		}
+	}
+	partial.Nodes[0].LastOperationID = ptr(uuid.New())
+	if _, _, err := domain.ApplyPositions(partial, []domain.PositionChange{move}); err == nil {
+		t.Fatal("protected move accepted")
+	}
+}

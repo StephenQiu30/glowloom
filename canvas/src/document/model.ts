@@ -484,6 +484,37 @@ export function applyCanvasChanges<G extends CanvasGraphShape>(
   }, origin);
 }
 
+// Only the editor's verified, coordinate-only release uses this operation.
+// Resolve every target first. No Yjs transaction can publish half a group.
+export function applyNodePositions(
+  doc: Y.Doc,
+  moves: ReadonlyMap<string, {x: number; y: number}>,
+): boolean {
+  const nodes = root(doc).get('nodes');
+  if (!moves.size || !(nodes instanceof Y.Map)) return false;
+  const edits: [Y.Map<unknown>, JsonRecord][] = [];
+  for (const [id, {x, y}] of moves) {
+    const node = nodes.get(id) as unknown;
+    if (!(node instanceof Y.Map) || !Number.isFinite(x) || !Number.isFinite(y))
+      return false;
+    const old: unknown = node.get('placement');
+    if (
+      !isRecord(old) ||
+      !isRecord(old.position) ||
+      (old.parentId !== undefined && old.parentId !== null) ||
+      Object.keys(old).some(k => k !== 'position' && k !== 'parentId')
+    )
+      return false;
+    if (old.position.x !== x || old.position.y !== y)
+      edits.push([node, {...old, position: {x, y}}]);
+  }
+  if (edits.length)
+    doc.transact(() => {
+      for (const [node, placement] of edits) node.set('placement', placement);
+    }, 'local-canvas');
+  return true;
+}
+
 export function nodeTextBinding(doc: Y.Doc, nodeId: string): NodeTextBinding {
   const nodesMap = root(doc).get('nodes') as Y.Map<unknown>;
   const node = nodesMap.get(nodeId);

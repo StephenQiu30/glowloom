@@ -24,6 +24,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		return
 	}
 	incremental := request.URL.Query().Get("yjs_delta") == "1"
+	positions := request.URL.Query().Get("yjs_positions") == "1"
 	suppressEcho := request.URL.Query().Get("presence_echo") == "0"
 	var actorID uuid.UUID
 	var lastActor identity.Principal
@@ -127,10 +128,13 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			}
 			if head.Epoch == lastEpoch && head.CommitSeq == lastSeq && head.Revision == lastRevision {
 				canWrite := admitWrite(head.Writable && graphWritable)
+				if positions && reauth && canWrite {
+					h.yjs.RetainPositions(operationCtx, id, head)
+				}
 				return send(packet{Type: "heartbeat", Permissions: &application.Permissions{Read: true, Write: canWrite}, Revision: int64(head.Revision), ActorID: actor.ID})
 			}
 			if incremental && head.Epoch == lastEpoch && head.CommitSeq > lastSeq {
-				deltas, err := h.yjs.Deltas(operationCtx, actor, id, lastEpoch, lastSeq, lastRevision, head)
+				deltas, err := h.yjs.Deltas(operationCtx, actor, id, application.YjsDeltaRange{Epoch: lastEpoch, FromSeq: lastSeq, FromRevision: lastRevision, Head: head, Positions: positions})
 				if err != nil {
 					status, reason := problem(err)
 					if status == 503 {

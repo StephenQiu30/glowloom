@@ -28,6 +28,10 @@ export function createCanvasDocument<G extends CanvasGraphShape>(
 export function readCanvasDocument<
   G extends CanvasGraphShape = CanvasGraphShape,
 >(doc: Y.Doc): CanvasSnapshot<G>;
+export function applyNodePositions(
+  doc: Y.Doc,
+  moves: ReadonlyMap<string, {x: number; y: number}>,
+): boolean;
 export function applyCanvasChanges<G extends CanvasGraphShape>(
   doc: Y.Doc,
   before: CanvasSnapshot<G>,

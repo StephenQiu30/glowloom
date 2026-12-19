@@ -132,13 +132,15 @@ func lifecycleLock(tx *gorm.DB, key string, shared bool) error {
 	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, key).Error
 }
 
-func lockAuthorityVersions(tx *gorm.DB, versions []application.AuthorityVersion, shared bool) error {
-	for _, version := range versions {
-		if err := lifecycleLock(tx, "authority/"+version.Kind+"/"+version.Subject.String(), shared); err != nil {
-			return err
-		}
+// ordered is the JSON encoding of OrderedAuthorityVersions. Preserve the
+// global lock order for both readers and invalidations in one round trip.
+func lockAuthorityVersions(tx *gorm.DB, ordered []byte, shared bool) error {
+	lock := "pg_advisory_xact_lock"
+	if shared {
+		lock = "pg_advisory_xact_lock_shared"
 	}
-	return nil
+	return tx.Exec(`SELECT `+lock+`(hashtextextended('authority/' || (v->>'kind') || '/' || (v->>'subject_id'), 0))
+FROM jsonb_array_elements(?::jsonb) WITH ORDINALITY AS versions(v,ord) ORDER BY ord`, string(ordered)).Error
 }
 
 // InvalidateAuthority acknowledges only after the event and every watermark
@@ -169,7 +171,7 @@ func (s *ServiceLifecycle) InvalidateAuthority(ctx context.Context, id uuid.UUID
 			}
 			return nil
 		}
-		if err := lockAuthorityVersions(tx, versions, false); err != nil {
+		if err := lockAuthorityVersions(tx, raw, false); err != nil {
 			return err
 		}
 		for _, version := range versions {
@@ -193,25 +195,24 @@ func FenceAuthority(tx *gorm.DB, expiresAt time.Time, versions []application.Aut
 	if err != nil {
 		return err
 	}
-	if err := lockAuthorityVersions(tx, versions, true); err != nil {
+	ordered, err := json.Marshal(versions)
+	if err != nil {
 		return err
 	}
-	var now time.Time
-	if err := tx.Raw(`SELECT clock_timestamp()`).Scan(&now).Error; err != nil {
+	if err := lockAuthorityVersions(tx, ordered, true); err != nil {
 		return err
 	}
-	if !expiresAt.After(now) {
+	// Use a new statement snapshot after waiting for all locks. Combining
+	// the reads with lock acquisition could miss a concurrent invalidation.
+	var valid bool
+	if err := tx.Raw(`SELECT clock_timestamp() < ? AND NOT EXISTS (
+ SELECT 1 FROM jsonb_to_recordset(?::jsonb) AS proof(kind text,subject_id uuid,revision bigint)
+ JOIN canvas.authority_watermark AS w USING (kind,subject_id)
+ WHERE w.revision>proof.revision)`, expiresAt, string(ordered)).Scan(&valid).Error; err != nil {
+		return err
+	}
+	if !valid {
 		return identity.ErrForbidden
-	}
-	for _, version := range versions {
-		var minimum int64
-		if err := tx.Raw(`SELECT revision FROM canvas.authority_watermark WHERE kind=? AND subject_id=?`,
-			version.Kind, version.Subject).Scan(&minimum).Error; err != nil {
-			return err
-		}
-		if minimum > version.Revision {
-			return identity.ErrForbidden
-		}
 	}
 	return nil
 }

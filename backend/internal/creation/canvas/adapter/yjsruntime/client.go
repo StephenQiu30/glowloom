@@ -12,9 +12,11 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvaspb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas"
@@ -124,12 +126,64 @@ func (c *Client) Commands(ctx context.Context, state application.YjsState, key u
 
 func (c *Client) call(ctx context.Context, action string, input any, updateBytes []byte) (application.YjsCandidate, error) {
 	var result application.YjsCandidate
+	err := c.compute(ctx, action, input, updateBytes, &result)
+	return result, err
+}
+
+// Materialize replays a bounded checkpoint tail outside the database lock.
+func (c *Client) Materialize(ctx context.Context, base application.PositionBase, state []byte, tail [][]byte, warm bool) ([]byte, bool, error) {
+	var out struct {
+		State []byte `json:"state"`
+		Ready bool   `json:"ready"`
+	}
+	err := c.compute(ctx, "materialize", struct {
+		application.PositionBase
+		Tail [][]byte `json:"tail"`
+		Warm bool     `json:"warm"`
+	}{base, tail, warm}, state, &out)
+	return out.State, out.Ready, err
+}
+
+// RetainPositions renews an existing index using just its identity. The
+// runtime cannot rebuild an evicted document from this metadata.
+func (c *Client) RetainPositions(ctx context.Context, base application.PositionBase) (bool, error) {
+	var out struct {
+		Ready bool `json:"ready"`
+	}
+	err := c.compute(ctx, "materialize", struct {
+		application.PositionBase
+		RetainOnly bool `json:"retainOnly"`
+	}{base, true}, nil, &out)
+	return out.Ready, err
+}
+
+// PreparePositions never sends the full graph or a browser-supplied patch.
+func (c *Client) PreparePositions(ctx context.Context, base application.PositionBase, input application.YjsUpdate) (application.PositionCandidate, error) {
+	var out application.PositionCandidate
+	id := uuid.New()
+	err := c.compute(ctx, "positions", struct {
+		application.PositionBase
+		Checkpoint  bool      `json:"checkpoint"`
+		NextID      uuid.UUID `json:"nextId"`
+		UpdateID    uuid.UUID `json:"updateId"`
+		PayloadHash string    `json:"payloadHash"`
+	}{base, base.Checkpoint(), id, input.UpdateID, input.PayloadHash}, input.Update, &out)
+	if status.Code(err) == codes.Unimplemented {
+		return application.PositionCandidate{}, nil
+	}
+	if err == nil && len(out.Moves) > 0 && out.NextID != id {
+		return application.PositionCandidate{}, fmt.Errorf("unexpected position checkpoint identity")
+	}
+	return out, err
+}
+
+func (c *Client) compute(ctx context.Context, action string, input any, updateBytes []byte, result any) error {
 	if c.target == "" || len(c.token) < 32 {
-		return result, fmt.Errorf("collaboration runtime not configured")
+		return fmt.Errorf("collaboration runtime not configured")
 	}
 	body, err := json.Marshal(input)
 	if err != nil {
-		return result, err
+		return err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -137,7 +191,7 @@ func (c *Client) call(ctx context.Context, action string, input any, updateBytes
 
 	client, err := c.runtimeClient()
 	if err != nil {
-		return result, err
+		return err
 	}
 	req := &canvaspb.ComputeRequest{PayloadJson: body, UpdateBytes: updateBytes}
 
@@ -147,26 +201,30 @@ func (c *Client) call(ctx context.Context, action string, input any, updateBytes
 		resp, err = client.Initialize(callCtx, req)
 	case "prepare":
 		resp, err = client.Prepare(callCtx, req)
+	case "materialize":
+		resp, err = client.Materialize(callCtx, req)
+	case "positions":
+		resp, err = client.PreparePositions(callCtx, req)
 	case "rename":
 		resp, err = client.Rename(callCtx, req)
 	case "commands":
 		resp, err = client.Commands(callCtx, req)
 	default:
-		return result, fmt.Errorf("unsupported collaboration action %q", action)
+		return fmt.Errorf("unsupported collaboration action %q", action)
 	}
 	if err != nil {
-		return result, fmt.Errorf("collaboration runtime unavailable: %w", err)
+		return fmt.Errorf("collaboration runtime unavailable: %w", err)
 	}
 	if resp.GetDefinitive() && resp.GetErrorCode() != "" {
-		return result, &application.YjsRejection{Code: resp.GetErrorCode()}
+		return &application.YjsRejection{Code: resp.GetErrorCode()}
 	}
 	if len(resp.GetPayloadJson()) > maxRuntimeMessageBytes {
-		return result, fmt.Errorf("invalid runtime response size")
+		return fmt.Errorf("invalid runtime response size")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(resp.GetPayloadJson()))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&result); err != nil {
-		return result, fmt.Errorf("decode runtime candidate: %w", err)
+	if err := decoder.Decode(result); err != nil {
+		return fmt.Errorf("decode runtime candidate: %w", err)
 	}
-	return result, nil
+	return nil
 }

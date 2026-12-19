@@ -211,7 +211,7 @@ func (r documentRow) document() (domain.Document, error) {
 	}
 	return d, nil
 }
-func load(tx *gorm.DB, id uuid.UUID, write bool) (domain.Document, error) {
+func loadHeader(tx *gorm.DB, id uuid.UUID, write bool) (domain.Document, error) {
 	var row documentRow
 	lock := " FOR SHARE"
 	if write {
@@ -224,7 +224,11 @@ func load(tx *gorm.DB, id uuid.UUID, write bool) (domain.Document, error) {
 	if r.RowsAffected != 1 {
 		return domain.Document{}, application.ErrNotFound
 	}
-	doc, err := row.document()
+	return row.document()
+}
+
+func load(tx *gorm.DB, id uuid.UUID, write bool) (domain.Document, error) {
+	doc, err := loadHeader(tx, id, write)
 	if err != nil {
 		return doc, err
 	}
@@ -253,15 +257,22 @@ func loadGraphRows(tx *gorm.DB, doc *domain.Document) error {
 	if err := tx.Raw(`SELECT id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,last_operation_id,COALESCE(input_revision,0) AS input_revision,content_version FROM canvas.node WHERE document_id=? AND NOT is_delete ORDER BY id`, doc.ID).Scan(&nodes).Error; err != nil {
 		return err
 	}
+	if err := appendNodes(doc, nodes); err != nil {
+		return err
+	}
+	if err := tx.Raw(`SELECT id,edge_type,source_node_id,target_node_id,role,binding FROM canvas.edge WHERE document_id=? AND NOT is_delete ORDER BY id`, doc.ID).Scan(&doc.Edges).Error; err != nil {
+		return err
+	}
+	return nil
+}
+
+func appendNodes(doc *domain.Document, nodes []nodeRow) error {
 	for _, r := range nodes {
 		n := domain.Node{ID: r.ID, ContentVersion: r.ContentVersion, InputRevision: r.InputRevision, Title: r.Title, NodeType: r.NodeType, NodeAction: r.NodeAction, X: r.X, Y: r.Y, Width: r.Width, Height: r.Height, RefType: r.RefType, RefID: r.RefID, ParentID: r.ParentID, LastOperationID: r.LastOperationID, ZIndex: r.ZIndex}
 		if err := json.Unmarshal(r.Config, &n.Config); err != nil {
 			return graphNodeConfigError{err}
 		}
 		doc.Nodes = append(doc.Nodes, n)
-	}
-	if err := tx.Raw(`SELECT id,edge_type,source_node_id,target_node_id,role,binding FROM canvas.edge WHERE document_id=? AND NOT is_delete ORDER BY id`, doc.ID).Scan(&doc.Edges).Error; err != nil {
-		return err
 	}
 	return nil
 }

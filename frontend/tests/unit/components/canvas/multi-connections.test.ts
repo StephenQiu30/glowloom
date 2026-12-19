@@ -3,6 +3,7 @@ import {
   buildCanvasReferenceIndex,
   buildNodeMentionReferences,
   getGenerationResourceNodes,
+  indexCanvasInputs,
 } from "@/components/canvas-editor/lib/canvas-resource-references.ts";
 import {
   connectCanvasDocument,
@@ -49,6 +50,35 @@ describe("multi-selection connections", () => {
       buildNodeMentionReferences(owner, nodes, connections),
     );
   });
+  it("位移复用端口索引，按目标读取视口外的最新来源", () => {
+    const offscreen = createCanvasNode("text", { x: 50000, y: 100 });
+    const owner = createCanvasNode("image", { x: 0, y: 0 });
+    const linked = createCanvasNode("config", { x: 0, y: 0 });
+    const edges = [
+      { id: "visible", fromNodeId: offscreen.id, toNodeId: owner.id },
+      { id: "shared", fromNodeId: owner.id, toNodeId: linked.id },
+      { id: "other", fromNodeId: "unused", toNodeId: "unrelated" },
+    ];
+    const inputs = indexCanvasInputs(edges);
+    const moved = { ...offscreen, position: { x: 51000, y: 101 } };
+    const nodes = [moved, owner, linked];
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const lookup = byId.get.bind(byId);
+    const reads: string[] = [];
+    byId.get = (id) => {
+      reads.push(id);
+      return lookup(id);
+    };
+    const index = buildCanvasReferenceIndex(nodes, edges, inputs, byId);
+    expect(reads).toHaveLength(0);
+    expect(index.configs.get(owner.id)).toBe(linked);
+    expect(index.connected.get(owner.id)?.[0]?.position).toEqual(
+      moved.position,
+    );
+    expect(index.connected.get(owner.id)).toBe(index.connected.get(owner.id));
+    expect(reads).not.toContain("unrelated");
+  });
+
   function fixture() {
     const nodes = ["text", "text", "image"].map((type) =>
       createCanvasNode(type, { x: 0, y: 0 }),

@@ -462,10 +462,8 @@ func applyOperations(document Document, operations []Operation, final bool) (Ope
 			}
 			out.Inputs = append(out.Inputs, InputSnapshot{NodeID: n.ID, Revision: n.InputRevision, Draft: effective})
 		}
-		for _, node := range doc.Nodes {
-			if !validTitle(node.Title) || !coordinate(node.X) || !coordinate(node.Y) || !dimension(node.NodeType, node.Width) || !dimension(node.NodeType, node.Height) || !validZIndex(node.ZIndex) {
-				return OperationOutcome{}, operationError("invalid_node")
-			}
+		if !ValidLayout(doc) {
+			return OperationOutcome{}, operationError("invalid_node")
 		}
 		if err := ValidateGraph(doc); err != nil {
 			return OperationOutcome{}, err

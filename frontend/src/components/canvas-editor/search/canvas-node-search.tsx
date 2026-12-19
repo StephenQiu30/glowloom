@@ -72,6 +72,8 @@ const icons = {
   other: Box,
 };
 
+const closedSearch = searchCanvasNodes([], "", "all");
+
 export function CanvasNodeSearch({
   nodes,
   onLocate,
@@ -86,7 +88,9 @@ export function CanvasNodeSearch({
   const [type, setType] = useState<CanvasSearchType>("all");
   const inputID = useId();
   const target = useRef<string | null>(null);
-  const { counts, results, names } = searchCanvasNodes(nodes, query, type);
+  const { counts, results, names } = open
+    ? searchCanvasNodes(nodes, query, type)
+    : closedSearch;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>

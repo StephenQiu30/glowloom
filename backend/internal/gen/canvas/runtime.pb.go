@@ -230,11 +230,13 @@ const file_glowloom_canvas_runtime_proto_rawDesc = "" +
 	"definitive\"\x0f\n" +
 	"\rHealthRequest\"(\n" +
 	"\x0eHealthResponse\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status2\x9a\x03\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status2\xc3\x04\n" +
 	"\rCanvasRuntime\x12O\n" +
 	"\n" +
 	"Initialize\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12L\n" +
-	"\aPrepare\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12K\n" +
+	"\aPrepare\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12P\n" +
+	"\vMaterialize\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12U\n" +
+	"\x10PreparePositions\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12K\n" +
 	"\x06Rename\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12M\n" +
 	"\bCommands\x12\x1f.glowloom.canvas.ComputeRequest\x1a .glowloom.canvas.ComputeResponse\x12N\n" +
 	"\vCheckHealth\x12\x1e.glowloom.canvas.HealthRequest\x1a\x1f.glowloom.canvas.HealthResponseBNZLgithub.com/StephenQiu30/glowloom-server/backend/internal/gen/canvas;canvaspbb\x06proto3"
@@ -261,16 +263,20 @@ var file_glowloom_canvas_runtime_proto_goTypes = []any{
 var file_glowloom_canvas_runtime_proto_depIdxs = []int32{
 	0, // 0: glowloom.canvas.CanvasRuntime.Initialize:input_type -> glowloom.canvas.ComputeRequest
 	0, // 1: glowloom.canvas.CanvasRuntime.Prepare:input_type -> glowloom.canvas.ComputeRequest
-	0, // 2: glowloom.canvas.CanvasRuntime.Rename:input_type -> glowloom.canvas.ComputeRequest
-	0, // 3: glowloom.canvas.CanvasRuntime.Commands:input_type -> glowloom.canvas.ComputeRequest
-	2, // 4: glowloom.canvas.CanvasRuntime.CheckHealth:input_type -> glowloom.canvas.HealthRequest
-	1, // 5: glowloom.canvas.CanvasRuntime.Initialize:output_type -> glowloom.canvas.ComputeResponse
-	1, // 6: glowloom.canvas.CanvasRuntime.Prepare:output_type -> glowloom.canvas.ComputeResponse
-	1, // 7: glowloom.canvas.CanvasRuntime.Rename:output_type -> glowloom.canvas.ComputeResponse
-	1, // 8: glowloom.canvas.CanvasRuntime.Commands:output_type -> glowloom.canvas.ComputeResponse
-	3, // 9: glowloom.canvas.CanvasRuntime.CheckHealth:output_type -> glowloom.canvas.HealthResponse
-	5, // [5:10] is the sub-list for method output_type
-	0, // [0:5] is the sub-list for method input_type
+	0, // 2: glowloom.canvas.CanvasRuntime.Materialize:input_type -> glowloom.canvas.ComputeRequest
+	0, // 3: glowloom.canvas.CanvasRuntime.PreparePositions:input_type -> glowloom.canvas.ComputeRequest
+	0, // 4: glowloom.canvas.CanvasRuntime.Rename:input_type -> glowloom.canvas.ComputeRequest
+	0, // 5: glowloom.canvas.CanvasRuntime.Commands:input_type -> glowloom.canvas.ComputeRequest
+	2, // 6: glowloom.canvas.CanvasRuntime.CheckHealth:input_type -> glowloom.canvas.HealthRequest
+	1, // 7: glowloom.canvas.CanvasRuntime.Initialize:output_type -> glowloom.canvas.ComputeResponse
+	1, // 8: glowloom.canvas.CanvasRuntime.Prepare:output_type -> glowloom.canvas.ComputeResponse
+	1, // 9: glowloom.canvas.CanvasRuntime.Materialize:output_type -> glowloom.canvas.ComputeResponse
+	1, // 10: glowloom.canvas.CanvasRuntime.PreparePositions:output_type -> glowloom.canvas.ComputeResponse
+	1, // 11: glowloom.canvas.CanvasRuntime.Rename:output_type -> glowloom.canvas.ComputeResponse
+	1, // 12: glowloom.canvas.CanvasRuntime.Commands:output_type -> glowloom.canvas.ComputeResponse
+	3, // 13: glowloom.canvas.CanvasRuntime.CheckHealth:output_type -> glowloom.canvas.HealthResponse
+	7, // [7:14] is the sub-list for method output_type
+	0, // [0:7] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name

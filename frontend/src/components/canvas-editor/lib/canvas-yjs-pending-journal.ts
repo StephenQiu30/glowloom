@@ -1,6 +1,9 @@
-import type {
-  CollaborationScope,
-  RecoveryRecord,
+import {
+  restorePositionRecord,
+  type JournalWriter,
+  type PositionRecord,
+  type CollaborationScope,
+  type RecoveryRecord,
 } from "@glowloom/canvas/session";
 import type { ServiceGraph } from "@glowloom/canvas/service-document";
 import { claimCanvasJournal } from "./canvas-journal-lease.ts";
@@ -29,6 +32,8 @@ export type CanvasPendingJournal = {
   record?: Record;
   remaining: number;
   put(record: Record): Promise<void>;
+  positions?: JournalWriter<ServiceGraph>["positions"];
+  clear?(scope: CollaborationScope, generation: number): Promise<void>;
   close(finalWrite?: Promise<unknown>): Promise<void>;
 };
 export type CanvasPendingJournalFactory = (
@@ -63,7 +68,7 @@ function pendingEntries(entries: JournalEntry[]) {
     );
 }
 function validate(
-  record: Record,
+  record: Record | PositionRecord<ServiceGraph>,
   identity: CanvasPendingIdentity,
   sessionId?: string,
 ) {
@@ -91,6 +96,9 @@ function validate(
       !uuid.test(record.inFlight.updateId))
   )
     throw new Error("本机草稿提交身份无效");
+  return validatedBytes(record);
+}
+function validatedBytes(record: unknown) {
   const visit = (value: unknown): void => {
     if (
       value === null ||
@@ -120,14 +128,15 @@ function validate(
     }
   };
   visit(record);
-  if (
-    new TextEncoder().encode(JSON.stringify(record)).byteLength >
-    16 * 1024 * 1024
-  )
-    throw new Error("本机草稿超过存储上限");
+  const bytes = new TextEncoder().encode(JSON.stringify(record)).byteLength;
+  if (bytes > 16 * 1024 * 1024) throw new Error("本机草稿超过存储上限");
+  return bytes;
 }
 
-type Stored = JournalEntry & { namespace: string };
+type StoredPosition = { base: Blob; patch: PositionRecord<ServiceGraph> };
+type Stored = (JournalEntry | { id: string; position: StoredPosition }) & {
+  namespace: string;
+};
 // Only an unfinished open or close in this page can defer another opener.
 const preparingJournals = new Map<string, Promise<void>>();
 const retiringJournals = new Map<string, Promise<void>>();
@@ -208,17 +217,33 @@ async function transact<T>(
     db.close();
   }
 }
+function writeIndexed(entry: Stored | undefined, remove?: string) {
+  return transact<void>("readwrite", (store) => {
+    if (entry) store.put(entry);
+    if (remove) store.delete(remove);
+  });
+}
 const indexedStore: CanvasPendingStore = {
-  list(namespace) {
-    return transact<Stored[]>("readonly", (store) =>
+  async list(namespace) {
+    const entries = await transact<Stored[]>("readonly", (store) =>
       store.index("namespace").getAll(namespace),
     );
+    const result: JournalEntry[] = [];
+    for (const entry of entries) {
+      if ("position" in entry) {
+        const { base, patch } = entry.position;
+        if (!(base instanceof Blob) || base.size > 12 * 1024 * 1024)
+          throw new Error("本机草稿内容无效");
+        result.push({
+          id: entry.id,
+          record: restorePositionRecord(await base.text(), patch),
+        });
+      } else result.push(entry);
+    }
+    return result;
   },
   async commit(namespace, { entry, remove }) {
-    await transact("readwrite", (store) => {
-      if (entry) store.put({ ...entry, namespace });
-      if (remove) store.delete(remove);
-    });
+    await writeIndexed(entry ? { ...entry, namespace } : undefined, remove);
   },
 };
 
@@ -296,6 +321,43 @@ export async function openCanvasPendingJournal(
   let hasEntry = !!selected;
   let latestGeneration = record?.generation ?? -1;
   const owned = release;
+  const enqueue = (
+    scope: CollaborationScope,
+    generation: number,
+    copy: Record | null,
+    position?: StoredPosition,
+  ) => {
+    const target = storageKey(namespace, scope);
+    const write = queue
+      .catch(() => {})
+      .then(async () => {
+        if (generation < latestGeneration) return;
+        // A remote edit in a clean tab cannot retire another tab's draft.
+        // Check inside the queue so a preceding local put still gets cleared.
+        if (!copy && !position && !hasEntry) {
+          latestGeneration = generation;
+          return;
+        }
+        // A legacy partial handoff could leave another record with distinct input.
+        const id = storedID && otherEntries.has(target) ? storedID : target;
+        const previousID = storedID ?? id;
+        const remove =
+          (copy || position) && previousID === id ? undefined : previousID;
+        if (position) {
+          await writeIndexed({ namespace, id, position }, remove);
+        } else {
+          await store.commit(namespace, {
+            entry: copy ? { id, record: copy } : undefined,
+            remove,
+          });
+        }
+        if (copy || position) storedID = id;
+        hasEntry = !!(copy || position);
+        latestGeneration = generation;
+      });
+    queue = write;
+    return write;
+  };
   return {
     sessionId,
     record: record && structuredClone(record),
@@ -304,34 +366,46 @@ export async function openCanvasPendingJournal(
       if (closed) return Promise.reject(new Error("本机草稿会话已关闭"));
       validate(value, identity, sessionId);
       const { generation } = value;
-      const target = storageKey(namespace, value.scope);
+
       const copy = hasCanvasPendingIntent(value)
         ? structuredClone(value)
         : null;
-      const write = queue
-        .catch(() => {})
-        .then(async () => {
-          if (generation < latestGeneration) return;
-          // A remote edit in a clean tab cannot retire another tab's draft.
-          // Check inside the queue so a preceding local put still gets cleared.
-          if (!copy && !hasEntry) {
-            latestGeneration = generation;
-            return;
-          }
-          // A legacy partial handoff could leave another record with distinct input.
-          const id = storedID && otherEntries.has(target) ? storedID : target;
-          const entry = copy ? { id, record: copy } : undefined;
-          const previousID = storedID ?? id;
-          await store.commit(namespace, {
-            entry,
-            remove: previousID === entry?.id ? undefined : previousID,
-          });
-          if (entry) storedID = entry.id;
-          hasEntry = !!entry;
-          latestGeneration = generation;
-        });
-      queue = write;
-      return write;
+      return enqueue(value.scope, generation, copy);
+    },
+    positions(initial, snapshot) {
+      // IndexedDB can retain a reference to an immutable Blob across commits.
+      // Validate the shared base once. Unsupported stores use full v2 records.
+      if (store !== indexedStore || typeof Blob === "undefined") return;
+      try {
+        if (initial.update.length + validatedBytes(snapshot) > 13 * 1024 * 1024)
+          return;
+      } catch {
+        return;
+      }
+      const base = new Blob([initial.update]);
+      return async (patch) => {
+        if (closed) throw new Error("本机草稿会话已关闭");
+        if (
+          patch.scope.epoch !== initial.epoch ||
+          validate(patch, identity, sessionId) > 2 * 1024 * 1024
+        )
+          throw new Error("本机草稿内容无效");
+        return enqueue(patch.scope, patch.generation, null, { base, patch });
+      };
+    },
+    async clear(scope, generation) {
+      if (closed) throw new Error("本机草稿会话已关闭");
+      if (
+        scope.origin !== identity.origin ||
+        scope.actorKey !== `USER:${identity.actorID}` ||
+        scope.canvasId !== identity.canvasID ||
+        scope.sessionId !== sessionId ||
+        !uuid.test(scope.epoch) ||
+        !Number.isSafeInteger(generation) ||
+        generation < 0
+      )
+        throw new Error("本机草稿身份无效");
+      return enqueue(scope, generation, null);
     },
     close(finalWrite) {
       if (closing) return closing;

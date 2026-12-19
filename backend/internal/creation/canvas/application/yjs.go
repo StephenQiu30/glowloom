@@ -30,6 +30,9 @@ type YjsBinding struct {
 
 // YjsState is read atomically with its business projection.
 type YjsState struct {
+	CheckpointID   uuid.UUID      `json:"-"`
+	PositionTail   [][]byte       `json:"-"`
+	PositionAnchor PositionAnchor `json:"-"`
 	// CommandDocument is the same transaction native view used for semantic validation.
 	CommandDocument  domain.Document `json:"-"`
 	RestorationNodes []NodeDTO       `json:"-"`
@@ -121,7 +124,7 @@ type YjsRuntime interface {
 // YjsStore owns authoritative permission checks and atomic acceptance.
 type YjsStore interface {
 	ReadYjsHead(context.Context, identity.Principal, uuid.UUID) (YjsHead, error)
-	ReadYjsDeltas(context.Context, identity.Principal, uuid.UUID, uuid.UUID, Revision, Revision, YjsHead) ([]YjsDelta, error)
+	ReadYjsDeltas(context.Context, identity.Principal, uuid.UUID, YjsDeltaRange) ([]YjsDelta, error)
 	LoadYjs(context.Context, identity.Principal, uuid.UUID) (YjsState, error)
 	InitializeYjs(context.Context, identity.Principal, YjsState, YjsCandidate) (YjsState, error)
 	CommitYjs(context.Context, identity.Principal, YjsState, YjsUpdate, *YjsCandidate, string) (YjsReceipt, error)
@@ -135,8 +138,9 @@ func (e *YjsRejection) Error() string { return e.Code }
 
 // YjsService coordinates prepare outside locks and commit under the durable fence.
 type YjsService struct {
-	store   YjsStore
-	runtime YjsRuntime
+	positions positionHeads
+	store     YjsStore
+	runtime   YjsRuntime
 }
 
 // NewYjsService injects authority and isolated computation.
@@ -156,12 +160,22 @@ func (s *YjsService) Head(ctx context.Context, a identity.Principal, id uuid.UUI
 	return s.store.ReadYjsHead(ctx, a, id)
 }
 
+// YjsDeltaRange binds the caller's projection and wire capabilities to the
+// exact head already observed by this connection.
+type YjsDeltaRange struct {
+	Epoch                 uuid.UUID
+	FromSeq, FromRevision Revision
+	Head                  YjsHead
+	Positions             bool
+}
+
 // YjsProjectionDelta carries the persisted graph changes for one accepted update.
 type YjsProjectionDelta struct {
-	FromRevision Revision    `json:"fromRevision"`
-	Document     DocumentDTO `json:"document"`
-	RemovedNodes []uuid.UUID `json:"removedNodes,omitempty"`
-	RemovedEdges []uuid.UUID `json:"removedEdges,omitempty"`
+	Positions    []domain.PositionChange `json:"positions,omitempty"`
+	FromRevision Revision                `json:"fromRevision"`
+	Document     DocumentDTO             `json:"document"`
+	RemovedNodes []uuid.UUID             `json:"removedNodes,omitempty"`
+	RemovedEdges []uuid.UUID             `json:"removedEdges,omitempty"`
 }
 
 // YjsDelta pairs the accepted causal update and its authoritative projection changes.
@@ -173,18 +187,26 @@ type YjsDelta struct {
 }
 
 // Deltas returns an authorized contiguous range, or nil when a snapshot is required.
-func (s *YjsService) Deltas(ctx context.Context, a identity.Principal, id, epoch uuid.UUID, seq, revision Revision, head YjsHead) ([]YjsDelta, error) {
-	return s.store.ReadYjsDeltas(ctx, a, id, epoch, seq, revision, head)
+func (s *YjsService) Deltas(ctx context.Context, a identity.Principal, id uuid.UUID, span YjsDeltaRange) ([]YjsDelta, error) {
+	return s.store.ReadYjsDeltas(ctx, a, id, span)
 }
 
 // Load returns an authorized atomic state and projection.
 func (s *YjsService) Load(ctx context.Context, a identity.Principal, id uuid.UUID) (YjsState, error) {
-	return s.store.LoadYjs(ctx, a, id)
+	return s.loadSnapshot(ctx, a, id, true)
+}
+
+func (s *YjsService) loadSnapshot(ctx context.Context, a identity.Principal, id uuid.UUID, warm bool) (YjsState, error) {
+	raw, err := s.store.LoadYjs(ctx, a, id)
+	if err != nil {
+		return YjsState{}, err
+	}
+	return s.prepareSnapshot(ctx, raw, warm)
 }
 
 // Initialize converts a revision-fenced document exactly once.
 func (s *YjsService) Initialize(ctx context.Context, a identity.Principal, id uuid.UUID, revision Revision) (YjsState, error) {
-	base, err := s.store.LoadYjs(ctx, a, id)
+	base, err := s.Load(ctx, a, id)
 	if err != nil {
 		return YjsState{}, err
 	}
@@ -219,9 +241,12 @@ func (s *YjsService) Initialize(ctx context.Context, a identity.Principal, id uu
 	}
 	initialized, err := s.store.InitializeYjs(commitCtx, a, base, candidate)
 	if !errors.Is(err, ErrYjsContention) {
-		return initialized, err
+		if err != nil {
+			return YjsState{}, err
+		}
+		return s.prepareSnapshot(ctx, initialized, true)
 	}
-	current, err := s.store.LoadYjs(ctx, a, id)
+	current, err := s.Load(ctx, a, id)
 	if err != nil {
 		return YjsState{}, err
 	}
@@ -272,12 +297,27 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 		if receipt != nil {
 			return *receipt, nil
 		}
-		base, err := s.store.LoadYjs(ctx, a, id)
+		move := mayMove(update)
+		var before uuid.UUID
+		if move {
+			if result, handled, e := s.tryPositions(ctx, a, s.positions.get(id), update); handled || e != nil {
+				return result, e
+			}
+			// A miss may have retired this exact checkpoint. Remember the
+			// surviving identity to avoid preparing an unsupported edit twice.
+			before = s.positions.get(id).CheckpointID
+		}
+		base, err := s.loadSnapshot(ctx, a, id, move)
 		if err != nil {
 			return YjsReceipt{}, err
 		}
 		if len(base.State) == 0 {
 			return YjsReceipt{}, ErrYjsNotEnabled
+		}
+		if move && base.CheckpointID != before {
+			if result, handled, e := s.tryPositions(ctx, a, s.positions.get(id), update); handled || e != nil {
+				return result, e
+			}
 		}
 		code := ""
 		var candidate *YjsCandidate

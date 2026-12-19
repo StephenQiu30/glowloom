@@ -44,9 +44,6 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 		return 0, &domain.OperationError{Code: "revision_limit"}
 	}
 	p, id := doc.ProjectID, doc.ID
-	// A Yjs update identity is scoped to actor/session/epoch. Audit identities
-	// must not accidentally collapse two sessions that reuse the same UUID.
-	key := uuid.NewSHA1(input.UpdateID, []byte(a.ID.String()+input.SessionID.String()+input.Epoch.String())).String()
 	operations, candidate := plan.Operations, plan.Outcome
 	if !input.StoryboardCommand && domain.StoryboardContentChanged(doc, candidate.Document) {
 		return 0, &domain.OperationError{Code: "protected_storyboard"}
@@ -105,6 +102,18 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 	if err := saveInputs(tx, a.ID, candidate.Inputs); err != nil {
 		return 0, err
 	}
+	candidate.Document = updated
+	plan.Outcome = candidate
+	return s.recordProjection(ctx, tx, a, doc, input, plan, refs)
+}
+
+func (s *Store) recordProjection(ctx context.Context, tx *gorm.DB, a identity.Principal, doc domain.Document, input application.YjsUpdate, plan application.YjsProjection, refs []uuid.UUID) (int64, error) {
+	// A Yjs update identity is scoped to actor/session/epoch. Audit identities
+	// must not accidentally collapse two sessions that reuse the same UUID.
+	key := uuid.NewSHA1(input.UpdateID, []byte(a.ID.String()+input.SessionID.String()+input.Epoch.String())).String()
+	operations, candidate := plan.Operations, plan.Outcome
+	updated := candidate.Document
+	id, p := doc.ID, doc.ProjectID
 	if len(candidate.Effects) > 0 {
 		presentation, err := s.presentation(tx, a, p)
 		if err != nil {
@@ -145,9 +154,6 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 		tooLarge = storedBytes > maxMediaReferencePayloadBytes
 	}
 	if tooLarge {
-		if err := tx.RollbackTo("yjs_projection").Error; err != nil {
-			return 0, err
-		}
 		return 0, &domain.OperationError{Code: "operation_too_large"}
 	}
 	if err := tx.Exec(`INSERT INTO canvas.command_log(id,document_id,revision,commands,create_by,op_id,base_revision,operation_version,client_id) VALUES(?,?,?,?::jsonb,?,?,?,1,?)`, uuid.New(), id, updated.Revision, string(body), a.ID, key, doc.Revision, input.SessionID).Error; err != nil {

@@ -19,21 +19,27 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CanvasRuntime_Initialize_FullMethodName  = "/glowloom.canvas.CanvasRuntime/Initialize"
-	CanvasRuntime_Prepare_FullMethodName     = "/glowloom.canvas.CanvasRuntime/Prepare"
-	CanvasRuntime_Rename_FullMethodName      = "/glowloom.canvas.CanvasRuntime/Rename"
-	CanvasRuntime_Commands_FullMethodName    = "/glowloom.canvas.CanvasRuntime/Commands"
-	CanvasRuntime_CheckHealth_FullMethodName = "/glowloom.canvas.CanvasRuntime/CheckHealth"
+	CanvasRuntime_Initialize_FullMethodName       = "/glowloom.canvas.CanvasRuntime/Initialize"
+	CanvasRuntime_Prepare_FullMethodName          = "/glowloom.canvas.CanvasRuntime/Prepare"
+	CanvasRuntime_Materialize_FullMethodName      = "/glowloom.canvas.CanvasRuntime/Materialize"
+	CanvasRuntime_PreparePositions_FullMethodName = "/glowloom.canvas.CanvasRuntime/PreparePositions"
+	CanvasRuntime_Rename_FullMethodName           = "/glowloom.canvas.CanvasRuntime/Rename"
+	CanvasRuntime_Commands_FullMethodName         = "/glowloom.canvas.CanvasRuntime/Commands"
+	CanvasRuntime_CheckHealth_FullMethodName      = "/glowloom.canvas.CanvasRuntime/CheckHealth"
 )
 
 // CanvasRuntimeClient is the client API for CanvasRuntime service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// CanvasRuntime provides stateless Yjs candidate computation over gRPC.
+// CanvasRuntime computes Yjs candidates. Only committed checkpoints are authoritative.
 type CanvasRuntimeClient interface {
 	Initialize(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	Prepare(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
+	// Rebuild an exact checkpoint and optionally index its placements.
+	Materialize(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
+	// A miss or non-position update delegates to the general Prepare path.
+	PreparePositions(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	Rename(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	Commands(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
@@ -61,6 +67,26 @@ func (c *canvasRuntimeClient) Prepare(ctx context.Context, in *ComputeRequest, o
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ComputeResponse)
 	err := c.cc.Invoke(ctx, CanvasRuntime_Prepare_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasRuntimeClient) Materialize(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ComputeResponse)
+	err := c.cc.Invoke(ctx, CanvasRuntime_Materialize_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *canvasRuntimeClient) PreparePositions(ctx context.Context, in *ComputeRequest, opts ...grpc.CallOption) (*ComputeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ComputeResponse)
+	err := c.cc.Invoke(ctx, CanvasRuntime_PreparePositions_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -101,10 +127,14 @@ func (c *canvasRuntimeClient) CheckHealth(ctx context.Context, in *HealthRequest
 // All implementations must embed UnimplementedCanvasRuntimeServer
 // for forward compatibility.
 //
-// CanvasRuntime provides stateless Yjs candidate computation over gRPC.
+// CanvasRuntime computes Yjs candidates. Only committed checkpoints are authoritative.
 type CanvasRuntimeServer interface {
 	Initialize(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	Prepare(context.Context, *ComputeRequest) (*ComputeResponse, error)
+	// Rebuild an exact checkpoint and optionally index its placements.
+	Materialize(context.Context, *ComputeRequest) (*ComputeResponse, error)
+	// A miss or non-position update delegates to the general Prepare path.
+	PreparePositions(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	Rename(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	Commands(context.Context, *ComputeRequest) (*ComputeResponse, error)
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
@@ -123,6 +153,12 @@ func (UnimplementedCanvasRuntimeServer) Initialize(context.Context, *ComputeRequ
 }
 func (UnimplementedCanvasRuntimeServer) Prepare(context.Context, *ComputeRequest) (*ComputeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Prepare not implemented")
+}
+func (UnimplementedCanvasRuntimeServer) Materialize(context.Context, *ComputeRequest) (*ComputeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Materialize not implemented")
+}
+func (UnimplementedCanvasRuntimeServer) PreparePositions(context.Context, *ComputeRequest) (*ComputeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PreparePositions not implemented")
 }
 func (UnimplementedCanvasRuntimeServer) Rename(context.Context, *ComputeRequest) (*ComputeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Rename not implemented")
@@ -186,6 +222,42 @@ func _CanvasRuntime_Prepare_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(CanvasRuntimeServer).Prepare(ctx, req.(*ComputeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasRuntime_Materialize_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ComputeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasRuntimeServer).Materialize(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasRuntime_Materialize_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasRuntimeServer).Materialize(ctx, req.(*ComputeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CanvasRuntime_PreparePositions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ComputeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CanvasRuntimeServer).PreparePositions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CanvasRuntime_PreparePositions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CanvasRuntimeServer).PreparePositions(ctx, req.(*ComputeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -258,6 +330,14 @@ var CanvasRuntime_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Prepare",
 			Handler:    _CanvasRuntime_Prepare_Handler,
+		},
+		{
+			MethodName: "Materialize",
+			Handler:    _CanvasRuntime_Materialize_Handler,
+		},
+		{
+			MethodName: "PreparePositions",
+			Handler:    _CanvasRuntime_PreparePositions_Handler,
 		},
 		{
 			MethodName: "Rename",

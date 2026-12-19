@@ -46,14 +46,9 @@ export function canvasEdgeReferenceFiles(
   );
 }
 
-/** UI references identify source nodes, while document edges may bind several files or ports. */
-export function buildConnectedNodeMap(
-  nodes: CanvasNodeData[],
-  connections: CanvasConnection[],
-) {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const sourcesByTarget = new Map<string, Map<string, CanvasNodeData>>();
-  const ordinalsByTarget = new Map<string, Map<string, Map<string, number>>>();
+// Port order depends on the connection list only. Reuse this index while
+// dragging, including for sources whose targets are outside the viewport.
+export function indexCanvasInputs(connections: CanvasConnection[]) {
   const ordered = connections.toSorted((left, right) => {
     const a = left.documentData;
     const b = right.documentData;
@@ -64,14 +59,46 @@ export function buildConnectedNodeMap(
       a.order - b.order
     );
   });
+
+  const incoming = new Map<string, CanvasConnection[]>();
+  for (const edge of ordered) {
+    const rows = incoming.get(edge.toNodeId);
+    if (rows) rows.push(edge);
+    else incoming.set(edge.toNodeId, [edge]);
+  }
+  // Config ownership follows document order, independently of port order.
+  const targets = new Map<string, string[]>();
+  for (const { fromNodeId, toNodeId } of connections) {
+    const ids = targets.get(fromNodeId);
+    if (ids) ids.push(toNodeId);
+    else targets.set(fromNodeId, [toNodeId]);
+  }
+  return { incoming, targets };
+}
+
+export function buildConnectedNodeMap(
+  nodes: CanvasNodeData[],
+  connections: CanvasConnection[],
+) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const result = new Map<string, CanvasNodeData[]>();
+  for (const [target, edges] of indexCanvasInputs(connections).incoming) {
+    const values = projectSources(byId, edges);
+    if (values.length) result.set(target, values);
+  }
+  return result;
+}
+
+/** A source may bind several files or ports on the same target. */
+function projectSources(
+  byId: ReadonlyMap<string, CanvasNodeData>,
+  ordered: CanvasConnection[],
+) {
+  const sources = new Map<string, CanvasNodeData>();
+  const byKind = new Map<string, Map<string, number>>();
   for (const connection of ordered) {
     const source = byId.get(connection.fromNodeId);
     if (!source) continue;
-    let sources = sourcesByTarget.get(connection.toNodeId);
-    if (!sources) {
-      sources = new Map();
-      sourcesByTarget.set(connection.toNodeId, sources);
-    }
     let projection = source.referenceProjection;
     const edge = connection.documentData;
     const port = edge && canvasInputPort(edge.toPortId);
@@ -84,11 +111,6 @@ export function buildConnectedNodeMap(
         port.source === "audio")
     ) {
       const kind = port.source;
-      let byKind = ordinalsByTarget.get(connection.toNodeId);
-      if (!byKind) {
-        byKind = new Map();
-        ordinalsByTarget.set(connection.toNodeId, byKind);
-      }
       let ordinals = byKind.get(kind);
       if (!ordinals) {
         ordinals = new Map();
@@ -123,12 +145,7 @@ export function buildConnectedNodeMap(
         projection ? { ...source, referenceProjection: projection } : source,
       );
   }
-  return new Map(
-    [...sourcesByTarget].map(([targetId, sources]) => [
-      targetId,
-      [...sources.values()],
-    ]),
-  );
+  return [...sources.values()];
 }
 
 // All nodes in a projection share the same ordered input ports and config
@@ -136,15 +153,33 @@ export function buildConnectedNodeMap(
 export function buildCanvasReferenceIndex(
   nodes: CanvasNodeData[],
   connections: CanvasConnection[],
+  { incoming, targets } = indexCanvasInputs(connections),
+  byId = new Map(nodes.map((node) => [node.id, node])),
 ) {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const configs = new Map<string, CanvasNodeData>();
-  for (const edge of connections) {
-    const target = byId.get(edge.toNodeId);
-    if (target?.type === CanvasNodeType.Config && !configs.has(edge.fromNodeId))
-      configs.set(edge.fromNodeId, target);
-  }
-  return { connected: buildConnectedNodeMap(nodes, connections), configs };
+  const configs = {
+    get(id: string) {
+      for (const targetId of targets.get(id) ?? []) {
+        const target = byId.get(targetId);
+        if (target?.type === CanvasNodeType.Config) return target;
+      }
+    },
+  };
+  // Resolve references only when an editor, panel or operation asks for a
+  // target. The projection is scoped to this immutable node list.
+  const cache = new Map<string, CanvasNodeData[]>();
+  const connected = {
+    get(id: string) {
+      const edges = incoming.get(id);
+      if (!edges) return;
+      let values = cache.get(id);
+      if (!values) {
+        values = projectSources(byId, edges);
+        cache.set(id, values);
+      }
+      return values.length ? values : undefined;
+    },
+  };
+  return { connected, configs };
 }
 
 export type CanvasReferenceIndex = ReturnType<typeof buildCanvasReferenceIndex>;
