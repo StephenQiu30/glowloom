@@ -5088,7 +5088,9 @@ it("两端同时松手时，合并另一节点的坐标保留未确认的本地�
   const before = readCanvasDocument<ServiceGraph>(remote);
   const after = structuredClone(before);
   const position = { x: 250, y: 18 };
-  after.graph.nodes.find((n) => n.id === peer.id)!.position = position;
+  const peerIndex = after.graph.nodes.findIndex((node) => node.id === peer.id);
+  expect(peerIndex).toBeGreaterThanOrEqual(0);
+  after.graph.nodes[peerIndex].position = position;
   const vector = Y.encodeStateVector(remote);
   applyCanvasChanges(remote, before, after);
   const update = Buffer.from(Y.encodeStateAsUpdate(remote, vector)).toString(
