@@ -10,6 +10,7 @@ import {
   createCanvasDocument,
   inspectCanvasDocument,
   readCanvasDocument,
+  readMovedNodes,
   validateCanvasTransition,
 } from '../../../document/model.js';
 import {
@@ -189,11 +190,17 @@ interface DecodedBaselineIndex {
 }
 
 const BASELINE_CACHE_MAX = 16;
+// A large drag normally produces a different head every time. Do not pin
+// sixteen generations of decoded rich text and bindings in the runtime.
+const MAX_CACHED_STATE_BYTES = 512 * 1024;
 const baselineIndexCache = new Map<string, DecodedBaselineIndex>();
 
-function decodeBaselineIndex(state: Uint8Array): DecodedBaselineIndex {
-  const key = digest(state);
-  const cached = baselineIndexCache.get(key);
+function decodeBaselineIndex(
+  state: Uint8Array,
+  doc: Y.Doc,
+): DecodedBaselineIndex {
+  const key = state.byteLength <= MAX_CACHED_STATE_BYTES ? digest(state) : '';
+  const cached = key && baselineIndexCache.get(key);
   if (cached) {
     // Refresh LRU order.
     baselineIndexCache.delete(key);
@@ -220,7 +227,7 @@ function decodeBaselineIndex(state: Uint8Array): DecodedBaselineIndex {
       removedParents.add(`${item.id.client}:${item.id.clock}`);
     }
   }
-  const stateVector = Y.encodeStateVectorFromUpdate(state);
+  const stateVector = Y.encodeStateVector(doc);
   const known = Y.decodeStateVector(stateVector);
   const entry: DecodedBaselineIndex = {
     structs: baseline.structs,
@@ -229,6 +236,7 @@ function decodeBaselineIndex(state: Uint8Array): DecodedBaselineIndex {
     stateVector,
     known,
   };
+  if (!key) return entry;
   baselineIndexCache.set(key, entry);
   if (baselineIndexCache.size > BASELINE_CACHE_MAX) {
     const oldest = baselineIndexCache.keys().next().value;
@@ -408,8 +416,7 @@ export async function computeCandidate(
   } catch {
     throw fail('INVALID_UPDATE');
   }
-  const baselineIndex = decodeBaselineIndex(state);
-  rejectDeletedTargets(baselineIndex, incomingDecoded);
+  let baselineVector: Uint8Array;
   const baseSeq = request.guardBaseSeq;
   if (baseSeq !== undefined && !isDecimal(baseSeq)) {
     throw fail('INVALID_WRITE_BASE');
@@ -419,10 +426,23 @@ export async function computeCandidate(
   let projection: ServiceDocument;
   let result: PrepareCandidateResult | undefined;
   let projectionBase: RuntimeDocument = request.document;
+  // Only reuse a detached projection within this candidate. Any non-placement
+  // transaction (including server label normalization) invalidates it.
+  let snapshot: ReturnType<typeof readCanvasDocument<ServiceGraph>> | undefined;
+  let appliedUpdate: Uint8Array;
+  const project = (doc: Y.Doc) =>
+    (snapshot ??= readCanvasDocument<ServiceGraph>(doc));
   const gate = new AdmissionGate({
     allowedRoots: ['canvas'],
     validateRoots: validateCanvasRoots,
     inspectDocument: doc => {
+      const baselineIndex = decodeBaselineIndex(state, doc);
+      rejectDeletedTargets(baselineIndex, incomingDecoded);
+      baselineVector = baselineIndex.stateVector;
+      snapshot = undefined;
+      doc.on('update', (_bytes, _origin, current, transaction) => {
+        snapshot = snapshot && readMovedNodes(current, transaction, snapshot);
+      });
       conflictTargets = observeConflictGroups(
         doc,
         state,
@@ -457,13 +477,16 @@ export async function computeCandidate(
       doc.transact(() => {
         // Media registries and node mentions use independent fields. Both
         // read the same input. The gate projects their writes afterwards.
-        const {graph} = readCanvasDocument<ServiceGraph>(doc);
+        const {graph} = project(doc);
         normalizeReferenceLabels(doc, graph, projectionBase, transition);
         normalizeNodeReferenceLabels(doc, graph, projectionBase, transition);
       });
+      // Encode from the integrated document before it is disposed, avoiding
+      // another decode of the complete state just to extract this delta.
+      appliedUpdate = Y.encodeStateAsUpdate(doc, baselineVector);
       return transition;
     },
-    project: readCanvasDocument,
+    project,
     authorize: async () => true,
     validate: async (snapshot, context) => {
       previous = context.previousGraph as ReturnType<typeof readCanvasDocument>;
@@ -484,10 +507,6 @@ export async function computeCandidate(
           typeof readCanvasDocument<ServiceGraph>
         >;
         requireSnapshotCapacity(candidate.state, projection);
-        const appliedUpdate = Y.diffUpdate(
-          candidate.state,
-          baselineIndex.stateVector,
-        );
         if (appliedUpdate.byteLength > MAX_UPDATE_BYTES) {
           throw fail('UPDATE_TOO_LARGE');
         }

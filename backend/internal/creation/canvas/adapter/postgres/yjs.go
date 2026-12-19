@@ -267,10 +267,12 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 				return reject("MAIN_CANVAS_MANAGED_BY_PROJECT")
 			}
 		}
-		operations, err := application.YjsProjectionOperations(doc, candidate.Projection)
+		var plan application.YjsProjection
 		restore := candidate.Transition != nil
 		if restore {
-			operations, err = yjsRestoration(tx, a.ID, doc, row, candidate)
+			plan, err = yjsRestoration(tx, a.ID, doc, row, candidate)
+		} else {
+			plan, err = application.EvaluateYjsProjection(doc, candidate.Projection)
 		}
 		if err != nil {
 			code := projectionBusinessCode(err)
@@ -285,21 +287,21 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		if candidate.Effect != "NO_CHANGE" && candidate.Effect != "CAUSAL_CHANGE" && candidate.Effect != "VISIBLE_CHANGE" {
 			return fmt.Errorf("invalid candidate effect")
 		}
-		if candidate.Effect == "NO_CHANGE" && (!reflect.DeepEqual(candidate.State, base.State) || len(operations) > 0 || candidate.Projection.Name != doc.Name) {
+		if candidate.Effect == "NO_CHANGE" && (!reflect.DeepEqual(candidate.State, base.State) || len(plan.Operations) > 0 || candidate.Projection.Name != doc.Name) {
 			return fmt.Errorf("inconsistent no-change candidate")
 		}
 		if err := recordYjsVersion(tx, doc, row.Epoch, a.ID, "accepted"); err != nil {
 			return err
 		}
 		revision := doc.Revision
-		if len(operations) > 0 {
+		if len(plan.Operations) > 0 {
 			if err := tx.SavePoint("yjs_projection").Error; err != nil {
 				return err
 			}
 			if err := tx.Exec(`SELECT set_config('glowloom.yjs_document_id',?,true)`, id.String()).Error; err != nil {
 				return err
 			}
-			revision, err = s.persistYjsProjection(ctx, tx, a, doc, input, operations, restore)
+			revision, err = s.persistYjsProjection(ctx, tx, a, doc, input, plan, restore)
 			if err != nil {
 				if code := projectionBusinessCode(err); code != "" {
 					if rollback := tx.RollbackTo("yjs_projection").Error; rollback != nil {

@@ -33,11 +33,24 @@ func pickFields(m map[string]any, keys ...string) map[string]any {
 // YjsProjectionOperations translates only the accepted editing surface. Applying
 // the result must reconstruct every candidate field; unsupported changes fail closed.
 func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domain.Operation, error) {
+	plan, err := EvaluateYjsProjection(before, after)
+	return plan.Operations, err
+}
+
+// YjsProjection pairs a validated diff with its exact result on the locked
+// document. An empty diff has no outcome to persist.
+type YjsProjection struct {
+	Operations []domain.Operation
+	Outcome    domain.OperationOutcome
+}
+
+// EvaluateYjsProjection checks the reconstructed graph once, before persistence.
+func EvaluateYjsProjection(before domain.Document, after DocumentDTO) (YjsProjection, error) {
 	if after.ID != before.ID || after.ProjectID != before.ProjectID || after.SchemaVersion != SchemaVersion || after.OperationVersion != OperationVersion || after.Revision != Revision(before.Revision) {
-		return nil, fmt.Errorf("invalid projection identity")
+		return YjsProjection{}, fmt.Errorf("invalid projection identity")
 	}
 	if after.Name == "" || strings.TrimSpace(after.Name) != after.Name || !utf8.ValidString(after.Name) || utf8.RuneCountInString(after.Name) > 128 || strings.ContainsRune(after.Name, 0) {
-		return nil, domain.ErrInvalidCommand
+		return YjsProjection{}, domain.ErrInvalidCommand
 	}
 	previous := Snapshot(before)
 	nodes := make(map[uuid.UUID]NodeDTO, len(previous.Nodes))
@@ -49,7 +62,7 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 	}
 	for _, n := range after.Nodes {
 		if _, exists := next[n.ID]; exists {
-			return nil, domain.ErrInvalidCommand
+			return YjsProjection{}, domain.ErrInvalidCommand
 		}
 		next[n.ID] = struct{}{}
 	}
@@ -58,7 +71,7 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 	}
 	for _, e := range after.Edges {
 		if _, exists := nextEdges[e.ID]; exists {
-			return nil, domain.ErrInvalidCommand
+			return YjsProjection{}, domain.ErrInvalidCommand
 		}
 		nextEdges[e.ID] = struct{}{}
 	}
@@ -166,22 +179,22 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 	}
 	if len(raw) == 0 {
 		if !sameProjection(previous, after) {
-			return nil, domain.ErrUnsupportedCommand
+			return YjsProjection{}, domain.ErrUnsupportedCommand
 		}
-		return []domain.Operation{}, nil
+		return YjsProjection{Operations: []domain.Operation{}}, nil
 	}
 	operations, err := decodeProjectionOperations(raw)
 	if err != nil {
-		return nil, err
+		return YjsProjection{}, err
 	}
 	applied, err := domain.ApplyOperations(before, operations)
 	if err != nil {
-		return nil, err
+		return YjsProjection{}, err
 	}
 	if !sameProjection(Snapshot(applied.Document), after) {
-		return nil, domain.ErrUnsupportedCommand
+		return YjsProjection{}, domain.ErrUnsupportedCommand
 	}
-	return operations, nil
+	return YjsProjection{Operations: operations, Outcome: applied}, nil
 }
 func sameProjection(a, b DocumentDTO) bool {
 	if len(a.Nodes) != len(b.Nodes) || len(a.Edges) != len(b.Edges) {

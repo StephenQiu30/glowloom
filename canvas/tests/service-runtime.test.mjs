@@ -634,3 +634,57 @@ test('clients cannot mint reference ordinals without an accepted connection', as
   );
   doc.destroy();
 });
+
+test('a placement delta replays the complete accepted state, including mixed edits', async () => {
+  for (const mixed of [false, true]) {
+    const req = request();
+    req.document.nodes = [
+      {
+        id: randomUUID(),
+        node_type: 'text',
+        node_action: 'resource',
+        title: '正文',
+        x: 0,
+        y: 0,
+        parent_id: null,
+        z_index: 1,
+        content_version: '1',
+        config: {format: 'tiptap', format_version: 1},
+      },
+    ];
+    const initial = await computeCandidate('initialize', req);
+    const doc = new Y.Doc();
+    const peer = new Y.Doc();
+    try {
+      for (const target of [doc, peer]) {
+        Y.applyUpdate(target, Buffer.from(initial.state, 'base64'));
+      }
+      const before = readCanvasDocument(doc);
+      const after = structuredClone(before);
+      after.graph.nodes[0].position = {x: 572, y: 142};
+      if (mixed) after.title = '新画布';
+      applyCanvasChanges(doc, before, after);
+      const vector = Y.encodeStateVector(peer);
+      const bytes = Y.encodeStateAsUpdate(doc, vector);
+      const result = await computeCandidate('prepare', {
+        ...req,
+        state: initial.state,
+        update: Buffer.from(bytes).toString('base64'),
+        updateId: randomUUID(),
+        payloadHash: digest(bytes),
+      });
+      const delta = Buffer.from(result.appliedUpdate, 'base64');
+      Y.applyUpdate(peer, delta);
+      assert.equal(
+        Buffer.from(Y.encodeStateAsUpdate(peer)).toString('base64'),
+        result.state,
+      );
+      assert.deepEqual(readCanvasDocument(peer), after);
+      assert.equal(result.projection.nodes[0].x, 572);
+      assert.equal(result.projection.name, after.title);
+    } finally {
+      doc.destroy();
+      peer.destroy();
+    }
+  }
+});

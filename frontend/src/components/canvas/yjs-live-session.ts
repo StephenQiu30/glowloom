@@ -1659,8 +1659,35 @@ export class CanvasYjsLiveSession {
     if (this.config.recoveryJournal !== false) {
       // A new edit needs its own record. Save notifications share the write
       // started by the session, and incoming batches persist at their boundary.
+      const generation = session.generation;
+      const savePending = () => {
+        // An online move freezes in the next microtask. Let the frozen batch
+        // own the journal write instead of cloning the graph twice. If hashing
+        // stalls or drain is blocked, still protect the pending generation.
+        if (
+          !this.committingMove ||
+          !this.online ||
+          !this.permitted ||
+          this.draining ||
+          session.inFlight ||
+          session.sealed ||
+          released
+        )
+          return session.protect();
+        return new Promise<void>((resolve) => setTimeout(resolve, 16)).then(
+          () => {
+            if (
+              this.disposed ||
+              this.session !== session ||
+              session.generation !== generation
+            )
+              return false;
+            return session.protect();
+          },
+        );
+      };
       const write =
-        released || protection === undefined ? session.protect() : protection;
+        released || protection === undefined ? savePending() : protection;
       void write?.then(() => {
         if (!this.disposed && this.session === session) this.emit();
       });

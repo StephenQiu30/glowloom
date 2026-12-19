@@ -45,13 +45,17 @@ func dragProjection(t testing.TB, size int) (domain.Document, canvas.DocumentDTO
 
 func TestYjsDragPreservesUnchangedFieldsAndRejectsHiddenEdits(t *testing.T) {
 	before, remote := dragProjection(t, 5)
-	ops, err := canvas.YjsProjectionOperations(before, remote)
+	plan, err := canvas.EvaluateYjsProjection(before, remote)
+	ops := plan.Operations
 	if err != nil || len(ops) != 1 {
 		t.Fatalf("move operations=%d err=%v", len(ops), err)
 	}
 	out, err := domain.ApplyOperations(before, ops)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(plan.Outcome, out) {
+		t.Fatal("projection changed the validated operation outcome")
 	}
 	if out.Document.Nodes[0].X != 572 || out.Document.Nodes[0].Y != 142 || !reflect.DeepEqual(out.Document.Edges, before.Edges) {
 		t.Fatal("move did not preserve the graph")

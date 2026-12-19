@@ -36,7 +36,7 @@ type projectionLog struct {
 
 // persistYjsProjection runs under CommitYjs's row lock and transaction. Operations
 // describe a diff against that exact head; no client operation or rebase is accepted.
-func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identity.Principal, doc domain.Document, input application.YjsUpdate, operations []domain.Operation, restore bool) (int64, error) {
+func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identity.Principal, doc domain.Document, input application.YjsUpdate, plan application.YjsProjection, restore bool) (int64, error) {
 	if doc.SchemaVersion != application.SchemaVersion {
 		return 0, domain.ErrGraphReadOnly
 	}
@@ -47,10 +47,7 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 	// A Yjs update identity is scoped to actor/session/epoch. Audit identities
 	// must not accidentally collapse two sessions that reuse the same UUID.
 	key := uuid.NewSHA1(input.UpdateID, []byte(a.ID.String()+input.SessionID.String()+input.Epoch.String())).String()
-	candidate, err := domain.ApplyOperations(doc, operations)
-	if err != nil {
-		return 0, err
-	}
+	operations, candidate := plan.Operations, plan.Outcome
 	if !input.StoryboardCommand && domain.StoryboardContentChanged(doc, candidate.Document) {
 		return 0, &domain.OperationError{Code: "protected_storyboard"}
 	}

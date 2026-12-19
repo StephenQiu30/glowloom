@@ -15,10 +15,10 @@ import (
 // yjsRestoration verifies Yjs undo against an accepted deletion by this actor.
 // It restores absent identities and unchanged detached memberships only. It never
 // transforms an operation stream or rewinds another actor's later field writes.
-func yjsRestoration(tx *gorm.DB, actor uuid.UUID, doc domain.Document, row yjsRow, candidate *application.YjsCandidate) ([]domain.Operation, error) {
+func yjsRestoration(tx *gorm.DB, actor uuid.UUID, doc domain.Document, row yjsRow, candidate *application.YjsCandidate) (application.YjsProjection, error) {
 	marker := candidate.Transition
 	if marker.Epoch != row.Epoch || int64(marker.SourceCommitSeq) != row.CommitSeq {
-		return nil, &domain.OperationError{Code: "review_stale"}
+		return application.YjsProjection{}, &domain.OperationError{Code: "review_stale"}
 	}
 	var logs []struct {
 		Revision int64
@@ -26,7 +26,7 @@ func yjsRestoration(tx *gorm.DB, actor uuid.UUID, doc domain.Document, row yjsRo
 		Commands []byte
 	}
 	if err := tx.Raw(`SELECT revision,create_by,commands FROM canvas.command_log WHERE document_id=? AND revision>? AND NOT is_delete ORDER BY revision DESC LIMIT 128`, doc.ID, max(int64(0), doc.Revision-128)).Scan(&logs).Error; err != nil {
-		return nil, err
+		return application.YjsProjection{}, err
 	}
 	// Most recent structural fact fences an earlier deletion from authorizing a
 	// later deletion by somebody else (including delete/restore/delete ABA).
@@ -34,7 +34,7 @@ func yjsRestoration(tx *gorm.DB, actor uuid.UUID, doc domain.Document, row yjsRo
 	for _, log := range logs {
 		var entry projectionLog
 		if json.Unmarshal(log.Commands, &entry) != nil {
-			return nil, &domain.OperationError{Code: "restoration_unavailable"}
+			return application.YjsProjection{}, &domain.OperationError{Code: "restoration_unavailable"}
 		}
 		ops := []domain.Operation{}
 		nodes, edges := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
@@ -121,10 +121,10 @@ func yjsRestoration(tx *gorm.DB, actor uuid.UUID, doc domain.Document, row yjsRo
 		}
 		applied, err := domain.ApplyOperations(doc, ops)
 		if err == nil && yjsEditableProjectionEqual(application.Snapshot(applied.Document), candidate.Projection) {
-			return ops, nil
+			return application.YjsProjection{Operations: ops, Outcome: applied}, nil
 		}
 	}
-	return nil, &domain.OperationError{Code: "restoration_unavailable"}
+	return application.YjsProjection{}, &domain.OperationError{Code: "restoration_unavailable"}
 }
 
 func yjsEditableProjectionEqual(a, b application.DocumentDTO) bool {

@@ -4673,6 +4673,35 @@ it.each(["expired credential", "page restoration"])(
     );
   },
 );
+it("在线松手后只归档冻结的提交，避免重复写入整图", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  try {
+    const graph = client.getSnapshot().document!;
+    const id = graph.nodes[0].id;
+    client.change(graph, false);
+    client.change(
+      {
+        ...graph,
+        nodes: graph.nodes.map((n) =>
+          n.id === id ? { ...n, position: { x: 777, y: 123 } } : n,
+        ),
+      },
+      true,
+      undefined,
+      client.getWriteBase(),
+      new Set([id]),
+    );
+    await retryAssertion(() => expect(f.journalActions).toContain("frozen"));
+    expect(f.journalActions).toEqual(["frozen"]);
+    expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
+      1,
+    );
+    expect(client.getSnapshot().dirty).toBe(true);
+  } finally {
+    await f.close(client);
+  }
+});
 it("sends a new ordinary edit and processes its authoritative snapshot and ACK while the journal is still writing", async () => {
   const f = await durableSessionFixture();
   const { client, sockets } = await f.open();
