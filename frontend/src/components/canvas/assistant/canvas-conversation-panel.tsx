@@ -1,31 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { hasCanvasOverlay } from "@/components/canvas-editor/lib/canvas-keyboard";
+import { isImeComposing } from "@/components/canvas-editor/runtime/lib/keyboard-event";
 import {
   GripHorizontal,
   Minimize2,
   PanelsTopLeft,
   PictureInPicture2,
   MessageSquarePlus,
-  Scan,
-  X,
 } from "lucide-react";
+import type { createCanvasAssistantAdoption } from "./canvas-assistant-adoption";
 import { CanvasConversationMenu } from "./canvas-conversation-menu";
 import { useConversationWindow } from "./canvas-conversation-window";
-import "./canvas-conversation.css";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
-import {
-  ConversationWorkspace,
-  type ConversationWorkspaceHandle,
-} from "@/components/conversations/conversation-workspace";
+import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
 import Link from "next/link";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";
@@ -37,10 +27,9 @@ import {
 export function CanvasConversationPanel({
   actorID,
   initialSession,
-  selection,
-  selectedNodeTitle,
+  contextIDs,
+  adoption,
   canvasMentions,
-  onClearSelection,
   sourceConversationHref,
   scopeID,
   projectID,
@@ -53,10 +42,9 @@ export function CanvasConversationPanel({
   onCanvasSceneApplied,
 }: CanvasConversationScope & {
   initialSession?: string;
-  selection?: import("@/components/conversations/use-conversation").CanvasSelection;
-  selectedNodeTitle?: string;
+  contextIDs: readonly string[];
+  adoption?: ReturnType<typeof createCanvasAssistantAdoption>;
   canvasMentions?: import("@/components/generation/reference-source").CanvasMentionContext;
-  onClearSelection?: () => void;
   sourceConversationHref?: string;
   writable: boolean;
   open: boolean;
@@ -67,17 +55,8 @@ export function CanvasConversationPanel({
     scene: import("@/components/conversations/conversation-state").ConversationCanvasSceneSync,
   ) => void;
 }) {
-  const [edit, setEdit] = useState<{
-    selection: typeof selection;
-    field: "framing" | "dialogue";
-  }>();
-  const field =
-    selection?.node_ids.length === 1 && edit?.selection === selection
-      ? edit?.field
-      : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const composer = useRef<ConversationWorkspaceHandle>(null);
   const windowState = useConversationWindow(panel, onWidthChange);
   const [session, setSession] = useState<string | null | undefined>(
     initialSession,
@@ -104,73 +83,30 @@ export function CanvasConversationPanel({
     return () => controller.abort();
   }, [actorID, scopeID, projectID, canvasID, initialSession, attempt]);
 
+  // Escape belongs to the focused assistant before Radix's document listener
+  // can dismiss the node generator. Its own menus still close first.
+  const collapse = useEffectEvent(onClose);
   useEffect(() => {
-    if (open) heading.current?.focus();
+    if (!open) return;
+    heading.current?.focus();
+    const onEscape = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.repeat ||
+        isImeComposing(event) ||
+        !(event.target instanceof Node) ||
+        !panel.current?.contains(event.target) ||
+        hasCanvasOverlay(document)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      collapse();
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
   }, [open]);
-
-  const selectionControls = selection && (
-    <div
-      className="canvas-conversation-selection"
-      role="group"
-      aria-label="画布选区"
-    >
-      <span className="canvas-selection-chip">
-        <Scan aria-hidden="true" />
-        <span className="truncate" title={selectedNodeTitle}>
-          {selection.node_ids.length === 1 && selectedNodeTitle
-            ? selectedNodeTitle
-            : `已选 ${selection.node_ids.length} 个节点`}
-        </span>
-        {onClearSelection && (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="清除选区"
-            title="清除选区"
-            onClick={() => {
-              onClearSelection();
-              if (writable && session !== undefined)
-                composer.current?.focusPrompt();
-              else heading.current?.focus();
-            }}
-          >
-            <X />
-          </Button>
-        )}
-      </span>
-      {selection.node_ids.length === 1 && writable && (
-        <Select
-          value={field ?? "review"}
-          onValueChange={(value) => {
-            setEdit(
-              value === "framing" || value === "dialogue"
-                ? { field: value, selection }
-                : undefined,
-            );
-          }}
-        >
-          <SelectTrigger size="sm" aria-label="选区任务">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent
-            position="popper"
-            align="start"
-            collisionPadding={12}
-            data-canvas-shortcuts-ignore
-          >
-            <SelectItem value="review">审阅节点</SelectItem>
-            <SelectItem value="framing">修改分镜景别</SelectItem>
-            <SelectItem value="dialogue">修改分镜对白</SelectItem>
-          </SelectContent>
-        </Select>
-      )}
-      {selection.node_ids.length > 32 && (
-        <p role="status" className="basis-full text-xs text-muted-foreground">
-          每次最多审阅 32 个节点，请缩小选区。
-        </p>
-      )}
-    </div>
-  );
 
   return (
     <section
@@ -183,17 +119,6 @@ export function CanvasConversationPanel({
       aria-labelledby="canvas-conversation-heading"
       className="canvas-conversation-panel absolute inset-0 z-[60] bg-card text-card-foreground"
       data-canvas-no-zoom
-      onKeyDown={(event) => {
-        if (
-          event.key !== "Escape" ||
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          !event.currentTarget.contains(event.target as Node)
-        )
-          return;
-        event.stopPropagation();
-        onClose();
-      }}
     >
       <ConversationResizeHandle
         controls="canvas-conversation-panel"
@@ -301,7 +226,6 @@ export function CanvasConversationPanel({
           </>
         )}
         <div className="canvas-conversation-body">
-          {(!writable || session === undefined) && selectionControls}
           {sourceConversationHref && (
             <Button asChild variant="outline" className="mb-2">
               <Link href={sourceConversationHref}>查看发起空间的原对话</Link>
@@ -333,9 +257,10 @@ export function CanvasConversationPanel({
             )
           ) : (
             <ConversationWorkspace
-              ref={composer}
               onLock={setLocked}
-              headerActions={selectionControls}
+              canvasContextIDs={contextIDs}
+              onAdoptResult={adoption?.adoptMedia}
+              onAdoptText={adoption?.adoptText}
               onSessionTitleChange={setSessionTitle}
               onAccepted={(id) => setSession(id)}
               onCanvasSceneApplied={onCanvasSceneApplied}
@@ -343,25 +268,8 @@ export function CanvasConversationPanel({
               projectID={projectID}
               canvasID={canvasID}
               sessionID={session ?? undefined}
-              enabled={!selection || selection.node_ids.length <= 32}
-              requiredPackage={
-                field
-                  ? {
-                      entry: "canvas",
-                      scope: "canvas-selection",
-                      delivery_kind: "shot-field",
-                    }
-                  : selection
-                    ? {
-                        entry: "canvas",
-                        scope: "canvas-selection",
-                        delivery_kind: "text",
-                      }
-                    : undefined
-              }
-              canvasSelection={selection}
               canvasMentions={canvasMentions}
-              shotField={field}
+              enabled
               writable={writable}
               panel="canvas"
               compactEntry

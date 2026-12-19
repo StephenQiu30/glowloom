@@ -1,3 +1,4 @@
+import { semanticNodeTitles } from "../lib/canvas-node-defaults.ts";
 import { containerKind } from "../lib/canvas-containers.ts";
 import type { CanvasNodeData } from "../types/canvas.ts";
 export const canvasSearchTypes = [
@@ -38,14 +39,61 @@ export function canvasNodeTypeLabel(type: string, node?: CanvasNodeData) {
 export function canvasNodeName(node: Pick<CanvasNodeData, "title">) {
   return node.title.trim() || "未命名节点";
 }
+/** Compute labels once for the entire document before any filtering or culling.
+ * Preserve authored titles (even when one already ends in an ordinal). */
+export function canvasDisplayNames(
+  nodes: readonly Pick<CanvasNodeData, "id" | "title" | "type">[],
+) {
+  const counts = new Map<string, number>();
+  for (const node of nodes) {
+    const title = canvasNodeName(node);
+    counts.set(title, (counts.get(title) ?? 0) + 1);
+  }
+  const next = new Map<string, number>();
+  const defaultOrdinals = new Map<string, number>();
+  const labels = new Map<string, string>();
+  for (const node of nodes) {
+    const title = canvasNodeName(node);
+    const type = canvasSearchType(node.type);
+    if (
+      type === "text" ||
+      type === "image" ||
+      type === "audio" ||
+      type === "video"
+    ) {
+      const label = canvasNodeTypeLabel(type);
+      if (title === semanticNodeTitles[label]) {
+        let ordinal = defaultOrdinals.get(label) ?? 1;
+        while (counts.has(`${label} ${ordinal}`)) ordinal++;
+        labels.set(node.id, `${label} ${ordinal}`);
+        defaultOrdinals.set(label, ordinal + 1);
+        continue;
+      }
+    }
+    if (counts.get(title) === 1) {
+      labels.set(node.id, title);
+      continue;
+    }
+    let ordinal = next.get(title) ?? 1;
+    while (counts.has(`${title} · ${ordinal}`)) ordinal++;
+    labels.set(node.id, `${title} · ${ordinal}`);
+    next.set(title, ordinal + 1);
+  }
+  return labels;
+}
+
 export function searchCanvasNodes(
   nodes: readonly CanvasNodeData[],
   query: string,
   type: CanvasSearchType,
 ) {
+  const names = canvasDisplayNames(nodes);
   const term = query.trim().toLocaleLowerCase();
   const matched = nodes.filter(
-    (node) => !term || canvasNodeName(node).toLocaleLowerCase().includes(term),
+    (node) =>
+      !term ||
+      names.get(node.id)!.toLocaleLowerCase().includes(term) ||
+      node.title.toLocaleLowerCase().includes(term),
   );
   const counts = Object.fromEntries(
     canvasSearchTypes.map((item) => [item.type, 0]),
@@ -54,6 +102,7 @@ export function searchCanvasNodes(
   for (const node of matched) counts[canvasSearchType(node.type, node)]++;
   return {
     counts,
+    names,
     results:
       type === "all"
         ? matched

@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import type { ConversationController } from "@/components/conversations/use-conversation";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -12,11 +18,30 @@ jest.doMock("@/components/conversations/use-conversation", () => ({
 }));
 
 jest.doMock("@/components/conversations/conversation-composer", () => ({
-  ConversationComposer: () => <div>创作输入</div>,
+  ConversationComposer: ({ ref }: { ref: { current: unknown } }) => {
+    if (ref) ref.current = composerHandle;
+    return <div>创作输入</div>;
+  },
 }));
 
 jest.doMock("@/components/conversations/conversation-thread", () => ({
-  ConversationThread: () => <div>历史消息</div>,
+  ConversationThread: ({
+    onReference,
+  }: {
+    onReference?: typeof takeReference;
+  }) => {
+    takeReference = onReference;
+    return <div>历史消息</div>;
+  },
+}));
+
+const attached = mockFn(() => true);
+const composerHandle = { attachReference: attached, focusPrompt: mockFn() };
+const preview = mockFn();
+let takeReference:
+  ((asset: string, kind: "image" | "video") => Promise<void>) | undefined;
+jest.doMock("@/components/media/project-preview", () => ({
+  readProjectMediaPreview: preview,
 }));
 
 const { ConversationWorkspace } =
@@ -77,6 +102,52 @@ const props = {
   enabled: true,
   onChooseProject: mockFn(),
 };
+
+it("只把所选结果的已核实版本加入下一轮，切换会话时丢弃未完成的读取", async () => {
+  const c = setup({
+    summaries: [{ root_run_id: "run" }] as ConversationController["summaries"],
+  });
+  const view = render(<ConversationWorkspace {...props} sessionID="one" />);
+  preview.mockResolvedValueOnce({
+    asset: { id: "selected", kind: "image", revision: 12 },
+    url: "https://preview.invalid/private",
+  });
+  await act(async () => await takeReference?.("selected", "image"));
+  expect(preview).toHaveBeenCalledWith(
+    props.projectID,
+    "selected",
+    expect.any(AbortSignal),
+    { expected: { kind: "image" } },
+  );
+  expect(attached).toHaveBeenCalledWith(
+    expect.objectContaining({
+      role: "reference_image",
+      mediaKind: "image",
+      source: { kind: "media", sourceId: "selected", sourceVersion: "12" },
+    }),
+  );
+  expect(JSON.stringify(attached.mock.calls)).not.toContain("preview.invalid");
+  let delayed!: () => void;
+  preview.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        delayed = () =>
+          resolve({ asset: { id: "late", kind: "video", revision: 3 } });
+      }),
+  );
+  const reading = takeReference?.("late", "video");
+  view.rerender(<ConversationWorkspace {...props} sessionID="two" />);
+  await act(async () => {
+    delayed();
+    await reading;
+  });
+  expect(attached).toHaveBeenCalledTimes(1);
+  expect(c.send).not.toHaveBeenCalled();
+  view.rerender(
+    <ConversationWorkspace {...props} sessionID="two" writable={false} />,
+  );
+  expect(takeReference).toBeUndefined();
+});
 
 it("opens the target canvas by its ID without treating the source project as the destination", () => {
   setup({

@@ -116,6 +116,8 @@ export function ConversationThread({
   onOpenEpisode,
   onOpenCanvasScene,
   onAdoptResult,
+  onAdoptText,
+  onReference,
   onOpenSource,
   replyAction,
   displayInput,
@@ -132,6 +134,8 @@ export function ConversationThread({
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
   onAdoptResult?: (id: string, kind: string) => Promise<void> | void;
+  onReference?: (assetID: string, kind: "image" | "video") => Promise<void>;
+  onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => React.ReactNode;
   displayInput?: (text: string) => string;
   onDraftProjectMemory?: (text: string) => void;
@@ -795,6 +799,8 @@ export function ConversationThread({
                           messages={run.messages}
                           operationIDs={completedOperationIds}
                           onAdopt={onAdoptResult}
+                          onAdoptText={onAdoptText}
+                          onReference={onReference}
                           onReuse={(draft) => c.changeDraft(draft)}
                         />
                         <ConversationProduction

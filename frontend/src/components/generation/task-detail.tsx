@@ -58,6 +58,7 @@ type TaskDetailProps = {
   projectID: string;
   id: string;
   onAdopt?: (id: string, kind: string) => Promise<void> | void;
+  onReference?: (assetID: string, kind: "image" | "video") => Promise<void>;
   onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onReuse?: (task: Task) => void;
   outputID?: string;
@@ -78,6 +79,7 @@ function ScopedTaskDetail({
   adoptLabel = "采用结果到画布",
   taskName,
   onAdoptText,
+  onReference,
   onReuse,
   outputID,
   presentation = "default",
@@ -159,6 +161,19 @@ function ScopedTaskDetail({
         (!recoverKey.current || recoverKey.current === intent)
       )
         setPendingScope(null);
+    }
+  }
+  const [referencing, setReferencing] = useState(false);
+  async function reference(asset: string, kind: "image" | "video") {
+    if (!onReference || referencing || adopting) return;
+    setReferencing(true);
+    setError("");
+    try {
+      await onReference(asset, kind);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "参考素材暂不可用");
+    } finally {
+      setReferencing(false);
     }
   }
   const [adopting, setAdopting] = useState(false);
@@ -464,14 +479,18 @@ function ScopedTaskDetail({
               >
                 下载完整文本
               </Button>
-              {onAdoptText && !o.text_truncated && (
-                <Button
-                  disabled={adopting}
-                  onClick={() => void adoptText(o.id!)}
-                >
-                  {adopting ? "正在保存结果…" : "采用结果到画布"}
-                </Button>
-              )}
+              {onAdoptText &&
+                !o.text_truncated &&
+                (!inThread ||
+                  (task.status === "completed" &&
+                    o.moderation_status === "passed")) && (
+                  <Button
+                    disabled={adopting}
+                    onClick={() => void adoptText(o.id!)}
+                  >
+                    {adopting ? "正在保存结果…" : "采用结果到画布"}
+                  </Button>
+                )}
             </div>
           ))}
       {outputs.length > 0 && task && (
@@ -552,14 +571,37 @@ function ScopedTaskDetail({
                   trailingAction={actionsBelowMedia ? feeAction : undefined}
                 />
               ) : null}
-              {onAdopt && task.status === "completed" && (
-                <Button
-                  disabled={adopting}
-                  onClick={() => void adopt(o.media_asset_id!, o.kind!)}
-                >
-                  {adopting ? "正在保存结果…" : adoptLabel}
-                </Button>
-              )}
+              {task.status === "completed" &&
+                (onAdopt || onReference) &&
+                (o.kind === "image" ||
+                  o.kind === "video" ||
+                  (onAdopt && o.kind === "audio")) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onReference &&
+                      (o.kind === "image" || o.kind === "video") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={adopting || referencing}
+                          onClick={() => {
+                            if (o.kind === "image" || o.kind === "video")
+                              void reference(o.media_asset_id!, o.kind);
+                          }}
+                        >
+                          用作参考
+                        </Button>
+                      )}
+                    {onAdopt && (
+                      <Button
+                        size="sm"
+                        disabled={adopting || referencing}
+                        onClick={() => void adopt(o.media_asset_id!, o.kind!)}
+                      >
+                        {adopting ? "正在保存结果…" : adoptLabel}
+                      </Button>
+                    )}
+                  </div>
+                )}
             </div>
           ))}
         </div>

@@ -1,5 +1,10 @@
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import {
+  canvasHeaderInset,
+  nodeActionOffsets,
+  nodeToolbarTop,
+} from "../lib/canvas-work-area.ts";
+import {
   DropdownMenuGroup,
   DropdownMenu,
   DropdownMenuContent,
@@ -77,8 +82,6 @@ type CanvasNodeHoverToolbarProps = {
   node: CanvasNodeData | null;
   viewport: ViewportTransform;
   canvasSize: { width: number; height: number };
-  onKeep: (nodeId: string) => void;
-  onLeave: () => void;
   onInfo: (node: CanvasNodeData) => void;
   onDecreaseFont: (node: CanvasNodeData) => void;
   onIncreaseFont: (node: CanvasNodeData) => void;
@@ -115,8 +118,6 @@ export function CanvasNodeHoverToolbar({
   node,
   viewport,
   canvasSize,
-  onKeep,
-  onLeave,
   onInfo,
   onDecreaseFont,
   onIncreaseFont,
@@ -178,7 +179,6 @@ export function CanvasNodeHoverToolbar({
 
   if (!node) return null;
 
-  const activeNode = node;
   const left = Math.max(
     8 + toolbarSize.width / 2,
     Math.min(
@@ -186,10 +186,15 @@ export function CanvasNodeHoverToolbar({
       canvasSize.width - 8 - toolbarSize.width / 2,
     ),
   );
+  const minTop = canvasHeaderInset(canvasSize.width) + toolbarSize.height;
   const top = Math.max(
-    toolbarSize.height + 8,
+    minTop,
     Math.min(
-      viewport.y + node.position.y * viewport.k - 44,
+      nodeToolbarTop(
+        canvasHeaderInset(canvasSize.width),
+        viewport.y + node.position.y * viewport.k,
+        44 + toolbarSize.height,
+      ) + toolbarSize.height,
       canvasSize.height - 8,
     ),
   );
@@ -224,7 +229,6 @@ export function CanvasNodeHoverToolbar({
   });
 
   function openImageToolSettings() {
-    onKeep(activeNode.id);
     setDraftImageToolIds(quickImageToolIds);
     setDraftShowImageToolLabels(showImageToolLabels);
     setImageToolSettingsOpen(true);
@@ -430,7 +434,6 @@ export function CanvasNodeHoverToolbar({
 
   const closeImageToolSettings = () => {
     setImageToolSettingsOpen(false);
-    onLeave();
   };
 
   const setDraftImageToolVisible = (id: ImageQuickToolId, visible: boolean) => {
@@ -461,18 +464,25 @@ export function CanvasNodeHoverToolbar({
         ref={measureToolbar}
         role="toolbar"
         aria-label="节点工具栏"
-        className="canvas-node-actions shadow-overlay absolute z-[70] w-max -translate-x-1/2 -translate-y-full flex-wrap items-center overflow-visible rounded-xl border text-sm"
+        className="canvas-node-actions absolute z-[70] w-max -translate-x-1/2 -translate-y-full flex-wrap items-center overflow-visible rounded-lg border-0 text-sm"
         style={{
           left,
-          top,
+          ...nodeActionOffsets(
+            top,
+            Math.max(
+              minTop,
+              Math.min(
+                viewport.y +
+                  (node.position.y + node.height) * viewport.k +
+                  12 +
+                  toolbarSize.height,
+                canvasSize.height - 64,
+              ),
+            ),
+          ),
           maxWidth: Math.max(0, canvasSize.width - 16),
           background: theme.toolbar.panel,
-          borderColor: theme.toolbar.border,
           color: theme.node.text,
-        }}
-        onMouseEnter={() => onKeep(node.id)}
-        onMouseLeave={() => {
-          if (!imageToolSettingsOpen && !moreOpen) onLeave();
         }}
         onMouseDown={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
@@ -484,13 +494,7 @@ export function CanvasNodeHoverToolbar({
             showLabel={isImage && showImageToolLabels}
           />
         ))}
-        <DropdownMenu
-          open={moreOpen}
-          onOpenChange={(open) => {
-            setMoreOpen(open);
-            if (open) onKeep(node.id);
-          }}
-        >
+        <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"

@@ -19,12 +19,15 @@ type Attempt = {
 export function createCanvasAssistantAdoption(
   client: CanvasYjsLiveSession,
   projectID: string,
+  onSaved?: (nodeID: string) => void,
 ) {
   const attempts = new Map<string, Attempt>();
   function current(epoch: string) {
-    const graph = client.getSnapshot().document;
+    const { document: graph, connected, migration } = client.getSnapshot();
     if (
       !graph ||
+      !connected ||
+      migration ||
       client.getDocumentEpoch() !== epoch ||
       !client.canAccept(graph)
     )
@@ -34,7 +37,11 @@ export function createCanvasAssistantAdoption(
   const fingerprint = (node: CanvasNodeData) =>
     canonical({
       type: node.type,
-      text: node.metadata?.richText ?? node.metadata?.content ?? "",
+      // Media preview URLs are transient. Yjs restores file references and clears content.
+      text:
+        node.type === "text"
+          ? (node.metadata?.richText ?? node.metadata?.content ?? "")
+          : "",
       files: node.documentData?.fileReferences ?? [],
     });
   async function run(
@@ -82,13 +89,9 @@ export function createCanvasAssistantAdoption(
           0,
         );
         const node = update(
-          createCanvasNode(
-            kind,
-            { x: right + 240, y: 240 },
-            undefined,
-            graph.nodes,
-          ),
+          createCanvasNode(kind, { x: 0, y: 0 }, undefined, graph.nodes),
         );
+        node.position = { x: right + 60, y: 240 - node.height / 2 };
         const next = { ...graph, nodes: [...graph.nodes, node] };
         if (!client.canAccept(next))
           throw new Error("画布无法加入此结果，任务结果仍保留");
@@ -99,6 +102,7 @@ export function createCanvasAssistantAdoption(
       check();
       await client.waitForSaved(check);
       check();
+      onSaved?.(owned.nodeID);
     })();
     owned.flight = flight;
     try {
@@ -125,7 +129,8 @@ export function createCanvasAssistantAdoption(
             task.status !== "completed" ||
             output?.kind !== "json" ||
             output.moderation_status !== "passed" ||
-            !output.text
+            output.text_truncated ||
+            !output.text?.trim()
           )
             throw new Error("文字结果尚未就绪");
           const text = output.text;
@@ -171,6 +176,9 @@ export function createCanvasAssistantAdoption(
                     fileId: assetID,
                     fileVersion: String(asset.revision),
                     url,
+                    ...(kind === "video"
+                      ? { width: asset.width, height: asset.height }
+                      : {}),
                   },
             );
         },

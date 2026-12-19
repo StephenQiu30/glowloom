@@ -621,6 +621,7 @@ export function CanvasToolbar({
                   size={isMobile ? "icon" : "lg"}
                   data-size={isMobile ? "icon-round" : "pill"}
                   variant="secondary"
+                  data-canvas-conversation-trigger
                   aria-label="与 AI 对话"
                   aria-expanded={assistantOpen}
                   aria-controls={

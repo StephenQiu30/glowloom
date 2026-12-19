@@ -1,6 +1,8 @@
 "use client";
 import { useLayoutEffect, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
+import { CanvasMentionIcon } from "./canvas-mention-label";
+import type { CanvasMentionContext } from "./reference-source";
 
 import { Pencil, ImageIcon, Video, AudioLines, FileText } from "lucide-react";
 import {
@@ -21,6 +23,7 @@ import {
 
 type Props = {
   session: ComposerSession;
+  canvasMentions?: CanvasMentionContext;
   draft: PromptDraft;
   projectID: string;
   scopeID?: string;
@@ -33,20 +36,25 @@ type Props = {
 // Keep previews in the app's authorization context, outside the persisted ProseMirror document.
 export function InlineReferences(props: Props) {
   const { session, draft } = props;
-  const [slots, setSlots] = useState<{ slot: HTMLElement; id: string }[]>([]);
+  const [slots, setSlots] = useState<
+    { slot: HTMLElement; id: string; canvas: boolean }[]
+  >([]);
   useLayoutEffect(() => {
     const editor = session.editor;
     function sync() {
       if (editor.isDestroyed) return;
       const next: typeof slots = [];
       editor.state.doc.descendants((node, pos) => {
-        if (node.type.name !== "reference") return;
+        const canvas = node.type.name === "canvasNode";
+        if (!canvas && node.type.name !== "reference") return;
         const dom = editor.view.nodeDOM(pos);
         const slot =
           dom instanceof HTMLElement &&
-          dom.querySelector<HTMLElement>("[data-reference-slot]");
-        const id = node.attrs.referenceId;
-        if (slot) next.push({ slot, id });
+          dom.querySelector<HTMLElement>(
+            canvas ? "[data-canvas-mention-icon]" : "[data-reference-slot]",
+          );
+        const id = canvas ? node.attrs.nodeID : node.attrs.referenceId;
+        if (slot) next.push({ slot, id, canvas });
       });
       setSlots((old) =>
         old.length === next.length &&
@@ -61,7 +69,15 @@ export function InlineReferences(props: Props) {
       editor.off("transaction", sync);
     };
   }, [session, draft]);
-  return slots.map(({ id, slot }, i) => {
+  return slots.map(({ id, slot, canvas }, i) => {
+    if (canvas) {
+      const node = props.canvasMentions?.nodes.find((n) => n.id === id);
+      return createPortal(
+        <CanvasMentionIcon kind={node?.kind} />,
+        slot,
+        "canvas:" + id + ":" + i,
+      );
+    }
     const item = draft.references.find((r) => r.id === id);
     if (!item || session.referencePending(id)) return null;
     return createPortal(

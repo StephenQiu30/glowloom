@@ -1,7 +1,36 @@
-import type { MediaKind } from "./prompt-document";
+import type { MediaKind, ReferenceBinding } from "./prompt-document";
+
+export function mediaBinding(
+  asset: API.AssetSummary,
+  role: string,
+): ReferenceBinding {
+  if (
+    !asset.id ||
+    !Number.isSafeInteger(asset.revision) ||
+    !["image", "video", "audio", "document"].includes(asset.kind ?? "")
+  )
+    throw new Error("素材身份或版本不完整");
+  return {
+    id: crypto.randomUUID(),
+    bindingGeneration: 1,
+    mediaKind: asset.kind as MediaKind,
+    role,
+    order: 0,
+    source: {
+      kind: "media",
+      sourceId: asset.id,
+      sourceVersion: String(asset.revision),
+    },
+  };
+}
 
 /** Canvas geometry stays with its owner; only non-secret source identities cross this boundary. */
-export type CanvasMentionSource = { id: string; title: string; kind?: string };
+export type CanvasMentionSource = {
+  id: string;
+  title: string;
+  kind?: string;
+  version?: string;
+};
 export type CanvasMentionContext = {
   canvasID: string;
   revision: string;

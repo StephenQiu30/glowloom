@@ -203,6 +203,15 @@ export class RunRuntimeFactory {
       packages,
       explicitlySelected,
       hasCanvasReferences,
+      // Go's plain_text excludes compiled subject descriptions and media labels.
+      ...(!input.manifest.workflow
+        ? {
+            goal:
+              typeof input.input?.plain_text === 'string'
+                ? input.input.plain_text
+                : input.goal,
+          }
+        : {}),
       reauthorize: pin => this.deps.reauthorize(pin, identity.projectId),
       reserve: reserveTool,
       journal: (operation, receiptId) =>

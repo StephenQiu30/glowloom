@@ -33,6 +33,8 @@ export type CanvasDocumentIntegration = {
     nodes: ReadonlyMap<string, CanvasNodeData>,
   ) => ReactNode;
   onOpenAssistant?: (nodeIDs: string[]) => void;
+  /** Local selection only. Presence is remote, throttled and may be truncated. */
+  onSelectionChange?: (nodeIDs: string[]) => void;
   assistantOpen?: boolean;
   assistantPanelID?: string;
   assistantTrigger?: Ref<HTMLButtonElement>;

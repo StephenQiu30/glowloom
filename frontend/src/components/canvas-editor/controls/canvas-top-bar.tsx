@@ -398,29 +398,9 @@ export function CanvasTopBar({
             {search}
             {!compactLayout && history}
           </CanvasToolbarGroup>
-          {renderMore?.({
-            projectActions: projectActions
-              ? {
-                  onInformation: () => setInformation("basic"),
-                  onCopy: onCopyProject,
-                  settingsOpen,
-                  setSettingsOpen,
-                  settingsTriggerID: projectMenuID,
-                }
-              : undefined,
-            shortcuts: compactLayout ? (
-              <>
-                {" "}
-                {history}
-                {nodeSummary}
-              </>
-            ) : undefined,
-            appearanceInAccount: !!renderAccount,
-          })}
           <CanvasToolbarGroup
             aria-label="协作与分享"
-            appearance="plain"
-            className="gap-1"
+            className="canvas-share-actions"
           >
             {participantsControl?.(compactLayout)}
             <CanvasShareDialog
@@ -441,7 +421,29 @@ export function CanvasTopBar({
               </CanvasToolbarButton>
             </CanvasShareDialog>
           </CanvasToolbarGroup>
-          <CanvasToolbarGroup aria-label="账号与服务">
+          {renderMore?.({
+            projectActions: projectActions
+              ? {
+                  onInformation: () => setInformation("basic"),
+                  onCopy: onCopyProject,
+                  settingsOpen,
+                  setSettingsOpen,
+                  settingsTriggerID: projectMenuID,
+                }
+              : undefined,
+            shortcuts: compactLayout ? (
+              <>
+                {" "}
+                {history}
+                {nodeSummary}
+              </>
+            ) : undefined,
+            appearanceInAccount: !!renderAccount,
+          })}
+          <CanvasToolbarGroup
+            aria-label="账号与服务"
+            className="canvas-account-actions"
+          >
             {account}
           </CanvasToolbarGroup>
         </div>

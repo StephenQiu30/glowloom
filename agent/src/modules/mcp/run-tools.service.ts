@@ -1,6 +1,10 @@
 import {isBillableTool} from '../tool-calling/billable-tool.policy.js';
 import type {Logger} from 'pino';
 import {AgentError} from '../../common/errors/agent.errors.js';
+import {
+  forMediaRead,
+  mediaReadRequest,
+} from '../tool-calling/media-turn.policy.js';
 import type {IntentClassification} from '../../common/intent.types.js';
 import type {BudgetReservation} from '../../common/run-budget.types.js';
 import type {RunIdentityHeaders} from '../../infrastructure/go-business/run-identity.types.js';
@@ -62,6 +66,7 @@ interface RunToolOptions {
   preferenceTools?: Record<string, unknown>;
   explicitlySelected: boolean;
   hasCanvasReferences: boolean;
+  goal?: string;
   reauthorize: (domain: DomainSnapshot) => Promise<DomainSnapshot['contract']>;
   reserve: () => Promise<BudgetReservation>;
   journal: OperationJournal;
@@ -398,7 +403,10 @@ export async function openRunTools(options: RunToolOptions) {
       observeResult: (name, result) => evidence.observe(name, result),
     });
 
-    const exposed = bindApprovalTools(rawTools, options);
+    const mediaRead =
+      !domain && options.goal ? mediaReadRequest(options.goal) : undefined;
+    const approved = bindApprovalTools(rawTools, options);
+    const exposed = mediaRead ? forMediaRead(approved, mediaRead) : approved;
     const modelTools =
       explicitlySelected && !domain
         ? filterToolsByAllowlist(
@@ -406,7 +414,7 @@ export async function openRunTools(options: RunToolOptions) {
             packages.flatMap(pkg => pkg.allowedTools),
           )
         : {...exposed};
-    if (!domain && options.preferenceTools)
+    if (!domain && !mediaRead && options.preferenceTools)
       Object.assign(modelTools, options.preferenceTools);
     const hasCanvasMcpTools = Object.keys(modelTools).some(name => {
       const canon = name.replace(/^glowloom_/, '');
@@ -434,17 +442,18 @@ export async function openRunTools(options: RunToolOptions) {
       return withReceipts(tools, 'canvas:' + nodeId);
     }
     function forTurn(intentClassification: IntentClassification | undefined) {
-      const prunedToolset = intentClassification
-        ? options.supervisor.pruneToolsForIntent(
-            modelTools,
-            intentClassification,
-          )
-        : {
-            tools: modelTools,
-            totalBefore: Object.keys(modelTools).length,
-            totalAfter: Object.keys(modelTools).length,
-            prunedCount: 0,
-          };
+      const prunedToolset =
+        intentClassification && !mediaRead
+          ? options.supervisor.pruneToolsForIntent(
+              modelTools,
+              intentClassification,
+            )
+          : {
+              tools: modelTools,
+              totalBefore: Object.keys(modelTools).length,
+              totalAfter: Object.keys(modelTools).length,
+              prunedCount: 0,
+            };
       return {
         exposedCount: prunedToolset.totalAfter,
         prunedCount: prunedToolset.prunedCount,
@@ -459,6 +468,7 @@ export async function openRunTools(options: RunToolOptions) {
       internalTools,
       discoveredTools,
       modelTools,
+      mediaRead,
       missing,
       evidence,
       hasCanvasMcpTools,

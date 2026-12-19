@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type DependencyList, type ReactNode } from "react";
+import { useEffect, useMemo, type DependencyList, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor, EditorOptions } from "@tiptap/core";
 
@@ -16,16 +16,19 @@ export function useEditorSurface(
   editable = true,
 ) {
   const schemaProps = options.editorProps;
-  const editorProps: EditorOptions["editorProps"] = {
-    ...schemaProps,
-    attributes: (state) => ({
-      ...(typeof schemaProps?.attributes === "function"
-        ? schemaProps.attributes(state)
-        : schemaProps?.attributes),
-      ...attributes,
-      "data-creation-editor": variant,
+  const editorProps = useMemo<EditorOptions["editorProps"]>(
+    () => ({
+      ...schemaProps,
+      attributes: (state) => ({
+        ...(typeof schemaProps?.attributes === "function"
+          ? schemaProps.attributes(state)
+          : schemaProps?.attributes),
+        ...attributes,
+        "data-creation-editor": variant,
+      }),
     }),
-  };
+    [attributes, schemaProps, variant],
+  );
   const editor = useEditor(
     {
       ...options,
@@ -38,9 +41,12 @@ export function useEditorSurface(
   );
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    if (editor.isEditable !== editable) editor.setEditable(editable, false);
-    editor.setOptions({ editorProps });
-  });
+    if (
+      editor.options.editorProps !== editorProps ||
+      editor.options.editable !== editable
+    )
+      editor.setOptions({ editorProps, editable });
+  }, [editor, editable, editorProps]);
   return editor;
 }
 

@@ -68,6 +68,7 @@ import {
 } from "../search/canvas-node-search.tsx";
 import {
   canvasNodeName,
+  canvasDisplayNames,
   canvasNodeTypeLabel,
   canvasSearchType,
   canvasSearchTypes,
@@ -81,7 +82,6 @@ import {
 } from "@/components/canvas/runtime/lib/media/image-storage";
 import {
   CANVAS_ASSET_PANEL_ID,
-  CANVAS_SIDE_PANEL_MAX_WIDTH,
   CANVAS_SIDE_PANEL_MIN_WIDTH,
   CANVAS_SIDE_PANEL_MOTION_MS,
   useCanvasSidePanelStore,
@@ -98,6 +98,7 @@ const PANEL_EASE = [0.22, 1, 0.36, 1] as const;
 type PanelTab = "canvas" | "assets";
 
 type Props = {
+  widthLimit: number;
   referenceAssets?: ReactNode;
   referenceNode?: CanvasNodeData;
   referencedByIds?: ReadonlySet<string>;
@@ -136,6 +137,7 @@ function restoreAssetTriggerFocus() {
 }
 
 export function CanvasSidePanel({
+  widthLimit,
   referenceAssets,
   referenceNode,
   referencedByIds,
@@ -149,9 +151,10 @@ export function CanvasSidePanel({
   const tab = useCanvasSidePanelStore((state) => state.tab);
   const setTab = useCanvasSidePanelStore((state) => state.setTab);
   const [assetsVisited, setAssetsVisited] = useState(false);
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile() || widthLimit === 0;
   const closePanel = useCanvasSidePanelStore((state) => state.closePanel);
-  const width = useCanvasSidePanelStore((state) => state.width);
+  const preferredWidth = useCanvasSidePanelStore((state) => state.width);
+  const width = Math.min(preferredWidth, widthLimit);
   const panelOpen = useCanvasSidePanelStore((state) => state.panelOpen);
   const panelMounted = useCanvasSidePanelStore((state) => state.panelMounted);
   const panelClosing = useCanvasSidePanelStore((state) => state.panelClosing);
@@ -173,7 +176,7 @@ export function CanvasSidePanel({
     const startX = event.clientX;
     const startWidth = width;
     const onMove = (moveEvent: PointerEvent) => {
-      setWidth(startWidth + moveEvent.clientX - startX);
+      setWidth(Math.min(widthLimit, startWidth + moveEvent.clientX - startX));
     };
     const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
@@ -223,11 +226,7 @@ export function CanvasSidePanel({
           )}
         </CanvasToolbarButton>
       </div>
-      <TabsList
-        variant="line"
-        className="canvas-asset-tabs"
-        aria-label="资产来源"
-      >
+      <TabsList className="canvas-asset-tabs" aria-label="资产来源">
         <TabsTrigger value="canvas">画布资产</TabsTrigger>
         <TabsTrigger value="assets">参考素材</TabsTrigger>
       </TabsList>
@@ -341,14 +340,19 @@ export function CanvasSidePanel({
           aria-orientation="vertical"
           aria-controls={CANVAS_ASSET_PANEL_ID}
           aria-valuemin={CANVAS_SIDE_PANEL_MIN_WIDTH}
-          aria-valuemax={CANVAS_SIDE_PANEL_MAX_WIDTH}
+          aria-valuemax={widthLimit}
           aria-valuenow={width}
           className="absolute inset-y-0 right-0 z-40 h-auto w-4 translate-x-1/2 cursor-col-resize touch-none p-0"
           onPointerDown={startResize}
           onKeyDown={(event) => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
-            setWidth(width + (event.key === "ArrowLeft" ? -16 : 16));
+            setWidth(
+              Math.min(
+                widthLimit,
+                width + (event.key === "ArrowLeft" ? -16 : 16),
+              ),
+            );
           }}
           aria-label={"调整左侧面板宽度"}
         />
@@ -377,7 +381,7 @@ function CanvasNodesTab({
   selectedNodeIds,
   onFocusNode,
   onPreviewNode,
-}: Omit<Props, "referenceAssets" | "navigationRef">) {
+}: Omit<Props, "referenceAssets" | "navigationRef" | "widthLimit">) {
   useSyncExternalStore(
     subscribeImagePreviews,
     getImagePreviewRevision,
@@ -393,6 +397,7 @@ function CanvasNodesTab({
   );
   const [download, setDownload] =
     useState<Omit<CanvasContract.AssetZipExportRequest, "commandId">>();
+  const names = useMemo(() => canvasDisplayNames(nodes), [nodes]);
   const filtered = useMemo(() => {
     const query = keyword.trim().toLowerCase();
     return nodes.filter(
@@ -401,7 +406,7 @@ function CanvasNodesTab({
         (typeFilter === "all" || nodeAssetType(node) === typeFilter) &&
         (!query ||
           [
-            node.title,
+            names.get(node.id),
             node.metadata?.prompt,
             node.type === "text" && node.metadata?.content,
           ]
@@ -410,7 +415,7 @@ function CanvasNodesTab({
             .toLowerCase()
             .includes(query)),
     );
-  }, [nodes, keyword, typeFilter, referencedByIds]);
+  }, [nodes, names, keyword, typeFilter, referencedByIds]);
 
   const rows = useMemo(() => {
     if (layout === "grid" || referencedByIds)
@@ -475,9 +480,12 @@ function CanvasNodesTab({
           <div className="canvas-reference-filter min-w-0 flex-1" role="status">
             <div
               className="truncate text-sm font-medium"
-              title={canvasNodeName(referenceNode)}
+              title={
+                names.get(referenceNode.id) ?? canvasNodeName(referenceNode)
+              }
             >
-              References to {canvasNodeName(referenceNode)}
+              References to{" "}
+              {names.get(referenceNode.id) ?? canvasNodeName(referenceNode)}
             </div>
             <span className="canvas-reference-filter-chip">
               <Link2 aria-hidden="true" />
@@ -558,7 +566,7 @@ function CanvasNodesTab({
               data-layout={layout}
             >
               {rows.map(({ node, grouped, expandable }) => {
-                const name = canvasNodeName(node);
+                const name = names.get(node.id) ?? canvasNodeName(node);
                 const type = nodeAssetType(node);
                 const Icon =
                   NODE_TYPE_ICON[type] ??

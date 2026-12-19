@@ -11,6 +11,7 @@ import {
   readCanvasSelection,
   shotFieldName,
 } from '../delivery/canvas-drafts.helper.js';
+import {conversationReferences} from './conversation-references.helper.js';
 import {mediaPlanningContext} from './media-planning.helper.js';
 import type {StartRunInput} from './session.types.js';
 
@@ -19,7 +20,8 @@ export async function prepareRunInput(
   input: Pick<StartRunInput, 'goal' | 'input' | 'manifest'>,
   runId: string,
   domain: DomainSnapshot | undefined,
-  tools: Pick<RunTools, 'modelTools' | 'internalTools' | 'discoveredTools'>,
+  tools: Pick<RunTools, 'modelTools' | 'internalTools' | 'discoveredTools'> &
+    Partial<Pick<RunTools, 'mediaRead'>>,
   signal: AbortSignal,
 ) {
   const {modelTools, internalTools, discoveredTools} = tools;
@@ -104,9 +106,13 @@ export async function prepareRunInput(
   }
   if (domain?.contract.studioPhrases && studio?.episode_id)
     userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
+  const toolNames = Object.keys(modelTools);
+  const references = conversationReferences(input.input, toolNames);
+  if (references) userGoal += '\n\n' + references;
   const mediaPlanning = mediaPlanningContext(
     input.manifest.media_preferences,
-    Object.keys(modelTools),
+    toolNames,
+    tools.mediaRead,
   );
   if (mediaPlanning) userGoal += '\n\n' + mediaPlanning;
   if (input.manifest.project_evidence !== undefined) {

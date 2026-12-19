@@ -33,7 +33,12 @@ function client() {
   const port = {
     beginResultRead: CanvasYjsLiveSession.prototype.beginResultRead,
     requestContext: getRequestContext(),
-    getSnapshot: () => ({ document: graph, writable: true, migration: false }),
+    getSnapshot: () => ({
+      document: graph,
+      writable: true,
+      connected: true,
+      migration: false,
+    }),
     getDocumentEpoch: () => epoch,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -96,6 +101,54 @@ describe("assistant adoption preserves save and epoch ownership", () => {
     expect(api.operation).toHaveBeenCalledTimes(1);
     expect(c.mocks.change).toHaveBeenCalledTimes(1);
   });
+  it("focuses once after the original save and never on a provisional or deleted node", async () => {
+    const c = client(),
+      onSaved = mockFn();
+    const adoption = createCanvasAssistantAdoption(c.port, project, onSaved);
+    const saved = Promise.withResolvers<Record<string, never>>();
+    c.mocks.waitForSaved.mockReturnValueOnce(saved.promise);
+    const first = adoption.adoptText(operation, output);
+    const second = adoption.adoptText(operation, output);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onSaved).not.toHaveBeenCalled();
+    saved.resolve({});
+    await Promise.all([first, second]);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledWith(c.graph().nodes[0]?.id);
+    c.graph().nodes.length = 0;
+    await expect(adoption.adoptText(operation, output)).rejects.toThrow(
+      "节点已变化",
+    );
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(c.mocks.change).toHaveBeenCalledTimes(1);
+  });
+  it("refuses truncated or unreviewed text even if the earlier preview was usable", async () => {
+    const c = client(),
+      adoption = createCanvasAssistantAdoption(c.port, project);
+    for (const patch of [
+      { text_truncated: true },
+      { moderation_status: "skipped", output_policy: "unreviewed_text_v1" },
+    ]) {
+      api.operation.mockResolvedValueOnce({
+        id: operation,
+        project_id: project,
+        status: "completed",
+        capability: "text.generate",
+        outputs: [
+          {
+            id: output,
+            kind: "json",
+            text: "incomplete",
+            moderation_status: "passed",
+            ...patch,
+          },
+        ],
+      });
+      await expect(adoption.adoptText(operation, output)).rejects.toThrow();
+    }
+    expect(c.mocks.change).not.toHaveBeenCalled();
+  });
   it("rejects an old asynchronous result after epoch restoration", async () => {
     const c = client(),
       adopt = createCanvasAssistantAdoption(c.port, project);
@@ -151,6 +204,51 @@ describe("assistant adoption preserves save and epoch ownership", () => {
       "3",
     );
   });
+  it.each(["image", "video", "audio"] as const)(
+    "checks persisted %s identity even when the live editor removes its preview URL",
+    async (kind) => {
+      const c = client();
+      const saved = mockFn();
+      const adoption = createCanvasAssistantAdoption(c.port, project, saved);
+      api.media.mockResolvedValue({
+        asset: {
+          id: output,
+          project_id: project,
+          kind,
+          revision: 7,
+          width: 640,
+          height: 360,
+        },
+        url: "https://example.invalid/temporary-preview",
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      });
+      c.mocks.waitForSaved.mockImplementationOnce(
+        async (check?: () => void) => {
+          const node = c.graph().nodes[0]!;
+          node.metadata = { ...node.metadata, content: "", status: "idle" };
+          check?.();
+          return {};
+        },
+      );
+      await adoption.adoptMedia(output, kind);
+      const node = c.graph().nodes[0]!;
+      if (kind !== "audio")
+        expect(node.width / node.height).toBeCloseTo(16 / 9);
+      expect(saved).toHaveBeenCalledWith(node.id);
+      node.metadata = {
+        ...node.metadata,
+        content: "https://example.invalid/renewed-preview",
+      };
+      await adoption.adoptMedia(output, kind);
+      expect(c.mocks.change).toHaveBeenCalledTimes(1);
+      const file = node.documentData!.fileReferences![0]!;
+      file.version = "8";
+      await expect(adoption.adoptMedia(output, kind)).rejects.toThrow(
+        "节点已变化",
+      );
+      expect(saved).toHaveBeenCalledTimes(2);
+    },
+  );
   it("aborts an in-flight media receipt when the canvas changes epoch", async () => {
     const c = client();
     const pending = Promise.withResolvers<API.Preview>();

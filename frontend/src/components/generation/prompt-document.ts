@@ -10,7 +10,12 @@ export type PromptInline =
   | { type: "hardBreak" }
   | {
       type: "canvasNode";
-      attrs: { canvasID: string; nodeID: string; title: string };
+      attrs: {
+        canvasID: string;
+        nodeID: string;
+        title: string;
+        version?: string | null;
+      };
     }
   | { type: "reference"; attrs: { referenceId: string } };
 export type PromptDocument = {
@@ -250,7 +255,8 @@ export function validatePromptDraft(
       } else if (inline.type === "canvasNode") {
         keys(inline, ["type", "attrs"]);
         record(inline.attrs);
-        keys(inline.attrs, ["canvasID", "nodeID", "title"]);
+        keys(inline.attrs, ["canvasID", "nodeID", "title", "version"]);
+        if (inline.attrs.version != null) id(inline.attrs.version);
         id(inline.attrs.canvasID);
         id(inline.attrs.nodeID);
         requireValue(

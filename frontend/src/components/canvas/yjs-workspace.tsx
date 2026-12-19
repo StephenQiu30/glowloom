@@ -20,7 +20,7 @@ import { useCanvasAudioModelCatalog } from "./hooks/use-canvas-audio-model-catal
 import { useCanvasAudioSubjectCapabilities } from "./hooks/use-canvas-audio-subject-capabilities";
 import { canvasAudioCatalogAcceptsSubjects } from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
 import {
-  canvasNodeName,
+  canvasDisplayNames,
   canvasNodeTypeLabel,
 } from "@/components/canvas-editor/search/canvas-node-search-state";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
@@ -28,6 +28,12 @@ import type { CanvasClipboard } from "@/components/canvas-editor/lib/canvas-clip
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import type { CanvasSelection } from "@/components/conversations/use-conversation";
+import {
+  CANVAS_MIN_STAGE_WIDTH,
+  CONVERSATION_INSET,
+} from "@/components/canvas-editor/lib/canvas-work-area.ts";
+import { createCanvasAssistantAdoption } from "./assistant/canvas-assistant-adoption";
+import { canvasSaveState } from "./lib/canvas-save-state";
 import { CanvasYjsLiveSession } from "./yjs-live-session";
 import { CanvasGenerationPanel } from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
 import { CanvasOperationStatus } from "@/components/canvas-editor/nodes/canvas-operation-status.tsx";
@@ -325,10 +331,14 @@ function CollaborativeEditor({
   >(initialAgentSession || sourceConversationHref ? "open" : "unopened");
   const [conversationWidth, setConversationWidth] = useState(400);
   const conversationTrigger = useRef<HTMLElement | null>(null);
-  const [selection, setSelection] =
-    useState<
-      import("@/components/conversations/use-conversation").CanvasSelection
-    >();
+  const [contextIDs, setContextIDs] = useState<string[]>([]);
+  const syncSelection = useCallback((ids: string[]) => {
+    setContextIDs((current) =>
+      current.length === ids.length && current.every((id, i) => id === ids[i])
+        ? current
+        : ids,
+    );
+  }, []);
   function openConversation(nodeIDs: string[] = []) {
     const revision = client.contentRevision;
     const selected =
@@ -341,7 +351,7 @@ function CollaborativeEditor({
           }
         : undefined;
     if (onOpenProjectAgent) return onOpenProjectAgent(selected);
-    setSelection(selected);
+    syncSelection(nodeIDs);
     if (document.activeElement instanceof HTMLElement)
       conversationTrigger.current = document.activeElement;
     setConversation("open");
@@ -439,17 +449,18 @@ function CollaborativeEditor({
   );
   const revision = client.contentRevision ?? "";
   const commitSeq = client.commitSeq;
-  const synced =
-    view.connected && !view.dirty && !view.migration && !view.recovery.length;
-  const mentionNodes = useMemo(
-    () =>
-      graph?.nodes.map((node) => ({
-        id: node.id,
-        kind: canvasNodeTypeLabel(node.type, node),
-        title: canvasNodeName(node),
-      })) ?? [],
-    [graph?.nodes],
-  );
+  const saveState = canvasSaveState(view, revision);
+  const synced = saveState.state === "synced";
+  const mentionNodes = useMemo(() => {
+    const nodes = graph?.nodes ?? [];
+    const names = canvasDisplayNames(nodes);
+    return nodes.map((node) => ({
+      id: node.id,
+      kind: canvasNodeTypeLabel(node.type, node),
+      title: names.get(node.id)!,
+      version: node.serviceData?.content_version,
+    }));
+  }, [graph?.nodes]);
   const canvasMentions = useMemo(
     () => ({ canvasID, revision, commitSeq, synced, nodes: mentionNodes }),
     [canvasID, revision, commitSeq, synced, mentionNodes],
@@ -471,6 +482,14 @@ function CollaborativeEditor({
     base?: string;
     nodeID?: string;
   }>({});
+  const adoption = useMemo(
+    () =>
+      createCanvasAssistantAdoption(client, projectID, (nodeID) => {
+        setSceneFocus({ base: initialNodeID, nodeID });
+        toast.success("结果已保存到画布");
+      }),
+    [client, projectID, initialNodeID],
+  );
   const effectiveInitialNodeID =
     sceneFocus.base === initialNodeID
       ? (sceneFocus.nodeID ?? initialNodeID)
@@ -625,6 +644,8 @@ function CollaborativeEditor({
         style={
           {
             "--canvas-conversation-width": `${conversationWidth}px`,
+            "--canvas-conversation-inset": `${CONVERSATION_INSET}px`,
+            "--canvas-min-stage-width": `${CANVAS_MIN_STAGE_WIDTH}px`,
           } as CSSProperties
         }
       >
@@ -690,7 +711,10 @@ function CollaborativeEditor({
             </div>,
             collaborationSlot,
           )}
-        <div className="size-full" inert={conversationOpen && isMobile}>
+        <div
+          className="canvas-editor-host size-full"
+          inert={conversationOpen && isMobile}
+        >
           <CanvasPage
             documentIntegration={{
               projectId: projectID,
@@ -725,6 +749,7 @@ function CollaborativeEditor({
               assistantPanelID: projectAssistant?.panelID,
               assistantTrigger: projectAssistant?.trigger,
               onOpenAssistant: openConversation,
+              onSelectionChange: onOpenProjectAgent ? undefined : syncSelection,
               onTransferSelection: setTransfer,
               canNavigate: !view.unsafeToLeave,
               frozen: !view.writable || view.migration,
@@ -862,14 +887,17 @@ function CollaborativeEditor({
                     saveControl={
                       <div
                         className="flex items-center gap-2"
-                        data-canvas-sync={
-                          view.connected
-                            ? view.dirty
-                              ? "pending"
-                              : "synced"
-                            : "offline"
-                        }
+                        data-canvas-sync={saveState.state}
                       >
+                        {!canvasReadStatus && !connectionStatus && (
+                          <span
+                            role="status"
+                            className="canvas-save-status shrink-0 text-xs text-muted-foreground"
+                            title={saveState.label}
+                          >
+                            {saveState.label}
+                          </span>
+                        )}
                         {canvasReadStatus && (
                           <span
                             role="status"
@@ -923,14 +951,13 @@ function CollaborativeEditor({
         {conversation !== "unopened" && (
           <CanvasConversationPanel
             sourceConversationHref={sourceConversationHref}
-            selection={selection}
-            canvasMentions={canvasMentions}
-            selectedNodeTitle={
-              selection?.node_ids.length === 1
-                ? nodesByID.get(selection.node_ids[0])?.title
+            adoption={
+              view.writable && view.connected && !view.migration
+                ? adoption
                 : undefined
             }
-            onClearSelection={() => setSelection(undefined)}
+            contextIDs={contextIDs}
+            canvasMentions={canvasMentions}
             initialSession={initialAgentSession}
             canvasID={canvasID}
             projectID={projectID}

@@ -284,6 +284,7 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 			return tool.Execute(ctx, scope, id, in.Input)
 		})
 	}).Register(businessRouter)
+	registerChatFixture(businessRouter, businessToken, store, capabilities.Model)
 	businessServer := httptest.NewServer(businessRouter)
 	t.Cleanup(businessServer.Close)
 	var sid uuid.UUID

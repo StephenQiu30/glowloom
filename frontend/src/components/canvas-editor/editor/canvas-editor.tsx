@@ -1,6 +1,7 @@
 "use client";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { canvasAudioComposerForPersistence } from "../lib/canvas-audio-connection-capability.ts";
+import { canvasAssetBatch } from "../lib/canvas-asset-insertion.ts";
 import { setSubjectConfig } from "../subject/subject-node-state.ts";
 import { CinemaKitPicker } from "../cinema-kit/canvas-cinema-kit.tsx";
 import { makeCinemaNode } from "../cinema-kit/cinema-kit-graph.ts";
@@ -57,6 +58,8 @@ import {
   type LibraryCreation,
 } from "../types/canvas-document-integration.ts";
 import { useCanvasViewState } from "../hooks/use-canvas-view-state.ts";
+import { compactNodeViewport } from "../lib/canvas-view-state.ts";
+import { canvasDisplayNames } from "../search/canvas-node-search-state.ts";
 import {
   isCanvasDomainTarget,
   validateCanvasDomainConnectionPreview,
@@ -108,7 +111,6 @@ import {
 import { useCanvasMediaSize } from "../hooks/use-canvas-media-size.ts";
 import { CanvasDocumentNodePanel } from "../nodes/canvas-document-node-panel.tsx";
 import { CanvasConnectionDialog } from "../connections/canvas-connection-dialog.tsx";
-import { toCanvasGraph } from "../lib/canvas-document-adapter.ts";
 import {
   replaceCanvasNodeAsset,
   removeCanvasNodeAsset,
@@ -171,6 +173,12 @@ import {
   changeCanvasColorTags,
   type CanvasColorTag,
 } from "../lib/canvas-color-tags.ts";
+import {
+  assetPanelLimit,
+  generatorCenter,
+  generatorPlacement,
+  placeCanvasNode,
+} from "../lib/canvas-work-area.ts";
 import { CanvasSidePanel } from "./canvas-side-panel.tsx";
 import { useCanvasSidePanelStore } from "../store/use-canvas-side-panel-store.ts";
 import { CanvasToolbar } from "../controls/canvas-toolbar.tsx";
@@ -544,7 +552,21 @@ function InfiniteCanvasPage({
       },
       [admitGraph],
     );
+  const [selectedNodeIdsState, setSelectedNodeIds] = useState<Set<string>>(
+    new Set(),
+  );
+  const selectedNodeIds = useMemo(
+    () => visibleContainerSelection(nodes, selectedNodeIdsState),
+    [nodes, selectedNodeIdsState],
+  );
+  const displayNames = useMemo(() => canvasDisplayNames(nodes), [nodes]);
+  const selectedNodes = useMemo(
+    () => nodes.filter((node) => selectedNodeIds.has(node.id)),
+    [nodes, selectedNodeIds],
+  );
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [assetLimit, setAssetLimit] = useState(() => assetPanelLimit(Infinity));
+  const hasCreationRail = !isMobile && !documentIntegration?.assistantPanelID;
   const [viewportLayer, setViewportLayer] = useState<HTMLElement | null>(null);
   const {
     view,
@@ -557,7 +579,15 @@ function InfiniteCanvasPage({
     key: documentIntegration?.viewStateKey,
     initial: initialProject,
     size,
+    hasRail: hasCreationRail,
+    focus: selectedNodes.length === 1 ? selectedNodes[0] : undefined,
   });
+
+  // A dock that no longer fits must not turn into an unsolicited modal over the assistant.
+  useLayoutEffect(() => {
+    if (isMobile || !assetLimit)
+      useCanvasSidePanelStore.getState().closePanel();
+  }, [isMobile, assetLimit]);
   const {
     viewport,
     backgroundMode,
@@ -575,13 +605,6 @@ function InfiniteCanvasPage({
   const setSnapToGrid = (snapToGrid: boolean) => updateView({ snapToGrid });
   const setIsMiniMapOpen = (miniMap: boolean) => updateView({ miniMap });
   const [canvasTool, setCanvasTool] = useState<"select" | "pan">("select");
-  const [selectedNodeIdsState, setSelectedNodeIds] = useState<Set<string>>(
-    new Set(),
-  );
-  const selectedNodeIds = useMemo(
-    () => visibleContainerSelection(nodes, selectedNodeIdsState),
-    [nodes, selectedNodeIdsState],
-  );
   const [selectedConnectionId, setSelectedConnectionId] = useState<
     string | null
   >(null);
@@ -632,6 +655,7 @@ function InfiniteCanvasPage({
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [assetPickerOpen, setAssetPickerOpen] = useState(false);
   const [assetUploadOpen, setAssetUploadOpen] = useState(false);
+  const restorePickerFocus = useRef(false);
   const assetInsertPosition = useRef<Position | undefined>(undefined);
   const [assetTarget, setAssetTarget] = useState<
     Pick<CanvasNodeData, "id" | "type"> | undefined
@@ -640,9 +664,11 @@ function InfiniteCanvasPage({
   const [sourceFiles, setSourceFiles] = useState<File[]>([]);
   const downloadAbort = useTransferAbort();
   const projectLoaded = true;
-  const [toolbarNodeId, setToolbarNodeId] = useState<string | null>(null);
   const [nodeImageSettingsOpen, setNodeImageSettingsOpen] = useState(false);
   const [dialogNodeId, setDialogNodeId] = useState<string | null>(null);
+  const assistantCoversCanvas =
+    isMobile && Boolean(documentIntegration?.assistantOpen);
+  if (assistantCoversCanvas && dialogNodeId) setDialogNodeId(null);
   if (!dialogNodeId && nodeImageSettingsOpen) setNodeImageSettingsOpen(false);
   const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
   const [imageDerivation, setImageDerivation] = useState<{
@@ -825,7 +851,6 @@ function InfiniteCanvasPage({
     | (CanvasPointerCapture & {
         box: SelectionBox;
         initialConnectionID: string | null;
-        initialToolbarNodeID: string | null;
       })
     | null
   >(null);
@@ -868,7 +893,6 @@ function InfiniteCanvasPage({
         ignorePressClick(gesture.pointerID, gesture.target);
       setSelectedNodeIds(new Set(gesture.box.initialSelectedNodeIds));
       setSelectedConnectionId(gesture.initialConnectionID);
-      setToolbarNodeId(gesture.initialToolbarNodeID);
       return true;
     },
     [endSelectionBox, ignorePressClick],
@@ -988,14 +1012,17 @@ function InfiniteCanvasPage({
     const el = containerRef.current;
     if (!el) return;
 
+    const host = el.closest<HTMLElement>("[data-canvas-workspace]");
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       setSize({ width: rect.width, height: rect.height });
+      if (host?.clientWidth) setAssetLimit(assetPanelLimit(host.clientWidth));
     };
 
     updateSize();
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(el);
+    if (host) resizeObserver.observe(host);
     return () => resizeObserver.disconnect();
   }, [projectLoaded]);
 
@@ -1064,21 +1091,6 @@ function InfiniteCanvasPage({
     nodes,
     referencePickerNodeId,
   ]);
-
-  const keepNodeToolbar = useCallback(
-    (nodeId: string) => {
-      if (
-        nodeDragRef.current ||
-        nodeImageSettingsOpen ||
-        !selectedNodeIdsRef.current.has(nodeId)
-      )
-        return;
-      setToolbarNodeId(nodeId);
-    },
-    [nodeImageSettingsOpen],
-  );
-
-  const hideNodeToolbar = useCallback(() => {}, []);
 
   const connectDocumentNodes = useCallback(
     (fromNodeId: string, toNodeId: string, currentNodes = nodesRef.current) => {
@@ -1161,7 +1173,6 @@ function InfiniteCanvasPage({
           connectDomainNodes([fromNodeId], toNodeId);
         else if (connectDocumentNodes(fromNodeId, toNodeId)) {
           setSelectedNodeIds(new Set([toNodeId]));
-          setToolbarNodeId(toNodeId);
           if (!isMobile) setDialogNodeId(toNodeId);
         }
         setContextMenu(null);
@@ -1599,16 +1610,20 @@ function InfiniteCanvasPage({
     [nodeById, resizedNode],
   );
   const savedPanelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
-  const panelNode = savedPanelNode && displayNode(savedPanelNode);
-  const panelAnchorY = panelNode
-    ? viewport.y + panelNode.position.y * viewport.k
-    : 0;
-  const panelSpaceBelow =
-    size.height - panelAnchorY - (panelNode?.height ?? 0) * viewport.k - 56;
-  const panelSide =
-    panelSpaceBelow < 248 && panelAnchorY - 64 > panelSpaceBelow
-      ? "top"
-      : "bottom";
+  const activePanel =
+    savedPanelNode ??
+    (selectedNodes.length === 1 ? selectedNodes[0] : undefined);
+  const panelNode = activePanel && displayNode(activePanel);
+  const placement = generatorPlacement(
+    size,
+    panelNode ? viewport.y + panelNode.position.y * viewport.k : 0,
+    (panelNode?.height ?? 0) * viewport.k,
+    panelNode?.type ?? "",
+  );
+  const compactPanelID =
+    placement.compact && documentIntegration?.renderGenerationPanel
+      ? panelNode?.id
+      : undefined;
   const tapConnectionTargets = useMemo(() => {
     if (!connectingParams?.tap) return null;
     const fromOutput = connectingParams.handleType === "source";
@@ -1790,13 +1805,10 @@ function InfiniteCanvasPage({
     },
     [],
   );
-  // The toolbar follows a single selected node selected by click, creation, marquee, or keyboard.
-  // It stays hidden for multi-selection and while isNodeDragging is true.
-  const singleSelectedNodeId =
-    selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null;
+  // The same selection drives the node actions, generator and assistant.
+  // A second cached ID could keep actions attached to a previously selected video.
   const toolbarNode =
-    (toolbarNodeId ? nodeById.get(toolbarNodeId) || null : null) ||
-    (singleSelectedNodeId ? nodeById.get(singleSelectedNodeId) || null : null);
+    selectedNodes.length === 1 && !selectionBox ? selectedNodes[0] : null;
   const infoNode = infoNodeId ? nodeById.get(infoNodeId) || null : null;
   const derivationSource =
     imageDerivation && nodeById.get(imageDerivation.nodeId);
@@ -1831,11 +1843,13 @@ function InfiniteCanvasPage({
       )?.content
     : previewNode?.metadata?.content;
   const hasMultipleSelectedNodes = selectedNodeIds.size > 1;
-  const selectedNodes = useMemo(
-    () => nodes.filter((node) => selectedNodeIds.has(node.id)),
-    [nodes, selectedNodeIds],
-  );
   const [focusedInputNode, setFocusedInputNode] = useState<string>();
+  const selectionChanged = documentIntegration?.onSelectionChange;
+  useLayoutEffect(() => {
+    if (!selectionChanged) return;
+    const live = new Set(selectedNodes.map((node) => node.id));
+    selectionChanged([...selectedNodeIds].filter((id) => live.has(id)));
+  }, [selectionChanged, selectedNodeIds, selectedNodes]);
   const onActivity = documentIntegration?.onActivity;
   const frozen = documentIntegration?.frozen;
   const connectingNode = connectingParams?.nodeId;
@@ -2021,12 +2035,41 @@ function InfiniteCanvasPage({
         );
       }
       if (!position)
-        newNode.position = {
-          x: targetPosition.x - newNode.width / 2,
-          y: targetPosition.y - newNode.height / 2,
-        };
+        newNode.position = placeCanvasNode(
+          !isMobile && integrationRef.current?.renderGenerationPanel
+            ? generatorCenter(
+                targetPosition,
+                type,
+                newNode.height,
+                size.height,
+                viewportRef.current.k,
+              )
+            : targetPosition,
+          newNode,
+          nodesStateRef.current,
+        );
 
-      setNodes((prev) => [...prev, newNode]);
+      if (!setNodes((prev) => [...prev, newNode])) return;
+      if (!position) {
+        const offset =
+          newNode.position.x + newNode.width / 2 - targetPosition.x;
+        const zoom = viewportRef.current.k;
+        const compact = compactNodeViewport(
+          size,
+          newNode,
+          zoom,
+          hasCreationRail,
+        );
+        if (compact) setViewport(compact);
+        else if (
+          offset &&
+          (Math.abs(offset) + newNode.width / 2) * zoom > size.width / 2 - 64
+        )
+          setViewport((previous) => ({
+            ...previous,
+            x: previous.x - offset * previous.k,
+          }));
+      }
       setSelectedNodeIds(new Set([newNode.id]));
       setSelectedConnectionId(null);
       const definition = getNodeDefinition(type);
@@ -2050,8 +2093,11 @@ function InfiniteCanvasPage({
       effectiveConfig.model,
       effectiveConfig.size,
       getCanvasCenter,
+      hasCreationRail,
       isMobile,
       setNodes,
+      setViewport,
+      size,
     ],
   );
 
@@ -2085,9 +2131,6 @@ function InfiniteCanvasPage({
       setSelectedNodeIds(new Set());
       setSelectedConnectionId(null);
       setHoveredNodeId((current) =>
-        current && allIds.has(current) ? null : current,
-      );
-      setToolbarNodeId((current) =>
         current && allIds.has(current) ? null : current,
       );
       setDialogNodeId((current) =>
@@ -2139,7 +2182,6 @@ function InfiniteCanvasPage({
     setConnections(result.connections);
     setSelectedNodeIds(new Set(result.selectedIds));
     setSelectedConnectionId(null);
-    setToolbarNodeId(result.selectedIds[0] || null);
     setDialogNodeId(null);
     setContextMenu(null);
   }, [setConnections, setNodes]);
@@ -2162,7 +2204,6 @@ function InfiniteCanvasPage({
     setNodes(createContainer(nodesRef.current, selected, stack, "stack"));
     setSelectedNodeIds(new Set([stack.id]));
     setSelectedConnectionId(null);
-    setToolbarNodeId(null);
     setDialogNodeId(null);
     setContextMenu(null);
   }, [setNodes]);
@@ -2180,9 +2221,6 @@ function InfiniteCanvasPage({
       setConnections(result.connections);
       setSelectedNodeIds(new Set(result.selectedIds));
       setSelectedConnectionId(null);
-      setToolbarNodeId(
-        result.selectedIds.length === 1 ? result.selectedIds[0] : null,
-      );
       setDialogNodeId(null);
       setContextMenu(null);
     },
@@ -2358,7 +2396,6 @@ function InfiniteCanvasPage({
     setContextMenu(null);
     endSelectionBox();
     setHoveredNodeId(null);
-    setToolbarNodeId(null);
     setDialogNodeId(null);
   }, [cancelPendingConnectionCreate, endSelectionBox]);
 
@@ -2508,7 +2545,7 @@ function InfiniteCanvasPage({
         ),
         1,
       );
-      const target = {
+      const target = compactNodeViewport(size, node, 1, hasCreationRail) ?? {
         x: size.width / 2 - worldX * k,
         y: size.height / 2 - worldY * k,
         k,
@@ -2544,7 +2581,7 @@ function InfiniteCanvasPage({
       };
       focusAnimRef.current = requestAnimationFrame(step);
     },
-    [size.height, size.width, setViewport],
+    [size, setViewport, hasCreationRail],
   );
 
   useEffect(
@@ -2611,7 +2648,14 @@ function InfiniteCanvasPage({
     [setConnections, setNodes],
   );
 
+  // A history change can remove the focused node. Keep subsequent shortcuts on the stage.
+  const preserveHistoryFocus = useCallback(() => {
+    const active = document.activeElement?.closest("[data-node-id]");
+    if (active && containerRef.current?.contains(active))
+      containerRef.current.focus({ preventScroll: true });
+  }, []);
   const undoCanvas = useCallback(() => {
+    preserveHistoryFocus();
     if (integrationRef.current?.undo) {
       integrationRef.current.undo.undo();
       return;
@@ -2621,9 +2665,10 @@ function InfiniteCanvasPage({
     if (!previous || !current) return;
     historyRef.current.future.push(current);
     applyHistory(previous);
-  }, [applyHistory]);
+  }, [applyHistory, preserveHistoryFocus]);
 
   const redoCanvas = useCallback(() => {
+    preserveHistoryFocus();
     if (integrationRef.current?.undo) {
       integrationRef.current.undo.redo();
       return;
@@ -2633,7 +2678,7 @@ function InfiniteCanvasPage({
     if (!next || !current) return;
     historyRef.current.past.push(current);
     applyHistory(next);
-  }, [applyHistory]);
+  }, [applyHistory, preserveHistoryFocus]);
 
   const draftChanged =
     nodes !== initialProject.nodes ||
@@ -2682,7 +2727,6 @@ function InfiniteCanvasPage({
       setContextMenu(null);
       setNodeCreatePosition(null);
       setHoveredNodeId(null);
-      setToolbarNodeId(null);
       setDialogNodeId(null);
       if (
         pendingConnectionCreateRef.current ||
@@ -2704,7 +2748,6 @@ function InfiniteCanvasPage({
         pointerID: event.pointerId,
         box: nextSelectionBox,
         initialConnectionID: selectedConnectionId,
-        initialToolbarNodeID: toolbarNodeId,
       };
       setSelectionBox(nextSelectionBox);
       if (!event.shiftKey) {
@@ -2713,12 +2756,7 @@ function InfiniteCanvasPage({
 
       setSelectedConnectionId(null);
     },
-    [
-      cancelPendingConnectionCreate,
-      screenToCanvas,
-      selectedConnectionId,
-      toolbarNodeId,
-    ],
+    [cancelPendingConnectionCreate, screenToCanvas, selectedConnectionId],
   );
 
   // Selection-only logic shared by the bubbling drag entry point and outer capture handler.
@@ -2739,7 +2777,6 @@ function InfiniteCanvasPage({
       setSelectedNodeIds(nextSelected);
       const soloId =
         nextSelected.size === 1 && nextSelected.has(nodeId) ? nodeId : null;
-      setToolbarNodeId(soloId);
       return { nextSelected, soloId };
     },
     [],
@@ -3670,7 +3707,6 @@ function InfiniteCanvasPage({
         setNodeCreatePosition(null);
         setConnecting(null);
         setHoveredNodeId(null);
-        setToolbarNodeId(null);
         setDialogNodeId(null);
         setInfoNodeId(null);
         setImageDerivation(null);
@@ -4479,110 +4515,61 @@ function InfiniteCanvasPage({
     [updateMediaNode],
   );
 
-  const handleAssetInsert = useCallback(
-    (
-      asset: InsertAssetPayload,
-      keepPickerOpen = false,
-      targetPosition?: Position,
-    ) => {
-      if (integrationRef.current?.frozen) {
-        if (asset.kind === "subject") throw new Error("画布当前不可编辑");
-        return;
-      }
+  const insertAssets = useCallback(
+    (assets: readonly InsertAssetPayload[], anchor?: Position) => {
+      if (!assets.length) return;
+      if (integrationRef.current?.frozen) throw new Error("画布当前不可编辑");
+      const added = canvasAssetBatch(
+        assets,
+        nodesStateRef.current,
+        anchor ?? getCanvasCenter(),
+        !!anchor,
+      );
+      if (!setNodes((previous) => [...previous, ...added]))
+        throw new Error("画布当前不可编辑");
+      setSelectedNodeIds(new Set(added.map((node) => node.id)));
+      setSelectedConnectionId(null);
+      setDialogNodeId(null);
+      if (anchor) return;
       const view = viewportRef.current;
-      const position = targetPosition ??
-        assetInsertPosition.current ?? {
-          x: (size.width / 2 - view.x) / view.k,
-          y: (size.height / 2 - view.y) / view.k,
-        };
-      if (asset.kind === "subject") {
-        if (assetTarget) throw new Error("主体不能替换媒体节点");
-        const node = setSubjectConfig(
-          {
-            ...createCanvasNode("subject", position),
-            title: asset.subject.name,
-          },
-          {
-            version: 1,
-            subject_id: asset.subject.id,
-            version_id: asset.subject.version_id,
-          },
-        );
-        const nextNodes = [...nodesRef.current, node];
-        if (
-          integrationRef.current?.admit &&
-          !integrationRef.current.admit({
-            nodes: nextNodes,
-            connections: connectionsRef.current,
-            backgroundMode,
-            showImageInfo,
-            viewport: view,
-          })
-        )
-          throw new Error("画布当前不可编辑");
-        setNodes(nextNodes);
-        setSelectedNodeIds(new Set([node.id]));
-        setAssetPickerOpen(false);
-        return;
+      const clipped = added.some(
+        ({ position, width, height }) =>
+          position.x * view.k + view.x < 64 ||
+          position.y * view.k + view.y < 88 ||
+          (position.x + width) * view.k + view.x > size.width - 28 ||
+          (position.y + height) * view.k + view.y > size.height - 56,
+      );
+      if (clipped) {
+        const focus = fitCanvasNodes(added, size);
+        const factor = Math.min(1, view.k / focus.k);
+        setViewport({
+          x: size.width / 2 + (focus.x - size.width / 2) * factor,
+          y: size.height / 2 + (focus.y - size.height / 2) * factor,
+          k: focus.k * factor,
+        });
       }
-      if (assetTarget) {
-        const target = nodesRef.current.find(
-          (node) => node.id === assetTarget.id,
-        );
-        if (!target) {
-          message.warning("目标节点已不存在，请关闭素材选择后重试");
-          return;
-        }
-        try {
-          const replacement = replaceCanvasNodeAsset(target, asset);
-          updateMediaNode(replacement);
-          setSelectedNodeIds(new Set([target.id]));
-          setAssetPickerOpen(false);
-          setAssetTarget(undefined);
-        } catch (error) {
-          notifyError(error, "素材未替换");
-        }
-        return;
-      }
-      if (asset.kind !== "text" && (!asset.fileId || !asset.fileVersion)) {
-        message.warning("请选择已上传的固定版本素材");
-        return;
-      }
-      const node = createCanvasNode(asset.kind as CanvasNodeType, position);
-      const documentData = toCanvasGraph({
-        nodes: [node],
-        connections: [],
-        backgroundMode: "dots",
-        showImageInfo: false,
-        viewport: view,
-      }).nodes[0];
-      const inserted =
-        asset.kind === "text"
-          ? {
-              ...node,
-              title: asset.title,
-              documentData,
-              metadata: { ...node.metadata, content: asset.content },
-            }
-          : replaceCanvasNodeAsset(
-              { ...node, title: asset.title, documentData },
-              asset,
-            );
-      setNodes((previous) => [...previous, inserted]);
-      setSelectedNodeIds(new Set([node.id]));
-      if (!keepPickerOpen) setAssetPickerOpen(false);
     },
-    [
-      assetTarget,
-      message,
-      setNodes,
-      size.height,
-      size.width,
-      updateMediaNode,
-      backgroundMode,
-      showImageInfo,
-    ],
+    [getCanvasCenter, setNodes, setViewport, size],
   );
+
+  const handleAssetInsert = (assets: readonly InsertAssetPayload[]) => {
+    if (integrationRef.current?.frozen) throw new Error("画布当前不可编辑");
+    if (assetTarget) {
+      if (assets.length !== 1 || assets[0].kind === "subject")
+        throw new Error("请选择一个与当前节点类型相同的素材");
+      const target = nodesStateRef.current.find(
+        (node) => node.id === assetTarget.id,
+      );
+      if (!target) throw new Error("目标节点已不存在，请关闭素材选择后重试");
+      updateMediaNode(replaceCanvasNodeAsset(target, assets[0]));
+      setSelectedNodeIds(new Set([target.id]));
+    } else {
+      insertAssets(assets, assetInsertPosition.current);
+    }
+    restorePickerFocus.current = true;
+    setAssetTarget(undefined);
+    setAssetPickerOpen(false);
+  };
 
   const takeLibraryCreation = documentIntegration?.takeLibraryCreation;
   const applyLibraryCreation = useCallback(
@@ -4628,20 +4615,15 @@ function InfiniteCanvasPage({
         setSelectedConnectionId(null);
         return;
       }
-      if (request.mediaBatch?.length) {
-        const center = getCanvasCenter();
-        request.mediaBatch.forEach((asset, index) => {
-          handleAssetInsert(asset, false, {
-            x: center.x + (index % 3) * 420,
-            y: center.y + Math.floor(index / 3) * 360,
-          });
-        });
-        return;
+      try {
+        if (request.mediaBatch?.length) insertAssets(request.mediaBatch);
+        else if (request.media) insertAssets([request.media]);
+        else createNode(request.type);
+      } catch (error) {
+        notifyError(error, "素材未添加");
       }
-      if (request.media) handleAssetInsert(request.media);
-      else createNode(request.type);
     },
-    [getCanvasCenter, message, createNode, handleAssetInsert, setNodes],
+    [getCanvasCenter, message, createNode, insertAssets, setNodes],
   );
   useEffect(() => {
     if (!takeLibraryCreation || frozen || !size.width || !size.height) return;
@@ -4782,10 +4764,7 @@ function InfiniteCanvasPage({
           modeOverride={
             getNodeDefinition(panelNode.type)?.useBuiltinPanel?.mode
           }
-          onImageSettingsOpenChange={(open) => {
-            setNodeImageSettingsOpen(open);
-            if (open) setToolbarNodeId(null);
-          }}
+          onImageSettingsOpenChange={setNodeImageSettingsOpen}
         />
       ),
     [
@@ -4950,6 +4929,7 @@ function InfiniteCanvasPage({
       />
       <CanvasSidePanel
         key={assetPanelOwner}
+        widthLimit={assetLimit}
         referenceNode={assetReferenceNode}
         referencedByIds={referencedByIds}
         onClearReference={() => setAssetReference(null)}
@@ -5163,6 +5143,11 @@ function InfiniteCanvasPage({
                 collaboration={documentIntegration?.textBinding?.(node.id)}
                 key={node.id}
                 data={displayNode(node)}
+                displayName={displayNames.get(node.id)}
+                headingObscured={
+                  node.position.y * viewport.k + viewport.y <
+                  (size.width <= 480 ? 152 : 88)
+                }
                 scale={viewport.k}
                 isSelected={selectedNodeIds.has(node.id)}
                 isRelated={relatedHighlight.nodeIds.has(node.id)}
@@ -5198,6 +5183,7 @@ function InfiniteCanvasPage({
                           : "available"
                 }
                 showPanel={
+                  !assistantCoversCanvas &&
                   !documentIntegration?.frozen &&
                   !isNodeResizing &&
                   !connectingParams &&
@@ -5207,9 +5193,14 @@ function InfiniteCanvasPage({
                   !isFixedCanvasMedia(node)
                 }
                 isMobile={isMobile}
-                panelSide={dialogNodeId === node.id ? panelSide : undefined}
+                panelBoundary={viewportLayer}
+                panelTop={placement.top}
+                panelSide={
+                  dialogNodeId === node.id ? placement.side : undefined
+                }
+                compactPanel={compactPanelID === node.id}
                 onPanelOpen={
-                  isMobile &&
+                  (isMobile || compactPanelID === node.id) &&
                   node.type !== CanvasNodeType.Group &&
                   !documentIntegration?.frozen &&
                   !getNodeDefinition(node.type)?.hidePanel &&
@@ -5383,11 +5374,8 @@ function InfiniteCanvasPage({
         ) : null}
 
         {toolbarNode?.type === CanvasNodeType.Text &&
-        selectedNodeIds.has(toolbarNode.id) &&
-        !hasMultipleSelectedNodes &&
         !isNodeDragging &&
-        !isNodeResizing &&
-        !selectionBox ? (
+        !isNodeResizing ? (
           <CanvasTextActions
             key={toolbarNode.id}
             node={toolbarNode}
@@ -5395,8 +5383,6 @@ function InfiniteCanvasPage({
             canvasSize={size}
             readOnly={documentIntegration?.frozen}
             collaboration={documentIntegration?.textBinding?.(toolbarNode.id)}
-            onKeep={() => keepNodeToolbar(toolbarNode.id)}
-            onLeave={hideNodeToolbar}
             onBackgroundChange={(textBackground) => {
               if (integrationRef.current?.frozen) return;
               handleConfigNodeChange(toolbarNode.id, { textBackground });
@@ -5436,8 +5422,6 @@ function InfiniteCanvasPage({
           extraTools={
             toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined
           }
-          onKeep={keepNodeToolbar}
-          onLeave={hideNodeToolbar}
           onInfo={(node) => setInfoNodeId(node.id)}
           onDecreaseFont={(node) =>
             handleFontSizeChange(
@@ -5703,7 +5687,6 @@ function InfiniteCanvasPage({
               setAssetReference({ owner: assetPanelOwner, nodeId });
               setSelectedNodeIds(new Set());
               setSelectedConnectionId(null);
-              setToolbarNodeId(null);
               setDialogNodeId(null);
               setContextMenu(null);
               const panel = useCanvasSidePanelStore.getState();
@@ -6022,7 +6005,14 @@ function InfiniteCanvasPage({
           open={assetPickerOpen}
           initialUpload={assetUploadOpen}
           kinds={assetTarget ? [assetTarget.type] : undefined}
-          onInsert={(asset) => handleAssetInsert(asset, sourceFiles.length > 1)}
+          onInsert={handleAssetInsert}
+          onCloseAutoFocus={(event) => {
+            if (!restorePickerFocus.current) return;
+            restorePickerFocus.current = false;
+            if (!containerRef.current?.isConnected) return;
+            event.preventDefault();
+            containerRef.current.focus({ preventScroll: true });
+          }}
           onSourceFilesComplete={() => {
             setSourceFiles([]);
             setAssetPickerOpen(false);

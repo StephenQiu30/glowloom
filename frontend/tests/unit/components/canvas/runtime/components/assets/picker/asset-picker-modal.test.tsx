@@ -79,7 +79,11 @@ it("复用弹窗核验的签名，全部转换成功后再插入", () => {
     .mockReturnValueOnce({ kind: "video", title: "two" });
   act(() => harness.props.onAdd(assets, urls));
   expect(harness.payload).toHaveBeenLastCalledWith(assets[1], urls.get("two"));
-  expect(insert.mock.calls.map(([item]) => item.title)).toEqual(["one", "two"]);
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(insert).toHaveBeenCalledWith([
+    { kind: "image", title: "one" },
+    { kind: "video", title: "two" },
+  ]);
   expect(close).toHaveBeenCalledTimes(1);
 });
 it("关闭选择器后拒绝迟到的素材确认", () => {
@@ -133,7 +137,7 @@ it("主体固定版本导入在历史恢复新epoch、空间切换、关闭后�
   view.rerender(<AssetPickerModal open {...props} />);
   await act(() => harness.props.onUnifiedSubject!(subject));
   expect(insert).toHaveBeenCalledTimes(1);
-  expect(insert).toHaveBeenCalledWith({ kind: "subject", subject });
+  expect(insert).toHaveBeenCalledWith([{ kind: "subject", subject }]);
   harness.scope++;
   await expect(harness.props.onUnifiedSubject!(subject)).rejects.toThrow();
   view.unmount();

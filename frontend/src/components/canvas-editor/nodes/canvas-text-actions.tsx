@@ -1,6 +1,11 @@
 "use client";
 
 import { Toolbar } from "@/components/ui/toolbar";
+import {
+  canvasHeaderInset,
+  nodeActionOffsets,
+  nodeToolbarTop,
+} from "../lib/canvas-work-area.ts";
 import { useRef, useState } from "react";
 import { Download, Maximize2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
@@ -36,8 +41,6 @@ export function CanvasTextActions({
   onBackgroundChange,
   onContentChange,
   acceptContent,
-  onKeep,
-  onLeave,
 }: {
   node: CanvasNodeData;
   viewport: ViewportTransform;
@@ -49,8 +52,6 @@ export function CanvasTextActions({
   ) => void;
   onContentChange: (value: string, document: RichTextDocument) => void;
   acceptContent: (value: string, document: RichTextDocument) => boolean;
-  onKeep: () => void;
-  onLeave: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -64,19 +65,28 @@ export function CanvasTextActions({
     schemaVersion: 1 as const,
     content: textToDocument(node.metadata?.content ?? ""),
   };
+  // The narrow header wraps to two rows. Prefer a free side over covering the title.
+  const x = viewport.x + node.position.x * viewport.k;
+  const y = viewport.y + node.position.y * viewport.k;
+  const right = x + node.width * viewport.k;
+  const header = canvasHeaderInset(canvasSize.width);
+  const center = (x + right) / 2;
+  const side =
+    right + 108 <= canvasSize.width - 92
+      ? right + 108
+      : x - 108 >= 148
+        ? x - 108
+        : undefined;
+  const beside = y - 76 < header && side !== undefined;
   const left = Math.max(
-    96,
-    Math.min(
-      viewport.x + (node.position.x + node.width / 2) * viewport.k,
-      canvasSize.width - 96,
-    ),
+    92,
+    Math.min(beside ? side : center, canvasSize.width - 92),
   );
-  // Screen-space controls stay the same size at every world-space zoom.
   const top = Math.max(
-    64,
+    header,
     Math.min(
-      viewport.y + node.position.y * viewport.k - 76,
-      canvasSize.height - 48,
+      beside ? y : nodeToolbarTop(header, y, 76),
+      canvasSize.height - 108,
     ),
   );
 
@@ -86,23 +96,25 @@ export function CanvasTextActions({
         role="toolbar"
         aria-label="文本选中操作"
         className="canvas-text-actions"
-        style={{ left, top }}
+        style={{
+          left,
+          ...nodeActionOffsets(
+            top,
+            Math.max(
+              header,
+              Math.min(
+                y + node.height * viewport.k + 12,
+                canvasSize.height - 108,
+              ),
+            ),
+          ),
+        }}
         data-canvas-no-zoom
         data-canvas-text-action
         onPointerDown={(event) => event.stopPropagation()}
         onMouseDown={(event) => event.stopPropagation()}
-        onMouseEnter={onKeep}
-        onMouseLeave={() => {
-          if (!expanded && !paletteOpen) onLeave();
-        }}
       >
-        <DropdownMenu
-          open={paletteOpen}
-          onOpenChange={(open) => {
-            setPaletteOpen(open);
-            if (open) onKeep();
-          }}
-        >
+        <DropdownMenu open={paletteOpen} onOpenChange={setPaletteOpen}>
           <DropdownMenuTrigger asChild>
             <Button
               size="sm"
@@ -163,10 +175,7 @@ export function CanvasTextActions({
           ref={expandRef}
           aria-label="全屏"
           aria-expanded={expanded}
-          onClick={() => {
-            onKeep();
-            setExpanded(true);
-          }}
+          onClick={() => setExpanded(true)}
         >
           <Maximize2 />
         </Button>

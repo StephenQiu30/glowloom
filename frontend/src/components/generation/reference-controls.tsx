@@ -63,6 +63,7 @@ import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { useSubjectPage } from "@/components/subjects/use-subject-page";
 import {
   referenceRoleLabel,
+  mediaBinding,
   type CanvasMentionContext,
   type CanvasLinkedReferenceSource,
   type CanvasReferenceSource,
@@ -140,29 +141,7 @@ const UnifiedSubjectEditor = dynamic(() =>
     (module) => module.UnifiedSubjectEditor,
   ),
 );
-export function mediaBinding(
-  asset: API.AssetSummary,
-  role: string,
-): ReferenceBinding {
-  if (
-    !asset.id ||
-    !Number.isSafeInteger(asset.revision) ||
-    !["image", "video", "audio", "document"].includes(asset.kind ?? "")
-  )
-    throw new Error("素材身份或版本不完整");
-  return {
-    id: crypto.randomUUID(),
-    bindingGeneration: 1,
-    mediaKind: asset.kind as MediaKind,
-    role,
-    order: 0,
-    source: {
-      kind: "media",
-      sourceId: asset.id,
-      sourceVersion: String(asset.revision),
-    },
-  };
-}
+export { mediaBinding };
 export function subjectBinding(
   subject: Subject,
   role: string,
@@ -210,6 +189,7 @@ export function ReferenceControls({
   canvasSources,
   canvasSubjectSources,
   onDisconnect,
+  extraCanvasNodes,
   incomingSources,
   onMotion,
   onChooseProject,
@@ -231,6 +211,7 @@ export function ReferenceControls({
   canvasSources?: CanvasReferenceSource[];
   canvasSubjectSources?: CanvasSubjectReferenceSource[];
   onDisconnect?: (edgeID: string) => boolean;
+  extraCanvasNodes?: readonly { id: string }[];
   incomingSources?: CanvasLinkedReferenceSource[];
   onMotion?: () => void;
   onChooseProject?: () => void;
@@ -1518,6 +1499,7 @@ export function ReferenceControls({
     <TooltipProvider>
       {compact && (
         <InlineReferences
+          canvasMentions={canvasMentions}
           session={session}
           draft={draft}
           projectID={projectID}
@@ -1559,14 +1541,15 @@ export function ReferenceControls({
               : ""}
             本次参考{" "}
             {draft.references.length +
-              new Set(
-                draft.document.content.flatMap(
+              new Set([
+                ...(extraCanvasNodes ?? []).map((n) => n.id),
+                ...draft.document.content.flatMap(
                   (p) =>
                     p.content?.flatMap((n) =>
                       n.type === "canvasNode" ? [n.attrs.nodeID] : [],
                     ) ?? [],
                 ),
-              ).size}{" "}
+              ]).size}{" "}
             项 · 正文提及{" "}
             {draft.document.content.reduce(
               (count, p) =>
@@ -1976,10 +1959,13 @@ export function ReferenceControls({
           {menu &&
             (compact ? (
               <PopoverContent
-                data-canvas-no-zoom={assistant || undefined}
-                data-canvas-shortcuts-ignore={assistant || undefined}
-                side={incomingSources ? "top" : "bottom"}
-                align={incomingSources ? "center" : "start"}
+                data-canvas-no-zoom={!!canvasMentions || assistant || undefined}
+                data-canvas-shortcuts-ignore={
+                  !!canvasMentions || assistant || undefined
+                }
+                data-canvas-mention-menu={canvasMentions ? "" : undefined}
+                side={incomingSources || canvasMentions ? "top" : "bottom"}
+                align={incomingSources || canvasMentions ? "center" : "start"}
                 sideOffset={8}
                 collisionPadding={16}
                 className="max-h-(--radix-popover-content-available-height) w-60 overflow-visible p-0"
@@ -2000,6 +1986,7 @@ export function ReferenceControls({
                   session={session}
                   draft={draft}
                   canvasNodes={canvasMentions?.nodes}
+                  selectedNodes={extraCanvasNodes}
                   onCanvasNode={
                     canvasMentions && authorized && mention
                       ? (node) => {
@@ -2012,6 +1999,7 @@ export function ReferenceControls({
                                 canvasID: canvasMentions.canvasID,
                                 nodeID: node.id,
                                 title: node.title,
+                                version: node.version ?? null,
                               },
                             })
                             .run();

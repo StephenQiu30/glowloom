@@ -69,14 +69,11 @@ function gateway(
   stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (
       passThrough &&
-      String(url) !==
-        'http://gateway.test/internal/agent-gateway/chat/completions'
+      String(url) !== 'http://gateway.test/api/ai/chat/completions'
     ) {
       return fetch(url, init);
     }
-    expect(String(url)).toBe(
-      'http://gateway.test/internal/agent-gateway/chat/completions',
-    );
+    expect(String(url)).toBe('http://gateway.test/api/ai/chat/completions');
     expect(new Headers(init.headers).get('X-Glowloom-Run-Id')).toBe(
       identity.runId,
     );

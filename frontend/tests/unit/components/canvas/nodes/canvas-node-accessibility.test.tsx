@@ -72,6 +72,79 @@ it("exposes an associated node summary and updates selection/read-only semantics
   expect(screen.queryByRole("button", { name: "编辑文本节点内容" })).toBeNull();
   expect(group.getAttribute("style")).toBe(geometry);
 });
+it.each(["text", "image", "video", "audio"] as const)(
+  "keeps %s content frameless and applies a single selection indicator",
+  (type) => {
+    const p = {
+      ...props(),
+      data: { ...node, type, metadata: {} },
+      displayName: "节点 · 2",
+    };
+    const view = render(<CanvasNode {...p} />);
+    const body = () => view.container.querySelector("[data-node-frame]")!;
+    expect(body().classList.contains("border-0")).toBe(true);
+    expect(body().hasAttribute("data-selection-frame")).toBe(false);
+    expect(screen.getByRole("button", { name: "节点 · 2" })).toBeTruthy();
+    view.rerender(<CanvasNode {...p} isSelected headingObscured />);
+    expect(body().hasAttribute("data-selection-frame")).toBe(true);
+    expect(
+      view.container
+        .querySelector(".canvas-node-heading")
+        ?.hasAttribute("data-obscured"),
+    ).toBe(true);
+    view.rerender(<CanvasNode {...p} isSelected isConnectionTarget />);
+    expect(body().hasAttribute("data-selection-frame")).toBe(false);
+    expect(body().hasAttribute("data-connection-target")).toBe(true);
+  },
+);
+it("keeps the editable hint at the top left after resize and opens the visible name without renaming the stored node", () => {
+  const p = props();
+  const data = {
+    ...node,
+    title: "文本内容",
+    metadata: {},
+    width: 498,
+    height: 363,
+  };
+  const view = render(<CanvasNode {...p} data={data} displayName="文本 1" />);
+  const hint = screen.getByLabelText("空文本节点");
+  expect(hint.textContent).toBe("双击编辑文本");
+  expect(hint.querySelector("svg")).toBeNull();
+  expect(hint.classList.contains("justify-start")).toBe(true);
+  expect(hint.classList.contains("items-start")).toBe(true);
+  const title = screen.getByRole("button", { name: "文本 1" });
+  expect(hint.closest("[data-node-frame]")?.contains(title)).toBe(false);
+  fireEvent.doubleClick(title);
+  const input = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "节点名称",
+  });
+  expect(input.value).toBe("文本 1");
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(p.onTitleChange).not.toHaveBeenCalled();
+  view.rerender(
+    <CanvasNode {...p} data={data} displayName="文本 1" readOnly />,
+  );
+  expect(screen.getByLabelText("空文本节点").textContent).toBe("暂无文本");
+});
+
+it("offers the compact editor without opening a modal automatically during resize", async () => {
+  const open = mockFn();
+  render(
+    <CanvasNode
+      {...props()}
+      isSelected
+      showPanel
+      compactPanel
+      onPanelOpen={open}
+      renderPanel={() => <div>生成面板</div>}
+    />,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+  expect(open).toHaveBeenCalledWith(node.id);
+  expect((await screen.findByRole("dialog")).textContent).toContain("生成面板");
+});
+
 it("preserves the in-progress title during remote updates and shows the saved title on cancel", () => {
   const p = props();
   const view = render(<CanvasNode {...p} />);

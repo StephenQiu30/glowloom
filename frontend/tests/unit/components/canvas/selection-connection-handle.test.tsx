@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -41,6 +42,25 @@ const props = {
   onUngroup: mockFn(),
 };
 afterEach(cleanup);
+it("reserves room for the label on each multi-selection action", () => {
+  render(
+    <TooltipProvider>
+      <CanvasSelectionToolbar
+        {...props}
+        canGroup
+        onLayout={mockFn()}
+        onStack={mockFn()}
+        onDownload={mockFn()}
+      />
+    </TooltipProvider>,
+  );
+  for (const name of ["堆叠选中节点", "编组", "布局"]) {
+    expect(screen.getByRole("button", { name }).dataset.size).toBe("toolbar");
+  }
+  expect(
+    screen.getByRole("button", { name: "下载选中节点" }).dataset.size,
+  ).toBe("toolbar-icon");
+});
 it.each([0.25, 0.71, 1, 1.36])(
   "places the aggregate port outside unpadded union at zoom %s",
   (k) => {

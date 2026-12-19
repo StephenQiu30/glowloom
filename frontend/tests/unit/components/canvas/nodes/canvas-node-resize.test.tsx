@@ -150,7 +150,7 @@ it("侧边只改对应维度，Enter复位保持对边，组合输入不改尺�
   expect(p.onResize).toHaveBeenCalledTimes(1);
 });
 
-it("文本操作条和它的弹层不关闭节点生成器，普通外部焦点仍关闭", () => {
+it("文本操作、助手焦点和引用弹层保留生成器，普通外部焦点仍关闭", () => {
   const p = props();
   const close = mockFn();
   render(
@@ -165,11 +165,23 @@ it("文本操作条和它的弹层不关闭节点生成器，普通外部焦点�
       <div data-rich-text-floating>
         <button>全屏正文操作</button>
       </div>
+      <button data-canvas-conversation-trigger aria-expanded={false}>
+        与 AI 对话
+      </button>
+      <div id="canvas-conversation-panel">
+        <input aria-label="对话创作输入" />
+      </div>
+      <div data-canvas-mention-menu>
+        <button>文本候选</button>
+      </div>
       <button>画布外部操作</button>
     </>,
   );
   fireEvent.focusIn(screen.getByRole("button", { name: "背景菜单" }));
   fireEvent.focusIn(screen.getByRole("button", { name: "全屏正文操作" }));
+  fireEvent.focusIn(screen.getByLabelText("对话创作输入"));
+  fireEvent.focusIn(screen.getByRole("button", { name: "文本候选" }));
+  fireEvent.focusIn(screen.getByRole("button", { name: "与 AI 对话" }));
   expect(close).not.toHaveBeenCalled();
   fireEvent.focusIn(screen.getByRole("button", { name: "画布外部操作" }));
   expect(close).toHaveBeenCalledWith("resize-node");

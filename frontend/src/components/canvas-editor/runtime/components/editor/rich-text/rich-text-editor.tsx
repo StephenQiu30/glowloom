@@ -5,7 +5,7 @@ import {
   useEditorSurface,
 } from "@/components/generation/editor-surface";
 import { Toolbar } from "@/components/ui/toolbar";
-import { Node, Extension, type Editor } from "@tiptap/core";
+import { Node, Extension, type Editor, type EditorOptions } from "@tiptap/core";
 import Mention, { type MentionOptions } from "@tiptap/extension-mention";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -540,6 +540,66 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     ],
   );
 
+  // Handlers read the latest committed props through refs. A parent redraw
+  // must not drive a ProseMirror view update back into the shared fragment.
+  const editorProps = useMemo<EditorOptions["editorProps"]>(
+    () => ({
+      handleKeyDown: (view, event) => {
+        if (view.composing || isImeComposing(event) || menuRef.current)
+          return false;
+        if (event.key === "Escape") {
+          if (expandedRef.current) {
+            if (latest.current.expandedView)
+              latest.current.expandedView.onOpenChange(false);
+            else setLocalExpanded(false);
+            return true;
+          }
+          if (latest.current.onEscape) {
+            latest.current.onEscape();
+            return true;
+          }
+        }
+        const submitKey =
+          latest.current.submitShortcut === "mod-enter"
+            ? event.key === "Enter" &&
+              (event.ctrlKey || event.metaKey) &&
+              !event.shiftKey &&
+              !event.altKey
+            : isPlainEnterKey(event);
+        if (latest.current.onSubmit && submitKey) {
+          if (!event.repeat) latest.current.onSubmit();
+          return true;
+        }
+        return false;
+      },
+      handlePaste: (_view, event) => {
+        if (latest.current.documentMode) return false;
+        const plain = event.clipboardData?.getData("text/plain");
+        if (plain === undefined) return false;
+        editorInstance.current?.commands.insertContent(
+          textToDocument(plain, latest.current.references).content ?? [],
+        );
+        return true;
+      },
+    }),
+    [],
+  );
+  const label = props["aria-label"] ?? props.placeholder ?? "文字内容";
+  const invalid = props["aria-invalid"];
+  const attributes = useMemo(
+    () => ({
+      id: props.id ?? "",
+      class: "rich-text-surface thin-scrollbar",
+      role: "textbox",
+      "aria-multiline": "true",
+      "aria-label": label,
+      "aria-invalid": String(Boolean(invalid)),
+      "aria-required": String(Boolean(props.required)),
+      "aria-disabled": String(Boolean(props.disabled)),
+    }),
+    [props.id, label, invalid, props.required, props.disabled],
+  );
+
   const editor = useEditorSurface(
     props.documentMode ? "document" : "prompt",
     {
@@ -548,45 +608,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
         ? undefined
         : documentForText(props.value, props.document, props.references),
       autofocus: props.autoFocus ? "end" : false,
-      editorProps: {
-        handleKeyDown: (view, event) => {
-          if (view.composing || isImeComposing(event) || menuRef.current)
-            return false;
-          if (event.key === "Escape") {
-            if (expandedRef.current) {
-              if (latest.current.expandedView)
-                latest.current.expandedView.onOpenChange(false);
-              else setLocalExpanded(false);
-              return true;
-            }
-            if (latest.current.onEscape) {
-              latest.current.onEscape();
-              return true;
-            }
-          }
-          const submitKey =
-            latest.current.submitShortcut === "mod-enter"
-              ? event.key === "Enter" &&
-                (event.ctrlKey || event.metaKey) &&
-                !event.shiftKey &&
-                !event.altKey
-              : isPlainEnterKey(event);
-          if (latest.current.onSubmit && submitKey) {
-            if (!event.repeat) latest.current.onSubmit();
-            return true;
-          }
-          return false;
-        },
-        handlePaste: (_view, event) => {
-          if (latest.current.documentMode) return false;
-          const plain = event.clipboardData?.getData("text/plain");
-          if (plain === undefined) return false;
-          editorInstance.current?.commands.insertContent(
-            textToDocument(plain, latest.current.references).content ?? [],
-          );
-          return true;
-        },
-      },
+      editorProps,
       onUpdate: ({ editor: activeEditor, transaction }) => {
         const binding = latest.current.collaboration;
         if (binding?.isAttached?.() === false) {
@@ -614,16 +636,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
       },
     },
     [props.collaboration?.fragment],
-    {
-      id: props.id ?? "",
-      class: "rich-text-surface thin-scrollbar",
-      role: "textbox",
-      "aria-multiline": "true",
-      "aria-label": props["aria-label"] ?? props.placeholder ?? "文字内容",
-      "aria-invalid": String(Boolean(props["aria-invalid"])),
-      "aria-required": String(Boolean(props.required)),
-      "aria-disabled": String(Boolean(props.disabled)),
-    },
+    attributes,
     !props.disabled,
   );
 

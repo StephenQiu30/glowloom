@@ -108,6 +108,7 @@ func TestProjectEvidenceReview(t *testing.T) {
 	businessToken, runtimeToken := uuid.NewString(), uuid.NewString()
 	private := gin.New()
 	boundary.BusinessHandler(businessToken).Register(private)
+	registerChatFixture(private, businessToken, boundary.Store, boundary.Capabilities.Model)
 	business := httptest.NewServer(private)
 	t.Cleanup(business.Close)
 	runtime, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)

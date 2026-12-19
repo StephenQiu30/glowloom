@@ -154,7 +154,10 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
       calc(100dvh - 7.5rem),
       var(--radix-popover-content-available-height)
     );
-    width: min(var(--spacing-canvas-composer), calc(100dvw - 25.625rem));
+    width: min(
+      var(--spacing-canvas-composer),
+      var(--radix-popover-content-available-width, 100dvw)
+    );
     max-width: var(--radix-popover-content-available-width);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -329,8 +332,41 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     width: 100%;
     height: 100%;
   }
-  .canvas-node-body[data-media-frame] {
+  .canvas-node-body[data-node-frame] {
     border-radius: var(--radius-md);
+  }
+  .canvas-node-heading[data-obscured]:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .canvas-node-heading button[data-slot] {
+    border: 0;
+    padding: 0;
+    height: 24px;
+    min-height: 0;
+  }
+  .canvas-node-heading > button:not(.canvas-node-title) {
+    width: 24px;
+    color: color-mix(
+      in srgb,
+      var(--canvas-node-ink, var(--foreground)) 35%,
+      transparent
+    );
+  }
+  .node-element:hover .canvas-node-title[data-slot="button"] {
+    color: color-mix(
+      in srgb,
+      var(--canvas-node-ink, var(--foreground)) 60%,
+      transparent
+    );
+  }
+  .node-element[data-node-selected="true"]
+    .canvas-node-title[data-slot="button"] {
+    color: color-mix(
+      in srgb,
+      var(--canvas-node-ink, var(--foreground)) 70%,
+      transparent
+    );
   }
   .canvas-node-heading {
     display: flex;
@@ -401,6 +437,16 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   .canvas-connection-handle[data-visible="true"]:not([data-disabled="true"])
     .canvas-node-port[data-slot="button"] {
     pointer-events: auto;
+  }
+  .canvas-connection-handle .canvas-node-port[data-slot="button"] {
+    color: var(--canvas-handle-foreground);
+    border-radius: 50%;
+    border: 1px solid currentColor;
+    background: var(--canvas-handle-background);
+  }
+  .canvas-connection-handle[data-tap] .canvas-node-port[data-slot="button"] {
+    border: 0;
+    background: transparent;
   }
   .canvas-connection-handle[data-tap] .canvas-node-port::after {
     position: absolute;
@@ -497,7 +543,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   }
   .canvas-node-composer[data-side="top"]:has(.canvas-formal-generator) {
     translate: 0
-      max(0px, calc(100% - var(--radix-popover-content-available-height)));
+      max(-20px, calc(100% - var(--radix-popover-content-available-height)));
   }
   :is(.canvas-node-composer, .canvas-node-sheet)[data-slot]:has(
       .canvas-formal-generator
@@ -724,7 +770,8 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   padding: var(--canvas-toolbar-padding, 0.25rem);
   border-radius: var(--radius-lg);
   background: var(--canvas-toolbar, var(--popover));
-  box-shadow: inset 0 0 0 1px var(--border);
+  border: 0;
+  box-shadow: none;
 }
 
 .canvas-toolbar-group[data-layout="rail"] {
@@ -769,13 +816,23 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   align-self: start;
   flex-shrink: 0;
   height: auto;
-  margin: 0 var(--asset-panel-inset) var(--asset-panel-inset);
+  margin: 0 var(--asset-panel-inset) 0.5rem;
+  padding: 0;
+  gap: 0.25rem;
+  background: transparent;
 }
 
 .canvas-asset-tabs [data-slot="tabs-trigger"] {
   flex: none;
-  min-height: var(--toolbar-control-size);
+  min-height: var(--ui-control-size-default);
   padding-inline: calc(var(--spacing) * 3);
+  font-size: 0.875rem;
+}
+
+.canvas-asset-tabs [data-slot="tabs-trigger"][aria-selected="true"] {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  box-shadow: none;
+  border-color: transparent;
 }
 
 .canvas-asset-tools {
@@ -1136,6 +1193,33 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   line-height: 16px;
 }
 
+.canvas-controls-layout:has(
+  .canvas-creation-rail:hover,
+  .canvas-creation-rail :focus-visible
+) {
+  z-index: calc(var(--canvas-controls-layer) + 1);
+}
+
+.canvas-creation-rail {
+  position: relative;
+  isolation: isolate;
+}
+
+.canvas-creation-rail::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: 0;
+  inset-inline: 0 calc(-1 * min(8.5rem, var(--canvas-dock-label-space)));
+  border-radius: inherit;
+  background: var(--canvas-toolbar);
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-creation-rail:is(:hover, :has(:focus-visible))::before {
+  opacity: 1;
+}
+
 .canvas-creation-rail .canvas-creation-tool {
   position: relative;
 }
@@ -1235,8 +1319,16 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
 
 .canvas-workspace {
   isolation: isolate;
-  --canvas-conversation-inset: calc(var(--spacing) * 4);
-  --canvas-conversation-gap: calc(var(--spacing) * 3);
+  background: var(--canvas-background);
+  --canvas-docked-width: min(
+    var(--canvas-conversation-width),
+    max(
+      320px,
+      calc(
+        100% - var(--canvas-conversation-inset) - var(--canvas-min-stage-width)
+      )
+    )
+  );
 }
 
 .canvas-control-footer .canvas-conversation-launcher[data-slot="button"] {
@@ -1277,13 +1369,14 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   }
 }
 
-@media (min-width: 1280px) {
-  .canvas-workspace[data-conversation-open]:not(
-      :has(.canvas-conversation-panel[data-window-mode="floating"])
+/* One measured stage drives pan, fit, culling, controls and generator collision. */
+@media (min-width: 768px) {
+  .canvas-workspace:has(
+      > .canvas-conversation-panel[data-window-mode="docked"]:not([hidden])
     )
-    .canvas-control-header {
-    margin-inline-end: calc(
-      var(--canvas-conversation-width) + var(--canvas-conversation-gap)
+    > .canvas-editor-host {
+    width: calc(
+      100% - var(--canvas-docked-width) - var(--canvas-conversation-inset)
     );
   }
 }
@@ -1308,7 +1401,21 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     --toolbar-control-size: 40px;
     padding: 4px 4px 8px;
     border-radius: 12px;
-    box-shadow: inset 0 0 0 1px var(--canvas-chrome-outline);
+  }
+
+  @media (min-height: 680px) {
+    .canvas-creation-rail .canvas-creation-tool[data-size="toolbar-icon"] {
+      width: var(--toolbar-control-size);
+      height: var(--toolbar-control-size);
+      border-radius: var(--radius-md);
+    }
+
+    .canvas-creation-rail
+      .canvas-creation-tool[data-size="toolbar-icon"]
+      > svg {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
   }
 
   .canvas-creation-rail .canvas-dock-divider {
@@ -1326,7 +1433,6 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     padding: 4px;
     border-radius: 8px;
     background: var(--canvas-background);
-    box-shadow: inset 0 0 0 1px var(--canvas-chrome-outline);
   }
 
   .canvas-viewport-controls .canvas-toolbar-button {
@@ -1721,6 +1827,16 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     position: absolute;
     pointer-events: none;
   }
+  @media (hover: hover) and (pointer: fine) {
+    .node-element[data-node-type="image"]
+      .canvas-node-resize:not(:hover, :focus-visible, :active)
+      .canvas-node-resize-mark,
+    .node-element[data-node-type="video"]
+      .canvas-node-resize:not(:hover, :focus-visible, :active)
+      .canvas-node-resize-mark {
+      opacity: 0;
+    }
+  }
   .node-element {
     --canvas-node-font:
       "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
@@ -1730,13 +1846,36 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
       transparent
     );
   }
-  .canvas-node-body[data-media-frame]::after {
+  /* One edge for hover, selection or focus. The content always fills the card. */
+  .canvas-node-body[data-node-frame]::after {
     position: absolute;
     z-index: 1;
     inset: calc(-4 * var(--canvas-node-indicator-width));
     border-radius: calc(
       var(--radius-md) + 4 * var(--canvas-node-indicator-width)
     );
+    opacity: 0;
+    pointer-events: none;
+    content: "";
+    transition: opacity var(--ui-motion-duration-standard)
+      var(--ui-motion-ease-standard);
+  }
+  @media (hover: hover) {
+    .node-element:hover
+      > .canvas-node-body[data-node-frame]:not([data-connection-target]):not(
+        [data-selection-frame]
+      )::after {
+      opacity: 1;
+      box-shadow: inset 0 0 0 var(--canvas-node-indicator-width)
+        color-mix(
+          in srgb,
+          var(--canvas-node-ink, var(--foreground)) 20%,
+          transparent
+        );
+    }
+  }
+  .canvas-node-body[data-selection-frame]::after {
+    opacity: 1;
     box-shadow:
       inset 0 0 0 var(--canvas-node-indicator-width)
         var(--canvas-node-selection-stroke),
@@ -1746,48 +1885,20 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
           var(--canvas-node-ink, var(--foreground)) 19%,
           transparent
         );
-    opacity: 0;
-    pointer-events: none;
-    content: "";
-    transition: opacity var(--ui-motion-duration-standard)
-      var(--ui-motion-ease-standard);
-  }
-  .canvas-node-body[data-selection-frame]::after {
-    opacity: 1;
   }
   .node-element:focus-visible {
     outline: none;
   }
-  .node-element:focus-visible,
+  .node-element:focus-visible
+    > .canvas-node-body:not([data-connection-target])::after,
   .node-element
-    > .canvas-node-body:has(> [data-canvas-text-edit]:focus-visible) {
-    --canvas-node-selection-stroke: var(--ring);
+    > .canvas-node-body:has(> [data-canvas-text-edit]:focus-visible)::after {
+    opacity: 1;
+    box-shadow: inset 0 0 0 var(--canvas-node-indicator-width) var(--ring);
   }
-  .node-element
-    > .canvas-node-body:has(> [data-canvas-text-edit]:focus-visible),
-  .node-element:is(
-      [data-node-type="text"][data-node-selected="true"],
-      :focus-visible:not([data-node-selected="true"])
-    )
-    > .canvas-node-body {
-    outline: var(--canvas-node-indicator-width) solid
-      var(--canvas-node-selection-stroke);
+  .node-element:focus-visible > .canvas-node-body:not([data-node-frame]) {
+    outline: var(--canvas-node-indicator-width) solid var(--ring);
     outline-offset: calc(-1 * var(--canvas-node-indicator-width));
-  }
-  .node-element[data-node-type="text"] .canvas-node-body {
-    border-radius: var(--radius-md);
-  }
-  .node-element[data-node-type="text"] .canvas-node-body > :first-child {
-    box-shadow: inset 0 0 0 1px
-      color-mix(
-        in srgb,
-        var(--canvas-node-ink, var(--foreground)) 4%,
-        transparent
-      );
-  }
-  .node-element[data-node-type="text"][data-node-selected="true"]
-    > .canvas-node-body {
-    outline-offset: calc(3 * var(--canvas-node-indicator-width));
   }
   .dark .node-element {
     --canvas-node-ink: var(--canvas-reference-foreground);
@@ -1817,6 +1928,15 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
 }
 
 @layer utilities {
+  :is(.canvas-text-actions, .canvas-node-actions) {
+    top: var(--canvas-action-above);
+  }
+  .canvas-editor-viewport:has(
+      .canvas-node-composer[data-side="top"] .canvas-formal-generator
+    )
+    :is(.canvas-text-actions, .canvas-node-actions) {
+    top: var(--canvas-action-below);
+  }
   .canvas-text-actions {
     position: absolute;
     z-index: 70;
@@ -1825,8 +1945,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     gap: 2px;
     width: max-content;
     padding: var(--toolbar-group-padding);
-    border: 1px solid
-      color-mix(in srgb, var(--canvas-reference-foreground) 4%, transparent);
+    border: none;
     border-radius: 12px;
     transform: translateX(-50%);
     background: var(--canvas-reference-toolbar);
@@ -2064,6 +2183,31 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
+.canvas-selection-actions.toolbar-group {
+  --toolbar-control-size: 32px;
+  border: 0;
+  box-shadow: none;
+  gap: 2px;
+}
+.canvas-selection-actions button[data-size] {
+  flex: none;
+  height: var(--toolbar-control-size);
+  gap: 6px;
+}
+.canvas-selection-actions button[data-size="toolbar"] {
+  width: auto;
+  padding-inline: 10px;
+}
+@container canvas (max-width: 480px) {
+  .canvas-selection-actions button[data-size="toolbar"] {
+    width: 36px;
+    padding: 0;
+  }
+  .canvas-selection-actions button > span {
+    display: none;
+  }
+}
+
 /* A node's first paint reserves its ready layout, before async editor modules load. */
 .canvas-formal-generator .canvas-generator-loading {
   --canvas-editor-height: 206px;
@@ -2077,7 +2221,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     [data-capability="video"]
   )
   .canvas-generator-loading {
-  --canvas-editor-height: 274px;
+  --canvas-editor-height: 266px;
 }
 /* The cinema controls and prompt each paint their own surface. */
 .canvas-node-composer[data-slot="popover-content"]:has(
@@ -2089,6 +2233,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   box-shadow: none;
 }
 .canvas-formal-generator {
+  --composer-desktop-control-size: var(--ui-control-size-standard);
   --canvas-generator-surface: color-mix(
     in srgb,
     var(--popover) 55%,
@@ -2164,9 +2309,12 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   opacity: 1;
 }
 /* Resize the existing editor so its draft, selection and undo history stay mounted. */
-[data-radix-popper-content-wrapper]:has(
-  > .canvas-node-composer .canvas-formal-generator[data-expanded]
-) {
+.canvas-editor-viewport
+  > [data-radix-popper-content-wrapper]:has(
+    > .canvas-node-composer .canvas-formal-generator[data-expanded]
+  ) {
+  position: absolute !important;
+  z-index: 80 !important;
   top: 50% !important;
   left: 50% !important;
   transform: translate(-50%, -50%) !important;
@@ -2174,8 +2322,8 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
 .canvas-node-composer[data-slot="popover-content"]:has(
     .canvas-formal-generator[data-expanded]
   ) {
-  width: min(50rem, calc(100dvw - 2rem));
-  max-width: calc(100dvw - 2rem);
+  width: min(50rem, calc(100cqw - 2rem));
+  max-width: calc(100cqw - 2rem);
   max-height: calc(100dvh - 3rem);
   translate: none;
 }

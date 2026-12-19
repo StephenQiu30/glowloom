@@ -77,75 +77,183 @@
   background: var(--popover);
 }
 
+/* All controls use the same resting state. Keyboard focus remains on the actual button. */
+.canvas-topbar .canvas-header-actions .toolbar-group[data-appearance],
+.canvas-topbar .canvas-navigation-group,
+.canvas-panel-header .canvas-navigation-group {
+  box-shadow: none;
+  border: 0;
+}
+
+.canvas-topbar
+  .canvas-header-actions
+  .toolbar-group[data-appearance="surface"] {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+  background: color-mix(in srgb, var(--canvas-toolbar) 80%, transparent);
+  backdrop-filter: blur(40px);
+}
+
+.canvas-topbar
+  .canvas-header-actions
+  .canvas-account-actions[data-appearance="surface"] {
+  gap: 2px;
+  background: color-mix(in srgb, var(--canvas-toolbar) 60%, transparent);
+  backdrop-filter: blur(20px);
+}
+
+.canvas-topbar button,
+.canvas-panel-header button {
+  border: 0;
+}
+
+.canvas-topbar button:not(:focus-visible),
+.canvas-panel-header button:not(:focus-visible) {
+  box-shadow: none;
+}
+
+.canvas-topbar
+  .toolbar-group
+  button:not(:disabled):is(:hover, [data-state="open"]),
+.canvas-panel-header button:not(:disabled):is(:hover, [data-state="open"]) {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.canvas-navigation-group,
+.canvas-topbar .canvas-status-panel {
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--canvas-background) 72%, transparent);
+  backdrop-filter: blur(80px);
+}
+
+.canvas-topbar
+  .canvas-node-summary-trigger
+  + :is(.canvas-save-status, [data-canvas-sync])::before {
+  content: "";
+  width: 1px;
+  height: 8px;
+  margin-inline: 4px 0;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+@media (min-width: 768px) {
+  .canvas-panel-header .canvas-navigation-group {
+    background: transparent;
+    backdrop-filter: none;
+  }
+  .canvas-asset-panel .canvas-panel-header {
+    min-height: 60px;
+    padding: 10px 12px;
+  }
+  .canvas-panel-header [data-canvas-side-panel-close] {
+    width: 36px;
+    height: 36px;
+  }
+  .canvas-navigation-group .canvas-brand {
+    width: 40px;
+    height: 40px;
+  }
+  .canvas-navigation-group .canvas-brand > span,
+  .canvas-navigation-group .canvas-brand svg {
+    width: 32px;
+    height: 32px;
+  }
+  .canvas-navigation-group .canvas-project-trigger[data-slot="button"] {
+    height: 28px;
+    padding: 3px 8px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    border-radius: 6px 2px 2px 6px;
+  }
+  .canvas-navigation-group .canvas-project-menu[data-slot] {
+    width: 20px;
+    min-width: 0;
+    height: 28px;
+    padding: 6px 2px;
+    border-radius: 2px 6px 6px 2px;
+  }
+  .canvas-navigation-group .canvas-project-menu svg,
+  .canvas-navigation-group [data-canvas-side-panel-trigger] svg {
+    width: 16px;
+    height: 16px;
+  }
+}
 @container canvas (min-width: 768px) {
   .canvas-topbar .canvas-chrome-panel {
-    gap: calc(var(--spacing) * 4);
+    gap: 16px;
   }
-
-  .canvas-navigation-group .canvas-brand {
-    width: var(--ui-control-size-large);
-    height: var(--ui-control-size-large);
+  .canvas-header-actions button svg {
+    width: 16px;
+    height: 16px;
   }
-
-  .canvas-navigation-group .canvas-project-trigger[data-slot="button"] {
-    height: var(--ui-control-size-compact);
-    font-size: var(--text-sm);
-    line-height: calc(var(--spacing) * 5.5);
-  }
-
-  .canvas-navigation-group .canvas-project-menu {
-    width: calc(var(--spacing) * 5);
-    min-width: 0;
-    height: var(--ui-control-size-compact);
-  }
-
   .canvas-navigation-group .canvas-toolbar-divider[data-slot="separator"] {
-    height: calc(var(--spacing) * 3);
-    margin-inline: calc(var(--spacing) * 2);
+    height: 8px;
+    margin-inline: 12px;
   }
-
   .canvas-navigation-group [data-canvas-side-panel-trigger] {
-    border-radius: var(--radius-sm);
-    min-width: calc(var(--spacing) * 22);
-    height: var(--ui-control-size-default);
-    padding: 0 calc(var(--spacing) * 2);
+    border-radius: 6px;
+    width: 88px;
+    height: 36px;
+    padding: 0;
+    font-size: 13px;
+    gap: 4px;
   }
-
-  .canvas-topbar .canvas-node-summary-trigger {
+  .canvas-topbar .canvas-status-panel .canvas-node-summary-trigger {
     min-width: 0;
-    padding-inline: 0;
+    padding: 4px 0;
+    height: 28px;
   }
-
-  .canvas-topbar .canvas-status-panel .canvas-node-summary-trigger + * {
+  .canvas-topbar
+    .canvas-status-panel
+    .canvas-node-summary-trigger
+    + :is(.canvas-save-status, [data-canvas-sync]) {
     display: inline-flex;
     align-items: center;
-    gap: calc(var(--spacing) * 2);
+    gap: 8px;
+    padding-inline: 0;
   }
-
   .canvas-topbar .canvas-status-panel [role="status"] {
     font-size: 10px;
     line-height: 18px;
   }
 
   .canvas-topbar .canvas-header-actions {
-    --toolbar-control-size: var(--ui-control-size-compact);
-    gap: calc(var(--spacing) * 2);
+    --toolbar-control-size: 28px;
+    --canvas-toolbar-padding: 4px;
+    gap: 8px;
   }
-
   .canvas-topbar
     .canvas-header-actions
     .toolbar-group[data-appearance="surface"] {
-    min-height: var(--ui-control-size-default);
-    gap: var(--spacing);
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--canvas-toolbar) 80%, transparent);
-    box-shadow: inset 0 0 0 1px
-      color-mix(in srgb, var(--foreground) 6%, transparent);
-    backdrop-filter: blur(var(--canvas-dock-backdrop-blur));
+    height: 36px;
+    min-height: 36px;
+    padding: 4px;
+    gap: 4px;
   }
-
-  .canvas-header-actions .canvas-share-trigger {
-    min-width: calc(var(--spacing) * 16);
+  .canvas-topbar .canvas-header-actions .toolbar-group.canvas-account-actions {
+    gap: 2px;
+  }
+  .canvas-topbar .canvas-header-actions .toolbar-group button {
+    min-height: 0;
+    height: 28px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .canvas-topbar .canvas-header-actions button[data-size="toolbar-icon"],
+  .canvas-topbar .canvas-account-actions button[aria-haspopup="menu"] {
+    min-width: 0;
+    width: 28px;
+    padding: 0;
+  }
+  .canvas-topbar .canvas-header-actions .canvas-share-trigger {
+    min-width: 62px;
+    padding: 0 10px 0 8px;
+    gap: 4px;
+  }
+  .canvas-header-actions [data-slot="avatar"] {
+    width: 24px;
+    height: 24px;
   }
 }
 
@@ -154,5 +262,12 @@
     width: var(--ui-control-size-touch);
     height: var(--ui-control-size-touch);
     padding: 0;
+  }
+  .canvas-topbar
+    .canvas-header-actions
+    .toolbar-group[data-appearance="surface"] {
+    padding: 0;
+    min-height: 0;
+    gap: 0;
   }
 }

@@ -40,6 +40,43 @@ function controller(active = false) {
     stop: mockFn(),
   } as unknown as ConversationController;
 }
+it("shows a blocking reason in a canvas draft without adding instructions to the empty composer", () => {
+  const value = controller();
+  value.canSend = false;
+  value.sendReason = "请选择可用的规划模型";
+  const composer = () => (
+    <ConversationComposer
+      conversation={value}
+      contextKey="canvas"
+      panel="canvas"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />
+  );
+  const view = render(composer());
+  expect(screen.getByText(value.sendReason).classList.contains("sr-only")).toBe(
+    true,
+  );
+  value.draft.document.content = [
+    {
+      type: "paragraph",
+      content: [{ type: "text", text: "请讨论下一个镜头" }],
+    },
+  ];
+  view.rerender(composer());
+  const reason = screen.getByText(value.sendReason);
+  expect(reason.classList.contains("sr-only")).toBe(false);
+  expect(reason.getAttribute("role")).toBe("status");
+  expect(
+    screen
+      .getByRole("button", { name: "发送" })
+      .getAttribute("aria-describedby"),
+  ).toBe(reason.id);
+  fireEvent.click(screen.getByRole("button", { name: "模拟键盘提交" }));
+  expect(value.send).not.toHaveBeenCalled();
+});
+
 it("submits from the keyboard only when sending is eligible", () => {
   const value = controller();
   render(

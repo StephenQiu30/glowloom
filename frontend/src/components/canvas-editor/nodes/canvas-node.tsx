@@ -113,6 +113,8 @@ import { getNodeSpec } from "../constants/canvas.ts";
 const selectionBlue = "var(--ring)";
 
 type CanvasNodeProps = {
+  displayName?: string;
+  headingObscured?: boolean;
   noteActor?: NoteActor;
   isSingleSelection?: boolean;
   onStickyNoteChange?: (nodeID: string, patch: NoteSetting) => void;
@@ -129,7 +131,10 @@ type CanvasNodeProps = {
   referenceSelectionState?: "target" | "disabled" | "available";
   showPanel: boolean;
   isMobile?: boolean;
+  panelBoundary?: HTMLElement | null;
   panelSide?: "top" | "bottom";
+  panelTop?: number;
+  compactPanel?: boolean;
   onPanelOpen?: (nodeId: string) => void;
   connectionTypes?: { input: boolean; output: boolean };
   showImageInfo: boolean;
@@ -225,6 +230,8 @@ export const CanvasNode = React.memo(function CanvasNode({
   acceptContent,
   collaboration,
   data,
+  displayName,
+  headingObscured,
   scale,
   isSelected,
   isFocusRelated,
@@ -233,7 +240,10 @@ export const CanvasNode = React.memo(function CanvasNode({
   referenceSelectionState,
   showPanel,
   isMobile = false,
+  panelBoundary,
   panelSide = "bottom",
+  panelTop = 64,
+  compactPanel = false,
   onPanelOpen,
   connectionTypes,
   showImageInfo,
@@ -326,17 +336,7 @@ export const CanvasNode = React.memo(function CanvasNode({
   // Media selection stays neutral; blue is reserved for connection targets.
   const transparentBg = Boolean(definition?.transparentBackground);
   const isActive = isConnectionTarget || isSelected || isFocusRelated;
-  const selectionStroke =
-    isMedia && isSelected
-      ? theme.node.stroke
-      : isSelected
-        ? "var(--canvas-node-selection-stroke)"
-        : theme.node.muted;
-  const imageBorderColor = isConnectionTarget
-    ? selectionBlue
-    : isSelected || isFocusRelated
-      ? selectionStroke
-      : "transparent";
+  const framed = isMedia || data.type === CanvasNodeType.Text;
   const textareaRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const titleWriteBase = useRef<CanvasWriteBaseline | undefined>(undefined);
@@ -344,6 +344,10 @@ export const CanvasNode = React.memo(function CanvasNode({
 
   const beginTitleEditing = () => {
     titleWriteBase.current = getWriteBase?.();
+    setTitleDraft({
+      source: data.title,
+      value: displayName || data.title || "",
+    });
     titleTouched.current = false;
     setIsEditingTitle(true);
   };
@@ -358,12 +362,13 @@ export const CanvasNode = React.memo(function CanvasNode({
     const title = titleDraft.value.trim() || data.title || "未命名节点";
     setTitleDraft({ source: data.title, value: title });
     setIsEditingTitle(false);
-    if (titleTouched.current && title !== data.title)
+    if (titleTouched.current && title !== data.title && title !== displayName)
       onTitleChange(data.id, title, titleWriteBase.current);
     titleTouched.current = false;
   }, [
     data.id,
     data.title,
+    displayName,
     onTitleChange,
     titleDraft.value,
     setTitleDraft,
@@ -422,18 +427,28 @@ export const CanvasNode = React.memo(function CanvasNode({
       window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
   }, [isEditingContent]);
 
-  const panelOpen = showPanel && !referenceSelectionState && !isGroup;
+  const [sheetRequested, setSheetRequested] = useState(false);
+  if (sheetRequested && !showPanel) setSheetRequested(false);
+  const sheet = isMobile || compactPanel || sheetRequested;
+  const panelOpen =
+    showPanel &&
+    !referenceSelectionState &&
+    !isGroup &&
+    (isMobile || !compactPanel || sheetRequested);
   const descriptionID = useId();
-  const accessibility = canvasNodeAccessibility(data, {
-    selected: isSelected,
-    readOnly,
-    editing: isEditingContent || isEditingTitle,
-    reference: referenceSelectionState,
-  });
+  const accessibility = canvasNodeAccessibility(
+    displayName ? { ...data, title: displayName } : data,
+    {
+      selected: isSelected,
+      readOnly,
+      editing: isEditingContent || isEditingTitle,
+      reference: referenceSelectionState,
+    },
+  );
   return (
     <>
       <Popover
-        open={panelOpen && !isMobile}
+        open={panelOpen && !sheet}
         onOpenChange={(open) => {
           if (!open) onPanelClose?.(data.id);
         }}
@@ -520,9 +535,12 @@ export const CanvasNode = React.memo(function CanvasNode({
             </span>
             {!referenceSelectionState && (
               <div
-                className="canvas-node-heading absolute top-[-28px] left-0 z-[65] flex max-w-canvas-dialog items-center gap-2"
+                className="canvas-node-heading absolute left-0 z-[65] flex items-center gap-2"
+                data-obscured={
+                  headingObscured && !isEditingTitle ? "" : undefined
+                }
                 style={{
-                  top: -28 / scale,
+                  top: -32 / scale,
                   width: data.width * scale,
                   transform: `scale(${1 / scale})`,
                   transformOrigin: "top left",
@@ -587,7 +605,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                   >
                     {definition?.icon ?? <FileText />}
                     <span className="truncate">
-                      {data.title || "未命名节点"}
+                      {displayName || data.title || "未命名节点"}
                     </span>
                   </Button>
                 )}
@@ -604,10 +622,16 @@ export const CanvasNode = React.memo(function CanvasNode({
             )}
 
             <Card
-              className="canvas-node-body relative h-full w-full gap-0 overflow-visible rounded-xl border"
-              data-media-frame={isMedia ? "" : undefined}
+              className={cn(
+                "canvas-node-body relative h-full w-full gap-0 overflow-visible py-0 ring-0",
+                framed
+                  ? "rounded-md border-0 shadow-none"
+                  : "rounded-xl border",
+              )}
+              data-node-frame={framed ? "" : undefined}
+              data-connection-target={isConnectionTarget ? "" : undefined}
               data-selection-frame={
-                isMedia && isSelected && !isConnectionTarget ? "" : undefined
+                framed && isSelected && !isConnectionTarget ? "" : undefined
               }
               style={{
                 background: isGroup
@@ -626,12 +650,12 @@ export const CanvasNode = React.memo(function CanvasNode({
                   ? isGroupDropTarget || isActive
                     ? selectionBlue
                     : theme.node.stroke
-                  : hasImageContent
-                    ? imageBorderColor
-                    : isConnectionTarget
-                      ? selectionBlue
-                      : isSelected || isFocusRelated
-                        ? selectionStroke
+                  : isConnectionTarget
+                    ? selectionBlue
+                    : isSelected
+                      ? "var(--canvas-node-selection-stroke)"
+                      : isFocusRelated
+                        ? theme.node.muted
                         : transparentBg
                           ? "transparent"
                           : theme.node.stroke,
@@ -639,11 +663,10 @@ export const CanvasNode = React.memo(function CanvasNode({
                   isGroup && containerKind(data) !== "stack"
                     ? "dashed"
                     : "solid",
-                borderWidth: data.type === CanvasNodeType.Text ? 0 : undefined,
                 boxShadow: isGroupDropTarget
                   ? `0 0 0 2px color-mix(in srgb, ${selectionBlue} 40%, transparent), inset 0 0 0 999px color-mix(in srgb, ${selectionBlue} 6%, transparent)`
                   : isConnectionTarget
-                    ? `0 0 0 1px color-mix(in srgb, ${selectionBlue} 33%, transparent)`
+                    ? `0 0 0 1px ${selectionBlue}`
                     : undefined,
               }}
               onMouseDown={onDragMultiClick}
@@ -888,7 +911,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 onActivate={(event) => onConnectStart(event, data.id, "source")}
               />
             ) : null}
-            {isMobile &&
+            {sheet &&
               isSelected &&
               !isConnecting &&
               onPanelOpen &&
@@ -899,20 +922,30 @@ export const CanvasNode = React.memo(function CanvasNode({
                   className="absolute top-full left-1/2 mt-2 min-h-11 origin-top -translate-x-1/2"
                   style={{ scale: 1 / scale }}
                   data-canvas-no-pan
-                  onClick={() => onPanelOpen(data.id)}
+                  onClick={() => {
+                    setSheetRequested(true);
+                    onPanelOpen(data.id);
+                  }}
                 >
                   编辑
                 </Button>
               )}
           </div>
         </PopoverAnchor>
-        {renderPanel && !isGroup && !isMobile ? (
+        {renderPanel && !isGroup && !sheet ? (
           <PopoverContent
             className="canvas-node-composer"
             side={panelSide}
             align="center"
-            sideOffset={16}
-            collisionPadding={{ top: 64, right: 16, bottom: 56, left: 64 }}
+            sideOffset={20}
+            portalContainer={panelBoundary ?? undefined}
+            collisionBoundary={panelBoundary ?? undefined}
+            collisionPadding={{
+              top: panelTop,
+              right: 16,
+              bottom: 56,
+              left: 72,
+            }}
             hideWhenDetached
             updatePositionStrategy="always"
             onEscapeKeyDown={(event) => {
@@ -934,7 +967,7 @@ export const CanvasNode = React.memo(function CanvasNode({
               if (
                 event.target instanceof Element &&
                 event.target.closest(
-                  "[data-canvas-view-control], [data-canvas-text-action], [data-rich-text-floating]",
+                  "[data-canvas-view-control], [data-canvas-text-action], [data-rich-text-floating], #canvas-conversation-panel, [data-canvas-reference-actions], [data-canvas-mention-menu], [data-canvas-conversation-trigger], #canvas-asset-panel, [data-canvas-side-panel-trigger]",
                 )
               ) {
                 event.preventDefault();
@@ -957,7 +990,7 @@ export const CanvasNode = React.memo(function CanvasNode({
           </PopoverContent>
         ) : null}
       </Popover>
-      {renderPanel && !isGroup && isMobile ? (
+      {renderPanel && !isGroup && sheet ? (
         <Sheet
           open={panelOpen}
           onOpenChange={(open) => {
@@ -989,7 +1022,9 @@ export const CanvasNode = React.memo(function CanvasNode({
             data-canvas-no-zoom
           >
             <SheetHeader className="shrink-0 pr-14">
-              <SheetTitle className="truncate">{data.title} · 编辑</SheetTitle>
+              <SheetTitle className="truncate">
+                {displayName || data.title} · 编辑
+              </SheetTitle>
             </SheetHeader>
             <Separator />
 
@@ -1209,12 +1244,13 @@ function TextContent({
         ) : primaryText ? (
           <TextSlotStatus text={primaryText} />
         ) : (
-          <Empty aria-label="空文本节点">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <FileText aria-hidden />
-              </EmptyMedia>
-            </EmptyHeader>
+          <Empty
+            aria-label="空文本节点"
+            className="items-start justify-start border-0 px-6 py-5 text-start md:px-6 md:py-5"
+          >
+            <EmptyDescription>
+              {readOnly ? "暂无文本" : "双击编辑文本"}
+            </EmptyDescription>
           </Empty>
         )}
       </div>

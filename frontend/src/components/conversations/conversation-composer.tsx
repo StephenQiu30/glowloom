@@ -26,6 +26,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { cn } from "cn";
+import { CanvasReferenceChips } from "./canvas-reference-chips";
 import { PromptEditor } from "@/components/generation/prompt-editor";
 import type {
   PromptDocument,
@@ -198,7 +199,8 @@ export function ConversationComposer({
   }, [session, editorDraft]);
   const unknown = c.phase === "unknown",
     submitting = c.phase === "submitting";
-  const hasInput = !!draftText(c.draft).trim() || c.draft.references.length > 0;
+  const promptText = draftText(c.draft).trim();
+  const hasInput = !!promptText || c.draft.references.length > 0;
   function resetSkillMenu() {
     skillCommandStart.current = null;
     setInlineSearch(false);
@@ -291,6 +293,18 @@ export function ConversationComposer({
       : authorized
         ? !c.canSend
         : !hasInput;
+  const showBlockedReason = Boolean(
+    c.canvasMentionError ||
+    (panel === "canvas" &&
+      authorized &&
+      hasInput &&
+      promptText !== "@" &&
+      disabled &&
+      !c.active &&
+      !c.modelCatalogLoading &&
+      c.phase === "idle" &&
+      c.sendReason),
+  );
   const inlineReferences = Boolean(compactEntry || textReference);
   const homeEntry = homeGeneration && !standalone;
   const modelPicker = (
@@ -387,6 +401,7 @@ export function ConversationComposer({
       projectID={projectID}
       model={c.model}
       canvasMentions={c.canvasMentions}
+      extraCanvasNodes={c.canvasDraft?.nodes}
       compact
       home
       inline={inlineReferences}
@@ -511,6 +526,13 @@ export function ConversationComposer({
             })}
           </div>
         )}
+        {session && c.canvasDraft && c.canvasDraft.nodes.length > 0 && (
+          <CanvasReferenceChips
+            editor={session.editor}
+            references={c.canvasDraft}
+            disabled={c.phase !== "idle"}
+          />
+        )}
         {textReferences.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2" aria-label="镜头引用">
             {textReferences.map(({ key, label, paragraph }) => (
@@ -582,7 +604,7 @@ export function ConversationComposer({
                 compactEntry !== "landing" &&
                 !panel ? undefined : (
                   <>
-                    {homeEntry
+                    {homeEntry || panel === "canvas"
                       ? "输入想法、剧本或参考，用 "
                       : "输入想法、剧本或上传参考，支持 "}
                     <Button
@@ -594,7 +616,9 @@ export function ConversationComposer({
                     >
                       /
                     </Button>{" "}
-                    {homeEntry ? "选技能， " : "使用技能， "}
+                    {homeEntry || panel === "canvas"
+                      ? "选技能， "
+                      : "使用技能， "}
                     <Button
                       type="button"
                       variant="ghost"
@@ -827,11 +851,9 @@ export function ConversationComposer({
         </ComposerToolbar>
         <p
           id={hintID}
-          role={c.canvasMentionError ? "status" : undefined}
+          role={showBlockedReason ? "status" : undefined}
           className={
-            c.canvasMentionError
-              ? "mt-1 text-xs text-muted-foreground"
-              : "sr-only"
+            showBlockedReason ? "mt-1 text-xs text-muted-foreground" : "sr-only"
           }
         >
           {c.sendReason ?? "发送当前需求"}

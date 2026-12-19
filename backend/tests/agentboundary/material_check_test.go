@@ -107,6 +107,7 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 	businessToken, runtimeToken := uuid.NewString(), uuid.NewString()
 	router := gin.New()
 	boundary.BusinessHandler(businessToken).Register(router)
+	registerChatFixture(router, businessToken, boundary.Store, boundary.Capabilities.Model)
 	business := httptest.NewServer(router)
 	t.Cleanup(business.Close)
 	runtime, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)

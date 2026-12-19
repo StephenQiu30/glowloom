@@ -55,7 +55,11 @@ it("ignores the earlier StrictMode read after the current read established its C
   api.read
     .mockReturnValueOnce(old.promise)
     .mockReturnValueOnce(current.promise);
-  api.save.mockResolvedValue({ revision: 8 });
+  const saving = deferred<void>();
+  api.save.mockImplementationOnce(async () => {
+    saving.resolve();
+    return { revision: 8 };
+  });
   const session = client(),
     hook = renderHook(() => useDirectorRecovery(session, "canvas", "node"), {
       wrapper: StrictMode,
@@ -72,8 +76,9 @@ it("ignores the earlier StrictMode read after the current read established its C
   });
   await act(async () => {
     hook.result.current.retain(newest.director, newest.director, "epoch");
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await saving.promise;
   });
+  expect(api.save).toHaveBeenCalledTimes(1);
   expect(api.save.mock.calls[0]?.[1].expected_revision).toBe(7);
 });
 it("does not carry a retained scene from one canvas/node into the next", async () => {

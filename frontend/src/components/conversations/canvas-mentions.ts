@@ -1,12 +1,44 @@
 import type { PromptDraft, PromptInline } from "../generation/prompt-document";
-import type { CanvasMentionContext } from "../generation/reference-source";
+import type {
+  CanvasMentionContext,
+  CanvasMentionSource,
+} from "../generation/reference-source";
 import type { CanvasSelection } from "./use-conversation";
 
 /** Keep editor atoms in the draft. Go authorizes the ordinary prompt and the Agent resolves node IDs separately. */
 export function prepareCanvasMentions(
-  draft: PromptDraft,
+  body: PromptDraft,
   canvas?: CanvasMentionContext,
+  attached: readonly CanvasMentionSource[] = [],
 ): { input: PromptDraft; pin?: CanvasSelection; error?: string } {
+  // Only project live selections into the submitted copy. Do not rewrite the
+  // editor or its undo history when selection changes outside the composer.
+  const draft: PromptDraft =
+    !attached.length || !canvas
+      ? body
+      : {
+          ...body,
+          document: {
+            type: "doc",
+            content: [
+              {
+                type: "paragraph",
+                content: attached.flatMap<PromptInline>((node, i) => [
+                  ...(i ? [{ type: "text" as const, text: " " }] : []),
+                  {
+                    type: "canvasNode",
+                    attrs: {
+                      canvasID: canvas.canvasID,
+                      nodeID: node.id,
+                      title: node.title,
+                    },
+                  },
+                ]),
+              },
+              ...body.document.content,
+            ],
+          },
+        };
   const mentions = draft.document.content.flatMap((p) =>
     (p.content ?? []).filter((item) => item.type === "canvasNode"),
   );
@@ -15,10 +47,20 @@ export function prepareCanvasMentions(
     return { input: draft, error: "请移除其他画布的节点引用。" };
   if (!canvas.synced || !canvas.revision)
     return { input: draft, error: "等待画布同步后即可发送节点引用。" };
-  const current = new Map(canvas.nodes.map((node) => [node.id, node.title]));
+  const current = new Map(canvas.nodes.map((node) => [node.id, node]));
   const ids = [...new Set(mentions.map((m) => m.attrs.nodeID))];
   if (ids.some((id) => !current.has(id)))
     return { input: draft, error: "引用的节点已删除，请移除后重新选择。" };
+  const stale = mentions.find(
+    ({ attrs }) =>
+      attrs.version != null &&
+      attrs.version !== current.get(attrs.nodeID)?.version,
+  );
+  if (stale)
+    return {
+      input: draft,
+      error: `“${stale.attrs.title}”的内容已变化，请删除正文里的引用再重新选择。`,
+    };
   if (ids.length > 32)
     return { input: draft, error: "每次最多引用 32 个画布节点。" };
   const content = draft.document.content.map((p) =>
@@ -27,7 +69,10 @@ export function prepareCanvasMentions(
           ...p,
           content: p.content.map((item): PromptInline =>
             item.type === "canvasNode"
-              ? { type: "text", text: `@${current.get(item.attrs.nodeID)}` }
+              ? {
+                  type: "text",
+                  text: `@${current.get(item.attrs.nodeID)?.title}`,
+                }
               : item,
           ),
         }

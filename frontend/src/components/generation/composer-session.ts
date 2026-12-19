@@ -383,13 +383,19 @@ const canvasNodeToken = Node.create({
   addAttributes: () => ({
     canvasID: { default: null, rendered: false },
     nodeID: { default: null, rendered: false },
+    version: { default: null, rendered: false },
     title: { default: "", rendered: false },
   }),
   parseHTML: () => [],
   renderHTML: ({ node }) => [
     "span",
-    { "data-prompt-reference": "", class: referenceChipClass },
-    `@${node.attrs.title}`,
+    {
+      "data-prompt-reference": "",
+      class: "canvas-inline-mention",
+      contenteditable: "false",
+    },
+    ["span", { "data-canvas-mention-icon": "", "aria-hidden": "true" }],
+    ["span", { class: "truncate" }, node.attrs.title],
   ],
   renderText: ({ node }) => `@${node.attrs.title}`,
 });

@@ -1,0 +1,129 @@
+package agentboundary_test
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/gateway/model"
+)
+
+// registerChatFixture adapts the Agent SDK's current chat endpoint to these
+// tests' scripted model callbacks. No provider, catalog route or paid settlement
+// is tested here. Admission, grants and call receipts use the real business store.
+func registerChatFixture(router *gin.Engine, token string, store app.BusinessStore, model app.ModelCapability) {
+	router.POST("/api/ai/chat/completions", func(c *gin.Context) {
+		if len(token) < 32 || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+token)) != 1 || c.GetHeader("X-Agent-Audience") != "agent-business" {
+			c.Status(http.StatusUnauthorized)
+			return
+		}
+		ctx := c.Request.Context()
+		run, err := uuid.Parse(c.GetHeader("X-Glowloom-Run-Id"))
+		if err != nil || run == uuid.Nil {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+		current, err := store.CurrentAuthority(ctx, run)
+		if err != nil || !matchesChatScope(c, current) {
+			c.Status(http.StatusForbidden)
+			return
+		}
+		var chat gateway.CanonicalChatRequest
+		if err := c.ShouldBindJSON(&chat); err != nil || chat.Stream || len(chat.Messages) == 0 {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+		raw, err := chatFixtureInput(chat, current.ModelSelection)
+		if err != nil {
+			c.Status(http.StatusBadRequest)
+			return
+		}
+		grant, err := store.RegisterGrant(ctx, domain.GrantRequest{
+			RootRunID: run, SubmissionID: current.SubmissionID, OwnerEpoch: max(1, current.OwnerEpoch),
+			AuthorizationRevision: current.AuthorizationRevision, LeaseUntil: time.Now().Add(30 * time.Second),
+		})
+		if err != nil {
+			c.Status(http.StatusForbidden)
+			return
+		}
+		id := uuid.NewString()
+		receipt, err := store.ExecuteGatewayModel(ctx, domain.CallInput{
+			Grant: grant, Input: raw,
+			Call: domain.CallIdentity{TaskID: run.String(), CallID: id, CheckpointID: grant.SubmissionID.String(), Attempt: 1, ContractVersion: "v1", InputHash: domain.Hash(raw)},
+		}, model)
+		if err != nil || receipt.Status != domain.CallStatusCompleted {
+			c.Status(http.StatusBadGateway)
+			return
+		}
+		writeChatFixtureResponse(c, id, chat.Model, receipt.Result)
+	})
+}
+
+func matchesChatScope(c *gin.Context, current domain.Authority) bool {
+	s := current.Scope
+	return s.Valid() && c.GetHeader("X-Glowloom-Actor-Id") == s.ActorID.String() &&
+		c.GetHeader("X-Glowloom-Org-Id") == s.OrgID.String() &&
+		c.GetHeader("X-Glowloom-Scope-Id") == s.ScopeID.String() &&
+		c.GetHeader("X-Glowloom-Project-Id") == s.ProjectID.String() &&
+		c.GetHeader("X-Glowloom-Session-Id") == current.SessionID.String()
+}
+
+func chatFixtureInput(chat gateway.CanonicalChatRequest, raw json.RawMessage) (json.RawMessage, error) {
+	var selection struct {
+		ModelKey  string          `json:"model_key"`
+		ReleaseID uuid.UUID       `json:"release_id"`
+		Params    json.RawMessage `json:"params"`
+		MaxTokens int             `json:"max_tokens"`
+	}
+	if json.Unmarshal(raw, &selection) != nil || selection.ModelKey != chat.Model || selection.MaxTokens <= 0 {
+		return nil, domain.ErrInvalid
+	}
+	functions := make([]json.RawMessage, 0, len(chat.Tools))
+	for _, data := range chat.Tools {
+		var tool struct {
+			Type     string
+			Function json.RawMessage
+		}
+		if json.Unmarshal(data, &tool) != nil || tool.Type != "function" || len(tool.Function) == 0 {
+			return nil, domain.ErrInvalid
+		}
+		functions = append(functions, tool.Function)
+	}
+	return json.Marshal(gin.H{"protocol": "openai-chat", "model_key": chat.Model, "messages": chat.Messages, "tools": functions,
+		"release_id": selection.ReleaseID, "params": selection.Params, "max_tokens": selection.MaxTokens})
+}
+
+func writeChatFixtureResponse(c *gin.Context, id, model string, raw json.RawMessage) {
+	var resp struct {
+		Output string        `json:"output"`
+		Usage  gateway.Usage `json:"usage"`
+		Calls  []struct {
+			ID        string
+			Name      string
+			Arguments json.RawMessage
+		} `json:"tool_calls"`
+	}
+	if json.Unmarshal(raw, &resp) != nil {
+		c.Status(http.StatusBadGateway)
+		return
+	}
+	msg := gin.H{"role": "assistant", "content": resp.Output}
+	reason := "stop"
+	if len(resp.Calls) > 0 {
+		reason = "tool_calls"
+		var calls []gateway.ToolCall
+		for _, call := range resp.Calls {
+			calls = append(calls, gateway.ToolCall{ID: call.ID, Type: "function", Function: gateway.ToolCallFunction{Name: call.Name, Arguments: string(call.Arguments)}})
+		}
+		msg["tool_calls"] = calls
+	}
+	c.JSON(http.StatusOK, gin.H{"id": id, "object": "chat.completion", "model": model, "created": time.Now().Unix(),
+		"choices": []gin.H{{"index": 0, "message": msg, "finish_reason": reason}},
+		"usage":   gin.H{"prompt_tokens": resp.Usage.InputTokens, "completion_tokens": resp.Usage.OutputTokens, "total_tokens": resp.Usage.InputTokens + resp.Usage.OutputTokens}})
+}

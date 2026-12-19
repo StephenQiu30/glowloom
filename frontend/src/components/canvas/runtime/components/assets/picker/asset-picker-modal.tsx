@@ -48,8 +48,9 @@ type Props = {
   defaultTab?: string;
   initialUpload?: boolean;
   kinds?: readonly string[];
-  onInsert: (payload: InsertAssetPayload) => void;
+  onInsert: (payloads: readonly InsertAssetPayload[]) => void;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
   sourceFile?: File;
   sourceFiles?: readonly File[];
   onSourceFilesComplete?: () => void;
@@ -61,6 +62,7 @@ export function AssetPickerModal({
   getDocumentEpoch,
   onInsert,
   onClose,
+  onCloseAutoFocus,
   kinds,
   sourceFile,
   sourceFiles,
@@ -117,7 +119,7 @@ export function AssetPickerModal({
                   throw new Error(
                     "画布或创作空间已变化，请关闭选择器后重新添加。",
                   );
-                onInsert({ kind: "subject", subject });
+                onInsert([{ kind: "subject", subject }]);
                 onClose();
               }
         }
@@ -126,13 +128,14 @@ export function AssetPickerModal({
         initialUpload={initialUpload}
         canvasPresentation
         onClose={onClose}
+        onCloseAutoFocus={onCloseAutoFocus}
         onAdd={(assets, urls) => {
           if (!stillCurrent())
             throw new Error("画布或创作空间已变化，请关闭选择器后重新添加。");
           const payloads = assets.map((asset) =>
             canvasAssetPayload(asset, urls?.get(asset.id!)),
           );
-          payloads.forEach((payload) => onInsert(payload));
+          onInsert(payloads);
           onClose();
         }}
       />
@@ -147,6 +150,7 @@ export function AssetPickerModal({
     >
       <DialogContent
         aria-describedby={undefined}
+        onCloseAutoFocus={onCloseAutoFocus}
         className="dialog-canvas flex h-[min(37.5rem,calc(100dvh-2rem))] w-full flex-col overflow-hidden [@media(max-height:600px)]:gap-2"
       >
         <DialogHeader className="shrink-0 pr-6">
@@ -157,7 +161,11 @@ export function AssetPickerModal({
           projectId={projectId}
           contained
           insertOnUpload
-          onInsert={onInsert}
+          onInsert={(batch) => {
+            if (!stillCurrent())
+              throw new Error("画布或创作空间已变化，请关闭选择器后重新添加。");
+            onInsert(batch);
+          }}
           kinds={kinds}
           sourceFile={sourceFile}
           sourceFiles={sourceFiles}

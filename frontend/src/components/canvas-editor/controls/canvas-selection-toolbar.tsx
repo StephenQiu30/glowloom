@@ -111,15 +111,15 @@ export function CanvasSelectionToolbar({
       {showActions ? (
         <ToolbarGroup
           appearance="plain"
+          separated
           role="toolbar"
           aria-label="多选节点操作"
-          className="shadow-overlay absolute z-[70] max-w-[calc(100%-1.5rem)] flex-wrap justify-center rounded-xl border text-sm"
+          className="canvas-selection-actions absolute z-[70] max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-center rounded-xl p-1 text-sm"
           style={{
-            left: left + width / 2,
+            left: `clamp(min(50%, 13rem), ${left + width / 2}px, max(50%, 100% - 13rem))`,
             transform: "translateX(-50%)",
-            top: Math.max(116, top - 60),
+            top: `clamp(116px, ${top - 68}px, 100% - 104px)`,
             background: theme.toolbar.panel,
-            borderColor: theme.toolbar.border,
             color: theme.node.text,
           }}
           onMouseDown={(event) => event.stopPropagation()}
@@ -128,7 +128,7 @@ export function CanvasSelectionToolbar({
           <span className="self-center px-3 tabular-nums">
             {nodes.length} 节点
           </span>
-          <span className="my-3 w-px bg-border" aria-hidden />
+          <span className="h-3 w-px bg-border" aria-hidden />
           {canGroup && onStack && (
             <SelectionAction
               title="堆叠选中节点"
@@ -142,12 +142,12 @@ export function CanvasSelectionToolbar({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon"
-                  data-size="toolbar-icon"
+                  size="sm"
+                  data-size="toolbar"
                   aria-label="编组"
                 >
                   <Group className="size-4" />
-                  编组
+                  <span>编组</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -165,12 +165,12 @@ export function CanvasSelectionToolbar({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon"
-                  data-size="toolbar-icon"
+                  size="sm"
+                  data-size="toolbar"
                   aria-label="布局"
                 >
                   <LayoutDashboard className="size-4" />
-                  布局
+                  <span>布局</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -190,7 +190,7 @@ export function CanvasSelectionToolbar({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <span className="my-3 w-px bg-border" aria-hidden />
+          <span className="h-3 w-px bg-border" aria-hidden />
           {onDownload && (
             <SelectionAction
               title="下载选中节点"
@@ -264,14 +264,14 @@ function SelectionAction({
         <Button
           variant="ghost"
           type="button"
-          size="sm"
-          data-size="toolbar"
+          size={label ? "sm" : "icon"}
+          data-size={label ? "toolbar" : "toolbar-icon"}
           onClick={() => onClick()}
           disabled={disabled}
           aria-label={title}
         >
           {icon}
-          <span>{label}</span>
+          {label && <span>{label}</span>}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="top">{title}</TooltipContent>

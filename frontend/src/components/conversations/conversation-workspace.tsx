@@ -1,4 +1,6 @@
 "use client";
+import { mediaBinding } from "@/components/generation/reference-source";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import {
   useEffect,
@@ -58,6 +60,7 @@ export function ConversationWorkspace({
   onOpenEpisode,
   onOpenCanvasScene,
   onAdoptResult,
+  onAdoptText,
   onEpisodeProgress,
   replyAction,
   textReference,
@@ -85,6 +88,7 @@ export function ConversationWorkspace({
   onOpenEpisode?: (id: string) => void;
   onOpenCanvasScene?: (scene: ConversationCanvasSceneSync) => void;
   onAdoptResult?: (id: string, kind: string) => Promise<void> | void;
+  onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onEpisodeProgress?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => ReactNode;
   textReference?: DraftTextReference;
@@ -125,6 +129,7 @@ export function ConversationWorkspace({
   const authorized = options.enabled && options.writable !== false && !c.denied;
   const suggestedSkills =
     (homeGeneration || panel === "canvas" || options.generationKind) &&
+    !c.canvasDraft?.task &&
     authorized &&
     !c.skillsLoading
       ? c.skills
@@ -150,6 +155,7 @@ export function ConversationWorkspace({
     !options.scriptEpisode &&
     !options.scriptExcerpt &&
     !options.canvasSelection &&
+    !c.canvasDraft?.task &&
     !options.requiredPackage &&
     c.phase === "idle";
   const openKnowledge = (initial?: ProjectSource) =>
@@ -195,6 +201,41 @@ export function ConversationWorkspace({
     </>
   ) : null;
   const composer = useRef<ConversationComposerHandle>(null);
+  const canReference =
+    canPin && readable && !alternateComposer && !options.studioContext;
+  const reading = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      reading.current?.abort();
+      reading.current = null;
+    },
+    [identity, canReference],
+  );
+
+  async function referenceResult(assetID: string, kind: "image" | "video") {
+    const target = composer.current;
+    if (!canReference || !target) throw new Error("当前对话暂不可编辑");
+    if (reading.current) throw new Error("请稍候，正在添加上一份参考");
+    const request = new AbortController();
+    reading.current = request;
+    try {
+      const { asset } = await readProjectMediaPreview(
+        options.projectID,
+        assetID,
+        request.signal,
+        { expected: { kind } },
+      );
+      if (request.signal.aborted || target !== composer.current) return;
+      if (!target.attachReference(mediaBinding(asset, "reference_" + kind)))
+        throw new Error("当前对话暂不可编辑");
+      target.focusPrompt();
+    } catch {
+      if (!request.signal.aborted)
+        throw new Error("未能添加参考，请核对素材权限和当前对话。");
+    } finally {
+      if (reading.current === request) reading.current = null;
+    }
+  }
   useImperativeHandle(ref, () => ({
     focusPrompt: () => composer.current?.focusPrompt(),
     attachReference: (reference: ReferenceBinding) =>
@@ -360,6 +401,8 @@ export function ConversationWorkspace({
           onOpenEpisode={onOpenEpisode}
           onOpenCanvasScene={onOpenCanvasScene}
           onAdoptResult={onAdoptResult}
+          onAdoptText={onAdoptText}
+          onReference={canReference ? referenceResult : undefined}
           onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
           displayInput={

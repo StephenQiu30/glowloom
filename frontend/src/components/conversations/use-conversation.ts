@@ -6,7 +6,6 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -72,6 +71,7 @@ import {
   sameControlIntent,
   type ControlCommand,
 } from "./conversation-control";
+import { useCanvasDraftReferences } from "./use-canvas-draft-references";
 import { prepareCanvasMentions } from "./canvas-mentions";
 import type { CanvasMentionContext } from "@/components/generation/reference-source";
 
@@ -141,6 +141,7 @@ export interface ConversationOptions {
   scriptEpisode?: { episode_id: string; continuity: string };
   scriptExcerpt?: ScriptExcerpt;
   canvasSelection?: CanvasSelection;
+  canvasContextIDs?: readonly string[];
   canvasMentions?: CanvasMentionContext;
   shotField?: "framing" | "dialogue";
   sessionID?: string;
@@ -287,14 +288,15 @@ export function useConversation({
   projectID,
   canvasID,
   createCanvas = false,
-  requiredPackage,
+  requiredPackage: requestedPackage,
   generationKind,
   studioContext,
   scriptEpisode,
   scriptExcerpt,
-  canvasSelection,
+  canvasSelection: requestedSelection,
+  canvasContextIDs,
   canvasMentions,
-  shotField,
+  shotField: requestedField,
   sessionID,
   enabled,
   writable = true,
@@ -344,6 +346,32 @@ export function useConversation({
     settingsRecord.identity === identity
       ? settingsRecord.settings
       : (memory?.readSettings(projectID) ?? defaultSettings());
+  const activeCanvasMentions =
+    canvasMentions?.canvasID ===
+    (state.session ? state.session.canvas_id : canvasID)
+      ? canvasMentions
+      : undefined;
+  const canvasDraft = useCanvasDraftReferences(
+    identity,
+    canvasContextIDs,
+    activeCanvasMentions,
+    state.runs,
+  );
+  const canvasSelection = requestedSelection ?? canvasDraft?.selection;
+  const shotField =
+    requestedField ??
+    (canvasDraft?.task === "framing" || canvasDraft?.task === "dialogue"
+      ? canvasDraft.task
+      : undefined);
+  const requiredPackage =
+    requestedPackage ??
+    (canvasDraft?.task
+      ? {
+          entry: "canvas",
+          scope: "canvas-selection",
+          delivery_kind: shotField ? "shot-field" : "text",
+        }
+      : undefined);
   const selectedNodes = canvasSelection?.node_ids.length ?? 0;
   const skillEntry = selectedNodes
     ? "canvas"
@@ -457,17 +485,17 @@ export function useConversation({
     state.unresolved.length > 0 ||
     (!!state.sessionID && !state.session);
   const canStartSubmission = authorized && !submissionBusy && !active;
-  const activeCanvasMentions =
-    canvasMentions?.canvasID ===
-    (state.session ? state.session.canvas_id : canvasID)
-      ? canvasMentions
-      : undefined;
-  const mentioned = useMemo(
-    () => prepareCanvasMentions(draft, activeCanvasMentions),
-    [draft, activeCanvasMentions],
+
+  const mentioned = prepareCanvasMentions(
+    draft,
+    activeCanvasMentions,
+    canvasDraft?.task ? [] : canvasDraft?.nodes,
   );
+  const mentionError = canvasDraft?.error ?? mentioned.error;
   function checkSubmission() {
-    if (mentioned.error) return { allowed: false, reason: mentioned.error };
+    if (mentionError) return { allowed: false, reason: mentionError };
+    if (activeCanvasMentions && draftText(draft).trim() === "@")
+      return { allowed: false, reason: "请选择要引用的节点或素材" };
     if (needsSkill && state.skillCatalogError)
       return {
         allowed: false,
@@ -601,12 +629,16 @@ export function useConversation({
     [publishControl],
   );
   function changeDraft(value: PromptDraft) {
+    const text = draftText(value).trim();
+    canvasDraft?.updatePins(!!text && text !== "@");
     latestDraft.current = value;
     if (controlled) onDraftChange!(value);
     else setLocalDraft({ identity, draft: value });
     memory?.saveDraft(draftKey, value);
   }
   function changeSettings(value: ConversationSettings) {
+    if (canvasDraft?.task && settings.skills.length && !value.skills.length)
+      canvasDraft.choose(undefined);
     const next =
       requiredPackage || value.skills === settings.skills
         ? { ...value, skills: storedSettings.skills }
@@ -1114,8 +1146,10 @@ export function useConversation({
         receipt.root_run_id === old.activeRunID ? old.controlFeedback : null,
     }));
     if (!command.body.retry_of_run_id) {
-      if (canonical(latestDraft.current) === canonical(command.draft))
+      if (canonical(latestDraft.current) === canonical(command.draft)) {
+        canvasDraft?.clear();
         changeDraft(emptyPromptDraft());
+      }
       setQuote(null);
     }
     const remaining =
@@ -1845,7 +1879,8 @@ export function useConversation({
     denied: state.denied,
     canStartSubmission,
     canvasMentions: activeCanvasMentions,
-    canvasMentionError: mentioned.error,
+    canvasDraft,
+    canvasMentionError: mentionError,
     canSend: allowed.allowed,
     sendReason: allowed.reason,
     hasOlderRuns: !!state.olderRuns,

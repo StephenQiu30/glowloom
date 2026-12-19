@@ -94,6 +94,7 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	businessKey, runtimeKey := uuid.NewString(), uuid.NewString()
 	bridge := gin.New()
 	boundary.BusinessHandler(businessKey).Register(bridge)
+	registerChatFixture(bridge, businessKey, boundary.Store, boundary.Capabilities.Model)
 	business := httptest.NewServer(bridge)
 	defer business.Close()
 	runtime, err := runtimeclient.New(env.start(t, business.URL, runtimeKey, businessKey), runtimeKey)

@@ -79,7 +79,7 @@ afterAll(async () => {
     db = createPrismaDatabaseBundle(dsn, 5);
     closers.push(() => db.close());
     const mock = createServer(async (request, response) => {
-      if (request.url !== '/internal/agent-gateway/chat/completions') {
+      if (request.url !== '/api/ai/chat/completions') {
         response.writeHead(404).end();
         return;
       }
@@ -266,6 +266,51 @@ afterAll(async () => {
     });
     return {identity, session};
   }
+
+  it.each([1, 2])(
+    'sends the frozen media version and quoted message on the first model request for variant %i',
+    async revision => {
+      const {identity, session} = await createSession();
+      const goal = '让[图片1]动起来，镜头慢慢推近';
+      const sourceId = randomUUID();
+      const marker = '镜头备注' + randomUUID();
+      const accepted = await service.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal,
+        manifest: {model_key: 'test-model', media_preferences: {}},
+        input: {
+          plain_text: '让它动起来，镜头慢慢推近',
+          media_pins: [
+            {sourceId, sourceVersion: String(revision), mediaKind: 'image'},
+          ],
+          quote: {
+            run_id: randomUUID(),
+            message_id: 'shot',
+            text: marker,
+            content_hash: 'a'.repeat(64),
+          },
+        },
+      });
+      const id = String(accepted.root_run_id);
+      await retryAssertion(
+        async () =>
+          expect((await service.getRun(identity, id)).state.status).toBe(
+            'completed',
+          ),
+        {timeout: 6000},
+      );
+      const messages = JSON.stringify(requests[0]?.messages);
+      expect(messages).toContain(goal);
+      expect(messages).toContain(sourceId);
+      expect(messages).toContain(marker);
+      expect(messages).toContain('不声称已看过素材');
+      expect(messages).not.toContain('data:image/');
+    },
+    10000,
+  );
 
   it('closes an acquired MCP session exactly once when Run input assembly fails', async () => {
     const manager = new McpSessionManagerService();

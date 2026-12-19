@@ -19,6 +19,8 @@ export function ConversationResults({
   operationID,
   operationIDs = [],
   onAdopt,
+  onAdoptText,
+  onReference,
   onReuse,
 }: {
   projectID: string;
@@ -26,6 +28,8 @@ export function ConversationResults({
   operationID?: string;
   operationIDs?: string[];
   onAdopt?: (id: string, kind: string) => Promise<void> | void;
+  onReference?: (assetID: string, kind: "image" | "video") => Promise<void>;
+  onAdoptText?: (operationID: string, outputID: string) => Promise<void> | void;
   onReuse?: (draft: PromptDraft) => void;
 }) {
   const ids = [
@@ -50,6 +54,8 @@ export function ConversationResults({
             resultActions
             projectID={projectID}
             {...(onAdopt ? { onAdopt } : {})}
+            onAdoptText={onAdoptText}
+            onReference={onReference}
             onReuse={
               onReuse
                 ? (task) => {

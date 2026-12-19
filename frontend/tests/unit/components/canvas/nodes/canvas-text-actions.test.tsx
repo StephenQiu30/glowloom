@@ -39,8 +39,6 @@ function props(): ComponentProps<typeof CanvasTextActions> {
     onBackgroundChange: mockFn(),
     onContentChange: mockFn(),
     acceptContent: () => true,
-    onKeep: mockFn(),
-    onLeave: mockFn(),
   };
 }
 

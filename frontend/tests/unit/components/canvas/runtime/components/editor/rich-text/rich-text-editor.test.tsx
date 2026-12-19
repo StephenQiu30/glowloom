@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
+import * as Y from "yjs";
 import type {
   RichTextDocument,
   RichTextInputProps,
@@ -44,6 +45,52 @@ afterEach(() => {
   cleanup();
   state.editor = null;
 });
+it("协作正文换行后，父级重绘不会再次写入空段落，键盘仍可输入", async () => {
+  const doc = new Y.Doc();
+  const fragment = doc.getXmlFragment("body");
+  const change = mockFn();
+  const input = (label: string, disabled = false) => (
+    <RichTextEditor
+      documentMode
+      value=""
+      aria-label={label}
+      disabled={disabled}
+      collaboration={{ fragment, markChanged: () => true }}
+      onChange={change}
+    />
+  );
+  const view = render(input("文本节点内容"));
+  await waitFor(() => expect(state.editor).not.toBeNull());
+  const editor = state.editor!;
+  act(() => {
+    editor.commands.insertContent("车窗映出一座桥。");
+    editor.commands.splitBlock();
+  });
+  const afterEnter = editor.getJSON();
+  expect(afterEnter.content).toHaveLength(2);
+  const updates = jest.fn();
+  doc.on("update", updates);
+  view.rerender(input("文本节点内容"));
+  view.rerender(input("文本节点内容"));
+  expect(updates).not.toHaveBeenCalled();
+  expect(editor.getJSON()).toEqual(afterEnter);
+  expect(state.editor).toBe(editor);
+  act(() => {
+    editor.commands.insertContent("镜头向远处移动。");
+  });
+  expect(editor.getText()).toBe("车窗映出一座桥。\n\n镜头向远处移动。");
+  expect(fragment.toString()).toContain("镜头向远处移动。");
+  view.rerender(input("预览正文", true));
+  expect(
+    screen
+      .getByRole("textbox", { name: "预览正文" })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+  expect(editor.isEditable).toBe(false);
+  view.unmount();
+  doc.destroy();
+});
+
 it("rejects an oversized paste before applying it and retains the prior editable text", async () => {
   const change = mockFn();
   render(

@@ -48,7 +48,6 @@ import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import type { CanvasNodeData } from "../types/canvas.ts";
 import {
-  canvasNodeName,
   canvasNodeTypeLabel,
   canvasSearchType,
   canvasSearchTypes,
@@ -87,7 +86,7 @@ export function CanvasNodeSearch({
   const [type, setType] = useState<CanvasSearchType>("all");
   const inputID = useId();
   const target = useRef<string | null>(null);
-  const { counts, results } = searchCanvasNodes(nodes, query, type);
+  const { counts, results, names } = searchCanvasNodes(nodes, query, type);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
@@ -180,7 +179,7 @@ export function CanvasNodeSearch({
                       <Button
                         variant="ghost"
                         className="h-[4.25rem] w-full justify-start gap-3 rounded-lg px-2 text-left"
-                        aria-label={`定位${canvasNodeTypeLabel(node.type, node)}节点：${canvasNodeName(node)}`}
+                        aria-label={`定位${canvasNodeTypeLabel(node.type, node)}节点：${names.get(node.id)}`}
                         onClick={() => {
                           target.current = node.id;
                           setOpen(false);
@@ -200,7 +199,7 @@ export function CanvasNodeSearch({
                         </span>
                         <span className="grid min-w-0 flex-1 gap-1">
                           <span className="truncate text-sm font-normal">
-                            {canvasNodeName(node)}
+                            {names.get(node.id)}
                           </span>
                           <span className="text-xs font-normal text-muted-foreground">
                             {canvasNodeTypeLabel(node.type, node)}

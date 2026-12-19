@@ -7,10 +7,14 @@ import {
   type RefObject,
 } from "react";
 
+import {
+  CONVERSATION_INSET as inset,
+  conversationPanelLimit,
+} from "@/components/canvas-editor/lib/canvas-work-area.ts";
+
 type Gesture = "move" | "top" | "bottom" | "right";
 type Geometry = { right: number; bottom: number; height: number };
-const defaultGeometry: Geometry = { right: 16, bottom: 16, height: 640 };
-const inset = defaultGeometry.right;
+const defaultGeometry: Geometry = { right: inset, bottom: inset, height: 640 };
 const minHeight = 280;
 
 export function useConversationWindow(
@@ -19,15 +23,13 @@ export function useConversationWindow(
 ) {
   const [floating, setFloating] = useState(false);
   const [geometry, setGeometry] = useState(defaultGeometry);
-  const [maxWidth, setMaxWidth] = useState(460);
+  const [hostWidth, setHostWidth] = useState(896);
+  const maxWidth = conversationPanelLimit(hostWidth, floating);
   useEffect(() => {
     const host = panel.current?.parentElement;
     if (!host) return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry)
-        setMaxWidth(
-          Math.max(320, Math.floor(entry.contentRect.width - 2 * inset)),
-        );
+      if (entry) setHostWidth(entry.contentRect.width);
     });
     observer.observe(host);
     return () => observer.disconnect();

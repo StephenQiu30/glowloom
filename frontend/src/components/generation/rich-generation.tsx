@@ -2119,6 +2119,7 @@ function EditorWorkspace({
       className={cn(
         "mx-auto flex w-full max-w-[var(--conversation-column,64rem)] min-w-0 flex-col gap-4",
         compact && "gap-2",
+        presentation === "canvas" && !!canvasToolbar && "gap-0",
       )}
     >
       {directSkillKind && skillSource && (

@@ -12,7 +12,7 @@ import {
   useCanvasBackground,
 } from "@/components/canvas/hooks/use-canvas-background";
 import { readErrorMessage } from "@/lib/read-error";
-import type { ViewportTransform } from "../types/canvas.ts";
+import type { CanvasNodeData, ViewportTransform } from "../types/canvas.ts";
 import {
   readCanvasView,
   writeCanvasView,
@@ -28,6 +28,8 @@ export function useCanvasViewState({
   key,
   initial,
   size,
+  focus,
+  hasRail,
 }: {
   key?: string;
   initial: Pick<
@@ -35,6 +37,8 @@ export function useCanvasViewState({
     "viewport" | "backgroundMode" | "showImageInfo"
   >;
   size: CanvasViewState["size"];
+  focus?: CanvasNodeData;
+  hasRail?: boolean;
 }) {
   const identity = backgroundIdentity(key);
   const [accountBackground, saveBackground, backgroundQuery] =
@@ -150,14 +154,20 @@ export function useCanvasViewState({
     previousSize.current = size;
     const viewport =
       before.width && before.height
-        ? resizeCanvasViewport(latest.current.viewport, before, size)
+        ? resizeCanvasViewport(
+            latest.current.viewport,
+            before,
+            size,
+            focus,
+            hasRail,
+          )
         : latest.current.viewport;
     if (before.width && before.height) updateView({ viewport, size });
     else {
       latest.current = { ...latest.current, size };
       setView(latest.current);
     }
-  }, [size.width, size.height, size, updateView]);
+  }, [size.width, size.height, size, updateView, focus, hasRail]);
   useLayoutEffect(() => {
     const panel = latest.current.panel;
     useCanvasSidePanelStore.setState({

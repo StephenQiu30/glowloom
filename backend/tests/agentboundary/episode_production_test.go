@@ -194,6 +194,7 @@ func openEpisodeStudio(t *testing.T) episodeStudio {
 	businessKey, runtimeKey := uuid.NewString(), uuid.NewString()
 	bridge := gin.New()
 	boundary.BusinessHandler(businessKey).Register(bridge)
+	registerChatFixture(bridge, businessKey, boundary.Store, boundary.Capabilities.Model)
 	business := httptest.NewServer(bridge)
 	t.Cleanup(business.Close)
 	runtime, err := runtimeclient.New(env.start(t, business.URL, runtimeKey, businessKey), runtimeKey)

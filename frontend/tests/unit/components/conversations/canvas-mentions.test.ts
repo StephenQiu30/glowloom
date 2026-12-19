@@ -2,6 +2,7 @@ import { expect, it } from "@jest/globals";
 import { prepareCanvasMentions } from "@/components/conversations/canvas-mentions";
 import {
   emptyPromptDraft,
+  validatePromptDraft,
   generationDocument,
   type PromptInline,
 } from "@/components/generation/prompt-document";
@@ -38,6 +39,30 @@ it("freezes current node IDs once, preserving positions, latest titles and the e
   ]);
   expect(draft.document.content[0].content?.[0]).toBe(node);
   expect(() => generationDocument(draft.document)).toThrow();
+});
+it("checks the version selected at @ insertion without sending private editor attributes", () => {
+  const entry = {
+    type: "canvasNode" as const,
+    attrs: { ...node.attrs, version: "4" },
+  };
+  const draft = withInline(entry);
+  expect(() => validatePromptDraft(draft)).not.toThrow();
+  const context = { ...canvas, nodes: [{ ...canvas.nodes[0], version: "4" }] };
+  const result = prepareCanvasMentions(draft, context);
+  expect(result.pin?.node_ids).toEqual(["n"]);
+  expect(JSON.stringify(result.input)).not.toContain('"version"');
+  expect(
+    prepareCanvasMentions(draft, {
+      ...context,
+      nodes: [{ ...canvas.nodes[0], version: "5" }],
+    }).error,
+  ).toContain("内容已变化");
+  expect(prepareCanvasMentions(draft, canvas).error).toContain("内容已变化");
+  expect(() =>
+    validatePromptDraft(
+      withInline({ ...entry, attrs: { ...entry.attrs, version: "" } }),
+    ),
+  ).toThrow();
 });
 it("rejects other canvases, deleted nodes, unacknowledged edits and oversized selections", () => {
   const draft = withInline(node);

@@ -1364,6 +1364,49 @@ it("asset detail accepts a completed official document and explains original-onl
   ).toBeTruthy();
 });
 
+it.each(["image", "video"])(
+  "从对话的第二个已通过审核的 %s 结果继续创作，不自动采用或报价",
+  async (kind) => {
+    const second = "3b638de3-f4cc-4c67-bfa3-e0b05bd483e5";
+    const other = "0ff39183-c3df-477a-a02c-9b5370542676";
+    api.get.mockResolvedValue({
+      id,
+      project_id: project.id,
+      status: "completed",
+      capability: kind + ".generate",
+      inputs: [],
+      outputs: [id, second, other].map((asset, index) => ({
+        id: asset,
+        media_asset_id: asset,
+        sequence: index,
+        kind,
+        moderation_status: index === 2 ? "blocked" : "passed",
+      })),
+    });
+    const useReference = mockFn(async () => {}),
+      adopt = mockFn();
+    render(
+      <TaskDetail
+        id={id}
+        projectID={project.id}
+        presentation="conversation"
+        onReference={useReference}
+        onAdopt={adopt}
+      />,
+    );
+    const actions = await screen.findAllByRole("button", { name: "用作参考" });
+    expect(actions).toHaveLength(2);
+    await act(async () => {
+      fireEvent.click(actions[1]);
+    });
+    expect(useReference).toHaveBeenCalledWith(second, kind);
+    expect(useReference).toHaveBeenCalledTimes(1);
+    expect(adopt).not.toHaveBeenCalled();
+    expect(api.quote).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+  },
+);
+
 it("文字结果采用等待画布保存并在失败时保留结果供重试", async () => {
   api.get.mockResolvedValue({
     id,

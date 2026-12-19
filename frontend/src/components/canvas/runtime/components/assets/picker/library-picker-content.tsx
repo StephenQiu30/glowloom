@@ -18,7 +18,7 @@ type Props = {
   contained?: boolean;
   insertOnUpload?: boolean;
   kinds?: readonly string[];
-  onInsert: (payload: InsertAssetPayload) => void;
+  onInsert: (payloads: readonly InsertAssetPayload[]) => void;
   sourceFile?: File;
   sourceFiles?: readonly File[];
   onSourceFilesComplete?: () => void;
@@ -85,6 +85,7 @@ export function LibraryPickerContent({
     const abort = new AbortController();
     controller.current = abort;
     try {
+      const pending = new Map<File, InsertAssetPayload>();
       for (const file of selected) {
         const invalid = validateUpload(file);
         if (invalid) throw new Error(invalid);
@@ -93,7 +94,7 @@ export function LibraryPickerContent({
           receipt = { key: crypto.randomUUID() };
           receipts.current.set(file, receipt);
         }
-        if (receipt.inserted) continue;
+        if (receipt.inserted || pending.has(file)) continue;
         if (!receipt.asset) {
           const value = await uploadMediaAsset(
             { pid: projectId },
@@ -122,8 +123,12 @@ export function LibraryPickerContent({
           { expected: { kind: asset.kind, revision: asset.revision } },
         );
         abort.signal.throwIfAborted();
-        onInsert(canvasAssetPayload(asset, url));
-        receipt.inserted = true;
+        pending.set(file, canvasAssetPayload(asset, url));
+      }
+      if (pending.size) {
+        onInsert([...pending.values()]);
+        for (const file of pending.keys())
+          receipts.current.get(file)!.inserted = true;
       }
       onSourceFilesComplete?.();
     } catch (cause) {
@@ -179,6 +184,7 @@ export function LibraryPickerContent({
         <ProjectAssetDialog
           projectID={projectId}
           initialKind={kinds?.[0] ?? "image"}
+          selectionLimit={kinds ? 1 : undefined}
           onClose={() => setOpen(false)}
           onAdd={(assets, urls) => {
             const payloads = assets.map((asset) => {
@@ -186,7 +192,7 @@ export function LibraryPickerContent({
                 throw new Error("所选素材类型与节点不匹配");
               return canvasAssetPayload(asset, urls?.get(asset.id!));
             });
-            payloads.forEach((payload) => onInsert(payload));
+            onInsert(payloads);
             setOpen(false);
           }}
         />

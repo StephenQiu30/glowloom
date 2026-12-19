@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import type {MediaRead} from '../tool-calling/media-turn.policy.js';
 
 const preference = z.strictObject({
   model_key: z.string().min(1).max(200).optional(),
@@ -15,7 +16,20 @@ const mediaPreferences = z.strictObject({
 export function mediaPlanningContext(
   input: unknown,
   toolNames: readonly string[],
+  read?: MediaRead,
 ): string {
+  if (read === 'pause')
+    return '本轮停止提出新的操作。已提交的任务需要在原任务卡核实状态和可用控制，未收到取消回执不得声称已取消或已退款。';
+  if (read === 'status')
+    return toolNames.some(
+      name => name.replace(/^glowloom_/, '') === 'operation_task',
+    )
+      ? '本轮只查询原生成任务。按原任务标识调用 operation_task，结合回执说明进度或交付情况。无法确定是哪一次时请用户指明，不重新提交。'
+      : '当前无法查到原生成任务。请说明缺少可核实的进度，不推断成功或重新生成。';
+  if (read === 'estimate')
+    return '本轮只询价。只说明可核实的价格与条件，没有可靠计价依据就说明限制，不创建报价或提交生成。';
+  if (read === 'draft')
+    return '本轮只提供讨论、构思或提示词。按要求直接回答，不创建报价、提交生成或改动画布。';
   if (input === undefined) return '';
   const choices = mediaPreferences.parse(input);
   const selected = Object.keys(choices).length

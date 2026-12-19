@@ -104,11 +104,13 @@ export function ProjectAssetDialog({
   confirmLabel,
   canvasPresentation = false,
   initialUpload = false,
+  onCloseAutoFocus,
   dialogTitle,
 }: {
   projectID: string;
   initialTab?: "assets" | "subjects";
   initialKind?: string;
+  onCloseAutoFocus?: (event: Event) => void;
   onClose: () => void;
   onAdd: (
     assets: API.AssetSummary[],
@@ -189,6 +191,7 @@ export function ProjectAssetDialog({
         <DialogContent
           aria-describedby={undefined}
           showCloseButton={!confirming}
+          onCloseAutoFocus={onCloseAutoFocus}
           className="canvas-material-dialog sm:max-w-[800px]"
           data-canvas-picker={canvasPresentation || undefined}
           data-canvas-no-zoom

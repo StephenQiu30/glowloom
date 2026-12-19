@@ -1581,6 +1581,190 @@ it.each(["image", "video"] as const)(
   },
 );
 
+const reviewCanvas = "00000000-0000-4000-8000-000000000099";
+const selectedSource = { id: rid, title: "文本 1", kind: "文本", version: "1" };
+const otherSource = { id: sid, title: "图片 1", kind: "图片", version: "1" };
+const canvasContext = {
+  canvasID: reviewCanvas,
+  revision: "2",
+  commitSeq: "7",
+  synced: true,
+  nodes: [selectedSource, otherSource],
+};
+function renderLiveCanvas() {
+  return renderHook(
+    (props: Partial<ConversationOptions>) =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        canvasID: reviewCanvas,
+        enabled: true,
+        canvasMentions: canvasContext,
+        ...props,
+      }),
+    { initialProps: { canvasContextIDs: [] } as Partial<ConversationOptions> },
+  );
+}
+it("follows local selections without forcing a review, keeps authored references and sends the exact nodes", async () => {
+  calls.skills.mockResolvedValue([
+    {
+      name: "故事开发",
+      enabled: true,
+      scope: "current-project",
+      entries: ["canvas"],
+    },
+  ]);
+  const { result, rerender } = renderLiveCanvas();
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  rerender({ canvasContextIDs: [rid] });
+  expect(result.current.canvasDraft?.nodes.map((n) => n.id)).toEqual([rid]);
+  expect(result.current.skills.map((s) => s.name)).toEqual(["故事开发"]);
+  expect(result.current.canSend).toBe(false);
+  act(() => result.current.changeDraft(draft()));
+  rerender({ canvasContextIDs: [sid] });
+  expect(result.current.canvasDraft?.nodes.map((n) => n.id)).toEqual([
+    rid,
+    sid,
+  ]);
+  rerender({ canvasContextIDs: [] });
+  expect(result.current.canvasDraft?.nodes.map((n) => n.id)).toEqual([rid]);
+  expect(result.current.canSend).toBe(true);
+  await act(() => result.current.send());
+  const body = calls.start.mock.calls[0]![1];
+  expect(body.manifest.canvas_references).toEqual({
+    canvas_id: reviewCanvas,
+    revision: "2",
+    commit_seq: "7",
+    node_ids: [rid],
+  });
+  expect(body.manifest.canvas_selection).toBeUndefined();
+  expect(JSON.stringify(body.input.document)).toContain("@文本 1");
+  expect(result.current.canvasDraft?.nodes).toHaveLength(0);
+});
+it("releases the draft pin when the last manual mention is erased and follows the resized selection", async () => {
+  const { result, rerender } = renderLiveCanvas();
+  await waitFor(() => expect(result.current.model).toBeDefined());
+  rerender({ canvasContextIDs: [rid] });
+  const input = emptyPromptDraft();
+  input.document.content = [
+    {
+      type: "paragraph",
+      content: [
+        {
+          type: "canvasNode",
+          attrs: {
+            canvasID: reviewCanvas,
+            nodeID: rid,
+            title: selectedSource.title,
+            version: "1",
+          },
+        },
+      ],
+    },
+  ];
+  act(() => result.current.changeDraft(input));
+  expect(result.current.canvasDraft?.nodes).toEqual([selectedSource]);
+  act(() => result.current.changeDraft(emptyPromptDraft()));
+  const resized = { ...selectedSource, version: "2" };
+  rerender({
+    canvasContextIDs: [rid],
+    canvasMentions: { ...canvasContext, nodes: [resized, otherSource] },
+  });
+  expect(result.current.canvasMentionError).toBeUndefined();
+  expect(result.current.canvasDraft?.nodes).toEqual([resized]);
+  const trigger = emptyPromptDraft();
+  trigger.document.content = [
+    { type: "paragraph", content: [{ type: "text", text: "@" }] },
+  ];
+  act(() => result.current.changeDraft(trigger));
+  expect(result.current.canSend).toBe(false);
+  rerender({ canvasContextIDs: [sid] });
+  expect(result.current.canvasDraft?.nodes).toEqual([otherSource]);
+  expect(calls.start).not.toHaveBeenCalled();
+});
+
+it("clears only temporary selections, supports per-message exclusion and blocks a deleted or superseded pinned node", async () => {
+  const { result, rerender } = renderLiveCanvas();
+  await waitFor(() => expect(result.current.model).toBeDefined());
+  rerender({ canvasContextIDs: [rid, sid] });
+  expect(result.current.canvasDraft?.nodes).toHaveLength(2);
+  act(() => result.current.canvasDraft!.remove(rid));
+  expect(result.current.canvasDraft?.nodes.map((n) => n.id)).toEqual([sid]);
+  rerender({ canvasContextIDs: [] });
+  expect(result.current.canvasDraft?.nodes).toHaveLength(0);
+  rerender({ canvasContextIDs: [rid] });
+  act(() => result.current.changeDraft(draft()));
+  rerender({
+    canvasContextIDs: [rid],
+    canvasMentions: { ...canvasContext, synced: false },
+  });
+  expect(result.current.canSend).toBe(false);
+  rerender({
+    canvasContextIDs: [],
+    canvasMentions: {
+      ...canvasContext,
+      nodes: [{ ...selectedSource, version: "2" }],
+    },
+  });
+  expect(result.current.sendReason).toContain("变化");
+  rerender({
+    canvasContextIDs: [],
+    canvasMentions: { ...canvasContext, nodes: [] },
+  });
+  expect(result.current.sendReason).toContain("删除");
+  await act(() => result.current.send());
+  expect(calls.start).not.toHaveBeenCalled();
+  act(() => result.current.canvasDraft!.remove(rid));
+  expect(result.current.canSend).toBe(true);
+});
+it("sends a pinned review only after the author chooses it, even after changing the live selection", async () => {
+  calls.skills.mockResolvedValue([
+    {
+      name: "审阅画布选区",
+      skill_id: "review",
+      version: "1",
+      resource_hash: "a".repeat(64),
+      builtin_name: "canvas-selection-review",
+      enabled: true,
+      entries: ["canvas"],
+      scope: "canvas-selection",
+      delivery_kind: "text",
+    },
+  ]);
+  const { result, rerender } = renderLiveCanvas();
+  await waitFor(() => expect(result.current.model).toBeDefined());
+  rerender({ canvasContextIDs: [rid] });
+  act(() => result.current.canvasDraft!.choose("review"));
+  act(() => result.current.changeDraft(draft()));
+  rerender({ canvasContextIDs: [sid] });
+  expect(result.current.canSend).toBe(true);
+  await act(() => result.current.send());
+  const body = calls.start.mock.calls[0]![1];
+  expect(body.manifest.canvas_references).toBeUndefined();
+  expect(body.manifest.canvas_selection).toEqual({
+    canvas_id: reviewCanvas,
+    revision: "2",
+    commit_seq: "7",
+    node_ids: [rid],
+  });
+  expect(body.manifest.builtin_skills).toEqual([
+    { name: "canvas-selection-review", digest: "a".repeat(64) },
+  ]);
+});
+it("reserves restricted review for an explicit request and can return to a normal conversation", async () => {
+  const { result, rerender } = renderLiveCanvas();
+  await waitFor(() => expect(result.current.model).toBeDefined());
+  rerender({ canvasContextIDs: [rid] });
+  expect(result.current.canvasDraft?.task).toBeUndefined();
+  act(() => result.current.canvasDraft!.choose("review"));
+  expect(result.current.canvasDraft?.task).toBe("review");
+  act(() => result.current.changeDraft(draft()));
+  expect(result.current.canSend).toBe(false);
+  act(() => result.current.canvasDraft!.choose(undefined));
+  expect(result.current.canSend).toBe(true);
+  expect(result.current.canvasDraft?.nodes.map((n) => n.id)).toEqual([rid]);
+});
+
 it("filters the project catalog by entry, selected canvas nodes and independent workspace", async () => {
   const common = {
     skill_id: "common",

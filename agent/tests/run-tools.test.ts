@@ -91,6 +91,108 @@ async function invoke(tool: unknown, params: Record<string, unknown> = {}) {
     throw new Error('missing fixture tool');
   return tool.execute(params);
 }
+it.each([
+  '先别生图，只帮我写一条雨夜车站的提示词',
+  '先做两版雨夜构图，不生成',
+  '只改一下生图提示词，保留人物',
+  '先讨论画面，不要做视频',
+  '不要生成任何内容，先解释流程',
+  '请帮我查一下刚才生成的视频进度',
+  '之前生成的图片还没好？',
+  '只估算费用，暂时不要生成',
+  '我只想讨论，不要生成视频',
+  '用这张图片生成一段 5 秒视频，只报价格',
+  '别再生成了，查一下上一单',
+  '我的视频怎么还没好？',
+  '只写一段用来生成视频的提示词',
+  '查询一下刚才图片的生成进度',
+  '这个镜头能不能做成5秒，先问问价格',
+  '解释一下图生视频和文生视频的区别',
+  '不要生成任何图片，给我一个构图方案',
+  '先停一下',
+  '刚才的图没出现，再试一下',
+])('keeps %s read-only in both the producer and the plan', async goal => {
+  const {options, execute} = setup();
+  const read = {
+    inputSchema: jsonSchema(schema),
+    mcp: {_meta: {effect: 'read', roles: ['producer']}},
+    execute,
+  };
+  const write = {...read, mcp: {_meta: {effect: 'write', roles: ['producer']}}};
+  options.manager.openGoSession = async () => ({
+    close: async () => {},
+    tools: {
+      glowloom_operation_task: read,
+      glowloom_catalog_models: read,
+      glowloom_media_reference_inspect: read,
+      glowloom_operation_quote: write,
+      operation_propose: read,
+      canvas_commands: write,
+      operation_batch_quote: write,
+      glowloom_operation_batch_propose: write,
+    },
+  });
+  const run = await openRunTools({...options, goal});
+  try {
+    const turn = run.forTurn({
+      primaryDomain: 'knowledge_research',
+      secondaryDomains: [],
+      complexity: 'tool_loop',
+      source: 'rule',
+      needsClarification: false,
+      confidence: 0.88,
+      missingSlots: [],
+      recommendedSkills: [],
+      rationale: 'test',
+    });
+    for (const set of [turn.forPlan(), turn.forProducer('p')]) {
+      expect(Object.keys(set)).not.toEqual(
+        expect.arrayContaining(['glowloom_operation_quote']),
+      );
+      expect(
+        Object.keys(set).some(name => /propose|quote|commands/.test(name)),
+      ).toBe(false);
+      if (/上一单|还没好|生成进度|视频进度|没出现/.test(goal))
+        expect(Object.keys(set)).toEqual(['glowloom_operation_task']);
+      if (/价格|只估算费用/.test(goal))
+        expect(Object.keys(set)).toEqual(['glowloom_catalog_models']);
+      if (goal === '先停一下') expect(Object.keys(set)).toEqual([]);
+    }
+    expect(execute).not.toHaveBeenCalled();
+  } finally {
+    await run.close();
+  }
+});
+
+it.each([
+  '生成两张雨夜车站海报，再用第二张生成 5 秒视频',
+  '做一段视频，不要生成水印',
+  '先查上一单，再生成一张',
+  '不要生成视频，只生成两张图片',
+  '只改提示词，再用它生成一张图',
+  '不生成视频，改为生成三张分镜图',
+  '用刚才生成的图片做视频',
+  '生成一张写着「不生成」的海报',
+  '上次生成的视频没问题，再来一版',
+  '先解释文生图和图生图的区别，然后帮我生成图片',
+  '帮我生成一张显示“先停一下”的提示牌',
+  '按画面上的“不要生成视频”这行字做一张海报',
+])(
+  'does not remove proposal tools for an affirmative creative instruction: %s',
+  async goal => {
+    const {options} = setup();
+    const run = await openRunTools({...options, goal});
+    try {
+      expect(run.mediaRead).toBeUndefined();
+      expect(run.forTurn(undefined).forPlan()).toHaveProperty(
+        'operation_propose',
+      );
+      expect(run.availableNames).not.toContain('glowloom_operation_confirm');
+    } finally {
+      await run.close();
+    }
+  },
+);
 it('closes admission discovery before pinning external tool schemas', async () => {
   const {options, close} = setup();
   const pin = structuredClone(domain);

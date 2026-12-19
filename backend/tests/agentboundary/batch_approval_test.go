@@ -91,6 +91,7 @@ func TestPublicBatchApprovalThroughPiAndTemporal(t *testing.T) {
 	runtimeToken, businessToken := uuid.NewString(), uuid.NewString()
 	router := gin.New()
 	boundary.BusinessHandler(businessToken).Register(router)
+	registerChatFixture(router, businessToken, boundary.Store, boundary.Capabilities.Model)
 	business := httptest.NewServer(router)
 	t.Cleanup(business.Close)
 	client, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)

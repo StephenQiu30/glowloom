@@ -102,6 +102,7 @@ func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
 	businessToken, runtimeToken := uuid.NewString(), uuid.NewString()
 	businessRouter := gin.New()
 	boundary.BusinessHandler(businessToken).Register(businessRouter)
+	registerChatFixture(businessRouter, businessToken, boundary.Store, boundary.Capabilities.Model)
 	business := httptest.NewServer(businessRouter)
 	t.Cleanup(business.Close)
 	runtime, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)

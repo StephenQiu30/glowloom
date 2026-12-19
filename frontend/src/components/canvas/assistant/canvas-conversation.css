@@ -57,22 +57,24 @@
   flex-direction: column;
   align-items: center;
   justify-content: safe center;
-  gap: 1.25rem;
+  gap: 0.75rem;
   padding: 1rem 0 clamp(1rem, 16.5dvh, 9.375rem);
   overflow-y: auto;
 }
 
 .canvas-conversation-welcome h3 {
-  font-family: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  font-family: inherit;
   font-size: 1.5rem;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.15;
   text-align: center;
 }
 
 .canvas-conversation-welcome [role="group"] {
-  display: grid;
-  grid-template-columns: repeat(2, max-content);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: min(100%, 23rem);
   gap: 0.5rem;
 }
 
@@ -98,79 +100,90 @@
   gap: 1rem;
   padding: 0.875rem 1rem 1rem;
   background: var(--assistant-input);
+  /* A disabled Send button must not fade the editable draft or the recovery hint. */
+  opacity: 1;
   border: 1px solid var(--assistant-outline);
   border-radius: calc(var(--assistant-radius) - var(--assistant-gutter));
   box-shadow: none;
 }
 
-.canvas-conversation-selection {
-  display: flex;
-  order: -1;
-  flex: 0 0 100%;
-  min-width: 0;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--spacing);
-  font-size: 12px;
-}
-
-.canvas-selection-chip {
+/* Attached nodes and authored mentions share the text baseline. The
+   decoration before the caret never adds an extra row to the composer. */
+.canvas-conversation-panel .canvas-inline-mention {
   display: inline-flex;
+  vertical-align: middle;
   align-items: center;
-  gap: var(--spacing);
-  max-width: 100%;
-  height: var(--ui-control-size-compact);
-  padding-inline: calc(var(--spacing) * 2) var(--spacing);
-  border: 1px solid var(--assistant-outline);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
-}
-
-.canvas-selection-chip > svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--muted-foreground);
-}
-
-.canvas-conversation-selection [data-slot="select-trigger"] {
-  height: var(--ui-control-size-compact);
-  padding-inline: calc(var(--spacing) * 1.5);
-  border-color: transparent;
+  max-width: min(100%, 16rem);
+  height: 1.5rem;
+  min-height: 0;
+  gap: 0.25rem;
+  margin-inline-end: 0.375rem;
+  padding: 0 0.125rem;
+  border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--muted-foreground);
-  font-size: inherit;
+  color: color-mix(in srgb, var(--foreground) 70%, transparent);
+  font: inherit;
+  line-height: 1.5rem;
+  box-shadow: none;
+  user-select: none;
 }
-
-.canvas-conversation-selection
-  [data-slot="select-trigger"]:is(:hover, :focus-visible, [data-state="open"]) {
-  background: var(--accent);
-  color: var(--accent-foreground);
+.canvas-conversation-panel
+  .canvas-inline-mention:is(
+    :hover,
+    [data-state="open"],
+    .ProseMirror-selectednode
+  ) {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--foreground);
 }
-
-.canvas-conversation-selection [data-slot="select-trigger"] > svg {
-  width: 12px;
-  height: 12px;
+.canvas-conversation-panel .canvas-inline-mention:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 1px;
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .canvas-conversation-selection {
-    animation: canvas-selection-appear var(--ui-motion-duration-standard)
-      var(--ui-motion-ease-standard);
-  }
+.canvas-conversation-panel .canvas-inline-mention[data-invalid] {
+  color: var(--destructive);
 }
-
-@keyframes canvas-selection-appear {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.canvas-conversation-panel .canvas-inline-mention svg {
+  width: 1rem;
+  height: 1rem;
 }
-
+[data-canvas-mention-menu][data-slot="popover-content"] {
+  width: min(15rem, calc(100vw - 2rem));
+  border-radius: 1rem;
+  box-shadow: 0 8px 30px color-mix(in srgb, black 14%, transparent);
+  overflow: hidden;
+}
+[data-canvas-mention-menu] [data-slot="command-list"] {
+  max-height: min(35rem, var(--radix-popover-content-available-height));
+}
+[data-canvas-mention-menu] [data-slot="command-group"] {
+  padding: 0;
+}
+[data-canvas-mention-menu] [cmdk-group-heading] {
+  padding: 0.4375rem 0.5rem;
+  font-weight: 400;
+}
+[data-canvas-mention-menu] [role="option"] {
+  border-radius: 0.75rem;
+  font-size: var(--ui-text-prompt);
+}
+[data-canvas-mention-menu] [role="option"][aria-selected="true"] {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+[data-canvas-mention-menu] [data-canvas-quick] {
+  max-height: min(11rem, 32dvh);
+  overflow-y: auto;
+}
+[data-canvas-mention-menu] [data-mention-categories] [aria-haspopup="listbox"] {
+  gap: 1rem;
+  padding-inline: 1rem 0.625rem;
+  min-height: 3.25rem;
+}
+[data-canvas-mention-menu] [data-slot="command-separator"] {
+  margin-inline: 0.75rem;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
 .canvas-conversation-panel .composer-toolbar {
   gap: var(--assistant-gutter);
   margin: 0;
@@ -231,14 +244,19 @@
 
 @media (min-width: 768px) {
   .canvas-conversation-panel {
-    inset: calc(var(--spacing) * 15) var(--canvas-conversation-inset)
+    inset: var(--canvas-conversation-inset) var(--canvas-conversation-inset)
       var(--canvas-conversation-inset) auto;
+    --composer-desktop-control-size: var(--ui-control-size-standard);
     width: min(
       var(--canvas-conversation-width),
       calc(100% - 2 * var(--canvas-conversation-inset))
     );
     border: 1px solid var(--assistant-outline);
     border-radius: var(--assistant-radius);
+  }
+
+  .canvas-conversation-panel[data-window-mode="docked"] {
+    width: var(--canvas-docked-width);
   }
 
   .canvas-conversation-panel[data-window-mode="floating"] {
@@ -315,21 +333,12 @@
   }
 }
 
-@media (min-width: 1280px) {
-  .canvas-conversation-panel {
-    top: var(--canvas-conversation-inset);
-  }
-}
-
 @media (max-width: 767px) {
-  .canvas-selection-chip,
-  .canvas-conversation-selection [data-slot="select-trigger"] {
-    min-height: var(--ui-control-size-touch);
+  .canvas-conversation-panel .conversation-composer[data-slot="input-group"] {
+    --creation-prompt-min-height: 4.5rem;
+    gap: 0.625rem;
   }
-  .canvas-selection-chip button {
-    min-width: var(--ui-control-size-touch);
-    min-height: var(--ui-control-size-touch);
-  }
+
   .canvas-conversation-heading [data-size="icon-sm"],
   .canvas-conversation-welcome button {
     min-height: var(--ui-control-size-touch);

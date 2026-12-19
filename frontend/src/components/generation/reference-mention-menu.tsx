@@ -4,7 +4,8 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   AudioLines,
   ChevronRight,
-  Layers,
+  Box,
+  Type,
   ImageIcon,
   UserRound,
   Video,
@@ -44,6 +45,7 @@ import type {
 } from "./reference-source";
 import { LocalImage } from "./inline-references";
 import { ReferenceThumbnail } from "./reference-thumbnail";
+import { CanvasMentionIcon } from "./canvas-mention-label";
 
 const allCategories = [
   { kind: "subject", label: "主体", icon: UserRound },
@@ -51,12 +53,18 @@ const allCategories = [
   { kind: "video", label: "视频", icon: Video },
   { kind: "audio", label: "音频", icon: AudioLines },
 ] as const;
-type Category = (typeof allCategories)[number]["kind"];
+const canvasCategories = [
+  ...allCategories,
+  { kind: "document", label: "文本", icon: Type },
+  { kind: "director", label: "3D 导演台", icon: Box },
+] as const;
+type Category = (typeof canvasCategories)[number]["kind"];
 
 /** Both columns belong to the caret's popover; the editor keeps typing focus. */
 export function ReferenceMentionMenu({
   session,
   canvasNodes,
+  selectedNodes,
   onCanvasNode,
   draft,
   sources = [],
@@ -81,6 +89,7 @@ export function ReferenceMentionMenu({
   onBrowseSubjects,
 }: {
   canvasNodes?: readonly CanvasMentionSource[];
+  selectedNodes?: readonly { id: string }[];
   onCanvasNode?: (node: CanvasMentionSource) => void;
   session: ComposerSession;
   draft: PromptDraft;
@@ -105,7 +114,10 @@ export function ReferenceMentionMenu({
   onCreateSubject?: () => void;
   onBrowseSubjects?: () => void;
 }) {
-  const categories = allCategories.filter(({ kind }) => {
+  const canvasPrompt = !!canvasNodes && !!onCanvasNode;
+  // A node mention references a canvas ID. File and subject bindings still
+  // go through the model's own input roles.
+  const permittedCategories = allCategories.filter(({ kind }) => {
     if (kind === "subject") return allowSubjects;
     if (!model) return true;
     return model.input_roles?.some((role) => {
@@ -114,6 +126,7 @@ export function ReferenceMentionMenu({
       return Array.isArray(types) && types.includes(kind);
     });
   });
+  const categories = canvasPrompt ? canvasCategories : permittedCategories;
   const [category, setCategory] = useState<Category | null>(null);
   const [column, setColumn] = useState<"categories" | "items">("categories");
   const [narrow, setNarrow] = useState(false);
@@ -132,7 +145,7 @@ export function ReferenceMentionMenu({
       event.stopImmediatePropagation();
       return;
     }
-    if (event.key === "ArrowLeft" && category) {
+    if (!query && event.key === "ArrowLeft" && category) {
       event.preventDefault();
       event.stopImmediatePropagation();
       setColumn("categories");
@@ -141,16 +154,23 @@ export function ReferenceMentionMenu({
       event.preventDefault();
       event.stopImmediatePropagation();
       const active = rootCommand.current
-        ?.querySelector('[data-slot="command-item"][aria-selected="true"]')
+        ?.querySelector('[role="option"][aria-selected="true"]')
         ?.getAttribute("data-value");
       const selected = categories.find((entry) => entry.kind === active);
       if (!selected && !category) return;
-      setCategory(category ?? selected!.kind);
+      setCategory(selected?.kind ?? category);
       setColumn("items");
     } else if (["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       const target = query || column === "items" ? itemsCommand : rootCommand;
+      if (
+        canvasPrompt &&
+        target === rootCommand &&
+        category &&
+        event.key !== "Enter"
+      )
+        setCategory(null);
       target.current?.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: event.key,
@@ -202,32 +222,56 @@ export function ReferenceMentionMenu({
   );
   const quickHeading = "输入“@”引用素材";
   const rowClass = "min-h-11";
-  function canvasNodeRows() {
+  function canvasNodeRows(category?: Category) {
     if (!canvasNodes || !onCanvasNode) return null;
+    const requested =
+      category === "director"
+        ? "导演台"
+        : canvasCategories.find(({ kind }) => kind === category)?.label;
     const matching = canvasNodes.filter(
-      (node) => matches(node.title) || (!!node.kind && matches(node.kind)),
+      (node) =>
+        (!category ||
+          node.kind === requested ||
+          (category === "document" && node.kind === "便签")) &&
+        (matches(node.title) || (!!node.kind && matches(node.kind))),
     );
-    if (query && !matching.length) return null;
+    if (!matching.length) return null;
+    if (selectedNodes?.length) {
+      const selected = new Set(selectedNodes.map((node) => node.id));
+      matching.sort(
+        (a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)),
+      );
+    }
     return (
-      <CommandGroup heading="当前画布节点">
+      <CommandGroup
+        heading={category ? undefined : quickHeading}
+        data-canvas-quick={(!category && !query) || undefined}
+        onPointerMove={
+          !category
+            ? () => {
+                setCategory(null);
+                setColumn("categories");
+              }
+            : undefined
+        }
+      >
         {matching.map((node) => (
           <CommandItem
             key={node.id}
-            value={node.id}
-            className={rowClass}
+            value={"node:" + node.id}
+            className="min-h-12"
             disabled={disabled || busy}
             onSelect={() => onCanvasNode(node)}
           >
-            <Layers />
+            <span
+              aria-hidden
+              className="grid size-8 shrink-0 place-items-center rounded-lg bg-foreground/10 text-muted-foreground"
+            >
+              <CanvasMentionIcon kind={node.kind} />
+            </span>
             <span className="truncate">{node.title}</span>
-            {node.kind && <CommandShortcut>{node.kind}</CommandShortcut>}
           </CommandItem>
         ))}
-        {!canvasNodes.length && (
-          <div className="px-2 py-1.5 text-xs text-muted-foreground">
-            当前画布暂无节点
-          </div>
-        )}
       </CommandGroup>
     );
   }
@@ -318,7 +362,7 @@ export function ReferenceMentionMenu({
     );
   }
   function resourceRows(kind?: Category, readyOnly = false) {
-    return categories
+    return permittedCategories
       .filter((entry) => !kind || kind === entry.kind)
       .map(({ kind: itemKind, icon: Icon }) => {
         const references = draft.references.filter(
@@ -416,7 +460,7 @@ export function ReferenceMentionMenu({
               </EmptyDescription>
             </Empty>
           </CommandEmpty>
-          {!kind && canvasNodeRows()}
+          {canvasNodeRows(kind)}
           <CommandGroup
             heading={kind === "subject" && canvas ? "主体库" : undefined}
           >
@@ -432,11 +476,12 @@ export function ReferenceMentionMenu({
   return (
     <Command
       ref={rootCommand}
+      label={canvasPrompt ? quickHeading : undefined}
       className="h-auto"
       shouldFilter={false}
       disablePointerSelection={narrow}
       onValueChange={(value) => {
-        if (!canvas)
+        if (!canvas && !canvasPrompt)
           setCategory(
             categories.find((entry) => entry.kind === value)?.kind ?? null,
           );
@@ -449,7 +494,8 @@ export function ReferenceMentionMenu({
       >
         <CommandEmpty>暂无可用参考</CommandEmpty>
         {canvasNodeRows()}
-        {canvas ? (
+        {canvasPrompt && canvasNodes.length > 0 && <CommandSeparator />}
+        {canvas && !canvasPrompt ? (
           <>
             <CommandGroup
               heading={quickHeading}
@@ -460,16 +506,22 @@ export function ReferenceMentionMenu({
             </CommandGroup>
             <CommandSeparator />
           </>
-        ) : onSubject || onCreateSubject ? (
+        ) : !canvasPrompt && (onSubject || onCreateSubject) ? (
           <CommandGroup heading="可能@的内容">{subjectRows(true)}</CommandGroup>
         ) : null}
-        <CommandGroup heading={canvas ? "添加参考" : "引用参考"}>
+        <CommandGroup
+          data-mention-categories=""
+          heading={canvas || canvasPrompt ? "添加参考" : "引用参考"}
+        >
           {categories.map(({ kind, label, icon: Icon }) => (
             <Popover
               key={kind}
               open={!narrow && category === kind}
               onOpenChange={(open) => {
-                if (!open && category === kind) setCategory(null);
+                if (!open && category === kind) {
+                  setCategory(null);
+                  setColumn("categories");
+                }
               }}
             >
               <PopoverAnchor asChild>
@@ -489,7 +541,13 @@ export function ReferenceMentionMenu({
                     setColumn("items");
                   }}
                 >
-                  <Icon />
+                  {canvasPrompt ? (
+                    <CanvasMentionIcon
+                      kind={kind === "director" ? "导演台" : label}
+                    />
+                  ) : (
+                    <Icon />
+                  )}
                   <span>{label}</span>
                   <CommandShortcut>
                     <ChevronRight />
@@ -506,7 +564,10 @@ export function ReferenceMentionMenu({
               ) : null}
               {!narrow ? (
                 <PopoverContent
-                  side="right"
+                  data-canvas-mention-menu={canvasPrompt ? "" : undefined}
+                  data-canvas-no-zoom={canvasPrompt || undefined}
+                  data-canvas-shortcuts-ignore={canvasPrompt || undefined}
+                  side={canvasPrompt ? "left" : "right"}
                   align="start"
                   sideOffset={4}
                   collisionPadding={16}
