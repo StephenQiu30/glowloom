@@ -2397,20 +2397,39 @@ it("目录恢复后为未选择草稿补默认模型，保留同一输入器与�
   expect(api.quote).not.toHaveBeenCalled();
 });
 
-it("画布确认提交后自动解锁输入，不显示结果卡和文字详情弹窗", async () => {
+it("画布结算后再解锁输入，排队和执行中不提前确认结果", async () => {
   await compactWorkspace();
-  api.get.mockResolvedValue({
-    id,
-    project_id: project.id,
-    status: "completed",
-    inputs: [{ role: "prompt", text: "不应重复展示的提示词" }],
-    outputs: [],
-    params: { size: "2K" },
-    editor_draft: emptyPromptDraft(),
-    editor_compiler_version: "internal-compiler",
-  });
+  const source = { canvas_id: project.canvas_id, node_id: id };
+  api.get
+    .mockResolvedValueOnce({
+      id,
+      project_id: project.id,
+      status: "submitted",
+      queued: true,
+      source,
+      billing_outcome: { charge_state: "pending" },
+    })
+    .mockResolvedValue({
+      id,
+      project_id: project.id,
+      source,
+      billing_outcome: { charge_state: "settled" },
+      status: "completed",
+      inputs: [{ role: "prompt", text: "不应重复展示的提示词" }],
+      outputs: [],
+      params: { size: "2K" },
+      editor_draft: emptyPromptDraft(),
+      editor_compiler_version: "internal-compiler",
+    });
   fireEvent.click(screen.getByRole("button", { name: "生成" }));
-  await waitFor(() => expect(api.resolve).toHaveBeenCalled());
+  expect(await screen.findByRole("button", { name: "排队中" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(api.resolve).not.toHaveBeenCalled();
+  await waitFor(() => expect(api.resolve).toHaveBeenCalledTimes(1), {
+    timeout: 3500,
+  });
   expect(screen.queryByRole("region", { name: "生成结果" })).toBeNull();
   expect(screen.queryByRole("dialog", { name: "生成任务" })).toBeNull();
   expect(screen.queryByRole("dialog", { name: "确认生成" })).toBeNull();

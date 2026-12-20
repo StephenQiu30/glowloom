@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"slices"
 
@@ -129,7 +128,7 @@ func (s *Store) recordProjection(ctx context.Context, tx *gorm.DB, a identity.Pr
 			return 0, err
 		}
 		if len(candidate.Inputs) > 0 {
-			if err := savedAudit(tx, a, updated, key); err != nil {
+			if err := savedAuditCount(tx, a, updated, key, max(len(updated.Nodes), plan.TotalNodes)); err != nil {
 				return 0, err
 			}
 		}
@@ -143,21 +142,25 @@ func (s *Store) recordProjection(ctx context.Context, tx *gorm.DB, a identity.Pr
 	if err != nil {
 		return 0, err
 	}
-	tooLarge := len(body) > maxMediaReferencePayloadBytes
-	if !tooLarge {
-		// Reference admission measures jsonb::text, whose spaces and expanded
-		// numeric literals can be larger than compact encoding/json output.
-		var storedBytes int64
-		if err := tx.Raw(`SELECT octet_length(?::jsonb::text)`, string(body)).Scan(&storedBytes).Error; err != nil {
-			return 0, fmt.Errorf("measure projection audit payload: %w", err)
-		}
-		tooLarge = storedBytes > maxMediaReferencePayloadBytes
-	}
-	if tooLarge {
+	if len(body) > maxMediaReferencePayloadBytes {
 		return 0, &domain.OperationError{Code: "operation_too_large"}
 	}
-	if err := tx.Exec(`INSERT INTO canvas.command_log(id,document_id,revision,commands,create_by,op_id,base_revision,operation_version,client_id) VALUES(?,?,?,?::jsonb,?,?,?,1,?)`, uuid.New(), id, updated.Revision, string(body), a.ID, key, doc.Revision, input.SessionID).Error; err != nil {
+	// Use time-ordered IDs for append-heavy audit, version, checkpoint
+	// and outbox indexes. Revision and commit_seq still order edits.
+	logID, err := uuid.NewV7()
+	if err != nil {
 		return 0, err
+	}
+	// Check the expanded jsonb representation on the exact value inserted.
+	// Do not send the entire audit payload to PostgreSQL twice.
+	write := tx.Exec(`INSERT INTO canvas.command_log(id,document_id,revision,commands,create_by,op_id,base_revision,operation_version,client_id)
+SELECT ?,?,?,body,?,?,?,1,? FROM (SELECT ?::jsonb AS body) AS audit WHERE octet_length(body::text)<=?`,
+		logID, id, updated.Revision, a.ID, key, doc.Revision, input.SessionID, string(body), maxMediaReferencePayloadBytes)
+	if write.Error != nil {
+		return 0, write.Error
+	}
+	if write.RowsAffected != 1 {
+		return 0, &domain.OperationError{Code: "operation_too_large"}
 	}
 	return updated.Revision, nil
 }
@@ -182,7 +185,13 @@ func (s *Store) projectionIdentities(tx *gorm.DB, doc domain.Document, ops []dom
 				needle, _ = json.Marshal(map[string]any{"operations": []any{map[string]any{"type": "connect", "edge": map[string]any{"id": id}}}})
 			}
 			var used int
-			if err := tx.Raw(`SELECT 1 FROM canvas.command_log WHERE document_id=? AND operation_version=1 AND commands @> ?::jsonb LIMIT 1`, doc.ID, string(needle)).Scan(&used).Error; err != nil {
+			// State the partial index predicate explicitly. A generic plan
+			// cannot infer the operation type from the bound JSON needle.
+			if err := tx.Raw(`SELECT 1 FROM canvas.command_log
+WHERE document_id=? AND operation_version=1 AND (
+    commands @> '{"operations":[{"type":"create_node"}]}'::jsonb OR
+    commands @> '{"operations":[{"type":"connect"}]}'::jsonb
+) AND commands @> ?::jsonb LIMIT 1`, doc.ID, string(needle)).Scan(&used).Error; err != nil {
 				return err
 			}
 			if used == 1 {

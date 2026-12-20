@@ -32,19 +32,22 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { RequestError } from "@/lib/request";
 import { AudioSubtitles } from "./audio-subtitles";
 import {
   activeTask,
   flowError,
+  generationSettled,
   generationStatusLabel,
   requireTask,
   requiresReferenceQuote,
   usableTextOutput,
   type Task,
 } from "./contracts";
-import { GenerationPlaceholder } from "./generation-placeholder";
+import {
+  GenerationPlaceholder,
+  GenerationStatusIcon,
+} from "./generation-placeholder";
 import {
   generationImageSizeLabel,
   generationImageSizeRatio,
@@ -270,8 +273,7 @@ function ScopedTaskDetail({
         }
         setTask(t);
         setFailure({ scope: `${projectID}/${id}`, message: "" });
-        const charge = t.billing_outcome?.charge_state;
-        if (charge === "settled" || charge === "released") onSettled?.(id);
+        if (generationSettled(t)) onSettled?.(id);
         if (presentation === "asset") setAssetDenied(false);
         if (presentation === "asset")
           onAvailabilityChange?.(
@@ -509,10 +511,7 @@ function ScopedTaskDetail({
   const pendingVisual =
     visual && task && activeTask(task.status) && !outputs.length && !error ? (
       <ResultFrame kind={mediaKind} ratio={ratio}>
-        <Skeleton className="absolute inset-0" aria-hidden />
-        <span role="status" className="relative text-sm text-muted-foreground">
-          正在生成…
-        </span>
+        <GenerationPlaceholder task={task} showLabel={inThread} />
       </ResultFrame>
     ) : null;
   const editAction =
@@ -826,7 +825,9 @@ function ScopedTaskDetail({
               role="status"
               className="flex items-center gap-2 text-sm text-muted-foreground"
             >
-              {(!task || activeTask(task.status)) && <Spinner aria-hidden />}
+              {(!task || activeTask(task.status)) && (
+                <GenerationStatusIcon task={task} />
+              )}
               {status}
             </p>
           )
@@ -842,20 +843,7 @@ function ScopedTaskDetail({
     );
   }
   if (presentation === "inline") {
-    const phase = task
-      ? (
-          {
-            confirmed: "已确认，等待执行",
-            submitting: "正在提交",
-            submitted: "模型正在生成",
-            succeeded: "正在处理模型结果",
-            ingesting: "正在保存到项目素材库",
-            unknown: "正在核对原任务结果",
-            reconciling: "正在核对原任务结果",
-            completed: "已保存到项目素材库",
-          } as Record<string, string>
-        )[task.status ?? ""]
-      : "正在读取原任务";
+    const phase = task ? generationStatusLabel(task) : "正在读取原任务";
     const notice =
       error ||
       (task &&
@@ -874,7 +862,9 @@ function ScopedTaskDetail({
             role="status"
             className="flex items-center gap-2 text-sm text-muted-foreground"
           >
-            {task?.status !== "completed" && <Spinner aria-hidden />}
+            {(!task || activeTask(task.status)) && (
+              <GenerationStatusIcon task={task} />
+            )}
             <span>
               {taskName} · {phase}
             </span>
@@ -919,8 +909,8 @@ function ScopedTaskDetail({
         !outputs.length &&
         (!task || activeTask(task.status))
           ? (pendingVisual ?? (
-              <div className="aspect-video max-h-52 overflow-hidden rounded-lg">
-                <GenerationPlaceholder />
+              <div className="relative aspect-video max-h-52 overflow-hidden rounded-lg">
+                <GenerationPlaceholder task={task} />
               </div>
             ))
           : preview}
@@ -1048,7 +1038,7 @@ function ScopedTaskDetail({
                   : "读取任务…"}
             </h3>
             {task && activeTask(task.status) && (
-              <Spinner aria-label="任务进行中" />
+              <GenerationStatusIcon task={task} label="任务进行中" />
             )}
             <Button
               variant="ghost"

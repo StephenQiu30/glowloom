@@ -79,6 +79,7 @@ function setup(existing = false) {
       return () => listeners.delete(listener);
     },
     change,
+    applyNodeResult: change,
     waitForSaved: async (check: () => void) => check(),
   } as unknown as InstanceType<typeof CanvasYjsLiveSession>;
   return { state, client, change, emit: () => listeners.forEach((fn) => fn()) };

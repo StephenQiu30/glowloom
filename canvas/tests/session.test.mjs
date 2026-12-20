@@ -8,12 +8,459 @@ import {
   applyCanvasHistory,
 } from '../dist/document/model.js';
 import {CollaborationSession} from '../dist/collaboration/session.js';
+import {
+  archiveRecovery,
+  recoveryFields,
+} from '../dist/collaboration/recovery.js';
 
 const value = {
   title: '画布',
   graph: {schemaVersion: 2, nodes: [], connections: []},
 };
 const binary = bytes => Buffer.from(bytes).toString('base64');
+test('a large fresh join can yield without observing, editing or reusing partial replicas', async () => {
+  const server = createCanvasDocument(value);
+  const update = binary(Y.encodeStateAsUpdate(server));
+  server.destroy();
+  const options = {
+    scope: {actorKey: 'USER:1', canvasId: '10', sessionId: 'window-a'},
+    initial: {
+      epoch: '1',
+      update,
+      commitSeq: '0',
+      contentRevision: '1',
+      graphHash: 'hash',
+    },
+    storage: 'memory',
+    transport: {},
+  };
+  const prepare = resume =>
+    CollaborationSession.prepareSnapshot(update, resume);
+  for (let stop = 1; stop <= 4; stop++) {
+    let step = 0;
+    assert.equal(await prepare(async () => ++step < stop), undefined);
+    assert.equal(step, stop);
+  }
+  const prepared = await prepare(async () => true);
+  assert.throws(
+    () =>
+      new CollaborationSession({
+        ...options,
+        prepared,
+        initial: {...options.initial, update: 'another'},
+      }),
+    /INVALID_SNAPSHOT/,
+  );
+  const session = new CollaborationSession({...options, prepared});
+  prepared.destroy();
+  try {
+    assert.deepEqual(session.snapshot, value);
+    assert.throws(
+      () => new CollaborationSession({...options, prepared}),
+      /INVALID_SNAPSHOT/,
+    );
+    assert.equal(session.pending.length, 0);
+    session.change({...session.snapshot, title: '新标题'});
+    assert.equal(session.snapshot.title, '新标题');
+    assert.ok(session.pending.length);
+    assert.equal(session.confirmed.update, update);
+  } finally {
+    session.destroy();
+  }
+});
+test('an automatic media fit can be recomputed after rejection without discarding a later human edit', async () => {
+  const media = {
+    ...value,
+    graph: {
+      ...value.graph,
+      nodes: [
+        {
+          id: 'picture',
+          type: 'image',
+          title: 'picture',
+          position: {x: 4, y: 6},
+          width: 320,
+          height: 320,
+        },
+      ],
+    },
+  };
+  const f = fixture(
+    {
+      submit: async () => {
+        throw Object.assign(new Error('conflict'), {
+          definitive: true,
+          code: 'FIELD_CONFLICT',
+        });
+      },
+    },
+    media,
+  );
+  const undo = canvasUndoManager(f.session.doc);
+  try {
+    const sizes = new Map([['picture', {width: 320, height: 180}]]);
+    assert.equal(f.session.fitMedia('1', sizes), false);
+    assert.equal(
+      f.session.fitMedia(
+        '0',
+        new Map([...sizes, ['absent', {width: 3, height: 5}]]),
+      ),
+      false,
+    );
+    assert.equal(
+      f.session.fitMedia(
+        '0',
+        new Map([['picture', {width: 321, height: 180}]]),
+      ),
+      false,
+    );
+    assert.equal(f.session.status, 'CLEAN');
+    assert.equal(f.session.fitMedia('0', sizes), true);
+    assert.equal(f.session.fitMedia('0', sizes), false);
+    assert.equal(undo.canUndo(), false);
+    assert.equal(f.session.snapshot.graph.nodes[0].height, 180);
+    assert.equal(f.session.record().intents[0].originalOnly, true);
+    f.session.moveNodes(new Map([['picture', {x: 91, y: 76}]]));
+    assert.equal(undo.canUndo(), true);
+    await assert.rejects(f.session.flush(), /conflict/);
+    const archived = archiveRecovery(f.session.record(), f.session.confirmed);
+    const fields = recoveryFields(archived.recoverySources[0], media);
+    assert.deepEqual(
+      fields.map(field => field.field),
+      ['placement'],
+    );
+    assert.deepEqual(fields[0].after.value.position, {x: 91, y: 76});
+  } finally {
+    undo.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+test('simultaneous drops keep the accepted position until explicit recovery and undo back to that position', async () => {
+  for (const client of [51, 53]) {
+    const requests = [];
+    const start = {
+      title: 'same',
+      graph: {
+        schemaVersion: 2,
+        nodes: [{id: 'a', type: 'text', position: {x: 1, y: 1}}],
+        connections: [],
+      },
+    };
+    const f = fixture(
+      {
+        submit: async request => {
+          requests.push(request);
+          if (requests.length === 1) {
+            let delta;
+            f.server.once('update', bytes => {
+              delta = binary(bytes);
+            });
+            f.server
+              .getMap('canvas')
+              .get('nodes')
+              .get('a')
+              .set('placement', {position: {x: 37, y: 20}});
+            await f.session.receive({
+              ...f.session.head,
+              commitSeq: '1',
+              contentRevision: '2',
+              graphHash: 'peer',
+              update: delta,
+            });
+            assert.equal(f.session.pendingRootMove, 'a');
+            const receipt = {
+              ...request,
+              ...f.session.head,
+              status: 'rejected',
+              code: 'FIELD_CONFLICT',
+            };
+            throw Object.assign(new Error('stale'), {
+              code: 'FIELD_CONFLICT',
+              definitive: true,
+              originalOutcome: 'REJECTED',
+              receipt,
+            });
+          }
+          Y.applyUpdate(f.server, Buffer.from(request.update, 'base64'));
+          return {
+            ...request,
+            commitSeq: String(requests.length),
+            contentRevision: String(requests.length + 1),
+            graphHash: 'accepted',
+            effect: 'VISIBLE_CHANGE',
+          };
+        },
+      },
+      start,
+    );
+    let s = f.session;
+    f.server.clientID = 52;
+    s.doc.clientID = client;
+    let undo;
+    try {
+      s.moveNodes(new Map([['a', {x: 82, y: 17}]]));
+      assert.equal(await s.flush(), null);
+      assert.equal(s.status, 'CLEAN');
+      assert.equal(s.protected, true);
+      assert.deepEqual(s.snapshot, s.committedSnapshot);
+      assert.equal(requests.length, 1);
+      assert.deepEqual(readCanvasDocument(f.server).graph.nodes[0].position, {
+        x: 37,
+        y: 20,
+      });
+      const initial = s.confirmed;
+      const recovery = f.records.at(-1);
+      const source = recovery.recoverySources[0];
+      assert.equal(source.confirmed.update, undefined);
+      assert.equal(source.sealed.reviewPlacement, true);
+      assert.equal(source.sealed.snapshot.graph.nodes.length, 1);
+      assert.equal(source.sealed.snapshot.graph.nodes[0].position.x, 82);
+      const fields = recoveryFields(source, s.committedSnapshot);
+      assert.equal(fields.length, 1);
+      assert.deepEqual(fields[0].current.value.position, {x: 37, y: 20});
+      assert.deepEqual(fields[0].after.value.position, {x: 82, y: 17});
+      assert.deepEqual(fields[0].before.value.position, {x: 1, y: 1});
+      if (client === 53) {
+        const {transport, journal, scope} = s;
+        s.destroy();
+        s = new CollaborationSession({
+          initial,
+          recovery,
+          transport,
+          journal,
+          scope,
+        });
+      }
+      assert.equal(s.status, 'CLEAN');
+      assert.equal(s.recoverySources.length, 1);
+      undo = canvasUndoManager(s.doc);
+      await s.applyRecovery(source.id, fields);
+      undo.stopCapturing();
+      await s.flush();
+      assert.equal(requests[1].reviewSeq, '1');
+      assert.equal(s.status, 'CLEAN');
+      assert.equal(requests.length, 2);
+      assert.notEqual(requests[1].updateId, requests[0].updateId);
+      assert.notEqual(requests[1].payloadHash, requests[0].payloadHash);
+      assert.deepEqual(
+        requests.map(v => v.guard.baseSeq),
+        ['0', '1'],
+      );
+      assert.deepEqual(s.snapshot.graph.nodes[0].position, {x: 82, y: 17});
+      assert.deepEqual(s.committedSnapshot, s.snapshot);
+      assert.deepEqual(readCanvasDocument(f.server), s.snapshot);
+      assert.equal(s.pending.length, 0);
+      for (const [command, x] of [
+        ['undo', 37],
+        ['redo', 82],
+      ]) {
+        applyCanvasHistory(s.doc, undo, command, {
+          epoch: s.head.epoch,
+          sourceCommitSeq: s.head.commitSeq,
+        });
+        assert.equal(s.snapshot.graph.nodes[0].position.x, x);
+        await s.flush();
+        assert.deepEqual(readCanvasDocument(f.server), s.snapshot);
+        assert.equal(s.status, 'CLEAN');
+      }
+    } finally {
+      undo?.destroy();
+      s.destroy();
+      f.server.destroy();
+    }
+  }
+});
+
+test('only a proven opposite layout change permits one fresh request after a bound field rejection', async t => {
+  for (const mode of [
+    'move',
+    'fit',
+    'later move',
+    'unknown retry',
+    'old hash',
+    'other update',
+    'other epoch',
+    'not current',
+    'other binding',
+    'same field',
+    'snapshot',
+    'ordinary resize',
+    'second rejection',
+  ]) {
+    await t.test(mode, async () => {
+      const writes = [];
+      const media = {
+        title: 'fit',
+        graph: {
+          schemaVersion: 2,
+          nodes: [
+            {
+              id: 'a',
+              type: 'image',
+              position: {x: 4, y: 5},
+              width: 160,
+              height: 100,
+            },
+          ],
+          connections: [],
+        },
+      };
+      const localFit = mode === 'fit' || mode === 'ordinary resize';
+      const f = fixture(
+        {
+          submit: async request => {
+            writes.push(request);
+            if (writes.length === 1) {
+              const row = f.server.getMap('canvas').get('nodes').get('a');
+              let update;
+              f.server.once('update', bytes => {
+                update = binary(bytes);
+              });
+              f.server.transact(() => {
+                if (localFit || mode === 'same field')
+                  row.set('placement', {position: {x: 33, y: 44}});
+                else row.set('size', {width: 160, height: 90});
+                if (mode === 'other binding')
+                  row.get('data').set('title', 'other');
+              });
+              await f.session.receive({
+                ...f.session.head,
+                commitSeq: '1',
+                contentRevision: '2',
+                graphHash: 'changed',
+                update,
+                snapshot: mode === 'snapshot',
+              });
+              if (mode === 'later move')
+                f.session.moveNodes(new Map([['a', {x: 150, y: 67}]]));
+            }
+            if (writes.length === 1 || mode === 'second rejection') {
+              const receipt = {
+                ...request,
+                ...f.session.head,
+                status: 'rejected',
+                code: 'FIELD_CONFLICT',
+              };
+              if (mode === 'old hash') receipt.payloadHash = 'wrong';
+              if (mode === 'other update') receipt.updateId = 'other';
+              if (mode === 'other epoch') receipt.epoch = 'other';
+              if (mode === 'not current') receipt.graphHash = 'other';
+              throw Object.assign(new Error('conflict'), {
+                definitive: true,
+                code: 'FIELD_CONFLICT',
+                originalOutcome: 'REJECTED',
+                receipt,
+              });
+            }
+            assert.equal(f.records.at(-1).inFlight.updateId, request.updateId);
+            if (mode === 'unknown retry') throw new Error('interrupted');
+            Y.applyUpdate(f.server, Buffer.from(request.update, 'base64'));
+            return {
+              ...request,
+              commitSeq: '2',
+              contentRevision: '3',
+              graphHash: 'accepted',
+              effect: 'VISIBLE_CHANGE',
+            };
+          },
+        },
+        media,
+      );
+      try {
+        const session = f.session;
+        if (mode === 'fit')
+          session.fitMedia('0', new Map([['a', {width: 160, height: 90}]]));
+        else if (mode === 'ordinary resize') {
+          const next = session.snapshot;
+          next.graph.nodes[0].height = 90;
+          session.change(next);
+        } else session.moveNodes(new Map([['a', {x: 33, y: 44}]]));
+        if (['move', 'fit', 'later move'].includes(mode)) {
+          const doc = session.doc;
+          await session.flush();
+          assert.equal(session.doc, doc);
+          assert.equal(
+            session.status,
+            mode === 'later move' ? 'DIRTY' : 'CLEAN',
+          );
+          const current = session.snapshot.graph.nodes[0];
+          assert.equal(current.height, 90);
+          assert.equal(current.position.x, mode === 'later move' ? 150 : 33);
+          assert.equal(session.committedSnapshot.graph.nodes[0].position.x, 33);
+          assert.deepEqual(
+            session.committedSnapshot,
+            readCanvasDocument(f.server),
+          );
+        } else if (mode === 'same field') {
+          // Both editors landed at precisely the same coordinates.
+          assert.equal(await session.flush(), null);
+          assert.equal(writes.length, 1);
+          assert.equal(session.status, 'CLEAN');
+          assert.deepEqual(session.recoverySources, []);
+          assert.deepEqual(session.snapshot, readCanvasDocument(f.server));
+          return;
+        } else if (mode === 'unknown retry') {
+          await assert.rejects(session.flush(), /interrupted/);
+          assert.equal(session.status, 'UNKNOWN');
+          assert.deepEqual(session.inFlight, writes[1]);
+        } else {
+          await assert.rejects(session.flush(), /conflict/);
+          assert.equal(session.status, 'REJECTED');
+          assert.equal(writes.length, mode === 'second rejection' ? 2 : 1);
+          if (mode !== 'second rejection') return;
+        }
+        assert.equal(writes.length, 2);
+        assert.notEqual(writes[0].updateId, writes[1].updateId);
+        assert.equal(writes[0].payloadHash, writes[1].payloadHash);
+        assert.equal(writes[0].update, writes[1].update);
+        assert.deepEqual(
+          writes.map(w => w.guard.baseSeq),
+          ['0', '1'],
+        );
+      } finally {
+        f.session.destroy();
+        f.server.destroy();
+      }
+    });
+  }
+});
+
+test('a manual resize supersedes automatic size intent and stays recoverable', () => {
+  const media = {
+    ...value,
+    graph: {
+      ...value.graph,
+      nodes: [
+        {
+          id: 'clip',
+          type: 'video',
+          title: 'clip',
+          position: {x: 2, y: 3},
+          width: 180,
+          height: 180,
+        },
+      ],
+    },
+  };
+  const f = fixture({}, media);
+  try {
+    assert.equal(
+      f.session.fitMedia('0', new Map([['clip', {width: 120, height: 180}]])),
+      true,
+    );
+    const next = f.session.snapshot;
+    next.graph.nodes[0].width = 165;
+    f.session.change(next);
+    const [size] = f.session.record().intents;
+    assert.equal(size.field, 'size');
+    assert.ok(!size.originalOnly);
+    assert.equal(size.after.value.width, 165);
+  } finally {
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
 test('detached text is private, identity fenced and bounded; unresolved original submissions cannot be reclassified', () => {
   const f = fixture();
   try {
@@ -1031,6 +1478,225 @@ test('clean peer deltas retire journal state without cloning the graph and still
   }
 });
 
+test('compact recovery retains a peer fit, the frozen automatic request and the human move behind it', async () => {
+  const f = fixture(
+    {},
+    {
+      title: 'media',
+      graph: {
+        schemaVersion: 2,
+        connections: [],
+        nodes: [
+          {
+            id: 'a',
+            type: 'image',
+            position: {x: 1, y: 2},
+            width: 160,
+            height: 100,
+            title: 'p'.repeat(110000),
+          },
+          {
+            id: 'b',
+            type: 'video',
+            position: {x: 9, y: 9},
+            width: 160,
+            height: 100,
+          },
+        ],
+      },
+    },
+  );
+  const {restorePositionRecord} =
+    await import('../dist/collaboration/session.js');
+  const patches = [],
+    writes = [],
+    signals = [];
+  const initial = f.session.confirmed;
+  const session = new CollaborationSession({
+    scope: f.session.scope,
+    initial,
+    journal: {
+      positions: () => async patch => patches.push(patch),
+      put: async record => writes.push(record),
+      clear: async () => {},
+    },
+    transport: {
+      submit: async () => {
+        throw new Error('network');
+      },
+      query: async () => null,
+    },
+    changed: (_, __, moves, history, sizes) => {
+      if (sizes) {
+        assert.equal(moves, undefined);
+        assert.equal(history, undefined);
+        signals.push([...sizes.keys()]);
+        for (const size of sizes.values()) size.height = 13;
+      }
+    },
+  });
+  try {
+    let delta;
+    f.server.once('update', b => {
+      delta = binary(b);
+    });
+    f.server
+      .getMap('canvas')
+      .get('nodes')
+      .get('b')
+      .set('size', {width: 160, height: 90});
+    await session.receive({
+      ...initial,
+      update: delta,
+      commitSeq: '1',
+      contentRevision: '2',
+    });
+    assert.equal(
+      session.fitMedia('1', new Map([['a', {width: 160, height: 80}]])),
+      true,
+    );
+    assert.deepEqual(signals, [['b'], ['a']]);
+    const sending = session.flush();
+    assert.equal(session.record().intents[0].originalOnly, true);
+    await assert.rejects(sending, /network/);
+    session.moveNodes(new Map([['a', {x: 52, y: 93}]]));
+    assert.equal(await session.protect(), true);
+    assert.equal(writes.length, 0);
+    const patch = patches.at(-1);
+    assert.deepEqual(patch.tail, [delta]);
+    assert.ok(JSON.stringify(patch).length < 4096);
+    const restored = restorePositionRecord(initial.update, patch);
+    assert.deepEqual(restored.inFlight, session.inFlight);
+    assert.equal(restored.inFlightIntents[0].originalOnly, true);
+    assert.equal(restored.intents[0].field, 'placement');
+    assert.equal(restored.intents[0].originalOnly, undefined);
+    assert.deepEqual(restored.snapshot, session.snapshot);
+    assert.equal(
+      restored.snapshot.graph.nodes.find(n => n.id === 'b').height,
+      90,
+    );
+    assert.equal(
+      restored.snapshot.graph.nodes.find(n => n.id === 'a').height,
+      80,
+    );
+    assert.deepEqual(
+      restored.snapshot.graph.nodes.find(n => n.id === 'a').position,
+      {x: 52, y: 93},
+    );
+  } finally {
+    session.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
+test('bounded node transactions reuse a checked base and preserve the exact pending edit across reopen', async () => {
+  const {restorePositionRecord} =
+    await import('../dist/collaboration/session.js');
+  const {applyCanvasChanges} = await import('../dist/document/model.js');
+  const f = fixture(
+    {},
+    {
+      ...value,
+      graph: {
+        ...value.graph,
+        nodes: ['a', 'b', 'c'].map(id => ({
+          id,
+          type: 'text',
+          position: {x: 0, y: 0},
+          title: id === 'c' ? 'x'.repeat(100000) : id,
+        })),
+      },
+    },
+  );
+  const initial = f.session.confirmed;
+  const patches = [],
+    full = [],
+    validated = [];
+  const session = new CollaborationSession({
+    scope: f.session.scope,
+    initial,
+    journal: {
+      positions: () =>
+        Object.assign(async p => patches.push(p), {
+          acceptNodes(rows) {
+            validated.push(...rows.map(r => r.id));
+            return !rows.some(r => r.title === 'unsupported');
+          },
+        }),
+      clear: async () => {},
+      put: async p => full.push(p),
+    },
+    transport: {
+      submit: async () => {
+        throw new Error('network');
+      },
+      query: async () => null,
+    },
+  });
+  try {
+    const peer = readCanvasDocument(f.server);
+    const changed = structuredClone(peer);
+    changed.graph.nodes[1].title = 'peer';
+    let delta;
+    f.server.once('update', u => {
+      delta = binary(u);
+    });
+    applyCanvasChanges(f.server, peer, changed);
+    const first = session.projectionRevision;
+    await session.receive({
+      ...initial,
+      commitSeq: '1',
+      contentRevision: '2',
+      update: delta,
+    });
+    const rows = session.nodeChangesSince(first);
+    assert.deepEqual(rows, [{slot: 1, node: changed.graph.nodes[1]}]);
+    rows[0].node.title = 'detached';
+    assert.deepEqual(session.snapshot, changed);
+    const next = session.projectionRevision;
+    const after = session.snapshot;
+    after.graph.nodes[0].title = 'local';
+    session.change(after);
+    assert.equal(session.nodeChangesSince(first), undefined);
+    assert.deepEqual(session.nodeChangesSince(next), [
+      {slot: 0, node: after.graph.nodes[0]},
+    ]);
+    await assert.rejects(session.flush(), /network/);
+    assert.equal(full.length, 0);
+    assert.ok(
+      validated.includes('a') &&
+        validated.includes('b') &&
+        !validated.includes('c'),
+    );
+    assert.ok(JSON.stringify(patches.at(-1)).length < 4096);
+    const restored = restorePositionRecord(initial.update, patches.at(-1));
+    assert.deepEqual(restored.snapshot, after);
+    assert.deepEqual(restored.inFlight, session.inFlight);
+    assert.deepEqual(
+      restored.inFlightIntents,
+      session.record().inFlightIntents,
+    );
+    assert.equal(
+      restored.confirmed.update,
+      binary(Y.encodeStateAsUpdate(f.server)),
+    );
+    after.graph.nodes[0].title = 'unsupported';
+    session.change(after);
+    await session.protect();
+    assert.deepEqual(full.at(-1).snapshot, after);
+    const structural = session.projectionRevision;
+    after.graph.nodes.reverse();
+    session.change(after);
+    assert.equal(session.nodeChangesSince(structural), undefined);
+    assert.deepEqual(session.snapshot, readCanvasDocument(session.doc));
+  } finally {
+    session.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
 test('an interrupted compact position journal recreates the same checkpoint, intent, and frozen identity after peer changes', async () => {
   const initialValue = {
     title: 'recover',
@@ -1141,7 +1807,57 @@ test('an interrupted compact position journal recreates the same checkpoint, int
   }
 });
 
-test('moveNodes atomically changes only known root placements, including a pending-only journal', async () => {
+test('placement tracking preserves unrelated edits, new entities and the first preimage', () => {
+  const f = fixture(
+    {},
+    {
+      title: 'positions',
+      graph: {
+        schemaVersion: 2,
+        nodes: [
+          {id: 'a', type: 'text', title: 'A', position: {x: 0, y: 0}},
+          {id: 'b', type: 'text', title: 'B', position: {x: 20, y: 1}},
+        ],
+        connections: [],
+      },
+    },
+  );
+  const s = f.session;
+  try {
+    const after = s.snapshot;
+    after.graph.nodes[1].title = 'edited';
+    after.graph.nodes.push({id: 'c', type: 'text', position: {x: 50, y: 0}});
+    s.change(after);
+    assert.ok(
+      s.moveNodes(
+        new Map([
+          ['a', {x: 10, y: 0}],
+          ['c', {x: 60, y: 0}],
+        ]),
+      ),
+    );
+    assert.ok(s.moveNodes(new Map([['a', {x: 15, y: 0}]])));
+    const intents = s.record().intents;
+    assert.equal(intents.length, 3);
+    const a = intents.find(i => i.id === 'a');
+    assert.equal(a.field, 'placement');
+    assert.equal(a.before.value.position.x, 0);
+    assert.equal(a.after.value.position.x, 15);
+    assert.equal(intents.find(i => i.id === 'b').after.value, 'edited');
+    assert.equal(intents.find(i => i.id === 'c').after.value.position.x, 60);
+    assert.ok(s.moveNodes(new Map([['a', {x: 0, y: 0}]])));
+    assert.equal(
+      s.record().intents.some(i => i.id === 'a'),
+      false,
+    );
+    assert.deepEqual(s.snapshot, readCanvasDocument(s.doc));
+  } finally {
+    s.destroy();
+    f.server.destroy();
+  }
+});
+
+test('moveNodes journals only changed placements even on a small canvas', async () => {
   const f = fixture(
     {},
     {
@@ -1152,7 +1868,7 @@ test('moveNodes atomically changes only known root placements, including a pendi
           {
             id: 'a',
             type: 'text',
-            title: 'a'.repeat(110000),
+            title: 'a',
             position: {x: 1, y: 2},
             parentId: null,
           },
@@ -1166,6 +1882,7 @@ test('moveNodes atomically changes only known root placements, including a pendi
     await import('../dist/collaboration/session.js');
   const patches = [];
   const initial = f.session.confirmed;
+  assert.ok(initial.update.length < 128 * 1024);
   const session = new CollaborationSession({
     scope: f.session.scope,
     initial,
@@ -1215,6 +1932,76 @@ test('moveNodes atomically changes only known root placements, including a pendi
     );
   } finally {
     session.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
+test('a remote placement exposes only integrated rows and a duplicate cannot reuse the previous change', async () => {
+  const f = fixture(
+    {},
+    {
+      title: 'remote',
+      graph: {
+        schemaVersion: 2,
+        nodes: ['a', 'b', 'c'].map(id => ({
+          id,
+          type: 'text',
+          position: {x: 0, y: 0},
+        })),
+        connections: [],
+      },
+    },
+  );
+  const {applyNodePositions} = await import('../dist/document/model.js');
+  const initial = f.session.confirmed;
+  const observed = [];
+  const s = new CollaborationSession({
+    scope: f.session.scope,
+    initial,
+    storage: 'memory',
+    transport: f.session.transport,
+    changed(_session, _protected, positions) {
+      observed.push(positions);
+    },
+  });
+  try {
+    s.moveNodes(new Map([['b', {x: 10, y: 15}]]));
+    assert.equal(s.committedSnapshot.graph.nodes[1].position.x, 0);
+    const vector = Y.encodeStateVector(f.server);
+    assert.ok(
+      applyNodePositions(
+        f.server,
+        new Map([
+          ['c', {x: 7, y: 8}],
+          ['a', {x: -3, y: 0}],
+        ]),
+      ),
+    );
+    const update = {
+      ...initial,
+      commitSeq: '1',
+      contentRevision: '2',
+      update: binary(Y.encodeStateAsUpdate(f.server, vector)),
+    };
+    await s.receive(update, false);
+    const moves = observed.at(-1);
+    assert.deepEqual(
+      [...moves],
+      [
+        ['a', {x: -3, y: 0}],
+        ['c', {x: 7, y: 8}],
+      ],
+    );
+    moves.get('a').x = 99;
+    assert.equal(s.snapshot.graph.nodes[0].position.x, -3);
+    assert.equal(s.snapshot.graph.nodes[1].position.x, 10);
+    assert.deepEqual(s.committedSnapshot, readCanvasDocument(f.server));
+    await s.receive(update, false);
+    assert.equal(observed.at(-1), undefined);
+    assert.equal(s.pending.length, 1);
+  } finally {
+    s.destroy();
     f.session.destroy();
     f.server.destroy();
   }

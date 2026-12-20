@@ -9,6 +9,159 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestOperationHintIsVolatileAndWritableOnly(t *testing.T) {
+	h := &Handler{}
+	room, project, actor, page := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	wake, _, leave, ok := h.joinPresence(room, project, actor, page)
+	if !ok {
+		t.Fatal("join")
+	}
+	defer leave()
+	hint := &operationHint{NodeID: uuid.New(), Seq: 1}
+	check := func(want *operationHint) {
+		t.Helper()
+		peers, capability := h.presenceSnapshot(room, page)
+		if !capability.OperationHints || len(peers) != 1 || peers[0].Operation != want {
+			t.Fatalf("unexpected operation hint: %+v", peers)
+		}
+	}
+	send := func(in *operationHint) bool {
+		return h.updatePresence(room, actor, page, wake, &presenceInput{Operation: in})
+	}
+	if !send(hint) {
+		t.Fatal("a reader may send cursor updates")
+	}
+	check(nil)
+	if !h.setPresenceWritable(room, page, wake, true) || !send(hint) {
+		t.Fatal("writer")
+	}
+	check(hint)
+	if send(&operationHint{Seq: 1}) || send(&operationHint{NodeID: hint.NodeID}) {
+		t.Fatal("incomplete hint accepted")
+	}
+	check(hint)
+	h.setPresenceWritable(room, page, wake, false)
+	check(nil)
+}
+
+func TestMediaFitWaitsForTheCurrentWritablePage(t *testing.T) {
+	h := &Handler{}
+	room, project := uuid.New(), uuid.New()
+	type page struct {
+		actor, id uuid.UUID
+		wake      chan struct{}
+		leave     func()
+	}
+	join := func(room uuid.UUID) page {
+		a, id := uuid.New(), uuid.New()
+		w, _, leave, ok := h.joinPresence(room, project, a, id)
+		if !ok {
+			t.Fatal("join")
+		}
+		t.Cleanup(leave)
+		return page{a, id, w, leave}
+	}
+	a, b := join(room), join(room)
+	for _, p := range []page{a, b} {
+		if !h.setPresenceWritable(room, p.id, p.wake, true) {
+			t.Fatal("seat")
+		}
+	}
+	check := func(p page, want uint32) {
+		t.Helper()
+		_, c := h.presenceSnapshot(room, p.id)
+		if c.MediaFit != want || c.Count > 2 || c.Waiting {
+			t.Fatalf("unexpected turn %+v, want %d", c, want)
+		}
+	}
+	request := func(p page, ticket uint32) {
+		t.Helper()
+		if !h.updatePresence(room, p.actor, p.id, p.wake, &presenceInput{MediaFit: ticket, suppressEcho: true}) {
+			t.Fatal("request")
+		}
+	}
+	// Only changes to the request bypass cursor echo suppression.
+	select {
+	case <-a.wake:
+	default:
+	}
+	request(a, 7)
+	select {
+	case <-a.wake:
+	default:
+		t.Fatal("owner did not receive the turn")
+	}
+	request(a, 7)
+	select {
+	case <-a.wake:
+		t.Fatal("ordinary cursor echoed")
+	default:
+	}
+	request(b, 8)
+	request(a, 7)
+	check(a, 7)
+	check(b, 0)
+	// A frozen background page can still answer WebSocket pings. Its
+	// automatic correction must not indefinitely block another editor.
+	entry := h.presence[room].peers[a.id]
+	entry.fitUntil = time.Now().Add(-time.Second)
+	h.presence[room].peers[a.id] = entry
+	h.updatePresence(room, a.actor, a.id, a.wake, nil)
+	check(a, 0)
+	check(b, 8)
+	request(b, 0)
+	request(a, 12)
+	request(b, 13)
+	check(a, 12)
+	request(a, 0)
+	check(b, 13)
+	request(a, 9)
+	h.setPresenceWritable(room, b.id, b.wake, false)
+	check(a, 9)
+	request(b, 10)
+	check(b, 0)
+	h.setPresenceWritable(room, b.id, b.wake, true)
+	request(b, 11)
+	a.leave()
+	check(b, 11)
+	if h.updatePresence(room, a.actor, a.id, a.wake, &presenceInput{MediaFit: 22}) {
+		t.Fatal("closed page rejoined queue")
+	}
+}
+
+func TestMediaFitDoesNotBlockASecondRoomOrSurviveExpiry(t *testing.T) {
+	h := &Handler{}
+	project, room, sibling := uuid.New(), uuid.New(), uuid.New()
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	for _, v := range []struct {
+		room, client uuid.UUID
+		ticket       uint32
+	}{{room, a, 1}, {room, b, 2}, {sibling, c, 3}} {
+		actor := uuid.New()
+		w, _, leave, ok := h.joinPresence(v.room, project, actor, v.client)
+		if !ok {
+			t.Fatal("join")
+		}
+		t.Cleanup(leave)
+		if !h.setPresenceWritable(v.room, v.client, w, true) || !h.updatePresence(v.room, actor, v.client, w, &presenceInput{MediaFit: v.ticket}) {
+			t.Fatal("fit")
+		}
+	}
+	if _, val := h.presenceSnapshot(sibling, c); val.MediaFit != 3 {
+		t.Fatal("independent room blocked")
+	}
+	p := h.presence[room].peers[a]
+	p.lastSeen = time.Now().Add(-2 * presenceLifetime)
+	h.presence[room].peers[a] = p
+	if _, val := h.presenceSnapshot(room, b); val.MediaFit != 2 {
+		t.Fatal("expired page still owns the turn")
+	}
+	h.updatePresence(room, p.ActorID, a, p.wake, nil)
+	if _, val := h.presenceSnapshot(room, a); val.MediaFit != 0 {
+		t.Fatal("heartbeat revived an expired turn")
+	}
+}
+
 func TestProjectEditorSeatsAcrossCanvasRooms(t *testing.T) {
 	h := &Handler{}
 	project := uuid.New()
@@ -225,6 +378,25 @@ func TestMovePreviewBoundToTargets(t *testing.T) {
 	activity.Positions = append(activity.Positions, Cursor{X: 1e8})
 	if input.valid() {
 		t.Fatal("invalid coordinate accepted")
+	}
+}
+
+func TestMovePreviewOriginOnlyWithMatchingCoordinates(t *testing.T) {
+	for _, tt := range []struct {
+		suffix string
+		valid  bool
+	}{
+		{`,"positions":[{"x":100,"y":200}],"origins":[{"x":0,"y":0}]`, true},
+		{`,"origins":[{"x":1,"y":2}]`, false},
+		{`,"positions":[{"x":3,"y":4}],"origins":[]`, false},
+		{`,"positions":[{"x":3,"y":4}],"origins":[{"x":1e8,"y":5}]`, false},
+		{`,"positions":[{"x":3,"y":4}],"origins":[{"x":3}]`, false},
+	} {
+		body := `{"activity":{"kind":"move","nodeIds":["a"]` + tt.suffix + `}}`
+		var input presenceInput
+		if valid := decodeYjsBody([]byte(body), &input) && input.valid(); valid != tt.valid {
+			t.Errorf("valid=%v, want %v: %s", valid, tt.valid, tt.suffix)
+		}
 	}
 }
 

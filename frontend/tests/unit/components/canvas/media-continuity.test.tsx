@@ -7,9 +7,34 @@ import {
 import { replaceCanvasNodeAsset } from "@/components/canvas-editor/lib/canvas-asset-replacement.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 
-import { afterEach, expect, it } from "@jest/globals";
+import { afterEach, expect, it, jest } from "@jest/globals";
 
 afterEach(cleanup);
+
+it("只为视口、选中节点、引用源和已展开的素材请求授权", async () => {
+  const { canvasPreviewNodes } =
+    await import("@/components/canvas-editor/lib/canvas-media-continuity.ts");
+  const items = ["target", "source", "hidden", "dialog", "group", "child"].map(
+    (id) => ({ ...node(), id }),
+  );
+  items[4].type = "group";
+  items[5].metadata = { groupId: "group" };
+  const candidates = canvasPreviewNodes(
+    [items[0], items[4]],
+    new Map(items.map((item) => [item.id, item])),
+    new Map([
+      ["target", [{ fromNodeId: "source" }]],
+      ["source", [{ fromNodeId: "target" }]],
+    ]),
+    ["dialog", "source"],
+  );
+  expect(candidates.map((item) => item.id).sort()).toEqual([
+    "child",
+    "dialog",
+    "source",
+    "target",
+  ]);
+});
 function node(): CanvasNodeData {
   return {
     id: "media",
@@ -39,6 +64,26 @@ function node(): CanvasNodeData {
     },
   };
 }
+it("其他节点移动时复用已恢复预览，素材更新、续签或远端改名立即生效", () => {
+  const { retainCanvasMediaPreviews } =
+    require("@/components/canvas-editor/lib/canvas-media-continuity.ts") as typeof import("@/components/canvas-editor/lib/canvas-media-continuity.ts");
+  const original = node();
+  const source = { ...original, metadata: {} };
+  const first = retainCanvasMediaPreviews([original], [source])[0];
+  expect(retainCanvasMediaPreviews([first], [source])[0]).toBe(first);
+  const renewed = {
+    ...first,
+    metadata: { ...first.metadata, content: "/renewed.png" },
+  };
+  const other = { ...source, id: "other" };
+  const [a, b] = retainCanvasMediaPreviews(
+    [renewed, other],
+    [other, { ...source, title: "改名" }],
+  );
+  expect(a).toBe(other);
+  expect(b.title).toBe("改名");
+  expect(b.metadata?.content).toBe("/renewed.png");
+});
 it("已有服务节点解码后匹配素材比例，但不二次移动已同步位置", () => {
   const result = fitCanvasMediaNode(
     node(),
@@ -130,6 +175,124 @@ it("保存回执不能清空同版本文件的已加载预览", async () => {
   };
   expect(result.nodes[0].metadata?.content).toBe("/image.png");
   expect(result.nodes[0].position.x).toBe(60);
+});
+
+it("共享素材的解码尺寸留在本页，轮到本连接才分批校正边界", () => {
+  jest.useFakeTimers();
+  const request = jest.fn((pending: boolean) => (pending ? 12 : 0));
+  const hook = renderHook(
+    ({ idle, ticket }) => {
+      const [rows, update] = useState(() =>
+        Array.from({ length: 101 }, (_, i) => ({ ...node(), id: String(i) })),
+      );
+      const measure = useCanvasMediaSize(rows, true, update, undefined, {
+        idle,
+        ticket,
+        request,
+      });
+      return { rows, measure };
+    },
+    { initialProps: { idle: true, ticket: 0 } },
+  );
+  const step = () =>
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+  try {
+    act(() => {
+      for (const row of hook.result.current.rows)
+        hook.result.current.measure(row.id, "/image.png", {
+          width: 640,
+          height: 360,
+        });
+    });
+    expect(hook.result.current.rows[0].metadata!.naturalWidth).toBe(640);
+    expect(request).not.toHaveBeenCalled();
+    step();
+    expect(request).toHaveBeenCalledWith(true);
+    expect(hook.result.current.rows.every((row) => row.height === 320)).toBe(
+      true,
+    );
+    hook.rerender({ idle: true, ticket: 11 });
+    step();
+    expect(hook.result.current.rows.every((row) => row.height === 320)).toBe(
+      true,
+    );
+    hook.rerender({ idle: true, ticket: 12 });
+    step();
+    expect(
+      hook.result.current.rows.filter((row) => row.height === 180),
+    ).toHaveLength(100);
+    hook.rerender({ idle: false, ticket: 12 });
+    step();
+    expect(
+      hook.result.current.rows.filter((row) => row.height === 180),
+    ).toHaveLength(100);
+    hook.rerender({ idle: true, ticket: 12 });
+    step();
+    expect(
+      hook.result.current.rows.every(
+        (row) => row.height === 180 && row.position.x === 10,
+      ),
+    ).toBe(true);
+    step();
+    expect(request).toHaveBeenLastCalledWith(false);
+  } finally {
+    hook.unmount();
+    jest.useRealTimers();
+  }
+});
+
+it("等待校正期间采纳对端的新尺寸，取消陈旧计时并让出机会", () => {
+  jest.useFakeTimers();
+  const request = jest.fn((need: boolean) => (need ? 9 : 0));
+  const hook = renderHook(
+    ({ ticket, enabled }) => {
+      const [nodes, setNodes] = useState([node()]);
+      const measure = useCanvasMediaSize(nodes, enabled, setNodes, undefined, {
+        request,
+        idle: true,
+        ticket,
+      });
+      return { nodes, setNodes, measure };
+    },
+    { initialProps: { ticket: 0, enabled: true } },
+  );
+  try {
+    act(() =>
+      hook.result.current.measure("media", "/image.png", {
+        width: 640,
+        height: 360,
+      }),
+    );
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    hook.rerender({ ticket: 9, enabled: true });
+    hook.rerender({ ticket: 9, enabled: false });
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(hook.result.current.nodes[0].height).toBe(320);
+    act(() =>
+      hook.result.current.setNodes(([old]) => [
+        { ...old, position: { x: 2, y: 8 }, width: 160, height: 90 },
+      ]),
+    );
+    hook.rerender({ ticket: 9, enabled: true });
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(hook.result.current.nodes[0]).toMatchObject({
+      position: { x: 2, y: 8 },
+      width: 160,
+      height: 90,
+    });
+    expect(request).toHaveBeenLastCalledWith(false);
+  } finally {
+    hook.unmount();
+    jest.useRealTimers();
+  }
 });
 
 it("远端同文件更新保留预览但不覆盖几何、标题或配置", async () => {

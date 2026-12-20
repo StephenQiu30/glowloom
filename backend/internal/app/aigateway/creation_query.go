@@ -176,6 +176,9 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 				return err
 			}
 		}
+		// Peers see task progress but must not all write the same generated
+		// content to the shared document. Never expose another actor's ID.
+		out.RequestedByMe = row.ActorID == a.ID
 		out.TargetContentVersion = source.TargetContentVersion
 		if source.Kind == "canvas_input" {
 			out.Source = &operationdomain.CanvasSource{CanvasID: source.CanvasID, NodeID: source.NodeID, Revision: source.CanvasRevision}
@@ -212,6 +215,7 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 		reserved, charged, released := record.Held*100000, record.Charged*100000, record.Released*100000
 		out.BillingOutcome = operation.BillingOutcome{ReservedMicros: &reserved, ChargedMicros: &charged, ReleasedMicros: &released, ChargeState: "pending", ProviderSettlementState: "unknown", DeliveryState: "pending", Regenerate: "blocked", Reason: "charge_pending", ReconciliationRequired: true}
 		out.Status = "submitted"
+		out.Queued = record.Queued
 		variable := call.MediaEstimate != nil && call.MediaEstimate.Variable
 		switch record.State {
 		case "unknown":

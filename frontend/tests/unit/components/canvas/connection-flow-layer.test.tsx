@@ -7,7 +7,7 @@ import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
 
 const surface = (() => ({
   upload: mockFn(),
-  render: mockFn(),
+  render: mockFn(() => true),
   clear: mockFn(),
   dispose: mockFn(),
 }))();
@@ -117,8 +117,8 @@ it("shares one frame and surface, follows the viewport transform, then suspends 
       x: 15,
       y: 20,
       zoom: 1.36,
-      width: 800,
-      height: 600,
+      width: 448,
+      height: 64,
     }),
     1300,
   );
@@ -178,4 +178,62 @@ it("shares one frame and surface, follows the viewport transform, then suspends 
     "change",
     expect.any(Function),
   );
+});
+
+it("defers cold allocation, cancels a re-grab and waits for a linked program before publishing the layer", () => {
+  let idle: IdleRequestCallback | undefined;
+  let frame: FrameRequestCallback | undefined;
+  stubGlobal("requestIdleCallback", (fn: IdleRequestCallback) => {
+    idle = fn;
+    return 10;
+  });
+  stubGlobal("cancelIdleCallback", () => {
+    idle = undefined;
+  });
+  stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => {
+    frame = fn;
+    return 11;
+  });
+  stubGlobal("cancelAnimationFrame", () => {
+    frame = undefined;
+  });
+  stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: mockFn(),
+    removeEventListener: mockFn(),
+  }));
+  Object.defineProperty(SVGElement.prototype, "getScreenCTM", {
+    configurable: true,
+    value: () => ({ a: 1, e: 50, f: 100 }),
+  });
+  jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect);
+  const view = render(<Fixture suspended />);
+  const canvas = view.container.querySelector("canvas")!;
+  expect(idle).toBeUndefined();
+  view.rerender(<Fixture />);
+  expect(idle).toBeDefined();
+  expect(frame).toBeUndefined();
+  view.rerender(<Fixture suspended />);
+  expect(idle).toBeUndefined();
+  expect(allocateSurface).not.toHaveBeenCalled();
+  view.rerender(<Fixture />);
+  idle!({ didTimeout: false, timeRemaining: () => 10 });
+  expect(allocateSurface).toHaveBeenCalledTimes(1);
+  expect(surface.render).not.toHaveBeenCalled();
+  surface.render.mockReturnValueOnce(false);
+  frame!(200);
+  expect(canvas.dataset.rendering).toBe("suspended");
+  frame!(220);
+  expect(canvas.dataset.rendering).toBe("running");
+  expect(surface.upload).toHaveBeenCalledTimes(1);
+  expect(
+    view.container.querySelector("foreignObject")?.getAttribute("transform"),
+  ).toBe("matrix(1,0,0,1,-50,-36)");
+  canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+  expect(frame).toBeUndefined();
+  expect(canvas.dataset.rendering).toBe("context-lost");
+  view.unmount();
+  expect(surface.dispose).toHaveBeenCalledTimes(1);
 });

@@ -109,6 +109,26 @@ test('two users share one paragraph, independent parameter keys, and a third pag
     for (const d of [initial, a, b, c]) d.destroy();
   }
 });
+test('projection clones header metadata but never copies the discarded old graph', () => {
+  const base = source();
+  const next = serviceSnapshot(base);
+  Object.defineProperty(base.nodes[0], 'discarded', {
+    enumerable: true,
+    get() {
+      throw new Error('read a replaced field');
+    },
+  });
+  base.edges.push({
+    get stale() {
+      throw new Error('read a replaced edge');
+    },
+  });
+  const dto = serviceProjection(next, base);
+  assert.deepEqual(dto, source());
+  dto.permissions.write = false;
+  assert.equal(base.permissions.write, true);
+});
+
 test('legacy empty subject file lists match the stored projection', () => {
   const dto = source();
   const node = dto.nodes[0];

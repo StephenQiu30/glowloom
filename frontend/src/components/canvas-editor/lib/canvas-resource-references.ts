@@ -1,3 +1,4 @@
+import { shallow } from "zustand/vanilla/shallow";
 import { canvasInputPort } from "../constants/canvas-input-ports.ts";
 import { imageReferenceLabel } from "@/components/canvas/runtime/lib/generation/image-reference-prompt";
 import { getNodeDefinition } from "./node-registry.ts";
@@ -154,7 +155,9 @@ export function buildCanvasReferenceIndex(
   nodes: CanvasNodeData[],
   connections: CanvasConnection[],
   { incoming, targets } = indexCanvasInputs(connections),
-  byId = new Map(nodes.map((node) => [node.id, node])),
+  byId: ReadonlyMap<string, CanvasNodeData> = new Map(
+    nodes.map((node) => [node.id, node]),
+  ),
 ) {
   const configs = {
     get(id: string) {
@@ -183,6 +186,34 @@ export function buildCanvasReferenceIndex(
 }
 
 export type CanvasReferenceIndex = ReturnType<typeof buildCanvasReferenceIndex>;
+
+/** Resolve labels against the latest graph. A coordinate-only change must
+ * not invalidate every mounted editor that happens to display references. */
+export function createVisibleMentionSelector() {
+  let previous = new Map<string, CanvasResourceReference[]>();
+  return (
+    visible: CanvasNodeData[],
+    nodes: CanvasNodeData[],
+    index: CanvasReferenceIndex,
+  ) => {
+    const next = new Map<string, CanvasResourceReference[]>();
+    for (const node of visible) {
+      const refs = buildNodeMentionReferences(node, nodes, index);
+      if (!refs.length) continue;
+      const old = previous.get(node.id);
+      next.set(
+        node.id,
+        old &&
+          old.length === refs.length &&
+          refs.every((ref, i) => shallow(ref, old[i]))
+          ? old
+          : refs,
+      );
+    }
+    previous = next;
+    return next;
+  };
+}
 
 function referenceIndex(
   nodes: CanvasNodeData[],

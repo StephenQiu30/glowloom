@@ -4,6 +4,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -26,6 +27,8 @@ jest.doMock(
 
 const { useCanvasFilePreviews } =
   require("@/components/canvas/hooks/use-canvas-file-previews") as typeof import("@/components/canvas/hooks/use-canvas-file-previews");
+const { retainCanvasMediaPreviews } =
+  require("@/components/canvas-editor/lib/canvas-media-continuity") as typeof import("@/components/canvas-editor/lib/canvas-media-continuity");
 
 afterEach(() => {
   cleanup();
@@ -75,6 +78,33 @@ it("marks an authorized restored preview ready and preserves that status after g
   await screen.findByText("success");
   expect(preview).toHaveBeenCalledTimes(1);
   expect(screen.getByText("https://media.example/confirmed.mp4")).toBeTruthy();
+});
+it("首次同步其他节点时保持已解码卡片，远端业务变化必须采用新对象", async () => {
+  preview.mockResolvedValue({
+    url: "/confirmed.mp4",
+    expiresAt: Date.now() + 60000,
+  });
+  const source = node();
+  const { result } = renderHook(() => {
+    const [nodes, setNodes] = useState([source]);
+    useCanvasFilePreviews(nodes, true, setNodes, {
+      projectId: "project",
+      canvasId: "canvas",
+      bindingRevision: 1,
+    });
+    return nodes;
+  });
+  await waitFor(() =>
+    expect(result.current[0].metadata?.content).toBe("/confirmed.mp4"),
+  );
+  expect(retainCanvasMediaPreviews(result.current, [source])[0]).toBe(
+    result.current[0],
+  );
+  const changed = retainCanvasMediaPreviews(result.current, [
+    { ...source, title: "远端标题" },
+  ])[0];
+  expect(changed).not.toBe(result.current[0]);
+  expect(changed.title).toBe("远端标题");
 });
 it("does not claim readiness when the authorization preview failed", async () => {
   preview.mockRejectedValue(new Error("unavailable"));
@@ -172,4 +202,37 @@ it("删除节点取消授权请求，撤销后重新申请，离页再次取消"
   expect(signals[1]?.aborted).toBe(false);
   view.unmount();
   expect(signals[1]?.aborted).toBe(true);
+});
+
+it("迅速移出又进入视口时，迟到的旧响应不会覆盖新授权或取消新请求", async () => {
+  const signals: AbortSignal[] = [];
+  const finish: ((value: { url: string; expiresAt: number }) => void)[] = [];
+  preview.mockImplementation(
+    (_ref: unknown, _context: unknown, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise((resolve) => finish.push(resolve));
+    },
+  );
+  function Viewport({ visible }: { visible: boolean }) {
+    const [rows, setRows] = useState([node()]);
+    useCanvasFilePreviews(visible ? rows : [], true, setRows);
+    return <div>{rows[0].metadata?.content || "空"}</div>;
+  }
+  const view = render(<Viewport visible />);
+  view.rerender(<Viewport visible={false} />);
+  view.rerender(<Viewport visible />);
+  const grant = (path: string) => ({
+    url: "https://media.example/" + path,
+    expiresAt: Date.now() + 60000,
+  });
+  await act(async () => finish[0](grant("stale")));
+  expect(screen.getByText("空")).toBeTruthy();
+  view.rerender(<Viewport visible={false} />);
+  expect(signals[1].aborted).toBe(true);
+  view.rerender(<Viewport visible />);
+  await act(async () => finish[2](grant("fresh")));
+  await screen.findByText("https://media.example/fresh");
+  await act(async () => finish[1](grant("late")));
+  expect(screen.getByText("https://media.example/fresh")).toBeTruthy();
+  expect(preview).toHaveBeenCalledTimes(3);
 });

@@ -326,6 +326,9 @@ type Receipt struct {
 
 // Record is the durable response returned by submission, replay or recovery.
 type Record struct {
+	// Queued is a project-view observation. It is never part of a receipt
+	// or used to decide whether a dispatch may be sent.
+	Queued   bool      `json:"-"`
 	ID       uuid.UUID `json:"id"`
 	Scope    uuid.UUID `json:"scope_id"`
 	ModelID  uuid.UUID `json:"model_id"`

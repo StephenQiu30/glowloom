@@ -20,7 +20,6 @@ import { cn } from "cn";
 import {
   ArrowUp,
   AtSign,
-  LoaderCircle,
   RefreshCw,
   SlidersHorizontal,
   WandSparkles,
@@ -129,7 +128,16 @@ import {
   subjectBinding,
 } from "./reference-controls";
 import { editorIssues, compatibleParams } from "./editor-capabilities";
-import { fieldsForMode, requireQuote, type Quote } from "./contracts";
+import {
+  fieldsForMode,
+  requireQuote,
+  flowError,
+  generationSettled,
+  generationStatusLabel,
+  type Quote,
+} from "./contracts";
+import { GenerationStatusIcon } from "./generation-placeholder";
+import { useCanvasGenerationTask } from "./use-canvas-generation-task";
 import { TaskDetail } from "./task-detail";
 import type { CanvasComposerOwner, GenerationSeed } from "./generation-input";
 import type {
@@ -200,7 +208,7 @@ function errorText(error: unknown) {
           label_allocation_conflict:
             "编号分配冲突，请保留为新副本或采用服务端版本。",
         } as Record<string, string>
-      )[error.code] ?? error.message
+      )[error.code] ?? flowError(error)
     );
   return error instanceof Error ? error.message : "请求失败，请重试。";
 }
@@ -1240,6 +1248,21 @@ function EditorWorkspace({
   const resolveKeys = useRef(new Map<string, string>());
   const reportedOperation = useRef<string | null>(null);
   const acknowledgedOperation = useRef<string | null>(null);
+  // Confirmation reserves credits. Only a settled or released receipt
+  // can retire this input. Reopening a node must not submit it a second time.
+  const canvasSubmission =
+    presentation === "canvas" && current.submission?.state === "accepted";
+  const canvasTask = useCanvasGenerationTask(
+    canvasSubmission && task && seed.source?.canvas_id && seed.source.node_id
+      ? {
+          projectID,
+          canvasID: seed.source.canvas_id,
+          nodeID: seed.source.node_id,
+          operationID: task,
+          identity: canvas?.taskIdentity ?? contextKey,
+        }
+      : null,
+  );
   const reportOperation = useEffectEvent(async (operationID: string) => {
     if (reportedOperation.current === operationID) return;
     reportedOperation.current = operationID;
@@ -1248,16 +1271,21 @@ function EditorWorkspace({
       return;
     }
     if (
+      canvasSubmission &&
+      initialCurrent.submission?.state === "accepted" &&
+      initialCurrent.submission.operation_id === operationID
+    )
+      return;
+    if (
       compact &&
+      !canvasSubmission &&
       !settledOperations &&
       current.submission?.state === "accepted"
     ) {
       try {
         await resolveSubmission("acknowledge_result");
       } catch (cause) {
-        toast.error(
-          cause instanceof Error ? cause.message : "生成输入暂时无法解锁",
-        );
+        toast.error(errorText(cause));
       }
     }
     onOperationReady?.(operationID, snapshot.draft_id);
@@ -1270,7 +1298,9 @@ function EditorWorkspace({
     )
       void reportOperation(task);
   }, [task, pending, compact, current.submission?.state]);
-  const settled = !!task && !!settledOperations?.has(task);
+  const settled = canvasSubmission
+    ? generationSettled(canvasTask.data)
+    : !!task && !!settledOperations?.has(task);
   const acknowledgeSettled = useEffectEvent((operationID: string) => {
     if (acknowledgedOperation.current === operationID) return;
     acknowledgedOperation.current = operationID;
@@ -2427,7 +2457,7 @@ function EditorWorkspace({
                 }
               >
                 {pending ? (
-                  <LoaderCircle className="animate-spin" />
+                  <GenerationStatusIcon label="正在提交" />
                 ) : (
                   <ArrowUp />
                 )}
@@ -2546,6 +2576,7 @@ function EditorWorkspace({
                   variant="default"
                   disabled={
                     pending ||
+                    (canvasSubmission && !settled && !canvasTask.error) ||
                     (!!settledOperations &&
                       current.submission.state === "accepted" &&
                       !settled)
@@ -2553,6 +2584,8 @@ function EditorWorkspace({
                   onClick={() => {
                     if (current.submission?.state !== "accepted") {
                       setQuoteReviewOpen(true);
+                    } else if (canvasSubmission && !settled) {
+                      void canvasTask.mutate();
                     } else if (openAcceptedWorkspace && task) {
                       openAcceptedWorkspace(task, snapshot.draft_id);
                     } else {
@@ -2560,22 +2593,44 @@ function EditorWorkspace({
                     }
                   }}
                 >
-                  {current.submission.state === "accepted"
-                    ? openAcceptedWorkspace
-                      ? "打开创作"
-                      : settledOperations && !settled
-                        ? "生成处理中"
-                        : "继续创作"
-                    : directCanvasSubmission
-                      ? "确认生成"
-                      : "查看报价"}
+                  {canvasSubmission && !settled ? (
+                    canvasTask.error ? (
+                      "重新查询"
+                    ) : (
+                      <>
+                        <GenerationStatusIcon task={canvasTask.data} />
+                        {canvasTask.data
+                          ? generationStatusLabel(canvasTask.data)
+                          : "正在读取生成状态"}
+                      </>
+                    )
+                  ) : current.submission.state === "accepted" ? (
+                    openAcceptedWorkspace ? (
+                      "打开创作"
+                    ) : settledOperations && !settled ? (
+                      "生成处理中"
+                    ) : (
+                      "继续创作"
+                    )
+                  ) : directCanvasSubmission ? (
+                    "确认生成"
+                  ) : (
+                    "查看报价"
+                  )}
                 </ComposerToolbarButton>
               ) : (
                 <ComposerToolbarButton
                   className="creation-submit rounded-full"
                   size="icon"
                   variant="default"
-                  aria-label={directCanvasSubmission ? "生成" : "检查费用"}
+                  aria-busy={pending}
+                  aria-label={
+                    pending
+                      ? "正在提交"
+                      : directCanvasSubmission
+                        ? "生成"
+                        : "检查费用"
+                  }
                   title={
                     directCanvasSubmission
                       ? "生成"
@@ -2590,11 +2645,7 @@ function EditorWorkspace({
                   }
                   onClick={() => void getQuote()}
                 >
-                  {pending ? (
-                    <LoaderCircle className="animate-spin" />
-                  ) : (
-                    <ArrowUp />
-                  )}
+                  {pending ? <GenerationStatusIcon /> : <ArrowUp />}
                 </ComposerToolbarButton>
               )}
             </ComposerToolbarActions>

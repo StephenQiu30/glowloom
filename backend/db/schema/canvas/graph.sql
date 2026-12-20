@@ -13,7 +13,13 @@ CREATE TABLE canvas.command_log (
     is_delete boolean DEFAULT false NOT NULL
 );
 
-CREATE INDEX canvas_operation_tombstones ON canvas.command_log USING gin(commands jsonb_path_ops) WHERE operation_version=1;
+-- Only records introducing an ID can prevent its reuse. Keep this predicate
+-- in sync with projectionIdentities so a prepared lookup can use the index.
+CREATE INDEX canvas_operation_tombstones ON canvas.command_log USING gin(commands jsonb_path_ops)
+    WHERE operation_version=1 AND (
+        commands @> '{"operations":[{"type":"create_node"}]}'::jsonb OR
+        commands @> '{"operations":[{"type":"connect"}]}'::jsonb
+    );
 
 CREATE UNIQUE INDEX canvas_operation_identity ON canvas.command_log(document_id,create_by,op_id) WHERE op_id IS NOT NULL;
 

@@ -180,7 +180,7 @@ func Apply(document Document, commands []Command) (Document, error) {
 		if err := applyOne(&doc, command); err != nil {
 			return Document{}, &CommandError{Index: index, Cause: err}
 		}
-		if len(doc.Nodes) > 2000 || len(doc.Edges) > 4000 {
+		if len(doc.Nodes) > MaxNodes || len(doc.Edges) > MaxEdges {
 			return Document{}, &CommandError{Index: index, Cause: ErrInvalidCommand}
 		}
 	}

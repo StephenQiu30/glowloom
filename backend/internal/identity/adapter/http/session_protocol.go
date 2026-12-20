@@ -205,9 +205,13 @@ func (h *EmailAuthHandler) refreshCSRF(c *gin.Context) bool {
 	return true
 }
 func (h *EmailAuthHandler) setPrincipal(c *gin.Context, r application.AuthResult) {
-	u := r.User
-	SetPrincipal(c, application.Principal{ID: u.ID, OrgID: u.OrgID, SessionID: r.Session.ID, CredentialEpoch: u.SessionEpoch, PlatformEpoch: u.PlatformEpoch, PlatformRole: u.PlatformRole, LoginName: u.LoginName, DisplayName: u.DisplayName})
+	SetPrincipal(c, sessionPrincipal(r))
 	c.Set("email_session", r)
+}
+
+func sessionPrincipal(r application.AuthResult) application.Principal {
+	u := r.User
+	return application.Principal{ID: u.ID, OrgID: u.OrgID, SessionID: r.Session.ID, CredentialEpoch: u.SessionEpoch, PlatformEpoch: u.PlatformEpoch, PlatformRole: u.PlatformRole, LoginName: u.LoginName, DisplayName: u.DisplayName}
 }
 
 // @Summary refreshSession

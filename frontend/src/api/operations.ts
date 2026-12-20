@@ -273,6 +273,25 @@ export async function listProjectOperations(
   });
 }
 
+/** 画布节点的最近生成任务 GET /api/projects/${param0}/operations/canvas-nodes */
+export async function listCanvasOperationNodes(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listCanvasOperationNodesParams,
+  options?: RequestOptions,
+) {
+  const { pid: param0, ...queryParams } = params;
+  return request<API.CanvasOperationPage>(
+    `/api/projects/${param0}/operations/canvas-nodes`,
+    {
+      method: "GET",
+      params: {
+        ...queryParams,
+      },
+      ...(options || {}),
+    },
+  );
+}
+
 /** 单项或批量自由生成报价 POST /api/projects/${param0}/quotes */
 export async function createGenerationQuotes(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

@@ -170,6 +170,33 @@ test('peer projection property order cannot manufacture a protected-field edit',
   }
 });
 
+test('position history reads membership without serializing card contents', () => {
+  const doc = createCanvasDocument(canvas);
+  const manager = model.canvasUndoManager(doc);
+  const original = canvas.graph.nodes[0].position;
+  const position = {x: 90, y: 125};
+  const base = {epoch: crypto.randomUUID(), commitSeq: '7'};
+  try {
+    model.applyNodePositions(doc, new Map([['n1', position]]));
+    const node = doc.getMap('canvas').get('nodes').get('n1');
+    node.get('data').toJSON = () =>
+      assert.fail('unexpected content projection');
+    for (const [direction, expected] of [
+      ['undo', original],
+      ['redo', position],
+    ]) {
+      assert.deepEqual(
+        model.applyCanvasHistory(doc, manager, direction, base),
+        {nodes: [], connections: []},
+      );
+      assert.deepEqual(node.get('placement').position, expected);
+    }
+  } finally {
+    manager.destroy();
+    doc.destroy();
+  }
+});
+
 test('explicit graph undo binds restored containers to the exact epoch and watermark without permitting ordinary replacement', () => {
   const doc = createCanvasDocument(canvas),
     undo = model.canvasUndoManager(doc);

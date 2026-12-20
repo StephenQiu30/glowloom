@@ -297,6 +297,9 @@ CREATE TABLE ai.creation (
  state text NOT NULL DEFAULT 'quoted' CHECK(state IN ('quoted','accepted','closed')),
  confirm_key uuid NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+CREATE INDEX ai_creation_canvas_nodes ON ai.creation
+ (scope_id, project_id, (source->>'canvas_id'), (source->>'node_id'), created_at DESC, id DESC)
+ WHERE source->>'row_id' IS NULL AND source->>'node_id' IS NOT NULL;
 GRANT SELECT,INSERT,UPDATE ON ai.creation,ai.creation_slot TO glowloom_app,glowloom_execution;
 
 CREATE TABLE ai.reconciliation (

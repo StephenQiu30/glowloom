@@ -1,5 +1,7 @@
 "use client";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
+import { canvasDetail } from "../lib/canvas-overview";
+import { CanvasOverview } from "./canvas-overview";
 import { canvasAudioComposerForPersistence } from "../lib/canvas-audio-connection-capability.ts";
 import { canvasAssetBatch } from "../lib/canvas-asset-insertion.ts";
 import { setSubjectConfig } from "../subject/subject-node-state.ts";
@@ -65,7 +67,7 @@ import {
   compactNodeViewport,
   generatorViewport,
 } from "../lib/canvas-view-state.ts";
-import { canvasDisplayNames } from "../search/canvas-node-search-state.ts";
+import { createCanvasLayoutSelector } from "../lib/canvas-layout-index.ts";
 import {
   isCanvasDomainTarget,
   validateCanvasDomainConnectionPreview,
@@ -109,7 +111,10 @@ import {
   CanvasPreviewRenewal,
   useCanvasFilePreviews,
 } from "@/components/canvas/hooks/use-canvas-file-previews";
-import { retainCanvasMediaPreviews } from "../lib/canvas-media-continuity.ts";
+import {
+  canvasPreviewNodes,
+  retainCanvasMediaPreviews,
+} from "../lib/canvas-media-continuity.ts";
 import {
   classifyCanvasRemoteApplication,
   type CanvasRemoteApplication,
@@ -197,10 +202,6 @@ import {
 import { CanvasSidePanel } from "./canvas-side-panel.tsx";
 import { useCanvasSidePanelStore } from "../store/use-canvas-side-panel-store.ts";
 import { CanvasToolbar } from "../controls/canvas-toolbar.tsx";
-import {
-  buildCanvasSpatialIndex,
-  canvasNodeBounds,
-} from "../lib/canvas-spatial-index.ts";
 import { CanvasTopBar } from "../controls/canvas-top-bar.tsx";
 import { CanvasZoomControls } from "../controls/canvas-zoom-controls.tsx";
 import {
@@ -212,6 +213,7 @@ import {
   type ConnectionGesture,
 } from "../connections/connection-gesture.ts";
 import {
+  canvasCapacityIssue,
   commitCanvasGraphResult,
   type CanvasGraphResult,
 } from "../lib/canvas-graph-commit.ts";
@@ -252,7 +254,7 @@ import {
 } from "../lib/canvas-node-geometry.ts";
 import { fitNodeSize } from "../lib/canvas-node-size.ts";
 import {
-  buildNodeMentionReferences,
+  createVisibleMentionSelector,
   buildCanvasReferenceIndex,
   indexCanvasInputs,
   getGroupResourceNodes,
@@ -276,7 +278,10 @@ import {
   isBuiltinNodeType as isBuiltinType,
   useNodeRegistryVersion,
 } from "../lib/node-registry.ts";
-import { canvasConnectionGeometry } from "../lib/canvas-connection-geometry.ts";
+import {
+  canvasIncidentConnections,
+  createVisibleConnectionSelector,
+} from "../lib/canvas-connection-index.ts";
 import {
   CanvasNodeDragSession,
   applyCanvasDragPositions,
@@ -302,6 +307,7 @@ import {
   type ContextMenuState,
   type Position,
   type SelectionBox,
+  type ViewportTransform,
 } from "../types/canvas.ts";
 import { snapshotCanvasConnectionSelection } from "../lib/canvas-connection-selection.ts";
 import { canvasId as nanoid } from "../lib/canvas-id.ts";
@@ -322,6 +328,17 @@ const VIDEO_NODE_MAX_WIDTH = 420;
 const VIDEO_NODE_MAX_HEIGHT = 420;
 // Stable empty reference array prevents `... || []` from invalidating CanvasNode's React.memo on every render.
 const EMPTY_REFERENCES: CanvasResourceReference[] = [];
+const NO_HANDLES = { input: false, output: false };
+const INPUT_ONLY = { input: true, output: false };
+const OUTPUT_ONLY = { input: false, output: true };
+const BOTH_HANDLES = { input: true, output: true };
+
+function connectionHandlesFor(node: CanvasNodeData) {
+  const { input, output } = canvasConnectionHandles(node.type);
+  if (input && !isFixedCanvasMedia(node))
+    return output ? BOTH_HANDLES : INPUT_ONLY;
+  return output ? OUTPUT_ONLY : NO_HANDLES;
+}
 const CONNECTION_HANDLE_HIT_RADIUS = 40;
 const CONNECTION_NODE_HIT_PADDING = 32;
 const NODE_STATUS_LOADING = "loading" as const;
@@ -425,6 +442,22 @@ export default function CanvasPage({
       documentIntegration={documentIntegration}
     />
   );
+}
+
+function PresenceLayer({
+  render,
+  bounds,
+  zoom,
+  nodes,
+  navigate,
+}: {
+  render: NonNullable<CanvasDocumentIntegration["presenceOverlay"]>;
+  bounds: { left: number; top: number; right: number; bottom: number };
+  zoom: number;
+  nodes: ReadonlyMap<string, CanvasNodeData>;
+  navigate: (next: ViewportTransform) => boolean;
+}) {
+  return render(bounds, zoom, nodes, navigate);
 }
 
 function InfiniteCanvasPage({
@@ -543,7 +576,14 @@ function InfiniteCanvasPage({
     ) => {
       const value =
         typeof next === "function" ? next(nodesStateRef.current) : next;
-      if (!admitGraph(value, connectionsStateRef.current)) return false;
+      if (!admitGraph(value, connectionsStateRef.current)) {
+        const issue = canvasCapacityIssue(
+          value.length,
+          connectionsStateRef.current.length,
+        );
+        if (issue) warn(issue);
+        return false;
+      }
       if (
         writeBase !== undefined &&
         (pendingWriteBase.current === undefined ||
@@ -556,31 +596,57 @@ function InfiniteCanvasPage({
       setNodesState(value);
       return true;
     },
-    [admitGraph],
+    [admitGraph, warn],
   );
   const setConnections: Dispatch<SetStateAction<CanvasConnection[]>> =
     useCallback(
       (next) => {
         const value =
           typeof next === "function" ? next(connectionsStateRef.current) : next;
-        if (!admitGraph(nodesStateRef.current, value)) return;
+        if (!admitGraph(nodesStateRef.current, value)) {
+          const issue = canvasCapacityIssue(
+            nodesStateRef.current.length,
+            value.length,
+          );
+          if (issue) warn(issue);
+          return;
+        }
         connectionsStateRef.current = value;
         setConnectionsState(value);
       },
-      [admitGraph],
+      [admitGraph, warn],
     );
   const [selectedNodeIdsState, setSelectedNodeIds] = useState<Set<string>>(
     new Set(),
   );
+  const [selectLayout] = useState(createCanvasLayoutSelector);
+  const spatialIndex = useMemo(
+    () => selectLayout(nodes),
+    [selectLayout, nodes],
+  );
+  const layoutRef = useRef(spatialIndex);
+  useLayoutEffect(() => {
+    layoutRef.current = spatialIndex;
+  }, [spatialIndex]);
+  const {
+    nodeById,
+    displayNames,
+    nodeOrder,
+    hiddenContainerMembers,
+    groupChildCountById,
+  } = spatialIndex;
   const selectedNodeIds = useMemo(
-    () => visibleContainerSelection(nodes, selectedNodeIdsState),
-    [nodes, selectedNodeIdsState],
+    () => visibleContainerSelection(nodes, selectedNodeIdsState, nodeById),
+    [nodes, selectedNodeIdsState, nodeById],
   );
-  const displayNames = useMemo(() => canvasDisplayNames(nodes), [nodes]);
-  const selectedNodes = useMemo(
-    () => nodes.filter((node) => selectedNodeIds.has(node.id)),
-    [nodes, selectedNodeIds],
-  );
+  const selectedNodes = useMemo(() => {
+    if (selectedNodeIds.size === 0) return [];
+    if (selectedNodeIds.size === 1) {
+      const node = nodeById.get(selectedNodeIds.values().next().value!);
+      return node ? [node] : [];
+    }
+    return nodes.filter((node) => selectedNodeIds.has(node.id));
+  }, [nodes, selectedNodeIds, nodeById]);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [assetLimit, setAssetLimit] = useState(() => assetPanelLimit(Infinity));
   const compactCreation = isMobile || compactCreationMenu(size);
@@ -591,6 +657,7 @@ function InfiniteCanvasPage({
     [size.width, hasCreationRail],
   );
   const [viewportLayer, setViewportLayer] = useState<HTMLElement | null>(null);
+  const [panelPortal, setPanelPortal] = useState<HTMLDivElement | null>(null);
   const {
     view,
     updateView,
@@ -623,10 +690,18 @@ function InfiniteCanvasPage({
     updateView({ backgroundMode });
   const setShowImageInfo = (showImageInfo: boolean) =>
     updateView({ showImageInfo });
-  const setShowConnections = (showConnections: boolean) =>
-    updateView({ showConnections });
-  const setSnapToGrid = (snapToGrid: boolean) => updateView({ snapToGrid });
-  const setIsMiniMapOpen = (miniMap: boolean) => updateView({ miniMap });
+  const toggleConnections = useCallback(
+    () => updateView({ showConnections: !showConnections }),
+    [showConnections, updateView],
+  );
+  const toggleSnap = useCallback(
+    () => updateView({ snapToGrid: !snapToGrid }),
+    [snapToGrid, updateView],
+  );
+  const toggleMiniMap = useCallback(
+    () => updateView({ miniMap: !isMiniMapOpen }),
+    [isMiniMapOpen, updateView],
+  );
   const [canvasTool, setCanvasTool] = useState<"select" | "pan">("select");
   const [selectedConnectionId, setSelectedConnectionId] = useState<
     string | null
@@ -738,13 +813,8 @@ function InfiniteCanvasPage({
       !pointerActive &&
       !composing,
     setNodes,
-  );
-  const renewPreview = useCanvasFilePreviews(
-    nodes,
-    !!documentIntegration &&
-      (documentIntegration.mediaEnabled ?? !documentIntegration.frozen),
-    setNodesState,
-    documentIntegration?.mediaContext,
+    nodeOrder,
+    documentIntegration?.mediaFit,
   );
   const savedViewport = initialProject.viewport;
   const incomingDocument = documentIntegration?.initialState;
@@ -939,27 +1009,53 @@ function InfiniteCanvasPage({
     [cancelSelectionBox, ignorePressClick, hasActiveGraphEdit, isPressRejected],
   );
   const pendingConnectionCreateRef = useRef(pendingConnectionCreate);
-  const applyConnectionGraph = useCallback(
-    (result: CanvasGraphResult) => {
-      const accepted = commitCanvasGraphResult(
-        result,
-        (candidate) =>
-          admitCanvasConnectionGraph(integrationRef.current, candidate),
-        (candidate) => {
-          // The complete candidate has passed admission. React batches both state
-          // writes; gesture and admission refs must see that same graph immediately.
-          nodesStateRef.current = candidate.nodes;
-          connectionsStateRef.current = candidate.connections;
-          nodesRef.current = candidate.nodes;
-          connectionsRef.current = candidate.connections;
-          setNodesState(candidate.nodes);
-          setConnectionsState(candidate.connections);
-        },
-      );
-      if (!accepted) message.warning(CANVAS_ADMISSION_RETRY_MESSAGE);
+  const applyGraph = useCallback(
+    (
+      result: CanvasGraphResult,
+      admit: (candidate: CanvasGraphResult) => boolean,
+    ) => {
+      const accepted = commitCanvasGraphResult(result, admit, (candidate) => {
+        // The complete candidate has passed admission. React batches both state
+        // writes; gesture and admission refs must see that same graph immediately.
+        nodesStateRef.current = candidate.nodes;
+        connectionsStateRef.current = candidate.connections;
+        nodesRef.current = candidate.nodes;
+        connectionsRef.current = candidate.connections;
+        setNodesState(candidate.nodes);
+        setConnectionsState(candidate.connections);
+      });
+      if (!accepted)
+        warn(
+          canvasCapacityIssue(result.nodes.length, result.connections.length) ??
+            CANVAS_ADMISSION_RETRY_MESSAGE,
+        );
       return accepted;
     },
-    [message],
+    [warn],
+  );
+  const applyConnectionGraph = useCallback(
+    (result: CanvasGraphResult) =>
+      applyGraph(result, (candidate) =>
+        admitCanvasConnectionGraph(integrationRef.current, candidate),
+      ),
+    [applyGraph],
+  );
+  const applyNodeGraph = useCallback(
+    (result: CanvasGraphResult) =>
+      applyGraph(result, (candidate) =>
+        admitGraph(candidate.nodes, candidate.connections),
+      ),
+    [admitGraph, applyGraph],
+  );
+  const appendGraph = useCallback(
+    (added: CanvasGraphResult) =>
+      applyNodeGraph({
+        nodes: [...nodesStateRef.current, ...added.nodes],
+        connections: added.connections.length
+          ? [...connectionsStateRef.current, ...added.connections]
+          : connectionsStateRef.current,
+      }),
+    [applyNodeGraph],
   );
 
   const createHistoryEntry = useCallback(
@@ -1175,7 +1271,7 @@ function InfiniteCanvasPage({
           ? integrationRef.current?.audioConnections?.connect
           : integrationRef.current?.connectDomain;
       if (!connect) {
-        message.warning("当前画布暂不支持此连接");
+        warn("当前画布暂不支持此连接");
         return;
       }
       setPendingConnectionCreate(null);
@@ -1195,7 +1291,7 @@ function InfiniteCanvasPage({
         })
         .catch((error) => notifyError(error, "无法添加素材，请重试"));
     },
-    [message, setConnecting],
+    [warn, setConnecting],
   );
 
   const connectNodes = useCallback(
@@ -1229,7 +1325,7 @@ function InfiniteCanvasPage({
         current.handleType,
       );
       if (!connection) {
-        message.warning("配置节点之间不能连接");
+        warn("配置节点之间不能连接");
         return;
       }
       const { fromNodeId, toNodeId } = connection;
@@ -1244,13 +1340,7 @@ function InfiniteCanvasPage({
       }
       setContextMenu(null);
     },
-    [
-      connectDocumentNodes,
-      connectDomainNodes,
-      isMobile,
-      message,
-      setConnections,
-    ],
+    [connectDocumentNodes, connectDomainNodes, isMobile, warn, setConnections],
   );
 
   const createConnectedNode = useCallback(
@@ -1385,8 +1475,13 @@ function InfiniteCanvasPage({
           return;
         }
       } else {
-        setNodes((prev) => [...prev, newNode]);
-        setConnections((prev) => [...prev, { id: nanoid(), ...connection }]);
+        if (
+          !appendGraph({
+            nodes: [newNode],
+            connections: [{ id: nanoid(), ...connection }],
+          })
+        )
+          return;
       }
       setSelectedNodeIds(new Set([newNode.id]));
       setSelectedConnectionId(null);
@@ -1408,8 +1503,7 @@ function InfiniteCanvasPage({
       message,
       connectDocumentNodes,
       connectDomainNodes,
-      setNodes,
-      setConnections,
+      appendGraph,
     ],
   );
 
@@ -1626,10 +1720,6 @@ function InfiniteCanvasPage({
     [viewportBounds],
   );
 
-  const nodeById = useMemo(
-    () => new Map(nodes.map((node) => [node.id, node])),
-    [nodes],
-  );
   const resizedNodeId = nodeResizePreview?.nodeId;
   const resizedNode = useMemo(() => {
     if (!nodeResizePreview) return undefined;
@@ -1735,25 +1825,6 @@ function InfiniteCanvasPage({
       }),
     );
   }, [connectingParams, connections, nodeById, nodes]);
-  const spatialIndex = useMemo(
-    () =>
-      buildCanvasSpatialIndex(
-        nodes.map((node) => ({
-          id: node.id,
-          bounds: canvasNodeBounds(node),
-          value: node,
-        })),
-      ),
-    [nodes],
-  );
-  const nodeOrder = useMemo(
-    () => new Map(nodes.map((node, index) => [node.id, index])),
-    [nodes],
-  );
-  const hiddenContainerMembers = useMemo(
-    () => hiddenContainerMemberIDs(nodes),
-    [nodes],
-  );
   const minimap = useMemo(
     () =>
       isMiniMapOpen && viewportLayer
@@ -1774,23 +1845,28 @@ function InfiniteCanvasPage({
       viewportLayer,
     ],
   );
-  const visibleNodes = useMemo(() => {
+  const { details: visibleNodes, overview } = useMemo(() => {
     const visible = new Map(
       spatialIndex.query(viewBounds).map((node) => [node.id, node]),
     );
     // Keep active editors and expanded batches mounted outside their root bounds.
-    const pinnedIds = new Set([...selectedNodeIds, ...expandedBatchNodeIds]);
+    const pinnedIds = new Set(expandedBatchNodeIds);
+    if (selectedNodeIds.size <= 12)
+      selectedNodeIds.forEach((id) => pinnedIds.add(id));
     if (resizedNodeId) pinnedIds.add(resizedNodeId);
-    draggingNodeIds?.forEach((id) => pinnedIds.add(id));
+    if (draggingNodeIds && draggingNodeIds.size <= 100)
+      draggingNodeIds.forEach((id) => pinnedIds.add(id));
     if (dialogNodeId) pinnedIds.add(dialogNodeId);
     pinnedIds.forEach((id) => {
       const node = nodeById.get(id);
       if (node) visible.set(id, node);
     });
-    return [...visible.values()]
+    const rows = [...visible.values()]
       .filter((node) => !hiddenContainerMembers.has(node.id))
       .sort((a, b) => (nodeOrder.get(a.id) ?? 0) - (nodeOrder.get(b.id) ?? 0));
+    return canvasDetail(rows, viewport.k, selectedNodeIds, pinnedIds);
   }, [
+    viewport.k,
     hiddenContainerMembers,
     spatialIndex,
     viewBounds,
@@ -1803,46 +1879,44 @@ function InfiniteCanvasPage({
     resizedNodeId,
   ]);
 
-  // Connections are culled like nodes; a cubic curve stays inside its control-point hull, so endpoint bounds widened by the curvature is a safe test.
+  const [selectVisibleConnections] = useState(createVisibleConnectionSelector);
   const visibleConnections = useMemo(
     () =>
-      connections.flatMap((connection) => {
-        const source = nodeById.get(connection.fromNodeId);
-        const target = nodeById.get(connection.toNodeId);
-        if (
-          !source ||
-          !target ||
-          hiddenContainerMembers.has(source.id) ||
-          hiddenContainerMembers.has(target.id)
-        )
-          return [];
-        const from = displayNode(source);
-        const to = displayNode(target);
-        const startX = from.position.x + from.width;
-        const startY = from.position.y + from.height / 2;
-        const endX = to.position.x;
-        const endY = to.position.y + to.height / 2;
-        const { bounds } = canvasConnectionGeometry(
-          { x: startX, y: startY },
-          { x: endX, y: endY },
-        );
-        const dragging =
-          draggingNodeIds?.has(from.id) || draggingNodeIds?.has(to.id);
-        const inView =
-          bounds.right >= viewBounds.left &&
-          bounds.left <= viewBounds.right &&
-          bounds.bottom >= viewBounds.top &&
-          bounds.top <= viewBounds.bottom;
-        return dragging || inView ? [{ connection, from, to }] : [];
-      }),
+      showConnections
+        ? selectVisibleConnections(
+            connections,
+            spatialIndex,
+            viewBounds,
+            draggingNodeIds,
+            resizedNode,
+          )
+        : [],
     [
+      showConnections,
+      selectVisibleConnections,
       connections,
-      nodeById,
-      displayNode,
+      spatialIndex,
       viewBounds,
       draggingNodeIds,
-      hiddenContainerMembers,
+      resizedNode,
     ],
+  );
+  const selectConnection = useCallback((id: string) => {
+    setSelectedConnectionId(id);
+    setSelectedNodeIds(new Set());
+    setContextMenu(null);
+  }, []);
+  const openConnectionMenu = useCallback(
+    (event: ReactMouseEvent<SVGPathElement>, id: string) => {
+      selectConnection(id);
+      setContextMenu({
+        type: "connection",
+        x: event.clientX,
+        y: event.clientY,
+        connectionId: id,
+      });
+    },
+    [selectConnection],
   );
   useLayoutEffect(() => {
     releasedDragSessionRef.current?.settle(
@@ -1888,6 +1962,17 @@ function InfiniteCanvasPage({
     )
       ? selectedNodes[0]
       : null;
+  const stackGallery = useMemo(() => {
+    const container = stackGalleryID ? nodeById.get(stackGalleryID) : undefined;
+    if (!container || containerKind(container) !== "stack") return null;
+    const descendants = containerDescendantIDs(nodes, container.id);
+    return {
+      container,
+      members: nodes.filter(
+        (node) => descendants.has(node.id) && !containerKind(node),
+      ),
+    };
+  }, [stackGalleryID, nodeById, nodes]);
   const infoNode = infoNodeId ? nodeById.get(infoNodeId) || null : null;
   const derivationSource =
     imageDerivation && nodeById.get(imageDerivation.nodeId);
@@ -1923,6 +2008,12 @@ function InfiniteCanvasPage({
     : previewNode?.metadata?.content;
   const hasMultipleSelectedNodes = selectedNodeIds.size > 1;
   const [focusedInputNode, setFocusedInputNode] = useState<string>();
+  const [textEditorId, setTextEditorId] = useState<string | null>(null);
+  const registerTextEditor = useCallback((id: string) => {
+    setTextEditorId(id);
+    return () =>
+      setTextEditorId((current) => (current === id ? null : current));
+  }, []);
   const selectionChanged = documentIntegration?.onSelectionChange;
   useLayoutEffect(() => {
     if (!selectionChanged) return;
@@ -1963,20 +2054,15 @@ function InfiniteCanvasPage({
   useEffect(() => {
     prepareAudioSources?.(selectedNodes);
   }, [prepareAudioSources, selectedNodes]);
-  const canGroupSelection = canGroupSelectedNodes(selectedNodeIds, nodes);
-  const canUngroupSelection = canUngroupSelectedNodes(selectedNodeIds, nodes);
+  const canGroupSelection = hasMultipleSelectedNodes;
+  const canUngroupSelection = canUngroupSelectedNodes(
+    selectedNodeIds,
+    selectedNodes,
+  );
   const activeNodeId = hasMultipleSelectedNodes
     ? null
     : hoveredNodeId ||
       (selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
-  const groupChildCountById = useMemo(() => {
-    const map = new Map<string, number>();
-    nodes.forEach((node) => {
-      const groupId = node.metadata?.groupId;
-      if (groupId) map.set(groupId, (map.get(groupId) || 0) + 1);
-    });
-    return map;
-  }, [nodes]);
   const relatedHighlight = useMemo(() => {
     const nodeIds = new Set<string>();
     const connectionIds = new Set<string>();
@@ -1991,16 +2077,13 @@ function InfiniteCanvasPage({
         );
     };
     addNode(activeNodeId);
-    connections.forEach((connection) => {
-      if (
-        connection.fromNodeId !== activeNodeId &&
-        connection.toNodeId !== activeNodeId
-      )
-        return;
-      connectionIds.add(connection.id);
-      addNode(connection.fromNodeId);
-      addNode(connection.toNodeId);
-    });
+    canvasIncidentConnections(connections, [activeNodeId]).forEach(
+      (connection) => {
+        connectionIds.add(connection.id);
+        addNode(connection.fromNodeId);
+        addNode(connection.toNodeId);
+      },
+    );
 
     return { nodeIds, connectionIds };
   }, [activeNodeId, connections, nodeById, nodes]);
@@ -2008,6 +2091,47 @@ function InfiniteCanvasPage({
   const inputsByTarget = useMemo(
     () => indexCanvasInputs(connections),
     [connections],
+  );
+  const [assetPreviews, setAssetPreviews] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const showAssetPreview = useCallback((id: string, visible: boolean) => {
+    setAssetPreviews((previous) => {
+      if (previous.has(id) === visible) return previous;
+      const next = new Set(previous);
+      if (visible) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+  const previewNodes = useMemo(
+    () =>
+      canvasPreviewNodes(visibleNodes, nodeById, inputsByTarget.incoming, [
+        ...assetPreviews,
+        previewNodeId,
+        stackGalleryID,
+        infoNodeId,
+        assetReferenceNode?.id,
+        referencePickerNodeId,
+      ]),
+    [
+      assetPreviews,
+      visibleNodes,
+      nodeById,
+      inputsByTarget,
+      previewNodeId,
+      stackGalleryID,
+      infoNodeId,
+      assetReferenceNode,
+      referencePickerNodeId,
+    ],
+  );
+  const renewPreview = useCanvasFilePreviews(
+    previewNodes,
+    !!documentIntegration &&
+      (documentIntegration.mediaEnabled ?? !documentIntegration.frozen),
+    setNodesState,
+    documentIntegration?.mediaContext,
   );
   const referenceIndex = useMemo(
     () =>
@@ -2026,16 +2150,11 @@ function InfiniteCanvasPage({
     });
     return map;
   }, [referenceIndex, nodes, visibleNodes]);
-  const mentionReferencesByNodeId = useMemo(() => {
-    const map = new Map<
-      string,
-      ReturnType<typeof buildNodeMentionReferences>
-    >();
-    visibleNodes.forEach((node) =>
-      map.set(node.id, buildNodeMentionReferences(node, nodes, referenceIndex)),
-    );
-    return map;
-  }, [referenceIndex, nodes, visibleNodes]);
+  const [selectMentions] = useState(createVisibleMentionSelector);
+  const mentionReferencesByNodeId = useMemo(
+    () => selectMentions(visibleNodes, nodes, referenceIndex),
+    [selectMentions, referenceIndex, nodes, visibleNodes],
+  );
   const referenceConnectedNodeIds = useMemo(
     () =>
       new Set(
@@ -2089,6 +2208,14 @@ function InfiniteCanvasPage({
   } | null>(null);
   const createNode = useCallback(
     (type: CanvasNodeTypeId, position?: Position) => {
+      const capacity = canvasCapacityIssue(
+        nodesStateRef.current.length + 1,
+        connectionsStateRef.current.length,
+      );
+      if (capacity) {
+        warn(capacity);
+        return;
+      }
       const targetPosition = position || getCanvasCenter();
       if (type.startsWith("cinema_studio:")) {
         const kind = type.split(":")[1] as CinemaKind;
@@ -2166,6 +2293,7 @@ function InfiniteCanvasPage({
       return newNode.id;
     },
     [
+      warn,
       effectiveConfig.canvasImageCount,
       effectiveConfig.count,
       effectiveConfig.imageModel,
@@ -2189,6 +2317,13 @@ function InfiniteCanvasPage({
         for (const child of containerDescendantIDs(nodesRef.current, id))
           allIds.add(child);
       if (!nodesRef.current.some((node) => allIds.has(node.id))) return;
+      if (
+        integrationRef.current?.activityControls?.current?.blocked(
+          allIds,
+          "delete",
+        )
+      )
+        return;
       // Removing a focused node otherwise leaves focus on body and the
       // next undo shortcut falls outside the canvas keyboard scope.
       const focused =
@@ -2257,14 +2392,12 @@ function InfiniteCanvasPage({
         height: rect.height,
       },
     );
-    if (!result) return;
-    setNodes(result.nodes);
-    setConnections(result.connections);
+    if (!result || !applyNodeGraph(result)) return;
     setSelectedNodeIds(new Set(result.selectedIds));
     setSelectedConnectionId(null);
     setDialogNodeId(null);
     setContextMenu(null);
-  }, [setConnections, setNodes]);
+  }, [applyNodeGraph]);
 
   const stackSelection = useCallback(() => {
     if (integrationRef.current?.frozen) return;
@@ -2281,7 +2414,8 @@ function InfiniteCanvasPage({
       width: 360,
       height: 240,
     };
-    setNodes(createContainer(nodesRef.current, selected, stack, "stack"));
+    if (!setNodes(createContainer(nodesRef.current, selected, stack, "stack")))
+      return;
     setSelectedNodeIds(new Set([stack.id]));
     setSelectedConnectionId(null);
     setDialogNodeId(null);
@@ -2502,8 +2636,7 @@ function InfiniteCanvasPage({
       );
       if (!snapshot.nodes.length) return;
       const next = instantiateCanvasClipboard(snapshot, { x: 36, y: 36 });
-      setNodes((prev) => [...prev, ...next.nodes]);
-      setConnections((prev) => [...prev, ...next.connections]);
+      if (!appendGraph(next)) return;
       setSelectedNodeIds(
         new Set(
           selectedContainerRoots(
@@ -2519,7 +2652,7 @@ function InfiniteCanvasPage({
           : null,
       );
     },
-    [setNodes, setConnections],
+    [appendGraph],
   );
 
   const copySelectedNodes = useCallback(() => {
@@ -2552,8 +2685,8 @@ function InfiniteCanvasPage({
       const { nodes: pastedNodes, connections: nextConnections } =
         instantiateCanvasClipboard(clipboard, { x: dx, y: dy });
 
-      setNodes((prev) => [...prev, ...pastedNodes]);
-      setConnections((prev) => [...prev, ...nextConnections]);
+      if (!appendGraph({ nodes: pastedNodes, connections: nextConnections }))
+        return true;
       setSelectedNodeIds(
         new Set(
           selectedContainerRoots(
@@ -2573,7 +2706,20 @@ function InfiniteCanvasPage({
       if (!position) revealCreatedNodes(pastedNodes);
       return true;
     },
-    [getCanvasCenter, setConnections, setNodes, revealCreatedNodes],
+    [getCanvasCenter, appendGraph, revealCreatedNodes],
+  );
+
+  const visitActivity = useCallback(
+    (next: ViewportTransform) => {
+      if (hasGraphGesture() || viewportPointerOwner.current) return false;
+      if (focusAnimRef.current) {
+        cancelAnimationFrame(focusAnimRef.current);
+        focusAnimRef.current = null;
+      }
+      setViewport(next);
+      return true;
+    },
+    [hasGraphGesture, setViewport],
   );
 
   const frameNodes = useCallback(
@@ -2593,13 +2739,17 @@ function InfiniteCanvasPage({
   const layoutScope = useMemo(() => {
     if (selectedNodeIds.size < 2)
       return hasMultipleRoots ? "canvas" : undefined;
-    const roots = selectedContainerRoots(nodes, selectedNodeIds);
+    const roots = selectedContainerRoots(
+      selectedNodes,
+      selectedNodeIds,
+      nodeById,
+    );
     const parent = roots[0]?.metadata?.groupId;
     return roots.length > 1 &&
       roots.every((node) => node.metadata?.groupId === parent)
       ? "selection"
       : undefined;
-  }, [hasMultipleRoots, selectedNodeIds, nodes]);
+  }, [hasMultipleRoots, selectedNodeIds, selectedNodes, nodeById]);
   const arrangeNodes = useCallback(
     (mode: CanvasLayoutMode) => {
       if (integrationRef.current?.frozen) return;
@@ -2848,22 +2998,32 @@ function InfiniteCanvasPage({
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [draftChanged, documentIntegration]);
-  const navigate = (href: string) => {
-    if (documentIntegration) {
-      if (documentIntegration.canNavigate) router.push(href);
-      else message.error("请先保存画布或处理待确认的命令");
-      return;
-    }
-    if (draftChanged)
-      modal.confirm({
-        title: "离开画布预览？",
-        content: "节点编辑尚未保存，离开后会丢失。",
-        okText: "确认离开",
-        onOk: () => router.push(href),
-      });
-    else router.push(href);
-  };
-  const createAndOpenProject = () => navigate("/assets?view=canvas");
+  const confirmLeave = modal.confirm;
+  const showError = message.error;
+  const navigate = useCallback(
+    (href: string) => {
+      const workspace = integrationRef.current;
+      if (workspace) {
+        if (workspace.canNavigate) router.push(href);
+        else showError("请先保存画布或处理待确认的命令");
+        return;
+      }
+      if (draftChanged)
+        confirmLeave({
+          title: "离开画布预览？",
+          content: "节点编辑尚未保存，离开后会丢失。",
+          okText: "确认离开",
+          onOk: () => router.push(href),
+        });
+      else router.push(href);
+    },
+    [confirmLeave, draftChanged, router, showError],
+  );
+  const goHome = useCallback(() => navigate("/"), [navigate]);
+  const createAndOpenProject = useCallback(
+    () => navigate("/assets?view=canvas"),
+    [navigate],
+  );
   const deleteCurrentProject = () => {
     message.info("请从项目空间打开已保存的画布");
   };
@@ -3005,17 +3165,29 @@ function InfiniteCanvasPage({
           : selectNodeByEvent(event, nodeId).nextSelected;
       pendingSelectionRef.current = null;
       const dragIds = new Set(nextSelected);
-      currentNodes.forEach((node) => {
-        if (!nextSelected.has(node.id)) return;
+      const layout = layoutRef.current;
+      const selectedNodes =
+        layout.nodes === currentNodes
+          ? layout.select(nextSelected)
+          : currentNodes.filter((node) => nextSelected.has(node.id));
+      for (const node of selectedNodes) {
         if (node.type === CanvasNodeType.Group) {
           for (const id of containerDescendantIDs(currentNodes, node.id))
             dragIds.add(id);
         }
-      });
+      }
+      if (
+        integrationRef.current?.activityControls?.current?.blocked(
+          dragIds,
+          "geometry",
+        )
+      )
+        return;
       target.setPointerCapture(event.pointerId);
       const session = new CanvasNodeDragSession({
         container: containerRef.current,
         nodes: currentNodes,
+        layout: layoutRef,
         connections: connectionsStateRef.current,
         movedIds: dragIds,
         start: { x: event.clientX, y: event.clientY },
@@ -3037,6 +3209,42 @@ function InfiniteCanvasPage({
     [selectNodeByEvent],
   );
 
+  const pressOverview = useCallback(
+    (event: ReactPointerEvent<SVGSVGElement>) => {
+      if (event.button !== 0) return;
+      const { x, y } = screenToCanvas(event.clientX, event.clientY);
+      const hits = spatialIndex.query({
+        left: x - 0.1,
+        top: y - 0.1,
+        right: x + 0.1,
+        bottom: y + 0.1,
+      });
+      const node = hits.findLast(
+        (n) =>
+          !hiddenContainerMembers.has(n.id) &&
+          n.position.x <= x &&
+          n.position.x + n.width >= x &&
+          n.position.y <= y &&
+          n.position.y + n.height >= y,
+      );
+      if (!node) return;
+      event.stopPropagation();
+      if (integrationRef.current?.frozen) {
+        focusNode(node.id);
+        return;
+      }
+      handleNodeSelectCapture(event, node.id);
+      if (!event.defaultPrevented) handleNodePointerDown(event, node.id);
+    },
+    [
+      screenToCanvas,
+      spatialIndex,
+      hiddenContainerMembers,
+      focusNode,
+      handleNodeSelectCapture,
+      handleNodePointerDown,
+    ],
+  );
   const endNodeDrag = useCallback(() => {
     const drag = nodeDragRef.current;
     if (!drag) return null;
@@ -3121,7 +3329,14 @@ function InfiniteCanvasPage({
         )
           ignorePressClick(drag.pointerID, drag.target);
         const accepted = setNodes((prev) => {
-          const moved = applyCanvasDragPositions(prev, positions);
+          const layout = layoutRef.current;
+          const moved = applyCanvasDragPositions(prev, positions, layout);
+          if (
+            layout.nodes === prev &&
+            !layout.groups.length &&
+            !layout.groupChildCountById.size
+          )
+            return moved;
           const targetGroup = findGroupDropTarget(movedIds, moved);
           if (targetGroup)
             return snapNodesIntoGroup(movedIds, moved, targetGroup);
@@ -3161,6 +3376,15 @@ function InfiniteCanvasPage({
       }
 
       if (wasClick && clickedNodeId) {
+        if (
+          drag.target.closest("[data-canvas-overview]") &&
+          !event.shiftKey &&
+          !event.metaKey &&
+          !event.ctrlKey
+        ) {
+          focusNode(clickedNodeId);
+          return;
+        }
         const clickedNode = nodesRef.current.find(
           (node) => node.id === clickedNodeId,
         );
@@ -3177,7 +3401,7 @@ function InfiniteCanvasPage({
         }
       }
     },
-    [endNodeDrag, ignorePressClick, isMobile, setNodes, warn],
+    [endNodeDrag, focusNode, ignorePressClick, isMobile, setNodes, warn],
   );
 
   const handleNodeResize = useCallback(
@@ -3187,6 +3411,15 @@ function InfiniteCanvasPage({
       writeBase?: CanvasWriteBaseline,
     ) => {
       if (hasGraphGesture() || viewportPointerOwner.current) return;
+      // Pointer resizes were admitted on press. Check keyboard resizes here.
+      if (
+        !writeBase &&
+        integrationRef.current?.activityControls?.current?.blocked(
+          new Set([nodeId]),
+          "geometry",
+        )
+      )
+        return;
       const current = nodesStateRef.current.find((node) => node.id === nodeId);
       if (!current || nodeHasResizeGeometry(current, rect)) return;
       const resizeIDs = resizedNodeIds.current;
@@ -3221,7 +3454,14 @@ function InfiniteCanvasPage({
       )
         return;
       const node = nodesStateRef.current.find((item) => item.id === nodeId);
-      if (!node) return;
+      if (
+        !node ||
+        integrationRef.current?.activityControls?.current?.blocked(
+          new Set([nodeId]),
+          "geometry",
+        )
+      )
+        return;
       if (!admitGraph(nodesStateRef.current, connectionsStateRef.current)) {
         warn(CANVAS_ADMISSION_RETRY_MESSAGE);
         return;
@@ -3686,219 +3926,191 @@ function InfiniteCanvasPage({
       message.success("已从剪切板添加文本");
   }, [createTextNodeFromClipboard, message]);
 
-  useEffect(() => {
-    // The document-level toast shortcut also consumes Escape. A gesture
-    // owning the pointer must cancel before a later pointerup can commit it.
-    const cancelGesture = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !event.repeat &&
-        !isImeComposing(event) &&
-        !hasCanvasOverlay(document) &&
-        (cancelNodeDrag() ||
-          cancelNodeResize() ||
-          cancelConnectionDrag() ||
-          cancelSelectionBox())
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isCanvasShortcut(event)) return;
+  // The document-level toast shortcut also consumes Escape. A gesture
+  // owning the pointer must cancel before a later pointerup can commit it.
+  const cancelGesture = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !event.repeat &&
+      !isImeComposing(event) &&
+      !hasCanvasOverlay(document) &&
+      (cancelNodeDrag() ||
+        cancelNodeResize() ||
+        cancelConnectionDrag() ||
+        cancelSelectionBox())
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (!isCanvasShortcut(event)) return;
 
-      const key = event.key.toLowerCase();
-      const isModifierShortcut = event.metaKey || event.ctrlKey;
-      if (
-        !isModifierShortcut &&
-        !event.altKey &&
-        !event.shiftKey &&
-        (key === "v" || key === "h")
-      ) {
-        event.preventDefault();
-        setCanvasTool(key === "v" ? "select" : "pan");
-        return;
-      }
+    const key = event.key.toLowerCase();
+    const isModifierShortcut = event.metaKey || event.ctrlKey;
+    if (
+      !isModifierShortcut &&
+      !event.altKey &&
+      !event.shiftKey &&
+      (key === "v" || key === "h")
+    ) {
+      event.preventDefault();
+      setCanvasTool(key === "v" ? "select" : "pan");
+      return;
+    }
 
-      if (
-        isModifierShortcut &&
-        key === "c" &&
-        window.getSelection()?.toString()
-      )
-        return;
-      if (
-        event.shiftKey &&
-        !isModifierShortcut &&
-        !event.altKey &&
-        ["Digit1", "Digit2"].includes(event.code)
-      ) {
-        event.preventDefault();
-        if (event.code === "Digit1") resetViewport();
-        else fitSelection();
-        return;
-      }
-      if (
-        isModifierShortcut &&
-        !event.altKey &&
-        ["0", "1", "=", "+", "-"].includes(key)
-      ) {
-        event.preventDefault();
-        if (key === "0") resetViewport();
-        else if (key === "1") setZoomScale(1);
-        else
-          setZoomScale(
-            viewportRef.current.k *
-              (key === "-" ? 1 / CANVAS_ZOOM_STEP : CANVAS_ZOOM_STEP),
-          );
-        return;
-      }
+    if (isModifierShortcut && key === "c" && window.getSelection()?.toString())
+      return;
+    if (
+      event.shiftKey &&
+      !isModifierShortcut &&
+      !event.altKey &&
+      ["Digit1", "Digit2"].includes(event.code)
+    ) {
+      event.preventDefault();
+      if (event.code === "Digit1") resetViewport();
+      else fitSelection();
+      return;
+    }
+    if (
+      isModifierShortcut &&
+      !event.altKey &&
+      ["0", "1", "=", "+", "-"].includes(key)
+    ) {
+      event.preventDefault();
+      if (key === "0") resetViewport();
+      else if (key === "1") setZoomScale(1);
+      else
+        setZoomScale(
+          viewportRef.current.k *
+            (key === "-" ? 1 / CANVAS_ZOOM_STEP : CANVAS_ZOOM_STEP),
+        );
+      return;
+    }
 
-      if (integrationRef.current?.frozen) return;
-      if (
-        key === "tab" &&
-        !isModifierShortcut &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.target === containerRef.current
-      ) {
-        const rect = containerRef.current?.getBoundingClientRect();
-        if (rect) {
-          event.preventDefault();
-          setNodeCreatePosition(
-            screenToCanvas(
-              rect.left + rect.width / 2,
-              rect.top + rect.height / 2,
-            ),
-          );
-        }
-        return;
-      }
-
-      if (isModifierShortcut && !event.altKey && key === "z") {
+    if (integrationRef.current?.frozen) return;
+    if (
+      key === "tab" &&
+      !isModifierShortcut &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.target === containerRef.current
+    ) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
         event.preventDefault();
-        if (event.shiftKey) redoCanvas();
-        else undoCanvas();
-        return;
-      }
-
-      if (isModifierShortcut && !event.altKey && key === "y") {
-        event.preventDefault();
-        redoCanvas();
-        return;
-      }
-
-      if (isModifierShortcut && !event.altKey && key === "a") {
-        endSelectionBox();
-        event.preventDefault();
-        const hidden = hiddenContainerMemberIDs(nodesRef.current);
-        setSelectedNodeIds(
-          new Set(
-            nodesRef.current
-              .filter((node) => !hidden.has(node.id))
-              .map((node) => node.id),
+        setNodeCreatePosition(
+          screenToCanvas(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
           ),
         );
-        setSelectedConnectionId(null);
-        setContextMenu(null);
-        return;
       }
+      return;
+    }
 
-      if (isModifierShortcut && !event.altKey && key === "g") {
-        if (event.shiftKey) {
-          if (
-            canUngroupSelectedNodes(
-              selectedNodeIdsRef.current,
-              nodesRef.current,
-            )
-          ) {
-            event.preventDefault();
-            ungroupSelection();
-          }
-          return;
-        }
+    if (isModifierShortcut && !event.altKey && key === "z") {
+      event.preventDefault();
+      if (event.shiftKey) redoCanvas();
+      else undoCanvas();
+      return;
+    }
+
+    if (isModifierShortcut && !event.altKey && key === "y") {
+      event.preventDefault();
+      redoCanvas();
+      return;
+    }
+
+    if (isModifierShortcut && !event.altKey && key === "a") {
+      endSelectionBox();
+      event.preventDefault();
+      const hidden = hiddenContainerMemberIDs(nodesRef.current);
+      setSelectedNodeIds(
+        new Set(
+          nodesRef.current
+            .filter((node) => !hidden.has(node.id))
+            .map((node) => node.id),
+        ),
+      );
+      setSelectedConnectionId(null);
+      setContextMenu(null);
+      return;
+    }
+
+    if (isModifierShortcut && !event.altKey && key === "g") {
+      if (event.shiftKey) {
         if (
-          canGroupSelectedNodes(selectedNodeIdsRef.current, nodesRef.current)
+          canUngroupSelectedNodes(selectedNodeIdsRef.current, nodesRef.current)
         ) {
           event.preventDefault();
-          groupSelection();
+          ungroupSelection();
         }
         return;
       }
-
-      if (isModifierShortcut && !event.altKey && key === "c") {
+      if (canGroupSelectedNodes(selectedNodeIdsRef.current, nodesRef.current)) {
         event.preventDefault();
-        copySelectedNodes();
-        return;
+        groupSelection();
       }
+      return;
+    }
 
-      if (isModifierShortcut && !event.altKey && key === "v") {
+    if (isModifierShortcut && !event.altKey && key === "c") {
+      event.preventDefault();
+      copySelectedNodes();
+      return;
+    }
+
+    if (isModifierShortcut && !event.altKey && key === "v") {
+      event.preventDefault();
+      if (!pasteCopiedNodes()) void pasteSystemClipboard();
+      return;
+    }
+
+    if (isModifierShortcut && !event.altKey && key === "d") {
+      const selected = [...selectedNodeIdsRef.current];
+      if (selected.length > 0) {
         event.preventDefault();
-        if (!pasteCopiedNodes()) void pasteSystemClipboard();
-        return;
+        duplicateNode(selected[0]);
       }
+      return;
+    }
 
-      if (isModifierShortcut && !event.altKey && key === "d") {
-        const selected = [...selectedNodeIdsRef.current];
-        if (selected.length > 0) {
-          event.preventDefault();
-          duplicateNode(selected[0]);
-        }
-        return;
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      if (selectedNodeIdsRef.current.size) {
+        deleteNodes(new Set(selectedNodeIdsRef.current));
+      } else if (selectedConnectionId) {
+        deleteConnection(selectedConnectionId);
       }
+    }
 
-      if (event.key === "Delete" || event.key === "Backspace") {
-        event.preventDefault();
-        if (selectedNodeIdsRef.current.size) {
-          deleteNodes(new Set(selectedNodeIdsRef.current));
-        } else if (selectedConnectionId) {
-          deleteConnection(selectedConnectionId);
-        }
-      }
+    if (event.key === "Escape") {
+      setSelectedNodeIds(new Set());
+      setSelectedConnectionId(null);
+      setContextMenu(null);
+      setNodeCreatePosition(null);
+      setConnecting(null);
+      setHoveredNodeId(null);
+      setDialogNodeId(null);
+      setInfoNodeId(null);
+      setImageDerivation(null);
+      setPendingConnectionCreate(null);
+    }
+  });
 
-      if (event.key === "Escape") {
-        setSelectedNodeIds(new Set());
-        setSelectedConnectionId(null);
-        setContextMenu(null);
-        setNodeCreatePosition(null);
-        setConnecting(null);
-        setHoveredNodeId(null);
-        setDialogNodeId(null);
-        setInfoNodeId(null);
-        setImageDerivation(null);
-        setPendingConnectionCreate(null);
-      }
-    };
-
-    window.addEventListener("keydown", cancelGesture, true);
-    window.addEventListener("keydown", handleKeyDown);
+  // Keep capture and bubble order stable while selection and history change.
+  useEffect(() => {
+    const capture = (event: KeyboardEvent) => cancelGesture(event);
+    const bubble = (event: KeyboardEvent) => handleKeyDown(event);
+    window.addEventListener("keydown", capture, true);
+    window.addEventListener("keydown", bubble);
     return () => {
-      window.removeEventListener("keydown", cancelGesture, true);
-      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", capture, true);
+      window.removeEventListener("keydown", bubble);
     };
-  }, [
-    cancelConnectionDrag,
-    cancelNodeDrag,
-    cancelNodeResize,
-    cancelSelectionBox,
-    copySelectedNodes,
-    duplicateNode,
-    deleteConnection,
-    deleteNodes,
-    endSelectionBox,
-    groupSelection,
-    pasteCopiedNodes,
-    pasteSystemClipboard,
-    redoCanvas,
-    resetViewport,
-    fitSelection,
-    setZoomScale,
-    selectedConnectionId,
-    screenToCanvas,
-    setConnecting,
-    undoCanvas,
-    ungroupSelection,
-  ]);
+  }, []);
 
   const handleConnectStart = useCallback(
     (
@@ -4057,6 +4269,26 @@ function InfiniteCanvasPage({
     },
     [setNodes],
   );
+  const changeNodeColorTag = useCallback(
+    (id: string, tag: CanvasColorTag | null) =>
+      handleColorTagChange(new Set([id]), tag),
+    [handleColorTagChange],
+  );
+  const closeNodePanel = useCallback((id: string) => {
+    setDialogNodeId((current) => (current === id ? null : current));
+  }, []);
+  const admitNodeContent = useCallback(
+    (content: string, richText: RichTextDocument, id: string) =>
+      admitGraph(
+        nodesStateRef.current.map((node) =>
+          node.id === id
+            ? { ...node, metadata: { ...node.metadata, content, richText } }
+            : node,
+        ),
+        connectionsStateRef.current,
+      ),
+    [admitGraph],
+  );
 
   const toggleBatchExpanded = useCallback((nodeId: string) => {
     setExpandedBatchNodeIds((current) => {
@@ -4177,7 +4409,7 @@ function InfiniteCanvasPage({
           fileReferences: [file],
         };
       }
-      setNodes((prev) => [...prev, copy]);
+      if (!setNodes((prev) => [...prev, copy])) return;
       setSelectedNodeIds(new Set([id]));
       setSelectedConnectionId(null);
       setDialogNodeId(id);
@@ -4320,11 +4552,13 @@ function InfiniteCanvasPage({
           ...size,
           metadata: imageMetadata(image),
         };
-        setNodes((prev) => [...prev, child]);
-        setConnections((prev) => [
-          ...prev,
-          { id: nanoid(), fromNodeId: node.id, toNodeId: id },
-        ]);
+        if (
+          !appendGraph({
+            nodes: [child],
+            connections: [{ id: nanoid(), fromNodeId: node.id, toNodeId: id }],
+          })
+        )
+          return;
         setSelectedNodeIds(new Set([id]));
         setSelectedConnectionId(null);
         setDialogNodeId(id);
@@ -4333,7 +4567,7 @@ function InfiniteCanvasPage({
         message.error("无法截取该画面，请重试");
       }
     },
-    [message, setConnections, setNodes],
+    [message, appendGraph],
   );
 
   const saveNodeAsset = (node: CanvasNodeData) => {
@@ -4405,12 +4639,16 @@ function InfiniteCanvasPage({
         title: "提示词反推配置",
       };
 
-      setNodes((prev) => [...prev, textNode, configNode]);
-      setConnections((prev) => [
-        ...prev,
-        { id: nanoid(), fromNodeId: node.id, toNodeId: configNode.id },
-        { id: nanoid(), fromNodeId: textNode.id, toNodeId: configNode.id },
-      ]);
+      if (
+        !appendGraph({
+          nodes: [textNode, configNode],
+          connections: [
+            { id: nanoid(), fromNodeId: node.id, toNodeId: configNode.id },
+            { id: nanoid(), fromNodeId: textNode.id, toNodeId: configNode.id },
+          ],
+        })
+      )
+        return;
       revealCreatedNodes([textNode, configNode]);
       setSelectedNodeIds(new Set([configNode.id]));
       setSelectedConnectionId(null);
@@ -4421,8 +4659,7 @@ function InfiniteCanvasPage({
       effectiveConfig.model,
       effectiveConfig.textModel,
       message,
-      setConnections,
-      setNodes,
+      appendGraph,
       revealCreatedNodes,
     ],
   );
@@ -4451,6 +4688,11 @@ function InfiniteCanvasPage({
     },
     [],
   );
+
+  const uploadLocalAsset = useCallback(() => {
+    handleUploadRequest();
+    setAssetUploadOpen(true);
+  }, [handleUploadRequest]);
 
   const handleDrop = useCallback((event: ReactDragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -4558,10 +4800,7 @@ function InfiniteCanvasPage({
             node.id,
             image.id,
           );
-          nodesRef.current = next.nodes;
-          connectionsRef.current = next.connections;
-          setNodes(next.nodes);
-          setConnections(next.connections);
+          if (!applyNodeGraph(next)) return;
           setSelectedNodeIds(new Set([image.id]));
           setSelectedConnectionId(null);
           setDialogNodeId(image.id);
@@ -4617,10 +4856,8 @@ function InfiniteCanvasPage({
         )
         .concat(configNode);
       const nextConnections = [...connectionsRef.current, connection];
-      nodesRef.current = nextNodes;
-      connectionsRef.current = nextConnections;
-      setNodes(nextNodes);
-      setConnections(nextConnections);
+      if (!applyNodeGraph({ nodes: nextNodes, connections: nextConnections }))
+        return;
       setSelectedNodeIds(new Set([configNode.id]));
       setSelectedConnectionId(null);
       setDialogNodeId(configNode.id);
@@ -4631,8 +4868,7 @@ function InfiniteCanvasPage({
       effectiveConfig.size,
       effectiveConfig.canvasImageCount,
       effectiveConfig.count,
-      setNodes,
-      setConnections,
+      applyNodeGraph,
       backgroundMode,
       showImageInfo,
       savedViewport,
@@ -4946,7 +5182,7 @@ function InfiniteCanvasPage({
             onOpen={() => setStackGalleryID(contentNode.id)}
           />
         );
-      const tool = integrationRef.current?.renderToolNode?.(
+      const tool = documentIntegration?.renderToolNode?.(
         contentNode.id,
         contentNode.type,
         selectedNodeIds.has(contentNode.id),
@@ -4958,7 +5194,7 @@ function InfiniteCanvasPage({
           </CanvasMediaSelectionContext.Provider>
         );
       if (contentNode.type !== CanvasNodeType.Config) return null;
-      if (integrationRef.current) {
+      if (documentIntegration) {
         const values = contentNode.documentData?.parameters?.values ?? {};
         return (
           <div className="grid gap-3 p-4">
@@ -5004,6 +5240,7 @@ function InfiniteCanvasPage({
     },
     [
       nodes,
+      documentIntegration,
       selectedNodeIds,
       selectCanvasMedia,
       configInputsById,
@@ -5080,11 +5317,13 @@ function InfiniteCanvasPage({
       />
       <CanvasSidePanel
         key={assetPanelOwner}
+        onPreviewVisibility={showAssetPreview}
         widthLimit={assetLimit}
         referenceNode={assetReferenceNode}
         referencedByIds={referencedByIds}
         onClearReference={() => setAssetReference(null)}
         nodes={nodes}
+        names={displayNames}
         selectedNodeIds={selectedNodeIds}
         onFocusNode={focusNode}
         onPreviewNode={setPreviewNodeId}
@@ -5095,6 +5334,7 @@ function InfiniteCanvasPage({
       />
       <section
         ref={setViewportLayer}
+        data-canvas-text-editing={textEditorId ? true : undefined}
         className="canvas-editor-viewport @container/canvas relative isolate min-w-0 flex-1 overflow-hidden"
         onPointerMoveCapture={(event) => {
           if (containerRef.current?.contains(event.target as Node))
@@ -5185,10 +5425,14 @@ function InfiniteCanvasPage({
           onContextMenu={preventCanvasContextMenu}
           onDrop={handleDrop}
         >
-          {documentIntegration?.presenceOverlay?.(
-            viewportBounds,
-            viewport.k,
-            presenceNodes,
+          {documentIntegration?.presenceOverlay && (
+            <PresenceLayer
+              render={documentIntegration.presenceOverlay}
+              bounds={viewportBounds}
+              zoom={viewport.k}
+              nodes={presenceNodes}
+              navigate={visitActivity}
+            />
           )}
           <svg
             data-canvas-drag-guides
@@ -5197,6 +5441,11 @@ function InfiniteCanvasPage({
             style={{ color: theme.node.activeStroke, width: 1, height: 1 }}
           />
           <ConnectionFlowProvider>
+            <CanvasOverview
+              nodes={overview}
+              selected={selectedNodeIds}
+              onPress={pressOverview}
+            />
             <svg
               className="w-reference-panel h-reference-panel absolute top-0 left-0 overflow-visible"
               style={{
@@ -5215,21 +5464,8 @@ function InfiniteCanvasPage({
                     selected={selectedConnectionId === connection.id}
                     active={relatedHighlight.connectionIds.has(connection.id)}
                     generating={to.metadata?.status === NODE_STATUS_LOADING}
-                    onSelect={() => {
-                      setSelectedConnectionId(connection.id);
-                      setSelectedNodeIds(new Set());
-                      setContextMenu(null);
-                    }}
-                    onContextMenu={(event) => {
-                      setSelectedConnectionId(connection.id);
-                      setSelectedNodeIds(new Set());
-                      setContextMenu({
-                        type: "connection",
-                        x: event.clientX,
-                        y: event.clientY,
-                        connectionId: connection.id,
-                      });
-                    }}
+                    onSelect={selectConnection}
+                    onContextMenu={openConnectionMenu}
                   />
                 ))}
               <ConnectionFlowLayer
@@ -5285,155 +5521,154 @@ function InfiniteCanvasPage({
           </ConnectionFlowProvider>
 
           <CanvasPreviewRenewal.Provider value={renewPreview}>
-            {visibleNodes.map((node) => (
-              <CanvasNode
-                readOnly={documentIntegration?.frozen}
-                isSingleSelection={selectedNodeIds.size === 1}
-                noteActor={documentIntegration?.noteActor}
-                onStickyNoteChange={updateStickyNote}
-                collaboration={documentIntegration?.textBinding?.(node.id)}
-                key={node.id}
-                data={displayNode(node)}
-                displayName={displayNames.get(node.id)}
-                headingObscured={
-                  node.position.y * viewport.k + viewport.y <
-                  (size.width <= 480 ? 152 : 88)
-                }
-                scale={viewport.k}
-                isSelected={selectedNodeIds.has(node.id)}
-                isRelated={relatedHighlight.nodeIds.has(node.id)}
-                isFocusRelated={activeNodeId === node.id}
-                isConnectionTarget={
-                  connectionTargetNodeId === node.id ||
-                  !!tapConnectionTargets?.has(node.id)
-                }
-                isConnecting={Boolean(connectingParams)}
-                referenceSelectionState={
-                  !referencePickerNodeId
-                    ? undefined
-                    : node.id === referencePickerNodeId
-                      ? "target"
-                      : mediaPick
-                        ? isCanvasMediaCandidate(
-                            node,
-                            mediaPick.target,
-                            mediaPick.kinds,
-                          )
-                          ? "available"
-                          : "disabled"
-                        : referenceConnectedNodeIds.has(node.id) ||
-                            !isCanvasReferenceNode(node, nodes) ||
-                            (!!documentIntegration &&
-                              !supportsCanvasConnection(
-                                node.type,
-                                nodes.find(
-                                  (item) => item.id === referencePickerNodeId,
-                                )?.type ?? "",
-                              ))
-                          ? "disabled"
-                          : "available"
-                }
-                showPanel={
-                  !assistantCoversCanvas &&
-                  !documentIntegration?.frozen &&
-                  !isNodeResizing &&
-                  !connectingParams &&
-                  dialogNodeId === node.id &&
-                  !selectionBox &&
-                  !getNodeDefinition(node.type)?.hidePanel &&
-                  !isFixedCanvasMedia(node)
-                }
-                isMobile={isMobile}
-                panelBoundary={viewportLayer}
-                panelPadding={panelPadding}
-                panelSide={
-                  dialogNodeId === node.id ? placement.side : undefined
-                }
-                compactPanel={compactPanelID === node.id}
-                editInside={editInside && panelNode?.id === node.id}
-                onPanelOpen={
-                  (isMobile || compactPanelID === node.id) &&
-                  node.type !== CanvasNodeType.Group &&
-                  !documentIntegration?.frozen &&
-                  !getNodeDefinition(node.type)?.hidePanel &&
-                  !isFixedCanvasMedia(node) &&
-                  !hasMultipleSelectedNodes
-                    ? setDialogNodeId
-                    : undefined
-                }
-                connectionTypes={
-                  node.type === stickyNoteType ||
-                  (hasMultipleSelectedNodes && selectedNodeIds.has(node.id))
-                    ? { input: false, output: false }
-                    : documentIntegration
-                      ? {
-                          ...canvasConnectionHandles(node.type),
-                          input:
-                            !isFixedCanvasMedia(node) &&
-                            canvasConnectionHandles(node.type).input,
-                        }
+            {visibleNodes.map((node) => {
+              const data = displayNode(node);
+              const content = renderNodeContentPanel(data);
+              return (
+                <CanvasNode
+                  readOnly={documentIntegration?.frozen}
+                  isSingleSelection={
+                    node.type === stickyNoteType && selectedNodeIds.size === 1
+                  }
+                  noteActor={
+                    node.type === stickyNoteType
+                      ? documentIntegration?.noteActor
                       : undefined
-                }
-                groupChildCount={groupChildCountById.get(node.id) || 0}
-                isGroupDropTarget={dropTargetGroupId === node.id}
-                batchExpanded={expandedBatchNodeIds.has(node.id)}
-                showImageInfo={showImageInfo}
-                mentionReferences={
-                  mentionReferencesByNodeId.get(node.id) || EMPTY_REFERENCES
-                }
-                pluginHost={pluginHost}
-                registryVersion={nodeRegistryVersion}
-                renderPanel={renderNodePanel}
-                onPanelClose={(nodeId) =>
-                  setDialogNodeId((current) =>
-                    current === nodeId ? null : current,
-                  )
-                }
-                renderNodeContent={renderNodeContentPanel}
-                onPreviewLoaded={measureMedia}
-                onDragPointerDown={handleNodePointerDown}
-                onDragMultiClick={handleDragMultiClick}
-                onSelectCapture={handleNodeSelectCapture}
-                onHoverStart={handleNodeHoverStart}
-                onHoverEnd={handleNodeHoverEnd}
-                onConnectStart={handleConnectStart}
-                onResizePointerDown={startNodeResize}
-                onResize={handleNodeResize}
-                onContentChange={handleNodeContentChange}
-                acceptContent={(content, richText) =>
-                  admitGraph(
-                    nodesStateRef.current.map((current) =>
-                      current.id === node.id
-                        ? {
-                            ...current,
-                            metadata: {
-                              ...current.metadata,
-                              content,
-                              richText,
-                            },
-                          }
-                        : current,
-                    ),
-                    connectionsStateRef.current,
-                  )
-                }
-                onTitleChange={handleNodeTitleChange}
-                getWriteBase={documentIntegration?.getWriteBase}
-                onColorTagChange={(nodeID, tag) =>
-                  handleColorTagChange(new Set([nodeID]), tag)
-                }
-                onToggleBatch={toggleBatchExpanded}
-                onSetBatchPrimary={setBatchPrimary}
-                onDuplicateBatchImage={duplicateBatchImage}
-                onDownloadBatchImage={downloadBatchImage}
-                onRetryBatchImage={retryBatchImage}
-                onDeleteBatchImage={deleteBatchImage}
-                onRetry={handleNodeRetry}
-                onViewImage={handleNodeViewImage}
-                onSelectReference={selectNodeReference}
-                onContextMenu={handleNodeContextMenu}
-              />
-            ))}
+                  }
+                  onStickyNoteChange={updateStickyNote}
+                  collaboration={
+                    node.type === CanvasNodeType.Text ||
+                    node.type === stickyNoteType
+                      ? documentIntegration?.textBinding?.(node.id)
+                      : undefined
+                  }
+                  key={node.id}
+                  data={data}
+                  displayName={displayNames.get(node.id)}
+                  headingObscured={
+                    node.position.y * viewport.k + viewport.y <
+                    (size.width <= 480 ? 152 : 88)
+                  }
+                  scale={viewport.k}
+                  isSelected={selectedNodeIds.has(node.id)}
+                  isRelated={relatedHighlight.nodeIds.has(node.id)}
+                  isFocusRelated={activeNodeId === node.id}
+                  isConnectionTarget={
+                    connectionTargetNodeId === node.id ||
+                    !!tapConnectionTargets?.has(node.id)
+                  }
+                  isConnecting={Boolean(connectingParams)}
+                  referenceSelectionState={
+                    !referencePickerNodeId
+                      ? undefined
+                      : node.id === referencePickerNodeId
+                        ? "target"
+                        : mediaPick
+                          ? isCanvasMediaCandidate(
+                              node,
+                              mediaPick.target,
+                              mediaPick.kinds,
+                            )
+                            ? "available"
+                            : "disabled"
+                          : referenceConnectedNodeIds.has(node.id) ||
+                              !isCanvasReferenceNode(node, nodes) ||
+                              (!!documentIntegration &&
+                                !supportsCanvasConnection(
+                                  node.type,
+                                  nodes.find(
+                                    (item) => item.id === referencePickerNodeId,
+                                  )?.type ?? "",
+                                ))
+                            ? "disabled"
+                            : "available"
+                  }
+                  showPanel={
+                    !assistantCoversCanvas &&
+                    !documentIntegration?.frozen &&
+                    !isNodeResizing &&
+                    !connectingParams &&
+                    dialogNodeId === node.id &&
+                    !selectionBox &&
+                    !getNodeDefinition(node.type)?.hidePanel &&
+                    !isFixedCanvasMedia(node)
+                  }
+                  isMobile={isMobile}
+                  panelBoundary={viewportLayer}
+                  panelPortal={panelPortal}
+                  registerTextEditor={registerTextEditor}
+                  panelPadding={panelPadding}
+                  panelSide={
+                    dialogNodeId === node.id ? placement.side : undefined
+                  }
+                  compactPanel={compactPanelID === node.id}
+                  editInside={editInside && panelNode?.id === node.id}
+                  onPanelOpen={
+                    (isMobile || compactPanelID === node.id) &&
+                    node.type !== CanvasNodeType.Group &&
+                    !documentIntegration?.frozen &&
+                    !getNodeDefinition(node.type)?.hidePanel &&
+                    !isFixedCanvasMedia(node) &&
+                    !hasMultipleSelectedNodes
+                      ? setDialogNodeId
+                      : undefined
+                  }
+                  connectionTypes={
+                    node.type === stickyNoteType ||
+                    (hasMultipleSelectedNodes && selectedNodeIds.has(node.id))
+                      ? NO_HANDLES
+                      : documentIntegration
+                        ? connectionHandlesFor(node)
+                        : undefined
+                  }
+                  groupChildCount={groupChildCountById.get(node.id) || 0}
+                  isGroupDropTarget={dropTargetGroupId === node.id}
+                  batchExpanded={expandedBatchNodeIds.has(node.id)}
+                  showImageInfo={showImageInfo}
+                  mentionReferences={
+                    mentionReferencesByNodeId.get(node.id) || EMPTY_REFERENCES
+                  }
+                  pluginHost={pluginHost}
+                  registryVersion={nodeRegistryVersion}
+                  renderPanel={
+                    dialogNodeId === node.id ? renderNodePanel : undefined
+                  }
+                  onPanelClose={closeNodePanel}
+                  renderNodeContent={
+                    content == null ? undefined : () => content
+                  }
+                  operationStatus={documentIntegration?.renderOperationStatus?.(
+                    data,
+                  )}
+                  onPreviewLoaded={measureMedia}
+                  onDragPointerDown={handleNodePointerDown}
+                  onDragMultiClick={handleDragMultiClick}
+                  onSelectCapture={handleNodeSelectCapture}
+                  onHoverStart={handleNodeHoverStart}
+                  onHoverEnd={handleNodeHoverEnd}
+                  onConnectStart={handleConnectStart}
+                  onResizePointerDown={startNodeResize}
+                  onResize={handleNodeResize}
+                  onContentChange={handleNodeContentChange}
+                  acceptContent={admitNodeContent}
+                  onTitleChange={handleNodeTitleChange}
+                  getWriteBase={documentIntegration?.getWriteBase}
+                  onColorTagChange={changeNodeColorTag}
+                  onToggleBatch={toggleBatchExpanded}
+                  onSetBatchPrimary={setBatchPrimary}
+                  onDuplicateBatchImage={duplicateBatchImage}
+                  onDownloadBatchImage={downloadBatchImage}
+                  onRetryBatchImage={retryBatchImage}
+                  onDeleteBatchImage={deleteBatchImage}
+                  onRetry={handleNodeRetry}
+                  onViewImage={handleNodeViewImage}
+                  onSelectReference={
+                    referencePickerNodeId ? selectNodeReference : undefined
+                  }
+                  onContextMenu={handleNodeContextMenu}
+                />
+              );
+            })}
           </CanvasPreviewRenewal.Provider>
 
           {selectionBox ? (
@@ -5525,112 +5760,107 @@ function InfiniteCanvasPage({
           </Button>
         ) : null}
 
-        {toolbarNode?.type === CanvasNodeType.Text &&
-        !isNodeDragging &&
-        !isNodeResizing ? (
-          <CanvasTextActions
-            key={toolbarNode.id}
-            node={toolbarNode}
-            viewport={viewport}
+        {/* Only the open composer can flip the tools. Keep its CSS query
+            off the viewport containing all visible cards and connections. */}
+        <div className="canvas-node-tools contents">
+          <div ref={setPanelPortal} className="canvas-panel-portal contents" />
+          {toolbarNode?.type === CanvasNodeType.Text &&
+          !isNodeDragging &&
+          !isNodeResizing ? (
+            <CanvasTextActions
+              key={toolbarNode.id}
+              node={toolbarNode}
+              viewport={viewport}
+              canvasSize={size}
+              readOnly={documentIntegration?.frozen}
+              collaboration={documentIntegration?.textBinding?.(toolbarNode.id)}
+              onBackgroundChange={(textBackground) => {
+                if (integrationRef.current?.frozen) return;
+                handleConfigNodeChange(toolbarNode.id, { textBackground });
+              }}
+              onContentChange={(content, document) =>
+                handleNodeContentChange(toolbarNode.id, content, document)
+              }
+              acceptContent={(content, richText) =>
+                admitGraph(
+                  nodesStateRef.current.map((current) =>
+                    current.id === toolbarNode.id
+                      ? {
+                          ...current,
+                          metadata: { ...current.metadata, content, richText },
+                        }
+                      : current,
+                  ),
+                  connectionsStateRef.current,
+                )
+              }
+            />
+          ) : null}
+          <CanvasNodeHoverToolbar
             canvasSize={size}
-            readOnly={documentIntegration?.frozen}
-            collaboration={documentIntegration?.textBinding?.(toolbarNode.id)}
-            onBackgroundChange={(textBackground) => {
-              if (integrationRef.current?.frozen) return;
-              handleConfigNodeChange(toolbarNode.id, { textBackground });
-            }}
-            onContentChange={(content, document) =>
-              handleNodeContentChange(toolbarNode.id, content, document)
+            node={
+              toolbarNode?.type === CanvasNodeType.Text ||
+              toolbarNode?.type === CanvasNodeType.Group ||
+              toolbarNode?.type === stickyNoteType ||
+              isNodeDragging ||
+              isNodeResizing ||
+              nodeImageSettingsOpen ||
+              expandedBatchNodeIds.has(toolbarNode?.id || "")
+                ? null
+                : toolbarNode
             }
-            acceptContent={(content, richText) =>
-              admitGraph(
-                nodesStateRef.current.map((current) =>
-                  current.id === toolbarNode.id
-                    ? {
-                        ...current,
-                        metadata: { ...current.metadata, content, richText },
-                      }
-                    : current,
-                ),
-                connectionsStateRef.current,
+            viewport={viewport}
+            extraTools={
+              toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined
+            }
+            onInfo={(node) => setInfoNodeId(node.id)}
+            onDecreaseFont={(node) =>
+              handleFontSizeChange(
+                node.id,
+                Math.max(10, (node.metadata?.fontSize || 14) - 2),
               )
             }
+            onIncreaseFont={(node) =>
+              handleFontSizeChange(
+                node.id,
+                Math.min(32, (node.metadata?.fontSize || 14) + 2),
+              )
+            }
+            onToggleDialog={
+              isMobile
+                ? undefined
+                : (node) =>
+                    setDialogNodeId((current) =>
+                      current === node.id ? null : node.id,
+                    )
+            }
+            onGenerateImage={generateImageFromTextNode}
+            onUpload={handleUploadRequest}
+            onRemoveAsset={handleRemoveAsset}
+            onDownload={downloadNodeImage}
+            onSaveAsset={(node) => void saveNodeAsset(node)}
+            onCrop={(node) =>
+              setImageDerivation({ kind: "crop", nodeId: node.id })
+            }
+            onSplit={(node) =>
+              setImageDerivation({ kind: "split", nodeId: node.id })
+            }
+            onUpscale={(node) =>
+              setImageDerivation({ kind: "upscale", nodeId: node.id })
+            }
+            onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
+            onViewImage={handleNodeViewImage}
+            onReversePrompt={createImageReversePromptNodes}
+            onRetry={(node) => void handleRetryNode(node)}
+            onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}
+            onDelete={(node) => deleteNodes(new Set([node.id]))}
+            onUngroup={(node) => ungroupSelection(new Set([node.id]))}
           />
-        ) : null}
-        <CanvasNodeHoverToolbar
-          canvasSize={size}
-          node={
-            toolbarNode?.type === CanvasNodeType.Text ||
-            toolbarNode?.type === CanvasNodeType.Group ||
-            toolbarNode?.type === stickyNoteType ||
-            isNodeDragging ||
-            isNodeResizing ||
-            nodeImageSettingsOpen ||
-            expandedBatchNodeIds.has(toolbarNode?.id || "")
-              ? null
-              : toolbarNode
-          }
-          viewport={viewport}
-          extraTools={
-            toolbarNode ? buildNodeToolbarItems(toolbarNode) : undefined
-          }
-          onInfo={(node) => setInfoNodeId(node.id)}
-          onDecreaseFont={(node) =>
-            handleFontSizeChange(
-              node.id,
-              Math.max(10, (node.metadata?.fontSize || 14) - 2),
-            )
-          }
-          onIncreaseFont={(node) =>
-            handleFontSizeChange(
-              node.id,
-              Math.min(32, (node.metadata?.fontSize || 14) + 2),
-            )
-          }
-          onToggleDialog={
-            isMobile
-              ? undefined
-              : (node) =>
-                  setDialogNodeId((current) =>
-                    current === node.id ? null : node.id,
-                  )
-          }
-          onGenerateImage={generateImageFromTextNode}
-          onUpload={handleUploadRequest}
-          onRemoveAsset={handleRemoveAsset}
-          onDownload={downloadNodeImage}
-          onSaveAsset={(node) => void saveNodeAsset(node)}
-          onCrop={(node) =>
-            setImageDerivation({ kind: "crop", nodeId: node.id })
-          }
-          onSplit={(node) =>
-            setImageDerivation({ kind: "split", nodeId: node.id })
-          }
-          onUpscale={(node) =>
-            setImageDerivation({ kind: "upscale", nodeId: node.id })
-          }
-          onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
-          onViewImage={handleNodeViewImage}
-          onReversePrompt={createImageReversePromptNodes}
-          onRetry={(node) => void handleRetryNode(node)}
-          onToggleFreeResize={(node) => toggleNodeFreeResize(node.id)}
-          onDelete={(node) => deleteNodes(new Set([node.id]))}
-          onUngroup={(node) => ungroupSelection(new Set([node.id]))}
-        />
+        </div>
 
         <CanvasStackGallery
-          container={
-            nodes.find(
-              (node) =>
-                node.id === stackGalleryID && containerKind(node) === "stack",
-            ) ?? null
-          }
-          members={nodes.filter(
-            (node) =>
-              stackGalleryID &&
-              containerDescendantIDs(nodes, stackGalleryID).has(node.id) &&
-              !containerKind(node),
-          )}
+          container={stackGallery?.container ?? null}
+          members={stackGallery?.members ?? []}
           onClose={() => setStackGalleryID(null)}
         />
         {selectedNodes.length === 1 &&
@@ -5747,8 +5977,8 @@ function InfiniteCanvasPage({
                   documentIntegration.undo?.canUndo ?? historyState.canUndo,
                 canRedo:
                   documentIntegration.undo?.canRedo ?? historyState.canRedo,
-                onHome: () => navigate("/"),
-                onProjects: () => navigate("/assets?view=canvas"),
+                onHome: goHome,
+                onProjects: createAndOpenProject,
                 onCreateProject: createAndOpenProject,
                 onExportProject: exportCurrentProject,
                 onImportImage: () => handleUploadRequest(),
@@ -5768,8 +5998,8 @@ function InfiniteCanvasPage({
                 }}
                 canUndo={historyState.canUndo}
                 canRedo={historyState.canRedo}
-                onHome={() => navigate("/")}
-                onProjects={() => navigate("/assets?view=canvas")}
+                onHome={goHome}
+                onProjects={createAndOpenProject}
                 onCreateProject={createAndOpenProject}
                 onDeleteProject={deleteCurrentProject}
                 onExportProject={exportCurrentProject}
@@ -5788,11 +6018,11 @@ function InfiniteCanvasPage({
               onFit={resetViewport}
               onFitSelection={selectedNodeIds.size ? fitSelection : undefined}
               isMiniMapOpen={isMiniMapOpen}
-              onToggleMiniMap={() => setIsMiniMapOpen(!isMiniMapOpen)}
+              onToggleMiniMap={toggleMiniMap}
               showConnections={showConnections}
-              onToggleConnections={() => setShowConnections(!showConnections)}
+              onToggleConnections={toggleConnections}
               snapToGrid={snapToGrid}
-              onToggleSnap={() => setSnapToGrid(!snapToGrid)}
+              onToggleSnap={toggleSnap}
             />
           }
           canEdit={!documentIntegration?.frozen}
@@ -5816,11 +6046,8 @@ function InfiniteCanvasPage({
           onLayout={arrangeNodes}
           onUndo={undoCanvas}
           onRedo={redoCanvas}
-          onBrowseAssets={() => handleUploadRequest()}
-          onUpload={() => {
-            handleUploadRequest();
-            setAssetUploadOpen(true);
-          }}
+          onBrowseAssets={handleUploadRequest}
+          onUpload={uploadLocalAsset}
           onDelete={() => deleteNodes(new Set(selectedNodeIds))}
           onClear={() => setClearConfirmOpen(true)}
           onCanvasToolChange={setCanvasTool}

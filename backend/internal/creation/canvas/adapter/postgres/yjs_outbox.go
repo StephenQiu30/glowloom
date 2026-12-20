@@ -15,7 +15,10 @@ import (
 // the relay rejects bare collaboration payloads before publishing them.
 func collaborationCommitted(tx *gorm.DB, actor identity.Principal, documentID, projectID, epoch uuid.UUID, seq, revision int64) error {
 	const topic = "glowloom.canvas.collaboration_committed"
-	eventID := uuid.New()
+	eventID, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
 	payload, err := json.Marshal(map[string]any{
 		"event_id": eventID, "event_type": topic, "occurred_at": time.Now().UTC(),
 		"org_id": actor.OrgID, "project_id": projectID,

@@ -145,12 +145,17 @@ LIMIT ?) retained`, maxMediaReferenceFacts+1).Scan(&budget).Error; err != nil {
 		return false, err
 	}
 	for _, row := range versions {
-		// Position patches cannot introduce assets. Their immutable full anchor
-		// is checked by this same scan; a broken reference must fail closed.
+		// The immutable full anchor is checked by this same scan. Include
+		// any retained text versions and fail closed on a broken reference.
 		if row.IsPosition {
 			var patch positionVersion
-			if !row.HasAnchor || decodeReferenceJSON(row.DocumentJSON, &patch) != nil || len(patch.Moves) == 0 {
+			if !row.HasAnchor || decodeReferenceJSON(row.DocumentJSON, &patch) != nil || !patch.validChanges() {
 				return false, domain.ErrInvalidCommand
+			}
+			for _, edit := range patch.Texts {
+				if found, err := nodeMediaReference("", nil, edit.Config, asset); err != nil || found {
+					return found, err
+				}
 			}
 			continue
 		}

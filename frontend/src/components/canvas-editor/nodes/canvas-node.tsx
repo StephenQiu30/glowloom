@@ -92,7 +92,10 @@ import {
   type CanvasNodeImage,
   type CanvasNodeText,
 } from "../types/canvas.ts";
-import type { CanvasWriteBaseline } from "../types/canvas-document-integration.ts";
+import type {
+  CanvasOperationSlot,
+  CanvasWriteBaseline,
+} from "../types/canvas-document-integration.ts";
 import type {
   CanvasNodeContext,
   CanvasPluginHost,
@@ -124,7 +127,11 @@ type CanvasNodeProps = {
   isSingleSelection?: boolean;
   onStickyNoteChange?: (nodeID: string, patch: NoteSetting) => void;
   readOnly?: boolean;
-  acceptContent?: (value: string, document: RichTextDocument) => boolean;
+  acceptContent?: (
+    value: string,
+    document: RichTextDocument,
+    nodeID: string,
+  ) => boolean;
   collaboration?: import("@glowloom/canvas/model").NodeTextBinding;
   data: CanvasNodeData;
   scale: number;
@@ -137,11 +144,13 @@ type CanvasNodeProps = {
   showPanel: boolean;
   isMobile?: boolean;
   panelBoundary?: HTMLElement | null;
+  panelPortal?: HTMLElement | null;
   panelSide?: "top" | "bottom";
   editInside?: boolean;
   panelPadding?: ReturnType<typeof generatorInsets>;
   compactPanel?: boolean;
   onPanelOpen?: (nodeId: string) => void;
+  registerTextEditor?: (nodeId: string) => () => void;
   connectionTypes?: { input: boolean; output: boolean };
   showImageInfo: boolean;
   mentionReferences?: CanvasResourceReference[];
@@ -150,6 +159,7 @@ type CanvasNodeProps = {
   renderPanel?: (node: CanvasNodeData) => ReactNode;
   onPanelClose?: (nodeId: string) => void;
   renderNodeContent?: (node: CanvasNodeData) => ReactNode;
+  operationStatus?: CanvasOperationSlot | null;
   groupChildCount?: number;
   isGroupDropTarget?: boolean;
   batchExpanded?: boolean;
@@ -246,7 +256,7 @@ function isNodePanelControl(
 
 export const CanvasNode = React.memo(function CanvasNode({
   readOnly = false,
-  acceptContent,
+  acceptContent: admitContent,
   collaboration,
   data,
   displayName,
@@ -260,11 +270,13 @@ export const CanvasNode = React.memo(function CanvasNode({
   showPanel,
   isMobile = false,
   panelBoundary,
+  panelPortal,
   panelSide = "bottom",
   editInside,
   panelPadding,
   compactPanel = false,
   onPanelOpen,
+  registerTextEditor,
   connectionTypes,
   showImageInfo,
   mentionReferences = [],
@@ -272,6 +284,7 @@ export const CanvasNode = React.memo(function CanvasNode({
   renderPanel,
   onPanelClose,
   renderNodeContent,
+  operationStatus,
   groupChildCount = 0,
   isGroupDropTarget = false,
   batchExpanded = false,
@@ -303,6 +316,13 @@ export const CanvasNode = React.memo(function CanvasNode({
   onSelectReference,
   onContextMenu,
 }: CanvasNodeProps) {
+  const acceptContent = useMemo(
+    () =>
+      admitContent &&
+      ((value: string, content: RichTextDocument) =>
+        admitContent(value, content, data.id)),
+    [admitContent, data.id],
+  );
   const nodeElement = useRef<HTMLDivElement>(null);
   const restorePanelFocus = useRef(true);
   const selectedForFocus = useRef(isSelected);
@@ -320,6 +340,11 @@ export const CanvasNode = React.memo(function CanvasNode({
     [pluginHost, data, theme, scale, isSelected],
   );
   const [isEditingContent, setIsEditingContent] = useState(false);
+  const [operationHeading, setOperationHeading] =
+    useState<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    if (isEditingContent) return registerTextEditor?.(data.id);
+  }, [isEditingContent, data.id, registerTextEditor]);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState({
     source: data.title,
@@ -644,6 +669,12 @@ export const CanvasNode = React.memo(function CanvasNode({
                   </Button>
                 )}
                 <CanvasColorTagMarks tags={data.metadata?.colorTags} />
+                {operationStatus && (
+                  <span
+                    ref={setOperationHeading}
+                    className="pointer-events-none flex max-w-2/3 min-w-0 shrink-0 empty:hidden"
+                  />
+                )}
                 <span className="flex-1" />
                 {isSelected && onColorTagChange && (
                   <CanvasColorTags
@@ -817,6 +848,18 @@ export const CanvasNode = React.memo(function CanvasNode({
                     groupChildCount={groupChildCount}
                   />
                 )}
+                {operationStatus && (
+                  <div
+                    data-canvas-operation
+                    className="pointer-events-none absolute inset-0 rounded-[inherit]"
+                  >
+                    {operationStatus(
+                      headingObscured || isEditingTitle
+                        ? null
+                        : operationHeading,
+                    )}
+                  </div>
+                )}
               </div>
 
               {data.type === CanvasNodeType.Text &&
@@ -977,7 +1020,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             side={panelSide}
             align="center"
             sideOffset={GENERATOR_GAP}
-            portalContainer={panelBoundary ?? undefined}
+            portalContainer={panelPortal ?? panelBoundary ?? undefined}
             collisionBoundary={panelBoundary ?? undefined}
             collisionPadding={panelPadding ?? generatorInsets(768, true)}
             hideWhenDetached

@@ -47,6 +47,78 @@ export function connectionFlowTexture(stops = CONNECTION_FLOW_STOPS) {
   return pixels;
 }
 
+export type ConnectionFlowView = {
+  width: number;
+  height: number;
+  dpr: number;
+  x: number;
+  y: number;
+  zoom: number;
+};
+
+/** Each segment repeats both endpoints for its six vertices. Read them
+ * once on mesh changes, never once per animation frame. */
+export function connectionFlowBounds(vertices: Float32Array) {
+  let left = Infinity,
+    top = Infinity,
+    right = -Infinity,
+    bottom = -Infinity;
+  for (let i = 0; i < vertices.length; i += 54) {
+    left = Math.min(left, vertices[i], vertices[i + 2]);
+    top = Math.min(top, vertices[i + 1], vertices[i + 3]);
+    right = Math.max(right, vertices[i], vertices[i + 2]);
+    bottom = Math.max(bottom, vertices[i + 1], vertices[i + 3]);
+  }
+  return { left, top, right, bottom };
+}
+
+/** Keep the original screen-space raster grid. Outward rounding in blocks
+ * avoids resizing the backing buffer for every small change to a curve. */
+export function connectionFlowViewport(
+  bounds: ReturnType<typeof connectionFlowBounds>,
+  view: ConnectionFlowView,
+): ConnectionFlowView | null {
+  const { x, y, dpr, zoom, width, height } = view;
+  // The vertex shader extends each segment by 7 px along both axes.
+  const pad = 12;
+  const left = x + bounds.left * zoom - pad,
+    top = y + bounds.top * zoom - pad;
+  const right = x + bounds.right * zoom + pad,
+    bottom = y + bounds.bottom * zoom + pad;
+  if (
+    right <= 0 ||
+    bottom <= 0 ||
+    left >= width ||
+    top >= height ||
+    width <= 0 ||
+    height <= 0
+  )
+    return null;
+  // fwidth samples 2x2 fragments. Trim an even number of device pixels
+  // on each side, including at fractional DPR and odd viewport sizes.
+  const step = Math.ceil(32 * dpr) * 2;
+  const axis = (from: number, to: number, size: number) => {
+    const pixels = Math.max(1, Math.round(size * dpr));
+    const unit = size / pixels;
+    const start = Math.max(0, Math.floor(from / unit / step) * step);
+    const end = Math.min(
+      pixels,
+      Math.ceil(to / unit / step) * step + (pixels % 2),
+    );
+    return { offset: start * unit, size: (end - start) * unit };
+  };
+  const horizontal = axis(left, right, width);
+  const vertical = axis(top, bottom, height);
+  return {
+    x: x - horizontal.offset,
+    y: y - vertical.offset,
+    zoom,
+    dpr,
+    width: horizontal.size,
+    height: vertical.size,
+  };
+}
+
 /** World-space arc length uses the same 64/16 segment sampling as the reference. */
 export function connectionFlowMesh(path: string, fanout = false) {
   const values = path.replaceAll(/[MC,]/g, " ").trim().split(/\s+/).map(Number);

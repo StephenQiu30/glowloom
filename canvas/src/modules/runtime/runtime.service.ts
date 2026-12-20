@@ -43,6 +43,6 @@ export class RuntimeService {
       return this.positions.materialize(input, binaryUpdate);
     if (action === 'preparePositions')
       return this.positions.prepare(input, binaryUpdate);
-    return computeCandidate(action, input, binaryUpdate);
+    return computeCandidate(action, input, binaryUpdate, this.positions);
   }
 }

@@ -8,7 +8,11 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { connectionFlowMesh } from "./connection-flow-model.ts";
+import {
+  connectionFlowBounds,
+  connectionFlowMesh,
+  connectionFlowViewport,
+} from "./connection-flow-model.ts";
 import { createConnectionFlowSurface } from "./connection-flow-surface.ts";
 
 type FlowEntry = { path: string; element: SVGPathElement; fanout: boolean };
@@ -72,13 +76,31 @@ export function ConnectionFlowLayer({
       container = containerRef.current;
     if (!registry || !canvas || !foreign || !container) return;
     let surface: ReturnType<typeof createConnectionFlowSurface> | undefined;
+    let extent: ReturnType<typeof connectionFlowBounds> | undefined;
+    let idle: number | null = null;
     let frame: number | null = null,
       dirty = true,
       failed = false;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const cancel = () => {
+      if (idle !== null) window.cancelIdleCallback(idle);
+      idle = null;
       if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
+    };
+    const suspend = () => {
+      cancel();
+      if (canvas.dataset.rendering !== "suspended") {
+        surface?.clear();
+        canvas.dataset.rendering = "suspended";
+      }
+    };
+    const fail = () => {
+      failed = true;
+      canvas.dataset.rendering = surface ? "failed" : "unavailable";
+      surface?.clear();
+      surface?.dispose();
+      surface = undefined;
     };
     const schedule = () => {
       if (failed) return;
@@ -88,14 +110,25 @@ export function ConnectionFlowLayer({
         motion.matches ||
         registry.entries.size === 0
       ) {
-        cancel();
-        if (canvas.dataset.rendering !== "suspended") {
-          surface?.clear();
-          canvas.dataset.rendering = "suspended";
-        }
-        return;
+        return suspend();
       }
-      if (frame === null) frame = requestAnimationFrame(draw);
+      if (idle !== null || frame !== null) return;
+      // The SVG baseline already follows the pointer. Give the drop a
+      // chance to paint before allocating the first WebGL context.
+      if (!surface && typeof window.requestIdleCallback === "function") {
+        idle = window.requestIdleCallback(
+          () => {
+            idle = null;
+            try {
+              surface = createConnectionFlowSurface(canvas);
+            } catch {
+              return fail();
+            }
+            schedule();
+          },
+          { timeout: 120 },
+        );
+      } else frame = requestAnimationFrame(draw);
     };
     const draw = (timestamp: number) => {
       frame = null;
@@ -105,16 +138,6 @@ export function ConnectionFlowLayer({
         if (matrix && matrix.a > 0) {
           surface ??= createConnectionFlowSurface(canvas);
           const bounds = container.getBoundingClientRect();
-          const x = matrix.e - bounds.left,
-            y = matrix.f - bounds.top,
-            zoom = matrix.a;
-          const transform = `matrix(${1 / zoom},0,0,${1 / zoom},${-x / zoom},${-y / zoom})`;
-          if (foreign.getAttribute("transform") !== transform)
-            foreign.setAttribute("transform", transform);
-          if (foreign.getAttribute("width") !== String(bounds.width))
-            foreign.setAttribute("width", String(bounds.width));
-          if (foreign.getAttribute("height") !== String(bounds.height))
-            foreign.setAttribute("height", String(bounds.height));
           // Node dragging paints SVG paths directly between React commits.
           // Sample that same geometry so the raster trail never follows a stale curve.
           for (const entry of registry.entries.values()) {
@@ -124,7 +147,7 @@ export function ConnectionFlowLayer({
               dirty = true;
             }
           }
-          if (dirty) {
+          if (dirty || !extent) {
             const meshes = [...registry.entries.values()].map((entry) =>
               connectionFlowMesh(entry.path, entry.fanout),
             );
@@ -137,26 +160,34 @@ export function ConnectionFlowLayer({
               offset += mesh.length;
             }
             surface.upload(vertices);
+            extent = connectionFlowBounds(vertices);
             dirty = false;
           }
-          surface.render(
-            {
-              width: bounds.width,
-              height: bounds.height,
-              dpr: window.devicePixelRatio || 1,
-              x,
-              y,
-              zoom,
-            },
-            timestamp,
-          );
-          if (canvas.dataset.rendering !== "running")
+          const view = connectionFlowViewport(extent, {
+            width: bounds.width,
+            height: bounds.height,
+            dpr: window.devicePixelRatio || 1,
+            x: matrix.e - bounds.left,
+            y: matrix.f - bounds.top,
+            zoom: matrix.a,
+          });
+          if (!view) return suspend();
+          const { x, y, zoom } = view;
+          const transform = `matrix(${1 / zoom},0,0,${1 / zoom},${-x / zoom},${-y / zoom})`;
+          if (foreign.getAttribute("transform") !== transform)
+            foreign.setAttribute("transform", transform);
+          if (foreign.getAttribute("width") !== String(view.width))
+            foreign.setAttribute("width", String(view.width));
+          if (foreign.getAttribute("height") !== String(view.height))
+            foreign.setAttribute("height", String(view.height));
+          if (
+            surface.render(view, timestamp) &&
+            canvas.dataset.rendering !== "running"
+          )
             canvas.dataset.rendering = "running";
         }
       } catch {
-        failed = true;
-        canvas.dataset.rendering = surface ? "failed" : "unavailable";
-        surface?.clear();
+        return fail();
       }
       schedule();
     };
@@ -172,12 +203,18 @@ export function ConnectionFlowLayer({
     };
     wakeRef.current = schedule;
     registry.listeners.add(invalidate);
+    const resize =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(schedule)
+        : undefined;
+    resize?.observe(container);
     document.addEventListener("visibilitychange", schedule);
     motion.addEventListener("change", schedule);
     canvas.addEventListener("webglcontextlost", contextLost);
     schedule();
     return () => {
       cancel();
+      resize?.disconnect();
       wakeRef.current = null;
       registry.listeners.delete(invalidate);
       document.removeEventListener("visibilitychange", schedule);

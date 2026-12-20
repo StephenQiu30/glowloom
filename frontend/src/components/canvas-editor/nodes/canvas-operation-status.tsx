@@ -1,23 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import useSWR from "swr";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { createPortal } from "react-dom";
+import { useCanvasGenerationTask } from "@/components/generation/use-canvas-generation-task";
 import { GenerationPlaceholder } from "@/components/generation/generation-placeholder";
-import { getOperation } from "@/api/operations";
 import {
   activeTask,
   generationStatusLabel,
   taskLabels,
-  requireTask,
   type Task,
 } from "@/components/generation/contracts";
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ResultMediaPreview } from "@/components/generation/result-media-preview";
 import { isProjectID } from "@/components/projects/project";
 import { Button } from "@/components/ui/button";
-import { RequestError } from "@/lib/request";
+
+const idle = () => undefined;
+const noSubscription = () => () => {};
 
 export function CanvasOperationStatus(props: {
   projectID: string;
@@ -25,11 +26,17 @@ export function CanvasOperationStatus(props: {
   nodeID: string;
   operationID: string;
   identity: string;
+  overlay?: boolean;
+  heading?: HTMLSpanElement | null;
   frozen?: boolean;
+  client?: Pick<
+    CanvasYjsLiveSession,
+    "subscribePresence" | "getLocalActivity" | "getPresence"
+  >;
   reviewCandidate?: boolean;
   currentAsset?: string;
   onDismiss?: (nodeID: string, operationID: string) => void;
-  onStopped?: () => void;
+  onStopped?: (nodeID: string, operationID: string) => void;
   onCompleted?: (
     nodeID: string,
     operationID: string,
@@ -38,7 +45,7 @@ export function CanvasOperationStatus(props: {
 }) {
   return (
     <OperationStatus
-      key={`${props.identity}/${props.projectID}/${props.operationID}`}
+      key={`${props.identity}/${props.projectID}/${props.canvasID}/${props.nodeID}/${props.operationID}`}
       {...props}
     />
   );
@@ -50,35 +57,52 @@ function OperationStatus({
   nodeID,
   operationID,
   identity,
-  frozen,
+  overlay,
+  heading,
+  client,
+  frozen: pending,
   reviewCandidate,
   currentAsset,
   onDismiss,
   onStopped,
   onCompleted,
 }: Parameters<typeof CanvasOperationStatus>[0]) {
-  const query = useSWR(
-    ["operation", identity, projectID, operationID],
-    async () => {
-      const task = requireTask(
-        await getOperation({ id: operationID, project_id: projectID }),
-        projectID,
-      );
-      if (
-        task.id !== operationID ||
-        task.source?.canvas_id !== canvasID ||
-        task.source.node_id !== nodeID
-      )
-        throw new RequestError("invalid_receipt");
-      return task;
-    },
-    {
-      shouldRetryOnError: false,
-      refreshInterval: (task) => (activeTask(task?.status) ? 3000 : 0),
-    },
-  );
+  const query = useCanvasGenerationTask({
+    identity,
+    projectID,
+    canvasID,
+    nodeID,
+    operationID,
+  });
   const completed = useRef(false);
   const task = query.data;
+  // Drag previews are intentionally independent of React's persisted graph.
+  // Only a ready result observes the reason for waiting, never pointer coordinates.
+  const watching = task?.status === "completed" ? client : undefined;
+  const waitingFor = useSyncExternalStore(
+    watching?.subscribePresence ?? noSubscription,
+    () => {
+      if (!watching) return;
+      const activity = watching.getLocalActivity();
+      if (activity?.kind === "edit") return "editing" as const;
+      if (activity && activity.kind !== "select") return "release" as const;
+      if (
+        watching
+          .getPresence()
+          .some(
+            (peer) =>
+              peer.writable &&
+              peer.activity &&
+              peer.activity.kind !== "select" &&
+              peer.activity.nodeIds.includes(nodeID),
+          )
+      )
+        return "peer" as const;
+    },
+    idle,
+  );
+  const frozen = !!pending || !!waitingFor;
+  const stopped = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (
       !onStopped ||
@@ -86,15 +110,21 @@ function OperationStatus({
       !["manual", "failed", "cancelled"].includes(task.status)
     )
       return;
-    const message = generationStatusLabel(task);
-    if (
-      task.status === "cancelled" ||
-      (task.status === "manual" && message === taskLabels.manual)
-    )
-      toast.info(message, { id: `canvas-operation:${task.id}` });
-    else toast.error(message, { id: `canvas-operation:${task.id}` });
-    onStopped();
-  }, [onStopped, task]);
+    const unresolved = task.status === "manual" && !task.failure_code;
+    const outcome = unresolved ? "waiting" : task.status;
+    if (stopped.current === outcome) return;
+    stopped.current = outcome;
+    if (task.requested_by_me !== false) {
+      const message = generationStatusLabel(task);
+      if (
+        task.status === "cancelled" ||
+        (task.status === "manual" && message === taskLabels.manual)
+      )
+        toast.info(message, { id: `canvas-operation:${task.id}` });
+      else toast.error(message, { id: `canvas-operation:${task.id}` });
+    }
+    if (!unresolved) onStopped(nodeID, operationID);
+  }, [onStopped, task, nodeID, operationID]);
   const candidate =
     reviewCandidate && task?.status === "completed"
       ? task.outputs?.find(
@@ -105,9 +135,14 @@ function OperationStatus({
         )?.media_asset_id
       : undefined;
   const alreadyAdopted = !!candidate && currentAsset === candidate;
+  const peerDelivery =
+    task?.status === "completed" &&
+    task.requested_by_me === false &&
+    !reviewCandidate;
   useEffect(() => {
-    if (alreadyAdopted && !completed.current) onDismiss?.(nodeID, operationID);
-  }, [alreadyAdopted, onDismiss, nodeID, operationID]);
+    if ((alreadyAdopted || peerDelivery) && !completed.current)
+      onDismiss?.(nodeID, operationID);
+  }, [alreadyAdopted, peerDelivery, onDismiss, nodeID, operationID]);
   const [chosen, setChosen] = useState<string>();
   const needsChoice =
     reviewCandidate &&
@@ -116,6 +151,7 @@ function OperationStatus({
   useEffect(() => {
     if (
       task?.status !== "completed" ||
+      peerDelivery ||
       alreadyAdopted ||
       needsChoice ||
       frozen ||
@@ -135,6 +171,7 @@ function OperationStatus({
       });
   }, [
     task,
+    peerDelivery,
     frozen,
     alreadyAdopted,
     needsChoice,
@@ -158,6 +195,7 @@ function OperationStatus({
             : task?.status === "manual"
               ? generationStatusLabel(task)
               : "");
+  if (peerDelivery) return null;
   if (
     !problem &&
     reviewCandidate &&
@@ -173,7 +211,7 @@ function OperationStatus({
     return (
       <div
         data-canvas-no-drag
-        className="flex h-full flex-col items-center justify-center gap-2"
+        className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <ResultMediaPreview
@@ -200,22 +238,37 @@ function OperationStatus({
       </div>
     );
   }
+  if (
+    !problem &&
+    (!task || activeTask(task.status) || task.status === "completed")
+  ) {
+    const status = (
+      <GenerationPlaceholder
+        task={task ?? null}
+        waitingFor={waitingFor}
+        inline={overlay}
+      />
+    );
+    if (!overlay) return status;
+    // The body keeps its editor / video and the task keeps one subscription,
+    // even while the heading is temporarily hidden or being renamed.
+    return heading ? (
+      createPortal(status, heading)
+    ) : (
+      <div className="absolute right-2 bottom-2 max-w-full">{status}</div>
+    );
+  }
   return (
     <>
       {problem && (
         <FeedbackToast
           message={problem}
           action={{
-            label: "重试",
+            label: deliveryError ? "重新载入" : "重新查询",
             onClick: () =>
               deliveryError ? setDeliveryError("") : void query.mutate(),
           }}
         />
-      )}
-      {problem ? (
-        <Skeleton className="size-full animate-none rounded-[inherit]" />
-      ) : (
-        <GenerationPlaceholder />
       )}
     </>
   );

@@ -103,6 +103,29 @@ it("八个缩放热区仅右下角有可见标记，缩放画布后仍保持屏�
   expect(Number.parseFloat(corner.style.width) * 0.5).toBe(24);
   expect(Number.parseFloat(edge.style.width) * 0.5).toBe(10);
 });
+it("排队、运行和结束都保留播放中的同一个视频元素", () => {
+  const p = props();
+  const data = {
+    ...p.data,
+    type: CanvasNodeType.Video,
+    metadata: { content: "https://media.test/clip.mp4" },
+  };
+  const view = render(<CanvasNode {...p} data={data} />);
+  const video = view.container.querySelector("video");
+  expect(video).not.toBeNull();
+  for (const status of ["排队中", "正在生成", null]) {
+    view.rerender(
+      <CanvasNode
+        {...p}
+        data={data}
+        operationStatus={status ? () => status : null}
+      />,
+    );
+    expect(view.container.querySelector("video")).toBe(video);
+    if (status) expect(screen.getByText(status)).toBeTruthy();
+    else expect(screen.queryByText("正在生成")).toBeNull();
+  }
+});
 it("视频键盘缩放保持比例，文本缩小不低于最小尺寸", () => {
   const p = props();
   const view = render(

@@ -2,17 +2,16 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -45,7 +44,7 @@ func (s *ScopeStore) LoadRequestScopeFacts(ctx context.Context, actor identity.P
 			return err
 		}
 		var err error
-		facts, err = NewScopeStore(tx, s.actors).LoadScopeFacts(ctx, actor.ID, scope)
+		facts, err = s.lockScopeFacts(ctx, tx, actor.ID, scope)
 		return err
 	})
 	return facts, err
@@ -61,47 +60,46 @@ func NewScopeStore(db *gorm.DB, actors ActorAccessFactory) *ScopeStore {
 func (s *ScopeStore) LoadScopeFacts(ctx context.Context, actor, scope uuid.UUID) (application.ScopeFacts, error) {
 	var facts application.ScopeFacts
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.actors(tx).CheckActive(ctx, actor); err != nil {
-			return err
-		}
-		facts.ActorAvailable = true
-		lock := clause.Locking{Strength: "SHARE"}
-		err := tx.Table("workspace.creation_scope").Select("id, kind, owner_user_id, team_id, physical_scope_id").
-			Where("id = ?", scope).Clauses(lock).Take(&facts.Scope).Error
-		if err != nil {
-			return scopeFactsError("read creation scope", err)
-		}
-		if facts.Scope.Kind == "personal" {
-			return nil
-		}
-		if facts.Scope.TeamID == nil {
-			return workspacesource.ErrScopeNotFound
-		}
-		var team struct {
-			Status            string
-			GovernanceBlocked bool
-		}
-		err = tx.Table("workspace.team").Select("status, governance_blocked").
-			Where("id = ?", *facts.Scope.TeamID).Clauses(lock).Take(&team).Error
-		if err != nil {
-			return scopeFactsError("read scope team", err)
-		}
-		facts.TeamStatus, facts.GovernanceBlocked = team.Status, team.GovernanceBlocked
-		var member struct{ Status, Role string }
-		err = tx.Table("workspace.team_member").Select("status, role").
-			Where("team_id = ? AND user_id = ?", *facts.Scope.TeamID, actor).Clauses(lock).Take(&member).Error
-		if err != nil {
-			return scopeFactsError("read scope membership", err)
-		}
-		facts.MemberStatus, facts.MemberRole = member.Status, member.Role
-		return nil
+		var err error
+		facts, err = s.lockScopeFacts(ctx, tx, actor, scope)
+		return err
 	})
 	return facts, err
 }
 
-func scopeFactsError(operation string, err error) error {
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return workspacesource.ErrScopeNotFound
+func (s *ScopeStore) lockScopeFacts(ctx context.Context, tx *gorm.DB, actor, scope uuid.UUID) (application.ScopeFacts, error) {
+	var facts application.ScopeFacts
+	if err := s.actors(tx).CheckActive(ctx, actor); err != nil {
+		return facts, err
 	}
-	return fmt.Errorf("%s: %w", operation, err)
+	// Each locked row supplies the key of the next lookup. Retain the
+	// scope → team → membership lock order in one database round trip.
+	var row struct {
+		domain.Scope                         `gorm:"embedded"`
+		TeamStatus, MemberStatus, MemberRole string
+		GovernanceBlocked                    bool
+	}
+	read := tx.Raw(`WITH selected AS MATERIALIZED (
+ SELECT id,kind,owner_user_id,team_id,physical_scope_id FROM workspace.creation_scope WHERE id=? FOR SHARE
+), locked_team AS MATERIALIZED (
+ SELECT t.id,t.status,t.governance_blocked FROM selected s
+ JOIN workspace.team t ON t.id=s.team_id WHERE s.kind='team' FOR SHARE OF t
+), membership AS MATERIALIZED (
+ SELECT m.team_id,m.status,m.role FROM locked_team t
+ JOIN workspace.team_member m ON m.team_id=t.id AND m.user_id=? FOR SHARE OF m
+)
+SELECT s.*,t.status AS team_status,t.governance_blocked,m.status AS member_status,m.role AS member_role
+FROM selected s LEFT JOIN locked_team t ON t.id=s.team_id LEFT JOIN membership m ON m.team_id=t.id
+WHERE s.kind='personal' OR m.team_id IS NOT NULL`, scope, actor).Scan(&row)
+	if read.Error != nil {
+		return facts, fmt.Errorf("lock creation scope and membership: %w", read.Error)
+	}
+	if read.RowsAffected != 1 {
+		return facts, workspacesource.ErrScopeNotFound
+	}
+	return application.ScopeFacts{
+		Scope: row.Scope, ActorAvailable: true,
+		TeamStatus: row.TeamStatus, GovernanceBlocked: row.GovernanceBlocked,
+		MemberStatus: row.MemberStatus, MemberRole: row.MemberRole,
+	}, nil
 }

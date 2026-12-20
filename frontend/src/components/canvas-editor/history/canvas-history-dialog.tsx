@@ -12,6 +12,7 @@ import {
   requireTask,
 } from "@/components/generation/contracts";
 import { ProjectMediaPreview } from "@/components/media/project-media";
+import { GenerationStatusBadge } from "@/components/generation/generation-placeholder";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -342,6 +343,8 @@ function HistoryItem({
             </Button>
           ))}
         </div>
+      ) : activeTask(item.status) ? (
+        <GenerationStatusBadge task={item} />
       ) : (
         <span className="px-1 text-xs text-muted-foreground">
           {generationStatusLabel(item)}

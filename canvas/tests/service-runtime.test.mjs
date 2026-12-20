@@ -503,6 +503,54 @@ test('explicit undo creates a new shared lifetime; late edits cannot touch resto
   late.destroy();
 });
 
+test('ordinary admission leaves legacy annotation labels untouched on a pure translation', async () => {
+  const req = request();
+  const ids = Array.from({length: 102}, () => randomUUID());
+  req.document.nodes = ids.map(id => ({
+    id,
+    node_type: 'text',
+    node_action: 'resource',
+    title: id,
+    x: 0,
+    y: 0,
+    z_index: 0,
+    parent_id: null,
+    config: {text: 'AB', format: 'plain', format_version: 1},
+  }));
+  req.document.edges = ids.slice(1).map(target => ({
+    id: randomUUID(),
+    edge_type: 'annotation',
+    source_node_id: ids[0],
+    target_node_id: target,
+  }));
+  const initial = await computeCandidate('initialize', req);
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, Buffer.from(initial.state, 'base64'));
+    const vector = Y.encodeStateVector(doc);
+    const before = readCanvasDocument(doc);
+    const after = structuredClone(before);
+    after.graph.nodes[0].position = {x: 120, y: 12};
+    applyCanvasChanges(doc, before, after);
+    const update = Y.encodeStateAsUpdate(doc, vector);
+    const moved = await computeCandidate('prepare', {
+      ...req,
+      state: initial.state,
+      updateId: randomUUID(),
+      update: Buffer.from(update).toString('base64'),
+      payloadHash: digest(update),
+    });
+    assert.equal(moved.graphHash, digest(canonicalJson(after)));
+    assert.deepEqual(moved.projection.edges, initial.projection.edges);
+    assert.deepEqual(
+      moved.projection.nodes.map(n => n.config),
+      initial.projection.nodes.map(n => n.config),
+    );
+  } finally {
+    doc.destroy();
+  }
+});
+
 test('actual editor node-reference labels survive concurrent connections and removals', async () => {
   const req = request(),
     target = randomUUID(),

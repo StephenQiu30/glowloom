@@ -42,6 +42,8 @@ func YjsProjectionOperations(before domain.Document, after DocumentDTO) ([]domai
 type YjsProjection struct {
 	Operations []domain.Operation
 	Outcome    domain.OperationOutcome
+	// TotalNodes preserves the audit count for a projection over a locked subset.
+	TotalNodes int
 }
 
 // EvaluateYjsProjection checks the reconstructed graph once, before persistence.

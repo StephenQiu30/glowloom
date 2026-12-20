@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import { cn } from "cn";
 import useSWR from "swr";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import { LocateFixed } from "lucide-react";
 import { listTeamMembers, teamMemberAvatar } from "@/api/identity";
 import { getMyAvatar } from "@/api/media";
 import { useOptionalSession } from "@/components/auth/session";
@@ -49,12 +50,19 @@ import type {
   YjsPeer,
 } from "@/components/canvas/yjs-live-session";
 
-export const canvasActivityLabels: Record<CanvasActivity["kind"], string> = {
-  select: "已选中",
-  move: "正在移动",
-  resize: "正在调整尺寸",
-  edit: "正在编辑",
-  connect: "正在连线",
+import {
+  activityPriority,
+  activityTargets,
+  activityTargetName,
+  canvasActivityLabels,
+  presenceColors,
+  type ActivityNodes,
+  type CanvasActivityControls,
+} from "./lib/canvas-activities";
+
+type Navigation = {
+  nodes?: ActivityNodes;
+  onLocate?: CanvasActivityControls["locate"];
 };
 
 /** Presence is a list of connections; the toolbar represents people. */
@@ -72,28 +80,30 @@ export function participantUserIDs(
   ];
 }
 
-type Context = {
+type DirectoryContext = {
   actor: API.MeView;
   scopeID: string;
   sessionID: string;
   requestGeneration: string;
   teamID?: string;
   userIDs: string[];
-  activityByUser: ReadonlyMap<string, YjsPeer>;
-  editorCapacity?: CanvasEditorCapacity;
-  writable?: boolean;
-  localActivity?: CanvasActivity | null;
 };
+type Context = DirectoryContext &
+  Navigation & {
+    color: (id: string) => string;
+    profile: ReturnType<typeof useParticipantDirectory>;
+    activityByUser: ReadonlyMap<string, YjsPeer>;
+    editorCapacity?: CanvasEditorCapacity;
+    writable?: boolean;
+    localActivity?: CanvasActivity | null;
+  };
 type Person = { id: string; name: string; assetID: string };
 
-export function useCanvasParticipant(
-  id: string,
-  context: Context,
-  loadAvatar = true,
-) {
-  const self = id === context.actor.id;
-  const profile = useSWR(
-    context.teamID
+// Cursor labels and gesture badges mount and unmount throughout a drag.
+// Keep directory revalidation with the roster, keyed by membership and scope.
+function useParticipantDirectory(context: DirectoryContext | null) {
+  return useSWR(
+    context?.teamID && context.userIDs.length > 1
       ? [
           "canvas-participants",
           context.actor.id,
@@ -105,13 +115,14 @@ export function useCanvasParticipant(
         ]
       : null,
     async () => {
-      const wanted = new Set(context.userIDs);
       const people: Record<string, Person> = {};
+      if (!context?.teamID) return people;
+      const wanted = new Set(context.userIDs.slice(1));
       let cursor: string | undefined;
       const visited = new Set<string>();
       do {
         const page = await listTeamMembers({
-          id: context.teamID!,
+          id: context.teamID,
           limit: 100,
           status: "active",
           cursor,
@@ -137,6 +148,15 @@ export function useCanvasParticipant(
       keepPreviousData: false,
     },
   );
+}
+
+export function useCanvasParticipant(
+  id: string,
+  context: Context,
+  loadAvatar = true,
+) {
+  const self = id === context.actor.id;
+  const { profile } = context;
   const person: Person = self
     ? {
         id,
@@ -231,6 +251,11 @@ function ParticipantAvatar({ id, context }: { id: string; context: Context }) {
 
 function ParticipantRow({ id, context }: { id: string; context: Context }) {
   const profile = useCanvasParticipant(id, context);
+  const peer = context.activityByUser.get(id);
+  const target =
+    !profile.self && peer && context.nodes && context.onLocate
+      ? activityTargetName(activityTargets(peer, context.nodes))
+      : "";
   return (
     <Item role="listitem" size="xs" className="min-h-11 flex-nowrap">
       <ItemMedia>
@@ -245,6 +270,11 @@ function ParticipantRow({ id, context }: { id: string; context: Context }) {
             {profile.self ? "（你）" : ""}
           </span>
         </ItemTitle>
+        {target && (
+          <ItemDescription className="truncate" title={target}>
+            {target}
+          </ItemDescription>
+        )}
         {profile.loading && (
           <ItemDescription role="status">正在读取参与者信息…</ItemDescription>
         )}
@@ -267,9 +297,35 @@ function ParticipantRow({ id, context }: { id: string; context: Context }) {
         )}
       </ItemContent>
       <ItemActions className="shrink-0">
-        <Badge variant="secondary">{profile.detail}</Badge>
+        <Badge variant="secondary">
+          <ParticipantMark color={context.color(id)} />
+          {profile.detail}
+        </Badge>
+        {peer && target && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="max-sm:size-11 [@media(pointer:coarse)]:size-11"
+            title="定位到画布"
+            aria-label={`定位到${profile.name}的${target}`}
+            onClick={() => context.onLocate?.(peer.clientId)}
+          >
+            <LocateFixed />
+          </Button>
+        )}
       </ItemActions>
     </Item>
+  );
+}
+
+export function ParticipantMark({ color }: { color: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="size-1.5 shrink-0 rounded-full"
+      style={{ backgroundColor: color }}
+    />
   );
 }
 
@@ -309,6 +365,23 @@ function Participants({
 }) {
   // Both queries partition private data by actor, session, scope and generation.
   const titleID = useId();
+  const [open, setOpen] = useState(false);
+  const roster = (
+    <Roster
+      ids={ids}
+      context={
+        context.onLocate
+          ? {
+              ...context,
+              onLocate: (clientID) => {
+                context.onLocate?.(clientID);
+                setOpen(false);
+              },
+            }
+          : context
+      }
+    />
+  );
   const shown = showSelf ? ids : ids.filter((id) => id !== context.actor.id);
   if (!shown.length) return null;
   const maximum = compact ? 1 : 3;
@@ -339,7 +412,7 @@ function Participants({
   );
   if (compact) {
     return (
-      <Sheet>
+      <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent
           side="bottom"
@@ -354,13 +427,13 @@ function Participants({
               查看在线协作者和项目编辑席位。
             </SheetDescription>
           </SheetHeader>
-          <Roster ids={ids} context={context} />
+          {roster}
         </SheetContent>
       </Sheet>
     );
   }
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         align="end"
@@ -368,10 +441,10 @@ function Participants({
         aria-labelledby={titleID}
         data-canvas-no-zoom
         data-canvas-shortcuts-ignore
-        className="max-w-[calc(100dvw-2rem)]"
+        className="w-84 max-w-[calc(100dvw-2rem)]"
       >
         <PopoverTitle id={titleID}>在线参与者 · {ids.length} 人</PopoverTitle>
-        <Roster ids={ids} context={context} />
+        {roster}
       </PopoverContent>
     </Popover>
   );
@@ -384,9 +457,11 @@ export function CanvasParticipants({
   connected,
   editorCapacity,
   writable,
+  nodes,
+  onLocate,
   showSelf = true,
   compact = false,
-}: {
+}: Navigation & {
   client: CanvasYjsLiveSession;
   actorID: string;
   scopeID: string;
@@ -406,7 +481,12 @@ export function CanvasParticipants({
     client.getLocalActivity,
     client.getLocalActivity,
   );
-  const context = useCanvasParticipantContext(actorID, scopeID, peers);
+  const context = useCanvasParticipantContext(
+    actorID,
+    scopeID,
+    connected ? peers : [],
+    writable,
+  );
   if (!connected)
     return showSelf ? (
       <span
@@ -423,7 +503,7 @@ export function CanvasParticipants({
       ids={context.userIDs}
       showSelf={showSelf}
       compact={compact}
-      context={{ ...context, editorCapacity, writable, localActivity }}
+      context={{ ...context, editorCapacity, localActivity, nodes, onLocate }}
     />
   );
 }
@@ -432,11 +512,25 @@ export function useCanvasParticipantContext(
   actorID: string,
   scopeID: string,
   peers: readonly YjsPeer[],
+  writable?: boolean,
 ): Context | null {
   const session = useOptionalSession();
   const { spaces } = useSpace();
-  if (!session || session.actor.id !== actorID) return null;
-  const space = spaces.find((item) => item.id === scopeID);
+  const userIDs = participantUserIDs(actorID, peers);
+  const directory =
+    session?.actor.id === actorID
+      ? {
+          actor: session.actor,
+          sessionID: session.session_id,
+          requestGeneration: `${getSessionGeneration()}:${getScopeGeneration()}`,
+          scopeID,
+          teamID:
+            spaces.find((item) => item.id === scopeID)?.team_id || undefined,
+          userIDs,
+        }
+      : null;
+  const profile = useParticipantDirectory(directory);
+  if (!directory) return null;
   const activityByUser = new Map<string, YjsPeer>();
   for (const peer of peers) {
     const current = activityByUser.get(peer.actorId);
@@ -451,7 +545,6 @@ export function useCanvasParticipantContext(
     )
       activityByUser.set(peer.actorId, peer);
   }
-  const userIDs = participantUserIDs(actorID, peers);
   const joined = new Map<string, string>();
   for (const peer of peers) {
     const previous = joined.get(peer.actorId);
@@ -464,18 +557,15 @@ export function useCanvasParticipantContext(
       (joined.get(first) ?? "").localeCompare(joined.get(second) ?? ""),
     );
   return {
-    actor: session.actor,
-    sessionID: session.session_id,
-    requestGeneration: `${getSessionGeneration()}:${getScopeGeneration()}`,
-    scopeID,
-    teamID: space?.team_id || undefined,
+    ...directory,
+    profile,
     userIDs: [actorID, ...others],
     activityByUser,
+    writable,
+    color: presenceColors(
+      userIDs.filter((id) =>
+        id === actorID ? writable : activityByUser.get(id)?.writable,
+      ),
+    ),
   };
-}
-
-export function activityPriority(peer: YjsPeer) {
-  if (peer.activity && peer.activity.kind !== "select") return 3;
-  if (peer.writable) return peer.activity ? 2 : 1;
-  return peer.activity ? 1 : 0;
 }

@@ -41,8 +41,10 @@ export function hiddenContainerMemberIDs(nodes: CanvasNodeData[]): Set<string> {
 export function selectedContainerRoots(
   nodes: CanvasNodeData[],
   selected: Set<string>,
+  byID: ReadonlyMap<string, CanvasNodeData> = new Map(
+    nodes.map((node) => [node.id, node]),
+  ),
 ): CanvasNodeData[] {
-  const byID = new Map(nodes.map((node) => [node.id, node]));
   return nodes.filter((node) => {
     if (!selected.has(node.id)) return false;
     let parent = node.metadata?.groupId;
@@ -138,8 +140,10 @@ export function setContainerBackground(
 export function visibleContainerSelection(
   nodes: CanvasNodeData[],
   selected: Set<string>,
+  byID: ReadonlyMap<string, CanvasNodeData> = new Map(
+    nodes.map((node) => [node.id, node]),
+  ),
 ): Set<string> {
-  const byID = new Map(nodes.map((node) => [node.id, node]));
   const visible = new Set<string>();
   for (const id of selected) {
     const node = byID.get(id);
@@ -156,5 +160,8 @@ export function visibleContainerSelection(
     }
     visible.add(target);
   }
-  return new Set(selectedContainerRoots(nodes, visible).map((node) => node.id));
+  if (visible.size < 2) return visible;
+  return new Set(
+    selectedContainerRoots(nodes, visible, byID).map((node) => node.id),
+  );
 }

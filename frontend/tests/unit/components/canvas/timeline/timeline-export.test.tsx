@@ -439,7 +439,10 @@ it("anchors settings at export and shows a compact cancellable notification duri
     "popover-content",
   );
   fireEvent.click(screen.getByRole("button", { name: "确认" }));
-  await screen.findByText("导出中...");
+  await screen.findByText("排队中");
+  const notice = screen.getByRole("region", { name: "时间线导出通知" });
+  expect(notice.querySelector('[data-slot="spinner"]')).toBeNull();
+  expect(notice.querySelector('svg[data-icon="inline-start"]')).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(
     (screen.getByRole("button", { name: "导出" }) as HTMLButtonElement)
@@ -486,7 +489,7 @@ it("cancels the current receipt once and waits for the authoritative cancellatio
   const cancel = await screen.findByRole("button", { name: "取消导出" });
   fireEvent.click(cancel);
   fireEvent.click(cancel);
-  await screen.findByText("正在取消...");
+  await screen.findByText("正在取消");
   expect(api.cancelMediaExport).toHaveBeenCalledTimes(1);
   expect(api.cancelMediaExport.mock.calls[0][0]).toEqual({ job_id: job().id });
   expect(api.cancelMediaExport.mock.calls[0][1]).toEqual({
@@ -511,7 +514,7 @@ it("refreshes one worker revision conflict and retries the same cancellation int
   mount();
   fireEvent.click(screen.getByRole("button", { name: "确认" }));
   fireEvent.click(await screen.findByRole("button", { name: "取消导出" }));
-  await screen.findByText("正在取消...");
+  await screen.findByText("正在取消");
   expect(api.cancelMediaExport).toHaveBeenCalledTimes(2);
   expect(
     api.cancelMediaExport.mock.calls.map((call) => call[1].revision),
@@ -667,6 +670,13 @@ it.each(["running", "succeeded"] as const)(
       document.querySelector('[aria-label="时间线导出通知"]')?.parentElement,
     ).toBe(document.body);
     if (status === "running") {
+      await screen.findByText("导出中");
+      expect(
+        screen
+          .getByRole("region", { name: "时间线导出通知" })
+          .querySelector('[data-slot="spinner"]'),
+      ).toBeTruthy();
+      expect(screen.queryByText("下载中...")).toBeNull();
       fireEvent.click(await screen.findByRole("button", { name: "取消导出" }));
       await waitFor(() =>
         expect(api.cancelMediaExport).toHaveBeenCalledTimes(1),
@@ -697,7 +707,7 @@ it("retries a failed frozen export without creating another job or preparing a n
   const { prepareTimeline } = mount();
   fireEvent.click(screen.getByRole("button", { name: "确认" }));
   fireEvent.click(await screen.findByRole("button", { name: "重试导出" }));
-  await screen.findByText("导出中...");
+  await screen.findByText("排队中");
   expect(api.retryMediaExport).toHaveBeenCalledTimes(1);
   expect(api.retryMediaExport.mock.calls[0][0]).toEqual({ job_id: job().id });
   expect(api.retryMediaExport.mock.calls[0][1]).toEqual({
@@ -898,7 +908,8 @@ it("confirms native export before freezing and creating a task, and cancellation
     revision: 9,
     settings: { destination: "local" },
   });
-  expect(await screen.findByText("正在导出剪映草稿...")).toBeTruthy();
+  expect(await screen.findByText("排队中")).toBeTruthy();
+  expect(screen.queryByText("正在导出剪映草稿")).toBeNull();
   expect(screen.getByRole("button", { name: "取消导出" })).toBeTruthy();
 });
 it("verifies native package before requesting launch, supports repeat launch, and only exposes ZIP fallback on demand", async () => {

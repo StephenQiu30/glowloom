@@ -51,6 +51,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -154,22 +155,31 @@ export function CanvasNodeHoverToolbar({
   const { message } = useAppFeedback();
   const copyText = useCopyText();
   const [toolbarSize, setToolbarSize] = useState({ width: 0, height: 48 });
-  const measureToolbar = useCallback((element: HTMLDivElement | null) => {
-    if (!element) return;
-    const measure = () => {
-      const width = element.offsetWidth;
-      const height = element.offsetHeight;
-      setToolbarSize((current) =>
-        current.width === width && current.height === height
-          ? current
-          : { width, height },
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const measuredNode = useRef<string | undefined>(undefined);
+  const measureToolbar = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) return;
+      const measure = () => {
+        const width = element.offsetWidth;
+        const height = element.offsetHeight;
+        setToolbarSize((current) =>
+          current.width === width && current.height === height
+            ? current
+            : { width, height },
+        );
+      };
+      // Releasing a drag remounts the same toolbar. Its last measured size
+      // is available immediately, and the observer handles actual resizes.
+      if (measuredNode.current !== node?.id) {
+        measuredNode.current = node?.id;
+        measure();
+      }
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      return () => observer.disconnect();
+    },
+    [node?.id],
+  );
 
   useEffect(() => {
     // 选中的节点或编辑弹窗改变时重置本地草稿，避免沿用上一张素材的输入。

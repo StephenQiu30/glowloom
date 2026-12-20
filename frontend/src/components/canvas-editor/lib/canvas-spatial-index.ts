@@ -136,7 +136,10 @@ function normalizeBounds(
   return { left, top, right, bottom };
 }
 
-function intersects(left: CanvasSpatialBounds, right: CanvasSpatialBounds) {
+export function intersects(
+  left: CanvasSpatialBounds,
+  right: CanvasSpatialBounds,
+) {
   return (
     left.right > right.left &&
     left.left < right.right &&

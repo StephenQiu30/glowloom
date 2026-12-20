@@ -442,10 +442,12 @@ export function CanvasNodeThumbnail({
   node,
   fallback,
   mediaFallback,
+  onVisibility,
 }: {
   node: CanvasNodeData;
   fallback: ReactNode;
   mediaFallback?: ReactNode;
+  onVisibility?: (id: string, visible: boolean) => void;
 }) {
   const queue = useContext(PreviewContext),
     element = useRef<HTMLSpanElement>(null);
@@ -461,6 +463,11 @@ export function CanvasNodeThumbnail({
     observer.observe(element.current);
     return () => observer.disconnect();
   }, []);
+  useEffect(() => {
+    if (!visible || !onVisibility) return;
+    onVisibility(node.id, true);
+    return () => onVisibility(node.id, false);
+  }, [node.id, onVisibility, visible]);
   const target = previewTarget(node);
   return (
     <span ref={element} className="flex size-full items-center justify-center">

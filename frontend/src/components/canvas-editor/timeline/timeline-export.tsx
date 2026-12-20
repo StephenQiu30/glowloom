@@ -63,11 +63,13 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { Download, ChevronDown, LoaderCircle, X } from "lucide-react";
+import { Download, ChevronDown, X } from "lucide-react";
+import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 
 import {
   artifactKind,
+  exportStatusLabel,
   requireTimelineExport,
   requireTimelinePreview,
   timelineJianyingLaunchURL,
@@ -84,6 +86,13 @@ export {
 type ExportKind = NonNullable<API.MediatoolCreateInput["output_kind"]>;
 const active = (status?: API.MediatoolStatus) =>
   ["queued", "running", "cancel_requested"].includes(status ?? "");
+const deliveryLabels = {
+  working: "正在交付",
+  canvas: "已添加到画布",
+  native: "已请求打开剪映专业版",
+  local: "已开始下载",
+  failed: "交付失败",
+};
 function exportErrorMessage(cause: unknown, fallback: string): string {
   if (cause instanceof RequestError) {
     if (cause.status === 409) return "时间线或导出状态已更新，请重试。";
@@ -180,7 +189,7 @@ function TimelineExportSession({
   const [busy, setBusy] = useState(false);
   const [downloadingCaptions, setDownloadingCaptions] = useState(false);
   const [delivery, setDelivery] = useState<
-    "idle" | "working" | "canvas" | "local" | "native" | "failed"
+    "idle" | keyof typeof deliveryLabels
   >("idle");
   const alive = useRef(true),
     inFlight = useRef(false),
@@ -550,29 +559,13 @@ function TimelineExportSession({
     });
   }
   const status =
-    delivery === "working"
-      ? "正在交付…"
-      : delivery === "canvas"
-        ? "已添加到画布"
-        : delivery === "native"
-          ? "已请求打开剪映专业版"
-          : delivery === "local"
-            ? "已开始下载"
-            : {
-                queued: "排队中…",
-                running: "导出中…",
-                cancel_requested: "正在取消…",
-                cancelled: "已取消",
-                failed: "导出失败",
-                review_required: "请重新导出此旧任务",
-                succeeded: "导出完成",
-              }[job?.status ?? "queued"];
-  const workingText =
-    job?.output_kind === "jianying"
-      ? "正在导出剪映草稿..."
-      : job?.settings?.destination === "local" || artifactKind(job?.output_kind)
-        ? "下载中..."
-        : "导出中...";
+    job?.status === "succeeded" && delivery !== "idle"
+      ? deliveryLabels[delivery]
+      : busy && !running
+        ? "正在准备"
+        : job
+          ? exportStatusLabel(job)
+          : "";
   const notice = !suspended && !editing && (job || error || busy);
   return (
     <>
@@ -815,20 +808,12 @@ function TimelineExportSession({
             onPointerDown={(event) => event.stopPropagation()}
           >
             {(running || busy || delivery === "working") && (
-              <LoaderCircle
-                className="size-3 animate-spin"
-                aria-hidden="true"
+              <TaskStatusIcon
+                waiting={job?.status === "queued"}
+                className="size-3"
               />
             )}
-            <span role="status">
-              {running
-                ? job?.status === "cancel_requested"
-                  ? "正在取消..."
-                  : workingText
-                : busy
-                  ? "正在准备..."
-                  : status}
-            </span>
+            <span role="status">{status}</span>
             {error && <FeedbackToast message={error} />}
             {running && !disabled && (
               <Button

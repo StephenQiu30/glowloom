@@ -4,6 +4,7 @@ import {
   CanvasToolbarGroup,
 } from "./canvas-toolbar-primitives.tsx";
 import {
+  memo,
   useRef,
   useState,
   type ComponentProps,
@@ -105,6 +106,36 @@ export type CanvasMoreControl = (options?: {
   appearanceInAccount?: boolean;
 }) => ReactNode;
 
+type CanvasToolbarProps = {
+  header?: ReactNode | ((more: CanvasMoreControl) => ReactNode);
+  viewControls?: ReactNode;
+  bottomDockWidth?: number;
+  compactCreation?: boolean;
+  canEdit?: boolean;
+  selectedCount: number;
+  canvasTool: "select" | "pan";
+  canUndo: boolean;
+  canRedo: boolean;
+  backgroundMode: CanvasBackgroundMode;
+  showImageInfo: boolean;
+  onCreateNode: (type: string) => void;
+  layoutScope?: "selection" | "canvas";
+  onLayout?: (mode: CanvasLayoutMode) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onUpload: () => void;
+  onBrowseAssets: () => void;
+  onOpenAssistant?: () => void;
+  assistantOpen?: boolean;
+  assistantPanelID?: string;
+  assistantTrigger?: Ref<HTMLButtonElement>;
+  onDelete: () => void;
+  onClear: () => void;
+  onCanvasToolChange: (tool: "select" | "pan") => void;
+  onBackgroundModeChange: (mode: CanvasBackgroundMode) => void;
+  onShowImageInfoChange: (show: boolean) => void;
+};
+
 function CreationMenu({
   label,
   icon,
@@ -154,69 +185,32 @@ function CreationMenu({
   );
 }
 
-export function CanvasToolbar({
-  header,
-  viewControls,
-  bottomDockWidth,
-  compactCreation,
-  canEdit = true,
-  selectedCount,
-  canUndo,
-  canRedo,
-  backgroundMode,
-  showImageInfo,
+// Selection, history and save status change throughout a drag. Only the controls
+// that depend on them should rebuild their menus and pointer handlers.
+const CanvasCreationDock = memo(function CanvasCreationDock({
+  bottomDock,
+  compactDock,
+  canEdit,
   onCreateNode,
   layoutScope,
   onLayout,
-  onUndo,
-  onRedo,
-  onUpload,
   onBrowseAssets,
-  onOpenAssistant,
-  assistantOpen,
-  assistantPanelID,
-  assistantTrigger,
-  onDelete,
-  onClear,
-  onBackgroundModeChange,
-  onShowImageInfoChange,
-}: {
-  header?: ReactNode | ((more: CanvasMoreControl) => ReactNode);
-  viewControls?: ReactNode;
-  bottomDockWidth?: number;
-  compactCreation?: boolean;
-  canEdit?: boolean;
-  selectedCount: number;
-  canvasTool: "select" | "pan";
-  canUndo: boolean;
-  canRedo: boolean;
-  backgroundMode: CanvasBackgroundMode;
-  showImageInfo: boolean;
-  onCreateNode: (type: string) => void;
-  layoutScope?: "selection" | "canvas";
-  onLayout?: (mode: CanvasLayoutMode) => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onUpload: () => void;
-  onBrowseAssets: () => void;
-  onOpenAssistant?: () => void;
-  assistantOpen?: boolean;
-  assistantPanelID?: string;
-  assistantTrigger?: Ref<HTMLButtonElement>;
-  onDelete: () => void;
-  onClear: () => void;
-  onCanvasToolChange: (tool: "select" | "pan") => void;
-  onBackgroundModeChange: (mode: CanvasBackgroundMode) => void;
-  onShowImageInfoChange: (show: boolean) => void;
+  onUpload,
+  setCreateOpen,
+}: Pick<
+  CanvasToolbarProps,
+  | "canEdit"
+  | "onCreateNode"
+  | "onBrowseAssets"
+  | "onUpload"
+  | "onLayout"
+  | "layoutScope"
+> & {
+  bottomDock: boolean;
+  compactDock: boolean;
+  setCreateOpen: (open: boolean) => void;
 }) {
   const definitions = useCreationDefinitions();
-  const isMobile = useIsMobile();
-  const bottomDock = bottomDockWidth !== undefined;
-  const compactDock =
-    (compactCreation ?? isMobile) || (bottomDock && bottomDockWidth < 940);
-  const moreInCreationMenu = bottomDock && bottomDockWidth < 400;
-  const moreTrigger = useRef<HTMLButtonElement>(null);
-  const [createOpen, setCreateOpen] = useState(false);
   const side = bottomDock || compactDock ? "top" : "right";
   const advanced = definitions.filter(
     (def) => creationSection(def.type) === "more",
@@ -232,7 +226,7 @@ export function CanvasToolbar({
       {title}
     </DropdownMenuItem>
   );
-  const dock = (
+  return (
     <CanvasToolbarGroup
       layout={compactDock ? "grid" : bottomDock ? "row" : "rail"}
       className={compactDock || bottomDock ? undefined : "canvas-creation-rail"}
@@ -349,6 +343,56 @@ export function CanvasToolbar({
         <Upload />
       </CanvasCreationTool>
     </CanvasToolbarGroup>
+  );
+});
+
+export function CanvasToolbar({
+  header,
+  viewControls,
+  bottomDockWidth,
+  compactCreation,
+  canEdit = true,
+  selectedCount,
+  canUndo,
+  canRedo,
+  backgroundMode,
+  showImageInfo,
+  onCreateNode,
+  onLayout,
+  layoutScope,
+  onUndo,
+  onRedo,
+  onUpload,
+  onBrowseAssets,
+  onOpenAssistant,
+  assistantOpen,
+  assistantPanelID,
+  assistantTrigger,
+  onDelete,
+  onClear,
+  onBackgroundModeChange,
+  onShowImageInfoChange,
+}: CanvasToolbarProps) {
+  const definitions = useCreationDefinitions();
+  const isMobile = useIsMobile();
+  const bottomDock = bottomDockWidth !== undefined;
+  const compactDock =
+    (compactCreation ?? isMobile) || (bottomDock && bottomDockWidth < 940);
+  const moreInCreationMenu = bottomDock && bottomDockWidth < 400;
+  const moreTrigger = useRef<HTMLButtonElement>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const dock = (
+    <CanvasCreationDock
+      bottomDock={bottomDock}
+      compactDock={compactDock}
+      canEdit={canEdit}
+      onCreateNode={onCreateNode}
+      layoutScope={layoutScope}
+      onLayout={onLayout}
+      onBrowseAssets={onBrowseAssets}
+      onUpload={onUpload}
+      setCreateOpen={setCreateOpen}
+    />
   );
   const renderMore: CanvasMoreControl = ({
     shortcuts,

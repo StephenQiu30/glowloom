@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 export function canvasConnectionMessage(message: string): string {
   const messages: Record<string, string> = {
     unsupported_protocol_version: "画布服务版本不兼容",
+    canvas_capacity_exceeded: "画布内容超出容量限制",
     dependency_unavailable: "画布服务暂不可用",
     forbidden: "无权访问此画布",
     unauthorized: "登录已失效，请重新登录",
@@ -28,14 +29,19 @@ export function canvasConnectionMessage(message: string): string {
 
 export function CanvasConnectionState({
   message,
+  preparing,
   onRetry,
   scopeControl,
 }: {
   message: string;
+  preparing?: boolean;
   onRetry: () => void;
   scopeControl?: ReactNode;
 }) {
-  if (!message) return <CanvasLoading message="正在连接画布…" />;
+  if (!message)
+    return (
+      <CanvasLoading message={preparing ? "正在载入节点…" : "正在连接画布…"} />
+    );
 
   return (
     <ContentState

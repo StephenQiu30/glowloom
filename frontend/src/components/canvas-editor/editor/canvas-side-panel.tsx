@@ -53,6 +53,7 @@ import {
 } from "react";
 
 import { getNodeDefinition } from "../lib/node-registry.ts";
+import { useCanvasAssetWindow } from "../hooks/use-canvas-asset-window.ts";
 import {
   CanvasAssetLayoutButton,
   CanvasAssetSearch,
@@ -68,7 +69,6 @@ import {
 } from "../search/canvas-node-search.tsx";
 import {
   canvasNodeName,
-  canvasDisplayNames,
   canvasNodeTypeLabel,
   canvasSearchType,
   canvasSearchTypes,
@@ -105,9 +105,11 @@ type Props = {
   onClearReference?: () => void;
   navigationRef: Ref<HTMLDivElement>;
   nodes: CanvasNodeData[];
+  names: ReadonlyMap<string, string>;
   selectedNodeIds: Set<string>;
   onFocusNode: (nodeId: string) => void;
   onPreviewNode: (nodeId: string) => void;
+  onPreviewVisibility?: (id: string, visible: boolean) => void;
 };
 
 const NODE_TYPE_ICON: Record<string, typeof Square> = {
@@ -144,9 +146,11 @@ export function CanvasSidePanel({
   onClearReference,
   navigationRef,
   nodes,
+  names,
   selectedNodeIds,
   onFocusNode,
   onPreviewNode,
+  onPreviewVisibility,
 }: Props) {
   const tab = useCanvasSidePanelStore((state) => state.tab);
   const setTab = useCanvasSidePanelStore((state) => state.setTab);
@@ -236,11 +240,15 @@ export function CanvasSidePanel({
         className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
       >
         <CanvasNodesTab
+          onPreviewVisibility={
+            panelOpen && tab === "canvas" ? onPreviewVisibility : undefined
+          }
           key={referenceNode?.id ?? ""}
           referenceNode={referenceNode}
           referencedByIds={referencedByIds}
           onClearReference={onClearReference}
           nodes={nodes}
+          names={names}
           selectedNodeIds={selectedNodeIds}
           onFocusNode={(id) => {
             onFocusNode(id);
@@ -375,12 +383,14 @@ function nodeAssetType(node: CanvasNodeData): NodeAssetType {
 
 function CanvasNodesTab({
   nodes,
+  names,
   referenceNode,
   referencedByIds,
   onClearReference,
   selectedNodeIds,
   onFocusNode,
   onPreviewNode,
+  onPreviewVisibility,
 }: Omit<Props, "referenceAssets" | "navigationRef" | "widthLimit">) {
   useSyncExternalStore(
     subscribeImagePreviews,
@@ -397,9 +407,9 @@ function CanvasNodesTab({
   );
   const [download, setDownload] =
     useState<Omit<CanvasContract.AssetZipExportRequest, "commandId">>();
-  const names = useMemo(() => canvasDisplayNames(nodes), [nodes]);
   const filtered = useMemo(() => {
     const query = keyword.trim().toLowerCase();
+    if (!query && typeFilter === "all" && !referencedByIds) return nodes;
     return nodes.filter(
       (node) =>
         (!referencedByIds || referencedByIds.has(node.id)) &&
@@ -457,11 +467,18 @@ function CanvasNodesTab({
     });
   }, [collapsedGroups, filtered, layout, nodes, referencedByIds]);
 
-  const checkedNodes = nodes.filter(
-    (node) =>
-      checked.has(node.id) &&
-      (!referencedByIds || referencedByIds.has(node.id)),
+  const { viewport, first, end, padding } = useCanvasAssetWindow(
+    rows.length,
+    layout,
   );
+  const visibleRows = rows.slice(first, end);
+  const checkedNodes = !checked.size
+    ? []
+    : nodes.filter(
+        (node) =>
+          checked.has(node.id) &&
+          (!referencedByIds || referencedByIds.has(node.id)),
+      );
   const allChecked =
     rows.length > 0 && rows.every(({ node }) => checked.has(node.id));
   function handleExport() {
@@ -557,15 +574,20 @@ function CanvasNodesTab({
           )}
         </CanvasToolbarGroup>
       </div>
-      <div className="canvas-asset-results">
+      <div
+        ref={viewport}
+        className="canvas-asset-results"
+        style={{ overflowAnchor: "none" }}
+      >
         {rows.length ? (
           <CanvasNodeThumbnailProvider>
             <ul
               aria-label="画布资产"
               className="canvas-asset-items"
               data-layout={layout}
+              style={padding}
             >
-              {rows.map(({ node, grouped, expandable }) => {
+              {visibleRows.map(({ node, grouped, expandable }, index) => {
                 const name = names.get(node.id) ?? canvasNodeName(node);
                 const type = nodeAssetType(node);
                 const Icon =
@@ -590,6 +612,8 @@ function CanvasNodesTab({
                   <li
                     className="canvas-asset-item"
                     key={node.id}
+                    aria-posinset={first + index + 1}
+                    aria-setsize={rows.length}
                     data-selected={selected || undefined}
                     data-grouped={grouped || undefined}
                   >
@@ -635,6 +659,11 @@ function CanvasNodesTab({
                       <span className="canvas-asset-cover" aria-hidden="true">
                         <CanvasNodeThumbnail
                           node={node}
+                          onVisibility={
+                            node.documentData?.fileReferences?.length
+                              ? onPreviewVisibility
+                              : undefined
+                          }
                           fallback={fallback}
                           mediaFallback={
                             <CanvasAssetMediaFallback

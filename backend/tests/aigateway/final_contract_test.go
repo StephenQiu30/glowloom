@@ -164,6 +164,7 @@ func TestFinalRawReceiptRequiresConsumerOrLiveTeamAdmin(t *testing.T) {
 	require.NoError(t, err)
 	shared, err := creation.Task(t.Context(), member, p, quote.OperationID)
 	require.NoError(t, err)
+	require.False(t, shared.RequestedByMe)
 	require.Equal(t, "finished text", *shared.Outputs[0].Text)
 	_, err = pg.New(db, member, aigateway.Authority).Read(t.Context(), sid, quote.OperationID)
 	require.ErrorIs(t, err, domain.ErrForbidden)
@@ -345,12 +346,25 @@ func TestFinalTaskProjectionAndCompleteTextDownload(t *testing.T) {
 			require.NoError(t, err)
 			queued, err := c.Task(t.Context(), a, p, q.OperationID)
 			require.NoError(t, err)
+			require.True(t, queued.RequestedByMe)
 			require.Equal(t, "submitted", string(queued.Status))
+			// The public lifecycle stays submitted until completion. Only a
+			// dispatch that has not been claimed yet can advertise a queue.
+			require.True(t, queued.Queued)
+			provider := c.Runtime.Provider
+			c.Runtime.Provider = providerFunc(func(ctx context.Context, d application.Dispatch, emit func(json.RawMessage) error) (domain.Receipt, error) {
+				running, readErr := c.Task(ctx, a, p, q.OperationID)
+				require.NoError(t, readErr)
+				require.Equal(t, "submitted", string(running.Status))
+				require.False(t, running.Queued)
+				return provider.Send(ctx, d, emit)
+			})
 			_, err = c.Execute(t.Context(), taskruntime.Job{BusinessID: q.OperationID.String()})
 			require.NoError(t, err)
 			task, err := c.Task(t.Context(), a, p, q.OperationID)
 			require.NoError(t, err)
 			require.Equal(t, "completed", string(task.Status))
+			require.False(t, task.Queued)
 			require.Len(t, task.Outputs, 1)
 			out := task.Outputs[0]
 			require.Equal(t, "json", out.Kind)

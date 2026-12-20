@@ -1,5 +1,5 @@
 "use client";
-import { fitCanvasNodes } from "../lib/canvas-viewport.ts";
+import { openingViewport } from "../lib/canvas-overview.ts";
 import {
   useCallback,
   useEffect,
@@ -163,7 +163,12 @@ export function useCanvasViewState({
             hasRail,
           )
         : key && !loaded && initial.nodes.length
-          ? fitCanvasNodes(initial.nodes, size, hasRail)
+          ? openingViewport(
+              initial.nodes,
+              size,
+              latest.current.viewport,
+              hasRail,
+            )
           : latest.current.viewport;
     if (before.width && before.height) updateView({ viewport, size });
     else {

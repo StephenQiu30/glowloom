@@ -123,10 +123,16 @@ func (a *Auth) lockedPrincipal(tx AuthTx, actor Principal) (domain.User, domain.
 	if err != nil {
 		return u, s, now, err
 	}
-	if s.AccountID != u.ID || s.ProtocolVersion != 2 || actor.CredentialEpoch != u.SessionEpoch || u.EmailVerifiedAt.IsZero() || !s.Valid(u, now) {
+	if !validAccessPrincipal(actor, u, s, now) {
 		return u, s, now, ErrSessionInvalid
 	}
 	return u, s, now, nil
+}
+
+func validAccessPrincipal(actor Principal, u domain.User, s domain.AuthSession, now time.Time) bool {
+	return actor.ID == u.ID && actor.SessionID == s.ID && s.AccountID == u.ID &&
+		s.ProtocolVersion == 2 && actor.CredentialEpoch == u.SessionEpoch &&
+		!u.EmailVerifiedAt.IsZero() && s.Valid(u, now)
 }
 
 // CurrentAccess checks current PG authority and requires the original CSRF proof,
@@ -146,17 +152,68 @@ func (a *Auth) ReadAccessIdentity(ctx context.Context, token string) (Principal,
 	return Principal{ID: result.User.ID, SessionID: result.Session.ID, CredentialEpoch: result.User.SessionEpoch}, nil
 }
 
-func (a *Auth) currentAccess(ctx context.Context, token, csrf string, activity SessionActivity, requireCSRF bool) (AuthResult, error) {
+func (a *Auth) verifiedAccessClaims(ctx context.Context, token string) (AccessClaims, error) {
 	if !a.sessionVerificationReady() {
-		return AuthResult{}, ErrRefreshDependency
+		return AccessClaims{}, ErrRefreshDependency
 	}
 	claims, err := a.security.codec.Verify(token, a.now().UTC())
 	if err != nil {
-		return AuthResult{}, err
+		return AccessClaims{}, err
 	}
 	revoked, _ := a.security.coordinator.IsRevoked(ctx, claims.SessionID)
 	if revoked {
-		return AuthResult{}, ErrSessionInvalid
+		return AccessClaims{}, ErrSessionInvalid
+	}
+	return claims, nil
+}
+
+func verifyAccessProof(claims AccessClaims, s domain.AuthSession, now time.Time, csrf string, requireCSRF bool) error {
+	if !now.Before(claims.ExpiresAt) {
+		return ErrAccessExpired
+	}
+	if claims.IssuedAt.Before(s.CreatedAt.Truncate(time.Second)) || claims.IssuedAt.After(now.Add(30*time.Second)) || (requireCSRF && !csrfProof(csrf, s)) {
+		return ErrSessionInvalid
+	}
+	return nil
+}
+
+// SocketSessionReader locks identity rows in the caller's admission transaction.
+type SocketSessionReader interface {
+	LockSocketSession(context.Context, uuid.UUID, uuid.UUID) (domain.User, domain.AuthSession, error)
+}
+
+// PrepareSocketAccess checks the signature and revocation hint outside any
+// database transaction. Only the returned check can authenticate a principal.
+// It requires the current locked session and never extends its idle deadline.
+func (a *Auth) PrepareSocketAccess(ctx context.Context, token, csrf string) (func(SocketSessionReader) (AuthResult, error), error) {
+	claims, err := a.verifiedAccessClaims(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return func(reader SocketSessionReader) (AuthResult, error) {
+		if reader == nil {
+			return AuthResult{}, ErrSessionInvalid
+		}
+		u, s, err := reader.LockSocketSession(ctx, claims.UserID, claims.SessionID)
+		if err != nil {
+			return AuthResult{}, err
+		}
+		now := a.now().UTC()
+		actor := Principal{ID: claims.UserID, SessionID: claims.SessionID, CredentialEpoch: claims.CredentialEpoch}
+		if !validAccessPrincipal(actor, u, s, now) {
+			return AuthResult{}, ErrSessionInvalid
+		}
+		if err := verifyAccessProof(claims, s, now, csrf, true); err != nil {
+			return AuthResult{}, err
+		}
+		return AuthResult{User: u, Session: s, AccessExpiresAt: claims.ExpiresAt}, nil
+	}, nil
+}
+
+func (a *Auth) currentAccess(ctx context.Context, token, csrf string, activity SessionActivity, requireCSRF bool) (AuthResult, error) {
+	claims, err := a.verifiedAccessClaims(ctx, token)
+	if err != nil {
+		return AuthResult{}, err
 	}
 	var result AuthResult
 	err = a.sessionTransaction(ctx, func(tx AuthTx) error {
@@ -164,11 +221,8 @@ func (a *Auth) currentAccess(ctx context.Context, token, csrf string, activity S
 		if err != nil {
 			return err
 		}
-		if !now.Before(claims.ExpiresAt) {
-			return ErrAccessExpired
-		}
-		if claims.IssuedAt.Before(s.CreatedAt.Truncate(time.Second)) || claims.IssuedAt.After(now.Add(30*time.Second)) || (requireCSRF && !csrfProof(csrf, s)) {
-			return ErrSessionInvalid
+		if err := verifyAccessProof(claims, s, now, csrf, requireCSRF); err != nil {
+			return err
 		}
 		if activity == UserActivity {
 			if err = tx.TouchSession(s.ID, now); err != nil {

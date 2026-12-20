@@ -71,16 +71,24 @@ func (s *Store) ReadProjectResult(ctx context.Context, scope, project, id uuid.U
 		if err := s.check(ctx, tx, scope, project, false); err != nil {
 			return err
 		}
-		var present int
-		q := tx.Raw("SELECT 1 FROM ai.request r JOIN ai.creation c ON c.id=r.id WHERE r.id=? AND r.scope_id=? AND r.project_id=? AND c.project_id=?", id, scope, project, project).Scan(&present)
+		// A request is 'sending' both before and after the worker claims it.
+		// Only the latest live attempt can distinguish these two stages.
+		var queued bool
+		q := tx.Raw(`SELECT CASE WHEN r.state='sending' THEN COALESCE((
+			SELECT a.state='ready' FROM ai.attempt a WHERE a.request_id=r.id
+			ORDER BY a.number DESC LIMIT 1),false) ELSE false END
+			FROM ai.request r JOIN ai.creation c ON c.id=r.id
+			WHERE r.id=? AND r.scope_id=? AND r.project_id=? AND c.project_id=?`,
+			id, scope, project, project).Scan(&queued)
 		if q.Error != nil {
 			return q.Error
 		}
-		if present != 1 {
+		if q.RowsAffected != 1 {
 			return domain.ErrForbidden
 		}
 		var err error
 		out, err = scanRecord(tx, id)
+		out.Queued = queued && out.State == "sending"
 		return err
 	})
 	return out, err

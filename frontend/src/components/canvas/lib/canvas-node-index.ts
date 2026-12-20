@@ -1,0 +1,90 @@
+import {
+  canvasDisplayNames,
+  canvasNodeTypeLabel,
+} from "@/components/canvas-editor/search/canvas-node-search-state";
+import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
+import type { CanvasMentionSource } from "@/components/generation/reference-source";
+
+type Rows = readonly { id?: string }[];
+type NodeIndex = {
+  slots: ReadonlyMap<string, number>;
+  mentions?: readonly CanvasMentionSource[];
+};
+
+// Each DTO, service graph and editor array owns its order. Only translations
+// can share a mention directory and a placement proof across revisions.
+const indexes = new WeakMap<Rows, NodeIndex>();
+
+function indexFor(rows: Rows): NodeIndex {
+  const cached = indexes.get(rows);
+  if (cached) return cached;
+  const slots = new Map<string, number>();
+  for (let i = 0; i < rows.length; i++) {
+    const id = rows[i].id;
+    if (id) slots.set(id, i);
+  }
+  const index = { slots };
+  indexes.set(rows, index);
+  return index;
+}
+
+/** Use only when replacing coordinates. All other edits need a fresh array. */
+export function copyForPlacement<T extends { id?: string }>(
+  rows: readonly T[],
+) {
+  const index = indexFor(rows);
+  const copy = rows.slice();
+  indexes.set(copy, index);
+  return { copy, slots: index.slots };
+}
+
+export function sharesPlacementIndex(previous: Rows, next: Rows) {
+  const index = indexes.get(previous);
+  return index !== undefined && index === indexes.get(next);
+}
+
+/** Look up immutable rows without inheriting a coordinate-only proof. */
+export function canvasNodeSlots(rows: Rows) {
+  return indexFor(rows).slots;
+}
+
+/** Replace existing identities only. Reuse order, never cached content. */
+export function replaceNodeRows<T extends { id?: string }>(
+  rows: readonly T[],
+  changes: readonly T[],
+) {
+  if (!changes.length) return;
+  const slots = canvasNodeSlots(rows);
+  if (slots.size !== rows.length) return;
+  const next = rows.slice();
+  const seen = new Set<string>();
+  for (const row of changes) {
+    if (!row.id || seen.has(row.id)) return;
+    const slot = slots.get(row.id);
+    if (slot === undefined || rows[slot].id !== row.id) return;
+    seen.add(row.id);
+    next[slot] = row;
+  }
+  indexes.set(next, { slots });
+  return next;
+}
+
+export function canvasNodeDirectory(nodes: readonly CanvasNodeData[]) {
+  const index = indexFor(nodes);
+  if (!index.mentions) {
+    const names = canvasDisplayNames(nodes);
+    index.mentions = nodes.map((node) => ({
+      id: node.id,
+      kind: canvasNodeTypeLabel(node.type, node),
+      title: names.get(node.id)!,
+      version: node.serviceData?.content_version,
+    }));
+  }
+  return {
+    mentions: index.mentions,
+    get(id: string) {
+      const slot = index.slots.get(id);
+      return slot === undefined ? undefined : nodes[slot];
+    },
+  };
+}

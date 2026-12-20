@@ -1,6 +1,10 @@
 import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state";
+import { canvasNodeDirectory } from "@/components/canvas/lib/canvas-node-index";
 import { draftRequest } from "@/components/generation/draft-save";
-import type { RecoveryRecord } from "@glowloom/canvas/session";
+import {
+  CollaborationSession,
+  type RecoveryRecord,
+} from "@glowloom/canvas/session";
 import type { ServiceGraph } from "@glowloom/canvas/service-document";
 import { Editor } from "@tiptap/core";
 import * as Y from "yjs";
@@ -98,6 +102,7 @@ function setup(
   twoNodes = false,
   renew: (signal: AbortSignal) => Promise<void> = async () => {},
   configure?: (document: API.DocumentDTO) => void,
+  sendSnapshot = true,
 ) {
   stubGlobal("crypto", webcrypto);
   const actorID = crypto.randomUUID(),
@@ -168,13 +173,196 @@ function setup(
   instances.push(client);
   client.start();
   sockets[0].onopen?.();
-  sockets[0].receive({
-    type: "yjs_snapshot",
-    actor_id: actorID,
-    yjs_state: state,
-  });
+  if (sendSnapshot)
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
   return { client, sockets, state, actorID, nodeID };
 }
+it.each(["downgrade", "revoke", "stop"] as const)(
+  "stages a fresh large snapshot without publishing partial or stale access (%s)",
+  async (action) => {
+    const { client, sockets, state, actorID } = setup(
+      false,
+      undefined,
+      undefined,
+      false,
+    );
+    const room = new Y.Doc();
+    Y.applyUpdate(room, Buffer.from(state.state, "base64"));
+    room.getText("test-size").insert(0, "x".repeat(800000));
+    state.state = Buffer.from(Y.encodeStateAsUpdate(room)).toString("base64");
+    room.destroy();
+    const socket = sockets[0];
+    const seen: boolean[] = [];
+    const unsubscribe = client.subscribe(() =>
+      seen.push(client.getSnapshot().writable),
+    );
+    let turn = 0;
+    stubGlobal("scheduler", {
+      yield: async () => {
+        if (++turn !== 2) return;
+        expect(client.getSnapshot().preparing).toBe(true);
+        expect(client.getSnapshot().document).toBeNull();
+        if (action === "stop") client.stop();
+        else if (action === "revoke")
+          socket.receive({
+            type: "error",
+            status: 403,
+            code: "access_revoked",
+          });
+        else
+          socket.receive({
+            type: "heartbeat",
+            permissions: { read: true, write: false },
+          });
+      },
+    });
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
+    await retryAssertion(() => expect(turn).toBeGreaterThanOrEqual(2));
+    if (action === "downgrade") {
+      await retryAssertion(() =>
+        expect(client.getSnapshot().document?.nodes).toHaveLength(1),
+      );
+      expect(client.getSnapshot().connected).toBe(true);
+    } else {
+      expect(client.getSnapshot().document).toBeNull();
+      expect(client.getSnapshot().connected).toBe(false);
+    }
+    expect(seen).not.toContain(true);
+    expect(socket.sent.some((item) => item.type === "yjs_submit")).toBe(false);
+    unsubscribe();
+  },
+);
+it("生成完成用正文绑定原子替换文字，只提交一次，其他节点不变", async () => {
+  const { applyCanvasOperationResult } =
+    await import("@/components/canvas/lib/canvas-operation-result");
+  const { client, sockets, state, nodeID, actorID } = setup(true);
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
+  const socket = sockets[0];
+  const before = client.textBinding(nodeID);
+  const neighbour = client.getSnapshot().document!.nodes[1];
+  const text = "晨雾缓缓散开\n远处的山逐渐清晰";
+  const result = applyCanvasOperationResult(
+    client,
+    state.document.project_id!,
+    state.documentId,
+    nodeID,
+    {
+      id: crypto.randomUUID(),
+      project_id: state.document.project_id!,
+      source: { canvas_id: state.documentId, node_id: nodeID },
+      status: "completed",
+      target_content_version: "1",
+      outputs: [{ kind: "json", moderation_status: "passed", text }],
+    } as Parameters<typeof applyCanvasOperationResult>[4],
+  );
+  void result.catch(() => {});
+  expect(client.getSnapshot().document!.nodes[1]).toBe(neighbour);
+  expect(client.getSnapshot().document!.nodes[0].metadata?.content).toBe(text);
+  expect(client.textBinding(nodeID)).toBe(before);
+  await retryAssertion(() =>
+    expect(socket.sent.filter((row) => row.type === "yjs_submit")).toHaveLength(
+      1,
+    ),
+  );
+  const sent = socket.sent.find((row) => row.type === "yjs_submit")!;
+  const body = sent.body as { update: string; payloadHash: string };
+  const server = new Y.Doc();
+  try {
+    Y.applyUpdate(server, Buffer.from(state.state, "base64"));
+    const old = readCanvasDocument(server).graph.nodes[1];
+    Y.applyUpdate(server, Buffer.from(body.update, "base64"));
+    const accepted = readCanvasDocument<ServiceGraph>(server);
+    expect(accepted.graph.nodes[1]).toEqual(old);
+    const document = {
+      ...serviceProjection(
+        accepted,
+        state.document as unknown as ServiceDocument,
+      ),
+      revision: "2",
+    };
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: {
+        ...state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(server)).toString("base64"),
+        document,
+      },
+    });
+    socket.receive({
+      type: "yjs_ack",
+      op_id: sent.op_id,
+      yjs_receipt: {
+        status: "accepted",
+        epoch: state.epoch,
+        updateId: sent.op_id,
+        payloadHash: body.payloadHash,
+        commitSeq: "1",
+        contentRevision: "2",
+        graphHash: state.graphHash,
+        effect: "VISIBLE_CHANGE",
+        update: body.update,
+      },
+    });
+    await result;
+    expect(client.getSnapshot().document!.nodes[0].metadata?.content).toBe(
+      text,
+    );
+    expect(socket.sent.filter((row) => row.type === "yjs_submit")).toHaveLength(
+      1,
+    );
+  } finally {
+    server.destroy();
+  }
+});
+it("超限的首次快照不会循环续签或重连，手动重试可以重新进入", async () => {
+  jest.useFakeTimers();
+  try {
+    const renew = jest.fn(async () => {});
+    const { client, sockets, state, actorID } = setup(
+      false,
+      renew,
+      undefined,
+      false,
+    );
+    sockets[0].readyState = WebSocket.CLOSING;
+    sockets[0].receive({
+      type: "error",
+      status: 413,
+      code: "canvas_capacity_exceeded",
+    });
+    window.dispatchEvent(new Event("online"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await jest.advanceTimersByTimeAsync(65000);
+    expect(sockets).toHaveLength(1);
+    expect(renew).not.toHaveBeenCalled();
+    expect(client.getSnapshot().message).toBe("canvas_capacity_exceeded");
+    client.retry();
+    expect(sockets).toHaveLength(2);
+    sockets[1].onopen?.();
+    sockets[1].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
+    await jest.advanceTimersByTimeAsync(40);
+    expect(client.getSnapshot().document).not.toBeNull();
+    expect(client.getSnapshot().message).toBe("");
+  } finally {
+    jest.useRealTimers();
+  }
+});
 it("broadcasts node activity after the same client restarts with a pending presence timer", async () => {
   jest.useFakeTimers();
   try {
@@ -206,6 +394,36 @@ it("broadcasts node activity after the same client restarts with a pending prese
   }
 });
 
+it("integrates each snapshot once on a clean join and still applies the next snapshot", async () => {
+  const receive = jest.spyOn(CollaborationSession.prototype, "receive");
+  const { client, sockets, actorID, nodeID, state } = setup();
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document?.nodes[0]?.id).toBe(nodeID),
+  );
+  expect(receive).not.toHaveBeenCalled();
+  expect(client.getWriteBase()).toMatchObject({
+    epoch: state.epoch,
+    commitSeq: state.commitSeq,
+  });
+  const remote = new Y.Doc();
+  Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+  remote.getMap("canvas").set("title", "重连后的画布");
+  sockets[0].receive({
+    type: "yjs_snapshot",
+    actor_id: actorID,
+    yjs_state: {
+      ...state,
+      commitSeq: "1",
+      state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+      document: { ...state.document, name: "重连后的画布", revision: "2" },
+    },
+  });
+  remote.destroy();
+  await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+  expect(receive).toHaveBeenCalledTimes(1);
+  expect(client.getSnapshot().dto?.name).toBe("重连后的画布");
+  expect(client.getSnapshot().canUndo).toBe(false);
+});
 it("keeps the secondary canvas title dialog baseline after a remote rename", async () => {
   const { client, sockets, actorID, state } = setup();
   await retryAssertion(() =>
@@ -237,8 +455,14 @@ it("keeps the secondary canvas title dialog baseline after a remote rename", asy
   );
 });
 
-it.each(["title", "position", "deleted"] as const)(
-  "background collaboration handles a rejected %s without a sync prompt",
+it.each([
+  "title",
+  "position",
+  "concurrent-title",
+  "concurrent-position",
+  "deleted",
+] as const)(
+  "recovers a rejected %s without silently replacing another writer",
   async (scenario) => {
     const { client, state, sockets, actorID, nodeID } = setup(true);
     const socket = sockets[0];
@@ -248,7 +472,8 @@ it.each(["title", "position", "deleted"] as const)(
       expect(client.getSnapshot().document).not.toBeNull(),
     );
     const draft = structuredClone(client.getSnapshot().document!);
-    if (scenario === "position") draft.nodes[0].position = { x: 55, y: 12 };
+    if (scenario.endsWith("position"))
+      draft.nodes[0].position = { x: 55, y: 12 };
     else draft.nodes[0].title = "本页修改";
     client.change(draft, true);
     await retryAssertion(() => expect(submissions()).toHaveLength(1));
@@ -259,7 +484,7 @@ it.each(["title", "position", "deleted"] as const)(
     const peer = structuredClone(before);
     if (scenario === "deleted")
       peer.graph.nodes = peer.graph.nodes.filter((node) => node.id !== nodeID);
-    else if (scenario === "position")
+    else if (scenario === "concurrent-position" || scenario === "title")
       Object.assign(peer.graph.nodes[0], { position: { x: 31, y: 20 } });
     else Object.assign(peer.graph.nodes[0], { title: "已提交的远端标题" });
     applyCanvasChanges(current, before, peer, "remote");
@@ -294,6 +519,41 @@ it.each(["title", "position", "deleted"] as const)(
     );
     snapshot("1", "2");
 
+    if (scenario.startsWith("concurrent-")) {
+      await retryAssertion(() =>
+        expect(client.getSnapshot().recovery).toHaveLength(1),
+      );
+      expect(submissions()).toHaveLength(1);
+      const view = client.getSnapshot();
+      expect(view.writable).toBe(true);
+      expect(view.message).toBe("");
+      expect(view.recovery[0]).toMatchObject({
+        reason: "FIELD_CONFLICT",
+        fields: [
+          scenario === "concurrent-position"
+            ? {
+                field: "placement",
+                after: { value: { position: draft.nodes[0].position } },
+              }
+            : { field: "title", after: { value: draft.nodes[0].title } },
+        ],
+      });
+      expect(view.document!.nodes[0]).toMatchObject(
+        scenario === "concurrent-position"
+          ? { position: { x: 31, y: 20 } }
+          : { title: "已提交的远端标题" },
+      );
+      const { sourceId, fields } = view.recovery[0];
+      await expect(
+        client.applyRecovery(sourceId, fields, "0"),
+      ).rejects.toThrow();
+      expect(submissions()).toHaveLength(1);
+      await client.applyRecovery(sourceId, fields, "1");
+      await retryAssertion(() => expect(submissions()).toHaveLength(2));
+      expect(submissions()[1].body).toMatchObject({ reviewSeq: "1" });
+      current.destroy();
+      return;
+    }
     if (scenario === "deleted") {
       await retryAssertion(() =>
         expect(client.getSnapshot().recovery).toHaveLength(1),
@@ -337,9 +597,13 @@ it.each(["title", "position", "deleted"] as const)(
     });
     await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
     const edited = client.getSnapshot().document!.nodes[0];
-    if (scenario === "position")
+    if (scenario === "position") {
       expect(edited.position).toEqual(draft.nodes[0].position);
-    else expect(edited.title).toBe(draft.nodes[0].title);
+      expect(edited.title).toBe("已提交的远端标题");
+    } else {
+      expect(edited.title).toBe(draft.nodes[0].title);
+      expect(edited.position).toEqual({ x: 31, y: 20 });
+    }
     expect(client.getSnapshot().recovery).toHaveLength(0);
     current.destroy();
   },
@@ -1040,6 +1304,7 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
     ],
   };
   const binding = client.textBinding(nodeID)!;
+  expect(client.textBinding(nodeID)).toBe(binding);
   prosemirrorJSONToYXmlFragment(richTextSchema, changedBody, binding.fragment);
   binding.markChanged();
   await retryAssertion(() =>
@@ -1231,6 +1496,99 @@ it("does not undo a node creation after another collaborator has edited that nod
   ).toBe(true);
   expect(client.getSnapshot().message).toContain("已有其他编辑");
   remote.destroy();
+});
+
+it("已落地的增量撤下旧预览，迟到的指针不能再次拦住接拖", async () => {
+  const { client, sockets, state, actorID, nodeID } = setup(true);
+  await retryAssertion(() => expect(client.getSnapshot().connected).toBe(true));
+  const socket = sockets[0];
+  const clientId = crypto.randomUUID();
+  const presence = (x: number, tick: number) =>
+    socket.receive({
+      type: "yjs_presence",
+      move_preview: true,
+      editor_capacity: {
+        count: 2,
+        limit: 8,
+        waiting: false,
+        moveOrigins: true,
+      },
+      presence: [
+        {
+          actorId: actorID,
+          clientId,
+          writable: true,
+          updatedAt: "v" + tick,
+          cursor: { x: 17, y: 8 },
+          activity: {
+            kind: "move",
+            nodeIds: [nodeID],
+            positions: [{ x: 43, y: 0 }],
+            origins: [{ x, y: 0 }],
+          },
+        },
+      ],
+    });
+  presence(0, 1);
+  await retryAssertion(() =>
+    expect(client.getPresence()[0]?.activity?.kind).toBe("move"),
+  );
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, Buffer.from(state.state, "base64"));
+  const before = readCanvasDocument<ServiceGraph>(doc);
+  const after = structuredClone(before);
+  const index = after.graph.nodes.findIndex((n) => n.id === nodeID);
+  after.graph.nodes[index].position.x = 70;
+  const clock = Y.encodeStateVector(doc);
+  applyCanvasChanges(doc, before, after);
+  const update = Buffer.from(Y.encodeStateAsUpdate(doc, clock)).toString(
+    "base64",
+  );
+  doc.destroy();
+  socket.receive({
+    type: "yjs_delta",
+    actor_id: actorID,
+    yjs_delta: {
+      epoch: state.epoch,
+      fromSeq: "0",
+      updates: [
+        {
+          commitSeq: "1",
+          fromRevision: "1",
+          graphHash: "a".repeat(64),
+          update,
+          positions: [
+            { id: nodeID, before: { x: 0, y: 0 }, after: { x: 70, y: 0 } },
+          ],
+          document: { ...state.document, nodes: [], revision: "2" },
+        },
+      ],
+    },
+  });
+  await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+  expect(client.getPresence()[0]?.activity).toBeUndefined();
+  presence(0, 2);
+  await retryAssertion(() =>
+    expect(client.getPresence()[0]?.updatedAt).toBe("v2"),
+  );
+  expect(client.getPresence()[0]?.activity).toBeUndefined();
+  expect(client.getPresence()[0]?.cursor).toEqual({ x: 17, y: 8 });
+  presence(70, 3);
+  await retryAssertion(() =>
+    expect(client.getPresence()[0]?.activity?.kind).toBe("move"),
+  );
+  client.setActivity({ kind: "move", nodeIds: [nodeID] });
+  client.setMovePreview(new Map([[nodeID, { x: 77, y: 0 }]]));
+  await retryAssertion(() =>
+    expect(socket.sent.at(-1)?.body).toMatchObject({
+      activity: {
+        kind: "move",
+        origins: [{ x: 70, y: 0 }],
+        positions: [{ x: 77, y: 0 }],
+      },
+    }),
+  );
+  expect(socket.sent.some((p) => p.type === "yjs_submit")).toBe(false);
 });
 
 it("presence never enters autosave", async () => {
@@ -1808,6 +2166,25 @@ it("opening a model-prefilled composer and deleting its node never creates priva
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     0,
   );
+});
+
+it("只保存目标节点的提示词，保留其他节点、连接及独立的正文绑定", async () => {
+  const f = setup(true);
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().document).not.toBeNull(),
+  );
+  const before = f.client.getSnapshot().document!;
+  const binding = f.client.textBinding(f.nodeID);
+  expect(f.client.changeInput(f.nodeID, emptyPromptDraft(), true)).toBe(true);
+  const after = f.client.getSnapshot().document!;
+  expect(after.nodes[0]).not.toBe(before.nodes[0]);
+  expect(after.nodes[0].serviceData?.config?.draft?.composer).toEqual(
+    emptyPromptDraft(),
+  );
+  expect(after.nodes[1]).toBe(before.nodes[1]);
+  expect(after.connections).toBe(before.connections);
+  expect(f.client.textBinding(f.nodeID)).toBe(binding);
+  expect(before.nodes[0].serviceData?.config?.draft).toBeUndefined();
 });
 
 it("quote preparation can explicitly materialize an empty input", async () => {
@@ -5058,78 +5435,184 @@ it("applies contiguous deltas with authoritative metadata and requests in-place 
   });
 });
 
-it("两端同时松手时，合并另一节点的坐标保留未确认的本地节点与连线引用", async () => {
-  const { client, sockets, state, actorID, nodeID } = setup(true);
-  const socket = sockets[0];
-  await retryAssertion(() =>
-    expect(client.getSnapshot().document?.nodes).toHaveLength(2),
-  );
+it("未移动的连续按压保护编辑状态，但不会向 Yjs 重写整图", async () => {
+  const { client, sockets } = setup(true);
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
   const graph = client.getSnapshot().document!;
-  client.change(graph, false);
-  client.change(
-    {
-      ...graph,
-      nodes: graph.nodes.map((n) =>
-        n.id === nodeID ? { ...n, position: { x: 80, y: -25 } } : n,
-      ),
-    },
-    true,
-    undefined,
-    client.getWriteBase(),
-    new Set([nodeID]),
-  );
-  await retryAssertion(() =>
-    expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(1),
-  );
-  const local = client.getSnapshot().document!;
-  const peer = local.nodes.find((n) => n.id !== nodeID)!;
-  const remote = new Y.Doc();
-  Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
-  const before = readCanvasDocument<ServiceGraph>(remote);
-  const after = structuredClone(before);
-  const position = { x: 250, y: 18 };
-  const peerIndex = after.graph.nodes.findIndex((node) => node.id === peer.id);
-  expect(peerIndex).toBeGreaterThanOrEqual(0);
-  after.graph.nodes[peerIndex].position = position;
-  const vector = Y.encodeStateVector(remote);
-  applyCanvasChanges(remote, before, after);
-  const update = Buffer.from(Y.encodeStateAsUpdate(remote, vector)).toString(
-    "base64",
-  );
-  remote.destroy();
-  socket.receive({
-    type: "yjs_delta",
-    actor_id: actorID,
-    yjs_delta: {
-      epoch: state.epoch,
-      fromSeq: "0",
-      updates: [
-        {
-          commitSeq: "1",
-          fromRevision: "1",
-          graphHash: "b".repeat(64),
-          update,
-          document: { ...state.document, revision: "2", nodes: [], edges: [] },
-          positions: [{ id: peer.id, before: { x: 0, y: 0 }, after: position }],
-        },
-      ],
-    },
-  });
-  await retryAssertion(() => expect(client.commitSeq).toBe("1"));
-  const merged = client.getSnapshot().document!;
-  expect(merged.nodes.find((n) => n.id === peer.id)?.position).toEqual(
-    position,
-  );
-  expect(merged.nodes.find((n) => n.id === nodeID)?.position).toEqual({
-    x: 80,
-    y: -25,
-  });
-  expect(merged.nodes.find((n) => n.id === nodeID)).toBe(
-    local.nodes.find((n) => n.id === nodeID),
-  );
-  expect(merged.connections).toBe(local.connections);
-  expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(1);
+  const stringify = jest.spyOn(JSON, "stringify");
+  try {
+    for (let i = 0; i < 3; ++i) {
+      client.change({ ...graph }, false);
+      expect(client.getSnapshot().unsafeToLeave).toBe(true);
+      client.change({ ...graph }, true);
+      expect(client.getSnapshot().unsafeToLeave).toBe(false);
+      expect(client.getSnapshot().document).toBe(graph);
+    }
+    expect(stringify.mock.calls.some(([v]) => v === graph.nodes)).toBe(false);
+  } finally {
+    stringify.mockRestore();
+  }
+  expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
 });
+
+it("引用目录在改名、重排、分组和版本更换后重新生成", async () => {
+  const { client } = setup(true);
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const [a, b] = client.getSnapshot().document!.nodes;
+  const nodes = [a, b].map((node) => ({ ...node, title: "镜头" }));
+  const initial = canvasNodeDirectory(nodes);
+  expect(initial.mentions.map((n) => n.title)).toEqual([
+    "镜头 · 1",
+    "镜头 · 2",
+  ]);
+  const reordered = canvasNodeDirectory([nodes[1], nodes[0]]);
+  expect(reordered.mentions[0]).toMatchObject({ id: b.id, title: "镜头 · 1" });
+  const renamed = canvasNodeDirectory([
+    {
+      ...nodes[1],
+      title: "街景",
+      serviceData: { ...b.serviceData, content_version: "7" },
+    },
+    {
+      ...nodes[0],
+      type: "group",
+      serviceData: {
+        config: {
+          container: { version: 1, kind: "stack", background: "none" },
+        },
+      },
+    },
+  ]);
+  expect(renamed.mentions[0]).toMatchObject({
+    id: b.id,
+    title: "街景",
+    version: "7",
+  });
+  expect(renamed.mentions[1]).toMatchObject({
+    id: a.id,
+    title: "镜头",
+    kind: "堆叠",
+  });
+  expect(renamed.get(b.id)?.title).toBe("街景");
+  expect(renamed.get("missing")).toBeUndefined();
+  expect(initial.get(b.id)).toBe(nodes[1]);
+});
+
+it.each(["按住期间", "松手后"])(
+  "%s收到另一节点的移动，保留本地节点与连线引用和按下时的写入基线",
+  async (when) => {
+    const { client, sockets, state, actorID, nodeID } = setup(true);
+    const socket = sockets[0];
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document?.nodes).toHaveLength(2),
+    );
+    const graph = client.getSnapshot().document!;
+    const initial = canvasNodeDirectory(graph.nodes);
+    const base = client.getWriteBase();
+    client.change(graph, false);
+    client.setActivity({ kind: "move", nodeIds: [nodeID] });
+    const release = async () => {
+      const graph = client.getSnapshot().document!;
+      client.change(
+        {
+          ...graph,
+          nodes: graph.nodes.map((n) =>
+            n.id === nodeID ? { ...n, position: { x: 80, y: -25 } } : n,
+          ),
+        },
+        true,
+        undefined,
+        base,
+        new Set([nodeID]),
+      );
+      await retryAssertion(() =>
+        expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
+          1,
+        ),
+      );
+    };
+    if (when === "松手后") await release();
+    const local = client.getSnapshot().document!;
+    const peer = local.nodes.find((n) => n.id !== nodeID)!;
+    const remote = new Y.Doc();
+    Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+    const before = readCanvasDocument<ServiceGraph>(remote);
+    const after = structuredClone(before);
+    const position = { x: 250, y: 18 };
+    const peerIndex = after.graph.nodes.findIndex(
+      (node) => node.id === peer.id,
+    );
+    expect(peerIndex).toBeGreaterThanOrEqual(0);
+    after.graph.nodes[peerIndex].position = position;
+    const vector = Y.encodeStateVector(remote);
+    applyCanvasChanges(remote, before, after);
+    const update = Buffer.from(Y.encodeStateAsUpdate(remote, vector)).toString(
+      "base64",
+    );
+    remote.destroy();
+    socket.receive({
+      type: "yjs_delta",
+      actor_id: actorID,
+      yjs_delta: {
+        epoch: state.epoch,
+        fromSeq: "0",
+        updates: [
+          {
+            commitSeq: "1",
+            fromRevision: "1",
+            graphHash: "b".repeat(64),
+            update,
+            document: {
+              ...state.document,
+              revision: "2",
+              nodes: [],
+              edges: [],
+            },
+            positions: [
+              { id: peer.id, before: { x: 0, y: 0 }, after: position },
+            ],
+          },
+        ],
+      },
+    });
+    await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+    const merged = client.getSnapshot().document!;
+    const directory = canvasNodeDirectory(merged.nodes);
+    expect(directory.mentions).toBe(initial.mentions);
+    expect(directory.get(peer.id)?.position).toEqual(position);
+    expect(initial.get(peer.id)?.position).toEqual({ x: 0, y: 0 });
+    expect(merged.nodes.find((n) => n.id === peer.id)?.position).toEqual(
+      position,
+    );
+    expect(merged.nodes.find((n) => n.id === nodeID)?.position).toEqual({
+      x: when === "松手后" ? 80 : 0,
+      y: when === "松手后" ? -25 : 0,
+    });
+    expect(merged.nodes.find((n) => n.id === nodeID)).toBe(
+      local.nodes.find((n) => n.id === nodeID),
+    );
+    expect(merged.connections).toBe(local.connections);
+    if (when === "按住期间") {
+      expect(socket.sent.some((p) => p.type === "yjs_submit")).toBe(false);
+      await release();
+      const released = client.getSnapshot().document!;
+      expect(released.nodes.find((n) => n.id === peer.id)).toBe(
+        merged.nodes.find((n) => n.id === peer.id),
+      );
+      expect(released.nodes.find((n) => n.id === nodeID)?.position).toEqual({
+        x: 80,
+        y: -25,
+      });
+    }
+    const current = canvasNodeDirectory(client.getSnapshot().document!.nodes);
+    expect(current.mentions).toBe(initial.mentions);
+    expect(current.get(nodeID)?.position).toEqual({ x: 80, y: -25 });
+    expect(
+      socket.sent.find((p) => p.type === "yjs_submit")?.body,
+    ).toMatchObject({ guard: { baseSeq: "0" } });
+    expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(1);
+  },
+);
 
 it("位移增量的后半段坐标基线不匹配时整批重同步", async () => {
   const { client, sockets, state, actorID, nodeID } = setup();
@@ -5326,150 +5809,551 @@ it("空闲心跳不重新发布整图，相同活动和坐标不重复广播", a
   }
 });
 
-it("快拖在第一帧前松手也立即发送最终轮廓，上一笔增量和回执不会拉回新落点", async () => {
-  const { client, sockets, state, actorID, nodeID } = setup(true);
-  const socket = sockets[0];
-  socket.receive({
-    type: "yjs_presence",
-    presence: [],
-    move_preview: true,
-    editor_capacity: { count: 2, limit: 8, waiting: false },
+it("校正只处理已测量的当前文件，替换、移动和过期申请不能覆盖已接受的编辑", async () => {
+  const { client, sockets } = setup(true, undefined, (document) => {
+    Object.assign(document.nodes![0], {
+      node_type: "image",
+      config: {},
+      media_ref: { asset_id: crypto.randomUUID() },
+    });
   });
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const presence = (mediaFit: number) =>
+    sockets[0].receive({
+      type: "yjs_presence",
+      presence: [],
+      editor_capacity: { count: 1, limit: 8, waiting: false, mediaFit },
+    });
+  presence(0);
   await retryAssertion(() =>
-    expect(client.getSnapshot().editorCapacity?.count).toBe(2),
+    expect(client.getSnapshot().editorCapacity?.mediaFit).toBe(0),
   );
-  const writes = () => socket.sent.filter((p) => p.type === "yjs_submit");
-  const release = (x: number) => {
-    const graph = client.getSnapshot().document!;
-    const position = { x, y: 35.125 };
-    client.change(graph, false);
-    client.setActivity({ kind: "move", nodeIds: [nodeID] });
-    client.setMovePreview(new Map([[nodeID, { x: x - 1, y: 0 }]]));
-    client.change(
-      {
-        ...graph,
-        nodes: graph.nodes.map((n) =>
-          n.id === nodeID ? { ...n, position } : n,
-        ),
-      },
+  const ticket = client.requestMediaFit(true);
+  const current = client.getSnapshot().document!.nodes[0];
+  const unaffected = client.getSnapshot().document!.nodes[1];
+  const before = {
+    ...current,
+    metadata: {
+      ...current.metadata,
+      content: "https://media.test/preview",
+      naturalWidth: 640,
+      naturalHeight: 360,
+    },
+  };
+  const change = { index: 0, before, after: { ...before, height: 180 } };
+  expect(client.fitMedia([change])).toBe(false);
+  presence(ticket);
+  await retryAssertion(() =>
+    expect(client.getSnapshot().editorCapacity?.mediaFit).toBe(ticket),
+  );
+  expect(
+    client.fitMedia([
+      { ...change, before: { ...before, position: { x: 1, y: 3 } } },
+    ]),
+  ).toBe(false);
+  expect(
+    client.fitMedia([
+      { ...change, after: { ...change.after, documentData: undefined } },
+    ]),
+  ).toBe(false);
+  expect(client.fitMedia([change])).toBe(true);
+  expect(client.fitMedia([change])).toBe(false);
+  expect(client.getSnapshot().document!.nodes[0]).toMatchObject({
+    width: 320,
+    height: 180,
+    position: { x: 0, y: 0 },
+    serviceData: { width: 320, height: 180 },
+    documentData: { width: 320, height: 180 },
+  });
+  expect(client.getSnapshot().document!.nodes[1]).toBe(unaffected);
+  expect(client.getSnapshot().canUndo).toBe(false);
+  await retryAssertion(() =>
+    expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
+      1,
+    ),
+  );
+});
+
+it.each([false, true])(
+  "对端媒体尺寸与增量一致时保留未改行，媒体版本变化时重新投影 %s",
+  async (newVersion) => {
+    const { client, sockets, state, actorID } = setup(
       true,
       undefined,
-      client.getWriteBase(),
-      new Set([nodeID]),
+      (document) => {
+        document.nodes!.sort((a, b) => (a.id! < b.id! ? -1 : 1));
+        Object.assign(document.nodes![0], {
+          node_type: "video",
+          config: {},
+          media_ref: { asset_id: crypto.randomUUID() },
+        });
+      },
     );
-    client.setActivity({ kind: "select", nodeIds: [nodeID] });
-    const current = client.getSnapshot().document!;
-    expect(current.nodes[1]).toBe(graph.nodes[1]);
-    expect(current.nodes[0]).toMatchObject({
-      position,
-      serviceData: position,
-      documentData: { position },
-    });
-  };
-  const accept = (i: number, x: number) => {
-    const request = writes()[i];
-    const { update, payloadHash } = request.body as {
-      update: string;
-      payloadHash: string;
-    };
-    const commitSeq = String(i + 1);
-    const revision = String(i + 2);
-    const graphHash = (i ? "c" : "b").repeat(64);
-    socket.receive({
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
+    const previous = client.getSnapshot().document!;
+    const target = state.document.nodes![0];
+    const unchanged = previous.nodes.find((n) => n.id !== target.id)!;
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Buffer.from(state.state, "base64"));
+    const before = readCanvasDocument<ServiceGraph>(doc);
+    const after = structuredClone(before);
+    const index = after.graph.nodes.findIndex((n) => n.id === target.id);
+    expect(index).toBeGreaterThanOrEqual(0);
+    after.graph.nodes[index].height = 180;
+    const clock = Y.encodeStateVector(doc);
+    applyCanvasChanges(doc, before, after);
+    const update = Buffer.from(Y.encodeStateAsUpdate(doc, clock)).toString(
+      "base64",
+    );
+    doc.destroy();
+    const version = newVersion ? "2" : "1";
+    sockets[0].receive({
       type: "yjs_delta",
       actor_id: actorID,
       yjs_delta: {
         epoch: state.epoch,
-        fromSeq: String(i),
+        fromSeq: "0",
         updates: [
           {
-            commitSeq,
-            fromRevision: String(i + 1),
-            graphHash,
+            commitSeq: "1",
+            fromRevision: "1",
+            graphHash: "b".repeat(64),
             update,
             document: {
               ...state.document,
-              revision,
-              nodes: [],
-              edges: [],
+              revision: "2",
+              nodes: [{ ...target, height: 180, content_version: version }],
             },
-            positions: [
-              {
-                id: nodeID,
-                before:
-                  i === 0
-                    ? {
-                        x: state.document.nodes![0].x,
-                        y: state.document.nodes![0].y,
-                      }
-                    : { x: 172.25, y: 35.125 },
-                after: { x, y: 35.125 },
-              },
-            ],
           },
         ],
       },
     });
+    await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+    const graph = client.getSnapshot().document!;
+    expect(graph.nodes.find((n) => n.id === target.id)).toMatchObject({
+      width: 320,
+      height: 180,
+      serviceData: { height: 180, content_version: version },
+      documentData: { height: 180 },
+    });
+    if (!newVersion)
+      expect(graph.nodes.find((n) => n.id === unchanged.id)).toBe(unchanged);
+    expect(previous.nodes.find((n) => n.id === target.id)?.height).toBe(200);
+    expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
+  },
+);
+
+it("已授权素材的 URL 和解码尺寸不触发整图投影，位置增量仍保留其他节点身份", async () => {
+  const { client, sockets, nodeID } = setup(true, undefined, (document) => {
+    Object.assign(document.nodes![0], {
+      node_type: "image",
+      config: {},
+      media_ref: { asset_id: crypto.randomUUID() },
+    });
+  });
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const graph = client.getSnapshot().document!;
+  const withPreview = {
+    ...graph,
+    nodes: graph.nodes.map((n) =>
+      n.id === nodeID
+        ? {
+            ...n,
+            metadata: {
+              ...n.metadata,
+              content: "https://media.test/local",
+              status: "success" as const,
+              naturalWidth: 640,
+              naturalHeight: 400,
+            },
+          }
+        : n,
+    ),
+  };
+  client.change(withPreview, true);
+  expect(client.getSnapshot().document).toBe(graph);
+  expect(sockets[0].sent.some((m) => m.type === "yjs_submit")).toBe(false);
+  client.change(withPreview, false);
+  client.change(
+    {
+      ...withPreview,
+      nodes: withPreview.nodes.map((n) =>
+        n.id === nodeID ? { ...n, position: { x: 405, y: -12 } } : n,
+      ),
+    },
+    true,
+    undefined,
+    client.getWriteBase(),
+    new Set([nodeID]),
+  );
+  const after = client.getSnapshot().document!;
+  expect(after.nodes.find((n) => n.id !== nodeID)).toBe(
+    graph.nodes.find((n) => n.id !== nodeID),
+  );
+  expect(after.nodes.find((n) => n.id === nodeID)?.position).toEqual({
+    x: 405,
+    y: -12,
+  });
+  await retryAssertion(() =>
+    expect(sockets[0].sent.filter((m) => m.type === "yjs_submit")).toHaveLength(
+      1,
+    ),
+  );
+  expect(JSON.stringify(after)).not.toContain("https://media.test/local");
+});
+
+it("在检查字节前拒绝超出节点或连线数量的本地修改", async () => {
+  const { client } = setup(true);
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const graph = client.getSnapshot().document!;
+  expect(client.canAccept({ ...graph, nodes: Array(10_001) })).toBe(false);
+  expect(client.canAccept({ ...graph, connections: Array(4_001) })).toBe(false);
+  expect(client.canAccept(graph)).toBe(true);
+});
+it("首次按下复用加载时的图字节数，移动后仍精确限制 UTF-8 字节", async () => {
+  const { client, nodeID } = setup(true);
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
+  const graph = client.getSnapshot().document!;
+  const stringify = jest.spyOn(JSON, "stringify");
+  expect(client.canAccept(graph)).toBe(true);
+  const moved = {
+    ...graph,
+    nodes: graph.nodes.map((node) =>
+      node.id === nodeID
+        ? { ...node, position: { x: -1234.125, y: 99999 } }
+        : node,
+    ),
+  };
+  expect(client.canAccept(moved)).toBe(true);
+  expect(stringify.mock.calls.some(([row]) => row === graph.nodes[1])).toBe(
+    false,
+  );
+  stringify.mockRestore();
+  client.change(moved, true, [], client.getWriteBase(), new Set([nodeID]));
+  const changed = client.getSnapshot().document!;
+  expect(changed.nodes[0].position.x).toBe(-1234.125);
+  const withTitle = (title: string) => ({
+    ...changed,
+    nodes: [changed.nodes[0], { ...changed.nodes[1], title }],
+  });
+  const prefix = '中文💡"\\';
+  const room =
+    16 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(withTitle(prefix)));
+  const title = prefix + "a".repeat(room - 1);
+  expect(client.canAccept(withTitle(title))).toBe(true);
+  expect(client.canAccept(withTitle(title + "b"))).toBe(false);
+  expect(client.canAccept({ ...changed, nodes: [] })).toBe(true);
+});
+
+it.each(["按住期间", "连续松手后"])(
+  "上一笔增量和回执在%s到达，快拖保持最终落点且不重建整图",
+  async (when) => {
+    const { client, sockets, state, actorID, nodeID } = setup(true);
+    const socket = sockets[0];
     socket.receive({
-      type: "yjs_ack",
-      op_id: request.op_id,
-      yjs_receipt: {
-        status: "accepted",
-        epoch: state.epoch,
-        updateId: request.op_id,
-        payloadHash,
-        commitSeq,
-        contentRevision: revision,
-        graphHash,
+      type: "yjs_presence",
+      presence: [],
+      move_preview: true,
+      editor_capacity: { count: 2, limit: 8, waiting: false },
+    });
+    await retryAssertion(() =>
+      expect(client.getSnapshot().editorCapacity?.count).toBe(2),
+    );
+    const writes = () => socket.sent.filter((p) => p.type === "yjs_submit");
+    const release = (x: number, held = false) => {
+      const graph = client.getSnapshot().document!;
+      const position = { x, y: 35.125 };
+      if (!held) {
+        client.change(graph, false);
+        client.setActivity({ kind: "move", nodeIds: [nodeID] });
+      }
+      client.setMovePreview(new Map([[nodeID, { x: x - 1, y: 0 }]]));
+      client.change(
+        {
+          ...graph,
+          nodes: graph.nodes.map((n) =>
+            n.id === nodeID ? { ...n, position } : n,
+          ),
+        },
+        true,
+        undefined,
+        client.getWriteBase(),
+        new Set([nodeID]),
+      );
+      client.setActivity({ kind: "select", nodeIds: [nodeID] });
+      const current = client.getSnapshot().document!;
+      expect(current.nodes[1]).toBe(graph.nodes[1]);
+      expect(current.nodes[0]).toMatchObject({
+        position,
+        serviceData: position,
+        documentData: { position },
+      });
+    };
+    const accept = (i: number, x: number) => {
+      const request = writes()[i];
+      const { update, payloadHash } = request.body as {
+        update: string;
+        payloadHash: string;
+      };
+      const commitSeq = String(i + 1);
+      const revision = String(i + 2);
+      const graphHash = (i ? "c" : "b").repeat(64);
+      socket.receive({
+        type: "yjs_delta",
+        actor_id: actorID,
+        yjs_delta: {
+          epoch: state.epoch,
+          fromSeq: String(i),
+          updates: [
+            {
+              commitSeq,
+              fromRevision: String(i + 1),
+              graphHash,
+              update,
+              document: {
+                ...state.document,
+                revision,
+                nodes: [],
+                edges: [],
+              },
+              positions: [
+                {
+                  id: nodeID,
+                  before:
+                    i === 0
+                      ? {
+                          x: state.document.nodes![0].x,
+                          y: state.document.nodes![0].y,
+                        }
+                      : { x: 172.25, y: 35.125 },
+                  after: { x, y: 35.125 },
+                },
+              ],
+            },
+          ],
+        },
+      });
+      socket.receive({
+        type: "yjs_ack",
+        op_id: request.op_id,
+        yjs_receipt: {
+          status: "accepted",
+          epoch: state.epoch,
+          updateId: request.op_id,
+          payloadHash,
+          commitSeq,
+          contentRevision: revision,
+          graphHash,
+        },
+      });
+    };
+    release(172.25);
+    expect(socket.sent.at(-1)?.body).toEqual({
+      cursor: null,
+      activity: {
+        kind: "move",
+        nodeIds: [nodeID],
+        positions: [{ x: 172.25, y: 35.125 }],
       },
     });
-  };
-  release(172.25);
-  expect(socket.sent.at(-1)?.body).toEqual({
-    cursor: null,
-    activity: {
-      kind: "move",
-      nodeIds: [nodeID],
-      positions: [{ x: 172.25, y: 35.125 }],
-    },
-  });
-  await retryAssertion(() => expect(writes()).toHaveLength(1));
-  release(300);
-  release(430.5);
-  release(640.75);
-  await retryAssertion(() =>
-    expect(socket.sent.at(-1)?.body).toMatchObject({
-      activity: { kind: "move", positions: [{ x: 640.75, y: 35.125 }] },
-    }),
-  );
-  expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(2);
-  const observed: number[] = [];
-  const off = client.subscribe(() => {
-    observed.push(
+    await retryAssertion(() => expect(writes()).toHaveLength(1));
+    if (when === "按住期间") {
+      const held = client.getSnapshot().document!;
+      client.change(held, false);
+      client.setActivity({ kind: "move", nodeIds: [nodeID] });
+      accept(0, 172.25);
+      await retryAssertion(() =>
+        expect(client.getSnapshot().dto?.revision).toBe("2"),
+      );
+      expect(client.getSnapshot().document).toBe(held);
+      expect(client.getSnapshot().unsafeToLeave).toBe(true);
+      release(640.75, true);
+      await retryAssertion(() => expect(writes()).toHaveLength(2));
+      accept(1, 640.75);
+      await retryAssertion(() =>
+        expect(client.getSnapshot().dirty).toBe(false),
+      );
+      expect(client.getSnapshot().document?.nodes[0].position.x).toBe(640.75);
+      expect(client.getSnapshot().document?.nodes[1]).toBe(held.nodes[1]);
+      return;
+    }
+    release(300);
+    release(430.5);
+    release(640.75);
+    await retryAssertion(() =>
+      expect(socket.sent.at(-1)?.body).toMatchObject({
+        activity: { kind: "move", positions: [{ x: 640.75, y: 35.125 }] },
+      }),
+    );
+    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
+      2,
+    );
+    const observed: number[] = [];
+    const off = client.subscribe(() => {
+      observed.push(
+        client.getSnapshot().document!.nodes.find((n) => n.id === nodeID)!
+          .position.x,
+      );
+    });
+    accept(0, 172.25);
+    await retryAssertion(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1].body).toMatchObject({
+      guard: { afterUpdateId: writes()[0].op_id },
+    });
+    accept(1, 640.75);
+    await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
+    await retryAssertion(() =>
+      expect(socket.sent.at(-1)?.body).toMatchObject({
+        activity: { kind: "select" },
+      }),
+    );
+    off();
+    expect([...new Set(observed)]).toEqual([640.75]);
+    expect(writes()).toHaveLength(2);
+    const untouched = client.getSnapshot().document!.nodes[1];
+    client.history("undo");
+    expect(
       client.getSnapshot().document!.nodes.find((n) => n.id === nodeID)!
         .position.x,
-    );
-  });
-  accept(0, 172.25);
-  await retryAssertion(() => expect(writes()).toHaveLength(2));
-  expect(writes()[1].body).toMatchObject({
-    guard: { afterUpdateId: writes()[0].op_id },
-  });
-  accept(1, 640.75);
-  await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
+    ).toBe(0);
+    expect(client.getSnapshot().document!.nodes[1]).toBe(untouched);
+    client.history("redo");
+    expect(client.getSnapshot().document!.nodes[0].position.x).toBe(640.75);
+    expect(client.getSnapshot().document!.nodes[1]).toBe(untouched);
+  },
+);
+
+it("同一撤销分组先移动再删除，撤销恢复初始位置，重做不会把本人的移动识别成他人编辑", async () => {
+  const { client, nodeID } = setup(true);
   await retryAssertion(() =>
-    expect(socket.sent.at(-1)?.body).toMatchObject({
-      activity: { kind: "select" },
-    }),
+    expect(client.getSnapshot().document).not.toBeNull(),
   );
-  off();
-  expect([...new Set(observed)]).toEqual([640.75]);
-  expect(writes()).toHaveLength(2);
+  const move = (x: number) => {
+    const state = client.getSnapshot().document!;
+    client.change(
+      {
+        ...state,
+        nodes: state.nodes.map((node) =>
+          node.id === nodeID ? { ...node, position: { x, y: 15 } } : node,
+        ),
+      },
+      true,
+      [],
+      client.getWriteBase(),
+      new Set([nodeID]),
+    );
+  };
+  move(20);
+  move(45);
+  const state = client.getSnapshot().document!;
+  client.change(
+    {
+      ...state,
+      nodes: state.nodes.filter((node) => node.id !== nodeID),
+      connections: [],
+    },
+    true,
+  );
+  const current = () =>
+    client.getSnapshot().document!.nodes.find((node) => node.id === nodeID);
+  expect(current()).toBeUndefined();
   client.history("undo");
-  expect(
-    client.getSnapshot().document!.nodes.find((n) => n.id === nodeID)!.position
-      .x,
-  ).toBe(0);
+  expect(current()?.position.x).toBe(0);
+  client.history("redo");
+  expect(current()).toBeUndefined();
+});
+
+it("生成通知只带节点与序号，合并到光标包，仅发给支持的服务", async () => {
+  jest.useFakeTimers();
+  try {
+    const { client, sockets, nodeID } = setup();
+    const socket = sockets[0];
+    const peers = {
+      type: "yjs_presence",
+      presence: [],
+      editor_capacity: { count: 2, limit: 8, waiting: false },
+    };
+    socket.receive(peers);
+    await jest.advanceTimersByTimeAsync(120);
+    client.notifyOperation(nodeID);
+    client.setCursor({ x: 1, y: 5 });
+    await jest.advanceTimersByTimeAsync(120);
+    expect(socket.sent.at(-1)?.body).not.toHaveProperty("operation");
+    socket.receive({
+      ...peers,
+      editor_capacity: { ...peers.editor_capacity, operationHints: true },
+    });
+    await jest.advanceTimersByTimeAsync(10);
+    client.notifyOperation(nodeID);
+    client.setCursor({ x: 4, y: 9 });
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).toEqual({
+      activity: null,
+      cursor: { x: 4, y: 9 },
+      operation: { nodeId: nodeID, seq: 1 },
+    });
+    const sent = socket.sent.length;
+    await jest.advanceTimersByTimeAsync(550);
+    expect(socket.sent).toHaveLength(sent);
+    client.setCursor(null);
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).not.toHaveProperty("operation");
+    expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("仅对支持尺寸协调的连接发送申请，保留当前光标，不触发画布提交", async () => {
+  jest.useFakeTimers();
+  try {
+    const { client, sockets } = setup();
+    const socket = sockets[0];
+    const peers = {
+      type: "yjs_presence",
+      presence: [],
+      editor_capacity: { count: 2, limit: 8, waiting: false },
+    };
+    socket.receive(peers);
+    await jest.advanceTimersByTimeAsync(110);
+    expect(client.requestMediaFit(true)).toBe(0);
+    socket.receive({
+      ...peers,
+      editor_capacity: { ...peers.editor_capacity, mediaFit: 0 },
+    });
+    await jest.advanceTimersByTimeAsync(110);
+    client.setCursor({ x: 12, y: 33 });
+    const ticket = client.requestMediaFit(true);
+    expect(ticket).toBeGreaterThan(0);
+    expect(client.requestMediaFit(true)).toBe(ticket);
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).toMatchObject({
+      cursor: { x: 12, y: 33 },
+      mediaFit: ticket,
+    });
+    socket.receive({
+      ...peers,
+      editor_capacity: { ...peers.editor_capacity, mediaFit: ticket },
+    });
+    await jest.advanceTimersByTimeAsync(20);
+    expect(client.getSnapshot().editorCapacity?.mediaFit).toBe(ticket);
+    socket.receive({
+      ...peers,
+      editor_capacity: { ...peers.editor_capacity, mediaFit: 0 },
+    });
+    await jest.advanceTimersByTimeAsync(20);
+    const again = client.requestMediaFit(true);
+    expect(again).toBeGreaterThan(ticket);
+    client.requestMediaFit(false);
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).not.toHaveProperty("mediaFit");
+    expect(client.requestMediaFit(true)).not.toBe(ticket);
+    expect(socket.sent.filter((p) => p.type === "yjs_submit")).toHaveLength(0);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it("按对端能力发送拖动末帧，取消后清除预览，不写入业务图", async () => {
@@ -5493,14 +6377,21 @@ it("按对端能力发送拖动末帧，取消后清除预览，不写入业务�
     await jest.advanceTimersByTimeAsync(0);
     for (const x of [6, 7, 8])
       client.setMovePreview(new Map([[nodeID, { x, y: 5 }]]));
-    await jest.advanceTimersByTimeAsync(110);
+    await jest.advanceTimersByTimeAsync(1);
     expect(socket.sent.at(-1)?.body).toEqual({
       cursor: null,
       activity: { ...move, positions: [{ x: 8, y: 5 }] },
     });
+    for (let x = 9; x < 200; x++)
+      client.setMovePreview(new Map([[nodeID, { x, y: 5 }]]));
+    await jest.advanceTimersByTimeAsync(50);
+    expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
+      2,
+    );
     client.setActivity(null);
-    await jest.advanceTimersByTimeAsync(110);
+    await jest.advanceTimersByTimeAsync(1);
     expect(socket.sent.at(-1)?.body).toEqual({ cursor: null, activity: null });
+    await jest.advanceTimersByTimeAsync(110);
     expect(socket.sent.filter((p) => p.type === "yjs_presence")).toHaveLength(
       3,
     );
@@ -5508,6 +6399,18 @@ it("按对端能力发送拖动末帧，取消后清除预览，不写入业务�
     expect(client.getSnapshot().document?.nodes[0].position).toEqual({
       x: 0,
       y: 0,
+    });
+    client.setActivity(move);
+    await jest.advanceTimersByTimeAsync(110);
+    expect(socket.sent.at(-1)?.body).toEqual({
+      cursor: null,
+      activity: { ...move, kind: "select" },
+    });
+    client.setCursor({ x: 100, y: 100 });
+    client.setActivity({ kind: "resize", nodeIds: [nodeID] });
+    await jest.advanceTimersByTimeAsync(1);
+    expect(socket.sent.at(-1)?.body).toMatchObject({
+      activity: { kind: "resize" },
     });
   } finally {
     jest.useRealTimers();

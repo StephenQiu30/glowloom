@@ -2,6 +2,7 @@
 
 import {
   useLayoutEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -10,11 +11,22 @@ import { createPortal } from "react-dom";
 import { MousePointer2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
-  activityPriority,
-  canvasActivityLabels,
+  ParticipantMark,
   useCanvasParticipant,
   useCanvasParticipantContext,
 } from "./canvas-participants";
+import {
+  activityPriority,
+  activityTargets,
+  activityTargetName,
+  canvasActivityLabels,
+  type ActivityBounds as Bounds,
+} from "./lib/canvas-activities";
+import {
+  CanvasActivityNavigation,
+  type PresenceNavigation,
+  type OutsideActivity,
+} from "./canvas-activity-navigation";
 import type { CanvasNodeData } from "./types/canvas";
 import type {
   CanvasActivity,
@@ -25,11 +37,10 @@ import type {
 type ParticipantContext = NonNullable<
   ReturnType<typeof useCanvasParticipantContext>
 >;
-type Bounds = { left: number; top: number; right: number; bottom: number };
 type Cursor = {
   peer: YjsPeer;
   point: { x: number; y: number };
-  anchored?: boolean;
+  anchor?: { target: CanvasNodeData; source: CanvasNodeData };
   showLabel?: boolean;
 };
 
@@ -75,11 +86,60 @@ function useCursorChrome(layer: HTMLDivElement | null) {
   return insets;
 }
 
+// Heading actions and generation state already occupy the strip above a card.
+// Work in screen pixels so a zoomed card never scales the badge or its gutter.
+function activityLabel(
+  { target, source }: NonNullable<Cursor["anchor"]>,
+  bounds: Bounds,
+  zoom: number,
+  width: number,
+  maxWidth: number,
+  maxTop: number,
+) {
+  const start = (target.position.x - bounds.left) * zoom;
+  const end = start + target.width * zoom;
+  const top = (target.position.y - bounds.top) * zoom;
+  const bottom = top + target.height * zoom;
+  const gap = tagGap * 2;
+  const fitsLeft = start - gap - maxWidth >= tagGap;
+  const fitsRight = end + gap + maxWidth <= width - tagGap;
+  // A drag preview should leave the original card readable too.
+  const towardsLeft = target.position.x < source.position.x;
+  if (fitsLeft && (!fitsRight || towardsLeft))
+    return { left: start - gap - maxWidth, top: top + tagGap, onLeft: true };
+  if (fitsRight) return { left: end + gap, top: top + tagGap, onLeft: false };
+  return {
+    left: start,
+    top: bottom + gap <= maxTop ? bottom + gap : top + gap,
+    onLeft: false,
+  };
+}
+
+// Reserve the heading and the placeholder in the card. These are screen-space
+// bounds, independent of network timing, cursor movement and DOM measurement.
+function taskRegions(tasks: CanvasNodeData[], bounds: Bounds, zoom: number) {
+  const regions: Bounds[] = [];
+  for (const node of tasks) {
+    if (!visibleNode(node, bounds)) continue;
+    const left = (node.position.x - bounds.left) * zoom;
+    const right = left + node.width * zoom;
+    const y = (node.position.y - bounds.top) * zoom;
+    const center = y + (node.height * zoom) / 2;
+    const half = (labelRow * zoom) / 2;
+    regions.push(
+      { left, right, top: y - 32, bottom: y },
+      { left, right, top: center - half, bottom: center + half },
+    );
+  }
+  return regions;
+}
+
 function layoutCursorLabels(
   cursors: Cursor[],
   bounds: Bounds,
   zoom: number,
   chrome: ChromeInsets,
+  tasks: CanvasNodeData[],
 ) {
   const width = (bounds.right - bounds.left) * zoom;
   const height = (bounds.bottom - bounds.top) * zoom;
@@ -87,10 +147,15 @@ function layoutCursorLabels(
   const minTop = chrome.top + tagGap;
   const maxTop = height - chrome.bottom - labelHeight - tagGap;
   if (maxTop < minTop || width < labelHeight + tagGap * 2) {
-    return cursors.map((cursor) => ({ ...cursor, labelPosition: undefined }));
+    return cursors.map(({ peer, point, anchor }) => ({
+      peer,
+      point,
+      anchored: !!anchor,
+      labelPosition: undefined,
+    }));
   }
   const rowAttempts = Math.ceil((maxTop - minTop) / labelRow) * 2;
-  const placed: { x: number; y: number }[] = [];
+  const placed = taskRegions(tasks, bounds, zoom);
   // Fixed reading-size boxes keep layout predictable when participant names
   // arrive asynchronously. Let active editors choose the nearest rows first.
   return cursors
@@ -99,18 +164,24 @@ function layoutCursorLabels(
         activityPriority(b.peer) - activityPriority(a.peer) ||
         a.peer.clientId.localeCompare(b.peer.clientId),
     )
-    .map(({ peer, point, anchored, showLabel }) => {
+    .map(({ peer, point, anchor, showLabel }) => {
+      const anchored = !!anchor;
       if (showLabel === false) return { peer, point, anchored };
       const x = (point.x - bounds.left) * zoom;
       const y = (point.y - bounds.top) * zoom;
+      const activity =
+        anchor && activityLabel(anchor, bounds, zoom, width, maxWidth, maxTop);
       const onLeft =
-        x + pointerWidth + tagGap + maxWidth > width - tagGap && x >= width / 2;
+        activity?.onLeft ??
+        (x + pointerWidth + tagGap + maxWidth > width - tagGap &&
+          x >= width / 2);
       const left = clamp(
-        onLeft ? x - tagGap - maxWidth : x + pointerWidth + tagGap,
+        activity?.left ??
+          (onLeft ? x - tagGap - maxWidth : x + pointerWidth + tagGap),
         tagGap,
         width - maxWidth - tagGap,
       );
-      const preferred = clamp(y, minTop, maxTop);
+      const preferred = clamp(activity?.top ?? y, minTop, maxTop);
       let top: number | undefined;
       for (let row = 0; row <= rowAttempts; row++) {
         const step = Math.ceil(row / 2) * labelRow * (row % 2 ? 1 : -1);
@@ -119,8 +190,10 @@ function layoutCursorLabels(
         if (
           !placed.some(
             (box) =>
-              Math.abs(box.x - left) < maxWidth + tagGap &&
-              Math.abs(box.y - candidate) < labelRow,
+              left + maxWidth + tagGap > box.left &&
+              left < box.right + tagGap &&
+              candidate + labelRow > box.top &&
+              candidate < box.bottom,
           )
         ) {
           top = candidate;
@@ -128,7 +201,12 @@ function layoutCursorLabels(
         }
       }
       if (top === undefined) return { peer, point, anchored };
-      placed.push({ x: left, y: top });
+      placed.push({
+        left,
+        right: left + maxWidth,
+        top,
+        bottom: top + labelRow,
+      });
       const labelPosition: CSSProperties = {
         position: "absolute",
         left: left - x + (onLeft ? maxWidth : 0),
@@ -140,75 +218,43 @@ function layoutCursorLabels(
     });
 }
 
-function activityCaption(
-  activity: CanvasActivity | undefined,
-  nodes: ReadonlyMap<string, CanvasNodeData>,
-) {
-  if (!activity) return "";
-  const targets = activity.nodeIds.flatMap((id) => {
-    const node = nodes.get(id);
-    return node ? [node.title.trim() || "未命名节点"] : [];
-  });
-  if (!targets.length) return "";
-  const target = targets.length === 1 ? targets[0] : `${targets.length} 个节点`;
-  return `${canvasActivityLabels[activity.kind]} · ${target}`;
-}
-
 function PointerLabel({
   peer,
   context,
   color,
-  nodes,
+  caption,
   labelPosition,
+  anchored,
 }: {
   peer: YjsPeer;
   context: ParticipantContext;
   color: string;
-  nodes: ReadonlyMap<string, CanvasNodeData>;
+  caption?: string;
   labelPosition?: CSSProperties;
+  anchored?: boolean;
 }) {
   const { name } = useCanvasParticipant(peer.actorId, context, false);
-  const action = activityCaption(peer.activity, nodes);
   return (
     <div
-      data-canvas-collaborator-pointer
+      data-canvas-collaborator-pointer={anchored ? undefined : peer.clientId}
       className="relative flex w-max items-start gap-1 text-xs"
     >
-      <MousePointer2
-        className="size-4 shrink-0 drop-shadow-sm"
-        style={{ color, fill: color }}
-      />
+      {!anchored && (
+        <MousePointer2
+          className="size-4 shrink-0 drop-shadow-sm"
+          style={{ color, fill: color }}
+        />
+      )}
       {labelPosition && (
         <Badge variant="secondary" className="max-w-60" style={labelPosition}>
-          <span
-            aria-hidden="true"
-            className="size-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: color }}
-          />
+          <ParticipantMark color={color} />
           <span className="min-w-0 truncate">
-            {action ? `${name} · ${action}` : name}
+            {caption ? `${name} · ${caption}` : name}
           </span>
         </Badge>
       )}
     </div>
   );
-}
-
-function pointerColors(context: ParticipantContext) {
-  const colors = new Map<string, string>();
-  const occupied = new Set<number>();
-  for (const id of context.userIDs) {
-    if (!context.activityByUser.get(id)?.writable) continue;
-    const preferred = (Number.parseInt(id.slice(0, 8), 16) || 0) % 8;
-    let index = preferred;
-    while (occupied.has(index)) {
-      index = (index + 1) % 8;
-      if (index === preferred) break;
-    }
-    occupied.add(index);
-    colors.set(id, `var(--canvas-presence-${index})`);
-  }
-  return (id: string) => colors.get(id) ?? "var(--muted-foreground)";
 }
 
 function visibleNode(node: CanvasNodeData, bounds: Bounds) {
@@ -310,18 +356,33 @@ export function YjsPresence({
   actorID,
   scopeID,
   nodes,
+  tasks,
   bounds,
   zoom = 1,
-}: {
+  writable,
+  controls,
+  navigate,
+}: PresenceNavigation & {
+  writable?: boolean;
   client: CanvasYjsLiveSession;
   actorID: string;
   scopeID: string;
   nodes: ReadonlyMap<string, CanvasNodeData>;
+  tasks?: Readonly<Record<string, string>>;
   bounds: Bounds;
   zoom?: number;
 }) {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const chrome = useCursorChrome(layer);
+  const taskNodes = useMemo(() => {
+    const active: CanvasNodeData[] = [];
+    if (tasks)
+      for (const id of Object.keys(tasks)) {
+        const node = nodes.get(id);
+        if (node) active.push(node);
+      }
+    return active;
+  }, [nodes, tasks]);
   const peers = useSyncExternalStore(
     client.subscribePresence,
     client.getPresence,
@@ -332,10 +393,15 @@ export function YjsPresence({
     client.getLocalActivity,
     client.getLocalActivity,
   );
-  const context = useCanvasParticipantContext(actorID, scopeID, peers);
+  const context = useCanvasParticipantContext(
+    actorID,
+    scopeID,
+    peers,
+    writable,
+  );
   if (!context) return null;
 
-  const color = pointerColors(context);
+  const { color } = context;
   const outlines = new Map<string, { peer: YjsPeer; node: CanvasNodeData }>();
   const nodeActors = new Map<string, Set<string>>();
   const prioritized = [...context.activityByUser.values()].sort(
@@ -381,122 +447,183 @@ export function YjsPresence({
     peer.activity &&
     peer.activity.kind !== "select" &&
     peer.activity.nodeIds.some((id) => sharedNodeIDs.has(id));
-  const cursors = peers.flatMap<Cursor>((peer) => {
+  const outside: OutsideActivity[] = [];
+  const sources = new Map<string, { peer: YjsPeer; node: CanvasNodeData }>();
+  const captions = new Map<string, string>();
+  const cursors: Cursor[] = [];
+  for (const peer of prioritized) {
+    const { activity } = peer;
+    if (!activity) continue;
+    const targets = activityTargets(peer, nodes);
+    if (!targets.length) continue;
+    const active = peer.writable && activity.kind !== "select";
+    let first: CanvasNodeData | undefined;
+    for (const node of targets) {
+      const original = nodes.get(node.id)!;
+      if (
+        node !== original &&
+        visibleNode(original, bounds) &&
+        !sources.has(node.id)
+      )
+        sources.set(node.id, { peer, node: original });
+      if (!visibleNode(node, bounds)) continue;
+      first ??= node;
+      if (!outlines.has(node.id)) outlines.set(node.id, { peer, node });
+    }
+    if (hasSharedActivity(peer)) continue;
+    if (!first) {
+      if (active) outside.push({ peer, targets });
+      continue;
+    }
+    if (
+      !active &&
+      peer.cursor &&
+      peer.cursor.x >= bounds.left &&
+      peer.cursor.x < bounds.right &&
+      peer.cursor.y >= bounds.top &&
+      peer.cursor.y < bounds.bottom
+    )
+      continue;
+    captions.set(
+      peer.clientId,
+      `${canvasActivityLabels[activity.kind]} · ${activityTargetName(targets)}`,
+    );
+    cursors.push({
+      peer,
+      anchor: { target: first, source: nodes.get(first.id)! },
+      point: {
+        x: clamp(
+          first.position.x,
+          bounds.left,
+          bounds.right - pointerWidth / zoom,
+        ),
+        y: clamp(
+          first.position.y,
+          bounds.top,
+          bounds.bottom - pointerWidth / zoom,
+        ),
+      },
+    });
+  }
+  for (const peer of peers) {
     const point = peer.cursor;
-    return point &&
+    if (
+      point &&
       point.x >= bounds.left &&
       point.x < bounds.right &&
       point.y >= bounds.top &&
       point.y < bounds.bottom
-      ? [{ peer, point, showLabel: !hasSharedActivity(peer) }]
-      : [];
-  });
-  const visibleClients = new Set(cursors.map(({ peer }) => peer.clientId));
-  for (const peer of prioritized) {
-    // Only the outline follows an uncommitted drag. The document, media
-    // elements and local hit targets stay at their accepted coordinates.
-    const activity = peer.activity;
-    const preview =
-      peer.writable && activity?.kind === "move"
-        ? activity.positions
-        : undefined;
-    let first: CanvasNodeData | undefined;
-    activity?.nodeIds.forEach((id, index) => {
-      const original = nodes.get(id);
-      if (!original) return;
-      const position = preview?.[index];
-      const node = position ? { ...original, position } : original;
-      if (!visibleNode(node, bounds)) return;
-      first ??= node;
-      if (!outlines.has(id)) outlines.set(id, { peer, node });
-    });
-    if (
-      first &&
-      !visibleClients.has(peer.clientId) &&
-      !hasSharedActivity(peer)
     ) {
-      const { position } = first;
       cursors.push({
         peer,
-        anchored: true,
-        point: {
-          x: clamp(position.x, bounds.left, bounds.right - pointerWidth / zoom),
-          y: clamp(position.y, bounds.top, bounds.bottom - pointerWidth / zoom),
-        },
+        point,
+        showLabel: !hasSharedActivity(peer) && !captions.has(peer.clientId),
       });
     }
   }
-
   return (
-    <div
-      ref={setLayer}
-      className="pointer-events-none absolute inset-0 z-[70]"
-      aria-hidden="true"
-    >
-      {[...outlines]
-        .filter(([id]) => !sharedNodeIDs.has(id))
-        .map(([id, { peer, node }]) => {
-          const moving =
-            peer.activity?.kind === "move" && peer.activity.positions;
-          return (
+    <>
+      <CanvasActivityNavigation
+        client={client}
+        context={context}
+        nodes={nodes}
+        bounds={bounds}
+        zoom={zoom}
+        chrome={chrome}
+        outside={outside}
+        viewport={layer?.closest<HTMLElement>("[data-canvas-viewport]") ?? null}
+        controls={controls}
+        navigate={navigate}
+      />
+      <div
+        ref={setLayer}
+        className="pointer-events-none absolute inset-0 z-[70]"
+        aria-hidden="true"
+      >
+        {[...sources].map(([id, { peer, node }]) => (
+          <div
+            key={id}
+            data-canvas-move-source={id}
+            className="absolute rounded-lg opacity-60"
+            style={{
+              left: node.position.x,
+              top: node.position.y,
+              width: node.width,
+              height: node.height,
+              outlineColor: color(peer.actorId),
+              outlineStyle: "dashed",
+              outlineWidth:
+                "calc(2px * var(--canvas-presence-screen-scale, 1))",
+            }}
+          />
+        ))}
+        {[...outlines]
+          .filter(([id]) => !sharedNodeIDs.has(id))
+          .map(([id, { peer, node }]) => {
+            const moving =
+              peer.activity?.kind === "move" && peer.activity.positions;
+            return (
+              <div
+                key={id}
+                data-canvas-peer-outline={id}
+                className={
+                  moving
+                    ? "absolute top-0 left-0 rounded-lg motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-linear"
+                    : "absolute top-0 left-0 rounded-lg"
+                }
+                style={{
+                  transform: `translate(${node.position.x}px, ${node.position.y}px)`,
+                  width: node.width,
+                  height: node.height,
+                  outlineColor: color(peer.actorId),
+                  outlineStyle:
+                    peer.activity?.kind === "select" ? "dashed" : "solid",
+                  outlineWidth:
+                    "calc(2px * var(--canvas-presence-screen-scale, 1))",
+                  outlineOffset:
+                    "calc(2px * var(--canvas-presence-screen-scale, 1))",
+                }}
+              />
+            );
+          })}
+        {sharedNodes.map(({ id, position, actors }) => (
+          <SharedNodeActivity
+            key={id}
+            nodeID={id}
+            actors={actors}
+            context={context}
+            position={position}
+            layer={layer}
+          />
+        ))}
+        {layoutCursorLabels(cursors, bounds, zoom, chrome, taskNodes).map(
+          ({ peer, point, labelPosition, anchored }) => (
             <div
-              key={id}
-              data-canvas-peer-outline={id}
+              key={peer.clientId + (anchored ? "-activity" : "-cursor")}
+              data-canvas-activity-anchor={anchored || undefined}
               className={
-                moving
-                  ? "absolute top-0 left-0 rounded-lg motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-linear"
-                  : "absolute top-0 left-0 rounded-lg"
+                anchored
+                  ? "absolute origin-top-left"
+                  : "absolute origin-top-left motion-safe:transition-[left,top] motion-safe:duration-100 motion-safe:ease-linear"
               }
               style={{
-                transform: `translate(${node.position.x}px, ${node.position.y}px)`,
-                width: node.width,
-                height: node.height,
-                outlineColor: color(peer.actorId),
-                outlineStyle:
-                  peer.activity?.kind === "select" ? "dashed" : "solid",
-                outlineWidth:
-                  "calc(2px * var(--canvas-presence-screen-scale, 1))",
-                outlineOffset:
-                  "calc(2px * var(--canvas-presence-screen-scale, 1))",
+                left: point.x,
+                top: point.y,
+                scale: "var(--canvas-presence-screen-scale, 1)",
               }}
-            />
-          );
-        })}
-      {sharedNodes.map(({ id, position, actors }) => (
-        <SharedNodeActivity
-          key={id}
-          nodeID={id}
-          actors={actors}
-          context={context}
-          position={position}
-          layer={layer}
-        />
-      ))}
-      {layoutCursorLabels(cursors, bounds, zoom, chrome).map(
-        ({ peer, point, labelPosition, anchored }) => (
-          <div
-            key={peer.clientId}
-            className={
-              anchored
-                ? "absolute origin-top-left"
-                : "absolute origin-top-left motion-safe:transition-[left,top] motion-safe:duration-100 motion-safe:ease-linear"
-            }
-            style={{
-              left: point.x,
-              top: point.y,
-              scale: "var(--canvas-presence-screen-scale, 1)",
-            }}
-          >
-            <PointerLabel
-              peer={peer}
-              color={color(peer.actorId)}
-              context={context}
-              nodes={nodes}
-              labelPosition={labelPosition}
-            />
-          </div>
-        ),
-      )}
-    </div>
+            >
+              <PointerLabel
+                peer={peer}
+                color={color(peer.actorId)}
+                context={context}
+                caption={anchored ? captions.get(peer.clientId) : undefined}
+                anchored={anchored}
+                labelPosition={labelPosition}
+              />
+            </div>
+          ),
+        )}
+      </div>
+    </>
   );
 }

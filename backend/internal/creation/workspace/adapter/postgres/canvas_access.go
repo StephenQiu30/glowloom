@@ -7,8 +7,10 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
 // ProjectCanvasScope identifies the Workspace owner of a Canvas project.
@@ -74,6 +76,59 @@ type CanvasProjectPresentation struct {
 	Name         string
 	Archived     bool
 	OwnerName    string
+}
+
+// CanvasProjectAccess binds the display and fencing fields to one admission.
+type CanvasProjectAccess struct {
+	application.ProjectContentAccess
+	Presentation CanvasProjectPresentation
+	Epochs       CanvasScopeEpochs
+}
+
+// AuthorizeCanvasInScope holds the scope, team and membership locks before
+// reading their epochs. Lock the project once and project the same row into
+// the socket response. The owner's display name never grants access.
+func (s *ProjectContentAccessStore) AuthorizeCanvasInScope(ctx context.Context, actor identity.Principal, scopeID, projectID uuid.UUID, write bool, ownerNames *gorm.DB) (CanvasProjectAccess, error) {
+	if !s.inTransaction() || s.scopes == nil || ownerNames == nil {
+		return CanvasProjectAccess{}, workspacesource.ErrProjectDependencyUnavailable
+	}
+	scope, err := s.scopes.Resolve(ctx, actor, scopeID, write)
+	if err != nil {
+		return CanvasProjectAccess{}, err
+	}
+	if scope.ID != scopeID || scopeID == uuid.Nil || scope.PhysicalScopeID == uuid.Nil {
+		return CanvasProjectAccess{}, workspacesource.ErrScopeNotFound
+	}
+	if projectID == uuid.Nil {
+		return CanvasProjectAccess{}, workspacesource.ErrProjectNotFound
+	}
+	var row struct {
+		Project contentProjectRow `gorm:"embedded"`
+		CanvasScopeEpochs
+		MainCanvasID    uuid.UUID
+		Name, OwnerName string
+	}
+	clause, args := contentProjectLock(scope.PhysicalScopeID, scope.ID, projectID, write, false)
+	read := s.tx.WithContext(ctx).Raw(`WITH locked AS MATERIALIZED (
+ SELECT id AS project_id,org_id,owner_scope_id,revision,status,initial_canvas_id AS main_canvas_id,name,owner_id`+clause+`
+)
+SELECT p.*, owners.display_name AS owner_name, s.team_id, t.auth_epoch AS scope_epoch, m.auth_epoch AS member_epoch
+ FROM locked p JOIN workspace.creation_scope s ON s.id=p.owner_scope_id
+ LEFT JOIN workspace.team t ON t.id=s.team_id
+ LEFT JOIN workspace.team_member m ON m.team_id=s.team_id AND m.user_id=?
+ LEFT JOIN (?) AS owners ON owners.id=p.owner_id`, append(args, actor.ID, ownerNames)...).Scan(&row)
+	facts, err := row.Project.validate(read, scope.PhysicalScopeID, projectID, write)
+	if err != nil {
+		return CanvasProjectAccess{}, err
+	}
+	if row.MainCanvasID == uuid.Nil {
+		return CanvasProjectAccess{}, workspacesource.ErrProjectNotFound
+	}
+	return CanvasProjectAccess{
+		ProjectContentAccess: facts,
+		Presentation:         CanvasProjectPresentation{MainCanvasID: row.MainCanvasID, Name: row.Name, OwnerName: row.OwnerName, Archived: row.Project.Status == domain.ProjectStatusArchived},
+		Epochs:               row.CanvasScopeEpochs,
+	}, nil
 }
 
 // ReadCanvasProjectPresentation projects an authorized project and its optional

@@ -375,23 +375,54 @@ export async function openCanvasPendingJournal(
     positions(initial, snapshot) {
       // IndexedDB can retain a reference to an immutable Blob across commits.
       // Validate the shared base once. Unsupported stores use full v2 records.
-      if (store !== indexedStore || typeof Blob === "undefined") return;
+      const mib = 1024 * 1024;
+      if (
+        store !== indexedStore ||
+        typeof Blob === "undefined" ||
+        initial.update.length > 12 * mib
+      )
+        return;
+      let headroom: number;
       try {
-        if (initial.update.length + validatedBytes(snapshot) > 13 * 1024 * 1024)
-          return;
+        // Keep 1 MiB for re-encoding and coordinate growth. A size delta
+        // can only affect image/video nodes (see readLayoutNodes). Reserve
+        // two numeric fields for each of those once per immutable base.
+        headroom = 15 * mib - initial.update.length - validatedBytes(snapshot);
+        for (const node of snapshot.graph.nodes) {
+          if (node.type === "image" || node.type === "video")
+            headroom -= 2 * 24;
+        }
+        if (headroom <= 0) return;
       } catch {
         return;
       }
       const base = new Blob([initial.update]);
-      return async (patch) => {
+      const put = async (patch: PositionRecord<ServiceGraph>) => {
         if (closed) throw new Error("本机草稿会话已关闭");
-        if (
-          patch.scope.epoch !== initial.epoch ||
-          validate(patch, identity, sessionId) > 2 * 1024 * 1024
-        )
+        const bytes = validate(patch, identity, sessionId);
+        if (patch.scope.epoch !== initial.epoch || bytes > 2 * mib)
           throw new Error("本机草稿内容无效");
+        if (bytes > headroom)
+          validate(
+            restorePositionRecord(initial.update, patch),
+            identity,
+            sessionId,
+          );
         return enqueue(patch.scope, patch.generation, null, { base, patch });
       };
+      return Object.assign(put, {
+        acceptNodes(nodes: ServiceGraph["nodes"][number][]) {
+          try {
+            // Charge the whole checked row, including deleted or replaced
+            // text still present in the binary tail. Rotate the base when
+            // the conservative budget is exhausted.
+            headroom -= validatedBytes(nodes);
+            return headroom > 0;
+          } catch {
+            return false;
+          }
+        },
+      });
     },
     async clear(scope, generation) {
       if (closed) throw new Error("本机草稿会话已关闭");

@@ -37,9 +37,13 @@ function isRecord(value: unknown): value is JsonRecord {
 
 const nodeMap = <G extends CanvasGraphShape>(
   snapshot: CanvasSnapshot<G>,
+  slots?: readonly number[],
 ): Map<string, JsonRecord> =>
   new Map(
-    snapshot.graph.nodes.map(node => [node.id, node as unknown as JsonRecord]),
+    (slots
+      ? slots.map(i => snapshot.graph.nodes[i]!)
+      : snapshot.graph.nodes
+    ).map(node => [node.id, node as unknown as JsonRecord]),
   );
 
 const edgeMap = <G extends CanvasGraphShape>(
@@ -181,6 +185,7 @@ export function trackIntents<G extends CanvasGraphShape>(
   before: CanvasSnapshot<G>,
   after: CanvasSnapshot<G>,
   generation: number,
+  change?: {field?: 'placement' | 'size'; slots: readonly number[]},
 ): SemanticIntent[] {
   const pending = new Map<string, SemanticIntent>(
     previous.map(intent => [key(intent), copy(intent)]),
@@ -205,12 +210,15 @@ export function trackIntents<G extends CanvasGraphShape>(
     else pending.set(key(identity), intent);
   };
   track('canvas', '', 'title', cell(before.title), cell(after.title));
-  const oldNodes = nodeMap(before);
-  const newNodes = nodeMap(after);
+  // Only verified row readers supply slots. Continue coalescing
+  // whole entities when a node has not yet been confirmed by the server.
+  const oldNodes = nodeMap(before, change?.slots);
+  const newNodes = nodeMap(after, change?.slots);
   for (const id of new Set([...oldNodes.keys(), ...newNodes.keys()])) {
     const old = oldNodes.get(id);
     const next = newNodes.get(id);
-    if (old === next || (old && next && sameJson(old, next))) continue;
+    if (old === next || (!change?.field && old && next && sameJson(old, next)))
+      continue;
     const identity = {collection: 'nodes' as const, id, field: 'entity'};
     const entity = pending.get(key(identity));
     if (!old || !next || entity) {
@@ -238,6 +246,16 @@ export function trackIntents<G extends CanvasGraphShape>(
           generation,
         });
       }
+      continue;
+    }
+    if (change?.field) {
+      track(
+        'nodes',
+        id,
+        change.field,
+        nodeCell(old, change.field),
+        nodeCell(next, change.field),
+      );
       continue;
     }
     for (const field of FIELDS) {

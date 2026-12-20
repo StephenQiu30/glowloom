@@ -11,11 +11,17 @@ import { afterEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn } from "../../../../test-mocks";
 
+const ImageIcon = jest.fn(() => null);
+
+jest.doMock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 jest.doMock("@/components/canvas-editor/lib/node-registry.ts", () => ({
   useNodeRegistryVersion: () => 0,
   listNodeDefinitions: () => [
     { type: "text", title: "文本" },
-    { type: "image", title: "图片" },
+    { type: "image", title: "图片", icon: <ImageIcon /> },
     { type: "config", title: "配置" },
   ],
 }));
@@ -46,8 +52,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it("即使画布尚不能离开，也能原地打开和收起资产管理", () => {
-  const props = {
+function topBarProps() {
+  return {
     title: "画布标题",
     canUndo: false,
     canRedo: false,
@@ -61,6 +67,10 @@ it("即使画布尚不能离开，也能原地打开和收起资产管理", () =
     onUndo: mockFn(),
     onRedo: mockFn(),
   };
+}
+
+it("即使画布尚不能离开，也能原地打开和收起资产管理", () => {
+  const props = topBarProps();
   render(<CanvasTopBar {...props} canSwitchCanvas={false} />);
   const navigation = screen.getByRole("group", { name: "画布导航" });
   const assets = screen.getByRole("button", { name: "资产管理" });
@@ -71,6 +81,53 @@ it("即使画布尚不能离开，也能原地打开和收起资产管理", () =
   expect(assets.getAttribute("aria-controls")).toBe(CANVAS_ASSET_PANEL_ID);
   fireEvent.click(assets);
   expect(assets.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("保存状态变化时保持搜索面板，定位使用最新节点与回调", async () => {
+  const props = topBarProps();
+  const first = mockFn();
+  const latest = mockFn();
+  const node = {
+    id: "first",
+    type: "text",
+    title: "早期标题",
+    position: { x: 0, y: 0 },
+    width: 120,
+    height: 100,
+  };
+  const nodes = [node];
+  const { rerender } = render(
+    <CanvasTopBar
+      {...props}
+      nodes={nodes}
+      onFocusNode={first}
+      saveControl="待保存"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "搜索画布" }));
+  const search = screen.getByPlaceholderText("搜索节点…");
+  fireEvent.change(search, { target: { value: "标题" } });
+  rerender(
+    <CanvasTopBar
+      {...props}
+      nodes={nodes}
+      onFocusNode={first}
+      saveControl="已保存"
+    />,
+  );
+  expect(screen.getByDisplayValue("标题")).toBe(search);
+  expect(screen.getByText("已保存")).toBeTruthy();
+  rerender(
+    <CanvasTopBar
+      {...props}
+      nodes={[{ ...node, id: "second", title: "新标题" }]}
+      onFocusNode={latest}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: /定位.*早期标题/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /定位.*新标题/ }));
+  await waitFor(() => expect(latest).toHaveBeenCalledWith("second"));
+  expect(first).not.toHaveBeenCalled();
 });
 
 it("合并画布入口后保留撤销、配置节点和只读限制", () => {
@@ -101,11 +158,28 @@ it("合并画布入口后保留撤销、配置节点和只读限制", () => {
   );
   expect(screen.queryByRole("button", { name: "添加节点" })).toBeNull();
   expect(screen.queryByRole("button", { name: "画布外观" })).toBeNull();
+  const renders = ImageIcon.mock.calls.length;
+  expect(renders).toBeGreaterThan(0);
+  rerender(
+    <TooltipProvider>
+      <CanvasToolbar {...props} canRedo selectedCount={2} />
+    </TooltipProvider>,
+  );
+  expect(ImageIcon).toHaveBeenCalledTimes(renders);
+  const nextCreate = mockFn();
+  rerender(
+    <TooltipProvider>
+      <CanvasToolbar {...props} onCreateNode={nextCreate} />
+    </TooltipProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "添加图片节点" }));
+  expect(nextCreate).toHaveBeenCalledWith("image");
+  expect(create).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "更多画布操作" }));
   fireEvent.click(screen.getByRole("button", { name: "撤销" }));
   expect(undo).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "添加配置节点" }));
-  expect(create).toHaveBeenCalledWith("config");
+  expect(nextCreate).toHaveBeenCalledWith("config");
   fireEvent.click(screen.getByRole("button", { name: "从素材库添加" }));
   expect(props.onBrowseAssets).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("switch", { name: "图片信息" })).toBeTruthy();
@@ -114,6 +188,10 @@ it("合并画布入口后保留撤销、配置节点和只读限制", () => {
       <CanvasToolbar {...props} canEdit={false} />
     </TooltipProvider>,
   );
+  expect(
+    (screen.getByRole("button", { name: "添加图片节点" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
   expect(
     (screen.getByRole("button", { name: "添加配置节点" }) as HTMLButtonElement)
       .disabled,

@@ -190,6 +190,8 @@ describe("Yjs editor projection boundary", () => {
     expect(saved.nodes![0].node_type).toBe("text");
     expect(saved.nodes![0].config?.text).toBe("原文");
     expect(saved.nodes![0].config?.draft?.composer).toEqual(input);
+    expect(saved.nodes![0].config?.editor?.schemaVersion).toBe(1);
+    expect(dto.nodes![0].config?.editor).toBeUndefined();
     const reopened = serviceGraph(saved, canvas, project);
     expect(reopened.nodes[0].metadata?.content).toBe("原文");
     expect(serviceDocumentFromEditor(saved, reopened)).toEqual(saved);

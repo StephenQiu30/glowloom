@@ -1,6 +1,7 @@
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
   buildCanvasReferenceIndex,
+  createVisibleMentionSelector,
   buildNodeMentionReferences,
   getGenerationResourceNodes,
   indexCanvasInputs,
@@ -13,6 +14,35 @@ import {
 import { describe, expect, it } from "@jest/globals";
 
 describe("multi-selection connections", () => {
+  it("快拖时保持引用数组，离屏来源正文、名称或连线变化立即更新", () => {
+    const select = createVisibleMentionSelector();
+    const source = createCanvasNode("text", { x: 9000, y: 0 });
+    source.metadata = { ...source.metadata, content: "正文" };
+    const target = createCanvasNode("image", { x: 0, y: 0 });
+    const edges = [
+      { id: "source", fromNodeId: source.id, toNodeId: target.id },
+    ];
+    const refs = (row: typeof source) => {
+      const nodes = [row, target];
+      return select(
+        [target],
+        nodes,
+        buildCanvasReferenceIndex(nodes, edges),
+      ).get(target.id);
+    };
+    const a = refs(source);
+    expect(a?.[0].text).toBe("正文");
+    expect(refs({ ...source, position: { x: 9300, y: 12 } })).toBe(a);
+    const updated = refs({
+      ...source,
+      title: "改名",
+      metadata: { ...source.metadata, content: "修订" },
+    });
+    expect(updated?.[0]).toMatchObject({ title: "改名", text: "修订" });
+    expect(a?.[0].text).toBe("正文");
+    edges.pop();
+    expect(refs(source)).toBeUndefined();
+  });
   it("共用参考索引保留首个配置节点、分组及输入顺序，排除自身", () => {
     const [owner, text, image, group, config, other] = [
       "text",

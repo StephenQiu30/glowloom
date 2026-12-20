@@ -84,6 +84,14 @@ func storeYjsReceipt(tx *gorm.DB, a identity.Principal, id uuid.UUID, input appl
 
 // ReadYjsHead rechecks authority and compares scalar revisions without locking the document.
 func (s *Store) ReadYjsHead(ctx context.Context, a identity.Principal, id uuid.UUID) (application.YjsHead, error) {
+	head, _, err := s.ReadYjsChanges(ctx, a, id, application.YjsDeltaRange{})
+	return head, err
+}
+
+// ReadYjsChanges holds the same authority fence through both queries. The
+// delta SELECT is bounded by the observed head even if a newer commit races.
+func (s *Store) ReadYjsChanges(ctx context.Context, a identity.Principal, id uuid.UUID, cursor application.YjsDeltaRange) (application.YjsHead, []application.YjsDelta, error) {
+	var deltas []application.YjsDelta
 	var head application.YjsHead
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		project, err := documentProject(tx, id)
@@ -102,9 +110,13 @@ func (s *Store) ReadYjsHead(ctx context.Context, a identity.Principal, id uuid.U
 			return application.ErrNotFound
 		}
 		head.Writable = writable
-		return nil
+		cursor.Head = head
+		if validDeltaRange(cursor) {
+			deltas, err = readYjsDeltas(tx, project, id, cursor)
+		}
+		return err
 	})
-	return head, err
+	return head, deltas, err
 }
 
 // LoadYjs serializes the graph read with accepted binary state; permissions are current.
@@ -214,6 +226,7 @@ func (s *Store) ResolveYjs(ctx context.Context, a identity.Principal, id uuid.UU
 // No accepted state, receipt, operation log or Outbox is visible before this commits.
 func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base application.YjsState, input application.YjsUpdate, candidate *application.YjsCandidate, rejection string) (application.YjsReceipt, error) {
 	var result application.YjsReceipt
+	var committed domain.Document
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		id := base.DocumentID
 		p, err := documentProject(tx, id)
@@ -330,7 +343,11 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		seq := row.CommitSeq
 		if candidate.Effect != "NO_CHANGE" {
 			seq++
-			if err := commitYjsHead(tx, a, row, doc.ProjectID, input, seq, revision, uuid.New(), candidate.State, candidate.GraphHash, candidate.AppliedUpdate, candidate.ConflictGroups); err != nil {
+			checkpointID := uuid.New()
+			if candidate.PositionCheckpointID != nil && *candidate.PositionCheckpointID != uuid.Nil {
+				checkpointID = *candidate.PositionCheckpointID
+			}
+			if err := commitYjsHead(tx, a, row, doc.ProjectID, input, seq, revision, checkpointID, candidate.State, candidate.GraphHash, candidate.AppliedUpdate, candidate.ConflictGroups); err != nil {
 				return err
 			}
 		}
@@ -348,9 +365,13 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		var delta *application.YjsProjectionDelta
 		if seq != row.CommitSeq {
 			delta = yjsProjectionDelta(doc, updated)
+			committed = updated
 		}
 		return storeYjsReceipt(tx, a, id, input, result, delta)
 	})
+	if err == nil && committed.ID != uuid.Nil {
+		result.PreparedLayout = application.CommittedLayout(committed, candidate, result)
+	}
 	return result, err
 }
 

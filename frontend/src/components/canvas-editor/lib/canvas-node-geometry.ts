@@ -129,7 +129,9 @@ export function canGroupSelectedNodes(
   selected: Set<string>,
   nodes: CanvasNodeData[],
 ) {
-  return selectedContainerRoots(nodes, selected).length >= 2;
+  return (
+    selected.size >= 2 && selectedContainerRoots(nodes, selected).length >= 2
+  );
 }
 export function canUngroupSelectedNodes(
   selected: Set<string>,

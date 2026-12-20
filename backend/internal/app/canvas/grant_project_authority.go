@@ -82,6 +82,10 @@ func projectScopeVersions(ctx context.Context, tx *gorm.DB, actor, scope uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	return canvasScopeVersions(actor, scope, epochs)
+}
+
+func canvasScopeVersions(actor, scope uuid.UUID, epochs workspacepg.CanvasScopeEpochs) ([]app.AuthorityVersion, error) {
 	if epochs.TeamID == nil {
 		return nil, nil
 	}

@@ -22,8 +22,7 @@ const (
 // Missing pre-upgrade receipts, incompatible revisions and oversized batches
 // intentionally use the existing snapshot path.
 func (s *Store) ReadYjsDeltas(ctx context.Context, a identity.Principal, id uuid.UUID, span application.YjsDeltaRange) ([]application.YjsDelta, error) {
-	epoch, seq, revision, head := span.Epoch, span.FromSeq, span.FromRevision, span.Head
-	if head.Epoch != epoch || head.CommitSeq <= seq || head.CommitSeq-seq > maxYjsDeltas {
+	if !validDeltaRange(span) {
 		return nil, nil
 	}
 	var deltas []application.YjsDelta
@@ -36,19 +35,43 @@ func (s *Store) ReadYjsDeltas(ctx context.Context, a identity.Principal, id uuid
 		if err != nil {
 			return err
 		}
-		var rows []struct {
-			CommitSeq       application.Revision
-			ContentRevision application.Revision
-			GraphHash       string
-			UpdateBytes     []byte
-			Projection      []byte
-		}
-		if err := tx.Raw(`
+		span.Head.Writable = writable
+		deltas, err = readYjsDeltas(tx, project, id, span)
+		return err
+	})
+	return deltas, err
+}
+
+func validDeltaRange(span application.YjsDeltaRange) bool {
+	head := span.Head
+	return span.Epoch != uuid.Nil && head.Epoch == span.Epoch && span.FromSeq >= 0 &&
+		head.CommitSeq > span.FromSeq && head.CommitSeq-span.FromSeq <= maxYjsDeltas
+}
+
+// Called only with a validated range and the current transaction's permissions.
+func readYjsDeltas(tx *gorm.DB, project, id uuid.UUID, span application.YjsDeltaRange) ([]application.YjsDelta, error) {
+	epoch, seq, revision, head := span.Epoch, span.FromSeq, span.FromRevision, span.Head
+	var rows []struct {
+		CommitSeq       application.Revision
+		ContentRevision application.Revision
+		GraphHash       string
+		UpdateBytes     []byte
+		Projection      []byte
+	}
+	// Resolve the unique receipt for each update in the bounded range.
+	// A generic join plan can walk all receipts in the epoch even for a
+	// single move. The lateral lookup uses all five primary key columns.
+	if err := tx.Raw(`
 WITH batch AS MATERIALIZED (
 	SELECT u.commit_seq,u.content_revision,u.update_bytes,r.response_body->>'graphHash' AS graph_hash,
 	       (r.response_body->'projection_delta')::text AS projection
 	FROM canvas.collab_update u
-	JOIN canvas.collab_receipt r USING(document_id,epoch,actor_id,session_id,update_id)
+	JOIN LATERAL (
+		SELECT response_body FROM canvas.collab_receipt
+		WHERE document_id=u.document_id AND epoch=u.epoch AND actor_id=u.actor_id
+		  AND session_id=u.session_id AND update_id=u.update_id
+		LIMIT 1
+	) r ON true
 	JOIN canvas.collab_document d ON d.document_id=u.document_id AND d.epoch=u.epoch
 	JOIN canvas.document c ON c.id=u.document_id AND c.project_id=? AND NOT c.is_delete
 	WHERE u.document_id=? AND u.epoch=? AND u.commit_seq>? AND u.commit_seq<=?
@@ -56,35 +79,31 @@ WITH batch AS MATERIALIZED (
 SELECT * FROM batch
 WHERE (SELECT sum(octet_length(update_bytes)*2+octet_length(projection)) FROM batch)<=?
 ORDER BY commit_seq`, project, id, epoch, seq, head.CommitSeq, maxYjsDeltaBytes).Scan(&rows).Error; err != nil {
-			return err
+		return nil, err
+	}
+	if len(rows) != int(head.CommitSeq-seq) {
+		return nil, nil
+	}
+	batch := make([]application.YjsDelta, 0, len(rows))
+	for _, row := range rows {
+		var projection application.YjsProjectionDelta
+		if row.CommitSeq != seq+1 || len(row.UpdateBytes) == 0 || row.GraphHash == "" ||
+			json.Unmarshal(row.Projection, &projection) != nil || projection.FromRevision != revision ||
+			projection.Document.ID != id || projection.Document.ProjectID != project ||
+			projection.Document.Revision != row.ContentRevision {
+			return nil, nil
 		}
-		if len(rows) != int(head.CommitSeq-seq) {
-			return nil
-		}
-		batch := make([]application.YjsDelta, 0, len(rows))
-		for _, row := range rows {
-			var projection application.YjsProjectionDelta
-			if row.CommitSeq != seq+1 || len(row.UpdateBytes) == 0 || row.GraphHash == "" ||
-				json.Unmarshal(row.Projection, &projection) != nil || projection.FromRevision != revision ||
-				projection.Document.ID != id || projection.Document.ProjectID != project ||
-				projection.Document.Revision != row.ContentRevision {
-				return nil
-			}
-			projection.Document.Permissions = application.Permissions{Read: true, Write: writable && projection.Document.ReadOnlyReason == nil}
-			batch = append(batch, application.YjsDelta{CommitSeq: row.CommitSeq, GraphHash: row.GraphHash, Update: row.UpdateBytes, YjsProjectionDelta: projection})
-			seq, revision = row.CommitSeq, row.ContentRevision
-		}
-		if revision != head.Revision {
-			return nil
-		}
-		if !span.Positions {
-			deltas, err = expandPositionDeltas(tx, id, head, batch)
-			return err
-		}
-		deltas = batch
-		return nil
-	})
-	return deltas, err
+		projection.Document.Permissions = application.Permissions{Read: true, Write: head.Writable && projection.Document.ReadOnlyReason == nil}
+		batch = append(batch, application.YjsDelta{CommitSeq: row.CommitSeq, GraphHash: row.GraphHash, Update: row.UpdateBytes, YjsProjectionDelta: projection})
+		seq, revision = row.CommitSeq, row.ContentRevision
+	}
+	if revision != head.Revision {
+		return nil, nil
+	}
+	if !span.Positions {
+		return expandPositionDeltas(tx, id, head, batch)
+	}
+	return batch, nil
 }
 
 func yjsProjectionDelta(before, after domain.Document) *application.YjsProjectionDelta {

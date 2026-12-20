@@ -149,6 +149,29 @@ it.each(["text.structured", "document.generate"])(
   },
 );
 
+it("只在服务端确认等待执行时显示排队，不覆盖完成或失败", async () => {
+  const { generationStatusLabel } =
+    await import("@/components/generation/contracts");
+  expect(generationStatusLabel({ status: "submitted", queued: true })).toBe(
+    "排队中",
+  );
+  expect(generationStatusLabel({ status: "submitted" })).toBe("正在生成");
+  expect(generationStatusLabel({ status: "completed", queued: true })).toBe(
+    "已完成",
+  );
+  expect(generationStatusLabel({ status: "ingesting" })).toBe("正在保存结果");
+  expect(() =>
+    requireTask(
+      {
+        id,
+        project_id: project,
+        status: "submitted",
+        queued: "yes" as unknown as boolean,
+      },
+      project,
+    ),
+  ).toThrow();
+});
 it("keeps rebuilt queued, pending and received projections polling", async () => {
   const { activeTask, usableTextOutput } =
     await import("@/components/generation/contracts");
@@ -204,6 +227,7 @@ it("validates actual PostgreSQL Task projections when acceptance supplies them",
     await import("@/components/generation/contracts");
   const source = JSON.parse(readFileSync(file, "utf8"));
   const queued = requireTask(source.queued, source.project);
+  expect(queued.queued).toBe(true);
   const completed = requireTask(source.completed, source.project);
   expect(activeTask(queued.status)).toBe(true);
   expect(activeTask(completed.status)).toBe(false);

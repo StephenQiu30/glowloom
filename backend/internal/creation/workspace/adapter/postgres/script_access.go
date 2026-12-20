@@ -51,14 +51,16 @@ func (s *ProjectContentAccessStore) AuthorizeCopyTarget(ctx context.Context, act
 	return s.authorizeStatus(ctx, actor, projectID, true, true)
 }
 
-func (s *ProjectContentAccessStore) authorizeStatus(ctx context.Context, actor identityapp.Principal, projectID uuid.UUID, write, copying bool) (application.ProjectContentAccess, error) {
+func (s *ProjectContentAccessStore) inTransaction() bool {
 	if s == nil || s.tx == nil || s.tx.Statement == nil {
-		return application.ProjectContentAccess{}, workspacesource.ErrProjectDependencyUnavailable
+		return false
 	}
-	if _, transaction := s.tx.Statement.ConnPool.(gorm.TxCommitter); !transaction {
-		return application.ProjectContentAccess{}, workspacesource.ErrProjectDependencyUnavailable
-	}
-	if s.scopes == nil && s.workers == nil {
+	_, transaction := s.tx.Statement.ConnPool.(gorm.TxCommitter)
+	return transaction
+}
+
+func (s *ProjectContentAccessStore) authorizeStatus(ctx context.Context, actor identityapp.Principal, projectID uuid.UUID, write, copying bool) (application.ProjectContentAccess, error) {
+	if !s.inTransaction() || (s.scopes == nil && s.workers == nil) {
 		return application.ProjectContentAccess{}, workspacesource.ErrProjectDependencyUnavailable
 	}
 	ownerScope := actor.ScopeID
@@ -90,11 +92,18 @@ func (s *ProjectContentAccessStore) authorizeStatus(ctx context.Context, actor i
 			return application.ProjectContentAccess{}, workspacesource.ErrScopeNotFound
 		}
 	}
-	if projectID == uuid.Nil {
-		return application.ProjectContentAccess{}, workspacesource.ErrProjectNotFound
-	}
-	query := `SELECT id AS project_id,org_id,owner_scope_id,revision,status FROM workspace.project WHERE id=? AND org_id=? AND NOT is_delete`
-	args := []any{projectID, actor.OrgID}
+	return s.lockContentProject(ctx, actor.OrgID, ownerScope, projectID, write, copying)
+}
+
+type contentProjectRow struct {
+	application.ProjectContentAccess
+	Status string
+}
+
+// Script edits and Canvas admissions lock the same eligible project.
+func contentProjectLock(orgID, ownerScope, projectID uuid.UUID, write, copying bool) (string, []any) {
+	query := ` FROM workspace.project WHERE id=? AND org_id=? AND NOT is_delete`
+	args := []any{projectID, orgID}
 	if copying {
 		query += ` AND status='copying'`
 	} else {
@@ -108,21 +117,30 @@ func (s *ProjectContentAccessStore) authorizeStatus(ctx context.Context, actor i
 	} else {
 		query += ` FOR SHARE`
 	}
-	var row struct {
-		application.ProjectContentAccess
-		Status string
+	return query, args
+}
+
+func (s *ProjectContentAccessStore) lockContentProject(ctx context.Context, orgID, ownerScope, projectID uuid.UUID, write, copying bool) (application.ProjectContentAccess, error) {
+	if projectID == uuid.Nil {
+		return application.ProjectContentAccess{}, workspacesource.ErrProjectNotFound
 	}
-	read := s.tx.WithContext(ctx).Raw(query, args...).Scan(&row)
+	clause, args := contentProjectLock(orgID, ownerScope, projectID, write, copying)
+	var row contentProjectRow
+	read := s.tx.WithContext(ctx).Raw(`SELECT id AS project_id,org_id,owner_scope_id,revision,status`+clause, args...).Scan(&row)
+	return row.validate(read, orgID, projectID, write && !copying)
+}
+
+func (row contentProjectRow) validate(read *gorm.DB, orgID, projectID uuid.UUID, active bool) (application.ProjectContentAccess, error) {
 	if read.Error != nil {
-		return application.ProjectContentAccess{}, fmt.Errorf("authorize script project: %w", read.Error)
+		return application.ProjectContentAccess{}, fmt.Errorf("authorize content project: %w", read.Error)
 	}
 	if read.RowsAffected != 1 {
 		return application.ProjectContentAccess{}, workspacesource.ErrProjectNotFound
 	}
-	if write && !copying && row.Status != "active" {
+	if active && row.Status != "active" {
 		return application.ProjectContentAccess{}, domain.ErrProjectStateConflict
 	}
-	if row.ProjectID != projectID || row.OrgID != actor.OrgID || row.Revision < 1 {
+	if row.ProjectID != projectID || row.OrgID != orgID || row.Revision < 1 {
 		return application.ProjectContentAccess{}, workspacesource.ErrProjectDependencyUnavailable
 	}
 	return row.ProjectContentAccess, nil

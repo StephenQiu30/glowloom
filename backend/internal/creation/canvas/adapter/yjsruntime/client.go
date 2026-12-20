@@ -97,13 +97,21 @@ func (c *Client) Prepare(ctx context.Context, state application.YjsState, update
 	if update.Guard != nil {
 		guardBaseSeq = &update.Guard.BaseSeq
 	}
-	return c.call(ctx, "prepare", struct {
+	// Reserve the identity here, never in a browser message. An older runtime
+	// ignores the optional hint and the store allocates its normal checkpoint.
+	next := uuid.New()
+	prepared, err := c.call(ctx, "prepare", struct {
 		application.YjsState
+		CheckpointID     uuid.UUID             `json:"positionCheckpointId"`
 		UpdateID         string                `json:"updateId"`
 		PayloadHash      string                `json:"payloadHash"`
 		RestorationNodes []application.NodeDTO `json:"restorationNodes"`
 		GuardBaseSeq     *application.Revision `json:"guardBaseSeq,omitempty"`
-	}{state, update.UpdateID.String(), update.PayloadHash, state.RestorationNodes, guardBaseSeq}, update.Update)
+	}{state, next, update.UpdateID.String(), update.PayloadHash, state.RestorationNodes, guardBaseSeq}, update.Update)
+	if err == nil && prepared.PositionCheckpointID != nil && *prepared.PositionCheckpointID != next {
+		return application.YjsCandidate{}, fmt.Errorf("unexpected prepared checkpoint identity")
+	}
+	return prepared, err
 }
 
 // Rename produces a title-only delta through the same isolated admission runtime.
@@ -160,18 +168,22 @@ func (c *Client) RetainPositions(ctx context.Context, base application.PositionB
 // PreparePositions never sends the full graph or a browser-supplied patch.
 func (c *Client) PreparePositions(ctx context.Context, base application.PositionBase, input application.YjsUpdate) (application.PositionCandidate, error) {
 	var out application.PositionCandidate
-	id := uuid.New()
-	err := c.compute(ctx, "positions", struct {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return out, err
+	}
+	err = c.compute(ctx, "positions", struct {
 		application.PositionBase
 		Checkpoint  bool      `json:"checkpoint"`
+		TextEdits   bool      `json:"textEdits"`
 		NextID      uuid.UUID `json:"nextId"`
 		UpdateID    uuid.UUID `json:"updateId"`
 		PayloadHash string    `json:"payloadHash"`
-	}{base, base.Checkpoint(), id, input.UpdateID, input.PayloadHash}, input.Update, &out)
+	}{base, base.Checkpoint(), !base.CheckGuard && input.Guard != nil && input.Guard.BaseSeq == base.CommitSeq, id, input.UpdateID, input.PayloadHash}, input.Update, &out)
 	if status.Code(err) == codes.Unimplemented {
 		return application.PositionCandidate{}, nil
 	}
-	if err == nil && len(out.Moves) > 0 && out.NextID != id {
+	if err == nil && (out.Text != nil || len(out.Moves) > 0 || len(out.Sizes) > 0 || len(out.GuardTargets) > 0) && out.NextID != id {
 		return application.PositionCandidate{}, fmt.Errorf("unexpected position checkpoint identity")
 	}
 	return out, err

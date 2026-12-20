@@ -61,58 +61,77 @@ type ProjectSocketAuthority func(context.Context, *http.Request, uuid.UUID, uuid
 // trusted Canvas service. Backend authorizes the project without querying its graph.
 func WorkspaceProjectSocketAuthority(db *gorm.DB, auth *identityhttp.EmailAuthHandler) ProjectSocketAuthority {
 	return func(ctx context.Context, r *http.Request, document, project, scope uuid.UUID, csrf string) (canvasapp.AccessAdmission, error) {
-		actor, expiry, err := auth.AuthenticateSocketAccess(ctx, r, csrf)
+		check, err := auth.PrepareSocketAccess(ctx, r, csrf)
 		if err != nil {
 			return canvasapp.AccessAdmission{}, err
 		}
-		if expiry.IsZero() {
-			return canvasapp.AccessAdmission{}, identity.ErrSessionInvalid
-		}
-		admission := canvasapp.AccessAdmission{ProjectID: project, DocumentID: document, ExpiresAt: expiry}
+		admission := canvasapp.AccessAdmission{ProjectID: project, DocumentID: document}
 		err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			selected, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, scope, false)
-			if err != nil {
-				return socketScopeError(err)
-			}
-			actor.ScopeID, actor.OrgID = selected.ID, selected.PhysicalScopeID
-			facts, writable, err := authorizeSocketProject(ctx, tx, actor, project)
+			// Credentials and membership are rechecked in one transaction on
+			// every admission, including the final recheck before a write.
+			tx = tx.Session(&gorm.Session{DisableNestedTransaction: true})
+			session := identitypg.NewSocketSession(tx)
+			defer session.Close()
+			actor, expiry, err := check(session)
 			if err != nil {
 				return err
 			}
+			if expiry.IsZero() {
+				return identity.ErrSessionInvalid
+			}
+			admission.ExpiresAt = expiry
+			store := workspacepg.NewRequestScopeStore(tx, func(owner *gorm.DB) workspaceapp.SessionActorAccess {
+				return session.In(owner)
+			})
+			reader := workspacepg.NewScopedProjectContentAccessStore(tx, workspaceapp.NewRequestScopeAccess(store, time.Now))
+			facts, writable, err := socketProjectAccess(func(write bool) (workspacepg.CanvasProjectAccess, error) {
+				return reader.AuthorizeCanvasInScope(ctx, actor, scope, project, write, identitypg.AccountDisplayNames(tx))
+			})
+			if err != nil {
+				return err
+			}
+			actor.ScopeID, actor.OrgID = facts.OwnerScopeID, facts.OrgID
 			admission.Actor, admission.Writable = actor, writable
-			if err := readProjectPresentation(ctx, tx, project, &admission.Presentation); err != nil {
-				return err
-			}
+			admission.Presentation = canvasPresentation(facts.Presentation)
 			admission.Versions = []canvasapp.AuthorityVersion{
 				{Kind: "account", Subject: actor.ID, Revision: actor.CredentialEpoch},
 				{Kind: "platform_account", Subject: actor.ID, Revision: actor.PlatformEpoch},
 				{Kind: "session", Subject: actor.SessionID, Revision: 1},
 				{Kind: "project", Subject: project, Revision: facts.Revision},
 			}
-			team, err := projectScopeVersions(ctx, tx, actor.ID, scope)
+			team, err := canvasScopeVersions(actor.ID, scope, facts.Epochs)
 			if err != nil {
 				return err
 			}
 			admission.Versions, err = canvasapp.OrderedAuthorityVersions(append(admission.Versions, team...))
 			return err
 		})
-		if err == nil && !admission.ExpiresAt.After(time.Now()) {
-			err = identity.ErrAccessExpired
+		if err != nil {
+			return canvasapp.AccessAdmission{}, err
 		}
-		return admission, err
+		if !admission.ExpiresAt.After(time.Now()) {
+			return canvasapp.AccessAdmission{}, identity.ErrAccessExpired
+		}
+		return admission, nil
 	}
 }
 
 func authorizeSocketProject(ctx context.Context, tx *gorm.DB, actor identity.Principal, project uuid.UUID) (workspaceapp.ProjectContentAccess, bool, error) {
 	reader := scopewire.ProvideProjectContentAccess(tx)
-	facts, err := reader.Authorize(ctx, actor, project, true)
+	return socketProjectAccess(func(write bool) (workspaceapp.ProjectContentAccess, error) {
+		return reader.Authorize(ctx, actor, project, write)
+	})
+}
+
+func socketProjectAccess[T any](check func(bool) (T, error)) (T, bool, error) {
+	facts, err := check(true)
 	if err == nil {
 		return facts, true, nil
 	}
 	if !errors.Is(err, workspacesource.ErrScopeNotFound) && !errors.Is(err, workspacedomain.ErrProjectStateConflict) && !errors.Is(err, identity.ErrForbidden) {
 		return facts, false, socketScopeError(err)
 	}
-	facts, err = reader.Authorize(ctx, actor, project, false)
+	facts, err = check(false)
 	return facts, false, socketScopeError(err)
 }
 
@@ -121,10 +140,14 @@ func readProjectPresentation(ctx context.Context, tx *gorm.DB, project uuid.UUID
 	if err != nil {
 		return socketScopeError(err)
 	}
-	*out = canvasapp.ProjectPresentation{
+	*out = canvasPresentation(facts)
+	return nil
+}
+
+func canvasPresentation(facts workspacepg.CanvasProjectPresentation) canvasapp.ProjectPresentation {
+	return canvasapp.ProjectPresentation{
 		MainCanvasID: facts.MainCanvasID, Name: facts.Name, OwnerName: facts.OwnerName, Archived: facts.Archived,
 	}
-	return nil
 }
 
 func socketScopeError(err error) error {

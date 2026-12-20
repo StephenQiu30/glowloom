@@ -36,13 +36,21 @@ it("reports an incompatible connection once and keeps the retry accessible", () 
   expect(retry).toHaveBeenCalledTimes(1);
 });
 it("shows pending without an actionable second retry", () => {
-  render(<CanvasConnectionState message="" onRetry={mockFn()} />);
+  const view = render(<CanvasConnectionState message="" onRetry={mockFn()} />);
   const status = screen.getByRole("status");
   expect(status.textContent).toBe("正在连接画布…");
   expect(status.closest('[data-loading-layout="canvas"]')).toBeTruthy();
   expect(screen.queryByRole("button", { name: "重新连接" })).toBeNull();
+  view.rerender(
+    <CanvasConnectionState message="" preparing onRetry={mockFn()} />,
+  );
+  expect(screen.getByRole("status").textContent).toBe("正在载入节点…");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 it("keeps recovery guidance and does not promise that unknown writes were saved", () => {
+  expect(canvasConnectionMessage("canvas_capacity_exceeded")).toBe(
+    "画布内容超出容量限制",
+  );
   expect(
     canvasConnectionMessage("原版本的提交结果尚未确认，输入继续保留在本页"),
   ).toContain("尚未确认");

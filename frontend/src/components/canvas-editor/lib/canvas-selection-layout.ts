@@ -252,11 +252,11 @@ export function layoutCanvasSelection(
   edges: readonly CanvasConnection[] = [],
   frame?: Size,
 ): CanvasNodeData[] {
-  const roots = selectedContainerRoots(nodes, selected);
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const roots = selectedContainerRoots(nodes, selected, byId);
   if (roots.length < 2) return nodes;
   const parent = roots[0].metadata?.groupId;
   if (roots.some((node) => node.metadata?.groupId !== parent)) return nodes;
-  const byId = new Map(nodes.map((node) => [node.id, node]));
   const owners = layoutOwners(nodes, roots, byId);
   const bounds = nodeBounds(roots);
   const branches =

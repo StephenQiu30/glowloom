@@ -11,7 +11,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { requireTimelineExport } from "./export-contract";
+import { exportStatusLabel, requireTimelineExport } from "./export-contract";
 
 const kinds = {
   video: "视频",
@@ -21,16 +21,6 @@ const kinds = {
   jianying: "剪映草稿",
   media_bundle: "素材包",
 } satisfies Record<NonNullable<API.ExportJobResponse["output_kind"]>, string>;
-
-const statuses = {
-  queued: "排队中",
-  running: "导出中",
-  cancel_requested: "取消中",
-  cancelled: "已取消",
-  failed: "失败",
-  review_required: "待审核",
-  succeeded: "完成",
-} satisfies Record<API.MediatoolStatus, string>;
 
 type Props = {
   projectID: string;
@@ -108,7 +98,7 @@ function ExportList({
             )}
           </span>
           <span className="shrink-0 text-xs font-normal text-muted-foreground">
-            {statuses[item.status!]}
+            {exportStatusLabel(item)}
           </span>
         </Button>
       ))}

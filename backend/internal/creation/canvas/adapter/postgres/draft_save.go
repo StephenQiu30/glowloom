@@ -34,11 +34,15 @@ func saveInputs(tx *gorm.DB, actor uuid.UUID, inputs []domain.InputSnapshot) err
 }
 
 func savedAudit(tx *gorm.DB, a identityapp.Principal, doc domain.Document, key string) error {
+	return savedAuditCount(tx, a, doc, key, len(doc.Nodes))
+}
+
+func savedAuditCount(tx *gorm.DB, a identityapp.Principal, doc domain.Document, key string, count int) error {
 	id := uuid.New()
 	payload, err := json.Marshal(map[string]any{
 		"event_id": id, "event_type": "glowloom.audit.recorded", "occurred_at": time.Now().UTC(), "org_id": a.OrgID, "project_id": doc.ProjectID,
 		"actor": map[string]any{"kind": "user", "id": a.ID}, "aggregate": map[string]any{"type": "audit", "id": id},
-		"data": map[string]any{"action": "canvas.saved", "object": map[string]any{"type": "canvas", "id": doc.ID}, "request_id": key, "after": map[string]any{"revision": doc.Revision, "node_count": len(doc.Nodes)}}})
+		"data": map[string]any{"action": "canvas.saved", "object": map[string]any{"type": "canvas", "id": doc.ID}, "request_id": key, "after": map[string]any{"revision": doc.Revision, "node_count": count}}})
 	if err != nil {
 		return fmt.Errorf("encode canvas audit: %w", err)
 	}

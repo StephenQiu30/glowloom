@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { Check, Hand, Map, MousePointer2, Share2 } from "lucide-react";
 import {
   CanvasToolbarButton,
@@ -24,7 +24,7 @@ import {
   CANVAS_ZOOM_STEP,
 } from "../lib/canvas-viewport.ts";
 
-export function CanvasZoomControls({
+export const CanvasZoomControls = memo(function CanvasZoomControls({
   canvasTool = "select",
   onCanvasToolChange,
   scale,
@@ -279,4 +279,4 @@ export function CanvasZoomControls({
       </Popover>
     </CanvasToolbarGroup>
   );
-}
+});

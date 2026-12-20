@@ -754,6 +754,16 @@ declare namespace API {
     next_cursor?: string;
   };
 
+  type CanvasOperationNode = {
+    node_id?: string;
+    operation_id?: string;
+  };
+
+  type CanvasOperationPage = {
+    items?: CanvasOperationNode[];
+    next_cursor?: string;
+  };
+
   type CanvasSource = {
     canvas_id?: string;
     node_id?: string;
@@ -4538,6 +4548,17 @@ declare namespace API {
     pid: string;
   };
 
+  type listCanvasOperationNodesParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 画布 UUID */
+    canvas_id: string;
+    /** 仅读取该节点 */
+    node_id?: string;
+    /** 按节点分页的画布游标 */
+    cursor?: string;
+  };
+
   type listDiagnosticLogsParams = {
     /** Inclusive UTC RFC3339 time, default last 24h */
     from?: string;
@@ -5772,6 +5793,7 @@ declare namespace API {
     outputs?: PersonalHistoryOutput[];
     project_id?: string;
     prompt_preview?: string;
+    queued?: boolean;
     quote_micros?: number | null;
     retryable?: boolean | null;
     settled_micros?: number | null;
@@ -8571,9 +8593,11 @@ declare namespace API {
     params?: Record<string, any>;
     project_id?: string;
     prompt_preparation?: PromptPreparation;
+    queued?: boolean;
     quote_detail?: Record<string, any>;
     quote_expires_at?: string | null;
     quote_micros?: number | null;
+    requested_by_me?: boolean;
     retryable?: boolean | null;
     reused_from_id?: string | null;
     settled_micros?: number | null;
@@ -8639,6 +8663,7 @@ declare namespace API {
     model_name?: string;
     origin?: string;
     project_id?: string;
+    queued?: boolean;
     quote_micros?: number | null;
     retryable?: boolean | null;
     settled_micros?: number | null;

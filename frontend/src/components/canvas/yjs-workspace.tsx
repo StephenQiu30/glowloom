@@ -1,5 +1,6 @@
 "use client";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -19,10 +20,7 @@ import { previewCanvasAudioConnection } from "@/components/canvas-editor/lib/can
 import { useCanvasAudioModelCatalog } from "./hooks/use-canvas-audio-model-catalog";
 import { useCanvasAudioSubjectCapabilities } from "./hooks/use-canvas-audio-subject-capabilities";
 import { canvasAudioCatalogAcceptsSubjects } from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
-import {
-  canvasDisplayNames,
-  canvasNodeTypeLabel,
-} from "@/components/canvas-editor/search/canvas-node-search-state";
+import { canvasNodeDirectory } from "./lib/canvas-node-index";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { CanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
@@ -45,9 +43,16 @@ import {
 import type { Task } from "@/components/generation/contracts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { CanvasPending } from "@/components/canvas-editor/editor/canvas-refresh-shell";
+// The receiver mounts for every workspace. Loading it on the first editable
+// render would suspend the whole canvas even when nothing is being transferred.
+import {
+  CanvasTransferDialog,
+  CanvasTransferReceiver,
+} from "@/components/canvas-editor/editor/canvas-transfer-dialog.tsx";
 import "./assistant/canvas-conversation.css";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasParticipants } from "@/components/canvas-editor/canvas-participants.tsx";
+import type { CanvasActivityControls } from "@/components/canvas-editor/lib/canvas-activities";
 import { SpaceSwitcher, useSpace } from "@/components/spaces/space-context";
 import { YjsPresence } from "@/components/canvas-editor/yjs-presence.tsx";
 import {
@@ -86,23 +91,17 @@ import { ProjectCopyDialog } from "@/components/projects/project-copy-dialog";
 import { ProjectRenameDialog } from "@/components/projects/project-rename-dialog";
 import { useProjectCanvasTitle } from "@/components/projects/project-presentation";
 
+// Presence and account updates have their own subscriptions. Document
+// receipts only need to reach them when access or capacity changes.
+const WorkspaceParticipants = memo(CanvasParticipants);
+const CanvasAccountControls = memo(WorkspaceAccountControls);
+
 const ReferenceLibrary = dynamic(
   () =>
     import("@/components/media/reference-library").then(
       (module) => module.ReferenceLibrary,
     ),
   { loading: () => <ContentState state="loading" title="正在读取参考素材" /> },
-);
-
-const CanvasTransferDialog = dynamic(() =>
-  import("@/components/canvas-editor/editor/canvas-transfer-dialog.tsx").then(
-    (m) => m.CanvasTransferDialog,
-  ),
-);
-const CanvasTransferReceiver = dynamic(() =>
-  import("@/components/canvas-editor/editor/canvas-transfer-dialog.tsx").then(
-    (m) => m.CanvasTransferReceiver,
-  ),
 );
 
 const CanvasTimelineWorkspace = dynamic(
@@ -263,10 +262,16 @@ function CollaborativeEditor({
   const operations = useCanvasOperationTasks({
     projectID,
     canvasID,
+    client,
     identity: `${actorID}/${scopeID}`,
   });
   const { register: registerTask, complete: completeTask } = operations;
   const operationTargets = useRef(new Map<string, string>());
+  const activityControls = useRef<CanvasActivityControls>(null);
+  const locateParticipant = useCallback(
+    (clientID: string) => activityControls.current?.locate(clientID),
+    [],
+  );
   const registerOperation = useCallback(
     (nodeID: string, operationID: string) => {
       if (!operationTargets.current.has(operationID))
@@ -425,6 +430,13 @@ function CollaborativeEditor({
     window.addEventListener("beforeunload", protect);
     return () => window.removeEventListener("beforeunload", protect);
   }, [view.unsafeToLeave]);
+  const dismissOperation = useCallback(
+    (nodeID: string, operationID: string) => {
+      operationTargets.current.delete(operationID);
+      completeTask(nodeID, operationID);
+    },
+    [completeTask],
+  );
   const completeOperation = useCallback(
     async (nodeID: string, operationID: string, task: Task) => {
       const outcome = await applyCanvasOperationResult(
@@ -437,30 +449,32 @@ function CollaborativeEditor({
       );
       if (outcome === "superseded")
         toast.info("节点内容已变化，生成结果已保留在历史中");
-      operationTargets.current.delete(operationID);
-      completeTask(nodeID, operationID);
+      dismissOperation(nodeID, operationID);
     },
-    [client, projectID, canvasID, completeTask],
+    [client, projectID, canvasID, dismissOperation],
   );
   const { document: graph, dto } = view;
+  const bindingRevision = dto?.revision;
+  const mediaContext = useMemo(
+    () =>
+      bindingRevision === undefined
+        ? undefined
+        : { canvasId: canvasID, projectId: projectID, bindingRevision },
+    [canvasID, projectID, bindingRevision],
+  );
+  const scopedMediaContext = useMemo(
+    () => mediaContext && { ...mediaContext, scopeId: scopeID },
+    [mediaContext, scopeID],
+  );
   const nodesByID = useMemo(
-    () => new Map(graph?.nodes.map((node) => [node.id, node])),
+    () => canvasNodeDirectory(graph?.nodes ?? []),
     [graph?.nodes],
   );
   const revision = client.contentRevision ?? "";
   const commitSeq = client.commitSeq;
   const saveState = canvasSaveState(view, revision);
   const synced = saveState.state === "synced";
-  const mentionNodes = useMemo(() => {
-    const nodes = graph?.nodes ?? [];
-    const names = canvasDisplayNames(nodes);
-    return nodes.map((node) => ({
-      id: node.id,
-      kind: canvasNodeTypeLabel(node.type, node),
-      title: names.get(node.id)!,
-      version: node.serviceData?.content_version,
-    }));
-  }, [graph?.nodes]);
+  const mentionNodes = nodesByID.mentions;
   const canvasMentions = useMemo(
     () => ({ canvasID, revision, commitSeq, synced, nodes: mentionNodes }),
     [canvasID, revision, commitSeq, synced, mentionNodes],
@@ -503,6 +517,7 @@ function CollaborativeEditor({
     return (
       <CanvasConnectionState
         message={view.message}
+        preparing={view.preparing || view.connected}
         onRetry={client.retry}
         scopeControl={<SpaceSwitcher compact />}
       />
@@ -618,27 +633,22 @@ function CollaborativeEditor({
   );
   const participantsControl = (compact: boolean) =>
     view.connected && (
-      <CanvasParticipants
+      <WorkspaceParticipants
         client={client}
         actorID={actorID}
         scopeID={scopeID}
         connected={view.connected}
         compact={compact}
         showSelf={false}
+        nodes={nodesByID}
+        onLocate={locateParticipant}
         editorCapacity={view.editorCapacity}
         writable={view.writable}
       />
     );
   const conversationOpen = conversation === "open";
   return (
-    <CanvasMediaContext.Provider
-      value={{
-        canvasId: canvasID,
-        projectId: projectID,
-        scopeId: scopeID,
-        bindingRevision: dto.revision!,
-      }}
-    >
+    <CanvasMediaContext.Provider value={scopedMediaContext}>
       <div
         className={`canvas-workspace relative ${dramaView ? "h-full" : "h-dvh"}`}
         data-conversation-open={conversationOpen || undefined}
@@ -741,12 +751,14 @@ function CollaborativeEditor({
                 projectID,
                 canvasID,
               ),
-              mediaContext: {
-                canvasId: canvasID,
-                projectId: projectID,
-                bindingRevision: dto.revision!,
-              },
+              mediaContext,
               mediaEnabled: true,
+              mediaFit: {
+                idle: view.connected && !!view.editorCapacity && synced,
+                ticket: view.editorCapacity?.mediaFit,
+                request: client.requestMediaFit,
+                apply: client.fitMedia,
+              },
               renderReferenceAssets: (refreshKey) => (
                 <ReferenceLibrary embedded refreshKey={refreshKey} />
               ),
@@ -800,31 +812,49 @@ function CollaborativeEditor({
                     actorID={actorID}
                     scopeID={scopeID}
                   />
-                ) : operations.tasks[nodeID] &&
-                  ["text", "image", "video", "audio"].includes(type) ? (
-                  <CanvasOperationStatus
-                    projectID={projectID}
-                    canvasID={canvasID}
-                    nodeID={nodeID}
-                    operationID={operations.tasks[nodeID]}
-                    identity={`${actorID}/${scopeID}`}
-                    frozen={!view.writable || view.migration}
-                    reviewCandidate={isShotVideo(
-                      nodesByID.get(nodeID),
-                      dto.kind,
-                    )}
-                    currentAsset={
-                      nodesByID
-                        .get(nodeID)
-                        ?.documentData?.fileReferences?.find(
-                          (ref) => ref.purpose === "CONTENT",
-                        )?.fileId
-                    }
-                    onDismiss={completeTask}
-                    onStopped={operations.refresh}
-                    onCompleted={completeOperation}
-                  />
                 ) : null,
+              renderOperationStatus: ({ id: nodeID, type, metadata }) =>
+                operations.tasks[nodeID] &&
+                ["text", "image", "video", "audio"].includes(type)
+                  ? (heading) => (
+                      <CanvasOperationStatus
+                        heading={heading}
+                        projectID={projectID}
+                        canvasID={canvasID}
+                        nodeID={nodeID}
+                        operationID={operations.tasks[nodeID]}
+                        overlay={
+                          !!(
+                            metadata?.content ||
+                            metadata?.images?.some((image) => image.content) ||
+                            metadata?.texts?.some((text) => text.content)
+                          )
+                        }
+                        identity={`${actorID}/${scopeID}`}
+                        client={client}
+                        frozen={
+                          !view.writable ||
+                          !view.connected ||
+                          view.migration ||
+                          client.hasPendingCanvasEdit()
+                        }
+                        reviewCandidate={isShotVideo(
+                          nodesByID.get(nodeID),
+                          dto.kind,
+                        )}
+                        currentAsset={
+                          nodesByID
+                            .get(nodeID)
+                            ?.documentData?.fileReferences?.find(
+                              (ref) => ref.purpose === "CONTENT",
+                            )?.fileId
+                        }
+                        onDismiss={dismissOperation}
+                        onStopped={dismissOperation}
+                        onCompleted={completeOperation}
+                      />
+                    )
+                  : null,
               renderGenerationPanel: (nodeID, onSubmitted) => (
                 <CanvasGenerationPanel
                   ownerKey={`${actorID}/${scopeID}`}
@@ -839,8 +869,13 @@ function CollaborativeEditor({
               onCursor: client.setCursor,
               onMovePreview: client.setMovePreview,
               onActivity: client.setActivity,
-              presenceOverlay: (bounds, zoom, renderedNodes) => (
+              activityControls,
+              presenceOverlay: (bounds, zoom, renderedNodes, navigate) => (
                 <YjsPresence
+                  controls={activityControls}
+                  tasks={operations.tasks}
+                  navigate={navigate}
+                  writable={view.writable}
                   client={client}
                   actorID={actorID}
                   scopeID={scopeID}
@@ -868,7 +903,7 @@ function CollaborativeEditor({
                     renderAccount={
                       ordinaryCanvas
                         ? (compact) => (
-                            <WorkspaceAccountControls
+                            <CanvasAccountControls
                               notificationInMenu
                               compact={compact}
                               scopeID={scopeID}
@@ -895,15 +930,17 @@ function CollaborativeEditor({
                         className="flex items-center gap-2"
                         data-canvas-sync={saveState.state}
                       >
-                        {!canvasReadStatus && !connectionStatus && (
-                          <span
-                            role="status"
-                            className="canvas-save-status shrink-0 text-xs text-muted-foreground"
-                            title={saveState.label}
-                          >
-                            {saveState.label}
-                          </span>
-                        )}
+                        {!canvasReadStatus &&
+                          !connectionStatus &&
+                          !view.recovery.length && (
+                            <span
+                              role="status"
+                              className="canvas-save-status shrink-0 text-xs text-muted-foreground"
+                              title={saveState.label}
+                            >
+                              {saveState.label}
+                            </span>
+                          )}
                         {canvasReadStatus && (
                           <span
                             role="status"
@@ -936,6 +973,7 @@ function CollaborativeEditor({
                           view.recoveryRemaining > 0) && (
                           <CanvasLocalDrafts
                             sources={view.recovery}
+                            nodeName={(id) => nodesByID.get(id)?.title}
                             remainingDrafts={view.recoveryRemaining}
                             writable={
                               view.writable && view.connected && !view.dirty

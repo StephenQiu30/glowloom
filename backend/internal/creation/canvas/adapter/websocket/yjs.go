@@ -116,7 +116,11 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			}
 		}
 		if !force && lastSeq >= 0 {
-			head, err := h.yjs.Head(operationCtx, actor, id)
+			var cursor application.YjsDeltaRange
+			if incremental {
+				cursor = application.YjsDeltaRange{Epoch: lastEpoch, FromSeq: lastSeq, FromRevision: lastRevision, Positions: positions}
+			}
+			head, deltas, err := h.yjs.Changes(operationCtx, actor, id, cursor)
 			if err != nil {
 				status, reason := problem(err)
 				if status == 503 {
@@ -133,31 +137,19 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 				}
 				return send(packet{Type: "heartbeat", Permissions: &application.Permissions{Read: true, Write: canWrite}, Revision: int64(head.Revision), ActorID: actor.ID})
 			}
-			if incremental && head.Epoch == lastEpoch && head.CommitSeq > lastSeq {
-				deltas, err := h.yjs.Deltas(operationCtx, actor, id, application.YjsDeltaRange{Epoch: lastEpoch, FromSeq: lastSeq, FromRevision: lastRevision, Head: head, Positions: positions})
-				if err != nil {
-					status, reason := problem(err)
-					if status == 503 {
-						return fail("", err)
-					}
-					finish(reason, 0)
-					fail("", err)
+			if len(deltas) > 0 {
+				last := deltas[len(deltas)-1]
+				graphWritable = last.Document.ReadOnlyReason == nil
+				canWrite := admitWrite(last.Document.Permissions.Write && head.Writable && graphWritable)
+				for i := range deltas {
+					permissions := &deltas[i].Document.Permissions
+					permissions.Write = permissions.Write && canWrite
+				}
+				if !send(packet{Type: "yjs_delta", YjsDelta: &yjsDeltaBatch{Epoch: head.Epoch, FromSeq: lastSeq, Updates: deltas}, ActorID: actor.ID}) {
 					return false
 				}
-				if len(deltas) > 0 {
-					last := deltas[len(deltas)-1]
-					graphWritable = last.Document.ReadOnlyReason == nil
-					canWrite := admitWrite(last.Document.Permissions.Write && head.Writable && graphWritable)
-					for i := range deltas {
-						permissions := &deltas[i].Document.Permissions
-						permissions.Write = permissions.Write && canWrite
-					}
-					if !send(packet{Type: "yjs_delta", YjsDelta: &yjsDeltaBatch{Epoch: head.Epoch, FromSeq: lastSeq, Updates: deltas}, ActorID: actor.ID}) {
-						return false
-					}
-					lastSeq, lastRevision = last.CommitSeq, last.Document.Revision
-					return true
-				}
+				lastSeq, lastRevision = last.CommitSeq, last.Document.Revision
+				return true
 			}
 		}
 		state, err := h.yjs.Load(operationCtx, actor, id)

@@ -9,14 +9,35 @@ import type { CanvasYjsLiveSession } from "../yjs-live-session";
 import { textToDocument } from "@/components/canvas-editor/runtime/components/editor/lib/rich-text-document.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import { replaceCanvasNodeAsset } from "@/components/canvas-editor/lib/canvas-asset-replacement.ts";
+import { canvasNodeSlots } from "./canvas-node-index";
+
+function operationNode(client: CanvasYjsLiveSession, nodeID: string) {
+  const nodes = client.getSnapshot().document?.nodes;
+  const slot = nodes && canvasNodeSlots(nodes).get(nodeID);
+  return slot === undefined ? undefined : nodes?.[slot];
+}
+
+export function withGeneratedText(
+  node: CanvasNodeData,
+  text: string,
+): CanvasNodeData {
+  return {
+    ...node,
+    metadata: {
+      ...node.metadata,
+      content: text,
+      richText: { schemaVersion: 1, content: textToDocument(text) },
+      texts: undefined,
+      primaryTextId: undefined,
+    },
+  };
+}
 
 export function canvasOperationTarget(
   client: CanvasYjsLiveSession,
   nodeID: string,
 ) {
-  const node = client
-    .getSnapshot()
-    .document?.nodes.find((item) => item.id === nodeID);
+  const node = operationNode(client, nodeID);
   return canonical({
     epoch: client.getDocumentEpoch(),
     type: node?.type,
@@ -51,7 +72,7 @@ export async function applyCanvasOperationResult(
     throw new Error("生成结果来源不匹配");
   const target = () => {
     const view = client.getSnapshot();
-    const node = view.document?.nodes.find((item) => item.id === nodeID);
+    const node = operationNode(client, nodeID);
     if (!node || !view.writable || view.migration || !client.getDocumentEpoch())
       throw new Error("结果目标已删除或不可编辑");
     return node;
@@ -75,9 +96,7 @@ export async function applyCanvasOperationResult(
       ...graph,
       nodes: graph.nodes.map((item) => (item.id === nodeID ? node : item)),
     };
-    if (!client.canAccept(next))
-      throw new Error("画布当前不可编辑，结果已保留在历史记录");
-    client.change(next, true);
+    client.applyNodeResult(next, nodeID);
     await client.waitForSaved(() => {
       if (!sameResult(target(), node))
         throw new Error("节点结果再次变化，请查看历史记录");
@@ -95,16 +114,7 @@ export async function applyCanvasOperationResult(
       return;
     }
     if (!canDeliver()) return "superseded";
-    await write({
-      ...before,
-      metadata: {
-        ...before.metadata,
-        content: output.text,
-        richText: { schemaVersion: 1, content: textToDocument(output.text) },
-        texts: undefined,
-        primaryTextId: undefined,
-      },
-    });
+    await write(withGeneratedText(before, output.text));
     return;
   }
   if (

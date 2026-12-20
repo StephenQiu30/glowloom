@@ -12,7 +12,7 @@ var ErrGraphReadOnly = fmt.Errorf("%w: canvas graph requires review", ErrUnsuppo
 // ValidateGraph checks the current graph without changing it. Visual annotations,
 // group membership and typed input dependencies have separate semantics.
 func ValidateGraph(doc Document) error {
-	if len(doc.Nodes) > 2000 || len(doc.Edges) > 4000 {
+	if len(doc.Nodes) > MaxNodes || len(doc.Edges) > MaxEdges {
 		return ErrInvalidCommand
 	}
 	nodes := make(map[uuid.UUID]Node, len(doc.Nodes))

@@ -188,10 +188,14 @@ ON CONFLICT(kind,subject_id) DO UPDATE SET revision=GREATEST(canvas.authority_wa
 // FenceAuthority holds all affected scopes until the caller's document
 // transaction commits or rolls back. Proofs are obtained from Backend first.
 func FenceAuthority(tx *gorm.DB, expiresAt time.Time, versions []application.AuthorityVersion) error {
+	return fenceAdmission(tx, application.AccessAdmission{ExpiresAt: expiresAt, Versions: versions}, false)
+}
+
+func fenceAdmission(tx *gorm.DB, access application.AccessAdmission, checkProject bool) error {
 	if _, ok := tx.Statement.ConnPool.(gorm.TxCommitter); !ok {
 		return application.ErrServiceConflict
 	}
-	versions, err := application.OrderedAuthorityVersions(versions)
+	versions, err := application.OrderedAuthorityVersions(access.Versions)
 	if err != nil {
 		return err
 	}
@@ -204,15 +208,25 @@ func FenceAuthority(tx *gorm.DB, expiresAt time.Time, versions []application.Aut
 	}
 	// Use a new statement snapshot after waiting for all locks. Combining
 	// the reads with lock acquisition could miss a concurrent invalidation.
-	var valid bool
-	if err := tx.Raw(`SELECT clock_timestamp() < ? AND NOT EXISTS (
+	query := `SELECT clock_timestamp() < ? AND NOT EXISTS (
  SELECT 1 FROM jsonb_to_recordset(?::jsonb) AS proof(kind text,subject_id uuid,revision bigint)
  JOIN canvas.authority_watermark AS w USING (kind,subject_id)
- WHERE w.revision>proof.revision)`, expiresAt, string(ordered)).Scan(&valid).Error; err != nil {
+ WHERE w.revision>proof.revision) AS valid`
+	args := []any{access.ExpiresAt, string(ordered)}
+	if checkProject {
+		query += `, EXISTS(SELECT 1 FROM canvas.project_registration
+ WHERE project_id=? AND org_id=? AND scope_id=? AND canvas_id=? AND state='created') AS bound`
+		args = append(args, access.ProjectID, access.Actor.OrgID, access.Actor.ScopeID, access.Presentation.MainCanvasID)
+	}
+	var proof struct{ Valid, Bound bool }
+	if err := tx.Raw(query, args...).Scan(&proof).Error; err != nil {
 		return err
 	}
-	if !valid {
+	if !proof.Valid {
 		return identity.ErrForbidden
+	}
+	if checkProject && !proof.Bound {
+		return application.ErrNotFound
 	}
 	return nil
 }

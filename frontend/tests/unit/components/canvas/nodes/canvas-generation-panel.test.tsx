@@ -125,6 +125,7 @@ function setup(
     getSnapshot: () => state,
     canAccept: () => state.writable,
     change: changed,
+    applyNodeResult: changed,
     waitForSaved,
   } as unknown as InstanceType<typeof CanvasYjsLiveSession>;
   const view = render(

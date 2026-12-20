@@ -13,6 +13,7 @@ import (
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -111,6 +112,55 @@ func (c Creation) authorizeCanvasRead(ctx context.Context, tx *gorm.DB, a identi
 		return domain.ErrForbidden
 	}
 	return nil
+}
+
+// CanvasOperationPage is a bounded mapping for live canvases. History uses
+// the separate newest-first task query and its own cursor.
+type CanvasOperationPage struct {
+	Items      []pggateway.CanvasOperationNode `json:"items"`
+	NextCursor *string                         `json:"next_cursor,omitempty"`
+}
+
+func (c Creation) canvasBindingsPage(ctx context.Context, a identity.Principal, project, canvas, node uuid.UUID, token string) (CanvasOperationPage, error) {
+	const limit = 200
+	var page CanvasOperationPage
+	if canvas == uuid.Nil || project == uuid.Nil || (node != uuid.Nil && token != "") {
+		return page, domain.ErrInvalid
+	}
+	if c.CanvasBindings == nil {
+		return page, errors.New("canvas binding service unavailable")
+	}
+	binding, err := httpapi.CursorBinding([]uuid.UUID{a.ID, a.ScopeID, project, canvas, node})
+	if err != nil {
+		return page, err
+	}
+	type cursor struct {
+		After   uuid.UUID `json:"after"`
+		Binding string    `json:"binding"`
+	}
+	var pos cursor
+	if token != "" && (len(token) > 1024 || !httpapi.DecodeCursorToken(token, &pos) || pos.Binding != binding || pos.After == uuid.Nil) {
+		return page, domain.ErrInvalid
+	}
+	err = c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := c.auth()(ctx, tx, a, a.ScopeID, project, false); err != nil {
+			return err
+		}
+		if err := c.authorizeCanvasRead(ctx, tx, a, project, canvas); err != nil {
+			return err
+		}
+		rows, err := pggateway.CanvasOperationNodes(ctx, tx, a.ScopeID, project, canvas, node, pos.After, limit+1)
+		if err != nil {
+			return err
+		}
+		page.Items = rows
+		if len(rows) > limit {
+			page.Items = rows[:limit]
+			page.NextCursor, err = httpapi.EncodeCursorToken(cursor{After: rows[limit-1].NodeID, Binding: binding})
+		}
+		return err
+	})
+	return page, err
 }
 
 // canvasTasks restores this canvas's operations in stable newest-first order.

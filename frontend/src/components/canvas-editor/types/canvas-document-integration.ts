@@ -1,8 +1,9 @@
-import type { ReactNode, Ref } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
+import type { CanvasActivityControls } from "../lib/canvas-activities";
 import type { CanvasEditorState } from "../lib/canvas-document-adapter.ts";
 import type { CanvasPendingForms } from "./canvas-recovery.ts";
 import type { NodeTextBinding } from "@glowloom/canvas/model";
-import type { CanvasNodeData } from "./canvas.ts";
+import type { CanvasNodeData, ViewportTransform } from "./canvas.ts";
 
 export type BeginCanvasImageDerivation = (
   source: CanvasNodeData,
@@ -14,6 +15,14 @@ export type BeginCanvasImageDerivation = (
 };
 
 export type CanvasWriteBaseline = { epoch: string; commitSeq: string };
+export type CanvasOperationSlot = (
+  heading: HTMLSpanElement | null,
+) => ReactNode;
+export type CanvasMediaFitChange = {
+  index: number;
+  before: CanvasNodeData;
+  after: CanvasNodeData;
+};
 
 export type LibraryCreation = {
   entryID?: string;
@@ -28,10 +37,12 @@ export type CanvasDocumentIntegration = {
   initialNodeID?: string;
   createdNodeIDs?: readonly string[];
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
+  activityControls?: RefObject<CanvasActivityControls | null>;
   presenceOverlay?: (
     bounds: { left: number; top: number; right: number; bottom: number },
     zoom: number,
     nodes: ReadonlyMap<string, CanvasNodeData>,
+    navigate: (next: ViewportTransform) => boolean,
   ) => ReactNode;
   onOpenAssistant?: (nodeIDs: string[]) => void;
   /** Local selection only. Presence is remote, throttled and may be truncated. */
@@ -52,6 +63,12 @@ export type CanvasDocumentIntegration = {
   onCursor?: (cursor: { x: number; y: number } | null) => void;
   mediaContext?: import("@/components/canvas/lib/canvas-file-preview").CanvasFilePreviewContext;
   mediaEnabled?: boolean;
+  mediaFit?: {
+    idle: boolean;
+    ticket?: number;
+    request: (needed: boolean) => number;
+    apply?: (changes: readonly CanvasMediaFitChange[]) => boolean;
+  };
   renderReferenceAssets?: (refreshKey: number) => ReactNode;
   textBinding?: (nodeId: string) => NodeTextBinding | undefined;
   renderToolNode?: (
@@ -59,6 +76,7 @@ export type CanvasDocumentIntegration = {
     type: string,
     selected: boolean,
   ) => ReactNode;
+  renderOperationStatus?: (node: CanvasNodeData) => CanvasOperationSlot | null;
   renderGenerationPanel?: (
     nodeId: string,
     onSubmitted: () => void,

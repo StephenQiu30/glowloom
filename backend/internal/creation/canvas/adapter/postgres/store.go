@@ -446,7 +446,10 @@ func changed(tx *gorm.DB, a identityapp.Principal, id, p uuid.UUID, revision int
 }
 
 func documentChanged(tx *gorm.DB, a identityapp.Principal, id, p uuid.UUID, revision int64, projectContent bool) error {
-	eventID := uuid.New()
+	eventID, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
 	payload, err := json.Marshal(map[string]any{"event_id": eventID, "event_type": "glowloom.canvas.document_changed", "occurred_at": time.Now().UTC(), "org_id": a.OrgID, "project_id": p, "actor": map[string]any{"kind": "user", "id": a.ID}, "aggregate": map[string]any{"type": "canvas_document", "id": id, "revision": revision}, "data": map[string]any{"document_id": id, "revision": revision, "project_content_changed": projectContent}})
 	if err != nil {
 		return err

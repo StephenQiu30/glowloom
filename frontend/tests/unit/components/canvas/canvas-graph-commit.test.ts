@@ -19,6 +19,32 @@ const node: CanvasNodeData = {
   height: 320,
 };
 
+it("单图上限内继续检查字节预算，多一个节点或一条边都不能局部写入", () => {
+  const nodes = Array(10_000).fill(node);
+  const edge = { id: "e", fromNodeId: "source", toNodeId: "target" };
+  const connections = Array(4_000).fill(edge);
+  const admit = mockFn(() => true),
+    commit = mockFn();
+  expect(commitCanvasGraphResult({ nodes, connections }, admit, commit)).toBe(
+    true,
+  );
+  expect(
+    commitCanvasGraphResult(
+      { nodes: [...nodes, node], connections },
+      admit,
+      commit,
+    ),
+  ).toBe(false);
+  expect(
+    commitCanvasGraphResult(
+      { nodes, connections: [...connections, edge] },
+      admit,
+      commit,
+    ),
+  ).toBe(false);
+  expect(admit).toHaveBeenCalledTimes(1);
+  expect(commit).toHaveBeenCalledTimes(1);
+});
 it("rejects the complete graph without applying nodes when only nodes would fit the admission limit", () => {
   const before = { nodes: [node], connections: [] as CanvasConnection[] };
   const result = {

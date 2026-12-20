@@ -11,7 +11,7 @@ import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
 
 const surface = (() => ({
   upload: mockFn(),
-  render: mockFn(),
+  render: mockFn(() => true),
   clear: mockFn(),
   dispose: mockFn(),
 }))();

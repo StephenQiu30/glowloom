@@ -20,8 +20,25 @@ const positionPrefix = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xffGLP1"
 
 type positionVersion struct {
 	BaseRevision application.Revision    `json:"position_base_revision"`
-	Moves        []domain.PositionChange `json:"moves"`
+	Moves        []domain.PositionChange `json:"moves,omitempty"`
+	Sizes        []domain.SizeChange     `json:"sizes,omitempty"`
+	Texts        []textVersion           `json:"texts,omitempty"`
 	Folded       bool                    `json:"folded,omitempty"`
+}
+
+func (v positionVersion) validChanges() bool {
+	for _, edit := range v.Texts {
+		if !edit.valid() {
+			return false
+		}
+	}
+	if v.Folded {
+		return len(v.Moves)+len(v.Sizes)+len(v.Texts) > 0 && len(v.Moves) <= domain.MaxNodes && len(v.Sizes) <= domain.MaxNodes && len(v.Texts) <= domain.MaxNodes
+	}
+	if len(v.Texts) > 0 {
+		return len(v.Texts) == 1 && len(v.Moves)+len(v.Sizes) == 0 && v.Texts[0].Content == v.Texts[0].BeforeContent+1
+	}
+	return (application.PositionCandidate{Moves: v.Moves, Sizes: v.Sizes}).ValidLayoutBatch()
 }
 
 type positionMarker struct {
@@ -124,12 +141,44 @@ func readPositionTail(tx *gorm.DB, state *application.YjsState) error {
 	return nil
 }
 
-// Collapse at most one window of immutable position patches. Each changed
-// node retains the original preimage and its last accepted destination.
-func positionChanges(tx *gorm.DB, id, epoch uuid.UUID, base, through application.Revision, extra []domain.PositionChange) ([]domain.PositionChange, error) {
+// Collapse each field independently. A node can be fitted and then moved in
+// the same window. Each field keeps its own preimage and continuity proof.
+type layoutWindow[T domain.Coordinates | domain.Dimensions] struct {
+	indices map[uuid.UUID]int
+	changes []domain.LayoutChange[T]
+}
+
+func (w *layoutWindow[T]) merge(changes []domain.LayoutChange[T]) bool {
+	if len(changes) == 0 {
+		return true
+	}
+	if w.indices == nil {
+		w.indices = make(map[uuid.UUID]int)
+	}
+	seen := make(map[uuid.UUID]bool, len(changes))
+	for _, m := range changes {
+		if m.ID == uuid.Nil || seen[m.ID] {
+			return false
+		}
+		seen[m.ID] = true
+		if i, ok := w.indices[m.ID]; ok {
+			if w.changes[i].After != m.Before {
+				return false
+			}
+			w.changes[i].After = m.After
+		} else {
+			w.indices[m.ID] = len(w.changes)
+			w.changes = append(w.changes, m)
+		}
+	}
+	return len(w.changes) <= domain.MaxNodes
+}
+
+// Read at most one immutable window, including the preceding fold if any.
+func positionChanges(tx *gorm.DB, id, epoch uuid.UUID, base, through application.Revision, extra *positionVersion) (positionVersion, error) {
 	unavailable := &domain.OperationError{Code: "version_unavailable"}
 	if base < 1 || through <= base {
-		return nil, unavailable
+		return positionVersion{}, unavailable
 	}
 	first := through - (through-base)%application.MaxPositionTail
 	if first == base {
@@ -140,41 +189,27 @@ func positionChanges(tx *gorm.DB, id, epoch uuid.UUID, base, through application
 		DocumentJSON []byte
 	}
 	if err := tx.Raw(`SELECT revision,document_json FROM canvas.collab_version WHERE document_id=? AND epoch=? AND revision BETWEEN ? AND ? ORDER BY revision`, id, epoch, first, through).Scan(&rows).Error; err != nil {
-		return nil, err
+		return positionVersion{}, err
 	}
 	if len(rows) != int(through-first)+1 {
-		return nil, unavailable
+		return positionVersion{}, unavailable
 	}
-	indices := make(map[uuid.UUID]int)
-	var moves []domain.PositionChange
-	merge := func(changes []domain.PositionChange) error {
-		for _, m := range changes {
-			if m.ID == uuid.Nil {
-				return unavailable
-			}
-			if i, ok := indices[m.ID]; ok {
-				if moves[i].After != m.Before {
-					return unavailable
-				}
-				moves[i].After = m.After
-			} else {
-				indices[m.ID] = len(moves)
-				moves = append(moves, m)
-			}
-		}
-		return nil
-	}
+	var moves layoutWindow[domain.Coordinates]
+	var sizes layoutWindow[domain.Dimensions]
+	var texts textWindow
 	for i, r := range rows {
 		var v positionVersion
 		folded := (r.Revision-base)%application.MaxPositionTail == 0
-		if r.Revision != first+application.Revision(i) || decodeReferenceJSON(r.DocumentJSON, &v) != nil || v.BaseRevision != base || v.Folded != folded || len(v.Moves) == 0 || (!folded && len(v.Moves) > 32) || merge(v.Moves) != nil {
-			return nil, unavailable
+		if r.Revision != first+application.Revision(i) || decodeReferenceJSON(r.DocumentJSON, &v) != nil ||
+			v.BaseRevision != base || v.Folded != folded || !v.validChanges() ||
+			!moves.merge(v.Moves) || !sizes.merge(v.Sizes) || !texts.merge(v.Texts) {
+			return positionVersion{}, unavailable
 		}
 	}
-	if err := merge(extra); err != nil {
-		return nil, err
+	if extra != nil && (!moves.merge(extra.Moves) || !sizes.merge(extra.Sizes) || !texts.merge(extra.Texts)) {
+		return positionVersion{}, unavailable
 	}
-	return moves, nil
+	return positionVersion{BaseRevision: base, Moves: moves.changes, Sizes: sizes.changes, Texts: texts.changes, Folded: true}, nil
 }
 
 func positionHistory(tx *gorm.DB, id, epoch uuid.UUID, revision application.Revision, body []byte) (domain.Document, error) {
@@ -183,7 +218,7 @@ func positionHistory(tx *gorm.DB, id, epoch uuid.UUID, revision application.Revi
 	if decodeReferenceJSON(body, &patch) != nil {
 		return domain.Document{}, unavailable
 	}
-	moves, err := positionChanges(tx, id, epoch, patch.BaseRevision, revision, nil)
+	changes, err := positionChanges(tx, id, epoch, patch.BaseRevision, revision, nil)
 	if err != nil {
 		return domain.Document{}, err
 	}
@@ -199,14 +234,27 @@ func positionHistory(tx *gorm.DB, id, epoch uuid.UUID, revision application.Revi
 	for i := range doc.Nodes {
 		nodes[doc.Nodes[i].ID] = &doc.Nodes[i]
 	}
-	for _, m := range moves {
+	for _, m := range changes.Moves {
 		n := nodes[m.ID]
 		if n == nil || n.ParentID != nil || n.X != m.Before.X || n.Y != m.Before.Y {
 			return domain.Document{}, unavailable
 		}
 		n.X, n.Y = m.After.X, m.After.Y
 	}
-	if !domain.ValidLayout(doc) {
+	for _, m := range changes.Sizes {
+		n := nodes[m.ID]
+		if n == nil || !domain.FixedMedia(*n) || *n.Width != m.Before.Width || *n.Height != m.Before.Height ||
+			m.After.Width > m.Before.Width || m.After.Height > m.Before.Height {
+			return domain.Document{}, unavailable
+		}
+		n.Width, n.Height = &m.After.Width, &m.After.Height
+	}
+	for _, edit := range changes.Texts {
+		if !edit.apply(nodes[edit.ID]) {
+			return domain.Document{}, unavailable
+		}
+	}
+	if !domain.ValidLayout(doc) || (len(changes.Texts) > 0 && (domain.ValidateGraph(doc) != nil || domain.ValidateDocumentCapacity(doc) != nil)) {
 		return domain.Document{}, unavailable
 	}
 	doc.Revision = int64(revision)

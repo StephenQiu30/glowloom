@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import "./canvas-top-bar.css";
 import { createPortal } from "react-dom";
 import {
@@ -143,49 +143,78 @@ export function CanvasTopBar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const projectActions =
     !!nodes && isProjectID(projectID) && isProjectID(canvasID);
-  const nodeSummary = nodes && (
-    <CanvasNodeSummary
-      nodes={nodes}
-      canvasID={canvasID}
-      projectID={projectID}
-    />
-  );
-  const history = (
-    <CanvasHistoryDialog
-      onUsage={projectActions ? () => setInformation("usage") : undefined}
-      onLocate={
-        onFocusNode &&
-        ((id) => {
-          if (nodes?.some((n) => n.id === id)) onFocusNode(id);
-          else toast.info("原节点已删除");
-        })
-      }
-    >
-      <CanvasToolbarButton
-        ref={historyTriggerRef}
-        aria-label="生成历史"
-        title="生成历史"
+  // Receipts update the save control much more often than search and history
+  // change. Keep their triggers mounted with the latest nodes and callbacks.
+  const { nodeSummary, history, search } = useMemo(() => {
+    const nodeSummary = nodes && (
+      <CanvasNodeSummary
+        nodes={nodes}
+        canvasID={canvasID}
+        projectID={projectID}
+      />
+    );
+    const history = (
+      <CanvasHistoryDialog
+        onUsage={projectActions ? () => setInformation("usage") : undefined}
+        onLocate={
+          onFocusNode &&
+          ((id) => {
+            if (nodes?.some((n) => n.id === id)) onFocusNode(id);
+            else toast.info("原节点已删除");
+          })
+        }
       >
-        <History />
-      </CanvasToolbarButton>
-    </CanvasHistoryDialog>
-  );
-  const search = (
-    <CanvasNodeSearch nodes={nodes ?? []} onLocate={(id) => onFocusNode?.(id)}>
-      <CanvasToolbarButton
-        aria-label="搜索画布"
-        title="搜索画布"
-        disabled={!onFocusNode}
+        <CanvasToolbarButton
+          ref={historyTriggerRef}
+          aria-label="生成历史"
+          title="生成历史"
+        >
+          <History />
+        </CanvasToolbarButton>
+      </CanvasHistoryDialog>
+    );
+    const search = (
+      <CanvasNodeSearch
+        nodes={nodes ?? []}
+        onLocate={(id) => onFocusNode?.(id)}
       >
-        <Search />
-      </CanvasToolbarButton>
-    </CanvasNodeSearch>
-  );
-  const sharePath =
-    isProjectID(projectID) && isProjectID(canvasID)
-      ? "/canvas?" +
-        new URLSearchParams({ project_id: projectID, canvas_id: canvasID })
-      : "";
+        <CanvasToolbarButton
+          aria-label="搜索画布"
+          title="搜索画布"
+          disabled={!onFocusNode}
+        >
+          <Search />
+        </CanvasToolbarButton>
+      </CanvasNodeSearch>
+    );
+    return { nodeSummary, history, search };
+  }, [nodes, canvasID, projectID, onFocusNode, projectActions]);
+  const share = useMemo(() => {
+    const sharePath =
+      isProjectID(projectID) && isProjectID(canvasID)
+        ? "/canvas?" +
+          new URLSearchParams({ project_id: projectID, canvas_id: canvasID })
+        : "";
+    return (
+      <CanvasShareDialog
+        canvasID={canvasID}
+        canvasTitle={title}
+        path={sharePath}
+        teamID={teamInviteID}
+      >
+        <CanvasToolbarButton
+          iconOnly={compactLayout}
+          aria-label="分享"
+          className="canvas-share-trigger"
+          title="分享"
+          disabled={!sharePath}
+        >
+          <Forward data-icon="inline-start" />
+          {!compactLayout && <span>分享</span>}
+        </CanvasToolbarButton>
+      </CanvasShareDialog>
+    );
+  }, [canvasID, projectID, title, teamInviteID, compactLayout]);
   const account = renderAccount ? (
     renderAccount(compactLayout)
   ) : (
@@ -403,23 +432,7 @@ export function CanvasTopBar({
             className="canvas-share-actions"
           >
             {participantsControl?.(compactLayout)}
-            <CanvasShareDialog
-              canvasID={canvasID}
-              canvasTitle={title}
-              path={sharePath}
-              teamID={teamInviteID}
-            >
-              <CanvasToolbarButton
-                iconOnly={compactLayout}
-                aria-label="分享"
-                className="canvas-share-trigger"
-                title="分享"
-                disabled={!sharePath}
-              >
-                <Forward data-icon="inline-start" />
-                {!compactLayout && <span>分享</span>}
-              </CanvasToolbarButton>
-            </CanvasShareDialog>
+            {share}
           </CanvasToolbarGroup>
           {renderMore?.({
             projectActions: projectActions

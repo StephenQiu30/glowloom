@@ -16,9 +16,51 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
+// canvasOperationNodes resolves node bindings after project and canvas authorization.
+// @Summary 画布节点的最近生成任务
+// @Tags operations
+// @ID listCanvasOperationNodes
+// @Produce json
+// @Param pid path string true "项目 UUID"
+// @Param canvas_id query string true "画布 UUID"
+// @Param node_id query string false "仅读取该节点"
+// @Param cursor query string false "按节点分页的画布游标"
+// @Success 200 {object} CanvasOperationPage
+// @Failure 403 {object} httpapi.Problem
+// @Failure 422 {object} httpapi.Problem
+// @Failure 503 {object} httpapi.Problem
+// @Router /api/projects/{pid}/operations/canvas-nodes [get]
+func (c Creation) canvasOperationNodes(ctx *gin.Context) {
+	p, ok := httpapi.PathUUID(ctx, "pid")
+	if !ok {
+		return
+	}
+	canvas, err := uuid.Parse(ctx.Query("canvas_id"))
+	if err != nil {
+		creationProblem(ctx, domain.ErrInvalid)
+		return
+	}
+	var node uuid.UUID
+	if ctx.Request.URL.Query().Has("node_id") {
+		node, err = uuid.Parse(ctx.Query("node_id"))
+		if err != nil || node == uuid.Nil {
+			creationProblem(ctx, domain.ErrInvalid)
+			return
+		}
+	}
+	page, err := c.canvasBindingsPage(ctx.Request.Context(), identityhttp.Principal(ctx), p, canvas, node, ctx.Query("cursor"))
+	if err != nil {
+		creationProblem(ctx, err)
+		return
+	}
+	ctx.Header("Cache-Control", "private, no-store")
+	ctx.JSON(200, page)
+}
+
 // RegisterCreation replaces the workbench's old quote/confirmation/query boundary.
 func (c Creation) RegisterCreation(g *gin.RouterGroup) {
 	g.GET("/operations/:id/text", c.downloadText)
+	g.GET("/projects/:pid/operations/canvas-nodes", c.canvasOperationNodes)
 	g.POST("/projects/:pid/free-operations", func(ctx *gin.Context) {
 		p, ok := httpapi.PathUUID(ctx, "pid")
 		if !ok {

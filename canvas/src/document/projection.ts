@@ -251,12 +251,32 @@ export function serviceProjection<T extends ServiceDocument>(
       code: 'DOCUMENT_IDENTITY_MISMATCH',
     });
   }
-  const previous = new Map<string, JsonRecord>(
-    base.nodes.map(node => [String(node.id), node]),
-  );
-  const graphNodes: ServiceGraphNode[] = snapshot.graph.nodes;
   const graphConnections: ServiceGraphEdge[] = snapshot.graph.connections;
-  const nodes = graphNodes.map(node => {
+  return {
+    // Rows are rebuilt below. Clone header metadata without traversing the
+    // previous graph and immediately discarding both copies.
+    ...cloneJson({...base, nodes: [], edges: []}),
+    name: snapshot.title,
+    nodes: projectServiceNodes(snapshot.graph.nodes, base.nodes),
+    edges: graphConnections.map(edge => ({
+      ...cloneJson(edge.native),
+      id: edge.id,
+      source_node_id: edge.fromNodeId,
+      target_node_id: edge.toNodeId,
+    })),
+  };
+}
+
+/** An empty baseline derives changed fields only. It cannot supply versions
+ * or restore unchanged source text. Those always come from the locked row. */
+export function projectServiceNodes(
+  graphNodes: ServiceGraphNode[],
+  originals: JsonRecord[],
+): JsonRecord[] {
+  const previous = new Map<string, JsonRecord>(
+    originals.map(node => [String(node.id), node]),
+  );
+  return graphNodes.map(node => {
     const original = previous.get(node.id);
     const native = cloneJson(node.native);
     const config = isRecord(native.config) ? native.config : {};
@@ -390,15 +410,4 @@ export function serviceProjection<T extends ServiceDocument>(
     }
     return result;
   });
-  return {
-    ...cloneJson(base),
-    name: snapshot.title,
-    nodes,
-    edges: graphConnections.map(edge => ({
-      ...cloneJson(edge.native),
-      id: edge.id,
-      source_node_id: edge.fromNodeId,
-      target_node_id: edge.toNodeId,
-    })),
-  };
 }

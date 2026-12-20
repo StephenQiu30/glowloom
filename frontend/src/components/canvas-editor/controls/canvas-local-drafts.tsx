@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { GitFork } from "lucide-react";
 import type { RecoveryField } from "@glowloom/canvas/recovery";
 import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import {
 type Source = { sourceId: string; reason?: string; fields: RecoveryField[] };
 
 const draftMessages: Record<string, string> = {
+  FIELD_CONFLICT: "其他人已修改同一处。你的修改已保留为草稿。",
   TARGET_DELETED: "目标节点已被删除。可以把你的内容恢复为新节点。",
   REMOTE_DELETED: "目标节点已被删除。可以把你的内容恢复为新节点。",
   REVIEW_STALE: "此后画布已有更新。",
@@ -21,6 +23,7 @@ const draftMessages: Record<string, string> = {
   WRITE_BASE_EXPIRED: "这份草稿来自更早的画布版本。",
 };
 type Actions = {
+  nodeName?: (id: string) => string | undefined;
   writable: boolean;
   commitSeq: string;
   apply: (id: string, fields: RecoveryField[], seq: string) => Promise<void>;
@@ -88,6 +91,7 @@ function preview(field: RecoveryField, cell: RecoveryField["after"]) {
 
 function Draft({
   source,
+  nodeName,
   writable,
   commitSeq,
   apply,
@@ -113,6 +117,11 @@ function Draft({
       {reason && <p className="text-sm">{reason}</p>}
       {source.fields.map((field) => (
         <div className="grid gap-1" key={field.key}>
+          {field.collection === "nodes" && nodeName && (
+            <span className="truncate font-medium">
+              {nodeName(field.targetId)}
+            </span>
+          )}
           <div className="line-clamp-3 wrap-anywhere">
             我的修改：{preview(field, field.after)}
           </div>
@@ -201,11 +210,22 @@ export function CanvasLocalDrafts({
   remainingDrafts = 0,
   ...actions
 }: Actions & { sources: Source[]; remainingDrafts?: number }) {
+  const conflicts = sources.filter(
+    (source) =>
+      source.reason === "FIELD_CONFLICT" || source.reason === "REVIEW_STALE",
+  ).length;
+  const label = conflicts ? `修改冲突 · ${conflicts}` : "本页草稿";
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="xs" variant="ghost" className="max-sm:min-h-11">
-          本页草稿
+        <Button
+          size="xs"
+          aria-label={label}
+          variant={conflicts ? "secondary" : "ghost"}
+          className="max-sm:min-h-11"
+        >
+          {conflicts > 0 && <GitFork data-icon="inline-start" />}
+          <span role="status">{label}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent

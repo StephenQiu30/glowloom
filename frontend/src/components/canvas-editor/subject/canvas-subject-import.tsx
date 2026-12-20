@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Heart, LoaderCircle } from "lucide-react";
+import { Heart } from "lucide-react";
+import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
 import { getSubjectVersion } from "@/api/subjects";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Button } from "@/components/ui/button";
@@ -300,7 +301,7 @@ export function CanvasSubjectImport({
           >
             {busy ? (
               <>
-                <LoaderCircle className="animate-spin" />
+                <TaskStatusIcon />
                 {saving ? "正在保存…" : "正在导入…"}
               </>
             ) : applied ? (

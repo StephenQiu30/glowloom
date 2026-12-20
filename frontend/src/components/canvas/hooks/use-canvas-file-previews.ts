@@ -14,6 +14,7 @@ import {
   type CanvasFilePreviewContext,
 } from "../lib/canvas-file-preview";
 import { CANVAS_FILE_PREVIEW_CONCURRENCY } from "@/components/canvas-editor/constants/canvas-file-previews.ts";
+import { withCanvasMediaPreview } from "@/components/canvas-editor/lib/canvas-media-continuity.ts";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { RequestError } from "@/lib/request";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
@@ -23,6 +24,8 @@ export const CanvasPreviewRenewal = createContext<
 >(null);
 type Grant = Awaited<ReturnType<typeof readCanvasFilePreviewGrant>>;
 type PreviewSession = {
+  restoreFrame?: number;
+  dirty: Set<string>;
   timers: Map<string, ReturnType<typeof setTimeout>>;
   retryable: Set<string>;
 
@@ -80,6 +83,7 @@ export function useCanvasFilePreviews(
     if (!enabled) return;
     const session: PreviewSession = {
       active: true,
+      dirty: new Set(),
       timers: new Map(),
       retryable: new Set(),
       attempted: new Set(),
@@ -103,6 +107,8 @@ export function useCanvasFilePreviews(
       window.removeEventListener("online", online);
       for (const timer of session.timers.values()) clearTimeout(timer);
       session.active = false;
+      if (session.restoreFrame !== undefined)
+        cancelAnimationFrame(session.restoreFrame);
       for (const request of session.requests.values()) request.abort();
       session.requests.clear();
       session.queue.clear();
@@ -130,13 +136,20 @@ export function useCanvasFilePreviews(
       session.timers.delete(key);
       session.retryable.delete(key);
     }
-    const restore = () => {
+    const applyPreviews = () => {
+      session.restoreFrame = undefined;
       if (!session.active) return;
+      const dirty = session.dirty;
+      session.dirty = new Set();
       setNodes((latest) => {
         let changed = false;
         const restored = latest.map((node) => {
+          if (!dirty.has(node.id) || !node.documentData?.fileReferences?.length)
+            return node;
           const refs = contentReferences(node);
           if (node.type === "image" && refs.length > 1) {
+            if (!refs.some((ref) => session.urls.has(previewKey(node, ref))))
+              return node;
             const previous = node.metadata?.images ?? [];
             const images = refs.map((ref) => {
               const existing = previous.find(
@@ -163,16 +176,12 @@ export function useCanvasFilePreviews(
             )
               return node;
             changed = true;
-            return {
-              ...node,
-              metadata: {
-                ...node.metadata,
-                images,
-                primaryImageId: refs[0].referenceKey,
-                content: images[0].content,
-                status: images[0].status,
-              },
-            };
+            return withCanvasMediaPreview(node, {
+              images,
+              primaryImageId: refs[0].referenceKey,
+              content: images[0].content,
+              status: images[0].status,
+            });
           }
           const reference = refs[0];
           const url =
@@ -184,17 +193,19 @@ export function useCanvasFilePreviews(
           )
             return node;
           changed = true;
-          return {
-            ...node,
-            metadata: {
-              ...node.metadata,
-              content: url,
-              status: "success" as const,
-            },
-          };
+          return withCanvasMediaPreview(node, {
+            content: url,
+            status: "success",
+          });
         });
         return changed ? restored : latest;
       });
+    };
+    // Several grants can resolve in the same frame. Publish one local
+    // projection, resolving the current file identities at commit time.
+    const restore = () => {
+      if (session.restoreFrame === undefined)
+        session.restoreFrame = requestAnimationFrame(applyPreviews);
     };
     const drain = () => {
       while (
@@ -212,7 +223,6 @@ export function useCanvasFilePreviews(
       }
     };
     session.drain = drain;
-    let missingCachedPreview = false;
     for (const node of nodes) {
       const refs = contentReferences(node);
       for (const reference of refs) {
@@ -226,8 +236,11 @@ export function useCanvasFilePreviews(
                   (i) => i.id === reference.referenceKey,
                 )?.content
               : node.metadata?.content;
-          if (visible !== cached.url || node.metadata?.status !== "success")
-            missingCachedPreview = true;
+          if (
+            visible !== cached.url ||
+            (reference === refs[0] && node.metadata?.status !== "success")
+          )
+            session.dirty.add(node.id);
           continue;
         }
         if (session.attempted.has(key)) continue;
@@ -265,6 +278,7 @@ export function useCanvasFilePreviews(
               ),
             );
 
+            session.dirty.add(node.id);
             restore();
           } catch (error) {
             if (signal.aborted) return;
@@ -295,7 +309,7 @@ export function useCanvasFilePreviews(
         });
       }
     }
-    if (missingCachedPreview) restore();
+    if (session.dirty.size) restore();
     drain();
   }, [nodes, enabled, setNodes, referenceContext, revision]);
   return useCallback((node: CanvasNodeData) => {

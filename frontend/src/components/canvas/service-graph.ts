@@ -479,9 +479,12 @@ function projectionDifferences(
         value: { draft },
       });
     }
+    // Legacy resource cards have no editor block. The first composer draft
+    // must introduce both fields in one edit, leaving the resource intact.
     if (
+      (draft && !oldDraft && !previous.serviceData?.config?.editor) ||
       JSON.stringify(editorConfig(node)) !==
-      JSON.stringify(editorConfig(previous))
+        JSON.stringify(editorConfig(previous))
     ) {
       result.push({
         type: "set",

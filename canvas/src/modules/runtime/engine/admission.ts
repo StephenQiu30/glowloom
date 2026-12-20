@@ -50,7 +50,13 @@ export interface AdmissionStore {
   commit(
     scope: AdmissionScope,
     candidate: AdmissionCandidate,
-  ): Promise<{committed: boolean; replayed?: boolean; receipt?: unknown}>;
+  ): Promise<{
+    committed: boolean;
+    replayed?: boolean;
+    receipt?: unknown;
+    /** Transfer ownership only after successful validation and commit. */
+    retainDocument?: (doc: Y.Doc) => boolean;
+  }>;
 }
 
 /** Public update decoding plus integrated clocks; no private Yjs store fields. */
@@ -202,6 +208,7 @@ export class AdmissionGate {
         throw failure('STATE_TOO_LARGE');
       }
       const candidate = new Y.Doc();
+      let retained = false;
       try {
         Y.applyUpdate(candidate, base.update);
         const previousState = Y.encodeStateAsUpdate(candidate);
@@ -266,6 +273,7 @@ export class AdmissionGate {
         });
         if (!result.committed) continue;
         if (!result.replayed && effect !== 'NO_CHANGE') {
+          retained = result.retainDocument?.(candidate) ?? false;
           try {
             await this.broadcast(scope, result.receipt);
           } catch (error) {
@@ -275,7 +283,7 @@ export class AdmissionGate {
         }
         return result.receipt;
       } finally {
-        candidate.destroy();
+        if (!retained) candidate.destroy();
       }
     }
     throw failure('CONTENTION_LIMIT');

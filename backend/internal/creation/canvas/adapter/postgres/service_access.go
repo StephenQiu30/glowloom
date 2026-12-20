@@ -92,19 +92,7 @@ func (a independentProjectAccess) AuthorizeProject(ctx context.Context, actor id
 	if write && !access.Writable {
 		return identity.ErrForbidden
 	}
-	if err := FenceAuthority(a.tx, access.ExpiresAt, access.Versions); err != nil {
-		return err
-	}
-	var bound bool
-	err = a.tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.project_registration WHERE project_id=? AND org_id=? AND scope_id=? AND canvas_id=? AND state='created')`,
-		project, actor.OrgID, actor.ScopeID, access.Presentation.MainCanvasID).Scan(&bound).Error
-	if err != nil {
-		return err
-	}
-	if !bound {
-		return application.ErrNotFound
-	}
-	return nil
+	return fenceAdmission(a.tx, access, true)
 }
 
 func (a independentProjectAccess) ReadProjectPresentation(ctx context.Context, actor identity.Principal, project uuid.UUID) (application.ProjectPresentation, error) {

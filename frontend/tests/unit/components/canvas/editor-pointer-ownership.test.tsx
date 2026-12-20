@@ -629,6 +629,37 @@ function renderDraggableNode(type: "image" | "text" = "image", frozen = false) {
   return { ...editor, node, element, body, start, press };
 }
 
+it("快拖不反复订阅全局快捷键，撤销、重做和删除使用最新状态", () => {
+  jest.useFakeTimers();
+  const { onChange, node, surface, start, press } = renderDraggableNode();
+  const added = jest.spyOn(window, "addEventListener");
+  const removed = jest.spyOn(window, "removeEventListener");
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 72 });
+  fireEvent.pointerUp(window, { ...start, clientX: 145, buttons: 0 });
+  const last = () => onChange.mock.lastCall?.[0].nodes;
+  expect(last()?.[0].position).toEqual({ x: 120, y: 30 });
+  act(() => {
+    jest.advanceTimersByTime(180);
+  });
+  fireEvent.keyDown(surface, { key: "z", ctrlKey: true });
+  expect(last()?.[0].position).toEqual(node.position);
+  act(() => {
+    jest.advanceTimersByTime(0);
+  });
+  fireEvent.keyDown(surface, { key: "z", ctrlKey: true, shiftKey: true });
+  expect(last()?.[0].position).toEqual({ x: 120, y: 30 });
+  fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
+  fireEvent.keyDown(surface, { key: "Delete" });
+  expect(last()).toHaveLength(0);
+  expect(added.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(
+    0,
+  );
+  expect(
+    removed.mock.calls.filter(([type]) => type === "keydown"),
+  ).toHaveLength(0);
+});
+
 it("only commits a node drag using the owning pointer's final coordinates", () => {
   const { onChange, node, body, start, press } = renderDraggableNode();
   press();
@@ -1243,6 +1274,28 @@ it("ignores the native click and double-click from a canceled press, then permit
   expect(status()).toContain("正在编辑");
 });
 
+it("文本编辑时隐藏节点操作，结束编辑或远端删除后恢复", () => {
+  const node = {
+    id: "editor",
+    title: "分镜",
+    type: "text",
+    position: { x: 0, y: 0 },
+    width: 320,
+    height: 220,
+  };
+  const { surface, replaceDocument } = renderEditor([node]);
+  const viewport = surface.closest(".canvas-editor-viewport")!;
+  const edit = () =>
+    fireEvent.doubleClick(surface.querySelector(".canvas-node-body")!);
+  edit();
+  expect(viewport.getAttribute("data-canvas-text-editing")).toBe("true");
+  fireEvent.pointerDown(document.body);
+  expect(viewport.hasAttribute("data-canvas-text-editing")).toBe(false);
+  edit();
+  expect(viewport.hasAttribute("data-canvas-text-editing")).toBe(true);
+  replaceDocument([]);
+  expect(viewport.hasAttribute("data-canvas-text-editing")).toBe(false);
+});
 it("opens referencing canvas assets by outgoing edges, clears selection, and scopes the filter to its document", async () => {
   const nodes = ["来源", "目标一", "目标二", "上游"].map((title, index) => ({
     id: String(index),
@@ -1291,6 +1344,38 @@ it("opens referencing canvas assets by outgoing edges, clears selection, and sco
     4,
   );
   fireEvent.click(screen.getByRole("button", { name: "收起资产管理" }));
+});
+
+it("大画布资产只挂载窗口内的行，搜索和全选仍覆盖末尾的节点", async () => {
+  const { useCanvasSidePanelStore } =
+    require("@/components/canvas-editor/store/use-canvas-side-panel-store") as typeof import("@/components/canvas-editor/store/use-canvas-side-panel-store");
+  const nodes = Array.from({ length: 503 }, (_, i) => ({
+    id: String(i),
+    title: "素材 " + i,
+    type: "text",
+    position: { x: 3000 + i * 300, y: 0 },
+    width: 240,
+    height: 180,
+  }));
+  renderEditor(nodes);
+  act(() => useCanvasSidePanelStore.getState().openPanel());
+  const list = await screen.findByRole("list", { name: "画布资产" });
+  expect(list.children.length).toBeGreaterThan(0);
+  expect(list.children.length).toBeLessThan(100);
+  expect(list.firstElementChild?.getAttribute("aria-setsize")).toBe("503");
+  fireEvent.click(screen.getByLabelText("多选节点"));
+  fireEvent.click(screen.getByLabelText("全选当前结果"));
+  expect(screen.getByText("已选 503 项")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("搜索节点"), {
+    target: { value: "素材 502" },
+  });
+  expect(list.children).toHaveLength(1);
+  expect(list.querySelector('[aria-pressed="true"]')?.textContent).toContain(
+    "素材 502",
+  );
+  fireEvent.click(screen.getByLabelText("取消全选"));
+  expect(screen.getByText("已选 502 项")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("收起资产管理"));
 });
 
 it("删除获得焦点的节点后将键盘焦点交还画布", () => {

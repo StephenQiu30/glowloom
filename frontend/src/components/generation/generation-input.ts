@@ -35,6 +35,7 @@ export type GenerationSeed = {
 
 export type CanvasComposerOwner = {
   readOnly?: boolean;
+  taskIdentity?: string;
   contextKey: string;
   draft: PromptDraft;
   onChange: (draft: PromptDraft, transaction?: Transaction) => void;

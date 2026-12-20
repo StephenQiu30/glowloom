@@ -1,6 +1,7 @@
 import {
   connectionFlowTexture,
   CONNECTION_FLOW_PERIOD_MS,
+  type ConnectionFlowView,
 } from "./connection-flow-model.ts";
 
 const vertexShader = `#version 300 es
@@ -68,15 +69,6 @@ void main() {
   fragment = vec4(color.rgb * color.a * core + vec3(0.0, 142.0/255.0, 229.0/255.0) * halo, alpha);
 }`;
 
-export type ConnectionFlowView = {
-  width: number;
-  height: number;
-  dpr: number;
-  x: number;
-  y: number;
-  zoom: number;
-};
-
 /** One context per canvas. Premultiplied MAX prevents adjoining capsules adding brightness. */
 export function createConnectionFlowSurface(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", {
@@ -90,6 +82,7 @@ export function createConnectionFlowSurface(canvas: HTMLCanvasElement) {
     stencil: false,
   });
   if (!gl) throw new Error("Connection animation WebGL2 unavailable");
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
   const program = gl.createProgram();
   const buffer = gl.createBuffer();
   const array = gl.createVertexArray();
@@ -114,18 +107,26 @@ export function createConnectionFlowSurface(canvas: HTMLCanvasElement) {
       shaders.push(shader);
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-        throw new Error(
-          gl.getShaderInfoLog(shader) ?? "Connection shader compile failed",
-        );
       gl.attachShader(program, shader);
     }
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-      throw new Error(
-        gl.getProgramInfoLog(program) ?? "Connection shader link failed",
-      );
-    gl.useProgram(program);
+    // Asking for compile status after each shader serializes both GPU
+    // round trips. Submit together and check the link at first draw.
+    const linkedUniforms = () => {
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(
+          gl.getProgramInfoLog(program) ?? "Connection shader link failed",
+        );
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, "colorRamp"), 0);
+      return {
+        size: gl.getUniformLocation(program, "viewportSize"),
+        pan: gl.getUniformLocation(program, "pan"),
+        zoom: gl.getUniformLocation(program, "zoom"),
+        phase: gl.getUniformLocation(program, "phase"),
+      };
+    };
+    let uniforms: ReturnType<typeof linkedUniforms> | undefined;
     gl.bindVertexArray(array);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     let offset = 0;
@@ -152,14 +153,6 @@ export function createConnectionFlowSurface(canvas: HTMLCanvasElement) {
       gl.UNSIGNED_BYTE,
       connectionFlowTexture(),
     );
-    const uniforms = {
-      size: gl.getUniformLocation(program, "viewportSize"),
-      pan: gl.getUniformLocation(program, "pan"),
-      zoom: gl.getUniformLocation(program, "zoom"),
-      phase: gl.getUniformLocation(program, "phase"),
-      ramp: gl.getUniformLocation(program, "colorRamp"),
-    };
-    gl.uniform1i(uniforms.ramp, 0);
     gl.clearColor(0, 0, 0, 0);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
@@ -174,13 +167,21 @@ export function createConnectionFlowSurface(canvas: HTMLCanvasElement) {
         count = vertices.length / 9;
       },
       render(view: ConnectionFlowView, timestamp: number) {
+        if (!uniforms) {
+          if (
+            parallel &&
+            !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)
+          )
+            return false;
+          uniforms = linkedUniforms();
+        }
         const width = Math.max(1, Math.round(view.width * view.dpr)),
           height = Math.max(1, Math.round(view.height * view.dpr));
         if (canvas.width !== width) canvas.width = width;
         if (canvas.height !== height) canvas.height = height;
         gl.viewport(0, 0, width, height);
         gl.clear(gl.COLOR_BUFFER_BIT);
-        if (!count) return;
+        if (!count) return false;
         gl.useProgram(program);
         gl.bindVertexArray(array);
         gl.activeTexture(gl.TEXTURE0);
@@ -193,6 +194,7 @@ export function createConnectionFlowSurface(canvas: HTMLCanvasElement) {
           (timestamp % CONNECTION_FLOW_PERIOD_MS) / CONNECTION_FLOW_PERIOD_MS,
         );
         gl.drawArrays(gl.TRIANGLES, 0, count);
+        return true;
       },
     };
   } catch (error) {

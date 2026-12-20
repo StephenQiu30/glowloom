@@ -73,6 +73,8 @@ export type RecoveryRecord<G extends CanvasGraphShape = CanvasGraphShape> = {
     nodeIds?: string[];
     originalOutcome?: 'COMMITTED' | 'NOT_FOUND';
     originalRejected?: boolean;
+    /** A competing placement was accepted. Only the user may reapply it. */
+    reviewPlacement?: true;
     originalReceipt?: DurableReceipt;
     intents?: SemanticIntent[];
     control?: ControlCommand | null;
@@ -98,7 +100,9 @@ export type RecoverySource<G extends CanvasGraphShape = CanvasGraphShape> = {
   id: string;
   generation: number;
   scope: CollaborationScope;
-  confirmed: CommittedState;
+  // A reviewed placement only needs its original revision. The enclosing
+  // journal already owns the committed Yjs base.
+  confirmed: Omit<CommittedState, 'update'> & {update?: string};
   sealed: NonNullable<RecoveryRecord<G>['sealed']>;
   forms: Record<string, unknown>;
   textDrafts: Record<string, CanvasTextDraft>;
@@ -140,18 +144,33 @@ export function restorePositionRecord<G extends CanvasGraphShape>(
   base: string,
   record: PositionRecord<G>,
 ): RecoveryRecord<G>;
+export type PatchWriter<G extends CanvasGraphShape = CanvasGraphShape> = ((
+  record: PositionRecord<G>,
+) => Promise<void>) & {
+  /** Opt in to non-layout rows only after checking the materialized values. */
+  acceptNodes?(nodes: G['nodes'][number][]): boolean;
+};
 export type JournalWriter<G extends CanvasGraphShape = CanvasGraphShape> = {
   put(record: RecoveryRecord<G>): Promise<void>;
   positions?(
     base: CommittedState,
     snapshot: CanvasSnapshot<G>,
-  ): ((record: PositionRecord<G>) => Promise<void>) | undefined;
+  ): PatchWriter<G> | undefined;
   clear?(scope: CollaborationScope, generation: number): Promise<void>;
   close(): Promise<void>;
+};
+declare const preparedSnapshot: unique symbol;
+export type PreparedSnapshot<G extends CanvasGraphShape> = {
+  readonly [preparedSnapshot]: G;
+  destroy(): void;
 };
 export class CollaborationSession<
   G extends CanvasGraphShape = CanvasGraphShape,
 > {
+  static prepareSnapshot<G extends CanvasGraphShape>(
+    update: string,
+    resume: () => Promise<boolean>,
+  ): Promise<PreparedSnapshot<G> | undefined>;
   constructor(options: {
     scope: Omit<CollaborationScope, 'epoch'>;
     initial: CommittedState;
@@ -164,16 +183,28 @@ export class CollaborationSession<
       session: CollaborationSession<G>,
       protection?: Promise<boolean> | null,
       positions?: ReadonlyMap<string, {x: number; y: number}>,
+      historyPositions?: ReadonlyMap<string, {x: number; y: number}>,
+      mediaSizes?: ReadonlyMap<string, {width: number; height: number}>,
     ) => void;
     recovery?: RecoveryRecord<G>;
+    prepared?: PreparedSnapshot<G>;
   });
   readonly scope: CollaborationScope;
   doc: Y.Doc;
   readonly confirmed: CommittedState;
   readonly head: Readonly<Omit<CommittedState, 'update'>>;
   readonly hasPendingIntent: boolean;
-  canMergePeerPositions(positions: ReadonlyMap<string, unknown>): boolean;
+  readonly pendingRootMove: string | undefined;
+  canMergePeerPositions(
+    positions: ReadonlyMap<string, unknown>,
+    field?: 'placement' | 'size',
+  ): boolean;
   readonly snapshot: CanvasSnapshot<G>;
+  /** Local projection token. Only the immediately preceding row edit can be read incrementally. */
+  readonly projectionRevision: number;
+  nodeChangesSince(
+    revision: number,
+  ): {slot: number; node: G['nodes'][number]}[] | undefined;
   readonly committedSnapshot: CanvasSnapshot<G>;
   readonly inFlight: FrozenUpdate | null;
   readonly acceptedReceipt: DurableReceipt | null;
@@ -191,6 +222,10 @@ export class CollaborationSession<
   readonly journalError: unknown;
   readonly generation: number;
   readonly closed: boolean;
+  fitMedia(
+    baseSeq: string,
+    sizes: ReadonlyMap<string, {width: number; height: number}>,
+  ): boolean;
   moveNodes(
     moves: ReadonlyMap<string, {x: number; y: number}>,
     baseSeq?: string,

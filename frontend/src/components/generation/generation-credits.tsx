@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CircleHelp, LoaderCircle, Sparkle } from "lucide-react";
+import { CircleHelp, Sparkle } from "lucide-react";
+import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
 import { InputGroupButton } from "@/components/ui/input-group";
 import {
   Popover,
@@ -123,7 +124,7 @@ export function GenerationCredits({
         aria-label="正在估算积分"
         className="grid size-(--toolbar-control-size) place-items-center max-md:size-11"
       >
-        <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+        <TaskStatusIcon />
       </span>
     );
 

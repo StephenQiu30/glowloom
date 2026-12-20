@@ -26,11 +26,50 @@ func (h *EmailAuthHandler) AuthenticateSocketAccess(ctx context.Context, r *http
 	if err != nil {
 		return application.Principal{}, time.Time{}, err
 	}
-	if h.origin == "" || r.Header.Get("Origin") != h.origin || csrf == "" || subtle.ConstantTimeCompare([]byte(csrf), []byte(result.CSRFToken)) != 1 {
+	if !h.socketProof(r, csrf, result.CSRFToken) {
 		return application.Principal{}, time.Time{}, application.ErrForbidden
 	}
-	h.setPrincipal(c, result)
-	return Principal(c), result.AccessExpiresAt, nil
+	return sessionPrincipal(result), result.AccessExpiresAt, nil
+}
+
+func (h *EmailAuthHandler) socketProof(r *http.Request, csrf, cookie string) bool {
+	return h.origin != "" && r.Header.Get("Origin") == h.origin && csrf != "" && subtle.ConstantTimeCompare([]byte(csrf), []byte(cookie)) == 1
+}
+
+// SocketAccessCheck authenticates under the caller's row locks and returns
+// the first expiry that can invalidate this particular admission.
+type SocketAccessCheck func(application.SocketSessionReader) (application.Principal, time.Time, error)
+
+// PrepareSocketAccess accepts only forwarded Access credentials. Verify the
+// cookie against both the join message and the durable session's CSRF hash.
+func (h *EmailAuthHandler) PrepareSocketAccess(ctx context.Context, r *http.Request, csrf string) (SocketAccessCheck, error) {
+	token, cookie, err := SocketAccessCredentials(r, h.secure)
+	if err != nil {
+		return nil, err
+	}
+	if !h.socketProof(r, csrf, cookie) {
+		return nil, application.ErrForbidden
+	}
+	verify, err := h.auth.PrepareSocketAccess(ctx, token, cookie)
+	if err != nil {
+		return nil, err
+	}
+	return func(reader application.SocketSessionReader) (application.Principal, time.Time, error) {
+		result, err := verify(reader)
+		if err != nil {
+			return application.Principal{}, time.Time{}, err
+		}
+		// The scope or project lock can wait past a valid session's idle
+		// deadline. Carry the same bound through the final Canvas fence.
+		deadline := result.AccessExpiresAt
+		if idle := result.Session.IdleExpiresAt(); idle.Before(deadline) {
+			deadline = idle
+		}
+		if end := result.Session.AbsoluteExpiresAt; end.Before(deadline) {
+			deadline = end
+		}
+		return sessionPrincipal(result), deadline, nil
+	}, nil
 }
 
 // SocketAccessCredentials selects current Access and CSRF material for forwarding

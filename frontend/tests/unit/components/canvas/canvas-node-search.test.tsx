@@ -57,7 +57,7 @@ jest.doMock("@/lib/request", () => ({
   subscribeContextChange: () => () => {},
 }));
 
-const { CanvasNodeSearch } =
+const { CanvasNodeSearch, CanvasNodeThumbnail } =
   require("@/components/canvas-editor/search/canvas-node-search.tsx") as typeof import("@/components/canvas-editor/search/canvas-node-search.tsx");
 const { searchCanvasNodes } =
   require("@/components/canvas-editor/search/canvas-node-search-state.ts") as typeof import("@/components/canvas-editor/search/canvas-node-search-state.ts");
@@ -330,6 +330,51 @@ it("does not show unauthorized, expired, changed or missing poster grants", asyn
     cleanup();
     jest.clearAllMocks();
   }
+});
+
+it("资产缩略图仅在可见期间占用画布预览授权", () => {
+  let notify: IntersectionObserverCallback;
+  stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        notify = callback;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const show = (isIntersecting: boolean) =>
+    act(() =>
+      notify(
+        [{ isIntersecting } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      ),
+    );
+  const visible = mockFn();
+  const row = (id: string) => (
+    <CanvasNodeThumbnail
+      node={videoResult(id)}
+      fallback={null}
+      onVisibility={visible}
+    />
+  );
+  const view = render(row("one"));
+  expect(visible).not.toHaveBeenCalled();
+  show(true);
+  view.rerender(row("one"));
+  show(false);
+  show(true);
+  view.rerender(row("two"));
+  view.unmount();
+  expect(visible.mock.calls).toEqual([
+    ["one", true],
+    ["one", false],
+    ["one", true],
+    ["one", false],
+    ["two", true],
+    ["two", false],
+  ]);
 });
 
 it("only requests intersecting rows, limits concurrent requests and cancels on close", async () => {

@@ -3,11 +3,11 @@ import { isProjectID } from "@/components/projects/project";
 export const taskLabels: Record<string, string> = {
   draft: "草稿",
   quoted: "待确认",
-  confirmed: "等待生成",
+  confirmed: "排队中",
   submitting: "正在提交",
   submitted: "正在生成",
-  succeeded: "正在生成",
-  ingesting: "正在生成",
+  succeeded: "正在处理结果",
+  ingesting: "正在保存结果",
   completed: "已完成",
   failed: "生成失败",
   unknown: "结果更新中",
@@ -17,10 +17,21 @@ export const taskLabels: Record<string, string> = {
   cancelled: "已取消",
   expired: "报价已过期",
 };
+export type GenerationStatus = Pick<
+  API.TaskSummary,
+  "status" | "failure_code" | "queued"
+>;
+
+export function generationQueued(task: GenerationStatus) {
+  return (
+    task.status === "confirmed" ||
+    (task.status === "submitted" && task.queued === true)
+  );
+}
+
 // Provider billing can remain unresolved after a generation request was rejected.
-export function generationStatusLabel(
-  task: Pick<API.TaskSummary, "status" | "failure_code">,
-) {
+export function generationStatusLabel(task: GenerationStatus) {
+  if (generationQueued(task)) return taskLabels.confirmed;
   if (
     ["manual", "unknown", "reconciling", "failed"].includes(task.status ?? "")
   ) {
@@ -86,6 +97,9 @@ export function requireTask(value: API.TaskDetail, project: string): Task {
     !isProjectID(value.id) ||
     value.project_id !== project ||
     !Object.hasOwn(taskLabels, value.status ?? "") ||
+    (value.queued !== undefined && typeof value.queued !== "boolean") ||
+    (value.requested_by_me !== undefined &&
+      typeof value.requested_by_me !== "boolean") ||
     (value.inputs !== undefined &&
       (!Array.isArray(value.inputs) ||
         value.inputs.some(
@@ -205,13 +219,19 @@ export function initialParams(fields: ParamField[]) {
       .map((f) => [f.field, f.default!]),
   );
 }
+export function generationSettled(task?: Task) {
+  const charge = task?.billing_outcome?.charge_state;
+  return charge === "settled" || charge === "released";
+}
+
 export function flowError(e: unknown) {
   if (e instanceof RequestError) {
     const messages: Record<string, string> = {
       context_unavailable:
         "主体操作依赖的服务暂不可用，内容未确认保存。请稍后重试或联系管理员。",
       dependency_unavailable:
-        "所需服务暂不可用，请稍后重试；当前操作结果尚未确认。",
+        "服务暂不可用，操作结果尚未确认。请稍后查看原任务。",
+      invalid_receipt: "暂时无法核对原任务，请稍后重新查询。",
       quote_expired: "报价已过期，请重新获取报价。",
       insufficient_balance: "可用余额不足，请联系管理员补充额度后重试。",
       consumption_pending:

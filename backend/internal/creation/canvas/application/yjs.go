@@ -78,10 +78,11 @@ type YjsRestoration struct {
 
 // YjsCandidate is a trusted runtime result, never a browser-supplied projection.
 type YjsCandidate struct {
-	CommandUpdate  []byte             `json:"commandUpdate,omitempty"`
-	AppliedUpdate  []byte             `json:"appliedUpdate,omitempty"`
-	Transition     *YjsRestoration    `json:"transition,omitempty"`
-	ConflictGroups *YjsConflictGroups `json:"conflictGroups,omitempty"`
+	PositionCheckpointID *uuid.UUID         `json:"positionCheckpointId,omitempty"`
+	CommandUpdate        []byte             `json:"commandUpdate,omitempty"`
+	AppliedUpdate        []byte             `json:"appliedUpdate,omitempty"`
+	Transition           *YjsRestoration    `json:"transition,omitempty"`
+	ConflictGroups       *YjsConflictGroups `json:"conflictGroups,omitempty"`
 	YjsBinding
 	State       []byte      `json:"state"`
 	StateHash   string      `json:"stateHash"`
@@ -103,6 +104,9 @@ const (
 
 // YjsReceipt is committed with the binary state, graph, and publication event.
 type YjsReceipt struct {
+	// Populated only on a fresh, committed checkpoint. Never serialize a
+	// process-local cache entry into receipts, replay records or outbox events.
+	PreparedLayout  *PositionBase    `json:"-"`
 	Epoch           uuid.UUID        `json:"epoch"`
 	CommitSeq       Revision         `json:"commitSeq"`
 	ContentRevision Revision         `json:"contentRevision"`
@@ -191,6 +195,25 @@ func (s *YjsService) Deltas(ctx context.Context, a identity.Principal, id uuid.U
 	return s.store.ReadYjsDeltas(ctx, a, id, span)
 }
 
+// Changes reads a fresh authorized head and any contiguous updates after the
+// client's cursor. A zero epoch requests the head alone. A cursor cannot
+// supply its own head or permissions.
+func (s *YjsService) Changes(ctx context.Context, a identity.Principal, id uuid.UUID, cursor YjsDeltaRange) (YjsHead, []YjsDelta, error) {
+	cursor.Head = YjsHead{}
+	if reader, ok := s.store.(interface {
+		ReadYjsChanges(context.Context, identity.Principal, uuid.UUID, YjsDeltaRange) (YjsHead, []YjsDelta, error)
+	}); ok {
+		return reader.ReadYjsChanges(ctx, a, id, cursor)
+	}
+	head, err := s.Head(ctx, a, id)
+	if err != nil || cursor.Epoch == uuid.Nil || cursor.Epoch != head.Epoch || cursor.FromSeq >= head.CommitSeq {
+		return head, nil, err
+	}
+	cursor.Head = head
+	deltas, err := s.Deltas(ctx, a, id, cursor)
+	return head, deltas, err
+}
+
 // Load returns an authorized atomic state and projection.
 func (s *YjsService) Load(ctx context.Context, a identity.Principal, id uuid.UUID) (YjsState, error) {
 	return s.loadSnapshot(ctx, a, id, true)
@@ -206,6 +229,14 @@ func (s *YjsService) loadSnapshot(ctx context.Context, a identity.Principal, id 
 
 // Initialize converts a revision-fenced document exactly once.
 func (s *YjsService) Initialize(ctx context.Context, a identity.Principal, id uuid.UUID, revision Revision) (YjsState, error) {
+	// Two editors can observe the same empty checkpoint on first join. Let
+	// only one convert it locally. Each waiter still loads its own authorized
+	// state, and the transactional revision fence covers other instances.
+	release, err := s.positions.acquire(ctx, id)
+	if err != nil {
+		return YjsState{}, err
+	}
+	defer release()
 	base, err := s.Load(ctx, a, id)
 	if err != nil {
 		return YjsState{}, err
@@ -299,7 +330,9 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 		}
 		move := mayMove(update)
 		var before uuid.UUID
-		if move {
+		// Non-layout edits only use a warm head. Never rebuild an index to
+		// discover whether an arbitrary rich-text update can be projected.
+		if move || (smallGuardedEdit(update) && s.positions.get(id).CheckpointID != uuid.Nil) {
 			if result, handled, e := s.tryPositions(ctx, a, id, update); handled || e != nil {
 				return result, e
 			}
@@ -362,6 +395,10 @@ func (s *YjsService) Submit(ctx context.Context, a identity.Principal, id uuid.U
 		result, err := s.store.CommitYjs(commitCtx, a, base, update, candidate, code)
 		if errors.Is(err, ErrYjsContention) {
 			continue
+		}
+		if err == nil && result.PreparedLayout != nil && result.Status == YjsReceiptStatusAccepted {
+			s.positions.put(*result.PreparedLayout)
+			result.PreparedLayout = nil
 		}
 		return result, err
 	}

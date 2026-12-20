@@ -34,7 +34,10 @@ func TestCreationFreezesCanvasResultVersionAndPagesOriginalOperations(t *testing
 	db, store, model, actor := fixture(t)
 	project := entrypointProject(t, db, actor)
 	entrypointSession(t, db, actor)
-	c := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db}, Authorize: fixtureAuthority}
+	c := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Provider: providerFunc(func(context.Context, gatewayapp.Dispatch, func(json.RawMessage) error) (domain.Receipt, error) {
+		t.Fatal("reading canvas task bindings must never dispatch a provider")
+		return domain.Receipt{}, nil
+	})}, Authorize: fixtureAuthority}
 	canvas, other, node, otherNode := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for id, target := range map[uuid.UUID]uuid.UUID{canvas: node, other: otherNode} {
 		require.NoError(t, db.Exec("INSERT INTO canvas.document(id,project_id,name,revision) VALUES(?,?,'原镜头',7)", id, project).Error)
@@ -97,11 +100,41 @@ func TestCreationFreezesCanvasResultVersionAndPagesOriginalOperations(t *testing
 	read("canvas_id="+other.String()+"&limit=1&cursor="+token, http.StatusUnprocessableEntity)
 	require.Len(t, read("", http.StatusOK).Items, 4)
 	read("canvas_id=", http.StatusUnprocessableEntity)
+	// The canvas only looks up admitted node requests. Its lightweight
+	// response contains no prompts, draft data, results or actor identities.
+	bindings := func(query string, status int) []map[string]any {
+		t.Helper()
+		res := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/projects/"+project.String()+"/operations/canvas-nodes?"+query, nil)
+		engine.ServeHTTP(res, req)
+		require.Equal(t, status, res.Code, res.Body.String())
+		if status != http.StatusOK {
+			return nil
+		}
+		var page struct {
+			Items []map[string]any `json:"items"`
+		}
+		require.NoError(t, json.Unmarshal(res.Body.Bytes(), &page))
+		return page.Items
+	}
+	query := "canvas_id=" + canvas.String()
+	require.Empty(t, bindings(query, http.StatusOK))
+	require.NoError(t, store.Grant(t.Context(), actor.ScopeID, uuid.NewString(), 100))
+	_, err = c.Confirm(t.Context(), actor, project, second.OperationID, "confirm-original")
+	require.NoError(t, err)
+	expected := []map[string]any{{"node_id": node.String(), "operation_id": second.OperationID.String()}}
+	require.Equal(t, expected, bindings(query, http.StatusOK))
+	require.Equal(t, expected, bindings(query+"&node_id="+node.String(), http.StatusOK))
+	require.Empty(t, bindings(query+"&node_id="+otherNode.String(), http.StatusOK))
+	require.Empty(t, bindings("canvas_id="+other.String(), http.StatusOK))
+	bindings(query+"&node_id=broken", http.StatusUnprocessableEntity)
+	bindings(query+"&cursor="+token, http.StatusUnprocessableEntity)
 	foreignCanvas, foreignNode := uuid.New(), uuid.New()
 	foreignProject := entrypointProject(t, db, actor)
 	require.NoError(t, db.Exec("INSERT INTO canvas.document(id,project_id,name,revision) VALUES(?,?,'另一项目',7)", foreignCanvas, foreignProject).Error)
 	require.NoError(t, db.Exec("INSERT INTO canvas.node(id,document_id,node_type,node_action,content_version,config,x,y) VALUES(?,?,'text','resource',2,'{}',0,0)", foreignNode, foreignCanvas).Error)
 	read("canvas_id="+foreignCanvas.String(), http.StatusForbidden)
+	bindings("canvas_id="+foreignCanvas.String(), http.StatusForbidden)
 	input.Source = &operationdomain.CanvasSource{CanvasID: foreignCanvas, NodeID: foreignNode, Revision: 7}
 	_, err = c.Quote(t.Context(), actor, project, "foreign", input)
 	require.ErrorIs(t, err, domain.ErrForbidden)

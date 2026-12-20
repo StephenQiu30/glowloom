@@ -1,28 +1,100 @@
 "use client";
-import { Progress } from "@ui-sdk/react/progress";
+
+import { Progress as ObservableProgress } from "@ui-sdk/react/progress";
+import { cn } from "cn";
+import { TaskStatusIcon } from "@/components/feedback/task-status-icon";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-export function GenerationPlaceholder() {
+import {
+  generationQueued,
+  generationStatusLabel,
+  type GenerationStatus,
+} from "./contracts";
+
+const deliveryLabels = {
+  release: "松手后载入",
+  editing: "编辑结束后载入",
+  peer: "等待对方结束编辑",
+} as const;
+
+type Pending = {
+  task?: GenerationStatus | null;
+  waitingFor?: keyof typeof deliveryLabels;
+};
+
+function progressLabel({ task, waitingFor }: Pending) {
+  if (task === null) return "正在读取生成状态";
+  if (!task) return "生成中";
+  if (task.status === "completed")
+    return waitingFor ? deliveryLabels[waitingFor] : "正在载入结果";
+  return generationStatusLabel(task);
+}
+
+export function GenerationStatusIcon({
+  task,
+  waitingFor,
+  label,
+}: Pending & { label?: string }) {
   return (
-    <Progress value={null} aria-label="生成中" className="size-full">
-      <Skeleton
-        data-variant="canvas-generation"
-        className="canvas-generation-shimmer size-full animate-none overflow-hidden rounded-[inherit]"
-        aria-hidden
-      >
-        <svg
-          viewBox="0 0 320 320"
-          preserveAspectRatio="xMidYMid slice"
-          className="size-full"
+    <TaskStatusIcon
+      label={label}
+      waiting={
+        !!task &&
+        (generationQueued(task) ||
+          (task.status === "completed" && !!waitingFor))
+      }
+    />
+  );
+}
+
+export function GenerationStatusBadge(props: Pending) {
+  return (
+    <Badge variant="secondary" className="max-w-full">
+      <GenerationStatusIcon {...props} />
+      <span className="truncate">{progressLabel(props)}</span>
+    </Badge>
+  );
+}
+
+/** A queue has no percentage. Preserve the agent's indeterminate progress
+ * semantics while the editor, history and result views share the same UI. */
+export function GenerationPlaceholder({
+  task,
+  waitingFor,
+  inline = false,
+  showLabel = false,
+}: Pending & { inline?: boolean; showLabel?: boolean }) {
+  const running =
+    task === undefined ||
+    (task?.status === "submitted" && !generationQueued(task));
+  const labelled =
+    showLabel ||
+    inline ||
+    (task?.status === "completed" && !!waitingFor) ||
+    (!running && task !== null && task?.status !== "completed");
+  return (
+    <ObservableProgress
+      value={null}
+      aria-label={running ? "生成中" : progressLabel({ task, waitingFor })}
+      aria-live="polite"
+      className={cn(
+        "pointer-events-none grid overflow-hidden rounded-[inherit]",
+        inline ? "max-w-full" : "relative size-full place-items-center",
+      )}
+    >
+      {!inline && (
+        <Skeleton
           aria-hidden
-        >
-          {Array.from({ length: 144 }, (_, i) => (
-            <path
-              key={i}
-              d={`M${6 + (i % 12) * 28} ${4 + Math.floor(i / 12) * 28}q0 2 2 2q-2 0-2 2q0-2-2-2q2 0 2-2`}
-            />
-          ))}
-        </svg>
-      </Skeleton>
-    </Progress>
+          className="absolute inset-0 size-full animate-none rounded-[inherit]"
+        />
+      )}
+      <div className="relative flex max-w-full min-w-0 items-center justify-center">
+        {labelled ? (
+          <GenerationStatusBadge task={task} waitingFor={waitingFor} />
+        ) : (
+          task !== null && <GenerationStatusIcon task={task} />
+        )}
+      </div>
+    </ObservableProgress>
   );
 }

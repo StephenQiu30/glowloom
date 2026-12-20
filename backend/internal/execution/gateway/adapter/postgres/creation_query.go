@@ -22,6 +22,32 @@ type Creation struct {
 	CreatedAt                                   time.Time
 }
 
+// CanvasOperationNode points to an admitted operation. It carries no draft,
+// prompt, billing data or result. The detail read remains authoritative.
+type CanvasOperationNode struct {
+	NodeID      uuid.UUID `json:"node_id"`
+	OperationID uuid.UUID `json:"operation_id"`
+}
+
+// CanvasOperationNodes reads one binding per node, without loading every
+// historical quote, request, receipt and media manifest on canvas entry.
+func CanvasOperationNodes(ctx context.Context, tx *gorm.DB, scope, project, canvas, node, after uuid.UUID, limit int) ([]CanvasOperationNode, error) {
+	rows := make([]CanvasOperationNode, 0)
+	q := tx.WithContext(ctx).Table("ai.creation c").
+		Select("DISTINCT ON (c.source->>'node_id') c.source->>'node_id' AS node_id, c.id AS operation_id").
+		Joins("JOIN ai.request r ON r.id=c.id AND r.scope_id=c.scope_id AND r.project_id=c.project_id").
+		Where("c.scope_id=? AND c.project_id=? AND c.source->>'canvas_id'=?", scope, project, canvas.String()).
+		Where("c.source->>'row_id' IS NULL AND c.source->>'node_id' IS NOT NULL AND r.state <> 'released'")
+	if node != uuid.Nil {
+		q = q.Where("c.source->>'node_id'=?", node.String())
+	}
+	if after != uuid.Nil {
+		q = q.Where("c.source->>'node_id'>?", after.String())
+	}
+	err := q.Order("c.source->>'node_id', c.created_at DESC, c.id DESC").Limit(limit).Scan(&rows).Error
+	return rows, err
+}
+
 // ReadCreation retrieves an intent within the caller-authorized scope and project.
 func ReadCreation(ctx context.Context, tx *gorm.DB, scope, project, id uuid.UUID) (Creation, error) {
 	var row Creation

@@ -36,7 +36,7 @@ import type { CanvasComposerOwner } from "@/components/generation/generation-inp
 import type { ComposerSession } from "@/components/generation/composer-session";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { replaceCanvasNodeAsset } from "../lib/canvas-asset-replacement.ts";
-import { textToDocument } from "../runtime/components/editor/lib/rich-text-document.ts";
+import { withGeneratedText } from "@/components/canvas/lib/canvas-operation-result";
 import { canvasSubjectSources } from "@/components/canvas/lib/canvas-subject-source";
 import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { CanvasSubjectConnectionBar } from "../subject/canvas-subject-connection-bar.tsx";
@@ -200,6 +200,7 @@ export function CanvasGenerationPanel({
       : [];
   });
   const owner: CanvasComposerOwner = {
+    taskIdentity: ownerKey,
     contextKey: `${canvasID}/${nodeID}`,
     readOnly: !view.writable || view.migration,
     draft: input,
@@ -347,9 +348,7 @@ export function CanvasGenerationPanel({
         item.id === nodeID ? update(item) : item,
       ),
     };
-    if (!client.canAccept(next))
-      throw new Error("画布当前不可编辑，结果仍保留在任务中");
-    client.change(next, true);
+    client.applyNodeResult(next, nodeID);
     const expected = resultIdentity();
     await client.waitForSaved(() => {
       if (resultIdentity() !== expected)
@@ -561,21 +560,12 @@ export function CanvasGenerationPanel({
               task.status !== "completed" ||
               output?.kind !== "json" ||
               output.moderation_status !== "passed" ||
+              output.text_truncated ||
               !output.text
             )
               throw new Error("文字结果尚未就绪");
             const text = output.text;
-            return (current) => ({
-              ...current,
-              metadata: {
-                ...current.metadata,
-                content: text,
-                richText: {
-                  schemaVersion: 1,
-                  content: textToDocument(text),
-                },
-              },
-            });
+            return (current) => withGeneratedText(current, text);
           });
         }}
       />

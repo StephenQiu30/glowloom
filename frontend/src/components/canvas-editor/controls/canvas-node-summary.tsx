@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Type,
@@ -48,8 +48,10 @@ export function CanvasNodeSummary({
 }) {
   const [open, setOpen] = useState(false),
     [information, setInformation] = useState(false);
-  const categories = canvasNodeStatistics(nodes).filter(
-    (item) => item.count > 0,
+  const categories = useMemo(
+    () =>
+      open ? canvasNodeStatistics(nodes).filter((item) => item.count > 0) : [],
+    [open, nodes],
   );
   return (
     <>

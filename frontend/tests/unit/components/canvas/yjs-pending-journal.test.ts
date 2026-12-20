@@ -7,6 +7,8 @@ import type { ServiceGraph } from "@glowloom/canvas/service-document";
 
 import { expect, it } from "@jest/globals";
 
+import { restoreGlobals, stubGlobal } from "../../../test-mocks";
+
 const identity = () => ({
   origin: "https://canvas.example",
   actorID: crypto.randomUUID(),
@@ -94,6 +96,65 @@ function record(
     updatedAt: Date.now(),
   };
 }
+it("retains the compact journal near the limit without reserving media sizes on text nodes", async () => {
+  // jsdom lacks IndexedDB. Only the initial empty namespace is read here.
+  stubGlobal("indexedDB", {
+    open() {
+      const request = {
+        onsuccess: () => {},
+        result: {
+          close() {},
+          transaction() {
+            const read = { result: [], onsuccess: () => {} };
+            const tx = {
+              objectStore: () => ({
+                index: () => ({ getAll: () => read }),
+              }),
+              oncomplete: () => {},
+            };
+            queueMicrotask(() => {
+              read.onsuccess();
+              tx.oncomplete();
+            });
+            return tx;
+          },
+        },
+      };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  });
+  try {
+    const id = identity();
+    const handle = await openCanvasPendingJournal(id, {
+      claim: fixture().claim,
+    });
+    const { confirmed, snapshot } = record(id, handle.sessionId);
+    const nodes = Array.from({ length: 10_000 }, (_, i) => ({
+      id: String(i),
+      type: "text",
+      nodeTypeVersion: 1 as const,
+      title: "T".repeat(250),
+      position: { x: 1, y: 2 },
+      zIndex: i,
+      native: {},
+      parentId: null,
+    }));
+    snapshot.graph.nodes = nodes;
+    const size = new TextEncoder().encode(JSON.stringify(snapshot)).byteLength;
+    // Allow about 200 KiB for the tail, as on a 10k text / 4k edge graph.
+    const update = "A".repeat(15 * 1024 * 1024 - size - 200 * 1024);
+    const prepare = () => handle.positions!({ ...confirmed, update }, snapshot);
+    expect(prepare()).toEqual(expect.any(Function));
+    for (const node of nodes) node.type = "image";
+    expect(prepare()).toBeUndefined();
+    for (const node of nodes) node.type = "video";
+    expect(prepare()).toBeUndefined();
+    await handle.close();
+  } finally {
+    restoreGlobals();
+  }
+});
 it("clears only an owned pending entry, even when a remote update overtakes an older write", async () => {
   const f = fixture();
   const id = identity();

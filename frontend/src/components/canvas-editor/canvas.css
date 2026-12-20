@@ -1404,10 +1404,10 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
 
 /* One measured stage drives pan, fit, culling, controls and generator collision. */
 @media (min-width: 768px) {
-  .canvas-workspace:has(
-      > .canvas-conversation-panel[data-window-mode="docked"]:not([hidden])
-    )
-    > .canvas-editor-host {
+  .canvas-workspace
+    > .canvas-editor-host:has(
+      ~ .canvas-conversation-panel[data-window-mode="docked"]:not([hidden])
+    ) {
     width: calc(
       100% - var(--canvas-docked-width) - var(--canvas-conversation-inset)
     );
@@ -1634,7 +1634,9 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   .canvas-document-toolbar .rich-text-toolbar > * {
     flex-shrink: 0;
   }
-  .canvas-workspace:has([data-node-editing="true"]) .canvas-node-actions {
+  .canvas-editor-viewport[data-canvas-text-editing]
+    > .canvas-node-tools
+    > :is(.canvas-text-actions, .canvas-node-actions) {
     display: none;
   }
 }
@@ -1973,10 +1975,10 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   :is(.canvas-text-actions, .canvas-node-actions) {
     top: var(--canvas-action-above);
   }
-  .canvas-editor-viewport:has(
+  .canvas-node-tools:has(
       .canvas-node-composer[data-side="top"] .canvas-formal-generator
     )
-    :is(.canvas-text-actions, .canvas-node-actions) {
+    > :is(.canvas-text-actions, .canvas-node-actions) {
     top: var(--canvas-action-below);
   }
   .canvas-text-actions {
@@ -1995,10 +1997,6 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
     font-family:
       PingFangSC, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial,
       sans-serif;
-  }
-  [data-canvas-workspace]:has([data-node-type="text"][data-node-editing="true"])
-    .canvas-text-actions {
-    display: none;
   }
   .canvas-text-actions button {
     color: inherit;
@@ -2351,7 +2349,7 @@ html:has(.canvas-controls-layout, .canvas-refresh-shell) {
   opacity: 1;
 }
 /* Resize the existing editor so its draft, selection and undo history stay mounted. */
-.canvas-editor-viewport
+.canvas-panel-portal
   > [data-radix-popper-content-wrapper]:has(
     > .canvas-node-composer .canvas-formal-generator[data-expanded]
   ) {

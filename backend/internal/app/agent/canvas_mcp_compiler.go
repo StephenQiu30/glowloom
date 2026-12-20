@@ -284,11 +284,11 @@ func compileCanvasCreateScene(
 	if len(input.Nodes)+len(input.Edges) > canvasMCPMaxSceneOps {
 		addErr("nodes", "operation_limit_exceeded", fmt.Sprintf("单次节点数 + 连线数不能超过 %d（当前 %d），请分批调用。", canvasMCPMaxSceneOps, len(input.Nodes)+len(input.Edges)))
 	}
-	if len(doc.Nodes)+len(input.Nodes) > 2000 {
-		addErr("nodes", "canvas_node_limit", "超出画布总节点上限（2000）。")
+	if len(doc.Nodes)+len(input.Nodes) > canvasdomain.MaxNodes {
+		addErr("nodes", "canvas_node_limit", fmt.Sprintf("超出画布总节点上限（%d）。", canvasdomain.MaxNodes))
 	}
-	if len(doc.Edges)+len(input.Edges) > 4000 {
-		addErr("edges", "canvas_edge_limit", "超出画布总连线上限（4000）。")
+	if len(doc.Edges)+len(input.Edges) > canvasdomain.MaxEdges {
+		addErr("edges", "canvas_edge_limit", fmt.Sprintf("超出画布总连线上限（%d）。", canvasdomain.MaxEdges))
 	}
 
 	placement := strings.TrimSpace(input.Placement)

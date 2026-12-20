@@ -38,6 +38,7 @@ type TaskSummary struct {
 	Source              *domain.CanvasSource  `json:"source" extensions:"x-nullable"`
 	Origin              string                `json:"origin"`
 	Status              domain.Status         `json:"status"`
+	Queued              bool                  `json:"queued,omitempty"`
 	QuoteMicros         *int64                `json:"quote_micros" extensions:"x-nullable"`
 	SettledMicros       *int64                `json:"settled_micros" extensions:"x-nullable"`
 	FailureCode         *string               `json:"failure_code" extensions:"x-nullable"`
@@ -93,6 +94,7 @@ type TaskEvent struct {
 
 // TaskDetail is the persisted task snapshot used after refresh or reconnection.
 type TaskDetail struct {
+	RequestedByMe          bool                            `json:"requested_by_me"`
 	TargetContentVersion   string                          `json:"target_content_version,omitempty"`
 	BillingOutcome         BillingOutcome                  `json:"billing_outcome"`
 	AudioSubtitle          *AudioSubtitle                  `json:"audio_subtitle,omitempty"`

@@ -1,6 +1,5 @@
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import {
-  CANVAS_ALIGNMENT_DISTANCE,
   CANVAS_DRAG_GRID_SIZE,
   CANVAS_DRAG_THRESHOLD,
 } from "../constants/canvas-drag.ts";
@@ -10,12 +9,16 @@ import {
   type CanvasNodeData,
   type Position,
 } from "../types/canvas.ts";
+import { canvasAlignment, hasCanvasAlignment } from "./canvas-alignment.ts";
 import { canvasConnectionGeometry } from "./canvas-connection-geometry.ts";
+import { canvasIncidentConnections } from "./canvas-connection-index.ts";
+import type { CanvasLayout } from "./canvas-layout-index.ts";
 import { findGroupDropTarget, nodeBounds } from "./canvas-node-geometry.ts";
 
 type DragOptions = {
   container: HTMLElement;
   nodes: CanvasNodeData[];
+  layout?: { readonly current: CanvasLayout };
   connections: CanvasConnection[];
   movedIds: Set<string>;
   start: Position;
@@ -31,35 +34,23 @@ type PreviewEdge = {
   to: CanvasNodeData;
 };
 
-function closestAlignment(points: number[], candidates: number[]) {
-  let distance = CANVAS_ALIGNMENT_DISTANCE;
-  let match: { offset: number; value: number } | undefined;
-  for (const point of points) {
-    let low = 0;
-    let high = candidates.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (candidates[mid] < point) low = mid + 1;
-      else high = mid;
-    }
-    for (const index of [low - 1, low]) {
-      const value = candidates[index];
-      if (value === undefined) continue;
-      const nextDistance = Math.abs(value - point);
-      if (nextDistance < distance) {
-        distance = nextDistance;
-        match = { offset: value - point, value };
-      }
-    }
-  }
-  return match;
-}
-
 /** Merge only positions into the latest graph; never resurrect deleted nodes. */
 export function applyCanvasDragPositions(
   nodes: CanvasNodeData[],
   positions: ReadonlyMap<string, Position>,
+  layout?: CanvasLayout,
 ) {
+  if (layout?.nodes === nodes) {
+    const next = nodes.slice();
+    for (const [id, position] of positions) {
+      const i = layout.nodeOrder.get(id);
+      if (i === undefined) continue;
+      const node = nodes[i];
+      if (node.position.x !== position.x || node.position.y !== position.y)
+        next[i] = { ...node, position };
+    }
+    return next;
+  }
   return nodes.map((node) => {
     const position = positions.get(node.id);
     return position &&
@@ -85,9 +76,7 @@ export class CanvasNodeDragSession {
   private edges: PreviewEdge[] = [];
   private graphNodes: CanvasNodeData[];
   private alignedNodes?: CanvasNodeData[];
-  private xCandidates: number[] = [];
-  private yCandidates: number[] = [];
-  private stationaryBounds = nodeBounds([]);
+  private alignment?: ReturnType<typeof canvasAlignment>;
   private guideLayer: SVGElement | null = null;
   private selection: SVGElement | null = null;
   private dropTarget: string | null = null;
@@ -98,12 +87,10 @@ export class CanvasNodeDragSession {
     this.scale = options.scale;
     this.snap = options.snap;
     this.movedIds = new Set(options.movedIds);
+    this.captureGraph(options.nodes, options.connections);
     this.initialPositions = new Map(
-      options.nodes
-        .filter((node) => this.movedIds.has(node.id))
-        .map((node) => [node.id, { ...node.position }]),
+      this.moving.map((node) => [node.id, { ...node.position }]),
     );
-    this.refresh(options.nodes, options.connections);
   }
 
   refresh(nodes: CanvasNodeData[], connections: CanvasConnection[]) {
@@ -114,30 +101,15 @@ export class CanvasNodeDragSession {
 
   // Clicks, unsnapped drags and the final React handoff need no alignment index.
   private prepareAlignment() {
-    if (this.alignedNodes === this.graphNodes) return;
-    this.alignedNodes = this.graphNodes;
-    const stationary = this.graphNodes.filter(
-      (node) => !this.movedIds.has(node.id),
-    );
-    this.stationaryBounds = nodeBounds(stationary);
-    this.xCandidates = [
-      ...new Set(
-        stationary.flatMap((node) => [
-          node.position.x,
-          node.position.x + node.width / 2,
-          node.position.x + node.width,
-        ]),
-      ),
-    ].sort((a, b) => a - b);
-    this.yCandidates = [
-      ...new Set(
-        stationary.flatMap((node) => [
-          node.position.y,
-          node.position.y + node.height / 2,
-          node.position.y + node.height,
-        ]),
-      ),
-    ].sort((a, b) => a - b);
+    if (!this.alignment || this.alignedNodes !== this.graphNodes) {
+      this.alignment = canvasAlignment(
+        this.graphNodes,
+        this.movedIds,
+        this.options.layout?.current,
+      );
+      this.alignedNodes = this.graphNodes;
+    }
+    return this.alignment;
   }
 
   private captureGraph(
@@ -145,8 +117,14 @@ export class CanvasNodeDragSession {
     connections: CanvasConnection[],
   ) {
     this.graphNodes = nodes;
-    this.moving = nodes.filter((node) => this.movedIds.has(node.id));
-    this.groups = nodes.filter(
+    // A remote replacement or another rapid press can precede React's
+    // layout effect. Only use slots bound to this exact immutable array.
+    const current = this.options.layout?.current;
+    const layout = current?.nodes === nodes ? current : undefined;
+    this.moving = layout
+      ? layout.select(this.movedIds)
+      : nodes.filter((node) => this.movedIds.has(node.id));
+    this.groups = (layout?.groups ?? nodes).filter(
       (node) =>
         node.type === CanvasNodeType.Group && !this.movedIds.has(node.id),
     );
@@ -156,18 +134,30 @@ export class CanvasNodeDragSession {
         .filter((el) => this.movedIds.has(el.dataset.nodeId ?? ""))
         .map((el) => [el.dataset.nodeId!, el]),
     );
-    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    // Only mounted connectors can need DOM writes. Avoid a second full
+    // node map on pointer capture, React handoff and selection changes.
     const edgeElements = new Map(
       [...container.querySelectorAll<SVGGElement>("[data-canvas-edge-id]")].map(
         (el) => [el.dataset.canvasEdgeId, el],
       ),
     );
-    this.edges = connections.flatMap((connection) => {
-      if (
-        !this.movedIds.has(connection.fromNodeId) &&
-        !this.movedIds.has(connection.toNodeId)
-      )
-        return [];
+    const incident = edgeElements.size
+      ? canvasIncidentConnections(connections, this.movedIds).filter((edge) =>
+          edgeElements.has(edge.id),
+        )
+      : [];
+    const endsById = new Map<string, CanvasNodeData>();
+    if (!layout && incident.length) {
+      const ends = new Set(
+        incident.flatMap((edge) => [edge.fromNodeId, edge.toNodeId]),
+      );
+      for (const node of nodes) {
+        if (ends.has(node.id)) endsById.set(node.id, node);
+        if (endsById.size === ends.size) break;
+      }
+    }
+    const nodeById = layout?.nodeById ?? endsById;
+    this.edges = incident.flatMap((connection) => {
       const el = edgeElements.get(connection.id);
       const from = nodeById.get(connection.fromNodeId);
       const to = nodeById.get(connection.toNodeId);
@@ -192,8 +182,22 @@ export class CanvasNodeDragSession {
 
   move(pointer: Position, scale = this.scale, snap = this.snap) {
     if (!this.active) return;
+    const moving = this.hasMoved;
     this.updatePointer(pointer, scale, snap);
     if (!this.hasMoved || this.frame !== null) return;
+    // The first pointer event may arrive just after an animation callback.
+    // Start following it immediately, then coalesce further moves per frame.
+    // Defer a cold alignment build and multi-selection work to the frame.
+    const layout = this.options.layout?.current;
+    if (
+      !moving &&
+      this.moving.length === 1 &&
+      (!this.snap ||
+        (layout?.nodes === this.graphNodes && hasCanvasAlignment(layout)))
+    ) {
+      this.paint();
+      return;
+    }
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
       if (this.active) this.paint();
@@ -261,7 +265,7 @@ export class CanvasNodeDragSession {
     }
     const guides: Guide[] = [];
     if (this.snap && this.moving.length) {
-      this.prepareAlignment();
+      const alignment = this.prepareAlignment();
       const bounds = nodeBounds(
         this.moving.map((node) => {
           const initial = this.initialPositions.get(node.id)!;
@@ -271,14 +275,16 @@ export class CanvasNodeDragSession {
           };
         }),
       );
-      const x = closestAlignment(
-        [bounds.left, bounds.right, (bounds.left + bounds.right) / 2],
-        this.xCandidates,
-      );
-      const y = closestAlignment(
-        [bounds.top, bounds.bottom, (bounds.top + bounds.bottom) / 2],
-        this.yCandidates,
-      );
+      const x = alignment.x.closest([
+        bounds.left,
+        bounds.right,
+        (bounds.left + bounds.right) / 2,
+      ]);
+      const y = alignment.y.closest([
+        bounds.top,
+        bounds.bottom,
+        (bounds.top + bounds.bottom) / 2,
+      ]);
       if (x) {
         dx += x.offset;
         guides.push({ axis: "x", value: x.value });
@@ -309,11 +315,12 @@ export class CanvasNodeDragSession {
     if (this.selection)
       this.selection.style.transform = `translate(${delta.x * this.scale}px, ${delta.y * this.scale}px)`;
     this.paintGuides(guides, positions);
-    const target =
-      findGroupDropTarget(this.movedIds, [
-        ...this.groups,
-        ...applyCanvasDragPositions(this.moving, positions),
-      ])?.id ?? null;
+    const target = this.groups.length
+      ? (findGroupDropTarget(this.movedIds, [
+          ...this.groups,
+          ...applyCanvasDragPositions(this.moving, positions),
+        ])?.id ?? null)
+      : null;
     if (target !== this.dropTarget) {
       this.dropTarget = target;
       this.options.onDropTarget?.(target);
@@ -339,7 +346,8 @@ export class CanvasNodeDragSession {
   ) {
     const layer = this.guideLayer;
     if (!layer) return;
-    if (!guides.length) {
+    const alignment = this.alignment;
+    if (!guides.length || !alignment) {
       if (layer.firstChild) layer.replaceChildren();
       return;
     }
@@ -354,14 +362,14 @@ export class CanvasNodeDragSession {
           axis === "x"
             ? [
                 value,
-                Math.min(bounds.top, this.stationaryBounds.top),
+                Math.min(bounds.top, alignment.y.min),
                 value,
-                Math.max(bounds.bottom, this.stationaryBounds.bottom),
+                Math.max(bounds.bottom, alignment.y.max),
               ]
             : [
-                Math.min(bounds.left, this.stationaryBounds.left),
+                Math.min(bounds.left, alignment.x.min),
                 value,
-                Math.max(bounds.right, this.stationaryBounds.right),
+                Math.max(bounds.right, alignment.x.max),
                 value,
               ];
         ["x1", "y1", "x2", "y2"].forEach((name, index) =>

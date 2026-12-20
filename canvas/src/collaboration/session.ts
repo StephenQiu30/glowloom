@@ -14,6 +14,7 @@ import type {
   DurableReceipt,
   FrozenUpdate,
   JournalWriter,
+  PatchWriter,
   PositionRecord,
   RecoveryRecord,
   RecoverySelection,
@@ -23,10 +24,13 @@ import type {
 } from '../../types/session.js';
 import {
   applyCanvasChanges,
+  applyMediaSizes,
   applyNodePositions,
   applyRecoveredCanvasChanges,
+  mediaFitOrigin,
   readCanvasDocument,
-  readMovedNodes,
+  readContentNodes,
+  readLayoutNodes,
   reviewedCanvasOrigin,
 } from '../document/model.js';
 import {
@@ -46,6 +50,11 @@ import {
   settleRecovery,
 } from './recovery.js';
 
+type MediaSizes = ReadonlyMap<string, {width: number; height: number}>;
+type LayoutField = 'placement' | 'size';
+const layoutField = (tx: Y.Transaction) =>
+  tx.changed.values().next().value?.has('size') ? 'size' : 'placement';
+
 const REMOTE = Symbol('committed');
 const maxPositionTail = 128;
 const maxFoldedBytes = 256 * 1024;
@@ -58,6 +67,18 @@ const SCOPE_KEYS = [
   'sessionId',
   'epoch',
 ] as const;
+
+// A staged join owns both replicas until the synchronous constructor adopts
+// them. Never expose a half-loaded document to observers or the draft journal.
+const takeReplicas = Symbol('takeReplicas');
+type PreparedSnapshot<G extends CanvasGraphShape> = {
+  [takeReplicas](update: string): {
+    committed: Y.Doc;
+    doc: Y.Doc;
+    snapshot: CanvasSnapshot<G>;
+  };
+  destroy(): void;
+};
 
 /** One optimistic document and one committed document; no unaccepted cross-tab channel. */
 export class CollaborationSession<
@@ -77,6 +98,8 @@ export class CollaborationSession<
     session: CollaborationSession<G>,
     protection?: Promise<boolean> | null,
     positions?: ReadonlyMap<string, {x: number; y: number}>,
+    historyPositions?: ReadonlyMap<string, {x: number; y: number}>,
+    mediaSizes?: MediaSizes,
   ) => void;
   private current: Omit<CommittedState, 'update'>;
   private encoded: CommittedState | undefined;
@@ -115,7 +138,7 @@ export class CollaborationSession<
   private refreshTimer?: ReturnType<typeof setTimeout>;
   private positionLog:
     | {
-        put: (record: PositionRecord<G>) => Promise<void>;
+        put: PatchWriter<G>;
         tail: string[];
         baseVector: Uint8Array;
       }
@@ -123,12 +146,65 @@ export class CollaborationSession<
   private committed: Y.Doc;
   doc: Y.Doc;
   private observedSnapshot!: CanvasSnapshot<G>;
+  private revision = 0;
+  private contentSlots: number[] | undefined;
+  private receivedLayout:
+    | {
+        field: 'size' | 'placement';
+        before: CanvasSnapshot<G>;
+        after: CanvasSnapshot<G>;
+        slots: readonly number[];
+      }
+    | undefined;
   private inTransaction = false;
   private confirmedGraph: CanvasSnapshot<G> | undefined;
+  // These proofs live only in this session. A restored queue or a snapshot
+  // must use ordinary recovery, even if its visible result looks identical.
+  private localLayout: {bytes: Uint8Array; field: LayoutField} | undefined;
+  private committedLayout: {from: string; field: LayoutField} | undefined;
+  private submittingLayout: LayoutField | undefined;
   private echoedSubmission:
     {request: FrozenUpdate; commitSeq: string; update: string} | undefined;
   private flushing: Promise<DurableReceipt | null> | null = null;
   journalError: unknown;
+
+  /** Only for a fresh join. The host can paint, cancel, or revoke access
+   * between stages. Recovery still replays onto its own confirmed base. */
+  static async prepareSnapshot<G extends CanvasGraphShape>(
+    update: string,
+    resume: () => Promise<boolean>,
+  ): Promise<PreparedSnapshot<G> | undefined> {
+    if (!(await resume())) return;
+    const bytes = decode(update);
+    const committed = new Y.Doc();
+    const doc = new Y.Doc();
+    let owned = true;
+    const destroy = (): undefined => {
+      if (!owned) return;
+      owned = false;
+      committed.destroy();
+      doc.destroy();
+    };
+    try {
+      Y.applyUpdate(committed, bytes);
+      if (!(await resume())) return destroy();
+      Y.applyUpdate(doc, new Uint8Array(bytes));
+      if (!(await resume())) return destroy();
+      const snapshot = readCanvasDocument<G>(doc);
+      if (!(await resume())) return destroy();
+      return {
+        [takeReplicas](expected) {
+          if (!owned || expected !== update) throw problem('INVALID_SNAPSHOT');
+          owned = false;
+          return {committed, doc, snapshot};
+        },
+        destroy,
+      };
+    } catch (error) {
+      destroy();
+      throw error;
+    }
+  }
 
   constructor({
     scope,
@@ -139,6 +215,7 @@ export class CollaborationSession<
     transport,
     changed = () => {},
     recovery,
+    prepared,
   }: {
     scope: Omit<CollaborationScope, 'epoch'>;
     initial: CommittedState;
@@ -150,8 +227,11 @@ export class CollaborationSession<
       session: CollaborationSession<G>,
       protection?: Promise<boolean> | null,
       positions?: ReadonlyMap<string, {x: number; y: number}>,
+      historyPositions?: ReadonlyMap<string, {x: number; y: number}>,
+      mediaSizes?: MediaSizes,
     ) => void;
     recovery?: RecoveryRecord<G> | null;
+    prepared?: PreparedSnapshot<G>;
   }) {
     this.scope = Object.freeze({...scope, epoch: initial.epoch});
     if (storage !== 'memory' && !journal) throw problem('JOURNAL_REQUIRED');
@@ -186,15 +266,19 @@ export class CollaborationSession<
     this.closed = false;
     this.generation = recovery?.generation ?? 0;
     this.persistence = Promise.resolve();
-    this.committed = new Y.Doc();
+    const loaded = recovery
+      ? undefined
+      : prepared?.[takeReplicas](initial.update);
+    this.committed = loaded?.committed ?? new Y.Doc();
+    this.doc = loaded?.doc ?? new Y.Doc();
     try {
-      Y.applyUpdate(this.committed, decode(initial.update));
-    } catch (error) {
-      this.committed.destroy();
-      throw error;
-    }
-    this.doc = this.freshDocument();
-    try {
+      // Both documents start from the same authoritative bytes. Keep the
+      // buffers independent without re-encoding a whole document on join.
+      if (!loaded) {
+        const initialBytes = decode(initial.update);
+        Y.applyUpdate(this.committed, initialBytes);
+        Y.applyUpdate(this.doc, new Uint8Array(initialBytes));
+      }
       if (recovery) {
         if (
           recovery.version !== 2 ||
@@ -239,15 +323,26 @@ export class CollaborationSession<
     // The delta and its receipt can carry the same Yjs update. Invalidate
     // only when the committed document actually integrates a change.
     this.committed.on('update', (_, __, doc, tx) => {
+      const before = this.confirmedGraph;
+      const field = layoutField(tx);
+      const slots: number[] = [];
+      const next = before && readLayoutNodes(doc, tx, before, field, slots);
       this.confirmedGraph =
-        this.confirmedGraph && readMovedNodes(doc, tx, this.confirmedGraph);
+        next ?? (before && this.readContent(doc, tx, before, slots));
+      if (
+        !before ||
+        !next ||
+        (field === 'placement' && !movedPositions(before, next, slots))
+      )
+        this.committedLayout = undefined;
+      else if (this.committedLayout?.field !== field)
+        this.committedLayout = {field, from: this.current.commitSeq};
     });
-    this.watch();
-    if (
-      this.storage === 'journal' &&
-      this.journal.positions &&
-      initial.update.length >= 128 * 1024
-    ) {
+    this.watch(loaded?.snapshot);
+    // Row updates are copy-on-write. Recovery can replay unconfirmed
+    // local inputs, in which case its projection must remain separate.
+    if (!recovery) this.confirmedGraph = this.observedSnapshot;
+    if (this.storage === 'journal' && this.journal.positions) {
       this.refreshPositionLog = true;
       if (!recovery) this.resetPositionLog();
     }
@@ -255,6 +350,7 @@ export class CollaborationSession<
 
   private resetPositionLog() {
     if (!this.journal.positions || this.closed || this.hasPendingIntent) return;
+    if (!this.observedSnapshot.graph.nodes.length) return;
     const put = this.journal.positions({...this.confirmed}, this.snapshot);
     if (put)
       this.positionLog = {
@@ -265,14 +361,52 @@ export class CollaborationSession<
     else this.refreshPositionLog = false;
   }
 
+  private readContent(
+    doc: Y.Doc,
+    tx: Y.Transaction,
+    before: CanvasSnapshot<G>,
+    slots: number[],
+  ) {
+    const after = readContentNodes(doc, tx, before, slots);
+    if (after && this.positionLog) {
+      const put = this.positionLog.put;
+      // A binary delta alone cannot prove that the resulting JSON is safe
+      // to persist. Validate confirmed and optimistic rows separately.
+      if (
+        !put.acceptNodes?.(
+          structuredClone(slots.map(i => after.graph.nodes[i]!)),
+        )
+      )
+        this.positionLog = undefined;
+    }
+    return after;
+  }
+
+  get projectionRevision() {
+    return this.revision;
+  }
+
+  nodeChangesSince(
+    revision: number,
+  ): {slot: number; node: G['nodes'][number]}[] | undefined {
+    if (revision === this.revision) return [];
+    if (revision !== this.revision - 1 || !this.contentSlots) return;
+    return this.contentSlots.map(slot => ({
+      slot,
+      node: structuredClone(this.observedSnapshot.graph.nodes[slot]!),
+    }));
+  }
+
   freshDocument(): Y.Doc {
     const doc = new Y.Doc();
     Y.applyUpdate(doc, Y.encodeStateAsUpdate(this.committed));
     return doc;
   }
 
-  watch(): void {
-    this.observedSnapshot = readCanvasDocument<G>(this.doc);
+  watch(initial?: CanvasSnapshot<G>): void {
+    this.observedSnapshot = initial ?? readCanvasDocument<G>(this.doc);
+    this.revision++;
+    this.contentSlots = undefined;
     this.inTransaction = false;
     this.doc.on('beforeAllTransactions', () => {
       this.inTransaction = true;
@@ -283,15 +417,20 @@ export class CollaborationSession<
     this.doc.on('update', (update, origin, doc, transaction) => {
       if (this.closed) return;
       const before = this.observedSnapshot;
-      const after =
-        readMovedNodes(doc, transaction, before) ?? readCanvasDocument<G>(doc);
+      const slots: number[] = [];
+      const field = layoutField(transaction);
+      const layout = readLayoutNodes(doc, transaction, before, field, slots);
+      const content =
+        !layout && this.readContent(doc, transaction, before, slots);
+      const after = layout || content || readCanvasDocument<G>(doc);
       this.observedSnapshot = after;
-      if (
-        this.positionLog &&
-        before.graph.connections !== after.graph.connections
-      )
-        this.positionLog = undefined;
-      if (origin === REMOTE) return;
+      this.revision++;
+      this.contentSlots = content ? slots : undefined;
+      if (!layout && !content) this.positionLog = undefined;
+      if (origin === REMOTE) {
+        if (layout) this.receivedLayout = {before, after, slots, field};
+        return;
+      }
       this.generation++;
       if (origin === reviewedCanvasOrigin) {
         this.inFlightIntents = trackIntents(
@@ -308,17 +447,55 @@ export class CollaborationSession<
         ) {
           this.pendingBaseSeq = baseSeq;
         }
-        this.pending.push(new Uint8Array(update));
+        const bytes = new Uint8Array(update);
+        this.pending.push(bytes);
+        this.localLayout =
+          layout &&
+          this.pending.length === 1 &&
+          (field === 'placement'
+            ? origin === 'local-canvas' && movedPositions(before, after, slots)
+            : origin === mediaFitOrigin)
+            ? {bytes, field}
+            : undefined;
         this.intents = trackIntents(
           this.intents,
           before,
           after,
           this.generation,
+          layout ? {field, slots} : content ? {slots} : undefined,
         );
+        // A decode is repeatable from the current reference. Keep the
+        // immutable original until its outcome is known, but never replay
+        // an obsolete size over a newer placement, asset or manual resize.
+        if (origin === mediaFitOrigin)
+          for (const intent of this.intents)
+            if (
+              intent.generation === this.generation &&
+              intent.collection === 'nodes' &&
+              intent.field === 'size'
+            )
+              intent.originalOnly = true;
       }
       this.protected = false;
       if (this.status === 'CLEAN') this.status = 'DIRTY';
-      this.changed(this);
+      // Undo may skip a superseded change. Only use coordinates actually
+      // emitted by the local Yjs transaction, never a desired stack value.
+      if (layout && field === 'placement' && origin instanceof Y.UndoManager)
+        this.changed(
+          this,
+          undefined,
+          undefined,
+          movedPositions(before, after, slots),
+        );
+      else if (layout && field === 'size' && origin === mediaFitOrigin)
+        this.changed(
+          this,
+          undefined,
+          undefined,
+          undefined,
+          fittedSizes(after, slots),
+        );
+      else this.changed(this);
     });
   }
 
@@ -345,6 +522,20 @@ export class CollaborationSession<
       this.inFlight === this.parallelUpdate &&
       !this.sealed
     );
+  }
+
+  fitMedia(
+    baseSeq: string,
+    sizes: ReadonlyMap<string, {width: number; height: number}>,
+  ): boolean {
+    if (
+      this.closed ||
+      this.status !== 'CLEAN' ||
+      this.hasPendingIntent ||
+      baseSeq !== this.current.commitSeq
+    )
+      return false;
+    return applyMediaSizes(this.doc, sizes);
   }
 
   moveNodes(
@@ -471,6 +662,31 @@ export class CollaborationSession<
         BigInt(preparingBase) < BigInt(this.pendingBaseSeq))
         ? preparingBase
         : this.pendingBaseSeq;
+    let intents = this.intents;
+    if (preparing) {
+      const all = [...this.inFlightIntents, ...this.intents];
+      intents = trackIntents(
+        [],
+        this.readCommitted(),
+        applyReadableIntents(this.observedSnapshot, all),
+        this.generation,
+      );
+      // Before the digest exists we persist one pending batch. Rebuilding
+      // the semantic intent must retain which size was automatic. A later
+      // manual resize, even of the same asset, supersedes that distinction.
+      const sizes = new Map(
+        all
+          .filter(i => i.collection === 'nodes' && i.field === 'size')
+          .map(i => [i.id, i.originalOnly]),
+      );
+      for (const intent of intents)
+        if (
+          intent.collection === 'nodes' &&
+          intent.field === 'size' &&
+          sizes.get(intent.id)
+        )
+          intent.originalOnly = true;
+    }
     return {
       version: 2,
       generation: this.generation,
@@ -483,17 +699,7 @@ export class CollaborationSession<
         preparing && this.recoverySelection
           ? {...this.recoverySelection, updateId: null}
           : this.recoverySelection,
-      intents: preparing
-        ? trackIntents(
-            [],
-            this.readCommitted(),
-            applyReadableIntents(this.observedSnapshot, [
-              ...this.inFlightIntents,
-              ...this.intents,
-            ]),
-            this.generation,
-          )
-        : this.intents,
+      intents,
       inFlightIntents: preparing ? [] : this.inFlightIntents,
       automaticReplayAttempts: this.automaticReplayAttempts,
       pending: [
@@ -606,7 +812,18 @@ export class CollaborationSession<
     }
     const source = this.recoverySources.find(value => value.id === sourceId);
     if (!source) throw problem('RECOVERY_SOURCE_MISSING');
-    const before = this.snapshot;
+    const field = selected[0];
+    const target =
+      source.sealed.reviewPlacement &&
+      selected.length === 1 &&
+      field?.field === 'placement' &&
+      !field.copyRequired &&
+      field.targetId === field.id
+        ? field.id
+        : undefined;
+    const baseline = () =>
+      target ? nodeBaseline(this.observedSnapshot, target) : this.snapshot;
+    const before = baseline();
     const allocations: Record<string, string> = {};
     // A rejected creation never allocated its ID on the server. Rebuild a new
     // causal update, retaining identity only inside that same epoch.
@@ -638,7 +855,7 @@ export class CollaborationSession<
     this.recoverySelection = {...plan.selection, forms: plan.forms};
     this.generation++;
     try {
-      await this.persist();
+      if (!(await this.protect())) throw this.journalError;
     } catch (error) {
       this.recoverySelection = null;
       throw error;
@@ -656,13 +873,31 @@ export class CollaborationSession<
       ) {
         throw problem('RECOVERY_REVIEW_CHANGED');
       }
+      const current = baseline();
       const latest = planRecovery(
         source,
-        this.snapshot,
+        current,
         selected,
         plan.selection.locations,
       );
-      applyRecoveredCanvasChanges(this.doc, this.snapshot, latest.snapshot);
+      if (target) {
+        const moves = movedPositions(
+          current,
+          {
+            ...current,
+            graph: {...current.graph, nodes: latest.snapshot.graph.nodes},
+          },
+          [0],
+        );
+        if (
+          !moves ||
+          !moves.has(target) ||
+          !applyNodePositions(this.doc, moves)
+        )
+          throw problem('RECOVERY_REVIEW_CHANGED');
+      } else {
+        applyRecoveredCanvasChanges(this.doc, current, latest.snapshot);
+      }
     } catch (error) {
       this.recoverySelection = null;
       await this.protect();
@@ -774,7 +1009,7 @@ export class CollaborationSession<
     this.recoverySources = previous.filter(value => value.id !== sourceId);
     this.generation++;
     try {
-      await this.persist();
+      if (!(await this.protect())) throw this.journalError;
     } catch (error) {
       this.recoverySources = previous;
       throw error;
@@ -808,6 +1043,7 @@ export class CollaborationSession<
     } finally {
       this.flushing = null;
       this.parallelUpdate = null;
+      this.submittingLayout = undefined;
     }
   }
 
@@ -827,7 +1063,7 @@ export class CollaborationSession<
     );
   }
 
-  private onlyPositionIntents(other?: ReadonlyMap<string, unknown>): boolean {
+  private onlyNodeIntents(): boolean {
     return (
       !this.sealed &&
       !this.control &&
@@ -838,21 +1074,39 @@ export class CollaborationSession<
       !Object.keys(this.textDrafts).length &&
       !!(this.inFlightIntents.length || this.intents.length) &&
       [...this.inFlightIntents, ...this.intents].every(
+        i => i.collection === 'nodes' && i.field !== 'entity',
+      )
+    );
+  }
+
+  private onlyLayoutIntents(
+    other?: ReadonlyMap<string, unknown>,
+    field?: LayoutField,
+  ): boolean {
+    return (
+      this.onlyNodeIntents() &&
+      [...this.inFlightIntents, ...this.intents].every(
         i =>
-          i.collection === 'nodes' &&
-          i.field === 'placement' &&
-          !other?.has(i.id),
+          (i.field === 'placement' || i.field === 'size') &&
+          (!other?.has(i.id) ||
+            (field === 'size' && i.field === 'placement') ||
+            (field === 'placement' &&
+              i.field === 'size' &&
+              i.originalOnly === true)),
       )
     );
   }
 
   // Another writer can move a different node while our receipt is pending.
   // The local optimistic position remains part of the rendered document.
-  canMergePeerPositions(positions: ReadonlyMap<string, unknown>): boolean {
+  canMergePeerPositions(
+    positions: ReadonlyMap<string, unknown>,
+    field: LayoutField = 'placement',
+  ): boolean {
     if (this.status === 'CLEAN') return !this.hasPendingIntent;
     return (
       (this.status === 'DIRTY' || this.status === 'SAVING') &&
-      this.onlyPositionIntents(positions)
+      this.onlyLayoutIntents(positions, field)
     );
   }
 
@@ -872,15 +1126,26 @@ export class CollaborationSession<
       }
     }
     const log = this.positionLog;
+    const review =
+      this.recoverySources.length === 1 &&
+      this.recoverySources[0]?.sealed.reviewPlacement &&
+      !this.control &&
+      !this.sealed &&
+      !this.acceptedReceipt &&
+      !Object.keys(this.forms).length &&
+      !Object.keys(this.textDrafts).length &&
+      [...this.intents, ...this.inFlightIntents].every(
+        i => i.field === 'placement',
+      );
     if (
       !log ||
-      (!this.inFlight && !this.pending.length) ||
+      (!review && !this.inFlight && !this.pending.length) ||
       (this.inFlight && this.inFlight.update.length > 12000) ||
       this.pending.length +
         (this.inFlight && !this.inFlight.payloadHash ? 1 : 0) >
         128 ||
       this.pending.some(delta => delta.byteLength > 8192) ||
-      !this.onlyPositionIntents()
+      (!review && !this.onlyNodeIntents())
     )
       return;
     const patch = structuredClone({
@@ -932,6 +1197,79 @@ export class CollaborationSession<
     };
   }
 
+  // Hold exactly one optimistic root placement during a competing move.
+  // A structural change, additional pending input or a gap ends the proof.
+  get pendingRootMove(): string | undefined {
+    const intent = this.inFlightIntents[0];
+    const guard = this.inFlight?.guard;
+    if (
+      this.submittingLayout === 'placement' &&
+      guard &&
+      !this.pending.length &&
+      this.inFlightIntents.length === 1 &&
+      intent?.field === 'placement' &&
+      this.onlyLayoutIntents() &&
+      this.committedLayout?.field === 'placement' &&
+      BigInt(this.committedLayout.from) <= BigInt(guard.baseSeq) &&
+      BigInt(guard.baseSeq) < BigInt(this.current.commitSeq)
+    )
+      return intent.id;
+    return undefined;
+  }
+
+  // A root translation and an automatic fit touch different Y.Map keys,
+  // but intentionally share the server's geometry guard. After an explicit
+  // rejection, a contiguous run of just the other key proves that all
+  // original targets, preimages, file bindings and parents still match.
+  // Reuse their exact Yjs items in ONE new request against the observed head.
+  // The authority rechecks everything, including races after this check.
+  private confirmedLayoutConflict(
+    error: unknown,
+    request: FrozenUpdate,
+    field: LayoutField | undefined,
+  ) {
+    if (
+      !field ||
+      !request.guard ||
+      request.reviewSeq !== undefined ||
+      this.sealed ||
+      this.closed ||
+      this.inFlight !== request ||
+      !this.committedLayout ||
+      (this.committedLayout.field === field && !this.pendingRootMove) ||
+      BigInt(this.committedLayout.from) > BigInt(request.guard.baseSeq) ||
+      BigInt(request.guard.baseSeq) >= BigInt(this.current.commitSeq) ||
+      !this.onlyLayoutIntents() ||
+      !this.inFlightIntents.length ||
+      !this.inFlightIntents.every(
+        i =>
+          i.field === field &&
+          (field === 'size' ? i.originalOnly === true : !i.originalOnly),
+      ) ||
+      !this.intents.every(i => i.field === 'placement')
+    )
+      return false;
+    const rejected = error as {
+      definitive?: boolean;
+      originalOutcome?: string;
+      receipt?: DurableReceipt & {status: string; code?: string};
+    };
+    const receipt = rejected?.receipt;
+    return (
+      rejected?.definitive === true &&
+      rejected.originalOutcome === 'REJECTED' &&
+      receipt?.status === 'rejected' &&
+      receipt.code === 'FIELD_CONFLICT' &&
+      receipt.updateId === request.updateId &&
+      receipt.payloadHash === request.payloadHash &&
+      receipt.epoch === request.epoch &&
+      receipt.epoch === this.current.epoch &&
+      receipt.commitSeq === this.current.commitSeq &&
+      receipt.contentRevision === this.current.contentRevision &&
+      receipt.graphHash === this.current.graphHash
+    );
+  }
+
   async send({
     automatic = false,
     queryOnly = false,
@@ -947,10 +1285,17 @@ export class CollaborationSession<
     }
     const unknown = this.status === 'UNKNOWN';
     const fresh = !this.inFlight && !this.hasRestoredPending;
+    const layout =
+      fresh &&
+      this.pending.length === 1 &&
+      this.localLayout?.bytes === this.pending[0]
+        ? this.localLayout?.field
+        : undefined;
     if (!this.inFlight) {
       if (!this.pending.length) return null;
       this.hasRestoredPending = false;
       const pending = this.pending.splice(0);
+      this.localLayout = undefined;
       this.acceptedReceipt = null;
       this.inFlightIntents = structuredClone(this.intents);
       this.intents = [];
@@ -969,7 +1314,8 @@ export class CollaborationSession<
       this.inFlight.payloadHash = await hash(update);
     }
     if (this.closed) return null;
-    const request = this.inFlight;
+    let request = this.inFlight;
+    this.submittingLayout = layout;
     const parallel =
       this.allowParallelDraftWrite &&
       fresh &&
@@ -1018,7 +1364,87 @@ export class CollaborationSession<
           if (this.closed) return null;
         }
         phase = 'SUBMIT';
-        receipt = await this.transport.submit(structuredClone(request));
+        try {
+          receipt = await this.transport.submit(structuredClone(request));
+        } catch (error) {
+          if (!this.confirmedLayoutConflict(error, request, layout))
+            throw error;
+          const target = this.pendingRootMove;
+          if (target) {
+            // The verified peer head already contains the winning position.
+            // A rejected local Yjs clock must never leak into a later edit.
+            // Keep only the losing node for review, reusing the same room,
+            // committed document and durable journal base.
+            const confirmed = this.readCommitted();
+            const snapshot = nodeBaseline(confirmed, target);
+            if (!snapshot.graph.nodes.length) throw error;
+            const doc = this.freshDocument();
+            const {unapplied} = acknowledgeIntents(
+              [],
+              this.inFlightIntents,
+              snapshot,
+            );
+            this.generation++;
+            this.recoverySources = unapplied.length
+              ? [
+                  {
+                    id: crypto.randomUUID(),
+                    scope: this.scope,
+                    generation: this.generation,
+                    confirmed: {...this.current},
+                    sealed: {
+                      reason: 'FIELD_CONFLICT',
+                      originalRejected: true,
+                      reviewPlacement: true,
+                      snapshot: applyReadableIntents(
+                        snapshot,
+                        this.inFlightIntents,
+                      ),
+                      intents: this.inFlightIntents,
+                      inFlight: request,
+                      pending: [],
+                    },
+                    forms: {},
+                    textDrafts: {},
+                    textGenerations: {},
+                    locations: {},
+                  },
+                ]
+              : [];
+            this.inFlight = null;
+            this.inFlightIntents = [];
+            this.submittingLayout = undefined;
+            this.echoedSubmission = undefined;
+            this.parallelUpdate = null;
+            this.status = 'CLEAN';
+            this.protected = false;
+            this.doc.destroy();
+            this.doc = doc;
+            this.watch(confirmed);
+            const protection = this.protect();
+            this.changed(this, protection);
+            await protection;
+            return null;
+          }
+          request = {
+            ...request,
+            updateId: crypto.randomUUID(),
+            guard: {baseSeq: this.current.commitSeq},
+          };
+          this.inFlight = request;
+          this.submittingLayout = undefined;
+          this.echoedSubmission = undefined;
+          this.parallelUpdate = null;
+          this.generation++;
+          this.protected = false;
+          if (this.closed) return null;
+          const write = this.protect();
+          this.changed(this, write);
+          if (!(await write)) throw problem('RECOVERY_UNPROTECTED');
+          if (this.closed) return null;
+          if (this.sealed) throw problem('ORIGINAL_UNCONFIRMED');
+          receipt = await this.transport.submit(structuredClone(request));
+        }
       }
       if (this.closed) return null;
       if (
@@ -1278,11 +1704,25 @@ export class CollaborationSession<
     const local = this.observedSnapshot;
     const previous = this.readCommitted();
     Y.applyUpdate(this.committed, update, REMOTE);
+    if (
+      message.snapshot ||
+      incoming !== current + 1n ||
+      previous === this.confirmedGraph ||
+      this.committed.store.pendingStructs ||
+      this.committed.store.pendingDs
+    )
+      this.committedLayout = undefined;
     if (this.positionLog && previous !== this.confirmedGraph) {
-      // Only extend a base with integrated coordinate transactions. Any
-      // structural edit or gap uses the ordinary full journal.
+      // Extend an immutable base only with complete, checked node edits.
       const log = this.positionLog;
-      if (!this.confirmedGraph || message.snapshot || update.length > 8192) {
+      if (
+        !this.confirmedGraph ||
+        message.snapshot ||
+        update.length > 8192 ||
+        incoming !== current + 1n ||
+        this.committed.store.pendingStructs ||
+        this.committed.store.pendingDs
+      ) {
         this.positionLog = undefined;
       } else if (log.tail.length >= maxPositionTail) {
         // Continuous drags may never leave an idle window for a new Blob.
@@ -1309,6 +1749,8 @@ export class CollaborationSession<
       !this.confirmedGraph &&
       (await this.preserveDeletedNodes(local, previous));
     Y.applyUpdate(this.doc, update, REMOTE);
+    const layout = this.receivedLayout;
+    this.receivedLayout = undefined;
     this.echoedSubmission =
       !message.snapshot && this.inFlight && incoming > current
         ? {
@@ -1322,13 +1764,27 @@ export class CollaborationSession<
     // persist the intermediate state with the previous in-flight identity.
     const protection = persist ? this.protect() : null;
     if (protection) await protection;
-    this.changed(
-      this,
-      protection,
-      local !== this.observedSnapshot && !message.snapshot && !lost
-        ? movedPositions(local, this.observedSnapshot)
-        : undefined,
-    );
+    if (
+      layout?.before === local &&
+      layout.after === this.observedSnapshot &&
+      !message.snapshot &&
+      !lost
+    ) {
+      if (layout.field === 'size')
+        this.changed(
+          this,
+          protection,
+          undefined,
+          undefined,
+          fittedSizes(layout.after, layout.slots),
+        );
+      else
+        this.changed(
+          this,
+          protection,
+          movedPositions(local, layout.after, layout.slots),
+        );
+    } else this.changed(this, protection);
   }
 
   destroy(): void {
@@ -1350,12 +1806,45 @@ export class CollaborationSession<
   }
 }
 
-// Only readMovedNodes preserves the connections array through a Yjs update.
+// Never publish references to the mutable Yjs document or to the baseline.
+function fittedSizes(
+  after: CanvasSnapshot,
+  slots: readonly number[],
+): MediaSizes {
+  const sizes = new Map<string, {width: number; height: number}>();
+  for (const i of slots) {
+    const node = after.graph.nodes[i]! as {
+      id: string;
+      width: number;
+      height: number;
+    };
+    sizes.set(node.id, {width: node.width, height: node.height});
+  }
+  return sizes;
+}
+
+// Only a proven placement may use this observer.
 // Never expose live snapshot objects, even to a position-only observer.
-function movedPositions(before: CanvasSnapshot, after: CanvasSnapshot) {
+function nodeBaseline<G extends CanvasGraphShape>(
+  current: CanvasSnapshot<G>,
+  id: string,
+): CanvasSnapshot<G> {
+  const node = current.graph.nodes.find(n => n.id === id);
+  return {
+    title: current.title,
+    graph: {...current.graph, nodes: node ? [node] : [], connections: []},
+  };
+}
+
+function movedPositions(
+  before: CanvasSnapshot,
+  after: CanvasSnapshot,
+  slots: readonly number[],
+) {
   if (before.graph.connections !== after.graph.connections) return;
   const moves = new Map<string, {x: number; y: number}>();
-  for (const [i, node] of after.graph.nodes.entries()) {
+  for (const i of slots) {
+    const node = after.graph.nodes[i]!;
     const old = before.graph.nodes[i];
     if (old === node) continue;
     if (
@@ -1393,7 +1882,12 @@ export function restorePositionRecord<G extends CanvasGraphShape>(
   const {tail, confirmed, ...rest} = record;
   if (
     !Array.isArray(rest.pending) ||
-    (!rest.inFlight && !rest.pending.length) ||
+    (!rest.inFlight &&
+      !rest.pending.length &&
+      !(
+        rest.recoverySources?.length === 1 &&
+        rest.recoverySources[0]?.sealed?.reviewPlacement
+      )) ||
     !Array.isArray(tail) ||
     tail.length > maxPositionTail ||
     rest.pending.length > maxPositionTail ||

@@ -11,6 +11,7 @@ import { canvasThemes } from "../runtime/lib/theme.ts";
 import { getNodeDefinition } from "../lib/node-registry.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import { canvasPoint } from "../lib/canvas-viewport.ts";
+import { overviewPaths } from "../lib/canvas-overview";
 import {
   type CanvasNodeData,
   type Position,
@@ -82,6 +83,16 @@ export function Minimap({
     },
     [mapViewport],
   );
+  const shapes = useMemo(
+    () =>
+      overviewPaths(
+        nodes,
+        (node) =>
+          getNodeDefinition(node.type)?.minimapColor || theme.node.muted,
+        2 / mapViewport.k,
+      ),
+    [nodes, theme.node.muted, mapViewport.k],
+  );
   const projection = useRef({ mapViewport, viewportSize });
   useLayoutEffect(() => {
     projection.current = { mapViewport, viewportSize };
@@ -145,25 +156,18 @@ export function Minimap({
         className="relative h-full w-full cursor-crosshair"
         onPointerDown={handlePointerDown}
       >
-        {nodes.map((node) => {
-          const pos = toMinimap(node.position.x, node.position.y);
-          const color =
-            getNodeDefinition(node.type)?.minimapColor || theme.node.muted;
-          return (
-            <div
-              key={node.id}
-              className="absolute rounded-[1px]"
-              style={{
-                left: pos.x,
-                top: pos.y,
-                width: Math.max(node.width * mapViewport.k, 2),
-                height: Math.max(node.height * mapViewport.k, 2),
-                backgroundColor: color,
-                opacity: 0.8,
-              }}
-            />
-          );
-        })}
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 size-full opacity-80"
+        >
+          <g
+            transform={`translate(${mapViewport.x} ${mapViewport.y}) scale(${mapViewport.k})`}
+          >
+            {shapes.map(({ fill, d }) => (
+              <path key={fill} fill={fill} d={d} />
+            ))}
+          </g>
+        </svg>
         <div
           className="pointer-events-none absolute border"
           style={{

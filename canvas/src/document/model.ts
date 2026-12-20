@@ -426,10 +426,7 @@ export function applyCanvasChanges<G extends CanvasGraphShape>(
           if (!equal(a.data[key], b.data[key])) throw fail('IMMUTABLE_FIELD');
         }
         if (!equal(a.textDocument, b.textDocument)) {
-          const actual = (
-            readCanvasDocument(doc).graph.nodes.find(n => n.id === itemId) as
-              JsonRecord | undefined
-          )?.textDocument;
+          const actual = readNode(current).textDocument;
           if (!equal(actual, b.textDocument)) throw fail('USE_TEXT_BINDING');
         }
         actions.push(() => {
@@ -482,6 +479,48 @@ export function applyCanvasChanges<G extends CanvasGraphShape>(
     if (before.title !== after.title) canvas.set('title', after.title);
     actions.forEach(run => run());
   }, origin);
+}
+
+/** Only late decoding uses this origin. The editor must verify the current
+ * immutable file binding and the server still validates the normal update. */
+export const mediaFitOrigin = Symbol('canvas-media-fit');
+export function applyMediaSizes(
+  doc: Y.Doc,
+  sizes: ReadonlyMap<string, {width: number; height: number}>,
+) {
+  const nodes = root(doc).get('nodes');
+  if (!(nodes instanceof Y.Map) || !sizes.size || sizes.size > 100)
+    return false;
+  const edits: [Y.Map<unknown>, number, number][] = [];
+  for (const [id, {width, height}] of sizes) {
+    const node: unknown = nodes.get(id);
+    if (!(node instanceof Y.Map)) return false;
+    const data: unknown = node.get('data'),
+      previous: unknown = node.get('size');
+    if (
+      !(data instanceof Y.Map) ||
+      data.get('id') !== id ||
+      (data.get('type') !== 'image' && data.get('type') !== 'video') ||
+      !isRecord(previous) ||
+      typeof previous.width !== 'number' ||
+      typeof previous.height !== 'number' ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width <= 0 ||
+      height <= 0 ||
+      width > previous.width ||
+      height > previous.height
+    )
+      return false;
+    if (width !== previous.width || height !== previous.height)
+      edits.push([node, width, height]);
+  }
+  if (!edits.length) return false;
+  doc.transact(() => {
+    for (const [node, width, height] of edits)
+      node.set('size', {width, height});
+  }, mediaFitOrigin);
+  return true;
 }
 
 // Only the editor's verified, coordinate-only release uses this operation.
@@ -627,20 +666,24 @@ export function applyCanvasHistory(
   if (!['undo', 'redo'].includes(direction)) {
     throw fail('INVALID_HISTORY_ACTION');
   }
-  const before = readCanvasDocument(doc);
+  // Restoration only needs membership. Decoding every text body, tool
+  // config and media reference twice is particularly costly for a move.
+  const keys = (name: 'nodes' | 'connections') =>
+    (root(doc).get(name) as Y.Map<unknown>).keys();
+  const before = {
+    nodes: new Set(keys('nodes')),
+    connections: new Set(keys('connections')),
+  };
   manager.stopCapturing();
   manager[direction]();
-  const after = readCanvasDocument(doc);
   const restored: {nodes: string[]; connections: string[]} = {
     nodes: [],
     connections: [],
   };
   for (const name of ['nodes', 'connections'] as const) {
-    const previous = new Set(before.graph[name].map(value => value.id));
-    restored[name] = after.graph[name]
-      .filter(value => !previous.has(value.id))
-      .map(value => value.id)
-      .sort();
+    for (const id of keys(name))
+      if (!before[name].has(id)) restored[name].push(id);
+    restored[name].sort();
   }
   if (restored.nodes.length || restored.connections.length) {
     const intent = {
@@ -762,27 +805,66 @@ function ordered(collection: Y.Map<unknown>): Y.Map<unknown>[] {
     .map(([, item]) => item);
 }
 
+// Only immutable row successors inherit this ordering. A structural
+// read produces a fresh array, so it cannot reuse a previous node's slot.
+const nodeSlots = new WeakMap<CanvasGraphShape['nodes'], Map<string, number>>();
+
+function slotsFor(source: CanvasGraphShape['nodes']) {
+  let slots = nodeSlots.get(source);
+  if (!slots) {
+    slots = new Map();
+    for (let i = 0; i < source.length; i++) slots.set(source[i]!.id, i);
+    if (slots.size !== source.length) return;
+    nodeSlots.set(source, slots);
+  }
+  return slots;
+}
+
 /** Reuse immutable data only when every mutation is a node placement.
  * Structural edits, ordering, content and unknown targets use the full reader. */
 export function readMovedNodes<G extends CanvasGraphShape>(
   doc: Y.Doc,
   transaction: Y.Transaction,
   before: CanvasSnapshot<G>,
+  changedSlots?: number[],
+): CanvasSnapshot<G> | undefined {
+  return readLayoutNodes(doc, transaction, before, 'placement', changedSlots);
+}
+
+// A media fit and a move are separate proofs. A mixed transaction or an
+// omitted dimension falls through to the complete document reader.
+export function readLayoutNodes<G extends CanvasGraphShape>(
+  doc: Y.Doc,
+  transaction: Y.Transaction,
+  before: CanvasSnapshot<G>,
+  field: 'size' | 'placement',
+  changedSlots?: number[],
 ): CanvasSnapshot<G> | undefined {
   if (!transaction.changed.size) return;
+  if (field === 'size' && transaction.changed.size > 100) return;
   const entries = root(doc).get('nodes') as Y.Map<Y.Map<unknown>>;
   const moved = new Map<string, JsonRecord>();
   for (const [target, fields] of transaction.changed) {
-    if (
-      !(target instanceof Y.Map) ||
-      fields.size !== 1 ||
-      !fields.has('placement')
-    )
+    if (!(target instanceof Y.Map) || fields.size !== 1 || !fields.has(field))
       return;
     const data = target.get('data');
     if (!(data instanceof Y.Map)) return;
     const id = data.get('id');
     if (typeof id !== 'string' || entries.get(id) !== target) return;
+    if (field === 'size') {
+      const size: unknown = target.get('size');
+      if (
+        !isRecord(size) ||
+        Object.keys(size).length !== 2 ||
+        typeof size.width !== 'number' ||
+        typeof size.height !== 'number' ||
+        !(size.width >= 40 && size.width <= 2000) ||
+        !(size.height >= 40 && size.height <= 2000)
+      )
+        return;
+      moved.set(id, {width: size.width, height: size.height});
+      continue;
+    }
     const placement = target.get('placement');
     if (
       !isRecord(placement) ||
@@ -794,16 +876,127 @@ export function readMovedNodes<G extends CanvasGraphShape>(
       return;
     moved.set(id, copy(placement));
   }
-  const nodes = before.graph.nodes.map(node => {
-    const placement = moved.get(node.id);
-    if (!placement) return node;
-    moved.delete(node.id);
-    const result: JsonRecord = {...node, ...placement};
-    if (!Object.hasOwn(placement, 'parentId')) delete result.parentId;
-    return result;
-  });
-  if (moved.size) return;
+  const source = before.graph.nodes;
+  const slots = slotsFor(source);
+  if (!slots) return;
+  const nodes = source.slice();
+  const changed: number[] = [];
+  for (const [id, replacement] of moved) {
+    const index = slots.get(id);
+    if (index === undefined || source[index]?.id !== id) return;
+    const old: JsonRecord = source[index]!;
+    if (
+      field === 'size' &&
+      ((old.type !== 'image' && old.type !== 'video') ||
+        (old.parentId !== undefined && old.parentId !== null) ||
+        typeof old.width !== 'number' ||
+        typeof old.height !== 'number' ||
+        Number(replacement.width) > old.width ||
+        Number(replacement.height) > old.height)
+    )
+      return;
+    const result: JsonRecord & {id: string} = {
+      ...source[index]!,
+      ...replacement,
+    };
+    if (field === 'placement' && !Object.hasOwn(replacement, 'parentId'))
+      delete result.parentId;
+    nodes[index] = result;
+    changed.push(index);
+  }
+  nodeSlots.set(nodes, slots);
+  // Preserve the same intent order as a complete graph traversal.
+  if (changedSlots)
+    for (const index of changed.sort((a, b) => a - b)) changedSlots.push(index);
   return {...before, graph: {...before.graph, nodes}};
+}
+
+// An editor transaction can change a nested XmlText and the containing
+// node in one update. Resolve every changed type back to its live owner.
+// A move, reorder, detach, edge or canvas property cannot use this path.
+export function readContentNodes<G extends CanvasGraphShape>(
+  doc: Y.Doc,
+  transaction: Y.Transaction,
+  before: CanvasSnapshot<G>,
+  changedSlots: number[],
+): CanvasSnapshot<G> | undefined {
+  if (!transaction.changed.size) return;
+  const entries = root(doc).get('nodes') as Y.Map<Y.Map<unknown>>;
+  const owners = new Set<Y.Map<unknown>>();
+  for (const [target, keys] of transaction.changed) {
+    let owner = target;
+    while (owner.parent && owner.parent !== entries) owner = owner.parent;
+    if (
+      owner === target &&
+      (keys.has('order') || keys.has('placement') || keys.has('size'))
+    )
+      return;
+    if (!(owner instanceof Y.Map) || owner.parent !== entries) return;
+    owners.add(owner);
+    if (owners.size > 32) return;
+  }
+  const source = before.graph.nodes;
+  const slots = slotsFor(source);
+  if (!slots) return;
+  const nodes = source.slice();
+  const changed: number[] = [];
+  for (const owner of owners) {
+    const row = readNode(owner);
+    const id = row.id;
+    if (typeof id !== 'string' || entries.get(id) !== owner) return;
+    const index = slots.get(id);
+    if (index === undefined || source[index]?.id !== id) return;
+    nodes[index] = {...row, id};
+    changed.push(index);
+  }
+  nodeSlots.set(nodes, slots);
+  changedSlots.push(...changed.sort((a, b) => a - b));
+  return {...before, graph: {...before.graph, nodes}};
+}
+
+function readNode(node: Y.Map<unknown>) {
+  const dataMap = node.get('data') as Y.Map<unknown>;
+  const data: JsonRecord = copy(dataMap.toJSON());
+  const references = Object.entries(data).filter(([key]) =>
+    key.startsWith('reference:'),
+  );
+  if (data.referencesPresent) {
+    data.references = references
+      .map(([, value]) => value as {id: string; order: number})
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+      .map((value, order) => ({...value, order}));
+  }
+  delete data.referencesPresent;
+  for (const [key] of references) delete data[key];
+  const body = node.get('body');
+  let text: JsonRecord = {};
+  let parameters: JsonRecord = {};
+  const storedParams = node.get('parameters');
+  if (storedParams instanceof Y.Map && storedParams.get('present') !== false) {
+    const valuesMap = storedParams.get('values') as Y.Map<unknown>;
+    const valuesJson: JsonRecord = copy(valuesMap.toJSON());
+    parameters = {
+      parameters: {
+        ...copy(storedParams.get('config') as JsonRecord),
+        ...(storedParams.get('valuesPresent') || valuesMap.size > 0
+          ? {values: valuesJson}
+          : {}),
+      },
+    };
+  }
+  if (body instanceof Y.XmlFragment) {
+    const content = normalizeRichText(yXmlFragmentToProsemirrorJSON(body));
+    if (node.get('documentPresent') || !equal(content, EMPTY_TEXT)) {
+      text = {textDocument: {schemaVersion: 1, content}};
+    }
+  }
+  return projectLayerGroup({
+    ...data,
+    ...copy(node.get('placement') as JsonRecord),
+    ...copy(node.get('size') as JsonRecord),
+    ...parameters,
+    ...text,
+  });
 }
 
 export function readCanvasDocument<
@@ -818,55 +1011,7 @@ export function readCanvasDocument<
     title: canvas.get('title') as string,
     graph: {
       ...properties,
-      nodes: ordered(nodesMap).map(node => {
-        const dataMap = node.get('data') as Y.Map<unknown>;
-        const data: JsonRecord = copy(dataMap.toJSON());
-        const references = Object.entries(data).filter(([key]) =>
-          key.startsWith('reference:'),
-        );
-        if (data.referencesPresent) {
-          data.references = references
-            .map(([, value]) => value as {id: string; order: number})
-            .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-            .map((value, order) => ({...value, order}));
-        }
-        delete data.referencesPresent;
-        for (const [key] of references) delete data[key];
-        const body = node.get('body');
-        let text: JsonRecord = {};
-        let parameters: JsonRecord = {};
-        const storedParams = node.get('parameters');
-        if (
-          storedParams instanceof Y.Map &&
-          storedParams.get('present') !== false
-        ) {
-          const valuesMap = storedParams.get('values') as Y.Map<unknown>;
-          const valuesJson: JsonRecord = copy(valuesMap.toJSON());
-          parameters = {
-            parameters: {
-              ...copy(storedParams.get('config') as JsonRecord),
-              ...(storedParams.get('valuesPresent') || valuesMap.size > 0
-                ? {values: valuesJson}
-                : {}),
-            },
-          };
-        }
-        if (body instanceof Y.XmlFragment) {
-          const content = normalizeRichText(
-            yXmlFragmentToProsemirrorJSON(body),
-          );
-          if (node.get('documentPresent') || !equal(content, EMPTY_TEXT)) {
-            text = {textDocument: {schemaVersion: 1, content}};
-          }
-        }
-        return projectLayerGroup({
-          ...data,
-          ...copy(node.get('placement') as JsonRecord),
-          ...copy(node.get('size') as JsonRecord),
-          ...parameters,
-          ...text,
-        });
-      }),
+      nodes: ordered(nodesMap).map(readNode),
       connections: ordered(connectionsMap).map(edge => copy(edge.get('data'))),
     } as G,
   };

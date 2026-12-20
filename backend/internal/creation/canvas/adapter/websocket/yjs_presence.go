@@ -16,17 +16,32 @@ type editorCapacity struct {
 	Count   int  `json:"count"`
 	Limit   int  `json:"limit"`
 	Waiting bool `json:"waiting"`
+	// Echo only this connection's ticket when it is first to fit media
+	// bounds. Zero advertises support, never a grant of write permission.
+	MediaFit       uint32 `json:"mediaFit"`
+	OperationHints bool   `json:"operationHints,omitempty"`
+	MoveOrigins    bool   `json:"moveOrigins,omitempty"`
+}
+
+// A hint invalidates the node's generation summary. Peers must resolve
+// the binding through the authorized project API, never from a socket.
+type operationHint struct {
+	NodeID uuid.UUID `json:"nodeId"`
+	Seq    uint32    `json:"seq"`
 }
 
 type presenceActivity struct {
 	Kind      string   `json:"kind"`
 	NodeIDs   []string `json:"nodeIds"`
 	Positions []Cursor `json:"positions,omitempty"`
+	Origins   []Cursor `json:"origins,omitempty"`
 }
 
 type presenceInput struct {
 	Cursor       *Cursor           `json:"cursor"`
 	Activity     *presenceActivity `json:"activity"`
+	MediaFit     uint32            `json:"mediaFit,omitempty"`
+	Operation    *operationHint    `json:"operation,omitempty"`
 	suppressEcho bool
 }
 
@@ -37,6 +52,7 @@ type Presence struct {
 	Cursor    *Cursor           `json:"cursor"`
 	Writable  bool              `json:"writable"`
 	Activity  *presenceActivity `json:"activity,omitempty"`
+	Operation *operationHint    `json:"operation,omitempty"`
 	JoinedAt  time.Time         `json:"joinedAt"`
 	UpdatedAt time.Time         `json:"updatedAt"`
 }
@@ -63,6 +79,9 @@ func (cursor *Cursor) UnmarshalJSON(data []byte) error {
 
 type presenceEntry struct {
 	Presence
+	fitTicket  uint32
+	fitOrder   uint64
+	fitUntil   time.Time
 	lastSeen   time.Time
 	expired    bool
 	waiting    bool
@@ -78,6 +97,7 @@ type presenceRoom struct {
 	project  *projectPresence
 	peers    map[uuid.UUID]presenceEntry
 	watchers map[chan struct{}]struct{}
+	nextFit  uint64
 }
 
 func (h *Handler) joinPresence(id, projectID, actor, client uuid.UUID) (chan struct{}, <-chan struct{}, func(), bool) {
@@ -189,6 +209,12 @@ func (room *presenceRoom) setWritable(client uuid.UUID, eligible bool) bool {
 		editors[entry.ActorID]++
 	}
 	entry.Writable, entry.waiting = writable, waiting
+	if !writable {
+		entry.Operation = nil
+	}
+	if !writable {
+		entry.fitTicket = 0
+	}
 	if !writable && entry.Activity != nil && entry.Activity.Kind != "select" {
 		entry.Activity = nil
 	}
@@ -261,11 +287,35 @@ func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}
 	}
 	now := time.Now()
 	changed := entry.expired || now.Sub(entry.lastSeen) > presenceLifetime
+	if changed {
+		entry.fitTicket = 0
+	}
+	fitChanged := false
+	if entry.fitTicket != 0 && !entry.fitUntil.IsZero() && !now.Before(entry.fitUntil) {
+		// A browser may answer a ping while the page itself is frozen.
+		entry.fitTicket = 0
+		changed, fitChanged = true, true
+	}
 	entry.lastSeen, entry.expired = now, false
 	if input != nil {
+		// A decode on two pages can discover the same stale aspect ratio.
+		// Queue only pages that actually have corrections. Cursor updates
+		// keep their place and neither a heartbeat nor a reader can join.
+		if entry.Writable && entry.fitTicket != input.MediaFit {
+			entry.fitTicket = input.MediaFit
+			entry.fitUntil = time.Time{}
+			fitChanged = true
+			if input.MediaFit != 0 {
+				room.nextFit++
+				entry.fitOrder = room.nextFit
+			}
+		}
 		entry.UpdatedAt = now
 		entry.Cursor = input.Cursor
 		entry.Activity = input.Activity
+		if entry.Writable {
+			entry.Operation = input.Operation
+		}
 		if !entry.Writable && entry.Activity != nil && entry.Activity.Kind != "select" {
 			entry.Activity = nil
 		}
@@ -286,7 +336,7 @@ func (h *Handler) updatePresence(id, actor, client uuid.UUID, wake chan struct{}
 		// The origin already painted the gesture. Other tabs (including the
 		// same account) still receive it, and membership changes reach all.
 		var skip chan struct{}
-		if input != nil && input.suppressEcho {
+		if input != nil && input.suppressEcho && !fitChanged {
 			skip = wake
 		}
 		notifyPresenceExcept(room, skip)
@@ -299,6 +349,9 @@ func (cursor Cursor) valid() bool {
 }
 
 func (input presenceInput) valid() bool {
+	if hint := input.Operation; hint != nil && (hint.NodeID == uuid.Nil || hint.Seq == 0) {
+		return false
+	}
 	if input.Cursor != nil && !input.Cursor.valid() {
 		return false
 	}
@@ -314,11 +367,17 @@ func (input presenceInput) valid() bool {
 	if len(activity.NodeIDs) == 0 || len(activity.NodeIDs) > 12 {
 		return false
 	}
-	if activity.Positions != nil {
-		if activity.Kind != "move" || len(activity.Positions) != len(activity.NodeIDs) {
+	if activity.Origins != nil && activity.Positions == nil {
+		return false
+	}
+	for _, points := range [][]Cursor{activity.Positions, activity.Origins} {
+		if points == nil {
+			continue
+		}
+		if activity.Kind != "move" || len(points) != len(activity.NodeIDs) {
 			return false
 		}
-		for _, point := range activity.Positions {
+		for _, point := range points {
 			if !point.valid() {
 				return false
 			}
@@ -338,14 +397,28 @@ func (h *Handler) presenceSnapshot(id, client uuid.UUID) ([]Presence, editorCapa
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	peers := []Presence{}
-	capacity := editorCapacity{Limit: projectEditorLimit}
+	capacity := editorCapacity{Limit: projectEditorLimit, OperationHints: true, MoveOrigins: true}
 	if room := h.presence[id]; room != nil {
 		capacity.Count = len(room.project.editors)
 		capacity.Waiting = room.peers[client].waiting
-		for _, entry := range room.peers {
-			if time.Since(entry.lastSeen) <= presenceLifetime {
+		var first uint64
+		var fitting uuid.UUID
+		now := time.Now()
+		for page, entry := range room.peers {
+			if !entry.expired && now.Sub(entry.lastSeen) <= presenceLifetime {
 				peers = append(peers, entry.Presence)
+				if entry.fitTicket != 0 && entry.Writable && (entry.fitUntil.IsZero() || now.Before(entry.fitUntil)) && (first == 0 || entry.fitOrder < first) {
+					first, fitting = entry.fitOrder, page
+				}
 			}
+		}
+		if first != 0 && fitting == client {
+			owner := room.peers[client]
+			if owner.fitUntil.IsZero() {
+				owner.fitUntil = now.Add(presenceLifetime)
+				room.peers[client] = owner
+			}
+			capacity.MediaFit = owner.fitTicket
 		}
 	}
 	return peers, capacity

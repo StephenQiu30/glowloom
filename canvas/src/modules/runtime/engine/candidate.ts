@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import type {PositionRuntime} from './positions.js';
 import type {CanvasRestoration} from '../../../../types/model.js';
 import type {
   ServiceDocument,
@@ -61,6 +62,7 @@ export interface InitializeCandidateResult {
 }
 
 export interface PrepareCandidateResult extends InitializeCandidateResult {
+  positionCheckpointId?: string;
   updateId: string;
   payloadHash: string;
   effect: 'NO_CHANGE' | 'CAUSAL_CHANGE' | 'VISIBLE_CHANGE';
@@ -300,6 +302,7 @@ export async function computeCandidate(
   action: string,
   request: unknown,
   binaryUpdate?: Uint8Array,
+  positions?: PositionRuntime,
 ): Promise<CandidateResult> {
   validateBinding(request);
   const {documentId, epoch, writerTerm, commitSeq} = request;
@@ -429,6 +432,8 @@ export async function computeCandidate(
   // Only reuse a detached projection within this candidate. Any non-placement
   // transaction (including server label normalization) invalidates it.
   let snapshot: ReturnType<typeof readCanvasDocument<ServiceGraph>> | undefined;
+  let translated = false;
+  let stopObserving: (() => void) | undefined;
   let appliedUpdate: Uint8Array;
   const project = (doc: Y.Doc) =>
     (snapshot ??= readCanvasDocument<ServiceGraph>(doc));
@@ -440,9 +445,32 @@ export async function computeCandidate(
       rejectDeletedTargets(baselineIndex, incomingDecoded);
       baselineVector = baselineIndex.stateVector;
       snapshot = undefined;
-      doc.on('update', (_bytes, _origin, current, transaction) => {
-        snapshot = snapshot && readMovedNodes(current, transaction, snapshot);
-      });
+      translated = false;
+      const observeUpdate = (
+        _bytes: Uint8Array,
+        _origin: unknown,
+        current: Y.Doc,
+        transaction: Y.Transaction,
+      ) => {
+        if (!snapshot) return;
+        const before = snapshot;
+        const slots: number[] = [];
+        const moved = readMovedNodes(current, transaction, before, slots);
+        // Reparenting can change the sources of a group reference. Only
+        // reuse the detached projection for verified translations.
+        snapshot =
+          moved &&
+          slots.every(
+            i =>
+              moved.graph.nodes[i]!.parentId ===
+              before.graph.nodes[i]!.parentId,
+          )
+            ? moved
+            : undefined;
+        translated = !!snapshot;
+      };
+      doc.on('update', observeUpdate);
+      stopObserving = () => doc.off('update', observeUpdate);
       conflictTargets = observeConflictGroups(
         doc,
         state,
@@ -474,13 +502,16 @@ export async function computeCandidate(
         `canvas-normalize:${request.epoch}:${updateId}`,
         Y.decodeStateVector(Y.encodeStateVector(doc)),
       );
-      doc.transact(() => {
-        // Media registries and node mentions use independent fields. Both
-        // read the same input. The gate projects their writes afterwards.
-        const {graph} = project(doc);
-        normalizeReferenceLabels(doc, graph, projectionBase, transition);
-        normalizeNodeReferenceLabels(doc, graph, projectionBase, transition);
-      });
+      // A pure translation cannot allocate references. Normalizing legacy
+      // edges here could add thousands of unrelated writes to one drag.
+      if (transition || !translated)
+        doc.transact(() => {
+          // Media registries and node mentions use independent fields. Both
+          // read the same input. The gate projects their writes afterwards.
+          const {graph} = project(doc);
+          normalizeReferenceLabels(doc, graph, projectionBase, transition);
+          normalizeNodeReferenceLabels(doc, graph, projectionBase, transition);
+        });
       // Encode from the integrated document before it is disposed, avoiding
       // another decode of the complete state just to extract this delta.
       appliedUpdate = Y.encodeStateAsUpdate(doc, baselineVector);
@@ -527,7 +558,33 @@ export async function computeCandidate(
           appliedUpdate: Buffer.from(appliedUpdate).toString('base64'),
           projection,
         };
-        return {committed: true, receipt: result};
+        return {
+          committed: true,
+          receipt: result,
+          retainDocument: doc => {
+            stopObserving?.();
+            const checkpointId = request.positionCheckpointId;
+            if (!positions || !result || !isUuid(checkpointId)) return false;
+            const head = {
+              ...bound,
+              checkpointId,
+              commitSeq: String(BigInt(commitSeq) + 1n),
+              graphHash: result.graphHash,
+            };
+            if (
+              !positions.retainPrepared(
+                head,
+                doc,
+                graphSnapshot,
+                candidate.state.byteLength,
+                result.stateHash,
+              )
+            )
+              return false;
+            result.positionCheckpointId = checkpointId;
+            return true;
+          },
+        };
       },
     },
   });

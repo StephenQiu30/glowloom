@@ -10,6 +10,23 @@ export const MediaExportStatus = {
   Failed: "failed",
   Cancelled: "cancelled",
 } as const satisfies Record<string, API.MediatoolStatus>;
+const exportLabels = {
+  queued: "排队中",
+  running: "导出中",
+  cancel_requested: "正在取消",
+  cancelled: "已取消",
+  failed: "导出失败",
+  review_required: "请重新导出此旧任务",
+  succeeded: "导出完成",
+} satisfies Record<API.MediatoolStatus, string>;
+
+export function exportStatusLabel(job: API.ExportJobResponse) {
+  if (!job.status) return "正在准备";
+  if (job.status === "running" && job.output_kind === "jianying")
+    return "正在导出剪映草稿";
+  return exportLabels[job.status];
+}
+
 export const artifactKind = (kind?: string) =>
   ["media_bundle", "fcpxml", "xmeml", "jianying"].includes(kind ?? "");
 const artifactVersion = (kind?: string) =>

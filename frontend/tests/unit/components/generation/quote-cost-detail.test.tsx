@@ -5,6 +5,14 @@ import { GenerationCredits } from "@/components/generation/generation-credits";
 import { afterEach, expect, it } from "@jest/globals";
 
 afterEach(cleanup);
+it("announces the estimate once while the shared busy icon is decorative", () => {
+  render(<GenerationCredits preview={{ status: "loading" }} />);
+  const status = screen.getByRole("status", { name: "正在估算积分" });
+  expect(
+    status.querySelector('[data-slot="spinner"]')?.getAttribute("aria-hidden"),
+  ).toBe("true");
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+});
 it("shows the generation preview and confirmation maximum together", async () => {
   render(
     <GenerationCredits
