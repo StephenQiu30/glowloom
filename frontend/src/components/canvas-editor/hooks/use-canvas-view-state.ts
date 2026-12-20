@@ -1,4 +1,6 @@
 "use client";
+import { fitCanvasNodes } from "../lib/canvas-viewport.ts";
+import { isEmptyCanvasMedia } from "../lib/canvas-media-source.ts";
 import { openingViewport } from "../lib/canvas-overview.ts";
 import {
   useCallback,
@@ -18,6 +20,7 @@ import {
   readCanvasView,
   writeCanvasView,
   resizeCanvasViewport,
+  generatorViewport,
   type CanvasViewState,
 } from "../lib/canvas-view-state.ts";
 import {
@@ -30,6 +33,8 @@ export function useCanvasViewState({
   initial,
   size,
   focus,
+  generator,
+  nodeById,
   hasRail,
 }: {
   key?: string;
@@ -39,6 +44,8 @@ export function useCanvasViewState({
   > & { nodes: CanvasNodeData[] };
   size: CanvasViewState["size"];
   focus?: CanvasNodeData;
+  generator?: CanvasNodeData;
+  nodeById: ReadonlyMap<string, CanvasNodeData>;
   hasRail?: boolean;
 }) {
   const identity = backgroundIdentity(key);
@@ -110,18 +117,36 @@ export function useCanvasViewState({
       setView(latest.current);
     }
   }, [accountBackground, identity, markDirty]);
+  // Resize against the last intentional view, never an already clamped intermediate frame.
+  const anchor = useRef<{
+    viewport: ViewportTransform;
+    size: CanvasViewState["size"];
+    focusID?: string;
+    generatorID?: string;
+    batch?: string[];
+  } | null>(null);
+  const frameBatch = useCallback(
+    (nodes: CanvasNodeData[]) => {
+      const viewport = fitCanvasNodes(nodes, size, hasRail);
+      anchor.current = { viewport, size, batch: nodes.map((node) => node.id) };
+      updateView({ viewport });
+    },
+    [size, hasRail, updateView],
+  );
   const setViewport = useCallback(
     (next: SetStateAction<ViewportTransform>) => {
-      updateView({
-        viewport:
-          typeof next === "function" ? next(latest.current.viewport) : next,
-      });
+      // A gesture preview already updated latest, but React still needs the commit.
+      const current = latest.current.viewport;
+      const viewport = typeof next === "function" ? next(current) : next;
+      anchor.current = null;
+      updateView({ viewport });
     },
     [updateView],
   );
   // Capture the last wheel/pan event even if the tab closes before its RAF renders.
   const previewViewport = useCallback(
     (viewport: ViewportTransform) => {
+      anchor.current = null;
       latest.current = { ...latest.current, viewport };
       markDirty();
     },
@@ -150,26 +175,46 @@ export function useCanvasViewState({
   }, [key]);
   useLayoutEffect(() => {
     if (size.width <= 0 || size.height <= 0) return;
+    if (
+      anchor.current &&
+      (anchor.current.focusID !== focus?.id ||
+        anchor.current.generatorID !== generator?.id)
+    )
+      anchor.current = null;
     const before = previousSize.current;
     if (before.width === size.width && before.height === size.height) return;
     previousSize.current = size;
-    const viewport =
-      before.width && before.height
-        ? resizeCanvasViewport(
-            latest.current.viewport,
-            before,
+    let viewport = latest.current.viewport;
+    if (before.width && before.height) {
+      const base = (anchor.current ??= {
+        viewport,
+        size: before,
+        focusID: focus?.id,
+        generatorID: generator?.id,
+      });
+      const batch = base.batch?.map((id) => nodeById.get(id));
+      if (batch?.length && batch.every((node) => node !== undefined)) {
+        viewport = fitCanvasNodes(batch, size, hasRail);
+      } else {
+        viewport = resizeCanvasViewport(
+          base.viewport,
+          base.size,
+          size,
+          focus,
+          hasRail,
+        );
+        if (generator)
+          viewport = generatorViewport(
+            viewport,
             size,
-            focus,
-            hasRail,
-          )
-        : key && !loaded && initial.nodes.length
-          ? openingViewport(
-              initial.nodes,
-              size,
-              latest.current.viewport,
-              hasRail,
-            )
-          : latest.current.viewport;
+            generator,
+            !!hasRail,
+            isEmptyCanvasMedia(generator),
+          );
+      }
+    } else if (key && !loaded && initial.nodes.length) {
+      viewport = openingViewport(initial.nodes, size, viewport, hasRail);
+    }
     if (before.width && before.height) updateView({ viewport, size });
     else {
       latest.current = { ...latest.current, viewport, size };
@@ -181,6 +226,8 @@ export function useCanvasViewState({
     size,
     updateView,
     focus,
+    generator,
+    nodeById,
     hasRail,
     key,
     loaded,
@@ -233,6 +280,7 @@ export function useCanvasViewState({
     view,
     updateView,
     setViewport,
+    frameBatch,
     previewViewport,
     backgroundError:
       backgroundError ||

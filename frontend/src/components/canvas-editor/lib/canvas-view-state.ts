@@ -7,7 +7,11 @@ import {
   GENERATOR_MIN_PREVIEW,
   SHEET_ACTION_SPACE,
 } from "./canvas-work-area.ts";
-import { CANVAS_MAX_SCALE, CANVAS_MIN_SCALE } from "./canvas-viewport.ts";
+import {
+  CANVAS_MAX_SCALE,
+  CANVAS_MIN_SCALE,
+  fitCanvasNodes,
+} from "./canvas-viewport.ts";
 import {
   CANVAS_SIDE_PANEL_MIN_WIDTH,
   CANVAS_SIDE_PANEL_MAX_WIDTH,
@@ -189,7 +193,14 @@ export function generatorViewport(
   // A couple of pixels protect the Radix boundary from fractional canvas coordinates.
   const bottom =
     size.height - canvasFooterInset(size.width) - GENERATOR_GAP - panel - 2;
-  if (!panel || width <= 0 || bottom - top < GENERATOR_MIN_PREVIEW) return view;
+  if (!panel || width <= 0 || bottom - top < GENERATOR_MIN_PREVIEW) {
+    // Short stages use an edit sheet instead of a floating generator.
+    if (alignment === "reveal" || width <= 0 || size.height <= 0) return view;
+    return (
+      compactNodeViewport(size, node, view.k, hasRail) ??
+      fitCanvasNodes([node], size, hasRail, view.k)
+    );
+  }
   const x = node.position.x * view.k + view.x;
   const y = node.position.y * view.k + view.y;
   const maxK = Math.min(width / node.width, (bottom - top) / node.height);

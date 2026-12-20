@@ -428,3 +428,29 @@ func TestAgentGridWrapsToAvailableGroupWidthUnlessColumnsAreExplicit(t *testing.
 	require.NotNil(t, report)
 	require.Equal(t, "group_space_exhausted", report.Errors[0].Code)
 }
+
+func TestAgentFlowAlignsBranchesByUpstreamAndCentersMerge(t *testing.T) {
+	for _, horizontal := range []bool{true, false} {
+		cards := []canvasBox{{w: 200, h: 120}, {w: 200, h: 120}, {w: 200, h: 120}, {w: 200, h: 120}, {w: 240, h: 160}}
+		layers := flowLayers([]int{0, 1, 2, 3, 4}, map[int]int{0: -1, 1: -1, 2: -1, 3: -1, 4: -1}, []resolvedCanvasEdge{
+			{fromIx: 0, toIx: 3}, {fromIx: 1, toIx: 2}, {fromIx: 3, toIx: 4}, {fromIx: 2, toIx: 4},
+		})
+		w, h := arrangeFlow(cards, layers, horizontal)
+		cross := func(b canvasBox) float64 {
+			if horizontal {
+				return b.y + b.h/2
+			}
+			return b.x + b.w/2
+		}
+		require.Equal(t, cross(cards[0]), cross(cards[3]))
+		require.Equal(t, cross(cards[1]), cross(cards[2]))
+		require.Equal(t, (cross(cards[2])+cross(cards[3]))/2, cross(cards[4]))
+		for i, b := range cards {
+			require.LessOrEqual(t, b.x+b.w, w)
+			require.LessOrEqual(t, b.y+b.h, h)
+			for _, other := range cards[:i] {
+				require.False(t, b.overlaps(other))
+			}
+		}
+	}
+}

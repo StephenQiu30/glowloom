@@ -184,6 +184,10 @@ func flowLayers(members []int, parents map[int]int, edges []resolvedCanvasEdge) 
 		degree[to]++
 		linked = true
 	}
+	// Order parallel branches by the mean position of their immediate
+	// predecessors. Stable ties retain the Agent's declared order.
+	rank := make([]float64, len(members))
+	count := make([]int, len(members))
 	var layers [][]int
 	for remaining := len(members); remaining > 0; {
 		var layer []int
@@ -199,11 +203,16 @@ func flowLayers(members []int, parents map[int]int, edges []resolvedCanvasEdge) 
 			// Cycles are legal for annotation edges. Keep the input order stable.
 			layer = []int{slices.IndexFunc(degree, func(d int) bool { return d > 0 })}
 		}
-		for _, i := range layer {
+		if len(layers) > 0 {
+			slices.SortStableFunc(layer, func(a, b int) int { return cmp.Compare(rank[a], rank[b]) })
+		}
+		for pos, i := range layer {
 			degree[i] = -1
 			for _, to := range outgoing[i] {
 				if degree[to] > 0 {
 					degree[to]--
+					count[to]++
+					rank[to] += (float64(pos) - rank[to]) / float64(count[to])
 				}
 			}
 		}
@@ -233,6 +242,17 @@ func arrangeFlow(cards []canvasBox, layers [][]int, horizontal bool) (float64, f
 			offset = width + canvasMCPFlowLayerGap
 		} else {
 			offset = height + canvasMCPFlowLayerGap
+		}
+	}
+	// Center shorter layers across the flow so forks and joins fan out evenly.
+	for _, layer := range layers {
+		last := cards[layer[len(layer)-1]]
+		for _, index := range layer {
+			if horizontal {
+				cards[index].y += (height - last.y - last.h) / 2
+			} else {
+				cards[index].x += (width - last.x - last.w) / 2
+			}
 		}
 	}
 	return width, height

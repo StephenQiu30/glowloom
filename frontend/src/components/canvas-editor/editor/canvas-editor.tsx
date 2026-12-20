@@ -647,6 +647,10 @@ function InfiniteCanvasPage({
     }
     return nodes.filter((node) => selectedNodeIds.has(node.id));
   }, [nodes, selectedNodeIds, nodeById]);
+  const [dialogNodeId, setDialogNodeId] = useState<string | null>(null);
+  const assistantCoversCanvas =
+    isMobile && Boolean(documentIntegration?.assistantOpen);
+  if (assistantCoversCanvas && dialogNodeId) setDialogNodeId(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [assetLimit, setAssetLimit] = useState(() => assetPanelLimit(Infinity));
   const compactCreation = isMobile || compactCreationMenu(size);
@@ -658,10 +662,31 @@ function InfiniteCanvasPage({
   );
   const [viewportLayer, setViewportLayer] = useState<HTMLElement | null>(null);
   const [panelPortal, setPanelPortal] = useState<HTMLDivElement | null>(null);
+  const savedPanelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
+  const framedPanel = useRef("");
+  const pendingPanel = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const cancel = () => {
+      window.clearTimeout(pendingPanel.current);
+      pendingPanel.current = undefined;
+    };
+    const events = ["pointerdown", "wheel", "keydown", "blur"] as const;
+    for (const event of events) window.addEventListener(event, cancel, true);
+    return () => {
+      cancel();
+      for (const event of events)
+        window.removeEventListener(event, cancel, true);
+    };
+  }, []);
+  const canFramePanel =
+    !isMobile &&
+    !documentIntegration?.frozen &&
+    !!documentIntegration?.renderGenerationPanel;
   const {
     view,
     updateView,
     setViewport,
+    frameBatch,
     previewViewport,
     backgroundError,
     retryBackground,
@@ -670,6 +695,11 @@ function InfiniteCanvasPage({
     initial: initialProject,
     size,
     hasRail: hasCreationRail,
+    nodeById,
+    generator:
+      canFramePanel && savedPanelNode && !isFixedCanvasMedia(savedPanelNode)
+        ? savedPanelNode
+        : undefined,
     focus: selectedNodes.length === 1 ? selectedNodes[0] : undefined,
   });
 
@@ -763,10 +793,6 @@ function InfiniteCanvasPage({
   const downloadAbort = useTransferAbort();
   const projectLoaded = true;
   const [nodeImageSettingsOpen, setNodeImageSettingsOpen] = useState(false);
-  const [dialogNodeId, setDialogNodeId] = useState<string | null>(null);
-  const assistantCoversCanvas =
-    isMobile && Boolean(documentIntegration?.assistantOpen);
-  if (assistantCoversCanvas && dialogNodeId) setDialogNodeId(null);
   if (!dialogNodeId && nodeImageSettingsOpen) setNodeImageSettingsOpen(false);
   const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
   const [imageDerivation, setImageDerivation] = useState<{
@@ -1134,8 +1160,17 @@ function InfiniteCanvasPage({
     if (!el) return;
 
     const host = el.closest<HTMLElement>("[data-canvas-workspace]");
+    let last = el.getBoundingClientRect();
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
+      if (
+        focusAnimRef.current &&
+        (rect.width !== last.width || rect.height !== last.height)
+      ) {
+        cancelAnimationFrame(focusAnimRef.current);
+        focusAnimRef.current = null;
+      }
+      last = rect;
       setSize({ width: rect.width, height: rect.height });
       if (host?.clientWidth) setAssetLimit(assetPanelLimit(host.clientWidth));
     };
@@ -1740,12 +1775,6 @@ function InfiniteCanvasPage({
         : nodeById,
     [nodeById, resizedNode],
   );
-  const savedPanelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
-  const framedPanel = useRef("");
-  const canFramePanel =
-    !isMobile &&
-    !documentIntegration?.frozen &&
-    !!documentIntegration?.renderGenerationPanel;
   useLayoutEffect(() => {
     if (
       !canFramePanel ||
@@ -1755,7 +1784,8 @@ function InfiniteCanvasPage({
       framedPanel.current = "";
       return;
     }
-    const key = [savedPanelNode.id, size.width, size.height].join("/");
+    if (!size.width || !size.height) return;
+    const key = savedPanelNode.id;
     if (key === framedPanel.current) return;
     framedPanel.current = key;
     setViewport((current) =>
@@ -2800,7 +2830,7 @@ function InfiniteCanvasPage({
   }, [frameNodes]);
 
   const focusNode = useCallback(
-    (nodeId: string, frameGenerator = false) => {
+    (nodeId: string, mode: "generator" | "body" | "navigate" = "navigate") => {
       let node = nodesRef.current.find((item) => item.id === nodeId);
       if (!node) return;
       let parent = node.metadata?.groupId;
@@ -2828,20 +2858,24 @@ function InfiniteCanvasPage({
         ),
         1,
       );
+      const current = viewportRef.current;
+      const frameGenerator = mode === "generator";
       const target = frameGenerator
         ? generatorViewport(
-            viewportRef.current,
+            current,
             size,
             node,
             hasCreationRail,
-            true,
+            isEmptyCanvasMedia(node),
             "center",
           )
-        : (compactNodeViewport(size, node, 1, hasCreationRail) ?? {
-            x: size.width / 2 - worldX * k,
-            y: size.height / 2 - worldY * k,
-            k,
-          });
+        : mode === "body"
+          ? fitCanvasNodes([node], size, hasCreationRail, current.k)
+          : (compactNodeViewport(size, node, 1, hasCreationRail) ?? {
+              x: size.width / 2 - worldX * k,
+              y: size.height / 2 - worldY * k,
+              k,
+            });
       setSelectedNodeIds(new Set([nodeId]));
       setSelectedConnectionId(null);
       setContextMenu(null);
@@ -2856,14 +2890,23 @@ function InfiniteCanvasPage({
         ).find((item) => item.dataset.nodeId === nodeId);
         element?.focus({ preventScroll: true });
       };
-      if (frameGenerator) {
+      if (mode !== "navigate") {
         focusElement();
         if (
-          target === viewportRef.current ||
+          mode === "body" ||
+          framedPanel.current !== nodeId ||
+          target === current ||
+          generatorViewport(
+            current,
+            size,
+            node,
+            hasCreationRail,
+            isEmptyCanvasMedia(node),
+          ) !== current ||
           window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
         ) {
           focusAnimRef.current = null;
-          if (target !== viewportRef.current) setViewport(target);
+          if (target !== current) setViewport(target);
           return;
         }
       }
@@ -2920,7 +2963,11 @@ function InfiniteCanvasPage({
         // The scene event may precede Yjs. Frame the committed card sizes once the whole batch arrives.
         const batch = linkedBatch.map((id) => nodeById.get(id)!);
         setDialogNodeId(null);
-        frameNodes(batch);
+        if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);
+        setSelectedNodeIds(new Set());
+        setSelectedConnectionId(null);
+        setContextMenu(null);
+        frameBatch(batch);
         return;
       }
       focusNode(linkedNode);
@@ -2936,7 +2983,7 @@ function InfiniteCanvasPage({
     size.width,
     size.height,
     focusNode,
-    frameNodes,
+    frameBatch,
   ]);
 
   const setZoomScale = useCallback(
@@ -3425,11 +3472,43 @@ function InfiniteCanvasPage({
             current === clickedNodeId ? current : null,
           );
         } else if (!isMobile && clickedNode?.type !== CanvasNodeType.Group) {
-          setDialogNodeId(clickedNodeId);
+          // Opening an edge card can pan it out from under the second press.
+          // Wait only when the first press would actually move the target.
+          const view = viewportRef.current;
+          if (
+            clickedNode &&
+            canFramePanel &&
+            !isFixedCanvasMedia(clickedNode) &&
+            generatorViewport(
+              view,
+              size,
+              clickedNode,
+              hasCreationRail,
+              isEmptyCanvasMedia(clickedNode),
+            ) !== view
+          ) {
+            pendingPanel.current = window.setTimeout(() => {
+              pendingPanel.current = undefined;
+              if (selectedNodeIdsRef.current.has(clickedNodeId))
+                setDialogNodeId(clickedNodeId);
+            }, 320);
+          } else {
+            setDialogNodeId(clickedNodeId);
+          }
         }
       }
     },
-    [endNodeDrag, focusNode, ignorePressClick, isMobile, setNodes, warn],
+    [
+      endNodeDrag,
+      focusNode,
+      ignorePressClick,
+      isMobile,
+      setNodes,
+      warn,
+      canFramePanel,
+      size,
+      hasCreationRail,
+    ],
   );
 
   const handleNodeResize = useCallback(
@@ -5420,13 +5499,15 @@ function InfiniteCanvasPage({
             if (referencePickerNodeId) return;
             const node = nodeById.get(nodeId);
             if (!node) return;
-            if (
-              canFramePanel &&
-              !assistantCoversCanvas &&
-              isEmptyCanvasMedia(node)
-            ) {
-              setDialogNodeId(nodeId);
-              focusNode(nodeId, true);
+            window.clearTimeout(pendingPanel.current);
+            if (["image", "video", "audio", "text"].includes(node.type)) {
+              const generator =
+                canFramePanel &&
+                !assistantCoversCanvas &&
+                node.type !== "text" &&
+                !isFixedCanvasMedia(node);
+              if (generator) setDialogNodeId(nodeId);
+              focusNode(nodeId, generator ? "generator" : "body");
               return;
             }
             if (node.type === "director") {

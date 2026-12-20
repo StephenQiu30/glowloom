@@ -39,15 +39,17 @@ export function CanvasShareDialog({
   canvasID,
   teamID,
   canvasTitle,
-  path,
   children,
 }: {
   canvasID?: string;
   teamID?: string;
   canvasTitle: string;
-  path: string;
   children: ReactElement;
 }) {
+  // Resolve the project and workspace at the destination via CanvasLocationGate.
+  const path = canvasID
+    ? "/canvas?" + new URLSearchParams({ canvas_id: canvasID })
+    : "";
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("share");
   const [origin, setOrigin] = useState("");

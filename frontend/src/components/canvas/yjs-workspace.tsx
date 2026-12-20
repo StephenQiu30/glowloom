@@ -700,13 +700,6 @@ function CollaborativeEditor({
                 canvasID={canvasID}
                 canvasTitle={canvasTitle}
                 teamID={teamInviteID}
-                path={
-                  "/canvas?" +
-                  new URLSearchParams({
-                    project_id: projectID,
-                    canvas_id: canvasID,
-                  })
-                }
               >
                 <Button
                   variant="ghost"

@@ -190,16 +190,10 @@ export function CanvasTopBar({
     return { nodeSummary, history, search };
   }, [nodes, canvasID, projectID, onFocusNode, projectActions]);
   const share = useMemo(() => {
-    const sharePath =
-      isProjectID(projectID) && isProjectID(canvasID)
-        ? "/canvas?" +
-          new URLSearchParams({ project_id: projectID, canvas_id: canvasID })
-        : "";
     return (
       <CanvasShareDialog
         canvasID={canvasID}
         canvasTitle={title}
-        path={sharePath}
         teamID={teamInviteID}
       >
         <CanvasToolbarButton
@@ -207,14 +201,14 @@ export function CanvasTopBar({
           aria-label="分享"
           className="canvas-share-trigger"
           title="分享"
-          disabled={!sharePath}
+          disabled={!isProjectID(canvasID)}
         >
           <Forward data-icon="inline-start" />
           {!compactLayout && <span>分享</span>}
         </CanvasToolbarButton>
       </CanvasShareDialog>
     );
-  }, [canvasID, projectID, title, teamInviteID, compactLayout]);
+  }, [canvasID, title, teamInviteID, compactLayout]);
   const account = renderAccount ? (
     renderAccount(compactLayout)
   ) : (

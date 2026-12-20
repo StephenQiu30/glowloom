@@ -366,3 +366,18 @@ it.each(["image", "video", "audio"])(
     );
   },
 );
+
+it("双击短屏节点时即使生成器使用抽屉也能重新定位，单击保留原视口", () => {
+  const size = { width: 844, height: 390 };
+  const n = {
+    type: "image",
+    width: 320,
+    height: 320,
+    position: { x: 550, y: 260 },
+  };
+  const manual = { x: 0, y: 0, k: 1 };
+  expect(generatorViewport(manual, size, n, false, true)).toBe(manual);
+  const next = generatorViewport(manual, size, n, false, true, "center");
+  expect(next.x + 710 * next.k).toBeCloseTo(size.width / 2);
+  expect(next.y + 580 * next.k).toBeLessThan(size.height);
+});

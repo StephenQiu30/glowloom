@@ -445,7 +445,9 @@ export const CanvasNode = React.memo(function CanvasNode({
   useEffect(() => {
     if (!isEditingContent) return;
     const textarea = textareaRef.current;
-    textarea?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+    textarea
+      ?.querySelector<HTMLElement>('[contenteditable="true"]')
+      ?.focus({ preventScroll: true });
   }, [isEditingContent]);
 
   useEffect(() => {
@@ -761,13 +763,17 @@ export const CanvasNode = React.memo(function CanvasNode({
                     event.stopPropagation();
                   return;
                 }
-                if (data.type === CanvasNodeType.Image && hasImageContent) {
+                if (
+                  isMobile &&
+                  data.type === CanvasNodeType.Image &&
+                  hasImageContent
+                ) {
                   event.stopPropagation();
                   onViewImage?.(data);
                   return;
                 }
                 if (readOnly || data.type !== CanvasNodeType.Text) return;
-                event.stopPropagation();
+                // Bubble to the canvas to center the card while entering text editing.
                 onPanelClose?.(data.id);
                 setIsEditingContent(true);
               }}
