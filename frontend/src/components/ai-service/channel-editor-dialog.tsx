@@ -53,14 +53,15 @@ const CATEGORY_TABS = [
   { id: "custom", label: "自定义兼容" },
 ] as const;
 
-const CAPABILITY_TABS: { id: "all" | API.GatewayCapability; label: string }[] = [
-  { id: "all", label: "全部" },
-  { id: "chat", label: "对话" },
-  { id: "image", label: "图片" },
-  { id: "video", label: "视频" },
-  { id: "audio", label: "音频" },
-  { id: "embedding", label: "向量" },
-];
+const CAPABILITY_TABS: { id: "all" | API.GatewayCapability; label: string }[] =
+  [
+    { id: "all", label: "全部" },
+    { id: "chat", label: "对话" },
+    { id: "image", label: "图片" },
+    { id: "video", label: "视频" },
+    { id: "audio", label: "音频" },
+    { id: "embedding", label: "向量" },
+  ];
 
 function formatContext(tokens?: number): string | null {
   if (!tokens || tokens <= 0) return null;
@@ -116,28 +117,24 @@ export function ChannelEditorDialog({
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   // Catalog & Model Selection (BeefTV ModelServiceCatalogStep)
-  const [catalogModels, setCatalogModels] = useState<API.CatalogModel[]>(
-    () => {
-      const fromExisting: API.CatalogModel[] = (
-        initialChannel?.selected_models ?? []
-      ).map((m) => ({
-        id: m.upstream_model_id,
-        logical_code: m.logical_code,
-        display_name: m.display_name || m.upstream_model_id,
-        capability: m.capability,
-        protocol: m.protocol,
-        source: "configured",
-      }));
-      const curated = initialPreset?.curated_models ?? [];
-      const seen = new Set(
-        fromExisting.map((m) => (m.id ?? "").toLowerCase()),
-      );
-      return [
-        ...fromExisting,
-        ...curated.filter((c) => !seen.has((c.id ?? "").toLowerCase())),
-      ];
-    },
-  );
+  const [catalogModels, setCatalogModels] = useState<API.CatalogModel[]>(() => {
+    const fromExisting: API.CatalogModel[] = (
+      initialChannel?.selected_models ?? []
+    ).map((m) => ({
+      id: m.upstream_model_id,
+      logical_code: m.logical_code,
+      display_name: m.display_name || m.upstream_model_id,
+      capability: m.capability,
+      protocol: m.protocol,
+      source: "configured",
+    }));
+    const curated = initialPreset?.curated_models ?? [];
+    const seen = new Set(fromExisting.map((m) => (m.id ?? "").toLowerCase()));
+    return [
+      ...fromExisting,
+      ...curated.filter((c) => !seen.has((c.id ?? "").toLowerCase())),
+    ];
+  });
   const [selectedMap, setSelectedMap] = useState<
     Record<string, API.ChannelModelSelection>
   >(() => {
@@ -247,7 +244,11 @@ export function ChannelEditorDialog({
           if (m.id) byID.set(m.id.toLowerCase(), m);
         }
         for (const old of prev) {
-          if (old.id && selectedMap[old.id] && !byID.has(old.id.toLowerCase())) {
+          if (
+            old.id &&
+            selectedMap[old.id] &&
+            !byID.has(old.id.toLowerCase())
+          ) {
             byID.set(old.id.toLowerCase(), old);
           }
         }
@@ -428,7 +429,7 @@ export function ChannelEditorDialog({
           <div className="flex flex-1 flex-col gap-4 overflow-hidden p-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <div className="relative flex-1">
-                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={presetSearch}
                   onChange={(e) => setPresetSearch(e.target.value)}
@@ -454,11 +455,12 @@ export function ChannelEditorDialog({
             <ScrollArea className="max-h-[52vh] pr-2">
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {filteredPresets.map((preset) => (
-                  <button
+                  <Button
+                    variant="outline"
                     key={preset.id}
                     type="button"
                     onClick={() => choosePreset(preset)}
-                    className="hover:border-foreground/40 hover:bg-muted/40 flex items-start gap-3 rounded-lg border p-3.5 text-left transition-colors"
+                    className="h-auto items-start gap-3 p-3.5 text-left whitespace-normal"
                   >
                     <ProviderLogo
                       adapterKey={preset.icon}
@@ -481,11 +483,11 @@ export function ChannelEditorDialog({
                           </Badge>
                         )}
                       </div>
-                      <p className="text-muted-foreground mt-0.5 line-clamp-2 text-xs">
+                      <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                         {preset.subtitle}
                       </p>
                     </div>
-                  </button>
+                  </Button>
                 ))}
               </div>
             </ScrollArea>
@@ -580,7 +582,7 @@ export function ChannelEditorDialog({
                           href={selectedPreset.keys_url}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-muted-foreground hover:text-foreground text-xs underline"
+                          className="text-xs text-muted-foreground underline hover:text-foreground"
                         >
                           获取密钥 →
                         </a>
@@ -635,21 +637,23 @@ export function ChannelEditorDialog({
                 )}
 
                 {fetchNotice && (
-                  <p className="text-muted-foreground text-xs">{fetchNotice}</p>
+                  <p className="text-xs text-muted-foreground">{fetchNotice}</p>
                 )}
 
                 {/* Collapsible Advanced Settings */}
                 <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
                   <CollapsibleTrigger asChild>
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       type="button"
-                      className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-xs"
+                      className="h-auto whitespace-normal"
                     >
                       <ChevronDown
                         className={`size-3.5 transition-transform ${advancedOpen ? "rotate-180" : ""}`}
                       />
                       高级配置（自定义名称、代理地址、并发/RPM 限额）
-                    </button>
+                    </Button>
                   </CollapsibleTrigger>
                   <CollapsibleContent className="mt-3 space-y-3 border-t pt-3">
                     {!isCustom && (
@@ -723,7 +727,9 @@ export function ChannelEditorDialog({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium">选择要接入的模型</span>
+                    <span className="text-sm font-medium">
+                      选择要接入的模型
+                    </span>
                     <Badge variant="secondary">已选 {selectedCount}</Badge>
                   </div>
                   <div className="flex items-center gap-2">
@@ -758,7 +764,7 @@ export function ChannelEditorDialog({
 
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <div className="relative flex-1">
-                    <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                    <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
@@ -799,7 +805,9 @@ export function ChannelEditorDialog({
                   />
                   <Select
                     value={manualCap}
-                    onValueChange={(v) => setManualCap(v as API.GatewayCapability)}
+                    onValueChange={(v) =>
+                      setManualCap(v as API.GatewayCapability)
+                    }
                   >
                     <SelectTrigger className="w-24 text-xs">
                       <SelectValue />
@@ -826,8 +834,9 @@ export function ChannelEditorDialog({
 
                 <div className="max-h-64 divide-y overflow-y-auto rounded-lg border">
                   {filteredModels.length === 0 ? (
-                    <div className="text-muted-foreground p-6 text-center text-xs">
-                      暂无匹配模型。填写 API Key 后点击「获取模型」，或在上方直接输入模型 ID 添加。
+                    <div className="p-6 text-center text-xs text-muted-foreground">
+                      暂无匹配模型。填写 API Key
+                      后点击「获取模型」，或在上方直接输入模型 ID 添加。
                     </div>
                   ) : (
                     filteredModels.map((item) => {
@@ -835,9 +844,9 @@ export function ChannelEditorDialog({
                       const checked = Boolean(selectedMap[itemID]);
                       const ctxLabel = formatContext(item.context_window);
                       return (
-                        <label
+                        <Label
                           key={itemID}
-                          className="hover:bg-muted/40 flex cursor-pointer items-center gap-3 px-3.5 py-2.5"
+                          className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 hover:bg-muted/40"
                         >
                           <Checkbox
                             checked={checked}
@@ -865,7 +874,7 @@ export function ChannelEditorDialog({
                                 </Badge>
                               )}
                             </div>
-                            <div className="text-muted-foreground truncate text-xs">
+                            <div className="truncate text-xs text-muted-foreground">
                               {item.id}
                               {item.price_reference?.input_per_million
                                 ? ` · $${item.price_reference.input_per_million.toFixed(2)}/$${(item.price_reference.output_per_million ?? 0).toFixed(2)} /1M`
@@ -873,9 +882,9 @@ export function ChannelEditorDialog({
                             </div>
                           </div>
                           {checked && (
-                            <Check className="text-foreground size-4 shrink-0" />
+                            <Check className="size-4 shrink-0 text-foreground" />
                           )}
-                        </label>
+                        </Label>
                       );
                     })
                   )}

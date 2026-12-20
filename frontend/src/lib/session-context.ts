@@ -1,5 +1,3 @@
-import axios from "axios";
-
 let csrfToken: string | null = null;
 let creationScope: string | null = null;
 let sessionGeneration = 0;
@@ -102,10 +100,6 @@ export function captureRequestContext(callerSignal?: AbortSignal) {
     : requestAttempt(currentContext.signal);
 }
 
-export function sessionCancellation() {
-  return new axios.CanceledError("identity_or_scope_changed");
-}
-
 export function subscribeContextChange(listener: () => void) {
   contextChangeListeners.add(listener);
   return () => {
@@ -188,21 +182,6 @@ export function recoverSession(): Promise<void> | null {
     return pending;
   }
   return recoveryFlight;
-}
-
-export function waitForSession<T>(
-  pending: Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  if (!signal) return pending;
-  if (signal.aborted) return Promise.reject(new axios.CanceledError());
-  return new Promise((resolve, reject) => {
-    const cancel = () => reject(new axios.CanceledError());
-    signal.addEventListener("abort", cancel, { once: true });
-    pending
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", cancel));
-  });
 }
 
 export function resolveIdempotencyKey(

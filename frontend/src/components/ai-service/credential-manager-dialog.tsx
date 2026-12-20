@@ -94,10 +94,7 @@ export function CredentialManagerDialog({
     }
   }
 
-  async function handleStateChange(
-    credID: string,
-    state: API.CredentialState,
-  ) {
+  async function handleStateChange(credID: string, state: API.CredentialState) {
     if (!channel?.id) return;
     setBusy(true);
     try {
@@ -123,14 +120,15 @@ export function CredentialManagerDialog({
             密钥号池管理 · {channel.name}
           </DialogTitle>
           <DialogDescription>
-            同一供应商支持配置多把 API Key 分摊限额，支持原地无缝轮换（在途异步任务自动沿用旧密钥查单）。
+            同一供应商支持配置多把 API Key
+            分摊限额，支持原地无缝轮换（在途异步任务自动沿用旧密钥查单）。
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="divide-y rounded-lg border">
             {credentials.length === 0 ? (
-              <p className="text-muted-foreground p-4 text-center text-xs">
+              <p className="p-4 text-center text-xs text-muted-foreground">
                 暂无密钥记录
               </p>
             ) : (
@@ -142,7 +140,7 @@ export function CredentialManagerDialog({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium">{cred.name}</span>
-                      <code className="bg-muted rounded px-1.5 py-0.5 text-xs">
+                      <code className="rounded bg-muted px-1.5 py-0.5 text-xs">
                         ••••{cred.key_last4 || "****"}
                       </code>
                       <Badge
@@ -154,7 +152,7 @@ export function CredentialManagerDialog({
                         {cred.state ? stateLabels[cred.state] : "—"}
                       </Badge>
                     </div>
-                    <p className="text-muted-foreground mt-0.5 text-xs">
+                    <p className="mt-0.5 text-xs text-muted-foreground">
                       并发 {cred.max_concurrency} · RPM {cred.rpm_limit} · 权重{" "}
                       {cred.weight}
                     </p>

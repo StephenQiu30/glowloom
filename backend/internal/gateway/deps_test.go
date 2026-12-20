@@ -13,7 +13,7 @@ import (
 //   - internal/gateway/... must never import internal/app, internal/agent, or legacy execution/catalog
 //   - internal/gateway/model must stay pure (no gin, gorm, redis, net/http)
 func TestGatewayPackageBoundaries(t *testing.T) {
-	cmd := exec.Command("go", "list", "-json", "./...")
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-json", "./...")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("go list failed: %v\n%s", err, output)

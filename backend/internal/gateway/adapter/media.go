@@ -67,7 +67,7 @@ func (a *MediaAdapter) Dispatch(ctx context.Context, target model.ResolvedTarget
 	if err != nil {
 		return model.MediaResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return model.MediaResponse{}, &UpstreamError{DefinitelyPreSend: false, FailureCode: "media_read_failed", Cause: err}

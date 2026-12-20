@@ -163,17 +163,17 @@ func TestRetiredCatalogDiagnosticsStayOffPublicRouter(t *testing.T) {
 		}
 	}
 	current := map[string]bool{
-		"GET /api/ai/models":                      false,
-		"POST /api/ai/chat/completions":           false,
-		"POST /api/ai/responses":                  false,
-		"POST /api/ai/messages":                   false,
-		"POST /api/ai/embeddings":                 false,
-		"GET /api/ai/admin/presets":               false,
-		"GET /api/ai/admin/channels":              false,
+		"GET /api/ai/models":                       false,
+		"POST /api/ai/chat/completions":            false,
+		"POST /api/ai/responses":                   false,
+		"POST /api/ai/messages":                    false,
+		"POST /api/ai/embeddings":                  false,
+		"GET /api/ai/admin/presets":                false,
+		"GET /api/ai/admin/channels":               false,
 		"POST /api/ai/admin/channels/fetch-models": false,
-		"GET /api/ai/admin/models":                false,
-		"GET /api/ai/admin/requests":              false,
-		"GET /api/ai/admin/configuration":         false,
+		"GET /api/ai/admin/models":                 false,
+		"GET /api/ai/admin/requests":               false,
+		"GET /api/ai/admin/configuration":          false,
 	}
 	for _, route := range router.Routes() {
 		key := route.Method + " " + route.Path

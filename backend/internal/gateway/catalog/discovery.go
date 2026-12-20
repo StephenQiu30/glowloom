@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -151,7 +152,7 @@ func (d *Discoverer) fetchOpenAIModels(ctx context.Context, endpoint string, req
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
@@ -182,7 +183,7 @@ func (d *Discoverer) fetchAnthropicModels(ctx context.Context, baseURL string, r
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
@@ -210,7 +211,7 @@ func (d *Discoverer) fetchGeminiModels(ctx context.Context, baseURL string, req 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, err
@@ -418,7 +419,8 @@ func isAuthError(err error, target **adapter.UpstreamError) bool {
 	if err == nil {
 		return false
 	}
-	if up, ok := err.(*adapter.UpstreamError); ok {
+	var up *adapter.UpstreamError
+	if errors.As(err, &up) {
 		*target = up
 		return up.StatusCode == http.StatusUnauthorized || up.StatusCode == http.StatusForbidden
 	}

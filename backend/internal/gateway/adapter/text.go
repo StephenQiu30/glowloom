@@ -147,7 +147,7 @@ func (a *TextAdapter) chatOpenAICompat(ctx context.Context, target model.Resolve
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
@@ -208,7 +208,7 @@ func (a *TextAdapter) streamOpenAICompat(ctx context.Context, target model.Resol
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(resp.Body)
 		return model.CanonicalChatResponse{}, ClassifyHTTPStatus(resp, string(raw))
@@ -382,7 +382,7 @@ func (a *TextAdapter) chatOpenAIResponses(ctx context.Context, target model.Reso
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
@@ -404,11 +404,15 @@ func (a *TextAdapter) chatOpenAIResponses(ctx context.Context, target model.Reso
 			} `json:"content"`
 		} `json:"output"`
 		Usage *struct {
-			InputTokens         int64 `json:"input_tokens"`
-			OutputTokens        int64 `json:"output_tokens"`
-			TotalTokens         int64 `json:"total_tokens"`
-			InputTokensDetails  struct{ CachedTokens int64 `json:"cached_tokens"` } `json:"input_tokens_details"`
-			OutputTokensDetails struct{ ReasoningTokens int64 `json:"reasoning_tokens"` } `json:"output_tokens_details"`
+			InputTokens        int64 `json:"input_tokens"`
+			OutputTokens       int64 `json:"output_tokens"`
+			TotalTokens        int64 `json:"total_tokens"`
+			InputTokensDetails struct {
+				CachedTokens int64 `json:"cached_tokens"`
+			} `json:"input_tokens_details"`
+			OutputTokensDetails struct {
+				ReasoningTokens int64 `json:"reasoning_tokens"`
+			} `json:"output_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
@@ -523,7 +527,7 @@ func (a *TextAdapter) chatAnthropic(ctx context.Context, target model.ResolvedTa
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
@@ -600,7 +604,7 @@ func (a *TextAdapter) streamAnthropic(ctx context.Context, target model.Resolved
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(resp.Body)
 		return model.CanonicalChatResponse{}, ClassifyHTTPStatus(resp, string(raw))
@@ -816,7 +820,7 @@ func (a *TextAdapter) chatGemini(ctx context.Context, target model.ResolvedTarge
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
@@ -845,7 +849,7 @@ func (a *TextAdapter) streamGemini(ctx context.Context, target model.ResolvedTar
 	if err != nil {
 		return model.CanonicalChatResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(resp.Body)
 		return model.CanonicalChatResponse{}, ClassifyHTTPStatus(resp, string(raw))
@@ -952,7 +956,7 @@ func (a *TextAdapter) embedOpenAI(ctx context.Context, target model.ResolvedTarg
 	if err != nil {
 		return model.CanonicalEmbeddingResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return model.CanonicalEmbeddingResponse{}, err
@@ -1022,7 +1026,7 @@ func (a *TextAdapter) embedArk(ctx context.Context, target model.ResolvedTarget,
 	if err != nil {
 		return model.CanonicalEmbeddingResponse{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return model.CanonicalEmbeddingResponse{}, err

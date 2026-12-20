@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { Badge } from "@/components/ui/badge";
@@ -46,42 +46,33 @@ export function ModelRoutesSheet({
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void> | void;
 }) {
-  const [name, setName] = useState("");
-  const [enabled, setEnabled] = useState(true);
-  const [pricingMode, setPricingMode] =
-    useState<API.PricingMode>("catalog_default");
-  const [inputPrice, setInputPrice] = useState("");
-  const [outputPrice, setOutputPrice] = useState("");
-  const [routes, setRoutes] = useState<RouteDraft[]>([]);
+  const [name, setName] = useState(() => model?.name ?? "");
+  const [enabled, setEnabled] = useState(() => model?.enabled ?? true);
+  const [pricingMode, setPricingMode] = useState<API.PricingMode>(
+    () => model?.pricing_mode ?? "catalog_default",
+  );
+  const [inputPrice, setInputPrice] = useState(() =>
+    model?.sale_price?.input_per_million
+      ? String(model?.sale_price.input_per_million)
+      : "",
+  );
+  const [outputPrice, setOutputPrice] = useState(() =>
+    model?.sale_price?.output_per_million
+      ? String(model?.sale_price.output_per_million)
+      : "",
+  );
+  const [routes, setRoutes] = useState<RouteDraft[]>(() =>
+    (model?.routes ?? []).map((r) => ({
+      id: r.id ?? "",
+      channelName: r.channel_name || r.channel_id || "",
+      upstreamModelID: r.upstream_model_id ?? "",
+      protocol: r.protocol ?? "",
+      priority: r.priority ?? 0,
+      weight: r.weight || 100,
+      enabled: r.enabled ?? true,
+    })),
+  );
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!model) return;
-    setName(model.name ?? "");
-    setEnabled(model.enabled ?? true);
-    setPricingMode(model.pricing_mode ?? "catalog_default");
-    setInputPrice(
-      model.sale_price?.input_per_million
-        ? String(model.sale_price.input_per_million)
-        : "",
-    );
-    setOutputPrice(
-      model.sale_price?.output_per_million
-        ? String(model.sale_price.output_per_million)
-        : "",
-    );
-    setRoutes(
-      (model.routes ?? []).map((r) => ({
-        id: r.id ?? "",
-        channelName: r.channel_name || r.channel_id || "",
-        upstreamModelID: r.upstream_model_id ?? "",
-        protocol: r.protocol ?? "",
-        priority: r.priority ?? 0,
-        weight: r.weight || 100,
-        enabled: r.enabled ?? true,
-      })),
-    );
-  }, [model]);
 
   if (!model) return null;
 
@@ -146,7 +137,7 @@ export function ModelRoutesSheet({
             <div className="flex items-center justify-between rounded-lg border px-3.5 py-2">
               <div>
                 <Label htmlFor="lm-enabled">全局启用</Label>
-                <p className="text-muted-foreground text-xs">
+                <p className="text-xs text-muted-foreground">
                   关闭后全站不可选用
                 </p>
               </div>
@@ -232,7 +223,7 @@ export function ModelRoutesSheet({
                           {rt.protocol}
                         </Badge>
                       </div>
-                      <p className="text-muted-foreground truncate text-xs">
+                      <p className="truncate text-xs text-muted-foreground">
                         上游型号：{rt.upstreamModelID}
                       </p>
                     </div>

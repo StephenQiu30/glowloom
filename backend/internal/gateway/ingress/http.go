@@ -26,10 +26,10 @@ type InferenceAuthorizer func(c *gin.Context, bearerToken string) (CallContext, 
 // HTTPHandler wires both the OpenRouter-style unified inference endpoints (/api/ai/*)
 // and the BeefTV-style foolproof admin configuration endpoints (/api/ai/admin/*).
 type HTTPHandler struct {
-	Service          *Service
-	InternalToken    string
-	AuthorizeAdmin   AdminAuthorizer
-	AuthorizeAPIKey  InferenceAuthorizer
+	Service         *Service
+	InternalToken   string
+	AuthorizeAdmin  AdminAuthorizer
+	AuthorizeAPIKey InferenceAuthorizer
 }
 
 // RegisterAdmin mounts the unified BeefTV-style admin management endpoints on the session-protected group.
@@ -198,7 +198,7 @@ func (h *HTTPHandler) listChannels(c *gin.Context) {
 func (h *HTTPHandler) fetchChannelModels(c *gin.Context) {
 	var body GatewayFetchModelsRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	req := catalog.DiscoveryRequest{
@@ -264,7 +264,7 @@ func (h *HTTPHandler) fetchChannelModels(c *gin.Context) {
 func (h *HTTPHandler) createChannel(c *gin.Context) {
 	var body catalog.SaveChannelInput
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	body.ID = uuid.Nil
@@ -294,7 +294,7 @@ func (h *HTTPHandler) updateChannel(c *gin.Context) {
 	}
 	var body catalog.SaveChannelInput
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	body.ID = id
@@ -344,7 +344,7 @@ func (h *HTTPHandler) addCredential(c *gin.Context) {
 	}
 	var body GatewayAddCredentialRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	var rotateFrom *uuid.UUID
@@ -399,7 +399,7 @@ func (h *HTTPHandler) updateCredential(c *gin.Context) {
 	}
 	var body GatewayUpdateCredentialRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	if err := h.Service.Store.UpdateCredential(c.Request.Context(), channelID, credID, body.Name, body.State, body.Weight, body.MaxConcurrency, body.RPMLimit, body.QuotaGroup); err != nil {
@@ -443,7 +443,7 @@ func (h *HTTPHandler) updateModel(c *gin.Context) {
 	}
 	var body catalog.UpdateLogicalModelInput
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	if err := h.Service.Store.UpdateLogicalModel(c.Request.Context(), id, body); err != nil {
@@ -553,7 +553,7 @@ func (h *HTTPHandler) inferenceChatCompletions(c *gin.Context) {
 	}
 	var req model.CanonicalChatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	if !req.Stream {
@@ -657,7 +657,7 @@ func (h *HTTPHandler) inferenceResponses(c *gin.Context) {
 		Stream          bool            `json:"stream"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	msgs := make([]model.CanonicalMessage, 0, 2)
@@ -725,7 +725,7 @@ func (h *HTTPHandler) inferenceMessages(c *gin.Context) {
 		Stream        bool                     `json:"stream"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	msgs := make([]model.CanonicalMessage, 0, len(body.Messages)+1)
@@ -850,7 +850,7 @@ func (h *HTTPHandler) inferenceEmbeddings(c *gin.Context) {
 		Instruction string          `json:"instruction"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		writeError(c, fmt.Errorf("%w: %v", model.ErrInvalid, err))
+		writeError(c, fmt.Errorf("%w: %w", model.ErrInvalid, err))
 		return
 	}
 	var inputs []string

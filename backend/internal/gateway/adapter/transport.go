@@ -78,7 +78,7 @@ func (e *UpstreamError) Unwrap() error {
 func ValidateTargetURL(rawURL string, allowPrivate bool) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid url: %v", model.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: invalid url: %w", model.ErrInvalid, err)
 	}
 	if u.User != nil {
 		return nil, fmt.Errorf("%w: url must not contain userinfo", model.ErrInvalid)

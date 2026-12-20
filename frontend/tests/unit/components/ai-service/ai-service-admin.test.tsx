@@ -25,8 +25,7 @@ const { AiServiceAdmin } =
   require("@/components/ai-service/ai-service-admin") as typeof import("@/components/ai-service/ai-service-admin");
 const { UnifiedGatewayConsole } =
   require("@/components/ai-service/unified-gateway-console") as typeof import("@/components/ai-service/unified-gateway-console");
-const { request } =
-  require("@/lib/request") as typeof import("@/lib/request");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
 
 type RequestCall = { url: string; method: string; body?: unknown };
 
@@ -297,9 +296,7 @@ describe("Unified AI Gateway Console (BeefTV-style)", () => {
     });
 
     renderWithSWR(<UnifiedGatewayConsole actorID="admin-1" entry="requests" />);
-    expect(
-      await screen.findByText("anthropic/claude-sonnet-4"),
-    ).toBeTruthy();
+    expect(await screen.findByText("anthropic/claude-sonnet-4")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "查看链路" }));
     expect(await screen.findByText("请求链路详情")).toBeTruthy();
     expect(await screen.findByText(/首字 210 ms/)).toBeTruthy();

@@ -284,9 +284,9 @@ func InferCapability(upstreamID, hint string) model.Capability {
 }
 
 // DefaultProtocolFor derives the concrete execution protocol for a channel + capability.
-func DefaultProtocolFor(presetID string, format model.APIFormat, cap model.Capability) model.Protocol {
+func DefaultProtocolFor(presetID string, format model.APIFormat, capability model.Capability) model.Protocol {
 	preset := strings.ToLower(strings.TrimSpace(presetID))
-	switch cap {
+	switch capability {
 	case model.CapabilityEmbedding:
 		if format == model.APIFormatVolcengineArk || preset == "volcengine_ark" {
 			return model.ProtocolArkEmbedding

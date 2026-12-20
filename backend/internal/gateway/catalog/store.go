@@ -52,20 +52,20 @@ type SaveChannelInput struct {
 // ListChannels returns all non-deleted channels with masked credentials and active selected models.
 func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 	var rows []struct {
-		ID            uuid.UUID
-		Slug          string
-		Name          string
-		PresetID      string
-		APIFormat     string
-		BaseURL       string
-		LogoAssetID   *uuid.UUID
-		Enabled       bool
-		SortOrder     int
-		HeadersJSON   []byte
-		RetiredJSON   []byte
-		ExtraConfig   []byte
-		CreatedAt     time.Time
-		UpdatedAt     time.Time
+		ID          uuid.UUID
+		Slug        string
+		Name        string
+		PresetID    string
+		APIFormat   string
+		BaseURL     string
+		LogoAssetID *uuid.UUID
+		Enabled     bool
+		SortOrder   int
+		HeadersJSON []byte
+		RetiredJSON []byte
+		ExtraConfig []byte
+		CreatedAt   time.Time
+		UpdatedAt   time.Time
 	}
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT id, slug, name, preset_id, api_format, base_url, logo_asset_id, enabled,
@@ -204,16 +204,16 @@ func (s *Store) ListChannels(ctx context.Context) ([]model.Channel, error) {
 // GetChannelSecret unseals the active primary credential for a stored channel (used for re-fetching models).
 func (s *Store) GetChannelSecret(ctx context.Context, channelID uuid.UUID) (model.Channel, model.CredentialSecret, error) {
 	var row struct {
-		ID           uuid.UUID
-		Name         string
-		PresetID     string
-		APIFormat    string
-		BaseURL      string
-		HeadersJSON  []byte
-		ExtraConfig  []byte
-		CredID       uuid.UUID
-		KeyID        string
-		Ciphertext   []byte
+		ID          uuid.UUID
+		Name        string
+		PresetID    string
+		APIFormat   string
+		BaseURL     string
+		HeadersJSON []byte
+		ExtraConfig []byte
+		CredID      uuid.UUID
+		KeyID       string
+		Ciphertext  []byte
 	}
 	q := s.db.WithContext(ctx).Raw(`
 		SELECT ch.id, ch.name, ch.preset_id, ch.api_format, ch.base_url, ch.headers_json, ch.extra_config,
@@ -857,11 +857,11 @@ func (s *Store) UnsealCredential(cred model.Credential) (model.CredentialSecret,
 }
 
 // RecordRequestStart inserts an audit row in ai.gateway_request.
-func (s *Store) RecordRequestStart(ctx context.Context, reqID uuid.UUID, scopeID, actorID, projectID, runID *uuid.UUID, origin, idempKey, modelCode string, revID *uuid.UUID, cap model.Capability, stream bool) error {
+func (s *Store) RecordRequestStart(ctx context.Context, reqID uuid.UUID, scopeID, actorID, projectID, runID *uuid.UUID, origin, idempKey, modelCode string, revID *uuid.UUID, capability model.Capability, stream bool) error {
 	return s.db.WithContext(ctx).Exec(`
 		INSERT INTO ai.gateway_request(id, scope_id, actor_id, project_id, run_id, origin, idempotency_key, model_code, revision_id, capability, stream, state)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending')
-	`, reqID, scopeID, actorID, projectID, runID, origin, idempKey, modelCode, revID, string(cap), stream).Error
+	`, reqID, scopeID, actorID, projectID, runID, origin, idempKey, modelCode, revID, string(capability), stream).Error
 }
 
 // RecordAttempt inserts or updates an attempt audit record.
@@ -1101,7 +1101,8 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 	}
 
 	var revID uuid.UUID
-	if q.RowsAffected == 0 {
+	switch {
+	case q.RowsAffected == 0:
 		lmID := uuid.New()
 		revID = uuid.New()
 		icon := presetID
@@ -1122,9 +1123,9 @@ func (s *Store) upsertChannelModelRouteTx(tx *gorm.DB, channelID uuid.UUID, pres
 		`, revID, lmID, string(capSpecJSON), string(defOptsJSON)).Error; err != nil {
 			return err
 		}
-	} else if existing.ActiveRevisionID != nil {
+	case existing.ActiveRevisionID != nil:
 		revID = *existing.ActiveRevisionID
-	} else {
+	default:
 		revID = uuid.New()
 		if err := tx.Exec(`
 			INSERT INTO ai.logical_model_revision(id, logical_model_id, version) VALUES (?, ?, 1)

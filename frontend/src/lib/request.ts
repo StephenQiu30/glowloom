@@ -1,4 +1,9 @@
-import axios, { type AxiosRequestConfig } from "axios";
+import axios, {
+  AxiosError,
+  type AxiosAdapter,
+  type AxiosResponse,
+  type AxiosRequestConfig,
+} from "axios";
 import { developmentResponse } from "./development-transport";
 import {
   captureRequestContext,
@@ -14,8 +19,6 @@ import {
   notifySessionInvalidation,
   recoverSession,
   resolveIdempotencyKey,
-  sessionCancellation,
-  waitForSession,
 } from "./session-context";
 
 export {
@@ -26,7 +29,6 @@ export {
   getScopeGeneration,
   getSessionGeneration,
   notifySessionInvalidation,
-  sessionCancellation,
   setCreationScope,
   setCSRFToken,
   setScopeSwitching,
@@ -35,10 +37,10 @@ export {
   subscribeScopeDenied,
   subscribeSessionInvalidation,
   trackSessionRenewal,
-  waitForSession,
   type RequestContext,
 } from "./session-context";
-export { sseAdapter, type ServerEvent } from "./sse-adapter";
+import { readServerEvents, type ServerEvent } from "./sse-adapter";
+export { type ServerEvent } from "./sse-adapter";
 
 export type RequestOptions = Omit<AxiosRequestConfig, "url"> & {
   /** Emitted by @umijs/openapi for multipart uploads. */
@@ -88,8 +90,9 @@ export const httpClient = axios.create({
 httpClient.interceptors.request.use((config) => {
   if (config.data instanceof FormData) config.headers.delete("Content-Type");
   const method = config.method?.toUpperCase() ?? "GET";
-  const snapshot = (config as typeof config & { identityProof?: RequestSnapshot })
-    .identityProof;
+  const snapshot = (
+    config as typeof config & { identityProof?: RequestSnapshot }
+  ).identityProof;
   if (snapshot?.scope) config.headers.set("X-Creation-Scope", snapshot.scope);
   if (snapshot?.csrf && !READ_METHODS.has(method)) {
     config.headers.set("X-CSRF-Token", snapshot.csrf);
@@ -162,7 +165,8 @@ export async function request<T>(
   }
 
   const publicAuth =
-    PUBLIC_AUTH_PATH.test(url) || (url === "/api/sessions" && method === "POST");
+    PUBLIC_AUTH_PATH.test(url) ||
+    (url === "/api/sessions" && method === "POST");
   const canRecover = sessionRecovery === "auto" && !publicAuth;
   const { signal } = captureRequestContext(
     config.signal as AbortSignal | undefined,
@@ -240,4 +244,70 @@ export async function request<T>(
     }
     throw error;
   }
+}
+
+export function sessionCancellation() {
+  return new axios.CanceledError("identity_or_scope_changed");
+}
+
+export function waitForSession<T>(
+  pending: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return pending;
+  if (signal.aborted) return Promise.reject(new axios.CanceledError());
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(new axios.CanceledError());
+    signal.addEventListener("abort", cancel, { once: true });
+    pending
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", cancel));
+  });
+}
+
+/** Axios adapter that consumes a text/event-stream response while keeping shared interceptors & cancellation. */
+export function sseAdapter(
+  onEvent: (event: ServerEvent) => void,
+): AxiosAdapter {
+  return async (config) => {
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(config.headers.toJSON())) {
+      if (value !== undefined && value !== null) headers[key] = String(value);
+    }
+    const response = await fetch(config.url!, {
+      method: "GET",
+      headers,
+      credentials: "same-origin",
+      signal: config.signal as AbortSignal,
+      redirect: "error",
+    });
+    const result: AxiosResponse = {
+      data: "",
+      status: response.status,
+      statusText: response.statusText,
+      headers: Object.fromEntries(response.headers),
+      config,
+    };
+    if (!response.ok) {
+      result.data = await response
+        .json()
+        .catch(() => ({ code: "event_stream_failed" }));
+      throw new AxiosError(
+        "Event stream failed",
+        undefined,
+        config,
+        undefined,
+        result,
+      );
+    }
+    if (
+      !response.body ||
+      !response.headers.get("content-type")?.startsWith("text/event-stream")
+    ) {
+      throw new Error("Invalid event stream response");
+    }
+
+    await readServerEvents(response.body, onEvent);
+    return result;
+  };
 }

@@ -47,7 +47,7 @@ func TestAdminPresetsAndFetchModelsHTTP(t *testing.T) {
 
 	// 1. GET /api/ai/admin/presets returns BeefTV-aligned provider presets including compatible custom relay.
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/ai/admin/presets", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/ai/admin/presets", nil)
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"compatible"`) || !strings.Contains(rec.Body.String(), `"openrouter"`) {
 		t.Fatalf("unexpected presets response: %d %s", rec.Code, rec.Body.String())
@@ -62,7 +62,7 @@ func TestAdminPresetsAndFetchModelsHTTP(t *testing.T) {
 		"allow_private_network": true,
 	})
 	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodPost, "/api/ai/admin/channels/fetch-models", bytes.NewReader(body))
+	req2 := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/ai/admin/channels/fetch-models", bytes.NewReader(body))
 	req2.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusOK || !strings.Contains(rec2.Body.String(), `"anthropic/claude-sonnet-4"`) {
@@ -71,14 +71,14 @@ func TestAdminPresetsAndFetchModelsHTTP(t *testing.T) {
 
 	// 3. Unversioned inference endpoint (/api/ai/models) is registered and rejects anonymous callers with 401.
 	rec3 := httptest.NewRecorder()
-	r.ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, "/api/ai/models", nil))
+	r.ServeHTTP(rec3, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/ai/models", nil))
 	if rec3.Code != http.StatusUnauthorized || !strings.Contains(rec3.Body.String(), `"integration_grant_invalid"`) {
 		t.Fatalf("expected 401 integration_grant_invalid on /api/ai/models, got %d %s", rec3.Code, rec3.Body.String())
 	}
 
 	// 4. Versioned legacy path (/api/ai/v1/models) must not exist (404).
 	rec4 := httptest.NewRecorder()
-	r.ServeHTTP(rec4, httptest.NewRequest(http.MethodGet, "/api/ai/v1/models", nil))
+	r.ServeHTTP(rec4, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/ai/v1/models", nil))
 	if rec4.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 on versioned /api/ai/v1/models, got %d %s", rec4.Code, rec4.Body.String())
 	}

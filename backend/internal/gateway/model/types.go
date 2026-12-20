@@ -26,6 +26,7 @@ var (
 // Capability identifies the top-level AI modality of a logical model.
 type Capability string
 
+// Supported model capabilities.
 const (
 	CapabilityChat      Capability = "chat"
 	CapabilityEmbedding Capability = "embedding"
@@ -37,6 +38,7 @@ const (
 // APIFormat identifies the provider connection wire family (BeefTV-aligned).
 type APIFormat string
 
+// Channel API formats.
 const (
 	APIFormatOpenAI           APIFormat = "openai"
 	APIFormatAnthropic        APIFormat = "anthropic"
@@ -51,6 +53,7 @@ const (
 // Protocol identifies the exact upstream execution protocol for a route.
 type Protocol string
 
+// Upstream request protocols.
 const (
 	ProtocolOpenAIChat       Protocol = "openai_chat"
 	ProtocolOpenAIResponses  Protocol = "openai_responses"
@@ -76,6 +79,7 @@ const (
 // CredentialState controls credential eligibility in the multi-key pool.
 type CredentialState string
 
+// Credential lifecycle states.
 const (
 	CredentialActive   CredentialState = "active"
 	CredentialDraining CredentialState = "draining"
@@ -85,6 +89,7 @@ const (
 // PricingMode governs how a logical model is priced without blocking activation.
 type PricingMode string
 
+// Logical model pricing modes.
 const (
 	PricingCatalogDefault PricingMode = "catalog_default"
 	PricingPassthrough    PricingMode = "passthrough"
@@ -132,23 +137,23 @@ type ProviderPreset struct {
 
 // CatalogModel represents a discovered or reference-enriched model item.
 type CatalogModel struct {
-	ID                string                 `json:"id"`
-	LogicalCode       string                 `json:"logical_code,omitempty"`
-	DisplayName       string                 `json:"display_name,omitempty"`
-	Capability        Capability             `json:"capability"`
-	Protocol          Protocol               `json:"protocol"`
-	Icon              string                 `json:"icon,omitempty"`
-	ContextWindow     int                    `json:"context_window,omitempty"`
-	MaxOutputTokens   int                    `json:"max_output_tokens,omitempty"`
-	InputModalities   []string               `json:"input_modalities,omitempty"`
-	ReasoningEfforts  []string               `json:"reasoning_efforts,omitempty"`
-	SupportsTools     bool                   `json:"supports_tools,omitempty"`
-	SupportsStreaming bool                   `json:"supports_streaming,omitempty"`
-	Source            string                 `json:"source,omitempty"` // live | curated | manual
-	PriceReference    *PriceSpec             `json:"price_reference,omitempty"`
-	CapabilitySpec    map[string]any         `json:"capability_spec,omitempty"`
-	DefaultOptions    map[string]any         `json:"default_options,omitempty"`
-	Variants          []ChannelModelVariant  `json:"variants,omitempty"`
+	ID                string                `json:"id"`
+	LogicalCode       string                `json:"logical_code,omitempty"`
+	DisplayName       string                `json:"display_name,omitempty"`
+	Capability        Capability            `json:"capability"`
+	Protocol          Protocol              `json:"protocol"`
+	Icon              string                `json:"icon,omitempty"`
+	ContextWindow     int                   `json:"context_window,omitempty"`
+	MaxOutputTokens   int                   `json:"max_output_tokens,omitempty"`
+	InputModalities   []string              `json:"input_modalities,omitempty"`
+	ReasoningEfforts  []string              `json:"reasoning_efforts,omitempty"`
+	SupportsTools     bool                  `json:"supports_tools,omitempty"`
+	SupportsStreaming bool                  `json:"supports_streaming,omitempty"`
+	Source            string                `json:"source,omitempty"` // live | curated | manual
+	PriceReference    *PriceSpec            `json:"price_reference,omitempty"`
+	CapabilitySpec    map[string]any        `json:"capability_spec,omitempty"`
+	DefaultOptions    map[string]any        `json:"default_options,omitempty"`
+	Variants          []ChannelModelVariant `json:"variants,omitempty"`
 }
 
 // PriceSpec stores optional per-million-token or per-unit pricing metadata.
@@ -166,23 +171,23 @@ type PriceSpec struct {
 
 // Channel represents a configured upstream provider connection (BeefTV ModelChannel).
 type Channel struct {
-	ID            uuid.UUID         `json:"id"`
-	Slug          string            `json:"slug"`
-	Name          string            `json:"name"`
-	PresetID      string            `json:"preset_id"`
-	APIFormat     APIFormat         `json:"api_format"`
-	BaseURL       string            `json:"base_url"`
-	LogoAssetID   *uuid.UUID        `json:"logo_asset_id,omitempty"`
-	Enabled       bool              `json:"enabled"`
-	SortOrder     int               `json:"sort_order"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	RetiredModels []string          `json:"retired_models,omitempty"`
-	ExtraConfig   map[string]any    `json:"extra_config,omitempty"`
-	Credentials   []Credential      `json:"credentials,omitempty"`
-	ModelCount    int               `json:"model_count"`
+	ID             uuid.UUID               `json:"id"`
+	Slug           string                  `json:"slug"`
+	Name           string                  `json:"name"`
+	PresetID       string                  `json:"preset_id"`
+	APIFormat      APIFormat               `json:"api_format"`
+	BaseURL        string                  `json:"base_url"`
+	LogoAssetID    *uuid.UUID              `json:"logo_asset_id,omitempty"`
+	Enabled        bool                    `json:"enabled"`
+	SortOrder      int                     `json:"sort_order"`
+	Headers        map[string]string       `json:"headers,omitempty"`
+	RetiredModels  []string                `json:"retired_models,omitempty"`
+	ExtraConfig    map[string]any          `json:"extra_config,omitempty"`
+	Credentials    []Credential            `json:"credentials,omitempty"`
+	ModelCount     int                     `json:"model_count"`
 	SelectedModels []ChannelModelSelection `json:"selected_models,omitempty"`
-	CreatedAt     time.Time         `json:"created_at"`
-	UpdatedAt     time.Time         `json:"updated_at"`
+	CreatedAt      time.Time               `json:"created_at"`
+	UpdatedAt      time.Time               `json:"updated_at"`
 }
 
 // Credential represents one encrypted API key (or AK/SK pair) under a Channel.
@@ -416,20 +421,20 @@ type MediaResponse struct {
 
 // RequestLogRecord is a summary row for the admin Request Log view.
 type RequestLogRecord struct {
-	ID             uuid.UUID        `json:"id"`
-	CreatedAt      time.Time        `json:"created_at"`
-	ModelCode      string           `json:"model_code"`
-	Capability     Capability       `json:"capability"`
-	Origin         string           `json:"origin"`
-	Stream         bool             `json:"stream"`
-	State          string           `json:"state"`
-	ChargedCredits int64            `json:"charged_credits"`
-	ErrorCode      string           `json:"error_code,omitempty"`
-	ErrorMessage   string           `json:"error_message,omitempty"`
-	TotalLatencyMS int              `json:"total_latency_ms"`
-	AttemptCount   int              `json:"attempt_count"`
-	Channels       string           `json:"channels"`
-	Attempts       []AttemptRecord  `json:"attempts,omitempty"`
+	ID             uuid.UUID       `json:"id"`
+	CreatedAt      time.Time       `json:"created_at"`
+	ModelCode      string          `json:"model_code"`
+	Capability     Capability      `json:"capability"`
+	Origin         string          `json:"origin"`
+	Stream         bool            `json:"stream"`
+	State          string          `json:"state"`
+	ChargedCredits int64           `json:"charged_credits"`
+	ErrorCode      string          `json:"error_code,omitempty"`
+	ErrorMessage   string          `json:"error_message,omitempty"`
+	TotalLatencyMS int             `json:"total_latency_ms"`
+	AttemptCount   int             `json:"attempt_count"`
+	Channels       string          `json:"channels"`
+	Attempts       []AttemptRecord `json:"attempts,omitempty"`
 }
 
 // AttemptRecord captures one concrete upstream attempt under a RequestLogRecord.

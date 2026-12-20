@@ -130,9 +130,9 @@ export function UnifiedGatewayConsole({
 
   // Editor dialogs & sheets
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editingChannel, setEditingChannel] = useState<
-    API.Channel | undefined
-  >(undefined);
+  const [editingChannel, setEditingChannel] = useState<API.Channel | undefined>(
+    undefined,
+  );
   const [credChannel, setCredChannel] = useState<API.Channel | undefined>(
     undefined,
   );
@@ -160,7 +160,14 @@ export function UnifiedGatewayConsole({
 
   const requestsQuery = useSWR(
     entry === "requests"
-      ? ["gw-requests", actorID, gen, reqIDQuery, reqModelFilter, reqStateFilter]
+      ? [
+          "gw-requests",
+          actorID,
+          gen,
+          reqIDQuery,
+          reqModelFilter,
+          reqStateFilter,
+        ]
       : null,
     async () =>
       (
@@ -174,8 +181,11 @@ export function UnifiedGatewayConsole({
   );
 
   const presets = presetsQuery.data ?? [];
-  const channels = channelsQuery.data ?? [];
-  const models = modelsQuery.data ?? [];
+  const channels = useMemo(
+    () => channelsQuery.data ?? [],
+    [channelsQuery.data],
+  );
+  const models = useMemo(() => modelsQuery.data ?? [], [modelsQuery.data]);
   const requests = requestsQuery.data ?? [];
 
   const filteredChannels = useMemo(() => {
@@ -290,7 +300,7 @@ export function UnifiedGatewayConsole({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="relative min-w-60 flex-1 sm:max-w-sm">
-              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -316,23 +326,21 @@ export function UnifiedGatewayConsole({
           </div>
 
           {channelsQuery.isLoading ? (
-            <div className="text-muted-foreground flex items-center justify-center py-16 text-sm">
+            <div className="flex items-center justify-center py-16 text-sm text-muted-foreground">
               <Loader2 className="mr-2 size-4 animate-spin" />
               正在加载供应商配置…
             </div>
           ) : filteredChannels.length === 0 ? (
             <Card>
               <CardHeader className="items-center py-12 text-center">
-                <Layers className="text-muted-foreground mb-2 size-8" />
+                <Layers className="mb-2 size-8 text-muted-foreground" />
                 <CardTitle className="text-base">尚未接入任何供应商</CardTitle>
                 <CardDescription>
-                  支持 OpenRouter、OpenAI、Anthropic、Google Gemini、DeepSeek、火山方舟及任意 OpenAI 兼容中转，填 API Key 勾选模型即可使用。
+                  支持 OpenRouter、OpenAI、Anthropic、Google
+                  Gemini、DeepSeek、火山方舟及任意 OpenAI 兼容中转，填 API Key
+                  勾选模型即可使用。
                 </CardDescription>
-                <Button
-                  type="button"
-                  className="mt-4"
-                  onClick={openAddChannel}
-                >
+                <Button type="button" className="mt-4" onClick={openAddChannel}>
                   <Plus className="mr-1.5 size-4" />
                   立即添加供应商
                 </Button>
@@ -383,7 +391,7 @@ export function UnifiedGatewayConsole({
                         {activeCreds.slice(0, 2).map((cr) => (
                           <code
                             key={cr.id}
-                            className="bg-muted rounded px-1.5 py-0.5 text-[11px]"
+                            className="rounded bg-muted px-1.5 py-0.5 text-[11px]"
                           >
                             ••••{cr.key_last4 || "****"}
                           </code>
@@ -412,7 +420,7 @@ export function UnifiedGatewayConsole({
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="text-destructive hover:text-destructive ml-auto"
+                          className="ml-auto text-destructive hover:text-destructive"
                           onClick={() => setDeletingChannel(ch)}
                         >
                           <Trash2 className="mr-1 size-3.5" />
@@ -434,7 +442,7 @@ export function UnifiedGatewayConsole({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-56">
-                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -495,7 +503,7 @@ export function UnifiedGatewayConsole({
                   <TableRow>
                     <TableCell
                       colSpan={6}
-                      className="text-muted-foreground py-12 text-center"
+                      className="py-12 text-center text-muted-foreground"
                     >
                       正在加载统一模型列表…
                     </TableCell>
@@ -504,9 +512,10 @@ export function UnifiedGatewayConsole({
                   <TableRow>
                     <TableCell
                       colSpan={6}
-                      className="text-muted-foreground py-12 text-center"
+                      className="py-12 text-center text-muted-foreground"
                     >
-                      暂无已接入模型，请点击右上角「添加供应商」填写 API Key 并勾选模型。
+                      暂无已接入模型，请点击右上角「添加供应商」填写 API Key
+                      并勾选模型。
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -519,7 +528,7 @@ export function UnifiedGatewayConsole({
                         <TableCell>
                           <div className="min-w-0">
                             <div className="font-medium">{m.name}</div>
-                            <code className="text-muted-foreground text-xs">
+                            <code className="text-xs text-muted-foreground">
                               {m.code}
                             </code>
                           </div>
@@ -534,7 +543,7 @@ export function UnifiedGatewayConsole({
                         <TableCell>
                           <div className="flex flex-wrap gap-1.5">
                             {activeRoutes.length === 0 ? (
-                              <span className="text-muted-foreground text-xs">
+                              <span className="text-xs text-muted-foreground">
                                 无可用渠道
                               </span>
                             ) : (
@@ -551,7 +560,7 @@ export function UnifiedGatewayConsole({
                           </div>
                         </TableCell>
                         <TableCell>
-                          <span className="text-muted-foreground text-xs">
+                          <span className="text-xs text-muted-foreground">
                             {m.pricing_mode
                               ? (pricingModeLabels[m.pricing_mode] ??
                                 m.pricing_mode)
@@ -653,7 +662,7 @@ export function UnifiedGatewayConsole({
                   <TableRow>
                     <TableCell
                       colSpan={8}
-                      className="text-muted-foreground py-12 text-center"
+                      className="py-12 text-center text-muted-foreground"
                     >
                       正在加载请求记录…
                     </TableCell>
@@ -662,7 +671,7 @@ export function UnifiedGatewayConsole({
                   <TableRow>
                     <TableCell
                       colSpan={8}
-                      className="text-muted-foreground py-12 text-center"
+                      className="py-12 text-center text-muted-foreground"
                     >
                       暂无调用记录
                     </TableCell>
@@ -713,7 +722,9 @@ export function UnifiedGatewayConsole({
                           variant="ghost"
                           size="sm"
                           disabled={detailLoading || !row.id}
-                          onClick={() => row.id && void openRequestDetail(row.id)}
+                          onClick={() =>
+                            row.id && void openRequestDetail(row.id)
+                          }
                         >
                           查看链路
                         </Button>
@@ -753,6 +764,7 @@ export function UnifiedGatewayConsole({
       />
 
       <ModelRoutesSheet
+        key={editingModel?.id}
         model={editingModel}
         open={Boolean(editingModel)}
         onOpenChange={(v) => {
@@ -822,11 +834,11 @@ export function UnifiedGatewayConsole({
                 </div>
               </div>
               {selectedRequest.error_message && (
-                <div className="border-destructive/40 bg-destructive/5 rounded-lg border p-3 text-xs">
+                <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs">
                   <div className="font-medium">
                     错误：{selectedRequest.error_code}
                   </div>
-                  <p className="text-muted-foreground mt-1 break-all">
+                  <p className="mt-1 break-all text-muted-foreground">
                     {selectedRequest.error_message}
                   </p>
                 </div>
@@ -844,13 +856,17 @@ export function UnifiedGatewayConsole({
                         {att.protocol})
                       </span>
                       <Badge variant="outline" className="text-[11px]">
-                        {att.state ? (stateLabels[att.state] ?? att.state) : "—"}
+                        {att.state
+                          ? (stateLabels[att.state] ?? att.state)
+                          : "—"}
                       </Badge>
                     </div>
                     <div className="text-muted-foreground">
                       上游模型：<code>{att.resolved_upstream_model}</code> ·
                       耗时 {att.latency_ms} ms
-                      {(att.ttft_ms ?? 0) > 0 ? ` · 首字 ${att.ttft_ms} ms` : ""}
+                      {(att.ttft_ms ?? 0) > 0
+                        ? ` · 首字 ${att.ttft_ms} ms`
+                        : ""}
                     </div>
                     {att.usage && (
                       <div className="text-muted-foreground">
@@ -860,7 +876,7 @@ export function UnifiedGatewayConsole({
                       </div>
                     )}
                     {att.failure_message && (
-                      <div className="text-destructive break-all">
+                      <div className="break-all text-destructive">
                         {att.failure_code}: {att.failure_message}
                       </div>
                     )}
