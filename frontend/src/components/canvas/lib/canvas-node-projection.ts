@@ -14,8 +14,8 @@ type Row = ServiceGraph["nodes"][number];
 const shared = (dto: API.DocumentDTO) => dto as unknown as ServiceDocument;
 
 // A composer edit or a generated asset has one explicit destination.
-// Use the same adapter as a full write. Keep the history frame complete
-// and pass only the two matching, non-structural rows to the Yjs diff.
+// Only pass the two matching, non-structural rows to Yjs. Its undo
+// manager records the field change without retaining the rest of the graph.
 export function nodeEdit(
   snapshot: Snapshot,
   base: API.DocumentDTO,
@@ -38,13 +38,9 @@ export function nodeEdit(
     target.edges?.length
   )
     return;
-  const after = serviceSnapshot(shared(target));
-  const nodes = replaceNodeRows<Row>(snapshot.graph.nodes, after.graph.nodes);
-  if (!nodes) return;
   return {
     before: serviceSnapshot(shared(source)),
-    after,
-    history: { ...snapshot, graph: { ...snapshot.graph, nodes } },
+    after: serviceSnapshot(shared(target)),
   };
 }
 

@@ -606,7 +606,6 @@ export class CanvasYjsLiveSession {
   private historyFrame: {
     before: ReturnType<typeof serviceSnapshot>;
     after: ReturnType<typeof serviceSnapshot>;
-    initialMoves?: Positions;
   } | null = null;
   private dto: API.DocumentDTO | null = null;
   private rendered: API.DocumentDTO | null = null;
@@ -2876,40 +2875,12 @@ export class CanvasYjsLiveSession {
   private bindHistory(session: Session) {
     this.undoManager = canvasUndoManager(session.doc);
     this.undoManager.captureTransaction = () => this.editingTimeline === null;
-    const recordFrame = ({
-      stackItem,
-    }: {
-      stackItem: { meta: Map<unknown, unknown> };
-    }) => {
-      if (!this.historyFrame) return;
-      const previous = stackItem.meta.get(
-        "canvas-frame",
-      ) as typeof this.historyFrame;
-      // Yjs owns undo. Full before/after guards are only needed if an
-      // action could remove an object another collaborator has edited.
-      // Remember the first coordinates in case a delete is coalesced
-      // into this move's 500 ms capture window.
-      const initial = stackItem.meta.get("canvas-move-start") as
-        Map<string, CanvasNodeData["position"]> | undefined;
-      if (!previous && this.historyFrame.initialMoves) {
-        const start = initial ?? new Map();
-        for (const [id, position] of this.historyFrame.initialMoves)
-          if (!start.has(id)) start.set(id, position);
-        stackItem.meta.set("canvas-move-start", start);
-        return;
-      }
-      if (initial) stackItem.meta.delete("canvas-move-start");
-      stackItem.meta.set("canvas-frame", {
-        before:
-          previous?.before ??
-          (initial
-            ? moveSnapshotNodes(this.historyFrame.before, initial)
-            : this.historyFrame.before),
-        after: this.historyFrame.after,
-      });
-    };
-    this.undoManager.on("stack-item-added", recordFrame);
-    this.undoManager.on("stack-item-updated", recordFrame);
+    // Only structural commands can remove a collaborator's dependencies.
+    // Ordinary Yjs history should not retain two entire graphs per edit.
+    this.undoManager.on("stack-item-added", ({ stackItem }) => {
+      if (this.historyFrame)
+        stackItem.meta.set("canvas-frame", this.historyFrame);
+    });
   }
   private settleVersionRead(packet: Packet, error?: Error) {
     const id = packet.op_id;
@@ -3880,12 +3851,7 @@ export class CanvasYjsLiveSession {
       return this.change(state, true);
     const edit = nodeEdit(projection.snapshot, rendered, state, slot);
     if (!edit) return this.change(state, true);
-    this.historyFrame = { before: projection.snapshot, after: edit.history };
-    try {
-      session.change(edit.after, edit.before, renderedWriteBase.commitSeq);
-    } finally {
-      this.historyFrame = null;
-    }
+    session.change(edit.after, edit.before, renderedWriteBase.commitSeq);
   }
 
   /** Pointer release may race a previous acknowledgement. Only an isolated
@@ -3918,7 +3884,6 @@ export class CanvasYjsLiveSession {
     )
       return false;
     const moves = new Map<string, CanvasNodeData["position"]>();
-    const initialMoves = new Map<string, CanvasNodeData["position"]>();
     for (let i = 0; i < state.nodes.length; i++) {
       const node = state.nodes[i];
       const original = graph.nodes[i];
@@ -3929,10 +3894,8 @@ export class CanvasYjsLiveSession {
       if (node.position === original.position) continue;
       const { x, y } = node.position;
       if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-      if (x !== original.position.x || y !== original.position.y) {
+      if (x !== original.position.x || y !== original.position.y)
         moves.set(node.id, { x, y });
-        initialMoves.set(node.id, { ...original.position });
-      }
     }
     if (!moves.size) return false;
     const before = projection.snapshot;
@@ -3941,12 +3904,10 @@ export class CanvasYjsLiveSession {
     // as an unfinished gesture before the node acquires pointer capture.
     this.gesture = false;
     this.committingMove = true;
-    this.historyFrame = { before, after, initialMoves };
     try {
       if (!session.moveNodes(moves, base?.commitSeq))
         session.change(after, before, base?.commitSeq);
     } finally {
-      this.historyFrame = null;
       this.committingMove = false;
     }
     // Keep both projections at the same optimistic position until the next
@@ -4122,12 +4083,7 @@ export class CanvasYjsLiveSession {
       );
       currentGraph();
       if (this.gesture) throw problem("画布正在编辑，请稍后重试");
-      this.undoManager?.stopCapturing();
-      try {
-        this.withEditorHistoryFrame(after, admit);
-      } finally {
-        this.undoManager?.stopCapturing();
-      }
+      this.withEditorHistoryFrame(after, admit);
       this.render();
       this.schedule();
       const derivedIDs = new Set(images.map((image) => image.id));
@@ -4189,11 +4145,26 @@ export class CanvasYjsLiveSession {
     after: ReturnType<typeof serviceSnapshot>,
     apply: () => void,
   ) {
-    this.historyFrame = { before: this.session!.snapshot, after };
+    const before = this.session!.snapshot;
+    // Restoration must match one accepted deletion, including the exact
+    // placement at deletion time. Keep the entire graph command together
+    // and never merge it with an adjacent drag, edit or second deletion.
+    const structural = (["nodes", "connections"] as const).some((key) => {
+      const next = after.graph[key];
+      const prior = before.graph[key];
+      return (
+        prior.length !== next.length ||
+        prior.some((item, index) => item.id !== next[index].id)
+      );
+    });
+    if (!structural) return apply();
+    this.undoManager?.stopCapturing();
+    this.historyFrame = { before, after };
     try {
       apply();
     } finally {
       this.historyFrame = null;
+      this.undoManager?.stopCapturing();
     }
   }
 
@@ -4461,23 +4432,10 @@ export class CanvasYjsLiveSession {
     )
       throw problem("名称需为1至128个字符");
     const before = this.session.snapshot;
-    this.historyFrame = { before, after: { ...before, title: value } };
-    try {
-      if (writeBase && writeBase.epoch !== this.session.head.epoch)
-        this.session.retainRejectedChange(
-          this.historyFrame.after,
-          before,
-          "EPOCH_CHANGED",
-        );
-      else
-        this.session.change(
-          this.historyFrame.after,
-          before,
-          writeBase?.commitSeq,
-        );
-    } finally {
-      this.historyFrame = null;
-    }
+    const after = { ...before, title: value };
+    if (writeBase && writeBase.epoch !== this.session.head.epoch)
+      this.session.retainRejectedChange(after, before, "EPOCH_CHANGED");
+    else this.session.change(after, before, writeBase?.commitSeq);
     this.schedule();
   };
   async applyRecovery(

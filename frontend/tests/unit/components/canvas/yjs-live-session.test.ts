@@ -6225,8 +6225,9 @@ it.each(["按住期间", "连续松手后"])(
   },
 );
 
-it("同一撤销分组先移动再删除，撤销恢复初始位置，重做不会把本人的移动识别成他人编辑", async () => {
-  const { client, nodeID } = setup(true);
+it("快速移动后立即删除，先撤销到已保存的落点，再撤销移动，重做仍可删除", async () => {
+  const fixture = setup(true);
+  const { client, nodeID } = fixture;
   await retryAssertion(() =>
     expect(client.getSnapshot().document).not.toBeNull(),
   );
@@ -6247,6 +6248,7 @@ it("同一撤销分组先移动再删除，撤销恢复初始位置，重做不�
   };
   move(20);
   move(45);
+  await acceptInputUpdate(fixture);
   const state = client.getSnapshot().document!;
   client.change(
     {
@@ -6260,9 +6262,41 @@ it("同一撤销分组先移动再删除，撤销恢复初始位置，重做不�
     client.getSnapshot().document!.nodes.find((node) => node.id === nodeID);
   expect(current()).toBeUndefined();
   client.history("undo");
+  expect(current()?.position).toEqual({ x: 45, y: 15 });
+  client.history("undo");
   expect(current()?.position.x).toBe(0);
   client.history("redo");
+  expect(current()?.position).toEqual({ x: 45, y: 15 });
+  client.history("redo");
   expect(current()).toBeUndefined();
+});
+
+it("相邻两次删除各自撤销，不合并不同删除回执的恢复对象", async () => {
+  const { client } = setup(true);
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
+  const nodes = () => client.getSnapshot().document!.nodes;
+  const original = nodes().map((node) => node.id);
+  for (const id of original) {
+    const state = client.getSnapshot().document!;
+    client.change(
+      { ...state, nodes: nodes().filter((node) => node.id !== id) },
+      true,
+    );
+  }
+  expect(nodes()).toHaveLength(0);
+  client.rename("新标题");
+  client.history("undo");
+  expect(nodes()).toHaveLength(0);
+  client.history("undo");
+  expect(nodes().map((node) => node.id)).toEqual([original[1]]);
+  client.history("undo");
+  expect(
+    nodes()
+      .map((node) => node.id)
+      .sort(),
+  ).toEqual(original.sort());
 });
 
 it("生成通知只带节点与序号，合并到光标包，仅发给支持的服务", async () => {
