@@ -311,6 +311,7 @@ func (s *chapterStudio) assembleTen(t *testing.T, path string, choice app.Episod
 	}
 	s.request(t, path+"/timeline", choice, &cut, 200)
 	require.NotEmpty(t, cut.Digest)
+	beforeCut := s.state(t)
 	choice.Digest = cut.Digest
 	s.request(t, path+"/timeline", choice, &cut, 200)
 	require.NotNil(t, cut.TimelineNodeID)
@@ -320,6 +321,21 @@ func (s *chapterStudio) assembleTen(t *testing.T, path string, choice app.Episod
 	require.Equal(t, cut.TimelineNodeID, saved.TimelineNodeID)
 	require.Equal(t, cut.ExportRevision, saved.ExportRevision)
 	require.Len(t, saved.Shots, len(takes))
+	afterCut := s.state(t)
+	timeline := episodeNode(t, afterCut, *saved.TimelineNodeID)
+	require.NotNil(t, timeline.Width)
+	require.NotNil(t, timeline.Height)
+	require.Equal(t, 1200.0, *timeline.Width)
+	require.Equal(t, 208.0, *timeline.Height)
+	require.Len(t, afterCut.CommandDocument.Nodes, len(beforeCut.CommandDocument.Nodes)+1)
+	for _, n := range beforeCut.CommandDocument.Nodes {
+		require.Equal(t, n, episodeNode(t, afterCut, n.ID))
+		require.NotNil(t, n.Width)
+		require.NotNil(t, n.Height)
+		if n.X < timeline.X+*timeline.Width && timeline.X < n.X+*n.Width {
+			require.True(t, n.Y+*n.Height <= timeline.Y || timeline.Y+*timeline.Height <= n.Y, "timeline overlaps %s", n.Title)
+		}
+	}
 	for i, shot := range saved.Shots {
 		require.Equal(t, live.Shots[i].NodeID, shot.NodeID)
 		require.NotNil(t, shot.AssetID)

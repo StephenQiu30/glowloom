@@ -2,7 +2,6 @@ package aigateway
 
 import (
 	"context"
-	"database/sql"
 	"strconv"
 	"time"
 
@@ -16,12 +15,15 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
 // Wallet projects the one new account and event log into the existing workbench display contract.
 func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid.UUID, limit int) (billing.WalletView, error) {
-	out := billing.WalletView{Enabled: true, RestrictedCredits: "0", Entries: []billing.WalletEntry{}}
-	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var out billing.WalletView
+	err := db.ReadSnapshot(ctx, r.DB, func(tx *gorm.DB) error {
+		// Concurrent session refresh may invalidate the snapshot. Recheck access and rebuild the page together.
+		out = billing.WalletView{Enabled: true, RestrictedCredits: "0", Entries: []billing.WalletEntry{}}
 		if err := ReadAuthority(ctx, tx, a, a.ScopeID, uuid.Nil, false); err != nil {
 			return err
 		}
@@ -106,8 +108,11 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 			out.Entries = append(out.Entries, item)
 		}
 		return nil
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
-	return out, err
+	})
+	if err != nil {
+		return billing.WalletView{}, err
+	}
+	return out, nil
 }
 
 // PersonalCreditActivity always resolves the actor's personal payer, including when viewing a team.

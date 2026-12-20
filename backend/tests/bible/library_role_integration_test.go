@@ -7,11 +7,66 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	biblewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/bible"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
+	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	graph "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
+
+func TestLibraryRoleCanvasPlacesSubjectAfterResizedCard(t *testing.T) {
+	db, owner := deletionDatabase(t)
+	actor, project := bibleActorProject(t, owner)
+	ctx := t.Context()
+	media := func(tx *gorm.DB) canvasapp.MediaReader {
+		return bibleLegacyMedia(mediaapp.NewAssetQuery(bibleFixtureMediaStore(tx)))
+	}
+	canvas := canvasfixture.NewService(bibleFixtureCanvasStore(db, media))
+	doc, err := canvas.Create(ctx, actor, project, uuid.NewString(), canvasapp.CreateInput{Name: "角色排版"})
+	require.NoError(t, err)
+	w, h, text := 712.0, 448.0, "动作设计"
+	old := graph.Node{
+		ID: uuid.New(), Title: "角色说明", NodeType: graph.NodeTypeText, NodeAction: graph.NodeActionResource,
+		X: -95, Y: -160, Width: &w, Height: &h, Config: graph.NodeConfig{Text: &text},
+	}
+	before, err := canvas.Edit(ctx, actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{
+		ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: doc.Revision,
+		Operations: canvasfixture.Nodes([]graph.Node{old}),
+	})
+	require.NoError(t, err)
+	store := deletionStore(db)
+	runtime := canvasfixture.RuntimeClient(t)
+	store.WithLibraryRoleCanvas(func(tx *gorm.DB) app.LibraryRoleCanvas {
+		return biblewire.NewLibraryRoleCanvas(tx, media, runtime)
+	})
+	created, err := app.NewService(store, time.Now).Change(ctx, bibleActor(actor), app.Command{
+		ProjectID: project, Key: uuid.New(), RequestID: uuid.New(),
+		Kind: domain.KindCharacter, Action: app.CreateLibraryRole,
+		LibraryRole: &app.LibraryRoleInput{Source: "canvas", CanvasID: doc.ID},
+	})
+	require.NoError(t, err)
+	after, err := canvas.Get(ctx, actor, doc.ID)
+	require.NoError(t, err)
+	require.Len(t, after.Nodes, 2)
+	for _, n := range after.Nodes {
+		if n.ID == old.ID {
+			require.Equal(t, before.Nodes[0], n)
+			continue
+		}
+		require.Equal(t, created.EntryID, n.ID)
+		require.Equal(t, old.X+w+120, n.X)
+		require.Equal(t, old.Y, n.Y)
+		require.NotNil(t, n.Width)
+		require.NotNil(t, n.Height)
+		require.Equal(t, 352.0, *n.Width)
+		require.Equal(t, 352.0, *n.Height)
+	}
+}
 
 type roleCanvasFixture struct {
 	err error

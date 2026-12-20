@@ -10,7 +10,12 @@ export function prepareCanvasMentions(
   body: PromptDraft,
   canvas?: CanvasMentionContext,
   attached: readonly CanvasMentionSource[] = [],
-): { input: PromptDraft; pin?: CanvasSelection; error?: string } {
+): {
+  input: PromptDraft;
+  pin?: CanvasSelection;
+  referenceOnly?: boolean;
+  error?: string;
+} {
   // Only project live selections into the submitted copy. Do not rewrite the
   // editor or its undo history when selection changes outside the composer.
   const draft: PromptDraft =
@@ -45,7 +50,11 @@ export function prepareCanvasMentions(
   if (!mentions.length) return { input: draft };
   if (!canvas || mentions.some((m) => m.attrs.canvasID !== canvas.canvasID))
     return { input: draft, error: "请移除其他画布的节点引用。" };
-  if (!canvas.synced || !canvas.revision)
+  if (
+    !canvas.synced ||
+    !/^[1-9]\d*$/.test(canvas.revision) ||
+    !/^\d+$/.test(canvas.commitSeq)
+  )
     return { input: draft, error: "等待画布同步后即可发送节点引用。" };
   const current = new Map(canvas.nodes.map((node) => [node.id, node]));
   const ids = [...new Set(mentions.map((m) => m.attrs.nodeID))];
@@ -80,6 +89,13 @@ export function prepareCanvasMentions(
   );
   return {
     input: { ...draft, document: { ...draft.document, content } },
+    // Node names are untrusted labels. Preserve the distinction from user text
+    // before flattening the editor atoms for the Go prompt contract.
+    referenceOnly:
+      !draft.references.length &&
+      !draft.document.content.some((p) =>
+        p.content?.some((item) => item.type === "text" && item.text.trim()),
+      ),
     pin: {
       canvas_id: canvas.canvasID,
       revision: canvas.revision,

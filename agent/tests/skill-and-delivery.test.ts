@@ -10,6 +10,7 @@ import {DeliveryRegistryService} from '../src/modules/delivery/delivery-registry
 import {DbSkillProvider} from '../src/modules/skill/providers/db-skill.provider.js';
 import {FsSkillProvider} from '../src/modules/skill/providers/fs-skill.provider.js';
 import {SkillParserService} from '../src/modules/skill/skill-parser.service.js';
+import {resolveAdmissionSkills} from '../src/modules/skill/skill-admission.service.js';
 import {DynamicSkillRegistryService} from '../src/modules/skill/skill-registry.service.js';
 import {buildBuiltinSkillSyncRecords} from '../src/modules/skill/skill-sync.cli.js';
 import type {
@@ -20,6 +21,39 @@ import type {
 describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
   const parser = new SkillParserService();
   const builtinDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY);
+
+  it('orders the five canvas modes from the catalog and admits exactly the pinned resources', async () => {
+    const registry = new DynamicSkillRegistryService({
+      localProvider: new FsSkillProvider([builtinDir], 'builtin', parser),
+      localOverride: true,
+    });
+    const shortcuts = (await registry.catalog({entry: 'canvas'})).slice(0, 5);
+    expect(shortcuts.map(s => s.title)).toEqual([
+      '视频反解',
+      '剧本资产一站成片',
+      '电影广告全能导演',
+      '角色四视图',
+      '微表情导演',
+    ]);
+    const chat = await registry.catalog({entry: 'chat'});
+    const admit = (name: string, digest: string) =>
+      resolveAdmissionSkills({
+        registry,
+        projectId: 'project',
+        goal: '请根据我提供的素材提出方案。',
+        manifest: {skills: [], builtin_skills: [{name, digest}]},
+        loadPrivate: async () => [],
+      });
+    for (const {name, digest} of shortcuts) {
+      expect(chat.some(item => item.name === name)).toBe(false);
+      const result = await admit(name, digest);
+      expect(result.skills.map(skill => skill.name)).toEqual([name]);
+      expect(result.skills[0]?.digest).toBe(digest);
+    }
+    await expect(
+      admit(shortcuts[0]!.name, shortcuts[1]!.digest),
+    ).rejects.toThrow();
+  });
 
   it('loads all builtin resources/skills packages including migrated capability skills without capabilities/', async () => {
     const provider = new FsSkillProvider([builtinDir], 'builtin', parser);

@@ -314,6 +314,37 @@ it("keeps history pages separate from the new conversation landing", () => {
   expect(screen.queryByRole("button", { name: /试一试/ })).toBeNull();
 });
 
+it("画布欢迎区按目录展示前五个可用技能，点击只固定版本并保留正文", () => {
+  const available = Array.from({ length: 6 }, (_, i) => ({
+    ...featured,
+    skill_id: String(i),
+    name: `模式 ${i}`,
+    builtin_name: `canvas-method-${i}`,
+  }));
+  const c = setup({
+    skills: [{ ...featured, enabled: false }, ...available],
+    settings: { skills: [] },
+  });
+  render(<ConversationWorkspace {...props} panel="canvas" />);
+  expect(
+    screen.getByRole("heading", { name: "探索更多专业创作模式" }),
+  ).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: /模式 \d/ })).toHaveLength(5);
+  expect(screen.queryByRole("button", { name: "模式 5" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "模式 4" }));
+  expect(c.changeSettings).toHaveBeenCalledWith({
+    skills: [
+      expect.objectContaining({
+        builtin_name: "canvas-method-4",
+        resource_hash: featured.resource_hash,
+        version: featured.version,
+      }),
+    ],
+  });
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+});
+
 it("画布欢迎入口使用项目热加载的技能版本", () => {
   const c = setup({ skills: [{ ...featured, name: "刚发布的摄影方法" }] });
   render(<ConversationWorkspace {...props} panel="canvas" />);

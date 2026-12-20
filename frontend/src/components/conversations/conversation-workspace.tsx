@@ -34,6 +34,7 @@ import { CircleAlert } from "lucide-react";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { ConversationMessageSkeleton } from "@/components/layout/loading-state";
 import { Button } from "@/components/ui/button";
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import { PersonalMemoryDialog } from "./personal-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
@@ -175,7 +176,7 @@ export function ConversationWorkspace({
         .filter((item, i, all) => all.indexOf(item) === i)
     : !hasMessages &&
         (homeGeneration || panel === "canvas" || options.generationKind)
-      ? choices.slice(0, 4)
+      ? choices.slice(0, panel === "canvas" ? 5 : 4)
       : [];
   const [memory, setMemory] = useState<{
     project: string;
@@ -323,7 +324,8 @@ export function ConversationWorkspace({
       role="group"
       aria-label="推荐技能"
       className={cn(
-        "mt-3 flex gap-2",
+        "flex gap-2",
+        (panel !== "canvas" || showNext) && "mt-3",
         homeGeneration
           ? "[scrollbar-width:none] justify-center-safe overflow-x-auto overscroll-x-contain [&>button]:shrink-0"
           : "flex-wrap justify-center",
@@ -342,6 +344,7 @@ export function ConversationWorkspace({
             className={cn(
               "rounded-full px-3.5 max-md:min-h-11",
               !selected &&
+                panel !== "canvas" &&
                 "bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
             aria-pressed={selected}
@@ -358,7 +361,7 @@ export function ConversationWorkspace({
               composer.current?.focusPrompt();
             }}
           >
-            <span>
+            <span className="truncate">
               <span aria-hidden="true">/ </span>
               {skill.name || "创作技能"}
             </span>
@@ -529,10 +532,14 @@ export function ConversationWorkspace({
             {skillSuggestions}
           </div>
         ) : panel === "canvas" && skillSuggestions ? (
-          <div className="canvas-conversation-welcome">
-            <h3>探索更多专业创作模式</h3>
+          <Empty className="canvas-conversation-welcome">
+            <EmptyHeader>
+              <EmptyTitle>
+                <h3>探索更多专业创作模式</h3>
+              </EmptyTitle>
+            </EmptyHeader>
             {skillSuggestions}
-          </div>
+          </Empty>
         ) : panel && panelEmptyMessage === null ? (
           <div className="flex-1" />
         ) : panel && authorized && panelEmptyMessage ? (

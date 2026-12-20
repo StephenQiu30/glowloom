@@ -1,8 +1,9 @@
+import { adjacentNodeCenter } from "./canvas-work-area.ts";
 import { emptyLayerBoard, withLayerBoard } from "../layers/layer-document";
 import { migrateDirectorDocument } from "../director/director-workspaces.ts";
 import { emptyDirectorConfig } from "../director/director-model.ts";
 import { emptyTimelineConfig } from "../timeline/timeline-model.ts";
-import { getNodeSpec, NODE_DEFAULT_SIZE } from "../constants/canvas.ts";
+import { getNodeSpec, NODE_SPECS } from "../constants/canvas.ts";
 import { semanticNodeTitles } from "./canvas-node-defaults.ts";
 import { nodeSizeFromRatio } from "./canvas-node-size.ts";
 import type { AiConfig } from "@/components/canvas/runtime/store/use-config-store";
@@ -27,16 +28,15 @@ export function connectedNodeCenter(
     placement?: "adjacent";
   },
   source?: CanvasNodeData,
+  occupied: readonly CanvasNodeData[] = [],
 ): Position {
   if (pending.placement !== "adjacent" || !source) return pending.position;
-  const spec = getNodeSpec(type);
-  return {
-    x:
-      pending.connection.handleType === "source"
-        ? source.position.x + source.width + 60 + spec.width / 2
-        : source.position.x - 60 - spec.width / 2,
-    y: source.position.y + source.height / 2,
-  };
+  return adjacentNodeCenter(
+    source,
+    getNodeSpec(type),
+    pending.connection.handleType === "source",
+    occupied,
+  );
 }
 
 export function createCanvasNode(
@@ -180,8 +180,8 @@ export function applyNodeConfigPatch(
   const next = { ...node, metadata: { ...node.metadata, ...safePatch } };
   const spec =
     node.type === CanvasNodeType.Video
-      ? NODE_DEFAULT_SIZE[CanvasNodeType.Video]
-      : NODE_DEFAULT_SIZE[CanvasNodeType.Image];
+      ? NODE_SPECS[CanvasNodeType.Video]
+      : NODE_SPECS[CanvasNodeType.Image];
   const size =
     typeof safePatch.size === "string" && !node.metadata?.content
       ? nodeSizeFromRatio(safePatch.size, spec.width, spec.height)

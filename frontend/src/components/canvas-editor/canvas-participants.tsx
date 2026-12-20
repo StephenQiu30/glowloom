@@ -4,7 +4,6 @@ import { useId, useSyncExternalStore } from "react";
 import { cn } from "cn";
 import useSWR from "swr";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
-import { UsersRound } from "lucide-react";
 import { listTeamMembers, teamMemberAvatar } from "@/api/identity";
 import { getMyAvatar } from "@/api/media";
 import { useOptionalSession } from "@/components/auth/session";
@@ -311,6 +310,7 @@ function Participants({
   // Both queries partition private data by actor, session, scope and generation.
   const titleID = useId();
   const shown = showSelf ? ids : ids.filter((id) => id !== context.actor.id);
+  if (!shown.length) return null;
   const maximum = compact ? 1 : 3;
   const overflow = shown.length - maximum;
   const trigger = (
@@ -319,8 +319,8 @@ function Participants({
       variant="ghost"
       aria-label={`查看 ${ids.length} 位在线参与者`}
       className={cn(
-        "h-auto min-h-9 px-1 py-0.5 [@media(pointer:coarse)]:min-h-11",
-        compact && "min-h-11",
+        "h-auto min-h-9 px-1 py-0.5 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11",
+        compact && "min-h-11 min-w-11",
       )}
     >
       <AvatarGroup asChild>
@@ -331,13 +331,6 @@ function Participants({
           {overflow > 0 && (
             <AvatarGroupCount asChild>
               <span>+{overflow}</span>
-            </AvatarGroupCount>
-          )}
-          {shown.length === 0 && (
-            <AvatarGroupCount asChild>
-              <span>
-                <UsersRound aria-hidden="true" />
-              </span>
             </AvatarGroupCount>
           )}
         </span>

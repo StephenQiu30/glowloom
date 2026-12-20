@@ -1,5 +1,13 @@
 import type { RichGeneration } from "@/components/generation/rich-generation";
-import { cleanup, render } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -13,10 +21,24 @@ const captured = (() => ({
 
 jest.doMock("next/dynamic", () => ({
   __esModule: true,
-  default: () => (props: Parameters<typeof RichGeneration>[0]) => {
-    captured.props = props;
-    return null;
-  },
+  default:
+    () =>
+    (
+      props:
+        | Parameters<typeof RichGeneration>[0]
+        | React.ComponentProps<typeof CanvasCinemaKitBar>
+        | React.ComponentProps<typeof CinemaKitPicker>,
+    ) => {
+      if ("nodeID" in props) return <CanvasCinemaKitBar {...props} />;
+      if ("kind" in props) return <CinemaKitPicker {...props} />;
+      captured.props = props;
+      return (
+        <>
+          {props.canvasToolbar}
+          {props.headerActions}
+        </>
+      );
+    },
 }));
 
 jest.doMock("@/api/operations", () => ({ getOperation: captured.get }));
@@ -27,6 +49,10 @@ const { emptyPromptDraft } =
   require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
 const { CanvasGenerationPanel } =
   require("@/components/canvas-editor/nodes/canvas-generation-panel.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-generation-panel.tsx");
+const { CanvasCinemaKitBar } =
+  require("@/components/canvas-editor/cinema-kit/canvas-cinema-kit.tsx") as typeof import("@/components/canvas-editor/cinema-kit/canvas-cinema-kit.tsx");
+const { CinemaKitPicker } =
+  require("@/components/canvas-editor/cinema-kit/cinema-kit-picker.tsx") as typeof import("@/components/canvas-editor/cinema-kit/cinema-kit-picker.tsx");
 const { serviceGraph } =
   require("@/components/canvas/service-graph") as typeof import("@/components/canvas/service-graph");
 const { CanvasYjsLiveSession } =
@@ -92,6 +118,7 @@ function setup(
     beginResultRead: CanvasYjsLiveSession.prototype.beginResultRead,
     requestContext: getRequestContext(),
     changeInput,
+    bindInputComposer: () => () => {},
     prepareInput,
     subscribe: () => () => {},
     getDocumentEpoch: () => state.epoch,
@@ -118,6 +145,96 @@ function setup(
     unmount: view.unmount,
   };
 }
+
+it.each([
+  ["image", ["相机", "配色", "风格"]],
+  ["video", ["配色", "风格", "运镜"]],
+] as const)("%s 的工具箱可收起、恢复，且不改写节点或草稿", (kind, labels) => {
+  const { changed, changeInput } = setup(kind);
+  const bar = screen.getByRole("toolbar", { name: "导演工具箱" });
+  expect(
+    within(bar)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label")),
+  ).toEqual([...labels, "收起导演工具箱"]);
+  fireEvent.click(within(bar).getByRole("button", { name: "收起导演工具箱" }));
+  expect(screen.queryByRole("toolbar", { name: "导演工具箱" })).toBeNull();
+  const show = screen.getByRole("button", { name: "展开导演工具箱" });
+  expect(show.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(show);
+  fireEvent.click(show);
+  expect(screen.getByRole("toolbar", { name: "导演工具箱" })).toBe(bar);
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "收起导演工具箱" }),
+  );
+  expect(changed).not.toHaveBeenCalled();
+  expect(changeInput).not.toHaveBeenCalled();
+});
+
+it("展开编辑时 Escape 尊重输入法并独立于工具箱的展开状态", () => {
+  setup("image");
+  const expand = screen.getByRole("button", { name: "展开提示词编辑器" });
+  fireEvent.click(expand);
+  expect(expand.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(expand, { key: "Escape", isComposing: true });
+  expect(expand.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(expand, { key: "Escape" });
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(expand);
+  expect(screen.getByRole("toolbar", { name: "导演工具箱" })).toBeTruthy();
+});
+
+it("视频工具箱收起后，提及菜单仍能打开运镜选择并只保存该节点设置", async () => {
+  const { state, changed, changeInput, waitForSaved } = setup("video");
+  fireEvent.click(screen.getByRole("button", { name: "收起导演工具箱" }));
+  act(() => captured.props!.canvas!.onMotion!());
+  const dialog = await screen.findByRole("dialog", { name: "运镜" });
+  fireEvent.click(within(dialog).getByRole("radio", { name: "侧面跟拍" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "运镜" })).toBeNull(),
+  );
+  expect(state.document.nodes[0].serviceData?.config?.cinema_kit).toEqual({
+    version: 1,
+    motion: "侧面跟拍",
+  });
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(waitForSaved).toHaveBeenCalledTimes(1);
+  expect(changeInput).not.toHaveBeenCalled();
+  expect(screen.queryByRole("toolbar", { name: "导演工具箱" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "展开导演工具箱" }));
+  expect(screen.getByRole("button", { name: "运镜" }).textContent).toBe(
+    "侧面跟拍",
+  );
+});
+
+it("文本节点复制当前提示词时保留换行且不写入节点", () => {
+  const { changeInput } = setup("text");
+  const owner = captured.props!.canvas!;
+  const writeText = mockFn(async () => {});
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  try {
+    const getText = mockFn(() => "第一行\n图片1");
+    owner.onSession?.(
+      { editor: { getText } } as unknown as Parameters<
+        NonNullable<typeof owner.onSession>
+      >[0],
+      owner.draft,
+    );
+    expect(screen.queryByRole("toolbar", { name: "导演工具箱" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "复制提示词" }));
+    expect(getText).toHaveBeenCalledWith({ blockSeparator: "\n" });
+    expect(writeText).toHaveBeenCalledWith("第一行\n图片1");
+    expect(changeInput).not.toHaveBeenCalled();
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
 
 it("生成时保存编辑器展示的完整输入，写入失败则不能用旧版本报价", async () => {
   const { changeInput, prepareInput } = setup("image");

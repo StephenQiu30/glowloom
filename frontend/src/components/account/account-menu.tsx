@@ -121,6 +121,7 @@ export function AccountMenu({
   scopeID,
   withWallet = false,
   utilityItems,
+  menuNotifications,
 }: {
   actor: API.EmailSessionView["actor"];
   onLogout: () => void;
@@ -131,6 +132,7 @@ export function AccountMenu({
   scopeID?: string;
   withWallet?: boolean;
   utilityItems?: ReactNode;
+  menuNotifications?: { unread?: number };
 }) {
   const isMobile = useIsMobile();
   const inlineSections = compact ?? isMobile;
@@ -252,7 +254,12 @@ export function AccountMenu({
                   : "rounded-md"
             }
             aria-label="账号菜单"
-            data-notification-trigger={compact && utilityItems ? "" : undefined}
+            data-notification-trigger={menuNotifications ? "" : undefined}
+            aria-description={
+              menuNotifications?.unread
+                ? menuNotifications.unread + " 条未读消息"
+                : undefined
+            }
             disabled={disabled}
             title={withWallet ? undefined : name}
           >
@@ -271,6 +278,7 @@ export function AccountMenu({
             )}
             <BoundAvatar
               size="toolbar"
+              showBadge={!!menuNotifications?.unread}
               assetID={actor.avatar_asset_id}
               cacheKey={`me:${actor.id}`}
               label={name}

@@ -1,6 +1,7 @@
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import {
   applyStreamingEvent,
+  automaticPlanningModel,
   canSubmitConversation,
   mergeMessages,
   mergeRun,
@@ -75,6 +76,20 @@ it("以视频实际抽帧数量校验视觉模型，小说文档不伪装成图�
       { max_count: number }
     >
   ).reference_image!.max_count = 3;
+  const text = { ...model, input_roles: ["prompt"] };
+  const unavailable = { ...enough, current_price: undefined };
+  const candidates = [unavailable, text, model, enough];
+  expect(automaticPlanningModel(candidates, emptyPromptDraft())).toEqual({
+    model: text,
+    referenceModel: enough,
+  });
+  expect(automaticPlanningModel(candidates, draft).model).toBe(enough);
+  expect(automaticPlanningModel([unavailable], draft).model).toBeUndefined();
+  const tooSmall = automaticPlanningModel([text, model], draft);
+  expect(
+    canSubmitConversation({ ...ready(draft), planningModel: tooSmall.model })
+      .allowed,
+  ).toBe(false);
   expect(
     canSubmitConversation({ ...ready(draft), planningModel: enough }).allowed,
   ).toBe(true);

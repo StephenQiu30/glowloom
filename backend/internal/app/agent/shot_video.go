@@ -266,35 +266,17 @@ func shotMediaOperations(source graph.Node, target shotMediaDraft, nodes []graph
 	if err != nil {
 		return nil, err
 	}
-	height := 240.0
-	if source.Height != nil {
-		height = *source.Height
-	}
-	w, h := 380.0, 240.0
+	w, h := graph.DefaultNodeSize(target.Kind)
 	prefix := "视频 · "
 	if target.Kind == graph.NodeTypeImage {
 		prefix = "首帧 · "
 	}
 	title := []rune(prefix + source.Title)
-	y := source.Y + height + 32
-	// Reserve a free row for each independently requested draft. Do not move
-	// other cards or snap an author's existing composition back to the grid.
-	for _, n := range nodes {
-		nw, nh := 380.0, 240.0
-		if n.Width != nil {
-			nw = *n.Width
-		}
-		if n.Height != nil {
-			nh = *n.Height
-		}
-		if n.X < source.X+w && source.X < n.X+nw && n.Y+nh+32 > y {
-			y = n.Y + nh + 32
-		}
-	}
+	x, y := belowSource(nodes, source, w, h)
 	media := graph.Node{
 		ID: target.NodeID, Title: string(title[:min(128, len(title))]),
 		NodeType: target.Kind, NodeAction: graph.NodeActionResource,
-		X: source.X, Y: y, Width: &w, Height: &h,
+		X: x, Y: y, Width: &w, Height: &h,
 		Config: graph.NodeConfig{
 			Draft: &graph.Draft{Composer: &draft},
 			Editor: &graph.EditorConfig{SchemaVersion: 1, Parameters: &graph.EditorParameters{

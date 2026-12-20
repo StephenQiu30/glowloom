@@ -67,7 +67,8 @@ func testShotDeliveryGoalLifecycle(t *testing.T, planned bool) {
 	var doc canvasdomain.Document
 	require.NoError(t, json.Unmarshal(created.Result, &doc))
 	text := "one shot source"
-	node := canvasdomain.Node{ID: uuid.New(), Title: "shot", NodeType: "text", NodeAction: "resource", Config: canvasdomain.NodeConfig{Text: &text}}
+	w, h := 920.0, 610.0
+	node := canvasdomain.Node{ID: uuid.New(), Title: "shot", NodeType: "text", NodeAction: "resource", Config: canvasdomain.NodeConfig{Text: &text}, X: -100, Y: -50, Width: &w, Height: &h}
 	status, prepared, msg := businessToolRequest(t, router, g, "canvas_commands", "shot-source", agentwire.CanvasCommandsInput{CanvasID: doc.ID, ExpectedRevision: doc.Revision, Operations: []canvasdomain.Operation{{Type: "create_node", Node: &node}}})
 	require.Equal(t, 200, status, msg)
 	var changed struct {
@@ -211,6 +212,19 @@ func testShotDeliveryGoalLifecycle(t *testing.T, planned bool) {
 	var nodes, jobs int64
 	require.NoError(t, db.Raw(`SELECT count(*) FROM canvas.node WHERE document_id=? AND NOT is_delete`, doc.ID).Scan(&nodes).Error)
 	require.EqualValues(t, 3, nodes)
+	type box struct{ X, Y, Width, Height float64 }
+	var placed []box
+	require.NoError(t, db.Raw("SELECT x,y,width,height FROM canvas.node WHERE document_id=? AND NOT is_delete ORDER BY node_type", doc.ID).Scan(&placed).Error)
+	require.Len(t, placed, 3)
+	source, timeline, video := placed[0], placed[1], placed[2]
+	require.Equal(t, box{node.X, node.Y, w, h}, source)
+	require.Equal(t, 560.0, video.Width)
+	require.Equal(t, 315.0, video.Height)
+	require.Equal(t, 1200.0, timeline.Width)
+	require.Equal(t, 208.0, timeline.Height)
+	require.Greater(t, video.Y, source.Y+source.Height)
+	require.Equal(t, video.Y, timeline.Y)
+	require.Greater(t, timeline.X, video.X+video.Width)
 	require.NoError(t, db.Raw(`SELECT count(*) FROM mediatool.export_job WHERE canvas_id=?`, doc.ID).Scan(&jobs).Error)
 	require.EqualValues(t, 2, jobs)
 	for _, call := range []string{"deliver", "another-tool-turn"} {

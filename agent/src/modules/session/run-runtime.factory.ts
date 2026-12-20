@@ -41,7 +41,7 @@ import {ReviewAgentClient} from '../delegation/review-agent.client.js';
 import {SessionPlanService} from './session-plan.service.js';
 import {createDelegationRecorder} from './delegation-recorder.helper.js';
 import {recoverDraft} from '../delivery/canvas-drafts.helper.js';
-import {prepareRunInput} from './run-input.helper.js';
+import {canvasClarification, prepareRunInput} from './run-input.helper.js';
 import {createRunProgress} from './run-progress.helper.js';
 import {RunLoopBudget} from '../pi/run-loop-budget.service.js';
 import {ToolOrchestratorService} from '../tool-calling/tool-orchestrator.service.js';
@@ -177,10 +177,13 @@ export class RunRuntimeFactory {
       .parse(input.manifest.workflow);
     // Only creator-authored text can change the action boundary. Compiled
     // labels, selected material and workflow instructions are context.
+    const referenceQuestion = canvasClarification(input);
+    const clarification = referenceQuestion ?? interaction?.answer;
     const authorGoal =
-      typeof input.input?.plain_text === 'string'
+      referenceQuestion ??
+      (typeof input.input?.plain_text === 'string'
         ? input.input.plain_text
-        : input.goal;
+        : input.goal);
     const modelKey =
       typeof input.manifest.model_key === 'string'
         ? input.manifest.model_key
@@ -239,7 +242,7 @@ export class RunRuntimeFactory {
       characterSheet,
       characterBatch: Array.isArray(input.manifest.character_turnaround),
       mediaPreferences: input.manifest.media_preferences,
-      ...(interaction?.answer ? {clarification: interaction.answer} : {}),
+      ...(clarification ? {clarification} : {}),
       goal: authorGoal,
       input: input.input,
       canReviewImage:
@@ -451,6 +454,7 @@ export class RunRuntimeFactory {
         emit,
       });
       const root = new RootAgent({
+        ...(referenceQuestion ? {referenceQuestion} : {}),
         ...(flow
           ? {
               flow,

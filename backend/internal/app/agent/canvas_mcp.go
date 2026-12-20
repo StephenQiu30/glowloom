@@ -275,7 +275,7 @@ func (b *canvasToolRunner) executeCanvasInspect(ctx context.Context, in domain.C
 		if i >= canvasMCPMaxInspectList {
 			continue
 		}
-		w, h := effectiveNodeSize(n)
+		w, h := n.Footprint()
 		entry := map[string]any{
 			"id":        n.ID,
 			"node_type": n.NodeType,
@@ -318,7 +318,7 @@ func (b *canvasToolRunner) executeCanvasInspect(ctx context.Context, in domain.C
 		if !ok {
 			continue
 		}
-		w, h := effectiveNodeSize(n)
+		w, h := n.Footprint()
 		item := map[string]any{
 			"id":        n.ID,
 			"node_type": n.NodeType,

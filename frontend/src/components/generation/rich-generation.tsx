@@ -17,7 +17,14 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { cn } from "cn";
-import { ArrowUp, AtSign, LoaderCircle, RefreshCw } from "lucide-react";
+import {
+  ArrowUp,
+  AtSign,
+  LoaderCircle,
+  RefreshCw,
+  SlidersHorizontal,
+  WandSparkles,
+} from "lucide-react";
 import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
 
 import {
@@ -51,6 +58,7 @@ import {
 import { getSession } from "@/api/identity";
 import { useOptionalSession } from "@/components/auth/session";
 import { useReadAccountPreferences } from "@/components/account/account-preferences";
+import { supportsSubjectMedia } from "@/components/subjects/unified-reference";
 import {
   findProjectModelVersion,
   readProjectModelCatalog,
@@ -69,7 +77,7 @@ import { createFreeQuote, confirmOperationQuote } from "@/api/operations";
 import { captureRequestContext, RequestError } from "@/lib/request";
 import { reconcileLabels } from "./draft-resolution";
 import { canonical } from "./draft-save";
-import { PromptEditor } from "./prompt-editor";
+import { PromptEditor, PromptShortcutButton } from "./prompt-editor";
 import {
   availableModelModes,
   modelAvailableForMode,
@@ -78,6 +86,7 @@ import { ModelPicker } from "./model-picker";
 import {
   GenerationParameters,
   generationDurationScale,
+  outputCountLimit,
 } from "./generation-parameters";
 import { GenerationModeSelect } from "./generation-mode-select";
 import { GenerationToolbarParameters } from "./generation-toolbar-parameters";
@@ -532,6 +541,8 @@ function EditorWorkspace({
   );
   const formFieldId = useId();
   const [voiceLibraryOpen, setVoiceLibraryOpen] = useState(false);
+  const [textSettingsOpen, setTextSettingsOpen] = useState(false);
+  const canvasText = presentation === "canvas" && seed.capability === "text";
   const voiceLibraryButton = useRef<HTMLButtonElement>(null);
   const inConversation = presentation === "conversation";
   const entryLayout = presentation === "home" || inConversation;
@@ -786,7 +797,10 @@ function EditorWorkspace({
   });
   const creditDisplay =
     model && !current.submission ? (
-      <GenerationCredits preview={creditPreview} />
+      <GenerationCredits
+        preview={creditPreview}
+        display={canvasText ? "summary" : "popover"}
+      />
     ) : null;
   const canQuote =
     !!session &&
@@ -1449,6 +1463,22 @@ function EditorWorkspace({
     if (session && !session.composing && !frozen && !pending)
       setSkillSource(session.snapshot().draft);
   };
+  const canvasImage = presentation === "canvas" && seed.capability === "image";
+  const canvasHint =
+    canvasImage && supportsSubjectMedia(model, "subject", "image")
+      ? "上传参考图、输入文字或 @ 主体，描述你想生成的图片"
+      : canvasText
+        ? "描述你想写什么。可关联画布上的文字、图像、视频或音频作为参考。"
+        : undefined;
+  const [beforeMention, afterMention] = canvasHint?.split("@") ?? [];
+  const insertMention = () => {
+    if (!session || session.composing || frozen || suspended) return;
+    session.editor
+      .chain()
+      .focus(undefined, { scrollIntoView: false })
+      .insertContent("@")
+      .run();
+  };
   const promptControl = (
     <div
       hidden={hidePrompt}
@@ -1486,15 +1516,29 @@ function EditorWorkspace({
                   ? "输入需要朗读的文字。"
                   : presentation === "assistant"
                     ? "描述任务，@ 引用素材"
-                    : presentation === "canvas" && seed.capability === "text"
-                      ? "描述你想写什么。可关联画布上的文字、图像、视频或音频作为参考。"
-                      : entryLayout || presentation === "canvas"
+                    : (canvasHint ??
+                      (entryLayout || presentation === "canvas"
                         ? creationTypes.find(
                             (item) =>
                               item.id ===
                               (seed.creationType ?? seed.capability),
                           )?.placeholder
-                        : undefined
+                        : undefined))
+        }
+        placeholderContent={
+          afterMention ? (
+            <>
+              {beforeMention}
+              <PromptShortcutButton
+                aria-label="引用参考"
+                disabled={frozen || suspended || !session}
+                onClick={insertMention}
+              >
+                @
+              </PromptShortcutButton>
+              {afterMention}
+            </>
+          ) : undefined
         }
         resolveGeneration={compact ? resolveReferenceGeneration : undefined}
         contextKey={contextKey}
@@ -1632,6 +1676,28 @@ function EditorWorkspace({
         onAdopt={adoptDrivingAudio}
       />
     ) : null;
+  const canvasActions = canvasText
+    ? [
+        ...(model
+          ? [
+              {
+                label: "生成设置",
+                icon: SlidersHorizontal,
+                onSelect: () => setTextSettingsOpen(true),
+              },
+            ]
+          : []),
+        { label: "提及素材或主体", icon: AtSign, onSelect: insertMention },
+      ]
+    : presentation === "canvas" && onSkillShortcut
+      ? [
+          {
+            label: "使用创作技能",
+            icon: WandSparkles,
+            onSelect: onSkillShortcut,
+          },
+        ]
+      : undefined;
   const referenceControls =
     session && (!textOnlyAudio || presentation === "canvas") ? (
       <ReferenceControls
@@ -1651,6 +1717,7 @@ function EditorWorkspace({
         incomingSources={canvas?.incomingSources}
         onDisconnect={canvas?.onDisconnect}
         onMotion={canvas?.onMotion}
+        canvasActions={canvasActions}
       />
     ) : null;
   const collaborativeNegativeField =
@@ -1718,13 +1785,19 @@ function EditorWorkspace({
       field !== qualityField &&
       (!collaborativeNegativeField || field.field !== "negative_prompt"),
   );
+  const maxOutputs = Number(model?.current_version?.limits?.max_outputs ?? 1);
   const parameterControls = model ? (
     <>
       <GenerationParameters
         fields={generalFields}
-        includeOutputCount={!compact}
+        includeOutputCount={
+          !compact ||
+          (canvasText &&
+            (outputCountLimit(maxOutputs) > 1 ||
+              (draft.params.output_count ?? 1) !== 1))
+        }
         params={draft.params}
-        maxOutputs={Number(model.current_version?.limits?.max_outputs ?? 1)}
+        maxOutputs={maxOutputs}
         disabled={frozen}
         compact={compact}
         onChange={(params) => session?.updateParams(params)}
@@ -1930,6 +2003,7 @@ function EditorWorkspace({
     </Button>
   ) : (
     <ModelPicker
+      textTrigger={presentation === "canvas"}
       mode={directVideo ? undefined : draft.mode}
       models={models}
       value={draft.modelVersion}
@@ -2072,9 +2146,14 @@ function EditorWorkspace({
       enabled={!!model}
       disabled={!session || frozen}
       params={draft.params}
-      maxOutputs={Number(model?.current_version?.limits?.max_outputs ?? 1)}
+      maxOutputs={maxOutputs}
       showOutputCount={!compactVisual || seed.capability !== "video"}
-      outputUnit={entryLayout && seed.capability === "image" ? "张" : undefined}
+      combined={presentation === "canvas" && compactVisual}
+      outputUnit={
+        (entryLayout || canvasImage) && seed.capability === "image"
+          ? "张"
+          : undefined
+      }
       duration={durationField}
       durationLabel={creativeType === "music" ? "音乐时长" : "视频时长"}
       background={backgroundField}
@@ -2145,6 +2224,29 @@ function EditorWorkspace({
         />
       )}
       {entryLayout && result}
+      {canvasText && model && textSettingsOpen && (
+        <Dialog open onOpenChange={setTextSettingsOpen}>
+          <DialogContent
+            data-canvas-no-zoom
+            data-canvas-shortcuts-ignore
+            aria-describedby={undefined}
+            className="max-h-[80dvh] overflow-y-auto sm:max-w-sm"
+            onCloseAutoFocus={(event) => {
+              if (!session || session.editor.isDestroyed) return;
+              event.preventDefault();
+              session.editor.view.focus();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>生成设置</DialogTitle>
+            </DialogHeader>
+            {parameterControls}
+            {!current.submission && (
+              <GenerationCredits preview={creditPreview} display="details" />
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
       {canvasToolbar}
       {!compact && (
         <div className="flex flex-wrap items-center gap-2">
@@ -2285,13 +2387,7 @@ function EditorWorkspace({
               aria-label="引用参考"
               size="icon"
               disabled={frozen || !session}
-              onClick={() =>
-                session?.editor
-                  .chain()
-                  .focus(undefined, { scrollIntoView: false })
-                  .insertContent("@")
-                  .run()
-              }
+              onClick={insertMention}
             >
               <AtSign />
             </ComposerToolbarButton>
@@ -2407,7 +2503,7 @@ function EditorWorkspace({
               {imageModeControl}
               {videoReferenceControl}
               {inConversation && voiceControls}
-              {toolbarParameters}
+              {!canvasText && toolbarParameters}
               {audioModeControl ??
                 (seed.creationType === "music" ? (
                   <span className="px-2 text-xs text-muted-foreground">
@@ -2419,6 +2515,7 @@ function EditorWorkspace({
                   </span>
                 ) : (
                   !compactVisual &&
+                  !canvasText &&
                   !entryLayout &&
                   draft.mode && (
                     <Badge variant="secondary">
@@ -2426,19 +2523,14 @@ function EditorWorkspace({
                     </Badge>
                   )
                 ))}
-              {!textOnlyAudio &&
+              {!canvasText &&
+                !textOnlyAudio &&
                 !["avatar", "motion"].includes(seed.creationType ?? "") && (
                   <ComposerToolbarButton
                     aria-label="提及素材或主体"
                     size="icon"
                     disabled={frozen || !session}
-                    onClick={() =>
-                      session?.editor
-                        .chain()
-                        .focus(undefined, { scrollIntoView: false })
-                        .insertContent("@")
-                        .run()
-                    }
+                    onClick={insertMention}
                   >
                     <AtSign />
                   </ComposerToolbarButton>

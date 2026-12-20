@@ -1,4 +1,5 @@
 "use client";
+import { fitCanvasNodes } from "../lib/canvas-viewport.ts";
 import {
   useCallback,
   useEffect,
@@ -35,7 +36,7 @@ export function useCanvasViewState({
   initial: Pick<
     CanvasViewState,
     "viewport" | "backgroundMode" | "showImageInfo"
-  >;
+  > & { nodes: CanvasNodeData[] };
   size: CanvasViewState["size"];
   focus?: CanvasNodeData;
   hasRail?: boolean;
@@ -161,13 +162,25 @@ export function useCanvasViewState({
             focus,
             hasRail,
           )
-        : latest.current.viewport;
+        : key && !loaded && initial.nodes.length
+          ? fitCanvasNodes(initial.nodes, size, hasRail)
+          : latest.current.viewport;
     if (before.width && before.height) updateView({ viewport, size });
     else {
-      latest.current = { ...latest.current, size };
+      latest.current = { ...latest.current, viewport, size };
       setView(latest.current);
     }
-  }, [size.width, size.height, size, updateView, focus, hasRail]);
+  }, [
+    size.width,
+    size.height,
+    size,
+    updateView,
+    focus,
+    hasRail,
+    key,
+    loaded,
+    initial,
+  ]);
   useLayoutEffect(() => {
     const panel = latest.current.panel;
     useCanvasSidePanelStore.setState({

@@ -297,6 +297,9 @@ function modelParameterHighlights(
   return highlights.slice(0, 3);
 }
 
+// This value belongs only to the radio group. An automatic choice is not a model version.
+const automaticOption = "auto-mode";
+
 /** Selection updates the owning editor and leaves submission to its separate action. */
 export function ModelPicker({
   models,
@@ -308,6 +311,8 @@ export function ModelPicker({
   onChooseProject,
   compact,
   compactRows = false,
+  autoMode,
+  textTrigger = !!autoMode,
   label = "生成模型",
   shortLabel,
   triggerClassName,
@@ -326,6 +331,8 @@ export function ModelPicker({
   onChooseProject?: () => void;
   compact?: boolean;
   compactRows?: boolean;
+  autoMode?: { active: boolean; onSelect: () => void };
+  textTrigger?: boolean;
 }) {
   const choices = models.flatMap((model) => {
     const id = model.current_version?.id;
@@ -340,6 +347,7 @@ export function ModelPicker({
     ];
   });
   const current = choices.find((choice) => choice.id === value);
+  const automatic = autoMode?.active && !!current;
 
   if (onChooseProject) {
     return (
@@ -355,7 +363,7 @@ export function ModelPicker({
             data-model-picker-trigger=""
             className={cn("max-w-60 justify-start", triggerClassName)}
           >
-            {!compact && <Box data-icon="inline-start" />}
+            {!compact && !textTrigger && <Box data-icon="inline-start" />}
             <span className="min-w-0 truncate">选择模型</span>
             <ChevronDown
               data-icon="inline-end"
@@ -390,7 +398,7 @@ export function ModelPicker({
   return (
     <ComposerChoiceMenu
       label={label}
-      value={current?.id ?? ""}
+      value={automatic ? automaticOption : (current?.id ?? "")}
       disabled={disabled || (!choices.length && !onOpen)}
       align={compact ? "end" : "start"}
       className={cn(
@@ -399,6 +407,10 @@ export function ModelPicker({
       )}
       onOpen={onOpen}
       onChange={(next) => {
+        if (autoMode && next === automaticOption && choices.length) {
+          autoMode.onSelect();
+          return;
+        }
         const choice = choices.find(({ id }) => id === next);
         if (choice) onSelect(choice.model);
       }}
@@ -408,7 +420,7 @@ export function ModelPicker({
           data-model-picker-trigger=""
           className={cn("max-w-60", triggerClassName)}
         >
-          {shortLabel && current ? (
+          {textTrigger ? null : shortLabel && current ? (
             <Box aria-hidden />
           ) : current ? (
             <ProviderLogo
@@ -420,13 +432,18 @@ export function ModelPicker({
           ) : !compact ? (
             <Box aria-hidden="true" data-icon="inline-start" />
           ) : null}
-          <span className="min-w-0 truncate" title={current?.name}>
-            {current && shortLabel
-              ? shortLabel
-              : (current?.name ??
-                (choices.length ? "选择模型" : unavailableLabel))}
+          <span
+            className="min-w-0 truncate"
+            title={automatic ? undefined : current?.name}
+          >
+            {automatic
+              ? "自动模式"
+              : current && shortLabel
+                ? shortLabel
+                : (current?.name ??
+                  (choices.length ? "选择模型" : unavailableLabel))}
           </span>
-          {!current && (
+          {(!current || textTrigger) && (
             <ChevronDown aria-hidden="true" data-icon="inline-end" />
           )}
         </ComposerToolbarButton>
@@ -434,6 +451,14 @@ export function ModelPicker({
     >
       {!choices.length && (
         <DropdownMenuItem disabled>{unavailableLabel}</DropdownMenuItem>
+      )}
+      {autoMode && choices.length > 0 && (
+        <DropdownMenuRadioItem
+          value={automaticOption}
+          className="min-h-10 data-[state=checked]:bg-accent pointer-coarse:min-h-11"
+        >
+          自动模式
+        </DropdownMenuRadioItem>
       )}
       {choices.map(({ id, model, name, features }) => (
         <DropdownMenuRadioItem

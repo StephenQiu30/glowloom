@@ -72,6 +72,7 @@ export class DynamicSkillRegistryService {
     const packages = await this.discover(filter?.projectId);
     let previewBudget = 512 * 1024;
 
+    // Order only the public catalog, not discovery or automatic selection.
     return packages
       .filter(pkg => {
         if (
@@ -90,6 +91,7 @@ export class DynamicSkillRegistryService {
         }
         return true;
       })
+      .sort((a, b) => canvasOrder(a) - canvasOrder(b))
       .map((pkg): SkillCatalogProjection => {
         let previewImage: string | undefined;
         const previewEntry = pkg.tree.entries['assets/preview.webp'];
@@ -145,6 +147,13 @@ export class DynamicSkillRegistryService {
     if (!utterance.trim()) return {};
     return matchStudioSkill(utterance, await this.discover(projectId));
   }
+}
+
+function canvasOrder(pkg: DynamicSkillPackage) {
+  const {entries, canvasOrder} = pkg.runtime;
+  if (entries.length === 1 && entries[0] === 'canvas' && canvasOrder)
+    return canvasOrder;
+  return Number.MAX_SAFE_INTEGER;
 }
 
 export function matchStudioSkill(

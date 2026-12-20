@@ -1,4 +1,5 @@
 import { Editor } from "@tiptap/core";
+import { useState } from "react";
 import {
   act,
   cleanup,
@@ -35,7 +36,7 @@ afterEach(() => {
   cleanup();
   editor?.destroy();
 });
-function setup(ids: string[]) {
+function setup(ids: string[], selectedSkill = "") {
   editor = new Editor(
     composerEditorOptions({
       contextKey: "conversation/canvas",
@@ -47,6 +48,7 @@ function setup(ids: string[]) {
   document.body.appendChild(editor.view.dom);
   const session = new ComposerSession(editor);
   function Draft({ selection }: { selection: string[] }) {
+    const [skill, setSkill] = useState(selectedSkill);
     const draft = session.snapshot().draft;
     const references = useCanvasDraftReferences(
       "owner",
@@ -56,12 +58,15 @@ function setup(ids: string[]) {
     )!;
     return (
       <>
-        {references.nodes.length > 0 && (
+        {(references.nodes.length > 0 || skill) && (
           <CanvasReferenceChips
             editor={editor}
             references={references}
             disabled={false}
-          />
+            onRemoveSkill={skill ? () => setSkill("") : undefined}
+          >
+            {skill}
+          </CanvasReferenceChips>
         )}
         <ReferenceControls
           session={session}
@@ -84,6 +89,21 @@ function setup(ids: string[]) {
       view.rerender(<Draft selection={selection} />),
   };
 }
+
+it("一键退格只移除最后的行内技能，输入法和节点引用不受影响", () => {
+  const { session } = setup(["i"], "角色四视图");
+  const line = editor.view.dom.querySelector("p")!;
+  expect(line.textContent).toBe("图片 1角色四视图");
+  fireEvent.keyDown(editor.view.dom, { key: "Backspace", isComposing: true });
+  expect(line.textContent).toBe("图片 1角色四视图");
+  fireEvent.keyDown(editor.view.dom, { key: "Backspace" });
+  expect(line.textContent).toBe("图片 1");
+  expect(
+    session.snapshot().draft.document.content[0]?.content ?? [],
+  ).toHaveLength(0);
+  fireEvent.keyDown(editor.view.dom, { key: "Backspace" });
+  expect(line.textContent).toBe("");
+});
 
 it("在编辑器首行展示当前节点，切换选区不改正文和撤销历史，退格只移除本条引用", async () => {
   const { session, select } = setup(["v"]);

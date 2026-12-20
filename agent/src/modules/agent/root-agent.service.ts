@@ -48,6 +48,7 @@ import type {ToolPolicyService} from '../tool-calling/tool-policy.service.js';
 
 interface RootOptions {
   clarify?: (title: string) => Promise<never>;
+  referenceQuestion?: string;
   creatorReply?: boolean;
   identity: RunIdentityHeaders & {runId: string};
   sessionId: string;
@@ -531,6 +532,8 @@ export class RootAgent {
       emit,
     } = this.options;
     if (tools.revisionChoice?.question) return tools.revisionChoice.question;
+    // Canvas reference identity and revision have already been verified.
+    if (this.options.referenceQuestion) return this.options.referenceQuestion;
     if (tools.imageReference?.clarification)
       return tools.imageReference.clarification;
     if (tools.limit === 'pause')

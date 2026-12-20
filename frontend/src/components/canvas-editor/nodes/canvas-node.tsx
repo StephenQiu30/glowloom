@@ -1,4 +1,9 @@
 import {
+  generatorInsets,
+  GENERATOR_GAP,
+  nodeHeadingStyle,
+} from "../lib/canvas-work-area.ts";
+import {
   CanvasConnectionHandle,
   type CanvasConnectionActivation,
 } from "./canvas-connection-handle.tsx";
@@ -133,7 +138,8 @@ type CanvasNodeProps = {
   isMobile?: boolean;
   panelBoundary?: HTMLElement | null;
   panelSide?: "top" | "bottom";
-  panelTop?: number;
+  editInside?: boolean;
+  panelPadding?: ReturnType<typeof generatorInsets>;
   compactPanel?: boolean;
   onPanelOpen?: (nodeId: string) => void;
   connectionTypes?: { input: boolean; output: boolean };
@@ -225,6 +231,19 @@ type NodeContentRendererProps = {
   groupChildCount: number;
 };
 
+function isNodePanelControl(
+  node: HTMLElement | null,
+  target: EventTarget | null,
+) {
+  return (
+    (target instanceof Node && !!node?.contains(target)) ||
+    (target instanceof Element &&
+      !!target.closest(
+        "[data-canvas-view-control], [data-canvas-text-action], [data-rich-text-floating], #canvas-conversation-panel, [data-canvas-reference-actions], [data-canvas-mention-menu], [data-canvas-conversation-trigger], #canvas-asset-panel, [data-canvas-side-panel-trigger]",
+      ))
+  );
+}
+
 export const CanvasNode = React.memo(function CanvasNode({
   readOnly = false,
   acceptContent,
@@ -242,7 +261,8 @@ export const CanvasNode = React.memo(function CanvasNode({
   isMobile = false,
   panelBoundary,
   panelSide = "bottom",
-  panelTop = 64,
+  editInside,
+  panelPadding,
   compactPanel = false,
   onPanelOpen,
   connectionTypes,
@@ -435,6 +455,25 @@ export const CanvasNode = React.memo(function CanvasNode({
     !referenceSelectionState &&
     !isGroup &&
     (isMobile || !compactPanel || sheetRequested);
+  const panelPresses = useRef<WeakSet<Event> | null>(null);
+  useEffect(() => {
+    if (!panelOpen || sheet) return;
+    const doc = nodeElement.current?.ownerDocument;
+    if (!doc) return;
+    // Radix defers outside dismissal until click. A chip can unmount in that
+    // click, so keep the original press without retaining its DOM target.
+    const presses = new WeakSet<Event>();
+    panelPresses.current = presses;
+    const capture = (event: PointerEvent) => {
+      if (isNodePanelControl(nodeElement.current, event.target))
+        presses.add(event);
+    };
+    doc.addEventListener("pointerdown", capture, true);
+    return () => {
+      doc.removeEventListener("pointerdown", capture, true);
+      panelPresses.current = null;
+    };
+  }, [panelOpen, sheet]);
   const descriptionID = useId();
   const accessibility = canvasNodeAccessibility(
     displayName ? { ...data, title: displayName } : data,
@@ -539,12 +578,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 data-obscured={
                   headingObscured && !isEditingTitle ? "" : undefined
                 }
-                style={{
-                  top: -32 / scale,
-                  width: data.width * scale,
-                  transform: `scale(${1 / scale})`,
-                  transformOrigin: "top left",
-                }}
+                style={nodeHeadingStyle(data.width, scale)}
                 onMouseDown={onDragMultiClick}
                 onPointerDown={(event) => {
                   event.stopPropagation();
@@ -919,8 +953,13 @@ export const CanvasNode = React.memo(function CanvasNode({
                 <Button
                   variant="outline"
                   size="lg"
-                  className="absolute top-full left-1/2 mt-2 min-h-11 origin-top -translate-x-1/2"
-                  style={{ scale: 1 / scale }}
+                  className={cn(
+                    "absolute left-1/2 min-h-11 -translate-x-1/2",
+                    editInside
+                      ? "bottom-0 origin-bottom"
+                      : "top-full origin-top",
+                  )}
+                  style={{ scale: 1 / scale, marginBlock: 8 / scale }}
                   data-canvas-no-pan
                   onClick={() => {
                     setSheetRequested(true);
@@ -937,15 +976,10 @@ export const CanvasNode = React.memo(function CanvasNode({
             className="canvas-node-composer"
             side={panelSide}
             align="center"
-            sideOffset={20}
+            sideOffset={GENERATOR_GAP}
             portalContainer={panelBoundary ?? undefined}
             collisionBoundary={panelBoundary ?? undefined}
-            collisionPadding={{
-              top: panelTop,
-              right: 16,
-              bottom: 56,
-              left: 72,
-            }}
+            collisionPadding={panelPadding ?? generatorInsets(768, true)}
             hideWhenDetached
             updatePositionStrategy="always"
             onEscapeKeyDown={(event) => {
@@ -958,17 +992,8 @@ export const CanvasNode = React.memo(function CanvasNode({
             }}
             onInteractOutside={(event) => {
               if (
-                event.target instanceof Node &&
-                nodeElement.current?.contains(event.target)
-              ) {
-                event.preventDefault();
-                return;
-              }
-              if (
-                event.target instanceof Element &&
-                event.target.closest(
-                  "[data-canvas-view-control], [data-canvas-text-action], [data-rich-text-floating], #canvas-conversation-panel, [data-canvas-reference-actions], [data-canvas-mention-menu], [data-canvas-conversation-trigger], #canvas-asset-panel, [data-canvas-side-panel-trigger]",
-                )
+                panelPresses.current?.has(event.detail.originalEvent) ||
+                isNodePanelControl(nodeElement.current, event.target)
               ) {
                 event.preventDefault();
                 return;

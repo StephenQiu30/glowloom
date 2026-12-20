@@ -12,21 +12,11 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import {
-  ImageIcon,
-  Type,
-  SquarePlay,
-  AudioLines,
-  Clapperboard,
-  Contact,
-  Box,
-  Layers,
-} from "lucide-react";
+  connectionDefinitions,
+  useCreationDefinitions,
+} from "./canvas-creation-catalog.ts";
 import {
-  listNodeDefinitions,
-  useNodeRegistryVersion,
-} from "../lib/node-registry.ts";
-import {
-  CanvasNodeType,
+  type CanvasNodeTypeId,
   type ConnectionHandle,
   type CanvasNodeData,
   type Position,
@@ -44,14 +34,6 @@ export type PendingConnectionCreate = {
   placement?: "adjacent";
   sourceNodeIds?: string[];
 };
-type ReferenceNodeType =
-  | CanvasNodeType.Image
-  | CanvasNodeType.Text
-  | CanvasNodeType.Video
-  | CanvasNodeType.Audio
-  | "timeline"
-  | "subject";
-
 export function ConnectionCreateMenu({
   pending,
   existingType,
@@ -71,25 +53,15 @@ export function ConnectionCreateMenu({
     sources: CanvasNodeData[],
     target?: CanvasNodeData,
   ) => unknown;
-  onCreate: (type: ReferenceNodeType) => string | void;
+  onCreate: (type: CanvasNodeTypeId) => string | void;
   onClose: () => void;
 }) {
-  const options = [
-    { type: CanvasNodeType.Text, title: "文本", icon: <Type /> },
-    { type: CanvasNodeType.Image, title: "图片", icon: <ImageIcon /> },
-    { type: CanvasNodeType.Video, title: "视频", icon: <SquarePlay /> },
-    { type: CanvasNodeType.Audio, title: "音频", icon: <AudioLines /> },
-    { type: "timeline", title: "时间线", icon: <Clapperboard /> },
-    { type: "subject", title: "主体", icon: <Contact /> },
-    { type: "director", title: "3D导演台", icon: <Box /> },
-    { type: "layer_editor", title: "图层编辑", icon: <Layers /> },
-  ] as const;
   return (
     <CanvasCreateMenu
       title="添加节点"
       position={pending.position}
       onClose={onClose}
-      options={options.map((item) => {
+      options={connectionDefinitions.map((item) => {
         let domainReason: string | undefined;
         let supported =
           pending.connection.handleType === "source"
@@ -182,7 +154,7 @@ export function ConnectionCreateMenu({
           ...item,
           disabled: !supported,
           reason,
-          onSelect: () => onCreate(item.type as ReferenceNodeType),
+          onSelect: () => onCreate(item.type),
         };
       })}
       reference
@@ -199,10 +171,7 @@ export function NodeCreateMenu({
   onCreate: (type: string) => string | void;
   onClose: () => void;
 }) {
-  useNodeRegistryVersion();
-  const definitions = listNodeDefinitions().filter(
-    (def) => def.showInCreateMenu !== false,
-  );
+  const definitions = useCreationDefinitions();
   return (
     <CanvasCreateMenu
       title="添加节点"

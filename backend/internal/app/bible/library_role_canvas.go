@@ -64,19 +64,13 @@ func (a libraryRoleCanvas) CreateRoleNode(ctx context.Context, actor bibleapp.Ac
 		break
 	}
 	return a.change(ctx, actor, project, input.CanvasID, key, func(doc canvasdomain.Document) canvasdomain.Operation {
-		size := 352.0
+		w, h := canvasdomain.DefaultNodeSize(canvasdomain.NodeTypeSubject)
+		x, y := canvasdomain.PositionAfterNodes(doc.Nodes)
 		node := &canvasdomain.Node{
-			Width: &size, Height: &size,
+			X: x, Y: y, Width: &w, Height: &h,
 			ID: version.EntryID, Title: version.Character.Name,
 			NodeType: canvasdomain.NodeTypeSubject, NodeAction: canvasdomain.NodeActionResource,
 			Config: canvasdomain.NodeConfig{Subject: subject},
-		}
-		for _, existing := range doc.Nodes {
-			width := size
-			if existing.Width != nil {
-				width = *existing.Width
-			}
-			node.X = max(node.X, existing.X+width+32)
 		}
 		return canvasdomain.Operation{Type: canvasdomain.OperationCreateNode, Node: node}
 	})

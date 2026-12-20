@@ -300,6 +300,10 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 	stored, err := canvasapp.NewService(canvasStore(db)).Get(ctx, actor, canvasID)
 	require.NoError(t, err)
 	require.Len(t, stored.Nodes, 1)
+	first := stored.Nodes[0]
+	require.NotNil(t, first.Width)
+	require.NotNil(t, first.Height)
+	require.Equal(t, []float64{80, 80, 320, 320}, []float64{first.X, first.Y, *first.Width, *first.Height})
 	duplicate, err := toolSession.CallTool(ctx, params)
 	require.NoError(t, err)
 	require.Equal(t, result.StructuredContent, duplicate.StructuredContent)
@@ -314,6 +318,11 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 	lateJoin := readYjsUntil(t, lateSocket, func(packet yjsPacket) bool { return packet.Type == "yjs_snapshot" })
 	require.Len(t, lateJoin.State.Document.Nodes, 1)
 	require.Equal(t, "独立服务创建", lateJoin.State.Document.Nodes[0].Title)
+	snapshot := lateJoin.State.Document.Nodes[0]
+	require.Equal(t, first.Width, snapshot.Width)
+	require.Equal(t, first.Height, snapshot.Height)
+	require.Equal(t, first.X, snapshot.X)
+	require.Equal(t, first.Y, snapshot.Y)
 	require.Equal(t, joined.State.CommitSeq+1, lateJoin.State.CommitSeq)
 	if localModel {
 		creates.Store(0)
@@ -398,7 +407,20 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 		require.NoError(t, err)
 		require.NotNil(t, piUpdate.Delta)
 		require.Contains(t, string(piUpdate.Delta.Updates[0].Document), "Pi 环路节点")
+		appended, err := canvasapp.NewService(canvasStore(db)).Get(ctx, actor, canvasID)
+		require.NoError(t, err)
+		require.Len(t, appended.Nodes, 2)
+		for _, node := range appended.Nodes {
+			if node.ID == first.ID {
+				require.Equal(t, first.X, node.X)
+				require.Equal(t, first.Y, node.Y)
+				continue
+			}
+			require.Equal(t, first.X+*first.Width+120, node.X)
+			require.Equal(t, first.Y, node.Y)
+		}
 	}
+	checkCanvasBatchLayout(t, toolSession, canvasapp.NewService(canvasStore(db)), actor, canvasID)
 	require.NoError(t, db.Exec(`UPDATE agent_business.execution_grant SET expires_at=now()-interval '1 second' WHERE grant_id=?`, credential.GrantID).Error)
 	reissued, err := boundary.IssueCanvasGrant(ctx, admission.RootRunID)
 	require.NoError(t, err)
@@ -455,6 +477,51 @@ func runCanvasMCP(t *testing.T, localModel bool) {
 	rejected := readYjsUntil(t, socket, func(packet yjsPacket) bool { return packet.Type == "error" })
 	require.Equal(t, http.StatusUnauthorized, rejected.Status)
 	require.Equal(t, "session_invalid", rejected.Code)
+}
+
+func checkCanvasBatchLayout(t *testing.T, session *mcp.ClientSession, service *canvasapp.Service, actor identity.Principal, id uuid.UUID) {
+	t.Helper()
+	ctx := t.Context()
+	before, err := service.Get(ctx, actor, id)
+	require.NoError(t, err)
+	params := &mcp.CallToolParams{Name: "create_scene", Arguments: map[string]any{
+		"operation_id": uuid.NewString(), "placement": "origin", "columns": 2,
+		"nodes": []map[string]any{
+			{"ref": "a", "kind": "text", "title": "左上", "text": "一"},
+			{"ref": "b", "kind": "text", "title": "右上", "text": "二", "height": 420},
+			{"ref": "c", "kind": "text", "title": "左下", "text": "三", "width": 552},
+			{"ref": "d", "kind": "text", "title": "右下", "text": "四"},
+		},
+	}}
+	created, err := session.CallTool(ctx, params)
+	require.NoError(t, err)
+	require.False(t, created.IsError, "%+v", created.Content)
+	replay, err := session.CallTool(ctx, params)
+	require.NoError(t, err)
+	require.Equal(t, created.StructuredContent, replay.StructuredContent)
+	after, err := service.Get(ctx, actor, id)
+	require.NoError(t, err)
+	require.Len(t, after.Nodes, len(before.Nodes)+4)
+	byTitle := make(map[string]canvasdomain.Node)
+	for _, n := range after.Nodes {
+		byTitle[n.Title] = n
+	}
+	for _, n := range before.Nodes {
+		require.Equal(t, n, byTitle[n.Title])
+		require.NotNil(t, n.Height)
+		require.Greater(t, byTitle["左上"].Y, n.Y+*n.Height)
+	}
+	a, b, c, d := byTitle["左上"], byTitle["右上"], byTitle["左下"], byTitle["右下"]
+	require.Equal(t, a.Y, b.Y)
+	require.Equal(t, c.Y, d.Y)
+	require.Equal(t, a.X, c.X)
+	require.Equal(t, b.X, d.X)
+	require.NotNil(t, c.Width)
+	require.NotNil(t, b.Height)
+	require.Equal(t, 552.0, *c.Width)
+	require.Equal(t, 420.0, *b.Height)
+	require.Equal(t, a.X+*c.Width+60, b.X)
+	require.Equal(t, b.Y+*b.Height+60, c.Y)
 }
 
 func checkAgentCanvas(t *testing.T, db *gorm.DB, runID uuid.UUID, operationID string, original canvasdomain.Node, doc canvasdomain.Document, commandErr error) int64 {

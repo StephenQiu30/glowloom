@@ -1,3 +1,4 @@
+import { useCreationDefinitions } from "./canvas-creation-catalog.ts";
 import { useRef } from "react";
 import {
   DropdownMenu,
@@ -27,6 +28,7 @@ export function CanvasNodeContextMenu({
   onTransfer,
   onBrowseAssets,
   onUpload,
+  onPopulateNode,
   canDownload,
   onDownload,
   onPaste,
@@ -53,6 +55,7 @@ export function CanvasNodeContextMenu({
   onTransfer?: () => void;
   onBrowseAssets?: () => void;
   onUpload?: () => void;
+  onPopulateNode?: () => void;
   canDownload?: boolean;
   onDownload?: () => void;
   onPaste?: () => void;
@@ -69,6 +72,7 @@ export function CanvasNodeContextMenu({
   onDelete: () => void;
   onEditConnection?: () => void;
 }) {
+  const definitions = useCreationDefinitions();
   const focusReferenceFilter = useRef(false);
   return (
     <DropdownMenu
@@ -114,23 +118,18 @@ export function CanvasNodeContextMenu({
                   onPointerDown={(event) => event.stopPropagation()}
                   onMouseDown={(event) => event.stopPropagation()}
                 >
-                  {[
-                    ["text", "文本"],
-                    ["image", "图片"],
-                    ["video", "视频"],
-                    ["audio", "音频"],
-                    ["timeline", "时间线"],
-                    ["subject", "主体"],
-                    ["director", "3D导演台"],
-                  ].map(([type, label]) => (
-                    <DropdownMenuItem
-                      key={type}
-                      disabled={frozen}
-                      onSelect={() => onCreate(type)}
-                    >
-                      {label}
-                    </DropdownMenuItem>
-                  ))}
+                  <DropdownMenuGroup>
+                    {definitions.map(({ type, title, icon }) => (
+                      <DropdownMenuItem
+                        key={type}
+                        disabled={frozen}
+                        onSelect={() => onCreate(type)}
+                      >
+                        {icon}
+                        {title}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
                 </DropdownMenuSubContent>
               </DropdownMenuPortal>
             </DropdownMenuSub>
@@ -145,6 +144,11 @@ export function CanvasNodeContextMenu({
               本地上传
             </DropdownMenuItem>
           ) : null}
+          {menu.type === "node" && onPopulateNode && (
+            <DropdownMenuItem disabled={frozen} onSelect={onPopulateNode}>
+              添加素材
+            </DropdownMenuItem>
+          )}
           {menu.type === "node" && onCopy ? (
             <DropdownMenuItem onSelect={onCopy}>
               复制<DropdownMenuShortcut>⌘C</DropdownMenuShortcut>

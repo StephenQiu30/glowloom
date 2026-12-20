@@ -17,9 +17,11 @@ export function useHoverDropdown(enabled: boolean, onToggle?: () => void) {
   const contentRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const openedByHover = useRef(false);
+  const sheetEntry = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function clearTimer() {
+    sheetEntry.current = null;
     clearTimeout(timer.current);
   }
 
@@ -30,10 +32,19 @@ export function useHoverDropdown(enabled: boolean, onToggle?: () => void) {
     onToggle?.();
   }
 
-  function startHover(event: PointerEvent) {
+  function startHover(event: PointerEvent, entering = true) {
     if (!enabled || event.pointerType !== "mouse") return;
     clearTimer();
     if (mode) return;
+    // Opening a Sheet can place its trigger under a stationary pointer.
+    // Wait for mouse movement so a phantom preview cannot consume Escape.
+    if (
+      entering &&
+      event.currentTarget.closest('[data-slot="sheet-content"]')
+    ) {
+      sheetEntry.current = { x: event.clientX, y: event.clientY };
+      return;
+    }
     timer.current = setTimeout(() => {
       openedByHover.current = true;
       setMode("hover");
@@ -61,6 +72,11 @@ export function useHoverDropdown(enabled: boolean, onToggle?: () => void) {
   const pointerProps = {
     ref: triggerRef,
     onPointerEnter: startHover,
+    onPointerMove(event: PointerEvent) {
+      const entry = sheetEntry.current;
+      if (entry && (event.clientX !== entry.x || event.clientY !== entry.y))
+        startHover(event, false);
+    },
     onPointerLeave: endHover,
   };
   return {

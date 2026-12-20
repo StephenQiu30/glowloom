@@ -1,5 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ComponentProps } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { useState, type ComponentProps } from "react";
+import { flushSync } from "react-dom";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -184,5 +191,47 @@ it("文本操作、助手焦点和引用弹层保留生成器，普通外部焦�
   fireEvent.focusIn(screen.getByRole("button", { name: "与 AI 对话" }));
   expect(close).not.toHaveBeenCalled();
   fireEvent.focusIn(screen.getByRole("button", { name: "画布外部操作" }));
+  expect(close).toHaveBeenCalledWith("resize-node");
+});
+
+it("助手内的技能按钮点击后卸载仍保留生成器，下一次外部点击正常关闭", async () => {
+  function Removable({ label }: { label: string }) {
+    const [present, setPresent] = useState(true);
+    return present ? (
+      <button onClick={() => flushSync(() => setPresent(false))}>
+        <span>{label}</span>
+      </button>
+    ) : null;
+  }
+  const close = mockFn();
+  render(
+    <>
+      <CanvasNode
+        {...props()}
+        showPanel
+        renderPanel={() => <div>生成器</div>}
+        onPanelClose={close}
+      />
+      <div id="canvas-conversation-panel">
+        <Removable label="移除技能" />
+      </div>
+      <Removable label="其他操作" />
+    </>,
+  );
+  // Radix registers the outside pointer listener after the opening press.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const press = (target: HTMLElement) => {
+    fireEvent(
+      target,
+      new MouseEvent("pointerdown", { button: 0, bubbles: true }),
+    );
+    fireEvent.click(target);
+    expect(target.isConnected).toBe(false);
+  };
+  press(screen.getByText("移除技能"));
+  expect(close).not.toHaveBeenCalled();
+  press(screen.getByText("其他操作"));
   expect(close).toHaveBeenCalledWith("resize-node");
 });

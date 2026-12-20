@@ -14,7 +14,10 @@ import {
   isCanvasMediaCandidate,
   type CanvasMediaSelection,
 } from "../lib/canvas-media-selection.ts";
-import { layoutCanvasSelection } from "../lib/canvas-selection-layout.ts";
+import {
+  layoutCanvasSelection,
+  type CanvasLayoutMode,
+} from "../lib/canvas-selection-layout.ts";
 import { CanvasTextActions } from "../nodes/canvas-text-actions.tsx";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
@@ -58,7 +61,10 @@ import {
   type LibraryCreation,
 } from "../types/canvas-document-integration.ts";
 import { useCanvasViewState } from "../hooks/use-canvas-view-state.ts";
-import { compactNodeViewport } from "../lib/canvas-view-state.ts";
+import {
+  compactNodeViewport,
+  generatorViewport,
+} from "../lib/canvas-view-state.ts";
 import { canvasDisplayNames } from "../search/canvas-node-search-state.ts";
 import {
   isCanvasDomainTarget,
@@ -115,7 +121,10 @@ import {
   replaceCanvasNodeAsset,
   removeCanvasNodeAsset,
 } from "../lib/canvas-asset-replacement.ts";
-import { isFixedCanvasMedia } from "../lib/canvas-media-source.ts";
+import {
+  isFixedCanvasMedia,
+  isEmptyCanvasMedia,
+} from "../lib/canvas-media-source.ts";
 import {
   canvasConnectionDirection,
   connectCanvasDocument,
@@ -174,7 +183,13 @@ import {
   type CanvasColorTag,
 } from "../lib/canvas-color-tags.ts";
 import {
+  adjacentNodeCenter,
+  adjacentNodePosition,
   assetPanelLimit,
+  CANVAS_NODE_GAP,
+  SHEET_ACTION_SPACE,
+  compactCreationMenu,
+  generatorInsets,
   generatorCenter,
   generatorPlacement,
   placeCanvasNode,
@@ -206,7 +221,7 @@ import {
 } from "./infinite-canvas.tsx";
 import { registerBuiltinNodes } from "../nodes/builtin-nodes.tsx";
 import { useAppFeedback } from "@/components/canvas/runtime/components/feedback/app-feedback-provider";
-import { NODE_DEFAULT_SIZE, getNodeSpec } from "../constants/canvas.ts";
+import { NODE_SPECS, getNodeSpec } from "../constants/canvas.ts";
 import {
   canvasThemes,
   type CanvasBackgroundMode,
@@ -250,6 +265,7 @@ import {
 } from "../lib/canvas-video-frame.ts";
 import {
   CANVAS_ZOOM_STEP,
+  canvasFrame,
   canvasPoint,
   fitCanvasNodes,
   zoomAt,
@@ -567,7 +583,13 @@ function InfiniteCanvasPage({
   );
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [assetLimit, setAssetLimit] = useState(() => assetPanelLimit(Infinity));
-  const hasCreationRail = !isMobile && !documentIntegration?.assistantPanelID;
+  const compactCreation = isMobile || compactCreationMenu(size);
+  const hasCreationRail =
+    !compactCreation && !documentIntegration?.assistantPanelID;
+  const panelPadding = useMemo(
+    () => generatorInsets(size.width, hasCreationRail),
+    [size.width, hasCreationRail],
+  );
   const [viewportLayer, setViewportLayer] = useState<HTMLElement | null>(null);
   const {
     view,
@@ -1044,6 +1066,27 @@ function InfiniteCanvasPage({
     );
   }, [screenToCanvas, size.height, size.width]);
 
+  const revealCreatedNodes = useCallback(
+    (added: CanvasNodeData[]) => {
+      const view = viewportRef.current;
+      const frame = canvasFrame(size, hasCreationRail);
+      const clipped = added.some(
+        ({ position, width, height }) =>
+          position.x * view.k + view.x < frame.leftInset ||
+          position.y * view.k + view.y < frame.topInset ||
+          (position.x + width) * view.k + view.x >
+            frame.leftInset + frame.width ||
+          (position.y + height) * view.k + view.y >
+            frame.topInset + frame.height,
+      );
+      if (clipped)
+        setViewport(
+          fitCanvasNodes(added, size, hasCreationRail, Math.min(1, view.k)),
+        );
+    },
+    [hasCreationRail, setViewport, size],
+  );
+
   const setConnecting = useCallback((next: ConnectionHandle | null) => {
     connectingParamsRef.current = next;
     setConnectingParams(next);
@@ -1211,17 +1254,7 @@ function InfiniteCanvasPage({
   );
 
   const createConnectedNode = useCallback(
-    (
-      type:
-        | CanvasNodeType.Image
-        | CanvasNodeType.Text
-        | CanvasNodeType.Config
-        | CanvasNodeType.Video
-        | CanvasNodeType.Audio
-        | "timeline"
-        | "subject",
-      pending: PendingConnectionCreate,
-    ) => {
+    (type: CanvasNodeTypeId, pending: PendingConnectionCreate) => {
       const metadata =
         type === CanvasNodeType.Config
           ? {
@@ -1249,7 +1282,12 @@ function InfiniteCanvasPage({
           : sources[0];
       const newNode = createCanvasNode(
         type,
-        connectedNodeCenter(type, pending, placementSource),
+        connectedNodeCenter(
+          type,
+          pending,
+          placementSource,
+          nodesStateRef.current,
+        ),
         metadata,
         nodesRef.current,
       );
@@ -1611,16 +1649,48 @@ function InfiniteCanvasPage({
     [nodeById, resizedNode],
   );
   const savedPanelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
+  const framedPanel = useRef("");
+  const canFramePanel =
+    !isMobile &&
+    !documentIntegration?.frozen &&
+    !!documentIntegration?.renderGenerationPanel;
+  useLayoutEffect(() => {
+    if (
+      !canFramePanel ||
+      !savedPanelNode ||
+      isFixedCanvasMedia(savedPanelNode)
+    ) {
+      framedPanel.current = "";
+      return;
+    }
+    const key = [savedPanelNode.id, size.width, size.height].join("/");
+    if (key === framedPanel.current) return;
+    framedPanel.current = key;
+    setViewport((current) =>
+      generatorViewport(
+        current,
+        size,
+        savedPanelNode,
+        hasCreationRail,
+        isEmptyCanvasMedia(savedPanelNode),
+      ),
+    );
+  }, [canFramePanel, savedPanelNode, size, hasCreationRail, setViewport]);
   const activePanel =
     savedPanelNode ??
     (selectedNodes.length === 1 ? selectedNodes[0] : undefined);
   const panelNode = activePanel && displayNode(activePanel);
+  const panelY = panelNode ? viewport.y + panelNode.position.y * viewport.k : 0;
+  const panelHeight = (panelNode?.height ?? 0) * viewport.k;
   const placement = generatorPlacement(
     size,
-    panelNode ? viewport.y + panelNode.position.y * viewport.k : 0,
-    (panelNode?.height ?? 0) * viewport.k,
+    panelY,
+    panelHeight,
     panelNode?.type ?? "",
   );
+  const editInside =
+    panelY + panelHeight + SHEET_ACTION_SPACE >
+    size.height - panelPadding.bottom;
   const compactPanelID =
     placement.compact && documentIntegration?.renderGenerationPanel
       ? panelNode?.id
@@ -1809,7 +1879,15 @@ function InfiniteCanvasPage({
   // The same selection drives the node actions, generator and assistant.
   // A second cached ID could keep actions attached to a previously selected video.
   const toolbarNode =
-    selectedNodes.length === 1 && !selectionBox ? selectedNodes[0] : null;
+    selectedNodes.length === 1 &&
+    !selectionBox &&
+    !(
+      documentIntegration?.renderGenerationPanel &&
+      !isMobile &&
+      isEmptyCanvasMedia(selectedNodes[0])
+    )
+      ? selectedNodes[0]
+      : null;
   const infoNode = infoNodeId ? nodeById.get(infoNodeId) || null : null;
   const derivationSource =
     imageDerivation && nodeById.get(imageDerivation.nodeId);
@@ -2007,6 +2085,7 @@ function InfiniteCanvasPage({
   const [cinemaCreate, setCinemaCreate] = useState<{
     kind: CinemaKind;
     position: Position;
+    explicit: boolean;
   } | null>(null);
   const createNode = useCallback(
     (type: CanvasNodeTypeId, position?: Position) => {
@@ -2014,7 +2093,11 @@ function InfiniteCanvasPage({
       if (type.startsWith("cinema_studio:")) {
         const kind = type.split(":")[1] as CinemaKind;
         if (cinemaKinds.includes(kind))
-          setCinemaCreate({ kind, position: targetPosition });
+          setCinemaCreate({
+            kind,
+            position: targetPosition,
+            explicit: !!position,
+          });
         return;
       }
       const configMetadata =
@@ -2057,24 +2140,14 @@ function InfiniteCanvasPage({
 
       if (!setNodes((prev) => [...prev, newNode])) return;
       if (!position) {
-        const offset =
-          newNode.position.x + newNode.width / 2 - targetPosition.x;
-        const zoom = viewportRef.current.k;
         const compact = compactNodeViewport(
           size,
           newNode,
-          zoom,
+          viewportRef.current.k,
           hasCreationRail,
         );
         if (compact) setViewport(compact);
-        else if (
-          offset &&
-          (Math.abs(offset) + newNode.width / 2) * zoom > size.width / 2 - 64
-        )
-          setViewport((previous) => ({
-            ...previous,
-            x: previous.x - offset * previous.k,
-          }));
+        else revealCreatedNodes([newNode]);
       }
       setSelectedNodeIds(new Set([newNode.id]));
       setSelectedConnectionId(null);
@@ -2099,6 +2172,7 @@ function InfiniteCanvasPage({
       effectiveConfig.model,
       effectiveConfig.size,
       getCanvasCenter,
+      revealCreatedNodes,
       hasCreationRail,
       isMobile,
       setNodes,
@@ -2464,17 +2538,17 @@ function InfiniteCanvasPage({
       if (!clipboard?.nodes.length) return false;
 
       const center = position ?? getCanvasCenter();
-      const bounds = clipboard.nodes.reduce(
-        (acc, node) => ({
-          left: Math.min(acc.left, node.position.x),
-          top: Math.min(acc.top, node.position.y),
-          right: Math.max(acc.right, node.position.x + node.width),
-          bottom: Math.max(acc.bottom, node.position.y + node.height),
-        }),
-        { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity },
+      const bounds = nodeBounds(clipboard.nodes);
+      const target = placeCanvasNode(
+        center,
+        {
+          width: bounds.right - bounds.left,
+          height: bounds.bottom - bounds.top,
+        },
+        position ? [] : nodesStateRef.current,
       );
-      const dx = center.x - (bounds.left + bounds.right) / 2;
-      const dy = center.y - (bounds.top + bounds.bottom) / 2;
+      const dx = target.x - bounds.left;
+      const dy = target.y - bounds.top;
       const { nodes: pastedNodes, connections: nextConnections } =
         instantiateCanvasClipboard(clipboard, { x: dx, y: dy });
 
@@ -2491,13 +2565,66 @@ function InfiniteCanvasPage({
       setSelectedConnectionId(null);
       setContextMenu(null);
       setDialogNodeId(
-        pastedNodes[0]?.type === CanvasNodeType.Group
+        pastedNodes.length !== 1 ||
+          pastedNodes[0]?.type === CanvasNodeType.Group
           ? null
           : pastedNodes[0]?.id || null,
       );
+      if (!position) revealCreatedNodes(pastedNodes);
       return true;
     },
-    [getCanvasCenter, setConnections, setNodes],
+    [getCanvasCenter, setConnections, setNodes, revealCreatedNodes],
+  );
+
+  const frameNodes = useCallback(
+    (members: CanvasNodeData[]) => {
+      if (!members.length) return;
+      if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);
+      setViewport(fitCanvasNodes(members, size, hasCreationRail));
+      setContextMenu(null);
+    },
+    [size, setViewport, hasCreationRail],
+  );
+
+  const hasMultipleRoots = useMemo(() => {
+    let roots = 0;
+    return nodes.some((n) => !n.metadata?.groupId && ++roots > 1);
+  }, [nodes]);
+  const layoutScope = useMemo(() => {
+    if (selectedNodeIds.size < 2)
+      return hasMultipleRoots ? "canvas" : undefined;
+    const roots = selectedContainerRoots(nodes, selectedNodeIds);
+    const parent = roots[0]?.metadata?.groupId;
+    return roots.length > 1 &&
+      roots.every((node) => node.metadata?.groupId === parent)
+      ? "selection"
+      : undefined;
+  }, [hasMultipleRoots, selectedNodeIds, nodes]);
+  const arrangeNodes = useCallback(
+    (mode: CanvasLayoutMode) => {
+      if (integrationRef.current?.frozen) return;
+      const current = nodesStateRef.current;
+      const selected = selectedNodeIdsRef.current;
+      if (!layoutScope || (layoutScope === "selection" && selected.size < 2))
+        return;
+      const targets =
+        layoutScope === "selection"
+          ? selected
+          : new Set(
+              current.filter((n) => !n.metadata?.groupId).map((n) => n.id),
+            );
+      const arranged = layoutCanvasSelection(
+        current,
+        targets,
+        mode,
+        connectionsStateRef.current,
+        canvasFrame(size, hasCreationRail),
+      );
+      if (arranged !== current && !setNodes(arranged)) return;
+      setDialogNodeId(null);
+      frameNodes(selectedContainerRoots(arranged, targets));
+    },
+    [frameNodes, setNodes, layoutScope, size, hasCreationRail],
   );
 
   const resetViewport = useCallback(() => {
@@ -2507,20 +2634,18 @@ function InfiniteCanvasPage({
       fitCanvasNodes(
         nodesRef.current.filter((node) => !hidden.has(node.id)),
         size,
+        hasCreationRail,
       ),
     );
     setContextMenu(null);
-  }, [size, setViewport]);
+  }, [size, setViewport, hasCreationRail]);
 
   const fitSelection = useCallback(() => {
     const selected = nodesRef.current.filter((node) =>
       selectedNodeIdsRef.current.has(node.id),
     );
-    if (!selected.length) return;
-    if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);
-    setViewport(fitCanvasNodes(selected, size));
-    setContextMenu(null);
-  }, [size, setViewport]);
+    frameNodes(selected);
+  }, [frameNodes]);
 
   const focusNode = useCallback(
     (nodeId: string) => {
@@ -2598,6 +2723,10 @@ function InfiniteCanvasPage({
 
   const focusedLink = useRef<string | undefined>(undefined);
   const linkedNode = documentIntegration?.initialNodeID;
+  const linkedBatch = documentIntegration?.createdNodeIDs;
+  const linkKey = linkedBatch?.length
+    ? JSON.stringify([linkedNode, ...linkedBatch])
+    : linkedNode;
   const linkedShotVideo = linkedNode && isShotVideo(nodeById.get(linkedNode));
   useEffect(() => {
     if (!linkedNode) {
@@ -2605,19 +2734,37 @@ function InfiniteCanvasPage({
       return;
     }
     if (
-      focusedLink.current === linkedNode ||
+      focusedLink.current === linkKey ||
       size.width <= 0 ||
       size.height <= 0 ||
-      !nodes.some((node) => node.id === linkedNode)
+      !nodeById.has(linkedNode) ||
+      linkedBatch?.some((id) => !nodeById.has(id))
     )
       return;
     const frame = requestAnimationFrame(() => {
-      focusedLink.current = linkedNode;
+      focusedLink.current = linkKey;
+      if (linkedBatch && linkedBatch.length > 1) {
+        // The scene event may precede Yjs. Frame the committed card sizes once the whole batch arrives.
+        const batch = linkedBatch.map((id) => nodeById.get(id)!);
+        setDialogNodeId(null);
+        frameNodes(batch);
+        return;
+      }
       focusNode(linkedNode);
       if (linkedShotVideo) setDialogNodeId(linkedNode);
     });
     return () => cancelAnimationFrame(frame);
-  }, [linkedNode, linkedShotVideo, nodes, size.width, size.height, focusNode]);
+  }, [
+    linkKey,
+    linkedNode,
+    linkedBatch,
+    linkedShotVideo,
+    nodeById,
+    size.width,
+    size.height,
+    focusNode,
+    frameNodes,
+  ]);
 
   const setZoomScale = useCallback(
     (scale: number) => {
@@ -3501,22 +3648,25 @@ function InfiniteCanvasPage({
       const trimmed = text.trim();
       if (!trimmed) return false;
 
+      const center = getCanvasCenter();
       const node = {
-        ...createCanvasNode(CanvasNodeType.Text, getCanvasCenter(), {
+        ...createCanvasNode(CanvasNodeType.Text, center, {
           content: trimmed,
           status: NODE_STATUS_SUCCESS,
         }),
         title: trimmed.slice(0, 32) || "剪切板文本",
       };
 
-      setNodes((prev) => [...prev, node]);
+      node.position = placeCanvasNode(center, node, nodesStateRef.current);
+      if (!setNodes((prev) => [...prev, node])) return false;
+      revealCreatedNodes([node]);
       setSelectedNodeIds(new Set([node.id]));
       setSelectedConnectionId(null);
       setContextMenu(null);
       setDialogNodeId(node.id);
       return true;
     },
-    [getCanvasCenter, setNodes],
+    [getCanvasCenter, setNodes, revealCreatedNodes],
   );
 
   const pasteSystemClipboard = useCallback(async () => {
@@ -3999,10 +4149,7 @@ function InfiniteCanvasPage({
         id,
         type: CanvasNodeType.Image,
         title: node.title,
-        position: {
-          x: node.position.x + node.width * 2 + 96,
-          y: node.position.y + node.height / 2 - size.height / 2,
-        },
+        position: adjacentNodePosition(node, size, true, nodesStateRef.current),
         ...size,
         metadata: {
           content: image.content,
@@ -4160,24 +4307,16 @@ function InfiniteCanvasPage({
           VIDEO_NODE_MAX_HEIGHT,
         );
         const id = nanoid();
-        const x = node.position.x + node.width + 96;
-        let y = node.position.y + node.height / 2 - size.height / 2;
-        while (
-          nodesRef.current.some(
-            (item) =>
-              item.id !== node.id &&
-              item.position.x < x + size.width &&
-              item.position.x + item.width > x &&
-              item.position.y < y + size.height &&
-              item.position.y + item.height > y,
-          )
-        )
-          y += size.height + 24;
         const child: CanvasNodeData = {
           id,
           type: CanvasNodeType.Image,
           title: `${node.title || "视频"} ${position === "first" ? "首帧" : position === "last" ? "尾帧" : "当前帧"}`,
-          position: { x, y },
+          position: adjacentNodePosition(
+            node,
+            size,
+            true,
+            nodesStateRef.current,
+          ),
           ...size,
           metadata: imageMetadata(image),
         };
@@ -4214,10 +4353,19 @@ function InfiniteCanvasPage({
         return;
       }
 
-      const gap = 96;
-      const textSpec = NODE_DEFAULT_SIZE[CanvasNodeType.Text];
-      const configSpec = NODE_DEFAULT_SIZE[CanvasNodeType.Config];
-      const centerY = node.position.y + node.height / 2;
+      const gap = CANVAS_NODE_GAP;
+      const textSpec = NODE_SPECS[CanvasNodeType.Text];
+      const configSpec = NODE_SPECS[CanvasNodeType.Config];
+      const bundleSize = {
+        width: textSpec.width + gap + configSpec.width,
+        height: Math.max(textSpec.height, configSpec.height),
+      };
+      const centerY = adjacentNodeCenter(
+        node,
+        bundleSize,
+        true,
+        nodesStateRef.current,
+      ).y;
       const textNode = {
         ...createCanvasNode(
           CanvasNodeType.Text,
@@ -4263,6 +4411,7 @@ function InfiniteCanvasPage({
         { id: nanoid(), fromNodeId: node.id, toNodeId: configNode.id },
         { id: nanoid(), fromNodeId: textNode.id, toNodeId: configNode.id },
       ]);
+      revealCreatedNodes([textNode, configNode]);
       setSelectedNodeIds(new Set([configNode.id]));
       setSelectedConnectionId(null);
       setDialogNodeId(configNode.id);
@@ -4274,6 +4423,7 @@ function InfiniteCanvasPage({
       message,
       setConnections,
       setNodes,
+      revealCreatedNodes,
     ],
   );
 
@@ -4387,14 +4537,15 @@ function InfiniteCanvasPage({
   const generateImageFromTextNode = useCallback(
     (node: CanvasNodeData) => {
       if (integrationRef.current) {
-        const image = createCanvasNode(CanvasNodeType.Image, {
-          x:
-            node.position.x +
-            node.width +
-            96 +
-            getNodeSpec(CanvasNodeType.Image).width / 2,
-          y: node.position.y + node.height / 2,
-        });
+        const image = createCanvasNode(
+          CanvasNodeType.Image,
+          adjacentNodeCenter(
+            node,
+            getNodeSpec(CanvasNodeType.Image),
+            true,
+            nodesStateRef.current,
+          ),
+        );
         try {
           const next = connectCanvasDocument(
             {
@@ -4435,10 +4586,7 @@ function InfiniteCanvasPage({
       const nodeSize = getNodeSpec(CanvasNodeType.Config);
       const configNode = createCanvasNode(
         CanvasNodeType.Config,
-        {
-          x: sourceNode.position.x + sourceNode.width + 96 + nodeSize.width / 2,
-          y: sourceNode.position.y + sourceNode.height / 2,
-        },
+        adjacentNodeCenter(sourceNode, nodeSize, true, nodesStateRef.current),
         {
           prompt: "",
           model: effectiveConfig.imageModel || effectiveConfig.model,
@@ -4536,26 +4684,9 @@ function InfiniteCanvasPage({
       setSelectedNodeIds(new Set(added.map((node) => node.id)));
       setSelectedConnectionId(null);
       setDialogNodeId(null);
-      if (anchor) return;
-      const view = viewportRef.current;
-      const clipped = added.some(
-        ({ position, width, height }) =>
-          position.x * view.k + view.x < 64 ||
-          position.y * view.k + view.y < 88 ||
-          (position.x + width) * view.k + view.x > size.width - 28 ||
-          (position.y + height) * view.k + view.y > size.height - 56,
-      );
-      if (clipped) {
-        const focus = fitCanvasNodes(added, size);
-        const factor = Math.min(1, view.k / focus.k);
-        setViewport({
-          x: size.width / 2 + (focus.x - size.width / 2) * factor,
-          y: size.height / 2 + (focus.y - size.height / 2) * factor,
-          k: focus.k * factor,
-        });
-      }
+      if (!anchor) revealCreatedNodes(added);
     },
-    [getCanvasCenter, setNodes, setViewport, size],
+    [getCanvasCenter, setNodes, revealCreatedNodes],
   );
 
   const handleAssetInsert = (assets: readonly InsertAssetPayload[]) => {
@@ -4584,7 +4715,9 @@ function InfiniteCanvasPage({
         // One canvas node per library entry, linked by its stable ID even after renaming.
         const id = request.entryID;
         if (!nodesStateRef.current.some((n) => n.id === id)) {
-          const base = createCanvasNode("subject", getCanvasCenter());
+          const center = getCanvasCenter();
+          const base = createCanvasNode("subject", center);
+          base.position = placeCanvasNode(center, base, nodesStateRef.current);
           const subject =
             request.media?.kind === "subject"
               ? request.media.subject
@@ -4617,6 +4750,8 @@ function InfiniteCanvasPage({
             return;
           }
         }
+        const added = nodesStateRef.current.find((node) => node.id === id);
+        if (added) revealCreatedNodes([added]);
         setSelectedNodeIds(new Set([id]));
         setSelectedConnectionId(null);
         return;
@@ -4629,7 +4764,14 @@ function InfiniteCanvasPage({
         notifyError(error, "素材未添加");
       }
     },
-    [getCanvasCenter, message, createNode, insertAssets, setNodes],
+    [
+      getCanvasCenter,
+      message,
+      createNode,
+      insertAssets,
+      setNodes,
+      revealCreatedNodes,
+    ],
   );
   useEffect(() => {
     if (!takeLibraryCreation || frozen || !size.width || !size.height) return;
@@ -4913,10 +5055,12 @@ function InfiniteCanvasPage({
               cinemaCreate.position,
               nodesRef.current,
             );
-            node.position = {
-              x: node.position.x - node.width / 2,
-              y: node.position.y - node.height / 2,
-            };
+            if (!cinemaCreate.explicit)
+              node.position = placeCanvasNode(
+                cinemaCreate.position,
+                node,
+                nodesStateRef.current,
+              );
             const next = {
               nodes: [...nodesRef.current, node],
               connections: connectionsRef.current,
@@ -4924,6 +5068,7 @@ function InfiniteCanvasPage({
             if (!admitGraph(next.nodes, next.connections))
               throw new Error("画布当前不可编辑");
             setNodes(next.nodes);
+            if (!cinemaCreate.explicit) revealCreatedNodes([node]);
             setSelectedNodeIds(new Set([node.id]));
             setSelectedConnectionId(null);
           }}
@@ -5200,11 +5345,12 @@ function InfiniteCanvasPage({
                 }
                 isMobile={isMobile}
                 panelBoundary={viewportLayer}
-                panelTop={placement.top}
+                panelPadding={panelPadding}
                 panelSide={
                   dialogNodeId === node.id ? placement.side : undefined
                 }
                 compactPanel={compactPanelID === node.id}
+                editInside={editInside && panelNode?.id === node.id}
                 onPanelOpen={
                   (isMobile || compactPanelID === node.id) &&
                   node.type !== CanvasNodeType.Group &&
@@ -5512,6 +5658,8 @@ function InfiniteCanvasPage({
                   nodesRef.current,
                   direct,
                   mode,
+                  connectionsRef.current,
+                  canvasFrame(size, hasCreationRail),
                 );
                 const members = arranged.filter((node) => direct.has(node.id));
                 if (!members.length) return;
@@ -5578,20 +5726,12 @@ function InfiniteCanvasPage({
             onColorTagChange={(tag) =>
               handleColorTagChange(selectedNodeIdsRef.current, tag)
             }
-            onLayout={(mode) => {
-              if (integrationRef.current?.frozen) return;
-              setNodes(
-                layoutCanvasSelection(
-                  nodesRef.current,
-                  selectedNodeIdsRef.current,
-                  mode,
-                ),
-              );
-            }}
+            onLayout={layoutScope === "selection" ? arrangeNodes : undefined}
           />
         ) : null}
 
         <CanvasToolbar
+          compactCreation={compactCreation}
           bottomDockWidth={
             documentIntegration?.assistantPanelID ? size.width : undefined
           }
@@ -5672,6 +5812,8 @@ function InfiniteCanvasPage({
           assistantPanelID={documentIntegration?.assistantPanelID}
           assistantTrigger={documentIntegration?.assistantTrigger}
           onCreateNode={createNode}
+          layoutScope={layoutScope}
+          onLayout={arrangeNodes}
           onUndo={undoCanvas}
           onRedo={redoCanvas}
           onBrowseAssets={() => handleUploadRequest()}
@@ -5689,6 +5831,11 @@ function InfiniteCanvasPage({
         {contextMenu ? (
           <CanvasNodeContextMenu
             menu={contextMenu}
+            onPopulateNode={
+              contextMenuNode && isEmptyCanvasMedia(contextMenuNode)
+                ? () => handleUploadRequest(contextMenuNode)
+                : undefined
+            }
             onViewReferences={(nodeId) => {
               setAssetReference({ owner: assetPanelOwner, nodeId });
               setSelectedNodeIds(new Set());

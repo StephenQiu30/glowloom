@@ -1,7 +1,6 @@
 "use client";
 
 import { citationPin, type ProjectSource } from "./project-citation";
-import { modelAvailableForMode } from "@/components/generation/model-availability";
 import {
   useCallback,
   useEffect,
@@ -45,6 +44,8 @@ import {
   applyStreamingEvent,
   isVersionedSkill,
   isSameSkillVersion,
+  automaticPlanningModel,
+  planningModelAvailable,
   canSubmitConversation,
   draftText,
   evidenceHidden,
@@ -329,6 +330,9 @@ export function useConversation({
     onCanvasSceneAppliedRef.current = onCanvasSceneApplied;
   }, [onCanvasSceneApplied]);
   const memory = useConversationContext();
+  // Other studios can also target a canvas. Only the canvas assistant owns
+  // a live selection, including an empty array when nothing is selected.
+  const canvasAssistant = !!canvasID && canvasContextIDs !== undefined;
   const draftPrefix = `${independent ? "" : projectID}/${creativeBriefID ? `brief/${creativeBriefID}/` : ""}`;
   const draftKey =
     draftPrefix +
@@ -364,12 +368,17 @@ export function useConversation({
   useEffect(() => {
     latestDraft.current = draft;
   }, [draft]);
-  // Model preferences belong to the project. A method belongs to the draft
-  // that selected it, then to the admitted session, including its exact digest.
-  const readSettings = (): ConversationSettings => ({
-    ...memory?.readSettings(projectID),
-    skills: memory?.readSettings(methodKey(draftKey))?.skills ?? [],
-  });
+  // Media preferences are project-wide. Canvas planning mode travels with
+  // the draft and admitted session, just like the exact skill version.
+  const readSettings = (): ConversationSettings => {
+    const project = memory?.readSettings(projectID);
+    const local = memory?.readSettings(methodKey(draftKey));
+    return {
+      ...project,
+      modelKey: canvasAssistant ? local?.modelKey : project?.modelKey,
+      skills: local?.skills ?? [],
+    };
+  };
   const [settingsRecord, setSettingsRecord] = useState(() => ({
     identity,
     settings: readSettings(),
@@ -530,17 +539,28 @@ export function useConversation({
   const runRequests = useRef(new Map<string, Promise<API.RunSnapshot>>());
   const controlRequests = useRef(new Map<string, ControlRequest>());
   const latestSummary = state.summaries.at(-1);
-  const lastModelKey: unknown = latestSummary
-    ? state.runs[latestSummary.root_run_id]?.snapshot.manifest?.model_key
+  const lastManifest = latestSummary
+    ? state.runs[latestSummary.root_run_id]?.snapshot.manifest
+    : undefined;
+  const lastModelKey: unknown = lastManifest?.model_key;
+  const autoMode =
+    canvasAssistant &&
+    (settings.modelKey === null ||
+      (settings.modelKey === undefined &&
+        (lastManifest?.planning_mode === "auto" || !lastModelKey)));
+  const automatic = autoMode
+    ? automaticPlanningModel(state.models, draft)
     : undefined;
   const selectedKey =
     settings.modelKey ??
     (typeof lastModelKey === "string" && lastModelKey.trim()
       ? lastModelKey
       : undefined);
-  const model = selectedKey
-    ? state.models.find((item) => item.key === selectedKey)
-    : state.models[0];
+  const model = automatic
+    ? automatic.model
+    : selectedKey
+      ? state.models.find((item) => item.key === selectedKey)
+      : state.models[0];
   const activeRun = state.activeRunID
     ? state.runs[state.activeRunID]
     : undefined;
@@ -658,7 +678,13 @@ export function useConversation({
           : "请选择适用于当前创作类型的技能。",
       };
     return canSubmitConversation({
-      draft,
+      draft:
+        !canvasAssistant ||
+        creationFlow.flow ||
+        requiredPackage ||
+        canvasSelection
+          ? draft
+          : mentioned.input,
       planningModel: model,
       authorized,
       busy: submissionBusy,
@@ -781,10 +807,19 @@ export function useConversation({
         ? { ...value, skills: storedSettings.skills }
         : value;
     setSettingsRecord({ identity, settings: next });
-    memory?.saveSettings(projectID, { ...next, skills: [] });
+    memory?.saveSettings(projectID, {
+      ...next,
+      modelKey: canvasAssistant
+        ? memory.readSettings(projectID)?.modelKey
+        : next.modelKey,
+      skills: [],
+    });
     memory?.saveSettings(
       methodKey(state.sessionID ? draftPrefix + state.sessionID : draftKey),
-      { skills: next.skills },
+      {
+        skills: next.skills,
+        ...(canvasAssistant ? { modelKey: next.modelKey } : {}),
+      },
     );
   }
   const applyRun = useCallback(
@@ -1044,11 +1079,7 @@ export function useConversation({
         if (!isCurrent()) return;
         patch((old) => ({
           ...old,
-          models: models.filter(
-            (item) =>
-              item.capability === "text.generate" &&
-              modelAvailableForMode(item, "text_to_text"),
-          ),
+          models: models.filter(planningModelAvailable),
           modelCatalogLoading: false,
           modelCatalogError: "",
         }));
@@ -1423,6 +1454,7 @@ export function useConversation({
         ...(selectedQuote ? { quote: selectedQuote } : {}),
         title:
           Array.from(draftText(frozen).trim()).slice(0, 60).join("") ||
+          Array.from(draftText(mentioned.input).trim()).slice(0, 60).join("") ||
           "图片创作",
         sent: false,
         body: {
@@ -1439,6 +1471,7 @@ export function useConversation({
           budget_micros: runLimit,
           manifest: {
             model_key: model.key,
+            ...(autoMode ? { planning_mode: "auto" } : {}),
             media_preferences: structuredClone(settings.mediaPreferences ?? {}),
             params: {},
             ...skillManifest(settings.skills),
@@ -1455,6 +1488,7 @@ export function useConversation({
               : {}),
             ...(shotField ? { shot_field: shotField } : {}),
             ...(mentioned.pin ? { canvas_references: mentioned.pin } : {}),
+            ...(mentioned.referenceOnly ? { canvas_reference_only: true } : {}),
             ...(shotProduction
               ? { shot_production: structuredClone(shotProduction) }
               : {}),
@@ -2011,6 +2045,8 @@ export function useConversation({
     refreshSkillCatalog: () => setSkillRefreshKey((key) => key + 1),
     retryModelCatalog: () => setModelRefreshKey((key) => key + 1),
     model,
+    autoMode,
+    referenceModel: automatic?.referenceModel ?? model,
     runLimit: {
       text: limitText,
       valid: !!runLimit,

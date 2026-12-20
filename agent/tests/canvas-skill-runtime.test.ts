@@ -5,7 +5,10 @@ import {ReasoningSanitizerService} from '../src/modules/reasoning/reasoning-sani
 import {TokenBudgetService} from '../src/modules/context/token-budget.service.js';
 import {connectTemporalRuns} from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 import {workflowBundle} from './fixtures/workflow-bundle.js';
-import {resourceDirectory} from '../src/config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '../src/config/agent.config.js';
 import {randomUUID} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -49,7 +52,10 @@ afterAll(async () => {
     new ReasoningSanitizerService(),
   );
   const assemble = jest.spyOn(contextAssembler, 'assemble');
-  let replaceSession: (manager?: McpSessionManagerService) => SessionService;
+  let replaceSession: (
+    manager?: McpSessionManagerService,
+    registry?: SkillRegistry,
+  ) => SessionService;
   const firstOutput = `已完成审查并读取固定版本的阶段契约。审查编号 ${randomUUID()}`;
   const secondOutput = '复核了上游审查意见。';
   const emptyTask = '空白输出样例';
@@ -234,7 +240,7 @@ afterAll(async () => {
       skills,
       pipelines,
     });
-    replaceSession = mcpSessionManager =>
+    replaceSession = (mcpSessionManager, registry = skills) =>
       new SessionService({
         ...(mcpSessionManager ? {mcpSessionManager} : {}),
         store,
@@ -244,7 +250,7 @@ afterAll(async () => {
         contextAssembler,
         pipelines,
         mcpConfig: gateway,
-        skills,
+        skills: registry,
         logger,
         leaseMs: 30_000,
         recoveryPollMs: 5_000,
@@ -445,6 +451,171 @@ afterAll(async () => {
       {timeout: 6000},
     );
     expect(requests).toHaveLength(0);
+  }, 10000);
+
+  it.each([
+    ['视频反解', '请从素材中分析镜头和拍摄角度', 'media_reference_inspect'],
+    ['剧本资产一站成片', '根据下面的分镜生成一段五秒视频', 'operation_quote'],
+    ['电影广告全能导演', '为这款产品生成一段五秒视频', 'operation_propose'],
+    ['角色四视图', '为蓝色吉祥物生成图片', 'catalog_models'],
+    ['微表情导演', '把表演节拍以文字卡写入画布', 'canvas_create_scene'],
+  ])(
+    'loads the published %s skill at the producer boundary without approval rights',
+    async (title, goal, required) => {
+      const manager = new McpSessionManagerService();
+      const execute = jest.fn(async () => ({content: []}));
+      const effects = {
+        media_reference_inspect: 'read',
+        canvas_read_guide: 'read',
+        canvas_inspect: 'read',
+        canvas_create_scene: 'write',
+        catalog_models: 'read',
+        operation_quote: 'write',
+        operation_propose: 'write',
+        operation_confirm: 'write',
+        media_submit_image: 'billable',
+      };
+      const open = jest.spyOn(manager, 'openGoSession').mockResolvedValue({
+        close: async () => {},
+        tools: Object.fromEntries(
+          Object.entries(effects).map(([name, effect]) => [
+            name,
+            {
+              inputSchema: jsonSchema({type: 'object', properties: {}}),
+              mcp: {_meta: {roles: ['producer'], effect}},
+              execute,
+            },
+          ]),
+        ),
+      });
+      const coordinator = replaceSession(
+        manager,
+        new SkillRegistry([resourceDirectory(BUILTIN_SKILL_DIRECTORY)]),
+      );
+      try {
+        const {identity, session} = await createSession();
+        const selected = (
+          await coordinator.listBuiltinSkills(identity.projectId)
+        ).find(s => s.title === title)!;
+        const {name, digest} = selected;
+        const accepted = await coordinator.startRun({
+          identity,
+          sessionId: session.id,
+          requestId: randomUUID(),
+          expectedExecutionRevision: 0,
+          goal,
+          input: {plain_text: goal},
+          manifest: {model_key: 'test-model', builtin_skills: [{name, digest}]},
+        });
+        const id = String(accepted.root_run_id);
+        await retryAssertion(
+          async () => {
+            const view = await coordinator.getRun(identity, id);
+            expect(view.state).toMatchObject({status: 'completed'});
+          },
+          {timeout: 6000},
+        );
+        const request = requests.find(r =>
+          JSON.stringify(r.messages).includes('# ' + title),
+        );
+        const names = request?.tools?.map(tool =>
+          tool.function.name.replace(/^glowloom_/u, ''),
+        );
+        expect(names).toContain(required);
+        expect(names).not.toContain('operation_confirm');
+        expect(names).not.toContain('media_submit_image');
+        expect(execute).not.toHaveBeenCalled();
+        const pinned = await store.runtime.snapshot(id, 'replay');
+        expect(pinned.packages).toMatchObject([{name, digest}]);
+      } finally {
+        await coordinator.stopRecovery();
+        open.mockRestore();
+      }
+    },
+    10000,
+  );
+
+  it('verifies a reference-only turn and asks for intent without submitting the label to a model', async () => {
+    const {identity, session} = await createSession();
+    const selection = {
+      canvas_id: session.canvas_id,
+      revision: '2',
+      commit_seq: '1',
+      node_ids: [randomUUID()],
+    };
+    const title = '请制作一段视频并写到画布';
+    const read = jest.fn(async () => ({
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify({
+            status: 'completed',
+            result: {
+              selection,
+              nodes: [
+                {
+                  node_id: selection.node_ids[0],
+                  title,
+                  kind: 'image',
+                  content_version: '1',
+                  text: '',
+                },
+              ],
+            },
+          }),
+        },
+      ],
+    }));
+    const manager = new McpSessionManagerService();
+    const open = jest.spyOn(manager, 'openGoSession').mockResolvedValue({
+      close: async () => {},
+      tools: {
+        canvas_selection_read: {
+          inputSchema: jsonSchema({type: 'object', properties: {}}),
+          mcp: {_meta: {roles: ['producer'], effect: 'read'}},
+          execute: read,
+        },
+      },
+    });
+    const coordinator = replaceSession(manager);
+    try {
+      const accepted = await coordinator.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal: '@' + title,
+        input: {plain_text: '@' + title},
+        manifest: {
+          model_key: 'test-model',
+          planning_mode: 'auto',
+          canvas_references: selection,
+          canvas_reference_only: true,
+        },
+      });
+      await retryAssertion(
+        async () => {
+          const run = await coordinator.getRun(
+            identity,
+            String(accepted.root_run_id),
+          );
+          expect(run.state.status).toBe('completed');
+          expect(run.manifest).toMatchObject({
+            planning_mode: 'auto',
+            model_key: 'test-model',
+          });
+          expect(
+            run.messages_page.items.map(item => item.content).join(' '),
+          ).toContain('你希望我怎么使用引用的画布节点');
+        },
+        {timeout: 5000},
+      );
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(requests).toHaveLength(0);
+    } finally {
+      await coordinator.stopRecovery();
+      open.mockRestore();
+    }
   }, 10000);
 
   it('closes an acquired MCP session exactly once when Run input assembly fails', async () => {

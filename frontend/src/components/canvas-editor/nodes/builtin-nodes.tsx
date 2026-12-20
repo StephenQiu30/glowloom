@@ -2,9 +2,8 @@ import {
   StickyNote,
   Type,
   Palette,
-  Clapperboard,
-  Contact,
-  Box,
+  createLucideIcon,
+  SquareUserRound,
   Group,
   Image as ImageIcon,
   AudioLines,
@@ -46,124 +45,129 @@ function builtinResource(node: CanvasNodeData): CanvasNodeResource | null {
   return null;
 }
 
+const TimelineIcon = createLucideIcon("canvas-timeline", [
+  ["rect", { x: 3, y: 3.5, width: 18, height: 17, rx: 3, key: "frame" }],
+  ["path", { d: "M3 9.5h18M9 4v5.5m6-5.5v5.5", key: "tracks" }],
+]);
+
+const DirectorStageIcon = createLucideIcon("canvas-director-stage", [
+  [
+    "path",
+    {
+      d: "m12 2 6 3.25v6.5L12 15l-6-3.25v-6.5L12 2Zm-6 3.25 6 3.25 6-3.25M12 8.5V15",
+      key: "cube",
+    },
+  ],
+  [
+    "path",
+    {
+      d: "M3.25 13.5c-2.1 1.9-.1 4.8 5.75 5.6m-1.4-1.95L9.7 19.3 7.4 21m13.35-7.5c2.1 1.9.1 4.8-5.75 5.6",
+      key: "rotation",
+    },
+  ],
+]);
+
 const iconClass = "size-5";
 
-const BUILTIN_DEFINITIONS: CanvasNodeDefinition[] = [
-  {
-    type: CanvasNodeType.Text,
-    title: "文本",
-    icon: <Type className={iconClass} />,
-    minimapColor: undefined,
+function coreNode(
+  type: CanvasNodeType,
+  icon: CanvasNodeDefinition["icon"],
+  options: Pick<
+    CanvasNodeDefinition,
+    "showInCreateMenu" | "hasSourceHandle" | "resource"
+  > = {},
+): CanvasNodeDefinition {
+  const spec = NODE_SPECS[type];
+  return {
+    type,
+    icon,
+    title: spec.title,
+    minimapColor:
+      type === CanvasNodeType.Text ? undefined : "var(--node-" + type + ")",
+    defaultSize: { width: spec.width, height: spec.height },
+    defaultMetadata: spec.metadata,
+    ...options,
+  };
+}
+
+// The order here is shared by the rail, the compact creation menu and the connection picker.
+export const builtinNodeDefinitions: CanvasNodeDefinition[] = [
+  coreNode(CanvasNodeType.Text, <Type className={iconClass} />, {
     resource: builtinResource,
-  },
-  {
-    type: CanvasNodeType.Image,
-    title: "图片",
-    icon: <ImageIcon className={iconClass} />,
-    minimapColor: "var(--node-image)",
+  }),
+  coreNode(CanvasNodeType.Image, <ImageIcon className={iconClass} />, {
     resource: builtinResource,
-  },
-  {
-    type: CanvasNodeType.Video,
-    title: "视频",
-    icon: <SquarePlay className={iconClass} />,
-    minimapColor: "var(--node-video)",
+  }),
+  coreNode(CanvasNodeType.Video, <SquarePlay className={iconClass} />, {
     resource: builtinResource,
-  },
-  {
-    type: CanvasNodeType.Audio,
-    title: "音频",
-    icon: <AudioLines className={iconClass} />,
-    minimapColor: "var(--node-audio)",
+  }),
+  coreNode(CanvasNodeType.Audio, <AudioLines className={iconClass} />, {
     resource: builtinResource,
-  },
+  }),
+
   {
-    type: CanvasNodeType.Config,
-    title: "生成配置",
-    showInCreateMenu: false,
-    icon: <Settings2 className={iconClass} />,
-    minimapColor: "var(--node-config)",
+    type: "timeline",
+    title: "时间线",
+    icon: <TimelineIcon className={iconClass} />,
+    defaultSize: { width: 1200, height: 208 },
+    defaultMetadata: {},
+    hidePanel: true,
     hasSourceHandle: false,
   },
   {
-    type: CanvasNodeType.Group,
-    title: "组",
-    icon: <Group className={iconClass} />,
-    minimapColor: "var(--node-group)",
+    type: "subject",
+    title: "主体",
+    icon: <SquareUserRound className={iconClass} />,
+    defaultSize: { width: 352, height: 352 },
+    defaultMetadata: {},
+    hidePanel: true,
   },
-].map((def) => {
-  const spec = NODE_SPECS[def.type];
-  return {
-    ...def,
-    title: spec.title,
-    defaultSize: { width: spec.width, height: spec.height },
-    defaultMetadata: spec.metadata,
-  };
-});
+  {
+    type: "cinema_studio",
+    title: "导演工具箱",
+    icon: <Palette className={iconClass} />,
+    defaultSize: { width: 400, height: 280 },
+    defaultMetadata: {},
+    hidePanel: true,
+    showInCreateMenu: false,
+  },
+  {
+    type: "director",
+    title: "3D导演台",
+    icon: <DirectorStageIcon className={iconClass} />,
+    defaultSize: { width: 480, height: 320 },
+    defaultMetadata: {},
+    hidePanel: true,
+    hasSourceHandle: false,
+  },
+  {
+    type: "layer_editor",
+    title: "图层编辑",
+    icon: <Layers className={iconClass} />,
+    defaultSize: { width: 320, height: 320 },
+    defaultMetadata: {},
+    hidePanel: true,
+    hasSourceHandle: false,
+  },
+  {
+    type: stickyNoteType,
+    title: stickyNoteTitle,
+    icon: <StickyNote className={iconClass} />,
+    defaultSize: stickyNoteSize,
+    defaultMetadata: {},
+    hidePanel: true,
+    hasSourceHandle: false,
+  },
+  coreNode(CanvasNodeType.Group, <Group className={iconClass} />),
+  coreNode(CanvasNodeType.Config, <Settings2 className={iconClass} />, {
+    showInCreateMenu: false,
+    hasSourceHandle: false,
+  }),
+];
 
 let registered = false;
 export function registerBuiltinNodes() {
   if (registered) return;
   registered = true;
-  const timeline: CanvasNodeDefinition = {
-    type: "timeline",
-    title: "时间线",
-    icon: <Clapperboard className={iconClass} />,
-    defaultSize: { width: 1200, height: 208 },
-    defaultMetadata: {},
-    hidePanel: true,
-    hasSourceHandle: false,
-  };
-  registerNodeDefinitions(
-    [
-      ...BUILTIN_DEFINITIONS.slice(0, 4),
-      timeline,
-      {
-        type: "subject",
-        title: "主体",
-        icon: <Contact className={iconClass} />,
-        defaultSize: { width: 352, height: 352 },
-        defaultMetadata: {},
-        hidePanel: true,
-      },
-      {
-        type: "cinema_studio",
-        title: "导演工具箱",
-        icon: <Palette className={iconClass} />,
-        defaultSize: { width: 400, height: 280 },
-        defaultMetadata: {},
-        hidePanel: true,
-        showInCreateMenu: false,
-      },
-      {
-        type: "director",
-        title: "3D导演台",
-        icon: <Box className={iconClass} />,
-        defaultSize: { width: 480, height: 320 },
-        defaultMetadata: {},
-        hidePanel: true,
-        hasSourceHandle: false,
-      },
-      {
-        type: "layer_editor",
-        title: "图层编辑",
-        icon: <Layers className={iconClass} />,
-        defaultSize: { width: 320, height: 320 },
-        defaultMetadata: {},
-        hidePanel: true,
-        hasSourceHandle: false,
-      },
-      {
-        type: stickyNoteType,
-        title: stickyNoteTitle,
-        icon: <StickyNote className={iconClass} />,
-        defaultSize: stickyNoteSize,
-        defaultMetadata: {},
-        hidePanel: true,
-        hasSourceHandle: false,
-      },
-      ...BUILTIN_DEFINITIONS.slice(4),
-    ],
-    "builtin",
-  );
+  registerNodeDefinitions(builtinNodeDefinitions, "builtin");
 }

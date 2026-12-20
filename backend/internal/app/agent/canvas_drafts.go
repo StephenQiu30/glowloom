@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -225,32 +224,30 @@ func draftNodeID(command uuid.UUID, position int) uuid.UUID {
 }
 
 func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, command uuid.UUID) []canvasdomain.Operation {
-	const width, height, gap = 380.0, 240.0, 32.0
-	x := 80.0
-	for _, node := range existing {
-		right := node.X + width
-		if node.Width != nil {
-			right = node.X + *node.Width
-		}
-		x = math.Max(x, right+gap)
-	}
+	frames := make([]canvasBox, len(cards))
 	operations := make([]canvasdomain.Operation, 0, len(cards))
 	for index, card := range cards {
-		w, h := width, height
 		text := strings.TrimSpace(card.Text)
 		if card.Kind == "shot" {
 			text = shotCardText(text)
 		}
+		frames[index].w, frames[index].h = newCardSize(canvasdomain.NodeTypeText, text)
 		operations = append(operations, canvasdomain.Operation{
 			Type: canvasdomain.OperationCreateNode,
 			Node: &canvasdomain.Node{
 				ID:       draftNodeID(command, index),
 				Title:    draftCardLabels[card.Kind] + " · " + strings.TrimSpace(card.Title),
 				NodeType: canvasdomain.NodeTypeText, NodeAction: canvasdomain.NodeActionResource,
-				X: x + float64(index%3)*(width+gap), Y: 80 + float64(index/3)*(height+gap), Width: &w, Height: &h,
 				Config: canvasdomain.NodeConfig{Text: &text},
 			},
 		})
+	}
+	arrangeGrid(frames, canvasGridColumns)
+	x, y := canvasdomain.PositionAfterNodes(existing)
+	for i, frame := range frames {
+		n := operations[i].Node
+		n.X, n.Y = x+frame.x, y+frame.y
+		n.Width, n.Height = &frame.w, &frame.h
 	}
 	return operations
 }

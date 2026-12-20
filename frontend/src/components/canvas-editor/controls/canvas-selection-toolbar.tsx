@@ -1,3 +1,7 @@
+import {
+  CanvasLayoutMenu,
+  type CanvasLayoutMode,
+} from "../controls/canvas-layout-menu.tsx";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import { Button } from "@/components/ui/button";
 import { CanvasColorTags } from "./canvas-color-tags.tsx";
@@ -11,7 +15,6 @@ import {
   Group,
   Layers,
   Ungroup,
-  Grid2X2,
   LayoutDashboard,
   Download,
 } from "lucide-react";
@@ -59,7 +62,7 @@ export function CanvasSelectionToolbar({
   onStack?: () => void;
   onUngroup: () => void;
   readOnly?: boolean;
-  onLayout?: (mode: "grid" | "smart") => void;
+  onLayout?: (mode: CanvasLayoutMode) => void;
   onDownload?: () => void;
   onConnectStart?: (event: CanvasConnectionActivation) => void;
   onColorTagChange?: (tag: CanvasColorTag | null) => void;
@@ -161,34 +164,17 @@ export function CanvasSelectionToolbar({
             </DropdownMenu>
           )}
           {onLayout && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-size="toolbar"
-                  aria-label="布局"
-                >
-                  <LayoutDashboard className="size-4" />
-                  <span>布局</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                data-canvas-no-zoom
-                onMouseDown={(e) => e.stopPropagation()}
+            <CanvasLayoutMenu onLayout={onLayout}>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-size="toolbar"
+                aria-label="布局"
               >
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onSelect={() => onLayout("grid")}>
-                    <Grid2X2 className="size-4" />
-                    宫格布局
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => onLayout("smart")}>
-                    <LayoutDashboard className="size-4" />
-                    智能布局
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                <LayoutDashboard className="size-4" />
+                <span>布局</span>
+              </Button>
+            </CanvasLayoutMenu>
           )}
           <span className="h-3 w-px bg-border" aria-hidden />
           {onDownload && (

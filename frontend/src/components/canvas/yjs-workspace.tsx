@@ -481,6 +481,7 @@ function CollaborativeEditor({
   const [sceneFocus, setSceneFocus] = useState<{
     base?: string;
     nodeID?: string;
+    createdNodeIDs?: string[];
   }>({});
   const adoption = useMemo(
     () =>
@@ -726,6 +727,10 @@ function CollaborativeEditor({
               getWriteBase: client.getWriteBase,
               initialState: graph,
               initialNodeID: effectiveInitialNodeID,
+              createdNodeIDs:
+                sceneFocus.base === initialNodeID
+                  ? sceneFocus.createdNodeIDs
+                  : undefined,
               takeLibraryCreation:
                 view.connected && view.writable && !view.migration
                   ? takeLibraryCreation
@@ -864,6 +869,7 @@ function CollaborativeEditor({
                       ordinaryCanvas
                         ? (compact) => (
                             <WorkspaceAccountControls
+                              notificationInMenu
                               compact={compact}
                               scopeID={scopeID}
                               canNavigate={!view.unsafeToLeave}
@@ -973,6 +979,7 @@ function CollaborativeEditor({
                 setSceneFocus({
                   base: initialNodeID,
                   nodeID: scene.focusNodeId,
+                  createdNodeIDs: scene.createdNodeIds,
                 });
               }
             }}

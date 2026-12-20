@@ -1641,6 +1641,153 @@ function renderLiveCanvas() {
     { initialProps: { canvasContextIDs: [] } as Partial<ConversationOptions> },
   );
 }
+it("只带画布引用发送时标明需要澄清，输入同名文字后保留用户意图", async () => {
+  for (const authored of [false, true]) {
+    const { result, rerender, unmount } = renderLiveCanvas();
+    await waitFor(() => expect(result.current.model?.key).toBe(model.key));
+    rerender({ canvasContextIDs: [rid] });
+    if (authored) {
+      const input = emptyPromptDraft();
+      input.document.content[0]!.content = [{ type: "text", text: "@文本 1" }];
+      act(() => result.current.changeDraft(input));
+    }
+    expect(result.current.autoMode).toBe(true);
+    expect(result.current.canSend).toBe(true);
+    expect(calls.start).not.toHaveBeenCalled();
+    await act(() => result.current.send());
+    const body = calls.start.mock.calls[0]![1];
+    expect(body.manifest).toMatchObject({
+      model_key: model.key,
+      planning_mode: "auto",
+      canvas_references: {
+        canvas_id: reviewCanvas,
+        revision: "2",
+        commit_seq: "7",
+        node_ids: [rid],
+      },
+    });
+    expect(body.manifest.canvas_reference_only).toBe(
+      authored ? undefined : true,
+    );
+    expect(body.manifest.canvas_selection).toBeUndefined();
+    expect(body.manifest.builtin_skills).toBeUndefined();
+    expect(JSON.stringify(body.input.document)).toContain("@文本 1");
+    unmount();
+    calls.start.mockClear();
+  }
+});
+
+it("画布规划模式跟随草稿，不覆盖其他画布或独立会话的手选模型", async () => {
+  const settings = new Map<string, unknown>([
+    [pid, { modelKey: "chat-model", skills: [] }],
+  ]);
+  calls.readSettings.mockImplementation((key: string) => settings.get(key));
+  calls.saveSettings.mockImplementation((key: string, value: unknown) =>
+    settings.set(key, value),
+  );
+  const first = renderLiveCanvas();
+  await waitFor(() => expect(first.result.current.model?.key).toBe(model.key));
+  expect(first.result.current.autoMode).toBe(true);
+  act(() =>
+    first.result.current.changeSettings({
+      ...first.result.current.settings,
+      modelKey: model.key,
+    }),
+  );
+  expect(settings.get(pid)).toMatchObject({ modelKey: "chat-model" });
+  first.unmount();
+  const restored = renderLiveCanvas();
+  await waitFor(() =>
+    expect(restored.result.current.model?.key).toBe(model.key),
+  );
+  expect(restored.result.current.autoMode).toBe(false);
+  restored.rerender({
+    canvasID: "other-canvas",
+    canvasMentions: undefined,
+    canvasContextIDs: [],
+  });
+  await waitFor(() => expect(restored.result.current.autoMode).toBe(true));
+  restored.rerender({ canvasID: "studio-canvas", generationKind: "image" });
+  expect(restored.result.current.autoMode).toBe(false);
+  expect(restored.result.current.settings.modelKey).toBe("chat-model");
+});
+
+it.each([true, false])(
+  "恢复最近会话的画布规划模式，用户可改选或回到自动模式 (%s)",
+  async (automatic) => {
+    calls.models.mockResolvedValue({
+      items: [
+        {
+          ...model,
+          key: "unavailable",
+          available: false,
+          current_price: undefined,
+        },
+        { ...model, key: "first" },
+        model,
+      ],
+    });
+    calls.read.mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      canvas_id: reviewCanvas,
+      title: "会话",
+      execution_revision: 2,
+      run: {
+        ...snapshot,
+        manifest: {
+          model_key: model.key,
+          ...(automatic ? { planning_mode: "auto" } : {}),
+        },
+      },
+    });
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        canvasID: reviewCanvas,
+        canvasContextIDs: [],
+        sessionID: sid,
+        enabled: true,
+        initialDraft: draft(),
+      }),
+    );
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+    expect(result.current.autoMode).toBe(automatic);
+    expect(result.current.model?.key).toBe(automatic ? "first" : model.key);
+    act(() =>
+      result.current.changeSettings({
+        ...result.current.settings,
+        modelKey: "already-removed",
+      }),
+    );
+    expect(result.current.autoMode).toBe(false);
+    expect(result.current.model).toBeUndefined();
+    expect(result.current.canSend).toBe(false);
+    act(() =>
+      result.current.changeSettings({
+        ...result.current.settings,
+        modelKey: null,
+      }),
+    );
+    expect(result.current.autoMode).toBe(true);
+    expect(result.current.model?.key).toBe("first");
+    act(() =>
+      result.current.changeSettings({
+        ...result.current.settings,
+        modelKey: model.key,
+      }),
+    );
+    expect(result.current.autoMode).toBe(false);
+    expect(result.current.model?.key).toBe(model.key);
+    await act(() => result.current.send());
+    expect(calls.start.mock.calls[0]![1].manifest.model_key).toBe(model.key);
+    expect(
+      calls.start.mock.calls[0]![1].manifest.planning_mode,
+    ).toBeUndefined();
+  },
+);
+
 it("follows local selections without forcing a review, keeps authored references and sends the exact nodes", async () => {
   calls.skills.mockResolvedValue([
     {
@@ -1655,7 +1802,8 @@ it("follows local selections without forcing a review, keeps authored references
   rerender({ canvasContextIDs: [rid] });
   expect(result.current.canvasDraft?.nodes.map((n) => n.id)).toEqual([rid]);
   expect(result.current.skills.map((s) => s.name)).toEqual(["故事开发"]);
-  expect(result.current.canSend).toBe(false);
+  expect(result.current.canSend).toBe(true);
+  expect(calls.start).not.toHaveBeenCalled();
   act(() => result.current.changeDraft(draft()));
   rerender({ canvasContextIDs: [sid] });
   expect(result.current.canvasDraft?.nodes.map((n) => n.id)).toEqual([

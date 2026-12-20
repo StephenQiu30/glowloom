@@ -76,7 +76,8 @@ export function CanvasConversationMenu({
         <Button
           variant="ghost"
           size="sm"
-          className="min-w-0 gap-1 px-2 text-sm font-normal"
+          className="min-w-0 shrink gap-1 px-2 text-sm font-normal"
+          title={title}
           aria-label="会话列表"
           disabled={locked}
         >
@@ -96,7 +97,8 @@ export function CanvasConversationMenu({
             key={item.id}
             variant="ghost"
             size="sm"
-            className="justify-between text-left font-normal"
+            className="w-full min-w-0 justify-between text-left font-normal"
+            title={item.title || "未命名会话"}
             aria-current={item.id === sessionID || undefined}
             onClick={() => {
               setOpen(false);

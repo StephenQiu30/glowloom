@@ -1,8 +1,17 @@
 "use client";
-import { Maximize2, Minimize2, WandSparkles } from "lucide-react";
+import { Clapperboard, Copy, Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "cn";
+import { ButtonGroup } from "@/components/ui/button-group";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
+import { toast } from "@/components/feedback/notification";
+import styles from "./canvas-generation-panel.module.css";
 
 import {
   useCallback,
@@ -98,6 +107,7 @@ export function CanvasGenerationPanel({
   const empty = useMemo(() => emptyPromptDraft(), []);
   const [recoveryError, setRecoveryError] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [cinemaOpen, setCinemaOpen] = useState(true);
   const [skillTarget, setSkillTarget] = useState<{
     nodeID: string;
     epoch: string;
@@ -105,6 +115,16 @@ export function CanvasGenerationPanel({
     draft: PromptDraft;
   } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const focusCinemaToggle = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusCinemaToggle.current) return;
+    focusCinemaToggle.current = false;
+    panel.current
+      ?.querySelector<HTMLButtonElement>(
+        cinemaOpen ? "[data-cinema-hide]" : "[data-cinema-show]",
+      )
+      ?.focus({ preventScroll: true });
+  }, [cinemaOpen]);
   const expandButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!expanded) return;
@@ -115,7 +135,7 @@ export function CanvasGenerationPanel({
         !(event.target instanceof Element) ||
         !panel.current?.contains(event.target) ||
         panel.current.querySelector(
-          '[aria-expanded="true"]:not([data-generator-expand])',
+          '[aria-expanded="true"]:not([data-generator-expand], [data-cinema-hide])',
         )
       )
         return;
@@ -341,6 +361,24 @@ export function CanvasGenerationPanel({
   const skillsAvailable = Boolean(
     skillKind && ownerKey && view.writable && !view.migration,
   );
+  async function copyPrompt() {
+    const current = editor.current;
+    if (current?.composing) {
+      toast.info("请先完成输入");
+      return;
+    }
+    const text = current?.editor.getText({ blockSeparator: "\n" });
+    if (!text?.trim()) {
+      toast.info("暂无可复制的提示词");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("提示词已复制");
+    } catch {
+      toast.error("剪贴板不可用，请检查浏览器权限。");
+    }
+  }
   function openSkills() {
     const epoch = client.getDocumentEpoch();
     if (!skillKind || !epoch || !editor.current || editor.current.composing)
@@ -353,9 +391,15 @@ export function CanvasGenerationPanel({
     });
   }
   return (
-    <div
+    <Collapsible
       ref={panel}
-      className="canvas-formal-generator"
+      open={cinemaOpen}
+      onOpenChange={(open) => {
+        focusCinemaToggle.current = true;
+        setCinemaOpen(open);
+      }}
+      className={cn("canvas-formal-generator", styles.generator)}
+      data-cinema-collapsed={(!!skillKind && !cinemaOpen) || undefined}
       data-expanded={expanded || undefined}
       data-capability={capability}
       data-canvas-no-zoom
@@ -401,26 +445,40 @@ export function CanvasGenerationPanel({
         presentation="canvas"
         onSkillShortcut={skillsAvailable ? openSkills : undefined}
         headerActions={
-          <>
-            {skillsAvailable && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={
-                  capability === "image" ? "使用生图技能" : "使用视频技能"
-                }
-                title="使用创作技能"
-                onClick={openSkills}
-              >
-                <WandSparkles />
-              </Button>
+          <ButtonGroup
+            orientation={null}
+            aria-label="提示词操作"
+            className={styles.actions}
+          >
+            {skillKind && !cinemaOpen && (
+              <CollapsibleTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  data-cinema-show
+                  aria-label="展开导演工具箱"
+                  title="展开导演工具箱"
+                >
+                  <Clapperboard data-icon="inline-start" />
+                </Button>
+              </CollapsibleTrigger>
             )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="复制提示词"
+              title="复制提示词"
+              onClick={() => void copyPrompt()}
+            >
+              <Copy data-icon="inline-start" />
+            </Button>
             <Button
               ref={expandButton}
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon-xs"
               data-generator-expand
               aria-expanded={expanded}
               aria-label={expanded ? "收起提示词编辑器" : "展开提示词编辑器"}
@@ -433,19 +491,25 @@ export function CanvasGenerationPanel({
                   });
               }}
             >
-              {expanded ? <Minimize2 /> : <Maximize2 />}
+              {expanded ? (
+                <Minimize2 data-icon="inline-start" />
+              ) : (
+                <Maximize2 data-icon="inline-start" />
+              )}
             </Button>
-          </>
+          </ButtonGroup>
         }
         reviewQuote={isShotVideo(node, view.dto?.kind)}
         onOperationReady={operationReady}
         canvasToolbar={
-          capability === "image" || capability === "video" ? (
-            <CanvasCinemaKitBar
-              client={client}
-              nodeID={nodeID}
-              motionButtonRef={motionButton}
-            />
+          skillKind ? (
+            <CollapsibleContent forceMount hidden={!cinemaOpen}>
+              <CanvasCinemaKitBar
+                client={client}
+                nodeID={nodeID}
+                motionButtonRef={motionButton}
+              />
+            </CollapsibleContent>
           ) : undefined
         }
         canvas={owner}
@@ -554,6 +618,6 @@ export function CanvasGenerationPanel({
             }}
           />
         )}
-    </div>
+    </Collapsible>
   );
 }

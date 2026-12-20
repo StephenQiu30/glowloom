@@ -11,7 +11,12 @@ import {
   useAvatarStoreEntry,
 } from "./avatar-store";
 import { getSessionGeneration, RequestError } from "@/lib/request";
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import {
+  Avatar,
+  AvatarImage,
+  AvatarFallback,
+  AvatarBadge,
+} from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 type Preview = { url?: string; expires_at?: string };
@@ -22,6 +27,7 @@ export function BoundAvatar({
   label = "头像",
   size = "default",
   decorative = false,
+  showBadge = false,
 }: {
   load: (signal: AbortSignal) => Promise<Preview>;
   assetID?: string;
@@ -29,6 +35,7 @@ export function BoundAvatar({
   label?: string;
   size?: "compact" | "default" | "toolbar" | "menu" | "profile";
   decorative?: boolean;
+  showBadge?: boolean;
 }) {
   const store = useAvatarStoreApi();
   const key = assetID
@@ -79,6 +86,7 @@ export function BoundAvatar({
     <span className="inline-flex shrink-0" ref={host}>
       <Avatar
         aria-hidden={decorative || undefined}
+        size={size === "toolbar" ? "sm" : "default"}
         className={
           {
             compact: "size-12",
@@ -101,6 +109,7 @@ export function BoundAvatar({
         <AvatarFallback>
           {label === "头像" ? "织" : Array.from(label.trim())[0] || "织"}
         </AvatarFallback>
+        {showBadge && <AvatarBadge aria-hidden="true" />}
       </Avatar>
       {error ? (
         <FeedbackToast

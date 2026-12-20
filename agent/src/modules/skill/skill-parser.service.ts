@@ -67,6 +67,7 @@ export class SkillParserService {
         ? {scope: meta['glowloom.scope']}
         : {}),
       entries: csvList(meta['glowloom.entries']),
+      canvasOrder: optionalInt(meta['glowloom.canvas_order']),
       ...(typeof meta['glowloom.delivery'] === 'string'
         ? {deliveryKind: meta['glowloom.delivery']}
         : {}),

@@ -67,6 +67,57 @@ const models: API.ModelResponse[] = [
   },
 ];
 
+it("自动模式只切换选择策略，手动选择沿用原始模型", async () => {
+  const onSelect = mockFn();
+  const automatic = mockFn();
+  const props = { models, value: "first-version", disabled: false, onSelect };
+  const { rerender } = render(
+    <ModelPicker {...props} autoMode={{ active: true, onSelect: automatic }} />,
+  );
+  const trigger = screen.getByRole("button", { name: "生成模型" });
+  expect(trigger.textContent).toBe("自动模式");
+  expect(trigger.querySelector('svg[data-icon="inline-end"]')).toBeTruthy();
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const choices = await screen.findAllByRole("menuitemradio");
+  expect(choices[0].textContent).toBe("自动模式");
+  expect(choices[0].getAttribute("aria-checked")).toBe("true");
+  expect(choices).toHaveLength(2);
+  fireEvent.click(choices[1]);
+  expect(onSelect).toHaveBeenCalledWith(models[0]);
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  rerender(
+    <ModelPicker
+      {...props}
+      autoMode={{ active: false, onSelect: automatic }}
+    />,
+  );
+  expect(trigger.textContent).toBe("图像模型");
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: "自动模式" }),
+  );
+  expect(automatic).toHaveBeenCalledTimes(1);
+  expect(onSelect).toHaveBeenCalledTimes(1);
+});
+
+it("自动模式没有可用模型时不伪造可选项", async () => {
+  render(
+    <ModelPicker
+      models={[]}
+      value={null}
+      disabled={false}
+      autoMode={{ active: true, onSelect: mockFn() }}
+      onSelect={mockFn()}
+      onOpen={mockFn()}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "生成模型" });
+  expect(trigger.textContent).toBe("暂无可用模型");
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  await screen.findByRole("menuitem", { name: "暂无可用模型" });
+  expect(screen.queryByRole("menuitemradio")).toBeNull();
+});
+
 it("键盘打开模型列表并选择真实模型", async () => {
   const select = mockFn();
   render(

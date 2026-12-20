@@ -1,0 +1,67 @@
+.generator
+  [data-presentation="canvas"]:has(
+    > [data-slot="collapsible-content"]:not([hidden])
+  ) {
+  background: var(--canvas-director-background);
+  border-radius: 1.25rem;
+}
+
+.generator [data-slot="input-group"][data-variant="composer"] {
+  min-height: 206px;
+  gap: 0;
+}
+
+.generator [data-slot="input-group-addon"][data-align="block-start"] {
+  padding-bottom: 0;
+}
+
+.generator [data-variant="composer"] > div > [data-slot="input-group-control"] {
+  padding-block: 12px;
+}
+
+.generator [data-creation-editor="prompt"],
+.generator :global(.prompt-inline-hint) {
+  color: var(--canvas-tool-foreground);
+  font-family: var(--canvas-ui-font);
+}
+
+.generator :global(.prompt-inline-hint),
+.generator [data-creation-editor="prompt"]::before {
+  color: var(--canvas-tool-subtle-foreground);
+}
+
+.actions {
+  flex: none;
+  gap: 6px;
+  margin: -6px -6px 0 auto;
+}
+
+.actions button {
+  color: var(--canvas-tool-muted-foreground);
+}
+
+.actions button:is(:hover, :focus-visible) {
+  color: var(--canvas-tool-foreground);
+}
+
+.actions [data-cinema-show] {
+  width: 32px;
+}
+
+.generator [data-composer-toolbar] {
+  gap: 4px;
+  font-family: var(--canvas-ui-font);
+}
+
+.generator [data-composer-toolbar] [data-size="toolbar"] {
+  gap: 4px;
+  font-size: var(--ui-text-caption);
+  padding-inline: 8px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .actions button[data-slot] {
+    width: var(--ui-control-size-touch);
+    height: var(--ui-control-size-touch);
+  }
+}

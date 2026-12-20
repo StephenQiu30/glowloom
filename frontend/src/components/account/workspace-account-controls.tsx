@@ -16,14 +16,17 @@ export function WorkspaceAccountControls({
   canNavigate,
   onHome,
   menuItems,
+  notificationInMenu = compact,
 }: {
   scopeID: string;
   compact: boolean;
   canNavigate: boolean;
   onHome: () => void;
   menuItems?: ReactNode;
+  notificationInMenu?: boolean;
 }) {
   const session = useOptionalSession();
+  const center = useNotificationCenter();
   const [logout, setLogout] = useState(false);
 
   if (!session) return null;
@@ -36,10 +39,30 @@ export function WorkspaceAccountControls({
         onLogin={onHome}
         compact={compact}
         canNavigate={canNavigate}
+        menuNotifications={
+          notificationInMenu
+            ? { unread: center?.summary?.unread_count }
+            : undefined
+        }
         utilityItems={
-          compact ? (
+          notificationInMenu || compact ? (
             <>
-              <WorkspaceAccountUtilities scopeID={scopeID} />
+              {notificationInMenu && (
+                <DropdownMenuItem
+                  className="min-h-9 gap-2 max-md:min-h-11"
+                  disabled={!center?.signedIn}
+                  onSelect={() => center?.setInboxOpen(true)}
+                >
+                  <Bell />
+                  消息中心
+                  {center?.summary?.unread_count ? (
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      {center.summary.unread_count} 条未读
+                    </span>
+                  ) : null}
+                </DropdownMenuItem>
+              )}
+              {compact && <WorkspaceWallet scopeID={scopeID} />}
               {menuItems}
             </>
           ) : (
@@ -57,37 +80,16 @@ export function WorkspaceAccountControls({
   );
 }
 
-function WorkspaceAccountUtilities({ scopeID }: { scopeID: string }) {
-  const center = useNotificationCenter();
+function WorkspaceWallet({ scopeID }: { scopeID: string }) {
   const { data, isLoading, error } = useCreditWallet(
     undefined,
     true,
     undefined,
     scopeID,
   );
-  const unread = center?.summary?.unread_count;
   return (
-    <>
-      <DropdownMenuItem
-        className="min-h-10 gap-2 px-2 max-md:min-h-11"
-        disabled={!center?.signedIn}
-        onSelect={() => center?.setInboxOpen(true)}
-      >
-        <Bell />
-        消息中心
-        {unread ? (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {unread} 条未读
-          </span>
-        ) : null}
-      </DropdownMenuItem>
-      <div className="px-2 py-1.5">
-        <CreditWalletSummary
-          wallet={data}
-          isLoading={isLoading}
-          error={error}
-        />
-      </div>
-    </>
+    <div className="px-2 py-1.5">
+      <CreditWalletSummary wallet={data} isLoading={isLoading} error={error} />
+    </div>
   );
 }

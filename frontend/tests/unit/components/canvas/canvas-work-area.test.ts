@@ -1,8 +1,16 @@
 import { expect, it } from "@jest/globals";
-import { resizeCanvasViewport } from "@/components/canvas-editor/lib/canvas-view-state";
+import {
+  compactNodeViewport,
+  generatorViewport,
+  resizeCanvasViewport,
+} from "@/components/canvas-editor/lib/canvas-view-state";
 import {
   assetPanelLimit,
+  adjacentNodeCenter,
+  compactCreationMenu,
+  nodeHeadingStyle,
   generatorCenter,
+  generatorInsets,
   generatorPlacement,
   nodeToolbarTop,
   conversationPanelLimit,
@@ -131,13 +139,13 @@ it("keeps the node action bar clear of the title when only height shrinks", () =
 it("keeps the controls reachable when a short stage cannot fit either side of a node", () => {
   expect(
     generatorPlacement({ width: 420, height: 620 }, 255, 191, "text"),
-  ).toEqual({ top: 120, side: "bottom", compact: true });
+  ).toEqual({ side: "top", compact: true });
   expect(
     generatorPlacement({ width: 608, height: 768 }, 329, 191, "text"),
-  ).toEqual({ top: 76, side: "top", compact: false });
+  ).toEqual({ side: "top", compact: false });
   expect(
     generatorPlacement({ width: 1132, height: 873 }, 167.5, 320, "image"),
-  ).toEqual({ top: 64, side: "bottom", compact: false });
+  ).toEqual({ side: "bottom", compact: false });
   expect(
     generatorPlacement({ width: 1132, height: 873 }, 170, 315, "video").compact,
   ).toBe(false);
@@ -152,8 +160,8 @@ it.each(["image", "video"])(
   "fits the %s toolbar and prompt exactly in 266px",
   (kind) => {
     const stage = { width: 608, height: 800 };
-    expect(generatorPlacement(stage, 238, 220, kind).compact).toBe(false);
-    expect(generatorPlacement(stage, 239, 220, kind).compact).toBe(true);
+    expect(generatorPlacement(stage, 222, 220, kind).compact).toBe(false);
+    expect(generatorPlacement(stage, 223, 220, kind).compact).toBe(true);
   },
 );
 
@@ -171,7 +179,10 @@ it.each([
   (kind, panelHeight) => {
     const original = { x: 100, y: 436.5 };
     const anchor = generatorCenter(original, kind, 320, 873, 1);
-    expect(anchor.y - 160 - 76).toBeGreaterThan(64);
+    const titleAndTools = kind === "text" ? 76 : 32;
+    expect(anchor.y - 160 - titleAndTools).toBeGreaterThan(64);
+    if (kind !== "text")
+      expect(anchor.y - 160).toBe(873 - anchor.y - 160 - 20 - panelHeight);
     expect(anchor.y + 160 + 20 + panelHeight).toBeLessThan(873 - 56);
     expect(generatorCenter(original, kind, 320, 480, 1)).toEqual(original);
     const half = generatorCenter(original, kind, 320, 873, 0.5);
@@ -230,3 +241,105 @@ it("keeps a gap at negative coordinates and avoids wide and tall occupied areas"
   const { x, y } = placeCanvasNode({ x: -500, y: -200 }, size, [left]);
   expect(x > 100 || x + 320 < -800 || y > 200 || y + 320 < -400).toBe(true);
 });
+
+it("相邻节点留在指定一侧，反复添加就近错开并保留已有分支", () => {
+  const source = { ...size, position: { x: 0, y: 0 } };
+  const right = { ...size, position: { x: 380, y: 0 } };
+  const lower = { ...size, position: { x: 380, y: 380 } };
+  expect(adjacentNodeCenter(source, size, true, [source])).toEqual({
+    x: 540,
+    y: 160,
+  });
+  expect(adjacentNodeCenter(source, size, true, [source, right])).toEqual({
+    x: 540,
+    y: 540,
+  });
+  expect(
+    adjacentNodeCenter(source, size, true, [source, right, lower]),
+  ).toEqual({ x: 540, y: -220 });
+  expect(adjacentNodeCenter(source, size, false, [source, right])).toEqual({
+    x: -220,
+    y: 160,
+  });
+  expect(right.position).toEqual({ x: 380, y: 0 });
+});
+
+it("根据编辑区宽高选择创建栏或紧凑菜单，横屏也能到达最后一项", () => {
+  expect(compactCreationMenu({ width: 1869, height: 929 })).toBe(false);
+  expect(compactCreationMenu({ width: 844, height: 390 })).toBe(true);
+  expect(compactCreationMenu({ width: 640, height: 900 })).toBe(true);
+  expect(compactCreationMenu({ width: 768, height: 610 })).toBe(false);
+});
+
+it("生成器在 720 高度时为图像预览留足 280px 并保持手动缩小的视口", () => {
+  const n = { ...original, type: "image", width: 320, height: 320 };
+  const stage = { width: 1280, height: 720 };
+  const target = generatorViewport({ x: 0, y: 0, k: 1 }, stage, n, true, true);
+  expect(target.k * 320).toBe(280);
+  expect(n.position.y * target.k + target.y).toBe(96);
+  expect(
+    (n.position.y + 320) * target.k + target.y + 20 + 266,
+  ).toBeLessThanOrEqual(720 - 56);
+  const manual = { x: 0, y: 0, k: 0.5 };
+  expect(generatorViewport(manual, stage, n, true, true)).toBe(manual);
+  expect(
+    generatorViewport(manual, { width: 844, height: 390 }, n, false, true),
+  ).toBe(manual);
+  expect(generatorViewport(target, stage, n, true, true)).toBe(target);
+});
+
+it("横屏收起左栏后为标题、编辑按钮和底部触控区分别留出空间", () => {
+  const stage = { width: 428, height: 390 };
+  const target = compactNodeViewport(stage, original, 1, false)!;
+  const top = original.position.y * target.k + target.y;
+  expect(top - 32).toBeGreaterThanOrEqual(120);
+  expect(top + original.height * target.k + 8 + 44).toBeLessThanOrEqual(
+    390 - 72,
+  );
+});
+
+it("收起左栏后生成器两侧只留 16px，窄屏底部避开触控工具栏", () => {
+  expect(generatorInsets(608, false)).toEqual({
+    top: 76,
+    left: 16,
+    right: 16,
+    bottom: 72,
+  });
+  expect(generatorInsets(1280, true)).toEqual({
+    top: 64,
+    left: 72,
+    right: 16,
+    bottom: 56,
+  });
+  expect(generatorInsets(420, false).top).toBe(120);
+  const n = { ...original, type: "image" };
+  const stage = { width: 608, height: 768 };
+  const view = generatorViewport({ x: 0, y: 0, k: 1 }, stage, n, false, true);
+  expect((n.position.x + n.width / 2) * view.k + view.x).toBe(stage.width / 2);
+  expect(
+    (n.position.y + n.height) * view.k + view.y + 20 + 266,
+  ).toBeLessThanOrEqual(stage.height - 72);
+});
+
+it("展开创作面板需要平移时整体居中，已可见的构图不变", () => {
+  const n = { ...original, position: { x: 640, y: 305 }, type: "image" };
+  const stage = { width: 1869, height: 929 };
+  const view = generatorViewport({ x: 0, y: 0, k: 1 }, stage, n, true, true);
+  const y = n.position.y * view.k + view.y;
+  expect(y).toBe((stage.height - 320 - 20 - 266) / 2);
+  expect(generatorViewport(view, stage, n, true, true)).toBe(view);
+  const manual = { ...view, y: view.y - 24 };
+  expect(generatorViewport(manual, stage, n, true, true)).toBe(manual);
+});
+
+it.each([0.05, 0.27, 0.36, 0.5, 0.62, 1, 3])(
+  "标题在缩放 %f 时不占用上一排卡片，也不随放大而变大",
+  (scale) => {
+    const { top, width } = nodeHeadingStyle(320, scale);
+    const factor = width / 320;
+    expect(top).toBeGreaterThan(-60);
+    expect(top + 24 / factor).toBeLessThan(0);
+    expect((13 * scale) / factor).toBeLessThanOrEqual(13.001);
+    if (scale >= 0.5) expect(width).toBeCloseTo(320 * scale);
+  },
+);

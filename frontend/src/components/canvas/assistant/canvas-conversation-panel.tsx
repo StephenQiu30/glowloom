@@ -15,7 +15,10 @@ import { useMediaDestination } from "./use-media-destination";
 import { CanvasConversationMenu } from "./canvas-conversation-menu";
 import { useConversationWindow } from "./canvas-conversation-window";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
-import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
+import {
+  ConversationWorkspace,
+  type ConversationWorkspaceHandle,
+} from "@/components/conversations/conversation-workspace";
 import Link from "next/link";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { Button } from "@/components/ui/button";
@@ -57,6 +60,7 @@ export function CanvasConversationPanel({
   ) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const workspace = useRef<ConversationWorkspaceHandle>(null);
   const panel = useRef<HTMLElement>(null);
   const windowState = useConversationWindow(panel, onWidthChange);
   const [session, setSession] = useState<string | null | undefined>(
@@ -113,6 +117,19 @@ export function CanvasConversationPanel({
     window.addEventListener("keydown", onEscape, true);
     return () => window.removeEventListener("keydown", onEscape, true);
   }, [open]);
+
+  // Do not take focus back if the creator switched to another control while
+  // the session or editor was loading.
+  useEffect(() => {
+    if (
+      open &&
+      writable &&
+      session !== undefined &&
+      document.activeElement === heading.current
+    ) {
+      workspace.current?.focusPrompt();
+    }
+  }, [open, writable, session]);
 
   return (
     <section
@@ -263,6 +280,7 @@ export function CanvasConversationPanel({
             )
           ) : (
             <ConversationWorkspace
+              ref={workspace}
               onLock={setLocked}
               canvasContextIDs={contextIDs}
               onAdoptResult={destination.adopt}

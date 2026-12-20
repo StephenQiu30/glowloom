@@ -415,12 +415,12 @@ async function compactWorkspace(
   withReference = false,
   sources: CanvasReferenceSource[] = [],
   recovered = false,
-  capability: "image" | "video" = "image",
+  capability: "image" | "video" | "text" = "image",
+  prompt = "保留同一富文本会话",
 ) {
   const draft = emptyPromptDraft();
-  draft.document.content[0].content = [
-    { type: "text", text: "保留同一富文本会话" },
-  ];
+  if (prompt)
+    draft.document.content[0].content = [{ type: "text", text: prompt }];
   draft.modelVersion = version;
   draft.mode = capability === "video" ? "text2video" : "text_to_image";
   draft.params = { output_count: 1, aspect_ratio: "16:9" };
@@ -451,6 +451,36 @@ async function compactWorkspace(
       enum: ["16:9", "1:1"],
     },
   ];
+  if (capability === "video") {
+    draft.params.duration_ms = 5000;
+    models.items[0].current_version.param_schema.push({
+      field: "duration_ms",
+      label: "视频时长",
+      type: "integer",
+      component: "input",
+      min: 3000,
+      max: 10000,
+    });
+  }
+  if (capability === "text") {
+    draft.mode = "chat";
+    draft.params = { temperature: 0.5, output_count: 1 };
+    const model = models.items[0];
+    model.capability = "text.generate";
+    model.current_version.modes = ["chat"];
+    model.mode_availability = [{ mode: "chat", available: true }];
+    model.current_version.param_schema = [
+      {
+        field: "temperature",
+        label: "温度",
+        type: "number",
+        component: "input",
+        min: 0,
+        max: 2,
+        step: 0.1,
+      },
+    ];
+  }
   api.models.mockResolvedValue(models);
   const pointer = {
     kind: "canvas_input" as const,
@@ -501,7 +531,7 @@ async function compactWorkspace(
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "生成" }).hasAttribute("disabled"),
-      ).toBe(false),
+      ).toBe(!prompt),
     );
   return { ...view, props, canvas, pointer };
 }
@@ -511,7 +541,7 @@ it("画布紧凑呈现等新节点保存但不物化空输入，重渲染不重�
   const editor = screen.getByRole("textbox", { name: "创作提示词" });
   expect(editor.getAttribute("contenteditable")).toBe("true");
   expect(editor.getAttribute("data-placeholder")).toBe(
-    "描述画面或风格，输入 @ 引用参考。",
+    "上传参考图、输入文字或 @ 主体，描述你想生成的图片",
   );
   expect(editor.closest('[data-slot="input-group-control"]')).toBeTruthy();
   expect(
@@ -560,10 +590,9 @@ it("紧凑参数使用模型schema与候选上限，同一画布来源报价后�
   const parameterTrigger = screen.getByRole("button", { name: "生成参数" });
   fireEvent.click(parameterTrigger);
   expect(screen.getByRole("radiogroup", { name: "画面比例" })).toBeTruthy();
-  expect(screen.queryByRole("radiogroup", { name: "生成数量" })).toBeNull();
-  fireEvent.keyDown(document, { key: "Escape" });
-  await waitFor(() => expect(document.activeElement).toBe(parameterTrigger));
-  fireEvent.click(screen.getByRole("button", { name: "生成数量" }));
+  expect(parameterTrigger.textContent).toContain("16:9");
+  expect(parameterTrigger.textContent).toContain("1张");
+  expect(screen.queryByRole("button", { name: "生成数量" })).toBeNull();
   const countGroup = await screen.findByRole("radiogroup", {
     name: "生成数量",
   });
@@ -577,6 +606,8 @@ it("紧凑参数使用模型schema与候选上限，同一画布来源报价后�
     ),
   );
   fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).toBe(parameterTrigger));
+  expect(parameterTrigger.textContent).toContain("2张");
   const generate = screen.getByRole("button", { name: "生成" });
   fireEvent.click(generate);
   fireEvent.click(generate);
@@ -618,6 +649,10 @@ it("画布视频按目录展示全能参考，保留文生视频提交模式和�
   expect(
     screen.getByRole("button", { name: "视频参考模式" }).textContent,
   ).toContain("全能参考");
+  const options = screen.getByRole("button", { name: "生成参数" });
+  expect(options.textContent).toContain("16:9");
+  expect(options.textContent).toContain("5s");
+  expect(screen.queryByRole("button", { name: "视频时长" })).toBeNull();
   expect(screen.queryByText("需要调整")).toBeNull();
   expect(canvas.draft.mode).toBe("text2video");
   expect(canvas.onChange).not.toHaveBeenCalled();
@@ -625,6 +660,113 @@ it("画布视频按目录展示全能参考，保留文生视频提交模式和�
   expect(editor.textContent).toContain("保留同一富文本会话");
   expect(api.quote).not.toHaveBeenCalled();
   expect(api.confirm).not.toHaveBeenCalled();
+});
+
+it("画布视频在同一菜单调整画幅与时长，保留毫秒协议", async () => {
+  const models = await api.models();
+  const model = models.items[0];
+  model.capability = "video.generate";
+  model.current_version.modes = ["text2video"];
+  model.mode_availability = [{ mode: "text2video", available: true }];
+  const { canvas } = await compactWorkspace(false, [], false, "video");
+  const trigger = screen.getByRole("button", { name: "生成参数" });
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole("dialog", { name: "生成参数" });
+  expect(
+    within(dialog).getByRole("radiogroup", { name: "画面比例" }),
+  ).toBeTruthy();
+  const duration = within(dialog).getByRole("spinbutton", {
+    name: "时长（秒）",
+  });
+  expect(duration).toHaveProperty("value", "5");
+  fireEvent.change(duration, { target: { value: "8" } });
+  expect(canvas.onChange.mock.calls.at(-1)?.[0].params).toEqual({
+    aspect_ratio: "16:9",
+    output_count: 1,
+    duration_ms: 8000,
+  });
+  expect(trigger.textContent).toContain("8s");
+  expect(api.quote).not.toHaveBeenCalled();
+});
+
+it("文本节点底栏只保留模型和生成按钮，添加菜单可编辑参数和引用", async () => {
+  api.estimate.mockResolvedValue({
+    credits: "1.2",
+    kind: "estimate",
+    basis: "per_1k_tokens",
+    quantity: "1",
+  });
+  const { canvas } = await compactWorkspace(false, [], false, "text");
+  const toolbar = screen.getByRole("group", { name: "生成工具" });
+  expect(
+    within(toolbar)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label")),
+  ).toEqual(["生成模型", "生成"]);
+  expect(await within(toolbar).findByText("预计消耗 1.2 积分")).toBeTruthy();
+  const add = screen.getByRole("button", { name: "添加参考" });
+  fireEvent.click(add);
+  fireEvent.click(await screen.findByRole("option", { name: "生成设置" }));
+  const dialog = await screen.findByRole("dialog", { name: "生成设置" });
+  const temperature = within(dialog).getByRole("spinbutton", { name: "温度" });
+  expect(temperature).toHaveProperty("value", "0.5");
+  expect(
+    within(dialog).getByRole("combobox", { name: "生成数量" }),
+  ).toBeTruthy();
+  fireEvent.change(temperature, { target: { value: "0.8" } });
+  expect(canvas.onChange.mock.calls.at(-1)?.[0].params).toEqual({
+    temperature: 0.8,
+    output_count: 1,
+  });
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "生成设置" })).toBeNull(),
+  );
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("textbox", { name: "创作提示词" }),
+    ),
+  );
+  fireEvent.click(add);
+  fireEvent.click(
+    await screen.findByRole("option", { name: "提及素材或主体" }),
+  );
+  expect(await screen.findByRole("dialog", { name: "引用候选" })).toBeTruthy();
+  expect(
+    screen.getByRole("textbox", { name: "创作提示词" }).textContent,
+  ).toContain("保留同一富文本会话");
+  expect(api.quote).not.toHaveBeenCalled();
+  expect(api.confirm).not.toHaveBeenCalled();
+});
+
+it("画布空图片的快捷提及使用同一正文和引用候选，不触发报价", async () => {
+  await compactWorkspace(false, [], false, "image", "");
+  const editor = screen.getByRole("textbox", { name: "创作提示词" });
+  fireEvent.click(screen.getByRole("button", { name: "引用参考" }));
+  expect(await screen.findByRole("dialog", { name: "引用候选" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "主体" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "图片" })).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
+  expect(editor.textContent).toBe("@");
+  expect(api.quote).not.toHaveBeenCalled();
+});
+
+it("画布创作技能可从添加参考菜单打开，与斜线使用同一入口且保留正文", async () => {
+  const { props, canvas, rerender } = await compactWorkspace();
+  const openSkill = mockFn();
+  rerender(<RichGeneration {...props} onSkillShortcut={openSkill} />);
+  const editor = screen.getByRole("textbox", { name: "创作提示词" });
+  fireEvent.click(screen.getByRole("button", { name: "添加参考" }));
+  fireEvent.click(await screen.findByRole("option", { name: "使用创作技能" }));
+  expect(openSkill).toHaveBeenCalledTimes(1);
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "添加参考素材" })).toBeNull(),
+  );
+  fireEvent.keyDown(editor, { key: "/" });
+  expect(openSkill).toHaveBeenCalledTimes(2);
+  expect(editor.textContent).toBe("保留同一富文本会话");
+  expect(canvas.onChange).not.toHaveBeenCalled();
+  expect(api.quote).not.toHaveBeenCalled();
 });
 
 it("紧凑加号与提及入口仍调用已有引用控制器", async () => {
@@ -2489,14 +2631,16 @@ it("画布视频可切换首尾帧与视频编辑，并使用各模式发布的�
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "首尾帧" }));
   await screen.findByRole("button", { name: "尾帧" });
   expect(screen.getByRole("button", { name: "首帧" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "视频时长" })).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "生成参数" }).textContent,
+  ).toContain("5s");
   await waitFor(() => expect(modeMenu.hasAttribute("disabled")).toBe(false));
   fireEvent.keyDown(modeMenu, { key: "ArrowDown" });
   fireEvent.click(
     await screen.findByRole("menuitemradio", { name: "视频编辑" }),
   );
   await waitFor(() => expect(modeMenu.textContent).toContain("视频编辑"));
-  expect(screen.queryByRole("button", { name: "视频时长" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "生成参数" })).toBeNull();
   expect(screen.queryByRole("button", { name: "首帧" })).toBeNull();
   expect(api.confirm).not.toHaveBeenCalled();
 });

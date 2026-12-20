@@ -2,9 +2,10 @@
 
 import type { Transaction } from "@tiptap/pm/state";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
 import type { EditorView } from "@tiptap/pm/view";
 import { cn } from "cn";
+import { Button } from "@/components/ui/button";
 import { EditorSurface, useEditorSurface } from "./editor-surface";
 import {
   ComposerSession,
@@ -12,6 +13,24 @@ import {
   type ComposerOptions,
   type ComposerSnapshot,
 } from "./composer-session";
+
+/** Keep the active text selection while invoking an inline editor shortcut. */
+export function PromptShortcutButton(
+  props: Pick<
+    ComponentProps<typeof Button>,
+    "aria-label" | "disabled" | "onClick" | "className" | "children"
+  >,
+) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      onMouseDown={(event) => event.preventDefault()}
+      {...props}
+    />
+  );
+}
 
 /** The owner supplies one stable replica per mounted editing instance, never per mode.
  * All model changes are transactions within that owner.

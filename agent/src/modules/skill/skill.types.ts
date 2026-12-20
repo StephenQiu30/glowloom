@@ -35,6 +35,7 @@ export const skillSourceKindSchema = z.enum([
 export type SkillSourceKind = z.infer<typeof skillSourceKindSchema>;
 
 export const skillRuntimeMetadataSchema = z.object({
+  canvasOrder: z.number().int().positive().optional(),
   requiredInput: requiredSkillInput.optional(),
   version: z.string().default('1.0.0'),
   title: z.string().trim().min(1).max(128).optional(),

@@ -151,7 +151,7 @@ func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, id
 		if !b.hasCanvas() {
 			return result, domain.ErrUnavailable
 		}
-		node, err := sceneTimelineNode(timelineID, result, nodes[result.Shots[0].NodeID])
+		node, err := sceneTimelineNode(timelineID, result, nodes[result.Shots[0].NodeID], state.CommandDocument.Nodes)
 		if err != nil {
 			return result, err
 		}
@@ -327,7 +327,7 @@ func sceneTakeReady(current mediadomain.MediaAsset, a media.DeliveryAsset, revis
 		a.Location != nil && a.Location.SHA256 != nil && a.Content.SHA256 == *current.SHA256 && *a.Location.SHA256 == *current.SHA256
 }
 
-func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) (graph.Node, error) {
+func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node, existing []graph.Node) (graph.Node, error) {
 	track := uuid.NewSHA1(id, []byte("video-track"))
 	timeline := (domain.GoalDeliverySpec{AspectRatio: scene.AspectRatio, FPS: scene.FPS}).TimelineConfig()
 	label, titlePrefix := "本场分镜", "本场时间线 · "
@@ -367,9 +367,10 @@ func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) 
 		title = []rune(titlePrefix + scene.Shots[0].Title)
 	}
 	w, h := graph.TimelineSize()
+	x, y := belowSource(existing, first, *w, *h)
 	return graph.Node{
 		Width: w, Height: h,
 		ID: id, Title: string(title[:min(len(title), 128)]), NodeType: graph.NodeTypeTimeline, NodeAction: graph.NodeActionTool,
-		X: first.X, Y: first.Y + 560, Config: graph.NodeConfig{Timeline: &timeline},
+		X: x, Y: y, Config: graph.NodeConfig{Timeline: &timeline},
 	}, nil
 }

@@ -24,7 +24,8 @@ export interface ConversationSkillPin {
   role?: string;
 }
 export interface ConversationSettings {
-  modelKey?: string;
+  /** null explicitly restores automatic planning over a previous manual choice. */
+  modelKey?: string | null;
   mediaPreferences?: MediaPreferences;
   skills: ConversationSkillPin[];
 }

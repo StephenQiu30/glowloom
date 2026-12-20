@@ -104,21 +104,29 @@ func deliveryIdentity(s domain.Scope, in ShotDeliveryInput) uuid.UUID {
 	return uuid.NewSHA1(s.ProjectID, []byte("shot-delivery:v1:"+s.ActorID.String()+":"+s.ScopeID.String()+":"+domain.ContentHash(in)))
 }
 
+type verifiedShotCandidate struct {
+	task      operation.TaskDetail
+	asset     mediadomain.MediaAsset
+	source    canvasdomain.Node
+	nodes     []canvasdomain.Node
+	commitSeq canvas.Revision
+}
+
 // loadShotCandidate rechecks owning application facts before both approval and
 // acceptance. Merely marking an output succeeded is insufficient for adoption.
-func loadShotCandidate(ctx context.Context, bindings CanvasBindingReader, tx *gorm.DB, s domain.Scope, in ShotDeliveryInput) (operation.TaskDetail, mediadomain.MediaAsset, error) {
+func loadShotCandidate(ctx context.Context, bindings CanvasBindingReader, tx *gorm.DB, s domain.Scope, in ShotDeliveryInput) (verifiedShotCandidate, error) {
 	if !in.valid() {
-		return operation.TaskDetail{}, mediadomain.MediaAsset{}, domain.ErrInvalid
+		return verifiedShotCandidate{}, domain.ErrInvalid
 	}
 	if s.CanvasID != nil && *s.CanvasID != in.CanvasID {
-		return operation.TaskDetail{}, mediadomain.MediaAsset{}, domain.ErrNotFound
+		return verifiedShotCandidate{}, domain.ErrNotFound
 	}
 	task, err := gatewayTask(ctx, tx, agentapp.Principal(s), s.ProjectID, in.OperationID)
 	if err != nil {
-		return task, mediadomain.MediaAsset{}, businessError(err)
+		return verifiedShotCandidate{}, businessError(err)
 	}
 	if task.Status != operationdomain.StatusCompleted || task.Capability != operationdomain.CapabilityVideoGenerate || task.Source == nil || task.Source.CanvasID != in.CanvasID || task.Source.NodeID != in.NodeID || task.Source.RowID != nil || task.Source.ShotID != nil {
-		return task, mediadomain.MediaAsset{}, domain.ErrBlocked
+		return verifiedShotCandidate{}, domain.ErrBlocked
 	}
 	var assetID uuid.UUID
 	for _, output := range task.Outputs {
@@ -127,31 +135,32 @@ func loadShotCandidate(ctx context.Context, bindings CanvasBindingReader, tx *go
 		}
 	}
 	if assetID == uuid.Nil {
-		return task, mediadomain.MediaAsset{}, domain.ErrNotFound
+		return verifiedShotCandidate{}, domain.ErrNotFound
 	}
 	repo := pgmedia.NewScopedStore(tx, mediawire.NewMediaWorkerScopeAccess)
 	if _, err = media.NewAssetQuery(repo).Reference(ctx, mediawire.Actor(agentapp.Principal(s)), s.ProjectID, assetID); err != nil {
-		return task, mediadomain.MediaAsset{}, businessError(err)
+		return verifiedShotCandidate{}, businessError(err)
 	}
 	asset, err := repo.FindAsset(ctx, mediawire.Actor(agentapp.Principal(s)), s.ProjectID, assetID)
 	if err != nil {
-		return task, asset, businessError(err)
+		return verifiedShotCandidate{}, businessError(err)
 	}
 	if asset.Kind != mediadomain.KindVideo || asset.SourceAIRequestID == nil || *asset.SourceAIRequestID != in.OperationID || asset.DurationMS == nil || asset.SHA256 == nil || in.SourceStartMS > int64(*asset.DurationMS) || in.DurationMS > int64(*asset.DurationMS)-in.SourceStartMS {
-		return task, asset, domain.ErrConflict
+		return verifiedShotCandidate{}, domain.ErrConflict
 	}
 	if asset.FPS == nil || int64(*asset.DurationMS) > canvasdomain.MaxTimelineDurationMS {
-		return task, asset, domain.ErrBlocked
+		return verifiedShotCandidate{}, domain.ErrBlocked
 	}
 	if _, _, ok := mediatool.ProjectSourceFrameRate(*asset.FPS); !ok {
-		return task, asset, domain.ErrBlocked
+		return verifiedShotCandidate{}, domain.ErrBlocked
 	}
-	doc, err := (productionCanvas{tx: tx, bindings: bindings}).Get(ctx, agentapp.Principal(s), in.CanvasID)
+	state, err := (productionCanvas{tx: tx, bindings: bindings}).LoadYjs(ctx, agentapp.Principal(s), in.CanvasID)
 	if err != nil {
-		return task, asset, businessError(err)
+		return verifiedShotCandidate{}, businessError(err)
 	}
+	doc := state.CommandDocument
 	if doc.ProjectID != s.ProjectID || doc.Revision != in.ExpectedRevision {
-		return task, asset, domain.ErrConflict
+		return verifiedShotCandidate{}, domain.ErrConflict
 	}
 	var node *canvasdomain.Node
 	for i := range doc.Nodes {
@@ -161,12 +170,12 @@ func loadShotCandidate(ctx context.Context, bindings CanvasBindingReader, tx *go
 		}
 	}
 	if node == nil {
-		return task, asset, domain.ErrNotFound
+		return verifiedShotCandidate{}, domain.ErrNotFound
 	}
 	if err = checkShotSource(ctx, tx, *node, task, asset); err != nil {
-		return task, asset, err
+		return verifiedShotCandidate{}, err
 	}
-	return task, asset, nil
+	return verifiedShotCandidate{task: task, asset: asset, source: *node, nodes: doc.Nodes, commitSeq: state.CommitSeq}, nil
 }
 
 func checkShotSource(ctx context.Context, tx *gorm.DB, node canvasdomain.Node, task operation.TaskDetail, asset mediadomain.MediaAsset) error {
@@ -235,10 +244,11 @@ func (b *Boundary) proposeShotDelivery(ctx context.Context, tx *gorm.DB, s domai
 	if decode(in.Input, &requested) != nil {
 		return domain.CallResult{}, domain.ErrInvalid
 	}
-	task, asset, err := loadShotCandidate(ctx, b.canvasBindings, tx, s, requested)
+	checked, err := loadShotCandidate(ctx, b.canvasBindings, tx, s, requested)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
+	task, asset := checked.task, checked.asset
 	candidate, err := json.Marshal(shotDeliveryCandidate{Kind: shotDeliveryCandidateKind, Input: requested, Source: *task.Source, AssetID: asset.ID, AssetRevision: asset.Revision, AssetSHA256: *asset.SHA256})
 	if err != nil {
 		return domain.CallResult{}, err
@@ -296,10 +306,11 @@ func (b *Boundary) executeShotDelivery(ctx context.Context, in domain.CallInput)
 	}); err != nil {
 		return domain.CallReceipt{}, err
 	}
-	task, asset, err := loadShotCandidate(ctx, b.canvasBindings, b.db.WithContext(ctx), g.Scope, requested)
+	checked, err := loadShotCandidate(ctx, b.canvasBindings, b.db.WithContext(ctx), g.Scope, requested)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
+	task, asset := checked.task, checked.asset
 	if !frozen.matches(task, asset) {
 		return domain.CallReceipt{}, domain.ErrConflict
 	}
@@ -312,8 +323,25 @@ func (b *Boundary) executeShotDelivery(ctx context.Context, in domain.CallInput)
 	if err = timeline.Validate(); err != nil {
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
-	commands := []canvasdomain.Operation{{Type: canvasdomain.OperationCreateNode, Node: &canvasdomain.Node{ID: record.AdoptedNodeID, Title: "Adopted shot", NodeType: canvasdomain.NodeTypeVideo, NodeAction: canvasdomain.NodeActionResource, RefType: canvasdomain.RefTypeMediaAsset, RefID: &record.AssetID}}, {Type: canvasdomain.OperationCreateNode, Node: &canvasdomain.Node{ID: record.TimelineNodeID, Title: "Shot timeline", NodeType: canvasdomain.NodeTypeTimeline, NodeAction: canvasdomain.NodeActionTool, Config: canvasdomain.NodeConfig{Timeline: &timeline}, X: 400}}}
-	prepared, err := b.production(b.db).PrepareCommands(ctx, agentapp.Principal(g.Scope), requested.CanvasID, canvas.YjsCommandInput{CommandID: uuid.NewSHA1(id, []byte("adopt-timeline")), SessionID: g.SubmissionID, ExpectedRevision: requested.ExpectedRevision, Operations: commands})
+	// Both new nodes use the same immutable source snapshot. A layout-only
+	// edit between planning and acceptance must invalidate this placement.
+	vw, vh := canvasdomain.DefaultNodeSize(canvasdomain.NodeTypeVideo)
+	tw, th := canvasdomain.TimelineSize()
+	x, y := belowSource(checked.nodes, checked.source, vw+canvasCardGap+*tw, max(vh, *th))
+	commands := []canvasdomain.Operation{
+		{Type: canvasdomain.OperationCreateNode, Node: &canvasdomain.Node{
+			ID: record.AdoptedNodeID, Title: "Adopted shot", NodeType: canvasdomain.NodeTypeVideo, NodeAction: canvasdomain.NodeActionResource,
+			X: x, Y: y, Width: &vw, Height: &vh, RefType: canvasdomain.RefTypeMediaAsset, RefID: &record.AssetID,
+		}},
+		{Type: canvasdomain.OperationCreateNode, Node: &canvasdomain.Node{
+			ID: record.TimelineNodeID, Title: "Shot timeline", NodeType: canvasdomain.NodeTypeTimeline, NodeAction: canvasdomain.NodeActionTool,
+			X: x + vw + canvasCardGap, Y: y, Width: tw, Height: th, Config: canvasdomain.NodeConfig{Timeline: &timeline},
+		}},
+	}
+	prepared, err := b.production(b.db).PrepareCommands(ctx, agentapp.Principal(g.Scope), requested.CanvasID, canvas.YjsCommandInput{
+		CommandID: uuid.NewSHA1(id, []byte("adopt-timeline")), SessionID: g.SubmissionID,
+		ExpectedRevision: requested.ExpectedRevision, ExpectedCommitSeq: &checked.commitSeq, Operations: commands,
+	})
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
 	}
@@ -335,11 +363,12 @@ func (b *Boundary) executeShotDelivery(ctx context.Context, in domain.CallInput)
 		if json.Unmarshal(proposal.Candidate, &approved) != nil || approved.Kind != shotDeliveryCandidateKind || domain.ContentHash(approved.Input) != domain.ContentHash(requested) {
 			return domain.CallResult{}, domain.ErrBlocked
 		}
-		currentTask, current, e := loadShotCandidate(ctx, b.canvasBindings, tx, s, requested)
+		live, e := loadShotCandidate(ctx, b.canvasBindings, tx, s, requested)
 		if e != nil {
 			return domain.CallResult{}, e
 		}
-		if !approved.matches(currentTask, current) || current.Revision != record.AssetRevision || current.SHA256 == nil || *current.SHA256 != record.AssetSHA256 {
+		current := live.asset
+		if !approved.matches(live.task, current) || current.Revision != record.AssetRevision || current.SHA256 == nil || *current.SHA256 != record.AssetSHA256 {
 			return domain.CallResult{}, domain.ErrConflict
 		}
 		committed, e := b.production(tx).CommitCommands(ctx, agentapp.Principal(s), prepared)

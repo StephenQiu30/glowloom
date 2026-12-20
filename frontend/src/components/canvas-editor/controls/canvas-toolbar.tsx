@@ -24,6 +24,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuGroup,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
@@ -36,15 +38,21 @@ import {
 } from "@/components/ui/tooltip";
 import type { CanvasBackgroundMode } from "../runtime/lib/theme.ts";
 import {
-  listNodeDefinitions,
-  useNodeRegistryVersion,
-} from "../lib/node-registry.ts";
+  creationSection,
+  useCreationDefinitions,
+} from "./canvas-creation-catalog.ts";
+import {
+  CanvasLayoutMenu,
+  type CanvasLayoutMode,
+} from "./canvas-layout-menu.tsx";
+import { cinemaKinds, cinemaLabels } from "../cinema-kit/cinema-kit-model.ts";
 import {
   Sparkles,
   Camera,
   Palette,
-  createLucideIcon,
-  SquareUserRound,
+  Shapes,
+  Workflow,
+  ChevronRight,
   SwatchBook,
   MoveRight,
   FolderClosed,
@@ -59,40 +67,12 @@ import {
   Upload,
 } from "lucide-react";
 
-const TimelineIcon = createLucideIcon("canvas-timeline", [
-  ["rect", { x: 3, y: 3.5, width: 18, height: 17, rx: 3, key: "frame" }],
-  ["path", { d: "M3 9.5h18M9 4v5.5m6-5.5v5.5", key: "tracks" }],
-]);
-
-const DirectorToolboxIcon = createLucideIcon("canvas-director-toolbox", [
-  ["circle", { cx: 11, cy: 11, r: 8.75, key: "reel" }],
-  ["path", { d: "M11 19.75h10.5", key: "tail" }],
-  [
-    "path",
-    {
-      d: "M11 6.5h.01m4.5 4.5h.01M11 15.5h.01M6.5 11h.01",
-      strokeWidth: 3,
-      key: "holes",
-    },
-  ],
-]);
-
-const DirectorStageIcon = createLucideIcon("canvas-director-stage", [
-  [
-    "path",
-    {
-      d: "m12 2 6 3.25v6.5L12 15l-6-3.25v-6.5L12 2Zm-6 3.25 6 3.25 6-3.25M12 8.5V15",
-      key: "cube",
-    },
-  ],
-  [
-    "path",
-    {
-      d: "M3.25 13.5c-2.1 1.9-.1 4.8 5.75 5.6m-1.4-1.95L9.7 19.3 7.4 21m13.35-7.5c2.1 1.9.1 4.8-5.75 5.6",
-      key: "rotation",
-    },
-  ],
-]);
+const cinemaIcons = {
+  camera: Camera,
+  palette: Palette,
+  style: SwatchBook,
+  motion: MoveRight,
+};
 
 function CanvasCreationTool({
   label,
@@ -125,10 +105,60 @@ export type CanvasMoreControl = (options?: {
   appearanceInAccount?: boolean;
 }) => ReactNode;
 
+function CreationMenu({
+  label,
+  icon,
+  children,
+  disabled,
+  side,
+}: {
+  label: string;
+  icon: ReactNode;
+  children: ReactNode;
+  disabled?: boolean;
+  side: "top" | "right";
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger asChild>
+        <CanvasCreationTool
+          label={label}
+          aria-label={label}
+          disabled={disabled}
+          // The flyout can cover the expanded label. Open on release, as with keyboard activation.
+          onPointerDown={(event) => {
+            if (event.button === 0 && !event.ctrlKey) event.preventDefault();
+          }}
+          onClick={(event) => {
+            if (!event.ctrlKey) setOpen((value) => !value);
+          }}
+        >
+          {icon}
+          <ChevronRight className="canvas-creation-caret" aria-hidden />
+        </CanvasCreationTool>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side={side}
+        align="center"
+        sideOffset={8}
+        collisionPadding={12}
+        className="canvas-toolbox-menu"
+        aria-label={label}
+        data-canvas-no-zoom
+        data-canvas-shortcuts-ignore
+      >
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function CanvasToolbar({
   header,
   viewControls,
   bottomDockWidth,
+  compactCreation,
   canEdit = true,
   selectedCount,
   canUndo,
@@ -136,6 +166,8 @@ export function CanvasToolbar({
   backgroundMode,
   showImageInfo,
   onCreateNode,
+  layoutScope,
+  onLayout,
   onUndo,
   onRedo,
   onUpload,
@@ -152,6 +184,7 @@ export function CanvasToolbar({
   header?: ReactNode | ((more: CanvasMoreControl) => ReactNode);
   viewControls?: ReactNode;
   bottomDockWidth?: number;
+  compactCreation?: boolean;
   canEdit?: boolean;
   selectedCount: number;
   canvasTool: "select" | "pan";
@@ -160,6 +193,8 @@ export function CanvasToolbar({
   backgroundMode: CanvasBackgroundMode;
   showImageInfo: boolean;
   onCreateNode: (type: string) => void;
+  layoutScope?: "selection" | "canvas";
+  onLayout?: (mode: CanvasLayoutMode) => void;
   onUndo: () => void;
   onRedo: () => void;
   onUpload: () => void;
@@ -174,33 +209,29 @@ export function CanvasToolbar({
   onBackgroundModeChange: (mode: CanvasBackgroundMode) => void;
   onShowImageInfoChange: (show: boolean) => void;
 }) {
-  useNodeRegistryVersion();
+  const definitions = useCreationDefinitions();
   const isMobile = useIsMobile();
   const bottomDock = bottomDockWidth !== undefined;
-  const compactDock = isMobile || (bottomDock && bottomDockWidth < 940);
+  const compactDock =
+    (compactCreation ?? isMobile) || (bottomDock && bottomDockWidth < 940);
   const moreInCreationMenu = bottomDock && bottomDockWidth < 400;
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [toolboxOpen, setToolboxOpen] = useState(false);
-  const definitions = listNodeDefinitions().filter(
-    (definition) => definition.showInCreateMenu !== false,
+  const side = bottomDock || compactDock ? "top" : "right";
+  const advanced = definitions.filter(
+    (def) => creationSection(def.type) === "more",
   );
-
+  const hasCinema = definitions.some((def) => def.type === "director");
   const create = (type: string) => {
     setCreateOpen(false);
     onCreateNode(type);
   };
-  const dockOrder = [
-    "text",
-    "image",
-    "video",
-    "audio",
-    "timeline",
-    "subject",
-    "director",
-    "layer_editor",
-    "sticky_note",
-  ];
+  const item = ({ type, title, icon }: (typeof definitions)[number]) => (
+    <DropdownMenuItem key={type} onSelect={() => create(type)}>
+      {icon}
+      {title}
+    </DropdownMenuItem>
+  );
   const dock = (
     <CanvasToolbarGroup
       layout={compactDock ? "grid" : bottomDock ? "row" : "rail"}
@@ -208,86 +239,67 @@ export function CanvasToolbar({
       data-canvas-no-zoom
       aria-label="画布工具栏"
     >
-      {definitions
-        .filter((item) => dockOrder.includes(item.type))
-        .sort((a, b) => dockOrder.indexOf(a.type) - dockOrder.indexOf(b.type))
-        .map((definition) =>
-          definition.type === "director" ? (
-            <div key={definition.type} className="contents">
-              <DropdownMenu open={toolboxOpen} onOpenChange={setToolboxOpen}>
-                <DropdownMenuTrigger asChild>
-                  <CanvasCreationTool
-                    label="导演工具箱"
-                    aria-label="导演工具箱"
-                    disabled={!canEdit}
-                    // Open on release: the menu can cover the label under the pointer.
-                    onPointerDown={(event) => {
-                      if (event.button === 0 && !event.ctrlKey)
-                        event.preventDefault();
-                    }}
-                    onClick={(event) => {
-                      if (!event.ctrlKey) setToolboxOpen((open) => !open);
-                    }}
-                  >
-                    <DirectorToolboxIcon />
-                  </CanvasCreationTool>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  side={bottomDock && !compactDock ? "top" : "right"}
-                  align="center"
-                  sideOffset={8}
-                  collisionPadding={12}
-                  className="canvas-toolbox-menu"
-                  aria-label="导演工具箱"
-                  data-canvas-no-zoom
-                  data-canvas-shortcuts-ignore
-                >
-                  <DropdownMenuLabel>导演工具箱</DropdownMenuLabel>
-                  {(
-                    [
-                      { kind: "camera", label: "相机", Icon: Camera },
-                      { kind: "palette", label: "配色", Icon: Palette },
-                      { kind: "style", label: "风格", Icon: SwatchBook },
-                      { kind: "motion", label: "运镜", Icon: MoveRight },
-                    ] as const
-                  ).map(({ kind, label, Icon }) => (
-                    <DropdownMenuItem
-                      key={kind}
-                      onSelect={() => create(`cinema_studio:${kind}`)}
-                    >
-                      <Icon />
-                      {label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <CanvasCreationTool
-                label={definition.title}
-                aria-label={`添加${definition.title}节点`}
-                disabled={!canEdit}
-                onClick={() => create(definition.type)}
-              >
-                <DirectorStageIcon />
-              </CanvasCreationTool>
-            </div>
-          ) : (
-            <CanvasCreationTool
-              key={definition.type}
-              label={definition.title}
-              aria-label={`添加${definition.title}节点`}
+      {definitions.map((definition) => {
+        const { type, title, icon } = definition;
+        const section = creationSection(type);
+        if (section === "subject" || section === "director") {
+          return (
+            <CreationMenu
+              key={type}
+              side={side}
+              label={section === "director" ? "3D" : title}
+              icon={icon}
               disabled={!canEdit}
-              onClick={() => create(definition.type)}
             >
-              {definition.type === "timeline" ? (
-                <TimelineIcon />
-              ) : definition.type === "subject" ? (
-                <SquareUserRound />
-              ) : (
-                definition.icon
-              )}
-            </CanvasCreationTool>
-          ),
-        )}
+              <DropdownMenuGroup>{item(definition)}</DropdownMenuGroup>
+            </CreationMenu>
+          );
+        }
+        return section === "direct" ? (
+          <CanvasCreationTool
+            key={type}
+            label={title}
+            aria-label={"添加" + title + "节点"}
+            disabled={!canEdit}
+            onClick={() => create(type)}
+          >
+            {icon}
+          </CanvasCreationTool>
+        ) : null;
+      })}
+      {(hasCinema || advanced.length > 0) && (
+        <CreationMenu
+          side={side}
+          label="更多"
+          icon={<Shapes />}
+          disabled={!canEdit}
+        >
+          {hasCinema && (
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>导演工具箱</DropdownMenuLabel>
+              {cinemaKinds.map((kind) => {
+                const Icon = cinemaIcons[kind];
+                return (
+                  <DropdownMenuItem
+                    key={kind}
+                    onSelect={() => create("cinema_studio:" + kind)}
+                  >
+                    <Icon />
+                    {cinemaLabels[kind]}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuGroup>
+          )}
+          {hasCinema && advanced.length > 0 && <DropdownMenuSeparator />}
+          {advanced.length > 0 && (
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>更多</DropdownMenuLabel>
+              {advanced.map(item)}
+            </DropdownMenuGroup>
+          )}
+        </CreationMenu>
+      )}
       <Separator
         orientation={bottomDock && !compactDock ? "vertical" : "horizontal"}
         className={
@@ -296,8 +308,26 @@ export function CanvasToolbar({
             : "canvas-dock-divider"
         }
       />
+      {onLayout && (
+        <CanvasLayoutMenu
+          scope={layoutScope}
+          side={side}
+          onLayout={(mode) => {
+            setCreateOpen(false);
+            onLayout(mode);
+          }}
+        >
+          <CanvasCreationTool
+            label="自动整理"
+            aria-label="自动整理"
+            disabled={!canEdit || !layoutScope}
+          >
+            <Workflow />
+          </CanvasCreationTool>
+        </CanvasLayoutMenu>
+      )}
       <CanvasCreationTool
-        label="素材库"
+        label="资产库"
         aria-label="从素材库添加"
         disabled={!canEdit}
         onClick={() => {
@@ -347,15 +377,17 @@ export function CanvasToolbar({
             data-canvas-no-zoom
             data-canvas-shortcuts-ignore
           >
-            <DropdownMenuItem onSelect={projectActions.onInformation}>
-              项目信息
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!projectActions.onCopy}
-              onSelect={() => projectActions.onCopy?.(moreTrigger.current)}
-            >
-              复制项目
-            </DropdownMenuItem>
+            <DropdownMenuGroup>
+              <DropdownMenuItem onSelect={projectActions.onInformation}>
+                项目信息
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!projectActions.onCopy}
+                onSelect={() => projectActions.onCopy?.(moreTrigger.current)}
+              >
+                复制项目
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
@@ -511,17 +543,7 @@ export function CanvasToolbar({
             </FieldGroup>
             <Separator className="my-1" />
             {definitions
-              .filter(
-                (item) =>
-                  ![
-                    "text",
-                    "image",
-                    "video",
-                    "audio",
-                    "timeline",
-                    "subject",
-                  ].includes(item.type),
-              )
+              .filter((item) => creationSection(item.type) === "settings")
               .map((definition) => (
                 <Button
                   key={definition.type}
@@ -559,7 +581,11 @@ export function CanvasToolbar({
   const creationMenu = (
     <Popover open={createOpen} onOpenChange={setCreateOpen}>
       <PopoverTrigger asChild>
-        <CanvasToolbarButton aria-label="添加节点" disabled={!canEdit}>
+        <CanvasToolbarButton
+          aria-label="添加节点"
+          className="size-(--ui-control-size-touch)"
+          disabled={!canEdit}
+        >
           <Plus />
         </CanvasToolbarButton>
       </PopoverTrigger>

@@ -1,4 +1,9 @@
-import { useEffectEvent, useLayoutEffect, useState } from "react";
+import {
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -16,23 +21,27 @@ import {
 import type { CanvasDraftReferences } from "./use-canvas-draft-references";
 import { shotFields, type ShotField } from "./shot-fields";
 
-// The active selection is an editor decoration. It must never change the
-// author's document, selection positions or undo history.
+// The selection and skills share one prefix and one Backspace handler. They
+// never change the author's document, selection positions or undo history.
 export function CanvasReferenceChips({
   editor,
   references,
   disabled,
+  children,
+  onRemoveSkill,
 }: {
   editor: Editor;
-  references: CanvasDraftReferences;
+  references?: CanvasDraftReferences;
   disabled: boolean;
+  children?: ReactNode;
+  onRemoveSkill?: () => void;
 }) {
   const [host] = useState(() => document.createElement("span"));
   const removePrevious = useEffectEvent((event: KeyboardEvent) => {
     const { empty, from } = editor.state.selection;
-    const last = references.nodes.at(-1);
+    const last = references?.nodes.at(-1);
     if (
-      !last ||
+      (!last && !onRemoveSkill) ||
       disabled ||
       !editor.isEditable ||
       !empty ||
@@ -47,7 +56,8 @@ export function CanvasReferenceChips({
       return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    references.remove(last.id);
+    if (onRemoveSkill) onRemoveSkill();
+    else if (last) references?.remove(last.id);
   });
 
   useLayoutEffect(() => {
@@ -76,81 +86,90 @@ export function CanvasReferenceChips({
   }, [editor, host]);
 
   return createPortal(
-    <span
-      className="canvas-conversation-selection"
-      role="group"
-      aria-label="画布选区"
-    >
-      {references.task === "produce" && (
-        <span className="text-xs text-muted-foreground">
-          制作 {references.nodes.length} 镜
+    <>
+      {!!references?.nodes.length && (
+        <span
+          className="canvas-conversation-selection"
+          role="group"
+          aria-label="画布选区"
+        >
+          {references.task === "produce" && (
+            <span className="text-xs text-muted-foreground">
+              制作 {references.nodes.length} 镜
+            </span>
+          )}
+          {references.nodes.map((node) => (
+            <DropdownMenu key={node.id}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  title={node.title}
+                  className="canvas-inline-mention"
+                  data-invalid={references.invalidID === node.id || undefined}
+                  aria-label={`画布引用：${node.title}`}
+                  disabled={disabled}
+                >
+                  <CanvasMentionIcon kind={node.kind} />
+                  <span className="truncate">{node.title}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                side="top"
+                data-canvas-reference-actions=""
+                data-canvas-shortcuts-ignore=""
+                data-canvas-no-zoom=""
+              >
+                <DropdownMenuGroup>
+                  {references.task ? (
+                    <DropdownMenuItem
+                      onSelect={() => references.choose(undefined)}
+                    >
+                      返回普通对话
+                    </DropdownMenuItem>
+                  ) : (
+                    <>
+                      <DropdownMenuItem
+                        disabled={!!references.error}
+                        onSelect={() => references.choose("review")}
+                      >
+                        审阅画布选区
+                      </DropdownMenuItem>
+                      {references.canProduce && (
+                        <DropdownMenuItem
+                          disabled={!!references.error}
+                          onSelect={() => references.choose("produce")}
+                        >
+                          制作所选 {references.nodes.length} 镜
+                        </DropdownMenuItem>
+                      )}
+                      {references.shot &&
+                        (Object.keys(shotFields) as ShotField[]).map(
+                          (field) => (
+                            <DropdownMenuItem
+                              key={field}
+                              disabled={!!references.error}
+                              onSelect={() => references.choose(field)}
+                            >
+                              修改分镜{shotFields[field]}
+                            </DropdownMenuItem>
+                          ),
+                        )}
+                    </>
+                  )}
+                  <DropdownMenuItem onSelect={() => references.remove(node.id)}>
+                    从本条移除
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ))}
         </span>
       )}
-      {references.nodes.map((node) => (
-        <DropdownMenu key={node.id}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              title={node.title}
-              className="canvas-inline-mention"
-              data-invalid={references.invalidID === node.id || undefined}
-              aria-label={`画布引用：${node.title}`}
-              disabled={disabled}
-            >
-              <CanvasMentionIcon kind={node.kind} />
-              <span className="truncate">{node.title}</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            side="top"
-            data-canvas-reference-actions=""
-            data-canvas-shortcuts-ignore=""
-            data-canvas-no-zoom=""
-          >
-            <DropdownMenuGroup>
-              {references.task ? (
-                <DropdownMenuItem onSelect={() => references.choose(undefined)}>
-                  返回普通对话
-                </DropdownMenuItem>
-              ) : (
-                <>
-                  <DropdownMenuItem
-                    disabled={!!references.error}
-                    onSelect={() => references.choose("review")}
-                  >
-                    审阅画布选区
-                  </DropdownMenuItem>
-                  {references.canProduce && (
-                    <DropdownMenuItem
-                      disabled={!!references.error}
-                      onSelect={() => references.choose("produce")}
-                    >
-                      制作所选 {references.nodes.length} 镜
-                    </DropdownMenuItem>
-                  )}
-                  {references.shot &&
-                    (Object.keys(shotFields) as ShotField[]).map((field) => (
-                      <DropdownMenuItem
-                        key={field}
-                        disabled={!!references.error}
-                        onSelect={() => references.choose(field)}
-                      >
-                        修改分镜{shotFields[field]}
-                      </DropdownMenuItem>
-                    ))}
-                </>
-              )}
-              <DropdownMenuItem onSelect={() => references.remove(node.id)}>
-                从本条移除
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ))}
-    </span>,
+      {children}
+    </>,
     host,
   );
 }

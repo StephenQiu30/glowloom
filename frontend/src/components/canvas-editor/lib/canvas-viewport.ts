@@ -1,3 +1,4 @@
+import { canvasFooterInset, canvasHeaderInset } from "./canvas-work-area.ts";
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import type {
   CanvasNodeData,
@@ -32,9 +33,29 @@ export function zoomAt(
   return { x: destination.x - world.x * k, y: destination.y - world.y * k, k };
 }
 
+/** The editor size already excludes docked panels. Use the same space to lay out and frame nodes. */
+export function canvasFrame(
+  size: { width: number; height: number },
+  hasRail: boolean,
+) {
+  const leftInset = hasRail ? 96 : 48;
+  const topInset = canvasHeaderInset(size.width) + 36;
+  return {
+    leftInset,
+    topInset,
+    width: Math.max(1, size.width - leftInset - 48),
+    height: Math.max(
+      1,
+      size.height - topInset - canvasFooterInset(size.width) - 12,
+    ),
+  };
+}
+
 export function fitCanvasNodes(
   nodes: Pick<CanvasNodeData, "position" | "width" | "height">[],
   size: { width: number; height: number },
+  hasRail = false,
+  maxZoom = 1,
 ): ViewportTransform {
   if (!nodes.length) return { x: size.width / 2, y: size.height / 2, k: 1 };
   const left = Math.min(...nodes.map((node) => node.position.x));
@@ -43,18 +64,18 @@ export function fitCanvasNodes(
   const bottom = Math.max(
     ...nodes.map((node) => node.position.y + node.height),
   );
-  // Reserve space for the top controls and bottom dock using the existing focus framing ratio.
+  const { leftInset, topInset, width, height } = canvasFrame(size, hasRail);
   const k = Math.max(
     CANVAS_MIN_SCALE,
     Math.min(
-      1,
-      (size.width * 0.6) / (right - left || 1),
-      (size.height * 0.6) / (bottom - top || 1),
+      maxZoom,
+      width / (right - left || 1),
+      height / (bottom - top || 1),
     ),
   );
   return {
-    x: size.width / 2 - ((left + right) / 2) * k,
-    y: size.height / 2 - ((top + bottom) / 2) * k,
+    x: leftInset + width / 2 - ((left + right) / 2) * k,
+    y: topInset + height / 2 - ((top + bottom) / 2) * k,
     k,
   };
 }

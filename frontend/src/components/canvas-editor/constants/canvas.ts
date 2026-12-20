@@ -9,101 +9,41 @@ type CanvasNodeSpec = {
   metadata?: CanvasNodeMetadata;
 };
 
-export const NODE_DEFAULT_SIZE = {
-  [CanvasNodeType.Image]: {
-    width: 320,
-    height: 320,
-    get title() {
-      return "图片";
-    },
-  },
-  [CanvasNodeType.Text]: {
-    width: 320,
-    height: 320,
-    get title() {
-      return "文本";
-    },
-  },
-  [CanvasNodeType.Config]: {
-    width: 624,
-    height: 352,
-    get title() {
-      return "生成配置";
-    },
-  },
-  [CanvasNodeType.Video]: {
-    width: 320,
-    height: 180,
-    get title() {
-      return "视频";
-    },
-  },
-  [CanvasNodeType.Audio]: {
-    width: 320,
-    height: 320,
-    get title() {
-      return "音频";
-    },
-  },
-  [CanvasNodeType.Group]: {
-    width: 760,
-    height: 480,
-    get title() {
-      return "组";
-    },
-  },
-} satisfies Record<
-  CanvasNodeType,
-  { width: number; height: number; title: string }
->;
-
 export const NODE_SPECS = {
   [CanvasNodeType.Image]: {
     width: 320,
     height: 320,
-    get title() {
-      return NODE_DEFAULT_SIZE[CanvasNodeType.Image].title;
-    },
+    title: "图片",
     metadata: { content: "", status: "idle" },
   },
   [CanvasNodeType.Text]: {
     width: 320,
     height: 320,
-    get title() {
-      return NODE_DEFAULT_SIZE[CanvasNodeType.Text].title;
-    },
+    title: "文本",
     metadata: { content: "", status: "idle", fontSize: 14 },
   },
   [CanvasNodeType.Config]: {
     width: 624,
     height: 352,
-    get title() {
-      return NODE_DEFAULT_SIZE[CanvasNodeType.Config].title;
-    },
+    title: "生成配置",
     metadata: { content: "", status: "idle", generationMode: "image" },
   },
   [CanvasNodeType.Video]: {
     width: 560,
     height: 315,
-    get title() {
-      return NODE_DEFAULT_SIZE[CanvasNodeType.Video].title;
-    },
+    title: "视频",
     metadata: { content: "", status: "idle" },
   },
   [CanvasNodeType.Audio]: {
-    width: NODE_DEFAULT_SIZE[CanvasNodeType.Audio].width,
-    height: NODE_DEFAULT_SIZE[CanvasNodeType.Audio].height,
-    get title() {
-      return NODE_DEFAULT_SIZE[CanvasNodeType.Audio].title;
-    },
+    width: 320,
+    height: 320,
+    title: "音频",
     metadata: { content: "", status: "idle" },
   },
   [CanvasNodeType.Group]: {
     width: 760,
     height: 480,
-    get title() {
-      return NODE_DEFAULT_SIZE[CanvasNodeType.Group].title;
-    },
+    title: "组",
     metadata: { status: "idle" },
   },
 } satisfies Record<CanvasNodeType, CanvasNodeSpec>;

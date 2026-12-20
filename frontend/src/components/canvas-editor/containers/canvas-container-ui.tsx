@@ -1,5 +1,9 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- These are authorized short-lived canvas media previews. */
+import {
+  CanvasLayoutMenu,
+  type CanvasLayoutMode,
+} from "../controls/canvas-layout-menu.tsx";
 import { Toolbar } from "@/components/ui/toolbar";
 import { Button } from "@/components/ui/button";
 import {
@@ -187,7 +191,7 @@ export function CanvasContainerToolbar({
   viewport: ViewportTransform;
   readOnly: boolean;
   onRelease: () => void;
-  onLayout: (mode: "grid" | "smart") => void;
+  onLayout: (mode: CanvasLayoutMode) => void;
   onBackground: (value: ContainerBackground) => void;
   onDownload: () => void;
 }) {
@@ -218,32 +222,17 @@ export function CanvasContainerToolbar({
       </Button>
       {!stack && (
         <>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                data-size="toolbar"
-                disabled={readOnly}
-              >
-                <LayoutGrid className="size-4" />
-                布局
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              data-canvas-no-zoom
-              onMouseDown={(e) => e.stopPropagation()}
+          <CanvasLayoutMenu onLayout={onLayout}>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-size="toolbar"
+              disabled={readOnly || members.length < 2}
             >
-              <DropdownMenuGroup>
-                <DropdownMenuItem onSelect={() => onLayout("grid")}>
-                  宫格布局
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onLayout("smart")}>
-                  智能布局
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <LayoutGrid className="size-4" />
+              布局
+            </Button>
+          </CanvasLayoutMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

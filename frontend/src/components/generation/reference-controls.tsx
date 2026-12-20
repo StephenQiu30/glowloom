@@ -18,6 +18,7 @@ import {
   Search,
   Copy,
   ClipboardPaste,
+  type LucideIcon,
   Type,
 } from "lucide-react";
 import {
@@ -192,6 +193,7 @@ export function ReferenceControls({
   extraCanvasNodes,
   incomingSources,
   onMotion,
+  canvasActions,
   onChooseProject,
 }: {
   session: ComposerSession;
@@ -214,6 +216,11 @@ export function ReferenceControls({
   extraCanvasNodes?: readonly { id: string }[];
   incomingSources?: CanvasLinkedReferenceSource[];
   onMotion?: () => void;
+  canvasActions?: readonly {
+    label: string;
+    icon: LucideIcon;
+    onSelect: () => void;
+  }[];
   onChooseProject?: () => void;
 }) {
   const actorID = useOptionalSession()?.actor.id;
@@ -265,6 +272,7 @@ export function ReferenceControls({
   const [unavailablePaste, setUnavailablePaste] = useState<string | null>(null);
   const [detailsID, setDetailsID] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const canvasActionOwnsFocus = useRef(false);
   const [sourceKind, setSourceKind] = useState<"canvas" | "library" | null>(
     null,
   );
@@ -1466,6 +1474,21 @@ export function ReferenceControls({
             </CommandGroup>
             {!inline ? (
               <CommandGroup heading="更多操作">
+                {canvasActions?.map(({ label, icon: Icon, onSelect }) => (
+                  <CommandItem
+                    key={label}
+                    value={label}
+                    disabled={disabled}
+                    onSelect={() => {
+                      canvasActionOwnsFocus.current = true;
+                      setAddOpen(false);
+                      onSelect();
+                    }}
+                  >
+                    <Icon />
+                    {label}
+                  </CommandItem>
+                ))}
                 <CommandItem
                   value="copy"
                   disabled={!authorized}
@@ -1915,6 +1938,14 @@ export function ReferenceControls({
                         data-size={assistant ? undefined : "reference"}
                         disabled={disabled}
                         data-reference-add=""
+                        title={
+                          canvasActions?.length
+                            ? [
+                                "添加参考",
+                                ...canvasActions.map(({ label }) => label),
+                              ].join("、")
+                            : undefined
+                        }
                         aria-label={
                           assistant ? "从本地、画布或资产库添加" : "添加参考"
                         }
@@ -1938,6 +1969,12 @@ export function ReferenceControls({
                       aria-label="添加参考素材"
                       onClick={(event) => event.stopPropagation()}
                       onCloseAutoFocus={(event) => {
+                        // Radix restores focus after the next menu or editor has opened.
+                        if (canvasActionOwnsFocus.current) {
+                          canvasActionOwnsFocus.current = false;
+                          event.preventDefault();
+                          return;
+                        }
                         if (home && !assistant) {
                           event.preventDefault();
                           referenceStackAnchor.current

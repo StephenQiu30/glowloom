@@ -1,11 +1,50 @@
 import Image from "next/image";
 import assets from "./preview-assets.json";
+import {
+  cinemaCatalog,
+  type CinemaKit,
+  type CinemaKind,
+} from "./cinema-kit-model.ts";
 
 type PreviewAsset = { image: string };
 const previews: Record<string, PreviewAsset> = assets;
 
 export function cinemaPreviewAsset(kind: string, name: string) {
   return previews[kind + ":" + name];
+}
+
+/** Decorative previews stay separate from the persisted cinema choices. */
+export function CinemaToolMark({
+  kind,
+  kit,
+}: {
+  kind: CinemaKind;
+  kit?: CinemaKit;
+}) {
+  const asset =
+    kind === "camera"
+      ? (cinemaPreviewAsset("lens", kit?.camera?.lens ?? "自动") ??
+        cinemaPreviewAsset("lens", "自动"))
+      : kind === "motion" || kind === "style"
+        ? cinemaPreviewAsset(
+            kind,
+            kit?.[kind] ??
+              (kind === "motion"
+                ? cinemaCatalog.motions[0]
+                : cinemaCatalog.styles[0]),
+          )
+        : undefined;
+  return (
+    <span className="cinema-tool-mark" data-kind={kind} aria-hidden="true">
+      {asset ? (
+        <Image unoptimized src={asset.image} width={28} height={28} alt="" />
+      ) : (
+        kit?.palette?.colors.map((color, i) => (
+          <i key={i} style={{ backgroundColor: color }} />
+        ))
+      )}
+    </span>
+  );
 }
 
 export function CinemaPreview({

@@ -1,5 +1,12 @@
 import type { CanvasNodeData, ViewportTransform } from "../types/canvas.ts";
-import { canvasHeaderInset, generatorHeight } from "./canvas-work-area.ts";
+import {
+  canvasHeaderInset,
+  generatorHeight,
+  GENERATOR_GAP,
+  canvasFooterInset,
+  GENERATOR_MIN_PREVIEW,
+  SHEET_ACTION_SPACE,
+} from "./canvas-work-area.ts";
 import { CANVAS_MAX_SCALE, CANVAS_MIN_SCALE } from "./canvas-viewport.ts";
 import {
   CANVAS_SIDE_PANEL_MIN_WIDTH,
@@ -129,7 +136,7 @@ type CanvasFocus = Pick<CanvasNodeData, "position" | "width" | "height"> & {
   type?: string;
 };
 
-// Only a narrow desktop stage has a creation rail. A phone uses the bottom menu.
+// Keep the connection handles clear of both the stage edge and the tools.
 const portInset = 48;
 const railInset = 96;
 export function compactNodeViewport(
@@ -142,17 +149,17 @@ export function compactNodeViewport(
   const width = size.width - left - portInset;
   if (width <= 0 || size.height <= 0 || size.width >= 768) return;
   if (size.width > 480 && focus.width * zoom <= width) return;
-  const above = canvasHeaderInset(size.width) + 80;
-  // Reserve the editor when it leaves enough of the selected preview to work with.
-  // Otherwise the compact action opens the full editor as a sheet.
+  const header = canvasHeaderInset(size.width);
+  const footer = canvasFooterInset(size.width);
   const generator = hasRail ? generatorHeight(focus.type ?? "") : 0;
-  const reserve = generator + 20 + 64;
-  const below =
-    generator && size.height - above - reserve >= 160 ? reserve : 120;
-  const height = Math.max(
-    below === 120 ? size.height * 0.4 : 1,
-    size.height - above - below,
-  );
+  const reserve = generator + GENERATOR_GAP + footer;
+  const showGenerator =
+    generator && size.height - header - 80 - reserve >= GENERATOR_MIN_PREVIEW;
+  // On short screens the floating toolbar can move inside the node. Keep
+  // enough room for the title and for Edit above the footer.
+  const above = header + (size.height < 500 ? 32 : 80);
+  const below = showGenerator ? reserve : footer + SHEET_ACTION_SPACE;
+  const height = Math.max(1, size.height - above - below);
   const k = Math.max(
     CANVAS_MIN_SCALE,
     Math.min(zoom, width / focus.width, height / focus.height),
@@ -162,6 +169,53 @@ export function compactNodeViewport(
     y:
       (size.height + above - below) / 2 -
       (focus.position.y + focus.height / 2) * k,
+    k,
+  };
+}
+
+/** Frame only on entry/resize. A subsequent pan, zoom or drag belongs to the editor. */
+export function generatorViewport(
+  view: ViewportTransform,
+  size: CanvasViewState["size"],
+  node: CanvasFocus,
+  hasRail: boolean,
+  emptyMedia: boolean,
+): ViewportTransform {
+  const panel = generatorHeight(node.type ?? "");
+  const left = hasRail ? railInset : portInset;
+  const width = size.width - portInset - left;
+  const top = canvasHeaderInset(size.width) + (emptyMedia ? 32 : 80);
+  // A couple of pixels protect the Radix boundary from fractional canvas coordinates.
+  const bottom =
+    size.height - canvasFooterInset(size.width) - GENERATOR_GAP - panel - 2;
+  if (!panel || width <= 0 || bottom - top < GENERATOR_MIN_PREVIEW) return view;
+  const x = node.position.x * view.k + view.x;
+  const y = node.position.y * view.k + view.y;
+  const maxK = Math.min(width / node.width, (bottom - top) / node.height);
+  if (maxK < CANVAS_MIN_SCALE) return view;
+  const k = Math.min(view.k, maxK);
+  // A panel spanning the narrow stage and its reduced preview share a center.
+  const nextX =
+    k < view.k && size.width < 768 && !hasRail
+      ? (size.width - node.width * k) / 2
+      : x + ((view.k - k) * node.width) / 2;
+  const targetX = Math.max(
+    left,
+    Math.min(size.width - portInset - node.width * k, nextX),
+  );
+  // When opening a panel forces a pan, center the card and panel together.
+  // A card that already fits keeps the user's composition.
+  const nextY = y + ((view.k - k) * node.height) / 2;
+  const lastY = bottom - node.height * k;
+  const centered = (size.height - panel - GENERATOR_GAP - node.height * k) / 2;
+  const targetY =
+    nextY >= top && nextY <= lastY
+      ? nextY
+      : Math.max(top, Math.min(lastY, centered));
+  if (k === view.k && x === targetX && y === targetY) return view;
+  return {
+    x: targetX - node.position.x * k,
+    y: targetY - node.position.y * k,
     k,
   };
 }
@@ -208,7 +262,7 @@ export function resizeCanvasViewport(
     next.y = fit(
       next.y,
       canvasHeaderInset(after.width) + 80 - y,
-      after.height - 64 - height - y,
+      after.height - canvasFooterInset(after.width) - height - y,
     );
   return next;
 }

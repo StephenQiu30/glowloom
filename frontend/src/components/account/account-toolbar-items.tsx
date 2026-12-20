@@ -22,6 +22,7 @@ export function AccountToolbarItems({
   compact = false,
   canNavigate = true,
   utilityItems,
+  menuNotifications,
 }: {
   actor?: API.EmailSessionView["actor"];
   onLogin: () => void;
@@ -30,6 +31,7 @@ export function AccountToolbarItems({
   compact?: boolean;
   canNavigate?: boolean;
   utilityItems?: ReactNode;
+  menuNotifications?: { unread?: number };
 }) {
   const sessionStatus = useOptionalSessionStatus();
   const hasSessionCookie = useSyncExternalStore(
@@ -71,7 +73,9 @@ export function AccountToolbarItems({
     <>
       {!compact && (
         <>
-          <NotificationBell onLogin={onLogin} variant="ghost" />
+          {!menuNotifications && (
+            <NotificationBell onLogin={onLogin} variant="ghost" />
+          )}
           {canvasScopeID ? (
             <CreditPopover
               canvasScopeID={canvasScopeID}
@@ -90,6 +94,7 @@ export function AccountToolbarItems({
         withWallet={!canvasScopeID}
         navigationDisabled={!canNavigate}
         utilityItems={utilityItems}
+        menuNotifications={menuNotifications}
         onLogout={onLogout}
       />
     </>

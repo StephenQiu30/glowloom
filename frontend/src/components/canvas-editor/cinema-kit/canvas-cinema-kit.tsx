@@ -3,8 +3,18 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { Camera, Palette, Clapperboard, MoveRight, X } from "lucide-react";
+import {
+  Camera,
+  Palette,
+  Clapperboard,
+  ChevronDown,
+  MoveRight,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Separator } from "@/components/ui/separator";
+import { Toolbar } from "@/components/ui/toolbar";
 import { canonical } from "@/components/generation/draft-save";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {
@@ -18,7 +28,7 @@ import {
   type CinemaKit,
 } from "./cinema-kit-model.ts";
 import { effectiveCinema, updateCinemaSetting } from "./cinema-kit-graph.ts";
-import { CinemaPreview } from "./cinema-preview.tsx";
+import { CinemaPreview, CinemaToolMark } from "./cinema-preview.tsx";
 import "./cinema-kit.css";
 export const CinemaKitPicker = dynamic(
   () => import("./cinema-kit-picker.tsx").then((m) => m.CinemaKitPicker),
@@ -229,7 +239,7 @@ export function CanvasCinemaKitBar({
     epoch: client.getDocumentEpoch(),
   });
   return (
-    <div
+    <Toolbar
       role="toolbar"
       aria-label="导演工具箱"
       className="cinema-kit-bar"
@@ -241,29 +251,36 @@ export function CanvasCinemaKitBar({
       {cinemaKinds
         .filter((kind) => cinemaSupports(kind, node.type))
         .map((kind) => {
-          const Icon = icons[kind],
-            active = kit?.[kind] !== undefined;
+          const active = kit?.[kind] !== undefined;
           return (
-            <span className="cinema-kit-entry" key={kind}>
+            <span
+              className="cinema-kit-entry"
+              key={kind}
+              data-configured={active || undefined}
+            >
               <Button
                 ref={kind === "motion" ? motionButtonRef : undefined}
-                variant="secondary"
-                className="h-11 min-w-0 flex-1 justify-start"
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="cinema-kit-option"
+                aria-haspopup="dialog"
                 aria-label={cinemaLabels[kind]}
                 title={active ? cinemaSummary(kit!, kind) : undefined}
-                disabled={!view.writable}
+                disabled={!view.writable || view.migration}
                 onClick={() => setEditing(edit(kind))}
               >
-                <Icon data-icon="inline-start" />
+                <CinemaToolMark kind={kind} kit={kit} />
                 <span className="truncate">
                   {active ? cinemaSummary(kit!, kind) : cinemaLabels[kind]}
                 </span>
               </Button>
               {active ? (
                 <Button
+                  type="button"
                   variant="ghost"
-                  size="icon-sm"
-                  disabled={!view.writable}
+                  size="icon-xs"
+                  disabled={!view.writable || view.migration}
                   aria-label={`清除${cinemaLabels[kind]}`}
                   onClick={async () => {
                     try {
@@ -274,12 +291,25 @@ export function CanvasCinemaKitBar({
                     }
                   }}
                 >
-                  <X />
+                  <X data-icon="inline-start" />
                 </Button>
               ) : null}
             </span>
           );
         })}
+      <Separator orientation="vertical" />
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-xs"
+          data-cinema-hide
+          aria-label="收起导演工具箱"
+          title="收起导演工具箱"
+        >
+          <ChevronDown data-icon="inline-end" />
+        </Button>
+      </CollapsibleTrigger>
       {error ? <FeedbackToast message={error} /> : null}
       {editing ? (
         <CinemaKitPicker
@@ -289,6 +319,6 @@ export function CanvasCinemaKitBar({
           onClose={() => setEditing(null)}
         />
       ) : null}
-    </div>
+    </Toolbar>
   );
 }

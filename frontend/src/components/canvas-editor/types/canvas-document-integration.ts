@@ -26,6 +26,7 @@ export type LibraryCreation = {
 export type CanvasDocumentIntegration = {
   takeLibraryCreation?: () => LibraryCreation | undefined;
   initialNodeID?: string;
+  createdNodeIDs?: readonly string[];
   noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
   presenceOverlay?: (
     bounds: { left: number; top: number; right: number; bottom: number },

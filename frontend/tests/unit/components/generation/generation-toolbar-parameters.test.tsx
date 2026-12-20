@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,11 +8,44 @@ import {
 } from "@testing-library/react";
 import { GenerationToolbarParameters } from "@/components/generation/generation-toolbar-parameters";
 
-import { afterEach, expect, it } from "@jest/globals";
+import { afterEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
+
+it("创作抽屉展开到静止指针下时不打开参数，移动指针后才预览", async () => {
+  jest.useFakeTimers();
+  try {
+    render(
+      <div data-slot="sheet-content">
+        <GenerationToolbarParameters
+          enabled
+          disabled={false}
+          maxOutputs={2}
+          params={{ output_count: 1 }}
+          onChange={mockFn()}
+        />
+      </div>,
+    );
+    const trigger = screen.getByRole("button", { name: "生成参数" });
+    const pointer = { pointerType: "mouse", clientX: 160, clientY: 462 };
+    fireEvent.pointerOver(trigger, pointer);
+    fireEvent.pointerMove(trigger, pointer);
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.queryByRole("dialog", { name: "生成参数" })).toBeNull();
+    fireEvent.pointerMove(trigger, { ...pointer, clientX: 165 });
+    await act(async () => {
+      jest.advanceTimersByTime(200);
+    });
+    expect(screen.getByRole("dialog", { name: "生成参数" })).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("悬停可预览生成数量，移入浮层保持展开并可直接修改", async () => {
   const change = mockFn();
   render(

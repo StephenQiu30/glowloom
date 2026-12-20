@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -254,4 +255,176 @@ func TestCompileCanvasPatchAndDeleteOperations(t *testing.T) {
 	if len(afterDel.Document.Nodes) != 2 || len(afterDel.Document.Edges) != 0 {
 		t.Fatalf("expected 2 nodes and 0 edges after delete, got nodes=%d edges=%d", len(afterDel.Document.Nodes), len(afterDel.Document.Edges))
 	}
+}
+
+func TestAgentGridAlignsVariableCardsAndPreservesEditableSizes(t *testing.T) {
+	customWidth := 602.0
+	input := canvasCreateSceneInput{Columns: 2, Nodes: []canvasSceneNodeSpec{
+		{Ref: "first", Kind: "text", Title: "人物", Text: "阿雨"},
+		{Ref: "image", Kind: "image", Title: "角色图", MediaAssetID: uuid.NewString()},
+		{Ref: "second", Kind: "text", Title: "第二幕", Text: "长镜头", Width: &customWidth},
+		{Ref: "video", Kind: "video", Title: "片段", MediaAssetID: uuid.NewString()},
+	}}
+	created, report := compileCanvasCreateScene(emptyCanvasDocument(), input, uuid.New(), nil)
+	require.Nil(t, report)
+	a, image, b, video := created.CreatedNodes[0], created.CreatedNodes[1], created.CreatedNodes[2], created.CreatedNodes[3]
+	require.Equal(t, a.X, b.X)
+	require.Equal(t, image.X, video.X)
+	require.GreaterOrEqual(t, image.X, b.X+b.Width+canvasCardGap)
+	require.GreaterOrEqual(t, b.Y, image.Y+image.Height+canvasCardGap)
+	require.Equal(t, []float64{320, 320, customWidth, 320, 320, 560, 315}, []float64{a.Width, a.Height, b.Width, image.Width, image.Height, video.Width, video.Height})
+}
+
+func TestAgentTimelineDistinguishesLegacyAndNewFootprints(t *testing.T) {
+	w, h := canvasdomain.TimelineSize()
+	require.Equal(t, []float64{1200, 208}, []float64{*w, *h})
+	legacy := canvasdomain.Node{NodeType: canvasdomain.NodeTypeTimeline}
+	require.Equal(t, canvasBox{w: 640, h: 360}, nodeBox(legacy))
+	legacy.Width, legacy.Height = w, h
+	require.Equal(t, canvasBox{w: 1200, h: 208}, nodeBox(legacy))
+}
+
+func TestAgentPlacementRespectsNegativeCoordinatesAndMissingSizes(t *testing.T) {
+	nodes := []canvasdomain.Node{
+		{NodeType: canvasdomain.NodeTypeVideo, X: -700, Y: -900},
+		{NodeType: canvasdomain.NodeTypeTimeline, X: -1100, Y: -620},
+	}
+	require.Equal(t, canvasBounds{MinX: -1100, MinY: -900, MaxX: -140, MaxY: -260}, computeDocumentBounds(nodes))
+	x, y := canvasAnchor(nodes, "auto_right", 320, 320)
+	require.Equal(t, []float64{-20, -900}, []float64{x, y})
+	x, y = canvasAnchor(nodes, "auto_below", 320, 320)
+	require.Equal(t, []float64{-1100, -140}, []float64{x, y})
+	require.Nil(t, nodes[0].Width)
+	require.Nil(t, nodes[1].Height)
+}
+
+func TestAgentAppendsToExistingGroupWithoutCoveringOrMovingMembers(t *testing.T) {
+	doc := emptyCanvasDocument()
+	seed, report := compileCanvasCreateScene(doc, canvasCreateSceneInput{Nodes: []canvasSceneNodeSpec{
+		{Ref: "g", Kind: "group", Title: "角色组"},
+		{Ref: "a", Kind: "text", Title: "主角", Text: "阿雨", ParentRef: "g"},
+	}}, uuid.New(), nil)
+	require.Nil(t, report)
+	accepted, err := canvasdomain.ApplyOperations(doc, seed.Operations)
+	require.NoError(t, err)
+	group, old := seed.CreatedNodes[0], seed.CreatedNodes[1]
+	input := canvasCreateSceneInput{Nodes: []canvasSceneNodeSpec{
+		{Ref: "b", Kind: "text", Title: "配角", Text: "小北", ParentRef: group.NodeID.String()},
+		{Ref: "c", Kind: "text", Title: "片尾", Text: "夕阳"},
+	}}
+	added, report := compileCanvasCreateScene(accepted.Document, input, uuid.New(), nil)
+	require.Nil(t, report)
+	require.Len(t, added.Operations, 2)
+	child, standalone := added.CreatedNodes[0], added.CreatedNodes[1]
+	require.GreaterOrEqual(t, child.X, old.X+old.Width)
+	require.LessOrEqual(t, child.X+child.Width, group.X+group.Width)
+	require.LessOrEqual(t, child.Y+child.Height, group.Y+group.Height)
+	require.Equal(t, group.X+group.Width+canvasdomain.NodeBatchGap, standalone.X)
+	next, err := canvasdomain.ApplyOperations(accepted.Document, added.Operations)
+	require.NoError(t, err)
+	require.Equal(t, accepted.Document.Nodes, next.Document.Nodes[:2])
+	_, report = compileCanvasCreateScene(next.Document, input, uuid.New(), nil)
+	require.NotNil(t, report)
+	require.Equal(t, "group_space_exhausted", report.Errors[0].Code)
+}
+
+func TestAgentManualCoordinatesAreExactAndOriginFindsTheNextRow(t *testing.T) {
+	doc := emptyCanvasDocument()
+	x, y := 80.25, 80.5
+	input := canvasCreateSceneInput{Layout: "manual", Nodes: []canvasSceneNodeSpec{
+		{Ref: "a", Kind: "text", Title: "自定位置", Text: "分镜", X: &x, Y: &y},
+	}}
+	original, report := compileCanvasCreateScene(doc, input, uuid.New(), nil)
+	require.Nil(t, report)
+	a := original.CreatedNodes[0]
+	require.Equal(t, x, a.X)
+	require.Equal(t, y, a.Y)
+	applied, err := canvasdomain.ApplyOperations(doc, original.Operations)
+	require.NoError(t, err)
+	manual, report := compileCanvasCreateScene(applied.Document, input, uuid.New(), nil)
+	require.Nil(t, report)
+	require.Len(t, manual.Warnings, 1)
+	require.Equal(t, "manual_overlap_detected", manual.Warnings[0].Code)
+	require.Equal(t, x, manual.CreatedNodes[0].X)
+	input.Layout, input.Placement = "grid", "origin"
+	placed, report := compileCanvasCreateScene(applied.Document, input, uuid.New(), nil)
+	require.Nil(t, report)
+	require.GreaterOrEqual(t, placed.CreatedNodes[0].Y, y+a.Height+canvasCardGap)
+}
+
+func TestAgentDraftsAndMediaUseFirstFreeRowAfterSource(t *testing.T) {
+	manualWidth, manualHeight := 960.0, 470.0
+	old := canvasdomain.Node{ID: uuid.New(), NodeType: canvasdomain.NodeTypeGroup, X: -110, Y: -600, Width: &manualWidth, Height: &manualHeight}
+	ops := draftCardOperations([]draftCard{{Kind: "shot", Title: "01", Text: "首镜"}, {Kind: "shot", Title: "02", Text: "第二镜"}}, []canvasdomain.Node{old}, uuid.New())
+	source := *ops[0].Node
+	require.Equal(t, old.X+manualWidth+canvasdomain.NodeBatchGap, source.X)
+	require.Equal(t, old.Y, source.Y)
+	require.Equal(t, source.X+*source.Width+canvasCardGap, ops[1].Node.X)
+	nearby := old
+	nearby.X, nearby.Y = source.X+420, source.Y+*source.Height+canvasCardGap
+	far := old
+	far.X, far.Y = source.X, 10000
+	for _, nodes := range [][]canvasdomain.Node{{source, nearby, far}, {far, nearby, source}} {
+		media, err := shotMediaOperations(source, shotMediaDraft{NodeID: uuid.New(), ShotID: uuid.New(), Kind: canvasdomain.NodeTypeVideo}, nodes)
+		require.NoError(t, err)
+		n := media[0].Node
+		require.Equal(t, source.X, n.X)
+		require.Equal(t, nearby.Y+manualHeight+canvasCardGap, n.Y)
+		require.Equal(t, 560.0, *n.Width)
+		require.Equal(t, 315.0, *n.Height)
+	}
+}
+
+func TestAgentFlowOrdersDisconnectedCardsAndRespectsEdgesBetweenGroupChildren(t *testing.T) {
+	for _, flow := range []string{"flow_horizontal", "flow_vertical"} {
+		t.Run(flow, func(t *testing.T) {
+			input := canvasCreateSceneInput{Layout: flow, Nodes: []canvasSceneNodeSpec{
+				{Ref: "b", Kind: "group", Title: "第二幕"},
+				{Ref: "b1", Kind: "text", Title: "镜头三", Text: "烟花", ParentRef: "b"},
+				{Ref: "a", Kind: "group", Title: "第一幕"},
+				{Ref: "a1", Kind: "text", Title: "镜头一", Text: "车站", ParentRef: "a"},
+				{Ref: "a2", Kind: "text", Title: "镜头二", Text: "列车", ParentRef: "a"},
+			}, Edges: []canvasSceneEdgeSpec{{From: "a2", To: "b1"}}}
+			scene, report := compileCanvasCreateScene(emptyCanvasDocument(), input, uuid.New(), nil)
+			require.Nil(t, report)
+			before := func(a, b canvasCreatedNodeReceipt) {
+				if flow == "flow_horizontal" {
+					require.Greater(t, b.X, a.X+a.Width)
+				} else {
+					require.Greater(t, b.Y, a.Y+a.Height)
+				}
+			}
+			nodes := scene.CreatedNodes
+			before(nodes[2], nodes[0])
+			before(nodes[3], nodes[4])
+			require.LessOrEqual(t, nodes[4].X+nodes[4].Width, nodes[2].X+nodes[2].Width)
+			require.LessOrEqual(t, nodes[4].Y+nodes[4].Height, nodes[2].Y+nodes[2].Height)
+		})
+	}
+}
+
+func TestAgentGridWrapsToAvailableGroupWidthUnlessColumnsAreExplicit(t *testing.T) {
+	doc := emptyCanvasDocument()
+	w, h := 760.0, 920.0
+	group := canvasdomain.Node{
+		ID: uuid.New(), Title: "创意", NodeType: canvasdomain.NodeTypeGroup, NodeAction: canvasdomain.NodeActionResource,
+		Width: &w, Height: &h, Config: canvasdomain.NodeConfig{Collapsed: new(bool)},
+	}
+	doc.Nodes = append(doc.Nodes, group)
+	input := canvasCreateSceneInput{}
+	for _, ref := range []string{"a", "b", "c"} {
+		input.Nodes = append(input.Nodes, canvasSceneNodeSpec{Ref: ref, Kind: "text", Title: ref, Text: ref, ParentRef: group.ID.String()})
+	}
+	scene, report := compileCanvasCreateScene(doc, input, uuid.New(), nil)
+	require.Nil(t, report)
+	a, b, c := scene.CreatedNodes[0], scene.CreatedNodes[1], scene.CreatedNodes[2]
+	require.Equal(t, a.Y, b.Y)
+	require.Equal(t, a.X, c.X)
+	require.Greater(t, c.Y, a.Y+a.Height)
+	require.LessOrEqual(t, b.X+b.Width, w)
+	require.LessOrEqual(t, c.Y+c.Height, h)
+	input.Columns = 3
+	_, report = compileCanvasCreateScene(doc, input, uuid.New(), nil)
+	require.NotNil(t, report)
+	require.Equal(t, "group_space_exhausted", report.Errors[0].Code)
 }

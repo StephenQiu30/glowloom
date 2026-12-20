@@ -29,6 +29,6 @@ const (
 
 // TimelineSize supplies the initial canvas footprint for assembled timelines.
 func TimelineSize() (*float64, *float64) {
-	w, h := 640.0, 360.0
+	w, h := DefaultNodeSize(NodeTypeTimeline)
 	return &w, &h
 }

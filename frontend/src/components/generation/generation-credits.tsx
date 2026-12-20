@@ -109,7 +109,13 @@ export function useGenerationCredits({
     : { status: "loading" };
 }
 
-export function GenerationCredits({ preview }: { preview: CreditPreview }) {
+export function GenerationCredits({
+  preview,
+  display = "popover",
+}: {
+  preview: CreditPreview;
+  display?: "popover" | "summary" | "details";
+}) {
   if (preview.status === "loading")
     return (
       <span
@@ -140,6 +146,31 @@ export function GenerationCredits({ preview }: { preview: CreditPreview }) {
     /^(0|[1-9]\d*)$/.test(estimate.maximum_credits)
       ? estimate.maximum_credits
       : null;
+  const details = (
+    <>
+      <span>{description}</span>
+      {maximum && <span>最多冻结 {maximum} 积分</span>}
+      {display !== "summary" &&
+        estimate?.quantity &&
+        basis &&
+        !estimate.reused && (
+          <span className="text-muted-foreground">
+            计量 {estimate.quantity} {basis}
+          </span>
+        )}
+    </>
+  );
+  if (display !== "popover") {
+    if (display === "summary" && preview.status === "incomplete") return null;
+    return (
+      <span
+        role="status"
+        className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums"
+      >
+        {details}
+      </span>
+    );
+  }
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -173,13 +204,7 @@ export function GenerationCredits({ preview }: { preview: CreditPreview }) {
         data-canvas-shortcuts-ignore
         className="w-fit max-w-[calc(100vw-32px)] gap-1 px-3 py-2 text-xs"
       >
-        <span>{description}</span>
-        {maximum && <span>最多冻结 {maximum} 积分</span>}
-        {estimate?.quantity && basis && !estimate.reused && (
-          <span className="text-muted-foreground">
-            计量 {estimate.quantity} {basis}
-          </span>
-        )}
+        {details}
       </PopoverContent>
     </Popover>
   );

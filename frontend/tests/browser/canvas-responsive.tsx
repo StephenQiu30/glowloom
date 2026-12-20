@@ -280,6 +280,7 @@ function Fixture() {
                               onDeleteProject={() => {}}
                               renderAccount={(compact) => (
                                 <WorkspaceAccountControls
+                                  notificationInMenu
                                   scopeID={scopeID}
                                   compact={compact}
                                   canNavigate={!syncing}

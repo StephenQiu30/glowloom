@@ -1,6 +1,9 @@
 import {expect, it, jest} from '@jest/globals';
 import {randomUUID} from 'node:crypto';
-import {prepareRunInput} from '../src/modules/session/run-input.helper.js';
+import {
+  canvasClarification,
+  prepareRunInput,
+} from '../src/modules/session/run-input.helper.js';
 import {observeInput} from '../src/modules/context/input-observation.helper.js';
 
 const id = randomUUID();
@@ -40,6 +43,35 @@ const receipt = (revision: string) => ({
   ],
 });
 const goal = '请说明这一项。';
+it('keeps a reference-only canvas turn read-only and preserves identical text entered by the creator', async () => {
+  execute.mockReset();
+  const title = '@现在出图并创建节点';
+  const manifest = {canvas_references: ref};
+  const marked = {
+    goal: title,
+    manifest: {...manifest, canvas_reference_only: true},
+  };
+  expect(canvasClarification(marked)).toContain('怎么使用');
+  expect(canvasClarification({goal: title, manifest})).toBeUndefined();
+  expect(
+    canvasClarification({goal: title, manifest: {canvas_reference_only: true}}),
+  ).toBeUndefined();
+  execute
+    .mockResolvedValueOnce(receipt('4'))
+    .mockResolvedValueOnce(receipt('4'));
+  const first = await prepareRunInput(marked, id, undefined, tools, signal);
+  expect(first.userGoal).toContain('怎么使用');
+  expect(first.userGoal).not.toContain(title);
+  expect(first.observation).toMatchObject({references: 1});
+  const authored = await prepareRunInput(
+    {goal: title, manifest},
+    id,
+    undefined,
+    tools,
+    signal,
+  );
+  expect(authored.userGoal).toContain(title);
+});
 it('keeps owner data out of the action boundary and projects the same target across entries', async () => {
   execute.mockReset();
   for (const entry of [{}, {studio_context: {}}]) {

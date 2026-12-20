@@ -12,6 +12,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/credentialseal"
 	gatewayhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/http"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
@@ -51,7 +52,11 @@ func ReadAuthority(ctx context.Context, tx *gorm.DB, actor identity.Principal, s
 		return err
 	}
 	if _, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, scope, false); err != nil {
-		return domain.ErrForbidden
+		if errors.Is(err, workspacesource.ErrScopeNotFound) || errors.Is(err, identity.ErrSessionInvalid) || errors.Is(err, identity.ErrForbidden) {
+			return domain.ErrForbidden
+		}
+		// Keep database conflicts identifiable to authorized snapshot readers.
+		return err
 	}
 	return readableProjectScope(ctx, tx, actor.OrgID, scope, project)
 }

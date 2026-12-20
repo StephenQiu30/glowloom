@@ -88,8 +88,8 @@
 .canvas-topbar
   .canvas-header-actions
   .toolbar-group[data-appearance="surface"] {
-  border-radius: var(--radius-md);
-  box-shadow: none;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--canvas-chrome-outline);
   background: color-mix(in srgb, var(--canvas-toolbar) 80%, transparent);
   backdrop-filter: blur(40px);
 }
@@ -232,7 +232,9 @@
     gap: 4px;
   }
   .canvas-topbar .canvas-header-actions .toolbar-group.canvas-account-actions {
-    gap: 2px;
+    min-width: 102px;
+    justify-content: space-between;
+    gap: 4px;
   }
   .canvas-topbar .canvas-header-actions .toolbar-group button {
     min-height: 0;

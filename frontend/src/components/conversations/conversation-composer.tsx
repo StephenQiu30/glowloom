@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { InputGroup } from "@/components/ui/input-group";
@@ -29,7 +30,10 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { CanvasReferenceChips } from "./canvas-reference-chips";
-import { PromptEditor } from "@/components/generation/prompt-editor";
+import {
+  PromptEditor,
+  PromptShortcutButton,
+} from "@/components/generation/prompt-editor";
 import type {
   PromptDocument,
   ReferenceBinding,
@@ -131,6 +135,7 @@ export function ConversationComposer({
   const [publisher, setPublisher] = useState<string>();
   const [flowEditor, setFlowEditor] = useState<string>();
   const anchor = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<Element | null>(null);
   const [highlight, setHighlight] = useState("");
   const [previewSide, setPreviewSide] = useState<"left" | "right">();
   const skillCommandStart = useRef<number | null>(null);
@@ -184,6 +189,7 @@ export function ConversationComposer({
     ref,
     () => ({
       focusPrompt() {
+        if (!session) pendingFocus.current = document.activeElement;
         if (session && !session.editor.isDestroyed)
           session.editor.commands.focus();
       },
@@ -193,6 +199,17 @@ export function ConversationComposer({
     }),
     [session],
   );
+  useEffect(() => {
+    if (!session || !pendingFocus.current) return;
+    const target = pendingFocus.current;
+    pendingFocus.current = null;
+    if (
+      target === document.activeElement &&
+      !session.editor.isDestroyed &&
+      !anchor.current?.closest("[hidden]")
+    )
+      session.editor.commands.focus();
+  }, [session]);
   useEffect(() => {
     if (
       !session ||
@@ -206,7 +223,10 @@ export function ConversationComposer({
   const unknown = c.phase === "unknown",
     submitting = c.phase === "submitting";
   const promptText = draftText(c.draft).trim();
-  const hasInput = !!promptText || c.draft.references.length > 0;
+  const hasInput =
+    !!promptText ||
+    c.draft.references.length > 0 ||
+    !!c.canvasDraft?.nodes.length;
   function resetSkillMenu() {
     skillCommandStart.current = null;
     setInlineSearch(false);
@@ -313,6 +333,50 @@ export function ConversationComposer({
   );
   const inlineReferences = Boolean(compactEntry || textReference);
   const homeEntry = homeGeneration && !standalone;
+
+  const inlineSkills = panel === "canvas" && c.settings.skills.length > 0;
+  function removeSkill(id: string) {
+    c.changeSettings({
+      ...c.settings,
+      skills: c.settings.skills.filter((item) => item.skill_id !== id),
+    });
+    session?.editor.commands.focus();
+  }
+  const selectedSkills = c.settings.skills.length > 0 && (
+    <span
+      role="group"
+      aria-label="已选技能"
+      className={
+        inlineSkills ? "canvas-inline-skills" : "mb-2 flex flex-wrap gap-1.5"
+      }
+    >
+      {c.settings.skills.map((pin) => {
+        const skill = skills.find((item) => isSameSkillVersion(pin, item));
+        const title = skill?.name || pin.builtin_name || "已选技能";
+        return c.methodFixed ? (
+          <Badge key={pin.skill_id} variant="secondary" className="h-7">
+            <WandSparkles aria-hidden data-icon="inline-start" />
+            {title}
+          </Badge>
+        ) : (
+          <Button
+            key={pin.skill_id}
+            type="button"
+            variant="secondary"
+            size="xs"
+            className="max-w-full rounded-full"
+            disabled={c.phase !== "idle"}
+            aria-label={`移除技能 ${title}`}
+            onClick={() => removeSkill(pin.skill_id)}
+          >
+            <WandSparkles aria-hidden data-icon="inline-start" />
+            <span className="truncate">{title}</span>
+            <X aria-hidden data-icon="inline-end" />
+          </Button>
+        );
+      })}
+    </span>
+  );
   const modelPicker = (
     <ModelPicker
       compact
@@ -330,6 +394,15 @@ export function ConversationComposer({
       }
       models={c.models}
       value={c.model?.current_version?.id}
+      autoMode={
+        panel === "canvas"
+          ? {
+              active: c.autoMode,
+              onSelect: () =>
+                c.changeSettings({ ...c.settings, modelKey: null }),
+            }
+          : undefined
+      }
       disabled={
         c.denied ||
         c.historyLoading ||
@@ -429,7 +502,7 @@ export function ConversationComposer({
       session={session}
       draft={c.draft}
       projectID={projectID}
-      model={c.model}
+      model={c.referenceModel ?? c.model}
       canvasMentions={c.canvasMentions}
       extraCanvasNodes={c.canvasDraft?.nodes}
       compact
@@ -551,54 +624,20 @@ export function ConversationComposer({
             </Button>
           </div>
         )}
-        {c.settings.skills.length > 0 && (
-          <div aria-label="已选技能" className="mb-2 flex flex-wrap gap-1.5">
-            {c.settings.skills.map((pin) => {
-              const skill = skills.find((item) =>
-                isSameSkillVersion(pin, item),
-              );
-              const title = skill?.name || pin.builtin_name || "已选技能";
-              if (c.methodFixed)
-                return (
-                  <span
-                    key={pin.skill_id}
-                    className="inline-flex h-7 items-center gap-1 rounded-full bg-secondary px-2 text-xs text-secondary-foreground"
-                  >
-                    <WandSparkles className="size-3.5" aria-hidden />
-                    {title}
-                  </span>
-                );
-              return (
-                <Button
-                  key={pin.skill_id}
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="h-7 rounded-full px-2 text-xs"
-                  aria-label={`移除技能 ${title}`}
-                  onClick={() =>
-                    c.changeSettings({
-                      ...c.settings,
-                      skills: c.settings.skills.filter(
-                        (item) => item.skill_id !== pin.skill_id,
-                      ),
-                    })
-                  }
-                >
-                  <WandSparkles />
-                  {title}
-                  <X />
-                </Button>
-              );
-            })}
-          </div>
-        )}
-        {session && c.canvasDraft && c.canvasDraft.nodes.length > 0 && (
+        {!inlineSkills && selectedSkills}
+        {session && (!!c.canvasDraft?.nodes.length || inlineSkills) && (
           <CanvasReferenceChips
             editor={session.editor}
             references={c.canvasDraft}
             disabled={c.phase !== "idle"}
-          />
+            onRemoveSkill={
+              inlineSkills && !c.methodFixed
+                ? () => removeSkill(c.settings.skills.at(-1)!.skill_id)
+                : undefined
+            }
+          >
+            {inlineSkills && selectedSkills}
+          </CanvasReferenceChips>
         )}
         {textReferences.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2" aria-label="镜头引用">
@@ -656,15 +695,13 @@ export function ConversationComposer({
               placeholder={
                 c.methodFixed || textReference
                   ? "输入想法，或用 @ 引用素材"
-                  : panel === "canvas"
-                    ? "输入想法、剧本或参考，用 / 选技能，@ 引用画布节点、主体或素材"
-                    : panel
-                      ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                      : compactEntry
-                        ? "输入想法、剧本或上传参考"
-                        : homeEntry
-                          ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                          : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
+                  : panel && panel !== "canvas"
+                    ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
+                    : compactEntry && panel !== "canvas"
+                      ? "输入想法、剧本或上传参考"
+                      : homeEntry
+                        ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
+                        : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
               }
               placeholderContent={
                 c.methodFixed ? (
@@ -673,25 +710,17 @@ export function ConversationComposer({
                   compactEntry !== "landing" &&
                   !panel ? undefined : (
                   <>
-                    {homeEntry || panel === "canvas"
+                    {homeEntry
                       ? "输入想法、剧本或参考，用 "
                       : "输入想法、剧本或上传参考，支持 "}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
+                    <PromptShortcutButton
                       aria-label="使用技能快捷入口"
                       onClick={openSkillShortcut}
                     >
-                      /
-                    </Button>{" "}
-                    {homeEntry || panel === "canvas"
-                      ? "选技能， "
-                      : "使用技能， "}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
+                      {"/"}
+                    </PromptShortcutButton>{" "}
+                    {homeEntry ? "选技能， " : "使用技能， "}
+                    <PromptShortcutButton
                       aria-label={
                         c.canvasMentions
                           ? "引用画布节点、主体或素材"
@@ -700,15 +729,13 @@ export function ConversationComposer({
                       disabled={!session}
                       onClick={mention}
                     >
-                      @
-                    </Button>{" "}
-                    {panel === "canvas"
-                      ? "引用画布节点、主体或素材"
-                      : drama
-                        ? "添加素材，和短剧 Agent 一起创作"
-                        : homeEntry
-                          ? "引用素材"
-                          : "添加主体，和 Agent 一起创作"}
+                      {"@"}
+                    </PromptShortcutButton>{" "}
+                    {drama
+                      ? "添加素材，和短剧 Agent 一起创作"
+                      : homeEntry
+                        ? "引用素材"
+                        : "添加主体，和 Agent 一起创作"}
                   </>
                 )
               }
@@ -796,7 +823,9 @@ export function ConversationComposer({
                 <ComposerToolbarButton
                   type="button"
                   variant="ghost"
-                  aria-label={drama ? "使用技能" : "选择技能或专家"}
+                  aria-label={
+                    drama || panel === "canvas" ? "使用技能" : "选择技能或专家"
+                  }
                   data-drama-tool={drama || undefined}
                   size="sm"
                 >

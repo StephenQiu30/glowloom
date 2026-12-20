@@ -4,11 +4,36 @@ import {
 } from "../store/use-canvas-side-panel-store.ts";
 
 export const CANVAS_MIN_STAGE_WIDTH = 420;
+export const GENERATOR_GAP = 20;
+export const GENERATOR_MIN_PREVIEW = 160;
+export const SHEET_ACTION_SPACE = 44 + 8;
 export const CONVERSATION_INSET = 16;
+
+// Eleven tools, a divider and header/footer clearance still need 500 px with the small control size.
+export function compactCreationMenu(size: { width: number; height: number }) {
+  return (
+    (size.width > 0 && size.width < 768) ||
+    (size.height > 0 && size.height < 500)
+  );
+}
 
 // Match the two-row header in canvas.css. Use the remaining stage, not the window.
 export function canvasHeaderInset(width: number) {
   return width <= 480 ? 120 : width < 768 ? 76 : 64;
+}
+
+// The compact footer has a 44px touch target plus its container and inset.
+export function canvasFooterInset(width: number) {
+  return width < 768 ? 72 : 56;
+}
+
+export function generatorInsets(width: number, hasRail: boolean) {
+  return {
+    top: canvasHeaderInset(width),
+    right: 16,
+    bottom: canvasFooterInset(width),
+    left: hasRail ? 72 : 16,
+  };
 }
 
 // A toolbar clamped to the header can land on the title. If there is
@@ -61,16 +86,19 @@ export function generatorPlacement(
 ) {
   const top = canvasHeaderInset(size.width);
   const above = anchor - top - 40;
-  const below = size.height - 56 - anchor - height - 20;
+  const below =
+    size.height -
+    canvasFooterInset(size.width) -
+    anchor -
+    height -
+    GENERATOR_GAP;
   const required = generatorHeight(kind);
   return {
-    top,
     side:
       below < (required || 228) && above > below
         ? ("top" as const)
         : ("bottom" as const),
-    compact:
-      size.width < 700 && required > 0 && Math.max(above, below) < required,
+    compact: required > 0 && Math.max(above, below) < required,
   };
 }
 
@@ -84,14 +112,31 @@ export function generatorCenter(
 ): Point {
   const height = generatorHeight(kind);
   if (!height) return center;
-  const below = height + 20;
-  const above = 76;
+  const below = height + GENERATOR_GAP;
+  const emptyMedia = kind === "image" || kind === "video" || kind === "audio";
+  const above = emptyMedia ? 32 : 76;
   const clearance = (viewportHeight - nodeHeight * zoom) / 2 - 64 - above;
-  const shift = Math.max(0, Math.min((below - above) / 2, clearance));
+  const shift = Math.max(
+    0,
+    Math.min((below - (emptyMedia ? 0 : above)) / 2, clearance),
+  );
   return { x: center.x, y: center.y - shift / zoom };
 }
 
-const nodeGap = 60;
+export const CANVAS_NODE_GAP = 60;
+export const NODE_HEADING_OFFSET = 32;
+
+// Keep 13px titles at ordinary zoom. In the overview, keep a 24px heading
+// and its breathing room inside the vertical gap used by automatic placement.
+export function nodeHeadingStyle(width: number, scale: number) {
+  const factor = Math.max(scale, (24 + 4) / CANVAS_NODE_GAP);
+  return {
+    top: -Math.min(NODE_HEADING_OFFSET / scale, CANVAS_NODE_GAP - 2),
+    width: width * factor,
+    transform: `scale(${1 / factor})`,
+    transformOrigin: "top left",
+  };
+}
 
 /** Treat a library selection as one footprint, keeping its preview order and aspect ratios. */
 export function placeCanvasAssets(
@@ -111,7 +156,7 @@ export function placeCanvasAssets(
     heights[row] = Math.max(heights[row], height);
   });
   const span = (lengths: number[]) =>
-    lengths.reduce((a, b) => a + b + nodeGap, -nodeGap);
+    lengths.reduce((a, b) => a + b + CANVAS_NODE_GAP, -CANVAS_NODE_GAP);
   const origin = placeCanvasNode(
     center,
     { width: span(widths), height: span(heights) },
@@ -124,13 +169,13 @@ export function placeCanvasAssets(
     const row = Math.floor(index / columns);
     if (column === 0 && row > 0) {
       x = origin.x;
-      y += heights[row - 1] + nodeGap;
+      y += heights[row - 1] + CANVAS_NODE_GAP;
     }
     const point = {
       x: x + (widths[column] - width) / 2,
       y: y + (heights[row] - height) / 2,
     };
-    x += widths[column] + nodeGap;
+    x += widths[column] + CANVAS_NODE_GAP;
     return point;
   });
 }
@@ -141,7 +186,7 @@ export function placeCanvasNode(
   size: Size,
   occupied: readonly (Size & { position: Point })[],
 ): Point {
-  const gap = nodeGap;
+  const gap = CANVAS_NODE_GAP;
   const x = center.x - size.width / 2;
   const y = center.y - size.height / 2;
   const ranges = occupied
@@ -155,6 +200,47 @@ export function placeCanvasNode(
       right: n.position.x + n.width + gap,
     }))
     .sort((a, b) => a.left - b.left);
+  return { x: nearestClearCoordinate(x, ranges), y };
+}
+
+/** Keep a connected branch on the chosen side. Only automatic placement may move. */
+export function adjacentNodePosition(
+  source: Size & { position: Point },
+  size: Size,
+  after: boolean,
+  occupied: readonly (Size & { position: Point })[],
+): Point {
+  const gap = CANVAS_NODE_GAP;
+  const x =
+    source.position.x + (after ? source.width + gap : -size.width - gap);
+  const y = source.position.y + (source.height - size.height) / 2;
+  const blocked = occupied
+    .filter(
+      (n) =>
+        n.position.x < x + size.width + gap && n.position.x + n.width + gap > x,
+    )
+    .map((n) => ({
+      left: n.position.y - size.height - gap,
+      right: n.position.y + n.height + gap,
+    }))
+    .sort((a, b) => a.left - b.left);
+  return { x, y: nearestClearCoordinate(y, blocked) };
+}
+
+export function adjacentNodeCenter(
+  source: Size & { position: Point },
+  size: Size,
+  after: boolean,
+  occupied: readonly (Size & { position: Point })[],
+): Point {
+  const position = adjacentNodePosition(source, size, after, occupied);
+  return { x: position.x + size.width / 2, y: position.y + size.height / 2 };
+}
+
+function nearestClearCoordinate(
+  x: number,
+  ranges: { left: number; right: number }[],
+) {
   let right = -Infinity;
   let left = -Infinity;
   for (const range of ranges) {
@@ -164,6 +250,6 @@ export function placeCanvasNode(
     }
     right = Math.max(right, range.right);
   }
-  if (right <= x) return { x, y };
-  return { x: x - left < right - x ? left : right, y };
+  if (right <= x) return x;
+  return x - left < right - x ? left : right;
 }

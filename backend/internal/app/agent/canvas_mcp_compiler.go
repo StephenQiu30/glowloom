@@ -18,12 +18,6 @@ const (
 	canvasMCPMaxSceneNodes  = 60
 	canvasMCPMaxSceneOps    = 100
 	canvasMCPMaxInspectList = 200
-	canvasMCPGroupPadding   = 48.0
-	canvasMCPGroupHeader    = 56.0
-	canvasMCPGapX           = 48.0
-	canvasMCPGapY           = 48.0
-	canvasMCPFlowLayerGap   = 100.0
-	canvasMCPAnchorGap      = 120.0
 )
 
 var (
@@ -68,6 +62,13 @@ type canvasSceneNodeSpec struct {
 	Y            *float64 `json:"y,omitempty"`
 	Width        *float64 `json:"width,omitempty"`
 	Height       *float64 `json:"height,omitempty"`
+}
+
+type resolvedCanvasEdge struct {
+	fromID uuid.UUID
+	toID   uuid.UUID
+	fromIx int
+	toIx   int
 }
 
 type canvasSceneEdgeSpec struct {
@@ -152,57 +153,6 @@ func canvasSceneNodeID(commandID uuid.UUID, ref string) uuid.UUID {
 
 func canvasSceneEdgeID(commandID, fromID, toID uuid.UUID) uuid.UUID {
 	return uuid.NewSHA1(commandID, []byte("edge:"+fromID.String()+"->"+toID.String()))
-}
-
-func defaultNodeSize(kind, text string) (float64, float64) {
-	switch kind {
-	case canvasdomain.NodeTypeStickyNote:
-		return 260, 220
-	case canvasdomain.NodeTypeGroup:
-		return 480, 320
-	case canvasdomain.NodeTypeImage, canvasdomain.NodeTypeVideo, canvasdomain.NodeTypeAudio:
-		return 360, 260
-	default:
-		runes := utf8.RuneCountInString(strings.TrimSpace(text))
-		lines := strings.Count(text, "\n") + 1
-		estHeight := math.Max(220, float64(lines)*24+float64(runes)/28*22+96)
-		if estHeight > 560 {
-			estHeight = 560
-		}
-		return 380, math.Round(estHeight)
-	}
-}
-
-func effectiveNodeSize(node canvasdomain.Node) (float64, float64) {
-	dw, dh := defaultNodeSize(node.NodeType, "")
-	w, h := dw, dh
-	if node.Width != nil && *node.Width > 0 {
-		w = *node.Width
-	}
-	if node.Height != nil && *node.Height > 0 {
-		h = *node.Height
-	}
-	return w, h
-}
-
-func computeDocumentBounds(nodes []canvasdomain.Node) canvasBounds {
-	if len(nodes) == 0 {
-		return canvasBounds{Empty: true}
-	}
-	b := canvasBounds{
-		MinX: math.Inf(1),
-		MinY: math.Inf(1),
-		MaxX: math.Inf(-1),
-		MaxY: math.Inf(-1),
-	}
-	for _, n := range nodes {
-		w, h := effectiveNodeSize(n)
-		b.MinX = math.Min(b.MinX, n.X)
-		b.MinY = math.Min(b.MinY, n.Y)
-		b.MaxX = math.Max(b.MaxX, n.X+w)
-		b.MaxY = math.Max(b.MaxY, n.Y+h)
-	}
-	return b
 }
 
 func stickyNoteDocumentJSON(text string) json.RawMessage {
@@ -357,7 +307,7 @@ func compileCanvasCreateScene(
 	}
 	columns := input.Columns
 	if columns == 0 {
-		columns = 3
+		columns = canvasGridColumns
 	}
 	if columns < 1 || columns > 6 {
 		addErr("columns", "invalid_columns", "columns 取值范围应为 1~6。")
@@ -533,13 +483,7 @@ func compileCanvasCreateScene(
 		}
 	}
 	seenEdgePairs := make(map[string]bool, len(input.Edges))
-	type resolvedEdge struct {
-		fromID uuid.UUID
-		toID   uuid.UUID
-		fromIx int
-		toIx   int
-	}
-	resolvedEdges := make([]resolvedEdge, 0, len(input.Edges))
+	resolvedEdges := make([]resolvedCanvasEdge, 0, len(input.Edges))
 	for i, edge := range input.Edges {
 		path := fmt.Sprintf("edges[%d]", i)
 		fromID, fromKind, fromOK := resolveEndpoint(edge.From)
@@ -575,7 +519,7 @@ func compileCanvasCreateScene(
 		if !okT {
 			toIx = -1
 		}
-		resolvedEdges = append(resolvedEdges, resolvedEdge{fromID: fromID, toID: toID, fromIx: fromIx, toIx: toIx})
+		resolvedEdges = append(resolvedEdges, resolvedCanvasEdge{fromID: fromID, toID: toID, fromIx: fromIx, toIx: toIx})
 	}
 
 	if len(errorsList) > 0 {
@@ -587,33 +531,16 @@ func compileCanvasCreateScene(
 		}
 	}
 
-	// Compute base anchor relative to existing canvas document
-	existingBounds := computeDocumentBounds(doc.Nodes)
-	anchorX, anchorY := 80.0, 80.0
-	if !existingBounds.Empty {
-		switch placement {
-		case "auto_right":
-			anchorX = math.Round(existingBounds.MaxX + canvasMCPAnchorGap)
-			anchorY = math.Round(existingBounds.MinY)
-		case "auto_below":
-			anchorX = math.Round(existingBounds.MinX)
-			anchorY = math.Round(existingBounds.MaxY + canvasMCPAnchorGap)
-		}
-	}
-
-	// Compute node boxes (x, y, w, h)
-	type box struct{ x, y, w, h float64 }
-	boxes := make([]box, len(input.Nodes))
+	boxes := make([]canvasBox, len(input.Nodes))
 	for i, spec := range input.Nodes {
-		dw, dh := defaultNodeSize(spec.Kind, spec.Text)
-		w, h := dw, dh
+		w, h := newCardSize(spec.Kind, spec.Text)
 		if spec.Width != nil {
 			w = *spec.Width
 		}
 		if spec.Height != nil {
 			h = *spec.Height
 		}
-		boxes[i] = box{w: w, h: h}
+		boxes[i] = canvasBox{w: w, h: h}
 	}
 
 	if layout == "manual" {
@@ -621,51 +548,48 @@ func compileCanvasCreateScene(
 			boxes[i].x = *spec.X
 			boxes[i].y = *spec.Y
 		}
-		// Simple AABB overlap warning for non-group siblings
+		// Explicit coordinates are authoritative. Report overlaps without moving any card.
 		for i := 0; i < len(boxes); i++ {
 			if input.Nodes[i].Kind == canvasdomain.NodeTypeGroup {
 				continue
+			}
+			for _, old := range doc.Nodes {
+				if old.NodeType != canvasdomain.NodeTypeGroup && boxes[i].overlaps(nodeBox(old)) {
+					addWarn(fmt.Sprintf("nodes[%d]", i), "manual_overlap_detected", fmt.Sprintf("手动放置的 %q 与已有节点重叠。", input.Nodes[i].Ref))
+					break
+				}
 			}
 			for j := i + 1; j < len(boxes); j++ {
 				if input.Nodes[j].Kind == canvasdomain.NodeTypeGroup {
 					continue
 				}
 				a, b := boxes[i], boxes[j]
-				if a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y {
+				if a.overlaps(b) {
 					addWarn(fmt.Sprintf("nodes[%d]", j), "manual_overlap_detected", fmt.Sprintf("手动坐标导致 %q 与 %q 存在重叠，建议改用自动布局或拉开间距。", input.Nodes[i].Ref, input.Nodes[j].Ref))
 				}
 			}
 		}
 	} else {
-		// Group-aware bottom-up layout:
-		// 1. Build children lists for new groups
+		// Plan each existing parent independently. Its children must neither
+		// displace top-level nodes nor inherit positions from unrelated groups.
 		childrenOf := make(map[int][]int)
-		topLevel := make([]int, 0)
+		roots := make(map[uuid.UUID][]int)
+		var parents []uuid.UUID
 		for i := range input.Nodes {
 			if p := parentRefIdx[i]; p >= 0 {
 				childrenOf[p] = append(childrenOf[p], i)
 			} else {
-				topLevel = append(topLevel, i)
-			}
-		}
-
-		// Collect directed edges among a specific subset of indices
-		subsetEdges := func(members []int) map[int][]int {
-			inSet := make(map[int]bool, len(members))
-			for _, m := range members {
-				inSet[m] = true
-			}
-			adj := make(map[int][]int)
-			for _, e := range resolvedEdges {
-				if e.fromIx >= 0 && e.toIx >= 0 && inSet[e.fromIx] && inSet[e.toIx] && e.fromIx != e.toIx {
-					adj[e.fromIx] = append(adj[e.fromIx], e.toIx)
+				var parent uuid.UUID
+				if parentOf[i] != nil {
+					parent = *parentOf[i]
 				}
+				if len(roots[parent]) == 0 {
+					parents = append(parents, parent)
+				}
+				roots[parent] = append(roots[parent], i)
 			}
-			return adj
 		}
 
-		// Layout a sibling set relative to (0, 0), returning bounding (width, height)
-		var layoutSet func(members []int) (float64, float64)
 		shiftSubtree := func(idx int, dx, dy float64) {
 			var dfs func(int)
 			dfs = func(cur int) {
@@ -678,6 +602,25 @@ func compileCanvasCreateScene(
 			dfs(idx)
 		}
 
+		arrangeSiblings := func(members []int, cols int) (float64, float64) {
+			cards := make([]canvasBox, len(members))
+			for i, idx := range members {
+				cards[i] = boxes[idx]
+			}
+			var width, height float64
+			if layout == "grid" {
+				width, height = arrangeGrid(cards, cols)
+			} else {
+				layers := flowLayers(members, parentRefIdx, resolvedEdges)
+				width, height = arrangeFlow(cards, layers, layout == "flow_horizontal")
+			}
+			for i, idx := range members {
+				shiftSubtree(idx, cards[i].x-boxes[idx].x, cards[i].y-boxes[idx].y)
+			}
+			return width, height
+		}
+
+		var layoutSet func(members []int) (float64, float64)
 		layoutSet = func(members []int) (float64, float64) {
 			if len(members) == 0 {
 				return 0, 0
@@ -695,126 +638,32 @@ func compileCanvasCreateScene(
 				}
 			}
 
-			if layout == "flow_horizontal" || layout == "flow_vertical" {
-				adj := subsetEdges(members)
-				indeg := make(map[int]int, len(members))
-				for _, m := range members {
-					indeg[m] = 0
-				}
-				for _, targets := range adj {
-					for _, t := range targets {
-						indeg[t]++
-					}
-				}
-				// Kahn topological layering with cycle fallback
-				layerOf := make(map[int]int, len(members))
-				placed := make(map[int]bool, len(members))
-				var layers [][]int
-				for len(placed) < len(members) {
-					var current []int
-					for _, m := range members {
-						if !placed[m] && indeg[m] == 0 {
-							current = append(current, m)
-						}
-					}
-					if len(current) == 0 {
-						// Break cycle deterministically by picking first unplaced member
-						for _, m := range members {
-							if !placed[m] {
-								current = []int{m}
-								break
-							}
-						}
-					}
-					layerIdx := len(layers)
-					layers = append(layers, current)
-					for _, m := range current {
-						placed[m] = true
-						layerOf[m] = layerIdx
-					}
-					for _, m := range current {
-						for _, nxt := range adj[m] {
-							indeg[nxt]--
-						}
-					}
-				}
-				_ = layerOf
-
-				if layout == "flow_horizontal" {
-					curX := 0.0
-					maxH := 0.0
-					for _, layer := range layers {
-						layerW := 0.0
-						curY := 0.0
-						for _, idx := range layer {
-							shiftSubtree(idx, curX-boxes[idx].x, curY-boxes[idx].y)
-							curY += boxes[idx].h + canvasMCPGapY
-							layerW = math.Max(layerW, boxes[idx].w)
-						}
-						if curY > 0 {
-							maxH = math.Max(maxH, curY-canvasMCPGapY)
-						}
-						curX += layerW + canvasMCPFlowLayerGap
-					}
-					totalW := math.Max(0, curX-canvasMCPFlowLayerGap)
-					return totalW, maxH
-				}
-				// flow_vertical
-				curY := 0.0
-				maxW := 0.0
-				for _, layer := range layers {
-					layerH := 0.0
-					curX := 0.0
-					for _, idx := range layer {
-						shiftSubtree(idx, curX-boxes[idx].x, curY-boxes[idx].y)
-						curX += boxes[idx].w + canvasMCPGapX
-						layerH = math.Max(layerH, boxes[idx].h)
-					}
-					if curX > 0 {
-						maxW = math.Max(maxW, curX-canvasMCPGapX)
-					}
-					curY += layerH + canvasMCPFlowLayerGap
-				}
-				totalH := math.Max(0, curY-canvasMCPFlowLayerGap)
-				return maxW, totalH
-			}
-
-			// Default: grid layout respecting per-row max height
-			cols := columns
-			if len(members) < cols {
-				cols = len(members)
-			}
-			curY := 0.0
-			maxW := 0.0
-			for start := 0; start < len(members); start += cols {
-				end := min(start+cols, len(members))
-				row := members[start:end]
-				curX := 0.0
-				rowH := 0.0
-				for _, idx := range row {
-					shiftSubtree(idx, curX-boxes[idx].x, curY-boxes[idx].y)
-					curX += boxes[idx].w + canvasMCPGapX
-					rowH = math.Max(rowH, boxes[idx].h)
-				}
-				if curX > 0 {
-					maxW = math.Max(maxW, curX-canvasMCPGapX)
-				}
-				curY += rowH + canvasMCPGapY
-			}
-			totalH := math.Max(0, curY-canvasMCPGapY)
-			return maxW, totalH
+			return arrangeSiblings(members, columns)
 		}
 
-		layoutSet(topLevel)
-		for _, idx := range topLevel {
-			// If attached to an existing canvas group, place inside that group's area; otherwise use anchor.
-			if pID := parentOf[idx]; pID != nil {
-				if existingParent, ok := existingByID[*pID]; ok {
-					shiftSubtree(idx, existingParent.X+canvasMCPGroupPadding, existingParent.Y+canvasMCPGroupHeader)
-					continue
+		for _, parent := range parents {
+			members := roots[parent]
+			width, height := layoutSet(members)
+			var x, y float64
+			if parent == uuid.Nil {
+				x, y = canvasAnchor(doc.Nodes, placement, width, height)
+			} else {
+				var fits bool
+				x, y, fits = groupSlot(existingByID[parent], existingByID, width, height)
+				if !fits && layout == "grid" && input.Columns == 0 {
+					for cols := min(columns, len(members)) - 1; cols > 0 && !fits; cols-- {
+						width, height = arrangeSiblings(members, cols)
+						x, y, fits = groupSlot(existingByID[parent], existingByID, width, height)
+					}
+				}
+				if !fits {
+					addErr(fmt.Sprintf("nodes[%d].parent_ref", members[0]), "group_space_exhausted", "已有分组没有足够空位。请减少列数、缩小本批节点，或改用新分组。")
+					return compiledCanvasScene{}, &canvasValidationReport{OK: false, Code: "scene_validation_failed", Errors: errorsList, Warnings: warningsList}
 				}
 			}
-			shiftSubtree(idx, anchorX, anchorY)
+			for _, idx := range members {
+				shiftSubtree(idx, x, y)
+			}
 		}
 	}
 
@@ -843,8 +692,8 @@ func compileCanvasCreateScene(
 	for orderPos, idx := range orderedIndices {
 		spec := input.Nodes[idx]
 		b := boxes[idx]
-		w, h := math.Round(b.w), math.Round(b.h)
-		x, y := math.Round(b.x), math.Round(b.y)
+		w, h := b.w, b.h
+		x, y := b.x, b.y
 		nodeID := refToID[spec.Ref]
 		zIndex := maxZ + int32(orderPos+1)
 
@@ -1022,7 +871,7 @@ func compileCanvasPatchOperations(
 			})
 		}
 		if upd.Width != nil || upd.Height != nil {
-			ew, eh := effectiveNodeSize(node)
+			ew, eh := node.Footprint()
 			if upd.Width != nil {
 				ew = *upd.Width
 			}
