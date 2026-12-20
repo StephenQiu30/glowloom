@@ -788,6 +788,8 @@ function InfiniteCanvasPage({
   const [draggingNodeIds, setDraggingNodeIds] =
     useState<ReadonlySet<string> | null>(null);
   const isNodeDragging = draggingNodeIds !== null;
+  // Pointer ownership starts on press. Keep controls mounted until actual movement.
+  const [movingNodes, setMovingNodes] = useState(false);
   const [viewportMoving, setViewportMoving] = useState(false);
   const [composing, setComposing] = useState(false);
   const composingElement = useRef<HTMLElement | null>(null);
@@ -2798,7 +2800,7 @@ function InfiniteCanvasPage({
   }, [frameNodes]);
 
   const focusNode = useCallback(
-    (nodeId: string) => {
+    (nodeId: string, frameGenerator = false) => {
       let node = nodesRef.current.find((item) => item.id === nodeId);
       if (!node) return;
       let parent = node.metadata?.groupId;
@@ -2826,18 +2828,46 @@ function InfiniteCanvasPage({
         ),
         1,
       );
-      const target = compactNodeViewport(size, node, 1, hasCreationRail) ?? {
-        x: size.width / 2 - worldX * k,
-        y: size.height / 2 - worldY * k,
-        k,
-      };
+      const target = frameGenerator
+        ? generatorViewport(
+            viewportRef.current,
+            size,
+            node,
+            hasCreationRail,
+            true,
+            "center",
+          )
+        : (compactNodeViewport(size, node, 1, hasCreationRail) ?? {
+            x: size.width / 2 - worldX * k,
+            y: size.height / 2 - worldY * k,
+            k,
+          });
       setSelectedNodeIds(new Set([nodeId]));
       setSelectedConnectionId(null);
       setContextMenu(null);
 
       if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);
       const start = { ...viewportRef.current };
-      const duration = 450;
+      const focusElement = () => {
+        const element = Array.from(
+          containerRef.current?.querySelectorAll<HTMLElement>(
+            "[data-node-id]",
+          ) ?? [],
+        ).find((item) => item.dataset.nodeId === nodeId);
+        element?.focus({ preventScroll: true });
+      };
+      if (frameGenerator) {
+        focusElement();
+        if (
+          target === viewportRef.current ||
+          window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+        ) {
+          focusAnimRef.current = null;
+          if (target !== viewportRef.current) setViewport(target);
+          return;
+        }
+      }
+      const duration = frameGenerator ? 240 : 450;
       const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
       let startTime: number | null = null;
       const step = (now: number) => {
@@ -2851,14 +2881,7 @@ function InfiniteCanvasPage({
         });
         focusAnimRef.current =
           progress < 1 ? requestAnimationFrame(step) : null;
-        if (progress === 1) {
-          const element = Array.from(
-            containerRef.current?.querySelectorAll<HTMLElement>(
-              "[data-node-id]",
-            ) ?? [],
-          ).find((item) => item.dataset.nodeId === nodeId);
-          element?.focus({ preventScroll: true });
-        }
+        if (progress === 1 && !frameGenerator) focusElement();
       };
       focusAnimRef.current = requestAnimationFrame(step);
     },
@@ -3156,6 +3179,10 @@ function InfiniteCanvasPage({
         )
       )
         return;
+      if (focusAnimRef.current) {
+        cancelAnimationFrame(focusAnimRef.current);
+        focusAnimRef.current = null;
+      }
       // Another press may arrive before React paints the previous release.
       const currentNodes = nodesStateRef.current;
       const selected = pendingSelectionRef.current;
@@ -3253,6 +3280,7 @@ function InfiniteCanvasPage({
     releaseCanvasPointer(drag);
     historyPausedRef.current = false;
     setDraggingNodeIds(null);
+    setMovingNodes(false);
     setDropTargetGroupId(null);
     return drag;
   }, []);
@@ -3755,11 +3783,13 @@ function InfiniteCanvasPage({
       } else if (drag?.pointerID === event.pointerId) {
         drag.awaitingMousePress = false;
         if (event.buttons === 0) return awaitNodeRelease(event);
+        const moved = drag.session.hasMoved;
         drag.session.move(
           { x: event.clientX, y: event.clientY },
           viewportRef.current.k,
           snapToGridRef.current,
         );
+        if (!moved && drag.session.hasMoved) setMovingNodes(true);
       } else if (selectionGestureRef.current?.pointerID === event.pointerId) {
         if (event.buttons === 0)
           cancelSelectionBox({ ignoreNativeClick: false });
@@ -5388,10 +5418,18 @@ function InfiniteCanvasPage({
           onCanvasDeselect={referencePickerNodeId ? undefined : deselectCanvas}
           onNodeDoubleClick={(nodeId) => {
             if (referencePickerNodeId) return;
+            const node = nodeById.get(nodeId);
+            if (!node) return;
             if (
-              nodesRef.current.find((node) => node.id === nodeId)?.type ===
-              "director"
+              canFramePanel &&
+              !assistantCoversCanvas &&
+              isEmptyCanvasMedia(node)
             ) {
+              setDialogNodeId(nodeId);
+              focusNode(nodeId, true);
+              return;
+            }
+            if (node.type === "director") {
               // A double-click may have carried a few pixels of jitter; undo
               // that click-drag so focusing never silently moves the node.
               const recent = recentClickDragRef.current;
@@ -5471,7 +5509,7 @@ function InfiniteCanvasPage({
               <ConnectionFlowLayer
                 containerRef={containerRef}
                 suspended={
-                  isNodeDragging || viewportMoving || selectionBox !== null
+                  movingNodes || viewportMoving || selectionBox !== null
                 }
               />
               {pendingConnectionCreate
@@ -5765,7 +5803,7 @@ function InfiniteCanvasPage({
         <div className="canvas-node-tools contents">
           <div ref={setPanelPortal} className="canvas-panel-portal contents" />
           {toolbarNode?.type === CanvasNodeType.Text &&
-          !isNodeDragging &&
+          !movingNodes &&
           !isNodeResizing ? (
             <CanvasTextActions
               key={toolbarNode.id}
@@ -5802,7 +5840,7 @@ function InfiniteCanvasPage({
               toolbarNode?.type === CanvasNodeType.Text ||
               toolbarNode?.type === CanvasNodeType.Group ||
               toolbarNode?.type === stickyNoteType ||
-              isNodeDragging ||
+              movingNodes ||
               isNodeResizing ||
               nodeImageSettingsOpen ||
               expandedBatchNodeIds.has(toolbarNode?.id || "")
@@ -5866,7 +5904,7 @@ function InfiniteCanvasPage({
         {selectedNodes.length === 1 &&
           containerKind(selectedNodes[0]) &&
           !selectionBox &&
-          !isNodeDragging &&
+          !movingNodes &&
           !isNodeResizing && (
             <CanvasContainerToolbar
               node={selectedNodes[0]}
@@ -5926,7 +5964,7 @@ function InfiniteCanvasPage({
           <CanvasSelectionToolbar
             nodes={selectedNodes}
             viewport={viewport}
-            showToolbar={!isNodeDragging && !isNodeResizing}
+            showToolbar={!movingNodes && !isNodeResizing}
             canGroup={canGroupSelection}
             canUngroup={canUngroupSelection}
             onGroup={groupSelection}

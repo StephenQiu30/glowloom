@@ -343,3 +343,26 @@ it.each([0.05, 0.27, 0.36, 0.5, 0.62, 1, 3])(
     if (scale >= 0.5) expect(width).toBeCloseTo(320 * scale);
   },
 );
+
+it.each(["image", "video", "audio"])(
+  "centers the %s and generator together without resetting zoom",
+  (type) => {
+    const node = {
+      type,
+      width: 320,
+      height: 320,
+      position: { x: 900, y: 180 },
+    };
+    const stage = { width: 1400, height: 900 };
+    const view = { x: -40, y: 2, k: 0.75 };
+    const next = generatorViewport(view, stage, node, true, true, "center");
+    expect(next.k).toBe(view.k);
+    expect(next.x + 1060 * next.k).toBe(700);
+    expect(next.y + 340 * next.k).toBe(
+      450 - ((type === "audio" ? 206 : 266) + 20) / 2,
+    );
+    expect(generatorViewport(next, stage, node, true, true, "center")).toBe(
+      next,
+    );
+  },
+);

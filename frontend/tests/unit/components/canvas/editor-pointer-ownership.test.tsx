@@ -38,6 +38,7 @@ function renderEditor(
   nodes: CanvasEditorState["nodes"] = [],
   frozen = false,
   connections: CanvasEditorState["connections"] = [],
+  withGenerator = false,
 ) {
   const onChange =
     jest.fn<
@@ -68,6 +69,9 @@ function renderEditor(
             initialState: state,
             viewStateKey,
             mediaEnabled: false,
+            renderGenerationPanel: withGenerator
+              ? () => <div>创作面板</div>
+              : undefined,
             canNavigate: true,
             frozen: readOnly,
             admit,
@@ -1385,4 +1389,44 @@ it("删除获得焦点的节点后将键盘焦点交还画布", () => {
   fireEvent.keyDown(element, { key: "Delete" });
   expect(onChange.mock.lastCall?.[0].nodes).toHaveLength(0);
   expect(document.activeElement).toBe(surface);
+});
+
+it("双击空图片聚焦节点，重复双击保留原创作面板", () => {
+  jest
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 1440, 900));
+  const { surface } = renderEditor(
+    [
+      {
+        id: "image",
+        title: "图片 1",
+        type: "image",
+        position: { x: 80, y: 120 },
+        width: 320,
+        height: 320,
+      },
+    ],
+    false,
+    [],
+    true,
+  );
+  const node = surface.querySelector<HTMLElement>("[data-node-id]")!;
+  const body = node.querySelector(".canvas-node-body")!;
+  fireEvent.doubleClick(body);
+  expect(document.activeElement).toBe(node);
+  const panel = screen.getByText("创作面板");
+  const press = {
+    pointerId: 91,
+    pointerType: "mouse",
+    button: 0,
+    buttons: 1,
+    clientX: 190,
+    clientY: 240,
+  };
+  fireEvent.pointerDown(body, press);
+  expect(document.activeElement).toBe(node);
+  expect(screen.getByText("创作面板")).toBe(panel);
+  fireEvent.pointerUp(body, { ...press, buttons: 0 });
+  fireEvent.doubleClick(body);
+  expect(screen.getByText("创作面板")).toBe(panel);
 });

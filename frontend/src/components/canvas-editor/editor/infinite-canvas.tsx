@@ -454,10 +454,15 @@ export function InfiniteCanvas({
       return;
     }
     if (!canNavigate) return;
-    surface.focus({ preventScroll: true });
     const activeTool = isSpacePressed ? "pan" : tool;
     const shouldPan =
       event.button === 1 || (event.button === 0 && activeTool === "pan");
+    // Focusing the stage first would dismiss the node's Radix popover on every press.
+    const anchor =
+      !shouldPan && event.button === 0
+        ? target.closest<HTMLElement>("[data-node-id]")
+        : null;
+    (anchor ?? surface).focus({ preventScroll: true });
     if (shouldPan) {
       event.preventDefault();
       event.stopPropagation();

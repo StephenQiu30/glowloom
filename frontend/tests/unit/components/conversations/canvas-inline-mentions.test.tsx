@@ -213,3 +213,17 @@ it("按类型选择画布节点，保留正文和当前版本，不放宽规划�
   expect(editor.getText()).toBe("对照 @文本 1");
   expect(session.snapshot().draft.references).toHaveLength(0);
 });
+
+it("引用候选按首行选区顺序置顶，其余节点保留画布顺序", async () => {
+  setup(["i", "t"]);
+  act(() => {
+    editor.commands.insertContent("@");
+  });
+  const menu = await screen.findByLabelText("引用候选");
+  expect(
+    within(menu)
+      .getAllByRole("option")
+      .slice(0, 3)
+      .map((option) => option.textContent),
+  ).toEqual(["图片 1", "文本 1", "视频 1"]);
+});

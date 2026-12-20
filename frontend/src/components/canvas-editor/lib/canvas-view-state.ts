@@ -180,6 +180,7 @@ export function generatorViewport(
   node: CanvasFocus,
   hasRail: boolean,
   emptyMedia: boolean,
+  alignment: "reveal" | "center" = "reveal",
 ): ViewportTransform {
   const panel = generatorHeight(node.type ?? "");
   const left = hasRail ? railInset : portInset;
@@ -196,7 +197,7 @@ export function generatorViewport(
   const k = Math.min(view.k, maxK);
   // A panel spanning the narrow stage and its reduced preview share a center.
   const nextX =
-    k < view.k && size.width < 768 && !hasRail
+    alignment === "center" || (k < view.k && size.width < 768 && !hasRail)
       ? (size.width - node.width * k) / 2
       : x + ((view.k - k) * node.width) / 2;
   const targetX = Math.max(
@@ -209,7 +210,7 @@ export function generatorViewport(
   const lastY = bottom - node.height * k;
   const centered = (size.height - panel - GENERATOR_GAP - node.height * k) / 2;
   const targetY =
-    nextY >= top && nextY <= lastY
+    alignment === "reveal" && nextY >= top && nextY <= lastY
       ? nextY
       : Math.max(top, Math.min(lastY, centered));
   if (k === view.k && x === targetX && y === targetY) return view;

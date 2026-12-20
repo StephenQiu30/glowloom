@@ -237,9 +237,13 @@ export function ReferenceMentionMenu({
     );
     if (!matching.length) return null;
     if (selectedNodes?.length) {
-      const selected = new Set(selectedNodes.map((node) => node.id));
+      const selected = new Map(
+        selectedNodes.map((node, index) => [node.id, index]),
+      );
       matching.sort(
-        (a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)),
+        (a, b) =>
+          (selected.get(a.id) ?? selected.size) -
+          (selected.get(b.id) ?? selected.size),
       );
     }
     return (
@@ -259,13 +263,13 @@ export function ReferenceMentionMenu({
           <CommandItem
             key={node.id}
             value={"node:" + node.id}
-            className="min-h-12"
+            className={rowClass}
             disabled={disabled || busy}
             onSelect={() => onCanvasNode(node)}
           >
             <span
               aria-hidden
-              className="grid size-8 shrink-0 place-items-center rounded-lg bg-foreground/10 text-muted-foreground"
+              className="grid size-7 shrink-0 place-items-center rounded-md bg-foreground/10 text-muted-foreground"
             >
               <CanvasMentionIcon kind={node.kind} />
             </span>
