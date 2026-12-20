@@ -182,7 +182,12 @@ grep -E 'Tests:.*[ ,]1 passed,' "$temp/go.log" >/dev/null || {
   exit 1
 }
 echo 'Agent Canvas MCP case passed with a Go-issued grant and a live editor.'
-run_go ./tests/media -run '^Test(Project(FCPXML|ExportsContain|ExportRejects|ArtifactRejects|XMLPreserves)|ReviewReference|ReferenceVisuals)'
+run_go ./tests/media -run '^Test(Project(FCPXMLPreserves|ExportsContain|ExportRejects|ArtifactRejects|XMLPreserves)|ReviewReference|ReferenceVisuals)'
+if [[ -n "$dtd" ]]; then
+  run_go ./tests/media -run '^TestProjectFCPXMLMatchesOfficialAppleDTD$'
+else
+  echo 'Optional Apple FCPXML DTD validation not requested (GLOWLOOM_TEST_FCPXML_DTD unset).'
+fi
 run_go ./tests/script
 (
   cd ..
